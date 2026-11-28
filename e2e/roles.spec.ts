@@ -305,6 +305,7 @@ test('Settings Teachers lists imported instructors and distinguishes approved ac
 })
 
 test('administrator assigns roles and creates an assigned student', async ({ page }, testInfo) => {
+  test.setTimeout(45_000)
   await mockAuth(page, adminId)
   const posts: { path: string; body: unknown }[] = []
   const verifiedPhone = '+12025550150'
@@ -850,10 +851,22 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   ])
   await expect(rows).toHaveCount(2)
   await expect(list.getByText('أحمد محمد')).toHaveCount(0)
+  const search = page.getByRole('searchbox', { name: 'Find a student' })
+  await expect(search).toBeVisible()
+  await search.fill('synthetic stu')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('Synthetic Student')
+  await page.reload()
+  await expect(search).toHaveValue('synthetic stu')
+  await expect(rows).toHaveCount(1)
+  await search.fill('احمد محمد')
+  await expect(rows).toHaveCount(0)
+  await expect(list.getByRole('status')).toHaveText('No students match your search.')
   await studentStatus.selectOption('inactive')
   await expect(page).toHaveURL(/studentStatus=inactive/)
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('أحمد محمد')
+  await search.clear()
   await expect(headers).toHaveText([
     'First name',
     'Last name',
@@ -966,6 +979,15 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(
     page.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
   ).toHaveText(['الاسم الأول', 'اسم العائلة', 'حلقة', 'واتساب', 'المعلم', 'الحالة', 'الإجراءات'])
+  await page.setViewportSize({ width: 320, height: 844 })
+  const arabicSearch = page.getByRole('searchbox', { name: 'ابحث عن طالب' })
+  await expect(arabicSearch).toBeVisible()
+  await arabicSearch.fill('محمد خالد')
+  const arabicRows = page.getByRole('region', { name: 'قائمة الطلاب' }).locator('tbody tr')
+  await expect(arabicRows).toHaveCount(1)
+  await expect(arabicRows.first()).toContainText('خالد')
+  await arabicSearch.clear()
+  await expect(arabicRows).toHaveCount(3)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )

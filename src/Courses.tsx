@@ -308,7 +308,14 @@ function CourseForm({
     >
       <label>
         {ar ? 'اسم الدورة' : 'Course name'}
-        <input name="name" required maxLength={200} defaultValue={course?.name ?? ''} />
+        <input
+          name="name"
+          autoComplete="off"
+          data-protonpass-ignore="true"
+          required
+          maxLength={200}
+          defaultValue={course?.name ?? ''}
+        />
       </label>
       <label>
         {ar ? 'طريقة التسجيل' : 'Enrollment mode'}

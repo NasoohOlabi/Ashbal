@@ -4,6 +4,7 @@ import { LevelInput } from './level'
 import { formatLevel } from './levelFormat'
 import { PhoneNumber } from './PhoneNumber'
 import { TableHeader, TableToolbar } from './DataTable'
+import { matchesText } from './studentSearch'
 import { useDataTable } from './useDataTable'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import {
@@ -73,6 +74,7 @@ export function AdminConsole({
   const notify = useWorkspaceToast()
   const ar = language === 'ar'
   const addStudentLabel = ar ? 'إضافة طالب' : 'Add student'
+  const searchLabel = t('Find a student')
   const editLabel = ar ? 'تعديل' : 'Edit'
   const query = useQueryState()
   const { data: board, error: boardError, refresh } = useAdminBoardReplica()
@@ -225,7 +227,8 @@ export function AdminConsole({
     'admin-students',
     (board?.students ?? []).filter(
       (student) =>
-        query.studentStatus === 'all' || student.active === (query.studentStatus === 'active'),
+        (query.studentStatus === 'all' || student.active === (query.studentStatus === 'active')) &&
+        matchesText(student.name, query.adminStudentSearch),
     ),
     [
       { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
@@ -473,6 +476,16 @@ export function AdminConsole({
                     >
                       <h2 className="title">{ar ? 'الطلاب' : 'Students'}</h2>
                     </TableToolbar>
+                    <input
+                      type="search"
+                      className="min-h-11 min-w-0 flex-[1_1_8rem]"
+                      aria-label={searchLabel}
+                      placeholder={searchLabel}
+                      value={query.adminStudentSearch}
+                      onChange={(event) => setQuery({ adminStudentSearch: event.target.value })}
+                      dir="auto"
+                      enterKeyHint="search"
+                    />
                     <select
                       aria-label={ar ? 'حالة الطلاب' : 'Student status'}
                       value={query.studentStatus}
@@ -602,6 +615,11 @@ export function AdminConsole({
                         ))}
                       </tbody>
                     </table>
+                    {query.adminStudentSearch.trim() && studentTable.rows.length === 0 && (
+                      <p className="muted py-3" role="status">
+                        {ar ? 'لا يوجد طلاب مطابقون للبحث.' : 'No students match your search.'}
+                      </p>
+                    )}
                   </div>
                 )}
               </section>
