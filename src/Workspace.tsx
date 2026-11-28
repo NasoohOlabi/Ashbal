@@ -317,7 +317,7 @@ function Notebook({
   const canCacheOffline = Boolean(access?.canRead && access.canWrite)
   const reviewChanges = query.view === 'changes' && canCacheOffline
   const { refresh } = ledger
-  const preference = useCoursePreference(neon.userId, ledger.loaded, ledger.courses)
+  const preference = useCoursePreference(neon.userId, ledger.loaded, ledger.courses, query)
   const fullRegister =
     administrator &&
     (query.view === 'notebook' || query.view === 'student') &&
@@ -405,7 +405,10 @@ function Notebook({
       <WorkspaceLoading message={t('Loading records…')} />
     )
   const showCourseSwitcher =
-    query.view === 'notebook' || query.view === 'student' || settingsHistory
+    query.view === 'notebook' ||
+    query.view === 'student' ||
+    query.view === 'points' ||
+    settingsHistory
   const memorizationView = query.view === 'memorization' || query.view === 'record-pages'
   const fromCourseMemorization = query.courseView === 'memorization'
   const memorizationBack = {
@@ -469,7 +472,7 @@ function Notebook({
       }
       currentCourse={query.courseScope}
       chooseDefault={showCourseSwitcher ? preference.chooseDefault : undefined}
-      courseName={ledger.courses.find((course) => course.id === query.course)?.name}
+      courseName={selectedCourse?.name}
       administrator={administrator}
       offline={ledger.offline || cached?.offline}
       profile={
@@ -544,7 +547,12 @@ function Notebook({
       <div className="workspace">
         {navigation}
         <main id="main-content" tabIndex={-1} className="workspace-main">
-          <Points userId={userId} canWrite={access.canWrite} back={pointsBack} />
+          <Points
+            userId={userId}
+            canWrite={access.canWrite}
+            course={preference.pointsCourse}
+            back={pointsBack}
+          />
         </main>
       </div>
     )

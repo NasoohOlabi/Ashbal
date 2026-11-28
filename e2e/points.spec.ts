@@ -5,6 +5,16 @@ const student = { id: '40000000-0000-4000-8000-000000000010', name: 'أحمد ا
 const other = { id: '40000000-0000-4000-8000-000000000011', name: 'أستاذ آخر' }
 const teacher = { id: '40000000-0000-4000-8000-000000000012', name: 'أستاذ المجموعة' }
 const courseCredit = '40000000-0000-4000-8000-000000000013'
+const secondCourse = {
+  id: '40000000-0000-4000-8000-000000000014',
+  name: 'Second course',
+  open: true,
+}
+const closedCourse = {
+  id: '40000000-0000-4000-8000-000000000015',
+  name: 'Closed course',
+  open: false,
+}
 const sheet = {
   studentId: student.id,
   studentName: student.name,
@@ -12,12 +22,20 @@ const sheet = {
   date: '2026-11-27',
 }
 
-async function pointsFixtures(page: Page, retryManual = false) {
-  await mockSyntheticNotebook(page)
+async function pointsFixtures(
+  page: Page,
+  {
+    retryManual = false,
+    courses,
+  }: { retryManual?: boolean; courses?: (typeof secondCourse)[] } = {},
+) {
+  await mockSyntheticNotebook(page, { courses })
   const writes: unknown[] = []
   const pages = [12, 11].map((pageNumber) => ({ ...sheet, id: crypto.randomUUID(), pageNumber }))
   await page.route('**/api/points/records?*', (route) => {
     const params = new URL(route.request().url()).searchParams
+    if (params.get('course') === secondCourse.id)
+      return route.fulfill({ json: { records: [], nextBefore: null } })
     switch (params.get('kind')) {
       case 'pages':
         return route.fulfill({
@@ -48,7 +66,9 @@ async function pointsFixtures(page: Page, retryManual = false) {
       json: {
         students: [{ ...student, teacherId: teacher.id }],
         teachers: [other, teacher],
-        enrollments: [{ id: courseCredit, studentId: student.id, courseName: 'Synthetic course' }],
+        enrollments: [
+          { id: courseCredit, studentId: student.id, courseId, courseName: 'Synthetic course' },
+        ],
       },
     }),
   )
@@ -86,6 +106,7 @@ for (const ar of [false, true]) {
     await expect(page.getByText('10 → 12', { exact: true })).toBeVisible()
     const studentField = page.getByRole('combobox', { name: t('Student', 'الطالب') })
     const teacherField = page.getByRole('combobox', { name: t('Teacher', 'المعلم') })
+    const courseCreditField = page.getByLabel(t('Course credit', 'احتساب الدورة'))
     const from = page.getByLabel(t('From page or surah', 'من صفحة أو سورة'))
     const to = page.getByLabel(t('To page or surah', 'إلى صفحة أو سورة'))
     const date = page.getByLabel(t('Date', 'التاريخ'), { exact: true })
@@ -99,6 +120,7 @@ for (const ar of [false, true]) {
     await studentField.press('Tab')
     await expect(teacherField).toBeFocused()
     await expect(teacherField).toHaveValue(teacher.name)
+    await expect(courseCreditField).toHaveValue(courseCredit)
     await teacherField.press('ArrowUp')
     await teacherField.press('Enter')
     await expect(teacherField).toHaveValue(other.name)
@@ -127,7 +149,7 @@ for (const ar of [false, true]) {
         fromPage: 5,
         toPage: 6,
         memorizedOn: '2026-11-29',
-        enrollmentId: null,
+        enrollmentId: courseCredit,
       }),
     ])
     await expect(studentField).toBeFocused()
@@ -146,12 +168,63 @@ for (const ar of [false, true]) {
     await expect(page.locator('input[type=number]')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
+
+  test(`selects and switches Points courses in ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, testInfo) => {
+    await pointsFixtures(page, {
+      courses: [closedCourse, { id: courseId, name: 'Synthetic course', open: true }, secondCourse],
+    })
+    const t = (en: string, arabic: string) => (ar ? arabic : en)
+    if (ar) await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+    await page.setViewportSize({
+      width: testInfo.project.name === 'mobile' ? 320 : 1280,
+      height: 844,
+    })
+    await page.goto('/?page=app&view=points&course=none')
+    const switcher = page
+      .getByText('Synthetic course', { exact: true })
+      .and(page.locator('.workspace-course-switcher summary span'))
+    await expect(switcher).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`course=${courseId}`))
+    await expect(page.getByText('11 → 12', { exact: true })).toBeVisible()
+    const older = page.waitForRequest((request) => {
+      const { pathname, searchParams } = new URL(request.url())
+      return pathname === '/api/points/records' && searchParams.get('before') === '20'
+    })
+    await page.getByRole('button', { name: t('Load more', 'تحميل المزيد') }).click()
+    expect(new URL((await older).url()).searchParams.get('course')).toBe(courseId)
+
+    const changeCourse = page.getByLabel(t('Change course', 'تغيير الدورة'), { exact: true })
+    await changeCourse.click()
+    await expect(page.getByRole('button', { name: closedCourse.name })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.getByRole('button', { name: secondCourse.name }).click()
+    await expect(page.getByText(t('No records yet.', 'لا توجد سجلات بعد.'))).toBeVisible()
+    await page.getByRole('tab', { name: t('Manual points', 'نقاط يدوية') }).click()
+    await expect(page.getByText(t('No records yet.', 'لا توجد سجلات بعد.'))).toBeVisible()
+    await page.reload()
+    await expect(page).toHaveURL(new RegExp(`course=${secondCourse.id}`))
+    await changeCourse.click()
+    await page.getByRole('button', { name: t('All points', 'كل النقاط') }).click()
+    await expect(page.getByText('Earlier bonus')).toBeVisible()
+    await page.reload()
+    await expect(page).toHaveURL(/course=all/)
+    await expect(page.getByText('Earlier bonus')).toBeVisible()
+  })
 }
+
+test('keeps Points usable when all courses are closed', async ({ page }) => {
+  await pointsFixtures(page, { courses: [closedCourse] })
+  await page.goto('/?page=app&view=points')
+  await expect(page.getByLabel('Change course')).toHaveText('All points')
+  await expect(page.getByText('11 → 12', { exact: true })).toBeVisible()
+})
 
 test('records manual points with exact retry and an Awqaf assessment with a blank mark', async ({
   page,
 }) => {
-  const writes = await pointsFixtures(page, true)
+  const writes = await pointsFixtures(page, { retryManual: true })
   await page.goto('/?page=app&view=points&pointsView=manual&pointsAction=add')
   const studentField = page.getByRole('combobox', { name: 'Student' })
   const teacherField = page.getByRole('combobox', { name: 'Teacher' })
@@ -184,9 +257,11 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
 
   await page.getByRole('button', { name: 'Back to points records' }).click()
   await expect(page.getByText('Earlier bonus')).toBeVisible()
-  await page.route('**/api/points/records?kind=cst', (route) => route.fulfill({ status: 503 }), {
-    times: 1,
-  })
+  await page.route(
+    `**/api/points/records?kind=cst&course=${courseId}`,
+    (route) => route.fulfill({ status: 503 }),
+    { times: 1 },
+  )
   await page.getByRole('tab', { name: 'Awqaf assessment' }).click()
   await expect(shownToasts.filter({ hasText: 'Could not load records.' })).toBeVisible()
   expect(await shownToasts.count()).toBeLessThanOrEqual(3)
