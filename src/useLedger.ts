@@ -449,11 +449,7 @@ export function useLedger(
           !remainingMarks.length &&
           !remainingStudents.length
         )
-          setMessage(
-            language === 'ar'
-              ? '\u0642\u0628\u0644\u062a \u0648\u0627\u0631\u062a\u0642\u0650 \u0627\u0644\u062a\u063a\u064a\u064a\u0631\u0627\u062a.'
-              : 'Changes accepted by Ashbal.',
-          )
+          setMessage(language === 'ar' ? 'قبلت أشبال التغييرات.' : 'Changes accepted by Ashbal.')
       }
       const denied = outcomes.some(
         (result) =>
