@@ -3073,8 +3073,32 @@ The owner asked to remove the title and student-count box above the attendance t
 
 All 12 focused Chromium checks passed with synthetic accounts and records. They cover both tabs, English and Arabic, desktop and emulated phones, marking and search, and offline restart. `bun run verify:release` passed with 158 core tests and 291 browser cases before integrating the Accounts and group-pill updates. The PR tracks hosted checks and the exact-main Railway deployment.
 
+## 2026-11-28 23:01 Asia/Damascus (UTC+03:00) - Highlight dawn attendance on the homepage
+
+The owner asked to replace the homepage photo with a top-ten attendance race for **رجال الفجر**, consulted Grok 4.7, and asked for earlier check-ins to break tied totals. Animated horses run once into the anonymous standings when the board comes into view. Replay uses the same scores. Reduced motion shows the standings at rest. The read-only endpoint publishes only rank and present-day total. It compares the earliest surviving Present mark saved on the latest session date in Asia/Damascus to order equal totals.
+
+Ten focused Chromium checks passed in English and Arabic on desktop and emulated phone widths. A disposable PostgreSQL regression covered corrected counts, tie order and course scope. The Rust HTTP endpoint returned rank and total for synthetic fixtures and rejected POST. The broader local Rust/Node parity run timed out on a request, so the PR's production-image gate tracks that check.
+
+The preceding lantern change merged in [PR #17](https://github.com/NasoohOlabi/Ashbal/pull/17). Railway deployed `f786b6c` as `5d48c579-bddf-4458-8656-3e42311712c4`. Health passed and all four synthetic course scenarios passed against the deployed frontend.
+
+## 2026-11-28 23:16 Asia/Damascus (UTC+03:00) - Update homepage race verification
+
+Two browser shards in [PR #25](https://github.com/NasoohOlabi/Ashbal/pull/25) failed after the homepage change. The verification preview now answers the public race request with an empty board. The PWA fixture checks synthetic online scores and the offline status, and install assertions target the install feedback. The mobile layout assertion waits for the final geometry at the existing 44px minimum and reports measured sizes on failure.
+
+Ten focused scenarios passed on desktop and an emulated phone. The mobile layout scenario passed eight repeated runs in Linux Chromium. The production image job passed on the previous head. Verify reruns on the updated branch before deployment.
+
+## 2026-11-28 23:30 Asia/Damascus (UTC+03:00) - Keep race artwork inside its lane
+
+The hosted checks passed on `555efce`. The local release run found a horizontal overflow during a viewport change. A Chromium probe narrowed the race to 218px and reproduced a 390px scroll width while a horse still held its earlier translation. With the decorative artwork clipped to its lane, the same probe held the scroll width at 218px. The race browser test checks that narrowing the board preserves its width.
+
+After the workspace logo and subtab updates landed on `main`, the homepage merge retained both sides’ 44px layout threshold and the race resize regression. The new head receives fresh release checks.
+
 ## 2026-11-28 23:35 Asia/Damascus (UTC+03:00) - Keep attendance buttons in place
 
 The owner asked to move Edit to the right and stop the attendance buttons shifting after a tap. Rows that support corrections reserve space on the right for the pencil in English and Arabic. Saving or clearing a mark keeps the segments in the same horizontal position.
 
 The desktop and 320px phone browser regression checks the change with synthetic records in both languages. The local release gate passed with 158 core tests and 295 browser tests before updating to current `main`. The PR records checks on the updated branch and Railway verification.
+
+## 2026-11-28 23:47 Asia/Damascus (UTC+03:00) - Integrate attendance updates
+
+All nine hosted checks passed on `6f03759`. Two attendance updates then landed on `main`. This merge retains both work log entries and incorporates the Arabic search alignment and stable marking controls. The updated branch receives fresh release checks before deployment.

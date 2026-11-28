@@ -35,6 +35,11 @@ test.beforeAll(async () => {
   await readAssets('dist')
   server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
+    if (request.method === 'GET' && url.pathname === '/api/public/dawn-attendance') {
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      response.end(JSON.stringify({ attendance: [{ rank: 1, presentDays: 3 }] }))
+      return
+    }
     if (!url.pathname.startsWith(prefix)) {
       response.writeHead(404).end()
       return
@@ -149,6 +154,8 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
       mark.evaluate((image) => (image instanceof HTMLImageElement ? image.naturalWidth : 0)),
     )
     .toBeGreaterThan(0)
+  const race = page.getByRole('region', { name: 'أفضل ١٠ حسب الحضور' })
+  await expect(race.getByRole('progressbar')).toHaveAttribute('value', '3')
   const manifestUrl = await page
     .locator('link[rel=manifest]')
     .evaluate((element) => element.getAttribute('href'))
@@ -245,10 +252,8 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   expect(bypasses).toEqual([true, true, true, true])
   await page.reload()
   await expect(page.locator('.ashbal-home h1')).toBeVisible()
-  await page.locator('.home-photo').evaluate(async (image) => {
-    if (!(image instanceof HTMLImageElement)) throw new Error('Missing homepage photo')
-    await image.decode()
-  })
+  await expect(race.getByRole('status')).toHaveText('بيانات الحضور غير متاحة الآن.')
+  await expect(race.getByRole('progressbar')).toHaveCount(0)
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -470,14 +475,15 @@ test('install button uses the Web Install API without a deferred prompt and hand
     })
   })
   await openInEnglish(page)
+  const installStatus = page.locator('.install-strip').getByRole('status')
   await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-install-calls', '1')
   await expect(page.locator('html')).toHaveAttribute('data-install-activation', 'true')
-  await expect(page.getByRole('status')).toContainText('canceled or could not complete')
+  await expect(installStatus).toContainText('canceled or could not complete')
   await expect(page.getByRole('button', { name: 'Close install help' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-install-calls', '2')
-  await expect(page.getByRole('status')).toContainText('installed or opened')
+  await expect(installStatus).toContainText('installed or opened')
 })
 
 test('install button calls the deferred native prompt once and localizes dismissal feedback', async ({
@@ -502,9 +508,10 @@ test('install button calls the deferred native prompt once and localizes dismiss
   })
   await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
-  await expect(page.getByRole('status')).toContainText('dismissed')
+  const installStatus = page.locator('.install-strip').getByRole('status')
+  await expect(installStatus).toContainText('dismissed')
   await page.getByRole('button', { name: 'العربية', exact: true }).click()
-  await expect(page.getByRole('status')).not.toContainText('dismissed')
+  await expect(installStatus).toContainText('تم إغلاق طلب التثبيت.')
   await page.getByRole('button', { name: 'تثبيت أشبال', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
   await expect(page.getByRole('button', { name: 'إغلاق إرشادات التثبيت' })).toBeVisible()
