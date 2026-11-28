@@ -53,10 +53,11 @@ flowchart TD
 
 Open the notebook online once to save the authorized roster on your device. Attendance and note edits can then queue offline. **Profile → My changes** shows pending changes and lets you resolve conflicts after reconnecting. An administrator’s correction adds a reversal to the history, preserving the original record. [Offline use](docs/pwa.md#offline-and-updates) · [Event and sync design](docs/architecture.md)
 
-## Telegram and MCP
+## Integrations
 
 - **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @ashbalsybot](https://t.me/ashbalsybot) · [Telegram guide](docs/telegram.md)
 - **MCP** lets a compatible client connect over Streamable HTTP with OAuth. The tools available depend on your Ashbal role and the scopes you grant. [MCP setup and tools](docs/mcp.md)
+- **Masjid Attendance** can open Ashbal in the browser and request approval to sign in with an Ashbal account. [Desktop OAuth integration](docs/attendance-app-oauth.md)
 
 ## Run it locally
 

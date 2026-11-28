@@ -2948,3 +2948,11 @@ The validated workbook seed IDs matched the current local data. Restored a pre-r
 Both failed browser shards showed the phone sign-in controls wrapping below the Ashbal logo at 320 px. Keep the sign-in header and its controls on one row at narrow widths, with room for the native theme selector. The failed image job compared the Rust teacher directory with the legacy Node response. The parity test now compares their shared response exactly and separately checks the Rust directory, including group names and Administrator exclusion.
 
 Linux Chromium passed 12 repeated sign-in checks across both projects and languages. The built Rust web binary passed the 12 API and transport integration tests on disposable PostgreSQL and the signed-in offline browser sync test.
+
+## 2026-11-28 18:59 Asia/Damascus (UTC+03:00) - Add Ashbal sign-in for Masjid Attendance
+
+The owner requested the Ashbal side of desktop sign-in and an integration guide. The Rust OAuth provider registers a public native client with a fixed loopback callback path and mandatory S256 PKCE. The browser asks for approval on each attempt. Ashbal returns a five-minute identity grant after consent from an approved account with completed setup. The grant is tied to the Ashbal session and can read only the account ID and display name. The [desktop OAuth guide](attendance-app-oauth.md) documents the Electron request, callback validation and identity lookup.
+
+The Chromium integration used the release Rust binary and disposable PostgreSQL. It passed signed-out phone entry, narrow Arabic and wide English layouts, approval and decline through a real loopback callback, invalid redirect and verifier rejection, stale consent rejection, one-time code exchange, token audience isolation and grant withdrawal. The existing MCP integration and Rust/Better Auth OAuth interoperability tests passed against the same disposable database. Railway deployment and live smoke verification follow the main merge. The desktop client implementation is a separate change in its repository.
+
+The branch incorporated the Ashbal release at `a6b99bb` after it landed on main. The Chromium sign-in, MCP and interoperability checks passed again with the merged release binary and a fresh database migrated through 031.

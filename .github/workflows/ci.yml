@@ -137,7 +137,7 @@ jobs:
           TEST_RUST_WEB_BINARY="$RUNNER_TEMP/ashbal-web" bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           bun x --no-install playwright install --with-deps chromium
-          bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off
+          bun x --no-install playwright test e2e/workspace-sync.spec.ts e2e/attendance-oauth.spec.ts --project=chromium --trace=off
 
   browser:
     name: Browser tests (${{ matrix.shard }})

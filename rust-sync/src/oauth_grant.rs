@@ -151,14 +151,21 @@ pub(crate) async fn policy(
         refresh_ttl: 2_592_000,
         dpop: false,
     };
+    let identity = format!("{}/oauth2/userinfo", app.issuer);
+    if client_id == oauth_client::ATTENDANCE {
+        if resources != [identity.as_str()] || scopes != ["identity"] {
+            return Err(invalid());
+        }
+        result.access_ttl = 300;
+    } else if scopes.iter().any(|scope| scope == "identity")
+        || resources.iter().any(|resource| resource == &identity)
+    {
+        return Err(invalid());
+    }
     if resources.len() > 16 {
         return Err(invalid());
     }
     for resource in resources {
-        if resource == &format!("{}/oauth2/userinfo", app.issuer) {
-            // The MCP-only deployment never issues OpenID or UserInfo grants.
-            return Err(invalid());
-        }
         let row = db
             .query_opt(
                 r#"SELECT p."allowedScopes", p."accessTokenTtl", p."refreshTokenTtl",
@@ -683,6 +690,13 @@ async fn from_code(
     if !active_session(&*tx, &verification.session_id, &verification.user_id).await? {
         return Err(invalid_grant());
     }
+    if client.client_id == oauth_client::ATTENDANCE
+        && !crate::access::load(&tx, &verification.user_id)
+            .await?
+            .is_some_and(|grant| !grant.requires_setup())
+    {
+        return Err(invalid_grant());
+    }
     let confirmation = reserve_proof(&*tx, proof).await?;
     tx.execute(
         "DELETE FROM neon_auth.verification WHERE id=$1::text::uuid",
@@ -982,4 +996,66 @@ fn introspection_response(row: &Row, issuer: &str) -> Result<Value, Error> {
         result["cnf"] = confirmation;
     }
     Ok(result)
+}
+
+pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Value>, Error> {
+    let Ok(Some(value)) = oauth_dpop::one_header(headers, "authorization", 4096) else {
+        return Ok(None);
+    };
+    let Some((scheme, token)) = oauth_dpop::authorization(value) else {
+        return Ok(None);
+    };
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return Ok(None);
+    }
+    let mut db = app.pool.get().await.map_err(|_| Error::Internal)?;
+    let resource = format!("{}/oauth2/userinfo", app.issuer);
+    let tx = db.transaction().await?;
+    let Some(row) = access_row(&*tx, &oauth::hash(token.as_bytes()), Some(&resource)).await? else {
+        return Ok(None);
+    };
+    let client: String = row.get("client");
+    let scopes: Vec<String> =
+        serde_json::from_value(row.get("scopes")).map_err(|_| Error::Internal)?;
+    let resources: Vec<String> =
+        serde_json::from_value(row.get("resources")).map_err(|_| Error::Internal)?;
+    let confirmation: Option<Value> = row.get("confirmation");
+    if client != oauth_client::ATTENDANCE
+        || scopes != ["identity"]
+        || resources != [resource.as_str()]
+        || confirmation.is_some()
+    {
+        return Ok(None);
+    }
+    let available: bool = tx
+        .query_one(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM neon_auth."oauthResource" r
+                 JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier
+                 WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false)
+               )"#,
+            &[&resource, &oauth_client::ATTENDANCE],
+        )
+        .await?
+        .get(0);
+    if !available {
+        return Ok(None);
+    }
+    let user: String = row.get("user");
+    let Some(grant) = crate::access::load(&tx, &user).await? else {
+        return Ok(None);
+    };
+    if grant.requires_setup() {
+        return Ok(None);
+    }
+    let name: String = tx
+        .query_one(
+            r#"SELECT name FROM neon_auth."user" WHERE id=$1::text::uuid"#,
+            &[&user],
+        )
+        .await?
+        .get(0);
+    let result = json!({"sub": user, "name": name});
+    tx.commit().await?;
+    Ok(Some(result))
 }
