@@ -2,10 +2,16 @@ import { clickAccountAction } from './profileActions'
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
-test.describe('Arabic default', () => {
-  test.use({ storageState: { cookies: [], origins: [] } })
+test.describe('Default appearance', () => {
+  test.use({
+    colorScheme: 'dark',
+    locale: 'en-US',
+    storageState: { cookies: [], origins: [] },
+  })
 
-  test('opens in Arabic and remembers an explicit English choice', async ({ page }) => {
+  test('opens in light Arabic and remembers explicit Dark and English choices', async ({
+    page,
+  }) => {
     await page.route('**/api/auth/**', (route) => route.fulfill({ json: null }))
     await page.route('**/api/device-accounts', (route) => route.fulfill({ json: { accounts: [] } }))
     await page.goto('/')
@@ -14,18 +20,26 @@ test.describe('Arabic default', () => {
     await expect(heading).toBeVisible()
     await expect(html).toHaveAttribute('lang', 'ar')
     await expect(html).toHaveAttribute('dir', 'rtl')
+    await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('light')
+    await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(250, 248, 239)')
 
     await page.evaluate(() => localStorage.setItem('halaqa-language', 'en'))
     await page.reload()
     await expect(heading).toBeVisible()
     await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'تسجيل الدخول', exact: true })).toBeVisible()
+    await expect(html).toHaveAttribute('data-theme', 'light')
 
     await page.getByRole('button', { name: 'English', exact: true }).click()
+    const theme = page.getByRole('combobox', { name: 'Color theme' })
+    await theme.selectOption('dark')
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
     await expect(html).toHaveAttribute('lang', 'en')
     await expect(html).toHaveAttribute('dir', 'ltr')
+    await expect(html).toHaveAttribute('data-theme', 'dark')
+    await expect(theme).toHaveValue('dark')
   })
 })
 
