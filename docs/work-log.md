@@ -2804,3 +2804,9 @@ Local `npm run verify` passed. The native Telegram suite passed all 15 tests usi
 The owner requested fast local iteration and paused deployment of the rebrand. Added a PowerShell launcher and a Compose stack with a hot-reloading Vite frontend, the Rust server with cached build output, and a separate PostgreSQL database. The launcher applies the ordered schema migrations and provisions a synthetic local administrator. Database and Auth settings stay in ignored local files.
 
 Docker reported healthy frontend, web and Postgres services. Browser verification confirmed phone sign-in, the administrator role, an HttpOnly session that survived reload, and sign-out. A temporary CSS edit applied to the open browser page without reloading and was removed. Slow container dependency downloads recovered after seeding their isolated caches from existing local package downloads. The stack remains running on port 5173. Railway publication of the rebrand is paused.
+
+## 2026-11-28 13:14 Asia/Damascus (UTC+03:00) - Apply the supplied calligraphy branding
+
+The owner supplied Al Bouty calligraphy artwork and requested the logo, favicon, install assets and a matching palette. Paired the mark with the visible Ashbal name. Used olive, ivory and gold for light surfaces and warm charcoal for dark surfaces. Derived compact transparent logo variants and regenerated SVG, PNG and ICO favicons, the Apple touch icon and standard and maskable PWA icons. The supplied originals remain in the owner's working copy.
+
+Verified the local home and sign-in logo variants at 320, 390 and 1280 pixels in English and Arabic, in both themes. The 320px sign-in controls stay on one row with 44px touch targets. Also verified the signed-in workspace mark, manifest and icon responses. The changes are local while Railway publication is paused.

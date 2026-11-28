@@ -13,23 +13,23 @@ test('theme follows the device, persists a choice, and works in the notebook on 
   await expect(page.locator('.home-header .language-switch')).toHaveCount(0)
   await expect(page.locator('.home-footer .language-switch')).toHaveCount(1)
   await expect(theme).toHaveValue('light')
-  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(245, 250, 252)')
+  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(250, 248, 239)')
   await theme.selectOption('system')
   expect(await page.evaluate(() => localStorage.getItem('halaqa-theme'))).toBe('system')
-  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(24, 26, 27)')
+  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(33, 31, 26)')
   await page.reload()
   await expect(theme).toHaveValue('system')
   await page.emulateMedia({ colorScheme: 'light' })
-  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(245, 250, 252)')
+  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(250, 248, 239)')
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(24, 26, 27)')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#181a1b')
+  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(33, 31, 26)')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#211f1a')
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.screenshot({ path: `.artifacts/theme-home-desktop-${testInfo.project.name}.png` })
   await page.setViewportSize({ width: 320, height: 700 })
   await theme.selectOption('light')
-  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(245, 250, 252)')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#f5fafc')
+  await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(250, 248, 239)')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#393d28')
   await theme.selectOption('dark')
   await page.reload()
   await expect(theme).toHaveValue('dark')
@@ -53,7 +53,7 @@ test('theme follows the device, persists a choice, and works in the notebook on 
   await page.screenshot({ path: `.artifacts/theme-home-arabic-phone-${testInfo.project.name}.png` })
   await mockSyntheticNotebook(page, { role: 'teacher' })
   await page.goto('/?page=app')
-  await expect(page.locator('.workspace')).toHaveCSS('background-color', 'rgb(24, 26, 27)')
+  await expect(page.locator('.workspace')).toHaveCSS('background-color', 'rgb(33, 31, 26)')
   await page.screenshot({
     path: `.artifacts/theme-notebook-arabic-phone-${testInfo.project.name}.png`,
   })
@@ -64,11 +64,11 @@ test('theme follows the device, persists a choice, and works in the notebook on 
   await page.getByRole('button', { name: 'الجهاز', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.emulateMedia({ colorScheme: 'light' })
-  await expect(page.locator('.workspace')).toHaveCSS('background-color', 'rgb(245, 250, 252)')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#f5fafc')
+  await expect(page.locator('.workspace')).toHaveCSS('background-color', 'rgb(250, 248, 239)')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#393d28')
 })
 
-test('dark attendance uses charcoal surfaces, a blue primary action and red absence tiles', async ({
+test('dark attendance uses charcoal surfaces, a gold primary action and red absence tiles', async ({
   page,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -79,11 +79,11 @@ test('dark attendance uses charcoal surfaces, a blue primary action and red abse
   await page.getByRole('button', { name: 'Show unmarked', pressed: true }).click()
   const group = page.getByRole('group', { name: 'Attendance for Omar' })
   const absent = group.getByRole('button', { name: 'absent', exact: true })
-  await expect(group).toHaveCSS('background-color', 'rgb(45, 48, 50)')
+  await expect(group).toHaveCSS('background-color', 'rgb(58, 56, 46)')
   await absent.press('Space')
   await expect(absent).toHaveAttribute('aria-pressed', 'true')
   await expect(absent).toHaveCSS('color', 'rgb(239, 119, 119)')
-  await expect(absent).toHaveCSS('outline-color', 'rgb(131, 185, 225)')
+  await expect(absent).toHaveCSS('outline-color', 'rgb(224, 200, 121)')
   await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
 
   const navigation = page.locator('.workspace-rail')
@@ -97,23 +97,23 @@ test('dark attendance uses charcoal surfaces, a blue primary action and red abse
       await page.mouse.move(0, 0)
       await expect(width === 320 ? navigation.locator('nav') : navigation).toHaveCSS(
         'background-color',
-        'rgb(30, 32, 34)',
+        'rgb(41, 39, 31)',
       )
       await expect(navigation.locator('button.active')).toHaveCSS(
         'background-color',
-        'rgb(54, 57, 60)',
+        'rgb(72, 70, 56)',
       )
       await expect(page.locator('.dashboard-actions')).toHaveCSS(
         'background-color',
-        'rgb(45, 48, 50)',
+        'rgb(58, 56, 46)',
       )
       await expect(page.locator('.dashboard-primary')).toHaveCSS(
         'background-color',
-        'rgb(54, 120, 173)',
+        'rgb(98, 93, 48)',
       )
-      await expect(followup).toHaveCSS('background-color', 'rgb(36, 38, 40)')
-      await expect(followup).toHaveCSS('border-top-color', 'rgb(60, 64, 67)')
-      await expect(absenceTile).toHaveCSS('background-color', 'rgb(36, 38, 40)')
+      await expect(followup).toHaveCSS('background-color', 'rgb(48, 46, 38)')
+      await expect(followup).toHaveCSS('border-top-color', 'rgb(85, 82, 67)')
+      await expect(absenceTile).toHaveCSS('background-color', 'rgb(48, 46, 38)')
       await expect(absenceTile).toHaveCSS('border-block-start-color', 'rgb(239, 119, 119)')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
@@ -170,6 +170,6 @@ test('saved dark colors apply before the application module runs', async ({ page
   await page.goto('/')
   await expect(page.locator('#root')).toBeEmpty()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(24, 26, 27)')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#181a1b')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(33, 31, 26)')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#211f1a')
 })

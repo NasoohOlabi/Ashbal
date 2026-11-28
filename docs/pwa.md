@@ -8,7 +8,7 @@ You can retry a canceled Web Install API request. A deferred prompt event can be
 
 ## App identity and hosting
 
-The manifest uses **أشبال** alone with 192px and 512px PNG icons and a separate maskable declaration. Icons use the approved Arabic wordmark on deep teal. Regenerate them with `node scripts/render-pwa-icons.mjs` after installing the repository's Playwright Chromium. The manifest's own ID, start URL and scope are relative. The related app entry uses Railway's absolute app ID because desktop Chromium requires it for installed-app lookup. Update the related app ID if the production origin changes. The installed app opens `?page=app`, where the normal account and teacher-approval rules apply.
+The manifest uses **أشبال** with 192px and 512px calligraphy icons and a separate maskable icon. Regenerate them with `node scripts/render-pwa-icons.mjs` after installing the repository's Playwright Chromium. The manifest's own ID, start URL and scope are relative. The related app entry uses Railway's absolute app ID because desktop Chromium requires it for installed-app lookup. Update the related app ID if the production origin changes. The installed app opens `?page=app`, where the normal account and teacher-approval rules apply.
 
 HTTPS is required outside localhost. The native prompt is not available in every browser; see [MDN's install-prompt guidance](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/How_to/Trigger_install_prompt) and [installability requirements](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
 
@@ -36,4 +36,4 @@ The automated suite simulates browser responses to both install APIs and checks 
 
 The default appearance is light with Arabic language. Choose **Device**, **Light** or **Dark**, and change language, from the home footer or sign-in header; use the profile menu in the signed-in notebook. Device follows the operating system, including changes while the app is open, and is stored as `system`. Explicit choices are saved on this browser and synchronized across tabs. When browser storage is unavailable, the choice still works for the current page session. The same-origin startup script restores the palette before application rendering and is included in the public offline cache. Arabic labels and native form controls follow the selected appearance.
 
-The installed app requests the same window title-bar color as the page background in each theme. The manifest uses the light page color as its startup fallback. An existing installation picks up the updated appearance on an online refresh.
+The installed app uses olive for the light title bar and charcoal for the dark title bar. The manifest provides the startup colors. An existing installation picks up the updated appearance on an online refresh.

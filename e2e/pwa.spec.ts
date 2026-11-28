@@ -142,6 +142,13 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   await expect
     .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL))
     .toBe(origin + prefix + 'sw.js')
+  const mark = page.locator('.home-header .ashbal-mark-dark')
+  await expect(mark).toBeVisible()
+  await expect
+    .poll(() =>
+      mark.evaluate((image) => (image instanceof HTMLImageElement ? image.naturalWidth : 0)),
+    )
+    .toBeGreaterThan(0)
   const manifestUrl = await page
     .locator('link[rel=manifest]')
     .evaluate((element) => element.getAttribute('href'))
@@ -168,8 +175,8 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   )
   expect(new URL(manifest.scope, origin + prefix).href).toBe(origin + prefix)
   expect(manifest.display).toBe('standalone')
-  expect(manifest.theme_color).toBe('#f5fafc')
-  expect(manifest.theme_color).toBe(manifest.background_color)
+  expect(manifest.theme_color).toBe('#393d28')
+  expect(manifest.background_color).toBe('#211e15')
   expect(manifest.related_applications).toContainEqual({
     platform: 'webapp',
     url: './manifest.webmanifest',

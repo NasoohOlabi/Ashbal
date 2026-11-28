@@ -14,8 +14,8 @@
       "id": "https://ashbal.up.railway.app/"
     }
   ],
-  "theme_color": "#f5fafc",
-  "background_color": "#f5fafc",
+  "theme_color": "#393d28",
+  "background_color": "#211e15",
   "icons": [
     { "src": "./pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

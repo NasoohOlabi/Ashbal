@@ -2384,7 +2384,7 @@ test('grades, attendance, and withdrawal preserve course history', async ({ page
   await clickAccountAction(page, 'Dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await clickRecordAction(gradeRow, 'Override result')
-  await expect(page.getByRole('dialog')).toHaveCSS('background-color', 'rgb(45, 48, 50)')
+  await expect(page.getByRole('dialog')).toHaveCSS('background-color', 'rgb(58, 56, 46)')
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
   await expect(gradeRow).toHaveCSS('background-color', 'rgb(38, 56, 45)')
   await expect(gradeRow.getByText('50.0%')).toHaveCSS('color', 'rgb(255, 193, 197)')

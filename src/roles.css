@@ -19,7 +19,7 @@
   direction: ltr;
   flex-direction: row-reverse;
   padding-bottom: 2rem;
-  border-bottom: 1px solid #cde1df;
+  border-bottom: 1px solid #d9d5c0;
 }
 .role-heading {
   margin: 2rem 0;
@@ -29,7 +29,7 @@
   font-weight: 600;
 }
 .role-heading > div > span {
-  color: #007d8d;
+  color: #625d30;
   font-weight: 600;
 }
 .role-section {
@@ -66,7 +66,7 @@
   align-items: center;
   flex-shrink: 0;
   gap: 0.25rem;
-  color: var(--dark-accent, #007d8d);
+  color: var(--dark-accent, #625d30);
   font-weight: 600;
 }
 .role-account[open] .role-manage svg {
@@ -74,7 +74,7 @@
 }
 .settings-sections {
   margin-block-end: 1.5rem;
-  border-block-end: 1px solid var(--dark-border, #cde1df);
+  border-block-end: 1px solid var(--dark-border, #d9d5c0);
 }
 .settings-sections ul {
   display: flex;
@@ -96,13 +96,13 @@
 }
 .settings-sections a:hover,
 .settings-sections a[aria-current='page'] {
-  color: var(--dark-text, #133f46);
+  color: var(--dark-text, #343a28);
 }
 .settings-sections a[aria-current='page'] {
-  border-block-end-color: var(--dark-accent, #007d8d);
+  border-block-end-color: var(--dark-accent, #625d30);
 }
 .settings-sections a:focus-visible {
-  outline-color: var(--dark-accent, #007d8d);
+  outline-color: var(--dark-accent, #625d30);
   outline-offset: -3px;
 }
 .role-fields {
@@ -310,7 +310,7 @@
   background: white;
 }
 .course-students-table input[role='switch']:checked::before {
-  background: #007d8d;
+  background: #625d30;
 }
 .course-students-table input[role='switch']:checked::after {
   inset-inline-start: 25px;
@@ -549,7 +549,7 @@
 .table-sort-priority {
   margin-inline-start: 0.25rem;
   font-size: 0.75em;
-  color: #007d8d;
+  color: #625d30;
 }
 .table-toolbar {
   display: flex;
@@ -583,7 +583,7 @@
   inset-inline-end: 0;
   min-width: 1rem;
   border-radius: 1rem;
-  background: #007d8d;
+  background: #625d30;
   color: white;
   font-size: 0.7rem;
   line-height: 1rem;
@@ -595,17 +595,17 @@
   overflow: auto;
   margin: auto;
   padding: 0.75rem;
-  border: 1px solid #cde1df;
+  border: 1px solid #d9d5c0;
   border-radius: 0.75rem;
-  color: #004d57;
+  color: #393d28;
   background: white;
-  box-shadow: 0 8px 30px #004d5733;
+  box-shadow: 0 8px 30px #393d2833;
 }
 .table-popup-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #cde1df;
+  border-bottom: 1px solid #d9d5c0;
   margin-bottom: 0.5rem;
 }
 .table-control-popup button {
@@ -624,7 +624,7 @@
   border-radius: 0.5rem;
 }
 .table-control-popup button:focus-visible {
-  outline: 2px solid #007d8d;
+  outline: 2px solid #625d30;
   outline-offset: 2px;
 }
 .sort-popup-content {
@@ -665,21 +665,21 @@
   gap: 0.35rem;
 }
 .sort-toolbar-label {
-  color: #004d57;
+  color: #393d28;
   font-weight: 600;
   margin-inline-end: 0.3rem;
 }
 .sort-pill {
   background: #eef8f7;
-  border: 1px solid #cde1df;
+  border: 1px solid #d9d5c0;
   border-radius: 0.65rem;
   gap: 0;
-  color: #004d57;
+  color: #393d28;
   max-width: 100%;
 }
 .sort-pill.is-dragging {
   opacity: 0.7;
-  box-shadow: 0 4px 12px #004d5733;
+  box-shadow: 0 4px 12px #393d2833;
 }
 .sort-pill-label {
   display: inline-flex;
@@ -691,7 +691,7 @@
   flex-direction: row;
 }
 .sort-pill-number {
-  color: #007d8d;
+  color: #625d30;
   font-size: 0.8em;
 }
 .sort-toolbar button,
@@ -716,7 +716,7 @@
 .sort-toolbar button:focus-visible,
 .sort-add:focus-within,
 .sort-help:focus-visible {
-  outline: 2px solid #007d8d;
+  outline: 2px solid #625d30;
   outline-offset: 2px;
 }
 .sort-grip {
@@ -748,11 +748,11 @@
 .sort-help-popover {
   max-width: min(22rem, calc(100vw - 2rem));
   padding: 1rem;
-  border: 1px solid #cde1df;
+  border: 1px solid #d9d5c0;
   border-radius: 0.65rem;
-  color: #004d57;
+  color: #393d28;
   background: white;
-  box-shadow: 0 6px 24px #004d5726;
+  box-shadow: 0 6px 24px #393d2826;
 }
 
 /* Saved grade outcomes retain contrast on both desktop rows and mobile cards. */

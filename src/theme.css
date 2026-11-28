@@ -1,16 +1,16 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --dark-page: #181a1b;
-  --dark-navigation: #1e2022;
-  --dark-card: #242628;
-  --dark-raised: #2d3032;
-  --dark-active: #36393c;
-  --dark-border: #3c4043;
-  --dark-control-border: #797d81;
-  --dark-text: #f1f2f3;
-  --dark-muted: #a5a8ac;
-  --dark-primary: #3678ad;
-  --dark-accent: #83b9e1;
+  --dark-page: #211f1a;
+  --dark-navigation: #29271f;
+  --dark-card: #302e26;
+  --dark-raised: #3a382e;
+  --dark-active: #484638;
+  --dark-border: #555243;
+  --dark-control-border: #918d79;
+  --dark-text: #f5f2e8;
+  --dark-muted: #c3bfaf;
+  --dark-primary: #625d30;
+  --dark-accent: #e0c879;
   --dark-present: #9ed3ae;
   --dark-absent: #ef7777;
   --dark-excused: #efc17e;
@@ -85,7 +85,7 @@
 }
 :root[data-theme='dark'] .primary:hover,
 :root[data-theme='dark'] .home-actions .home-primary:hover {
-  background: #2d6695;
+  background: #484728;
 }
 :root[data-theme='dark'] input[type='checkbox'] {
   accent-color: var(--dark-primary);
@@ -270,8 +270,8 @@
   width: 100%;
 }
 .home-footer .theme-select select {
-  background: #004d57;
-  border-color: #b9dcdf;
+  background: #393d28;
+  border-color: #d3c9a0;
   color: white;
 }
 @media (max-width: 400px) {

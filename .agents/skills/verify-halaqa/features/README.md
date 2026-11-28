@@ -1,6 +1,6 @@
 # Halaqa verification features
 
-Check the **أشبال** wordmark on the desktop and mobile home and notebook pages, the installed app's manifest and icons, and the English Ashbal name in sign-in and install actions. The homepage, theme and PWA tests exercise English and Arabic layouts.
+Check the **أشبال** wordmark and calligraphy on desktop and mobile home, sign-in and notebook pages. Verify the dark and light logo variants, browser favicon and PWA icons. The homepage, theme and PWA tests exercise English and Arabic layouts.
 
 The public homepage, sign-in and notebook screens have no development-release banner. `e2e/home.spec.ts` checks its absence in English/Arabic across page transitions and mobile overflow.
 

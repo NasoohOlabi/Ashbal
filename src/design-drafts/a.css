@@ -1,7 +1,7 @@
 ﻿.ashbal-a {
-  --a-ink: var(--ashbal-deep, #004d57);
-  --a-teal: var(--ashbal-teal, #007d8d);
-  --a-paper: var(--ashbal-cloud, #f5fafc);
+  --a-ink: var(--ashbal-deep, #393d28);
+  --a-teal: var(--ashbal-teal, #625d30);
+  --a-paper: var(--ashbal-cloud, #faf8ef);
   --a-line: #d0e3e9;
   --a-muted: #526f78;
   color: var(--a-ink);
@@ -177,7 +177,7 @@
 }
 .ashbal-a .a-entrance {
   padding: 24px 24px 16px;
-  background: var(--ashbal-sky, #cceaf2);
+  background: var(--ashbal-sky, #e9dfbb);
   border: 1px solid #b8dce5;
 }
 .ashbal-a .a-arch {

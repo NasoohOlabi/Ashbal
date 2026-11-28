@@ -22,7 +22,7 @@
   inset-inline-start: 8px;
   padding: 12px;
   color: #fff;
-  background: #004d57;
+  background: #393d28;
   transform: translateY(-200%);
 }
 .ashbal-drafts .ashbal-skip-link:focus {
@@ -49,20 +49,20 @@
   min-height: 44px;
   border: 0;
   padding: 8px 12px;
-  color: #004d57;
+  color: #393d28;
   background: #fff;
   font: inherit;
   cursor: pointer;
 }
 .ashbal-drafts .ashbal-review-switch button[aria-pressed='true'] {
   color: #fff;
-  background: #004d57;
+  background: #393d28;
 }
 .ashbal-drafts .ashbal-review-controls a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #004d57;
+  color: #393d28;
   font-size: 0.875rem;
   text-underline-offset: 3px;
 }

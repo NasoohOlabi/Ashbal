@@ -67,7 +67,7 @@ test('public Midad homepage is bilingual, phone friendly and separate from the a
   await expect(page.locator('.ashbal-home')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0)
   await expect(page.locator('.ashbal-logo')).toHaveText(['أشبال', 'أشبال'])
-  await expect(page.locator('.ashbal-logo img')).toHaveCount(0)
+  await expect(page.locator('.ashbal-logo img')).toHaveCount(4)
   await expect(page.locator('.workspace')).toHaveCount(0)
   await expect(page).toHaveTitle('Ashbal · Quran recitation course')
   await expect(

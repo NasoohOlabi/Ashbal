@@ -10,12 +10,12 @@
 }
 
 .summary-insights-meter::-webkit-meter-optimum-value {
-  background: #007d8d;
+  background: #625d30;
   border-radius: 999px;
 }
 
 .summary-insights-meter::-moz-meter-bar {
-  background: #007d8d;
+  background: #625d30;
   border-radius: 999px;
 }
 

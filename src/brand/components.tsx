@@ -1,7 +1,21 @@
+import { brandAsset } from './assets'
+
 export function AshbalLogo() {
   return (
     <span className="ashbal-logo" lang="ar" dir="rtl">
-      أشبال
+      <span>أشبال</span>
+      <img
+        className="ashbal-mark ashbal-mark-light"
+        src={brandAsset('mark-light.png')}
+        alt=""
+        loading="lazy"
+      />
+      <img
+        className="ashbal-mark ashbal-mark-dark"
+        src={brandAsset('mark-dark.png')}
+        alt=""
+        loading="lazy"
+      />
     </span>
   )
 }

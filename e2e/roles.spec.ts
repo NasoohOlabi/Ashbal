@@ -501,7 +501,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(studentsSection).toHaveAttribute('aria-current', 'page')
   await page.goBack()
   await expect(accountsSection).toHaveAttribute('aria-current', 'page')
-  await expect(accountsSection).toHaveCSS('border-block-end-color', 'rgb(0, 125, 141)')
+  await expect(accountsSection).toHaveCSS('border-block-end-color', 'rgb(98, 93, 48)')
   await expectSettingsLayout(settingsSections, false)
   await expect(page.getByText('admin@example.test')).toHaveCount(0)
   await expect(page.getByLabel('Role').filter({ visible: true })).toHaveCount(0)
@@ -562,7 +562,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   ).toBeVisible()
   await clickAccountAction(page, 'داكن')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(arabicAccounts).toHaveCSS('border-block-end-color', 'rgb(131, 185, 225)')
+  await expect(arabicAccounts).toHaveCSS('border-block-end-color', 'rgb(224, 200, 121)')
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await accountSummary.focus()

@@ -1,12 +1,12 @@
 .ashbal-b {
-  --wb-ink: #133f46;
-  --wb-teal: #004d57;
-  --wb-aqua: #007d8d;
-  --wb-line: #dce9eb;
+  --wb-ink: #343a28;
+  --wb-teal: #393d28;
+  --wb-aqua: #625d30;
+  --wb-line: #e5e1d0;
   display: flex;
   min-height: 100%;
   color: var(--wb-ink);
-  background: #f5fafc;
+  background: #faf8ef;
   text-align: start;
 }
 .ashbal-b * {
@@ -22,12 +22,12 @@
   cursor: pointer;
 }
 .ashbal-b :focus-visible {
-  outline: 3px solid #00a7b5;
+  outline: 3px solid #9a803c;
   outline-offset: 3px;
 }
 .ashbal-b .wb-rail {
   flex: 0 0 218px;
-  background: #004d57;
+  background: #393d28;
   color: #fff;
   padding: 30px 18px 22px;
   display: flex;
@@ -44,7 +44,7 @@
   max-height: 48px;
 }
 .ashbal-b .wb-brand > .wb-brand-subtitle {
-  color: #b8d9dd;
+  color: #ddd3ae;
   font-size: 12px;
 }
 .ashbal-b .wb-rail nav {
@@ -55,7 +55,7 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #c4e0e2;
+  color: #eee6d0;
   min-height: 48px;
   padding: 0 14px;
   display: flex;
@@ -64,13 +64,13 @@
   text-align: start;
 }
 .ashbal-b .wb-rail nav button.is-active {
-  background: #176571;
+  background: #555a39;
   color: white;
-  box-shadow: inset 4px 0 #55d4d7;
+  box-shadow: inset 4px 0 #d5b85f;
   font-weight: 700;
 }
 .ashbal-b[dir='rtl'] .wb-rail nav button.is-active {
-  box-shadow: inset -4px 0 #55d4d7;
+  box-shadow: inset -4px 0 #d5b85f;
 }
 .ashbal-b .wb-rail-foot {
   display: flex;
@@ -78,7 +78,7 @@
   align-items: center;
   margin-top: auto;
   padding: 22px 8px 0;
-  border-top: 1px solid #34727a;
+  border-top: 1px solid #737755;
 }
 .ashbal-b .wb-avatar,
 .ashbal-b .wb-person-avatar {
@@ -90,8 +90,8 @@
 .ashbal-b .wb-avatar {
   width: 40px;
   height: 40px;
-  background: #cceaf2;
-  color: #004d57;
+  background: #e9dfbb;
+  color: #393d28;
   font-weight: 700;
 }
 .ashbal-b .wb-rail-foot strong,
@@ -99,7 +99,7 @@
   display: block;
 }
 .ashbal-b .wb-rail-foot small {
-  color: #b8d9dd;
+  color: #ddd3ae;
   margin-top: 3px;
 }
 .ashbal-b .wb-main {
@@ -114,7 +114,7 @@
   justify-content: space-between;
   gap: 15px;
   align-items: center;
-  color: #608087;
+  color: #787b69;
   font-size: 13px;
 }
 .ashbal-b .wb-topline > span:first-child span {
@@ -129,7 +129,7 @@
 .ashbal-b .wb-sample > span {
   width: 7px;
   height: 7px;
-  background: #00a7b5;
+  background: #9a803c;
   border-radius: 50%;
 }
 .ashbal-b .wb-welcome {
@@ -140,7 +140,7 @@
   padding: 32px 0 26px;
 }
 .ashbal-b .wb-welcome p {
-  color: #007d8d;
+  color: #625d30;
   font-size: 13px;
   font-weight: 700;
   margin: 0 0 7px;
@@ -152,7 +152,7 @@
   margin: 0;
 }
 .ashbal-b h1 {
-  color: #004d57;
+  color: #393d28;
   font-size: clamp(25px, 2.4vw, 34px);
   line-height: 1.3;
 }
@@ -199,7 +199,7 @@
 .ashbal-b .wb-notes,
 .ashbal-b .wb-overview {
   background: #fff;
-  border: 1px solid #deebed;
+  border: 1px solid #e8e4d4;
   border-radius: 13px;
   padding: 24px;
 }
@@ -211,7 +211,7 @@
   margin-bottom: 22px;
 }
 .ashbal-b h2 {
-  color: #064e58;
+  color: #43472d;
   font-size: 18px;
   line-height: 1.4;
 }
@@ -223,14 +223,14 @@
 .ashbal-b .wb-count {
   white-space: nowrap;
   background: #e8f6f7;
-  color: #007d8d;
+  color: #625d30;
   padding: 6px 10px;
   border-radius: 20px;
   font-size: 12px;
   font-weight: 700;
 }
 .ashbal-b .wb-search {
-  border: 1px solid #dce9eb;
+  border: 1px solid #e5e1d0;
   border-radius: 8px;
   display: flex;
   align-items: center;
@@ -275,13 +275,13 @@
 .ashbal-b .wb-person-avatar {
   width: 35px;
   height: 35px;
-  color: #007d8d;
-  background: #e7f5f6;
+  color: #625d30;
+  background: #f1efdf;
   font-size: 14px;
 }
 .ashbal-b .wb-row select {
   min-width: 112px;
-  color: #007d8d;
+  color: #625d30;
   background: #f4fbfb;
   border-color: #d6ebec;
   font-size: 16px;
@@ -292,7 +292,7 @@
   flex-wrap: wrap;
   gap: 14px;
   margin-top: 20px;
-  color: #007d8d;
+  color: #625d30;
   font-size: 13px;
 }
 .ashbal-b .wb-button,
@@ -308,7 +308,7 @@
   gap: 8px;
   align-items: center;
   color: #fff;
-  background: #007d8d;
+  background: #625d30;
 }
 .ashbal-b .wb-secondary {
   color: #006e7c;
@@ -330,13 +330,13 @@
 .ashbal-b .wb-metrics div {
   display: grid;
   gap: 5px;
-  border-inline-start: 2px solid #d4eff0;
+  border-inline-start: 2px solid #e8e2c9;
   padding-inline-start: 10px;
 }
 .ashbal-b .wb-metrics strong {
   font-size: 24px;
   line-height: 1;
-  color: #004d57;
+  color: #393d28;
 }
 .ashbal-b .wb-metrics span {
   font-size: 12px;
@@ -347,7 +347,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  color: #007d8d;
+  color: #625d30;
   background: #e7f6f7;
   border-radius: 10px;
   width: 42px;
@@ -410,7 +410,7 @@
   margin-bottom: 5px;
 }
 .ashbal-b .wb-next strong {
-  color: #07545d;
+  color: #43472d;
   font-size: 14px;
 }
 .ashbal-b .wb-summary-line {
@@ -423,7 +423,7 @@
   font-size: 14px;
 }
 .ashbal-b .wb-status {
-  color: #007d8d;
+  color: #625d30;
   font-size: 13px;
 }
 .ashbal-b .wb-empty {
@@ -479,7 +479,7 @@
   }
   .ashbal-b .wb-rail nav button.is-active,
   .ashbal-b[dir='rtl'] .wb-rail nav button.is-active {
-    box-shadow: inset 0 -3px #55d4d7;
+    box-shadow: inset 0 -3px #d5b85f;
     border-radius: 8px 8px 0 0;
   }
   .ashbal-b .wb-rail-foot {
