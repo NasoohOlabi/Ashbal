@@ -18,9 +18,9 @@ if (!(Test-Path -LiteralPath $cargoRegistry)) { throw 'Run cargo fetch --locked 
 $stageName = 'image-' + [guid]::NewGuid().ToString('N')
 $stagePath = Join-Path $artifactRoot $stageName
 New-Item -ItemType Directory -Path $stagePath | Out-Null
-npm run typecheck
+bun run typecheck
 if ($LASTEXITCODE) { throw 'The frontend typecheck failed.' }
-npm exec -- vite build --outDir "$stagePath/dist"
+bun x --no-install vite build --outDir "$stagePath/dist"
 if ($LASTEXITCODE) { throw 'The frontend build failed.' }
 node scripts/precompress-assets.mjs "$stagePath/dist"
 if ($LASTEXITCODE) { throw 'Asset precompression failed.' }

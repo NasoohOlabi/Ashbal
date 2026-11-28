@@ -10,7 +10,7 @@ Teacher access and student profile fields are documented in `docs/assigned-roste
 
 For role approval, roster import or access withdrawal, follow the private-input CLI in `docs/railway-setup.md`.
 
-Use PowerShell, Bun 1.3.0 for dependencies, and Node.js 24 with npm 11 for scripts. No worktrees without asking. Keep responses concise. This file is the canonical instruction source for every agent; host-specific instruction files only point here.
+Use PowerShell and Bun 1.3.0 for dependencies and tooling commands. Keep Node.js 24 available for development tools that require it. No worktrees without asking. Keep responses concise. This file is the canonical instruction source for every agent; host-specific instruction files only point here.
 
 ## Agent routing
 
@@ -24,7 +24,7 @@ Prefer familiar icons for buttons such as Export. Give icon buttons a localized 
 
 ## Validation and safety
 
-- Run `npm run verify` before completing any repository change. For UI changes use `.agents/skills/verify-halaqa/SKILL.md` and the affected feature map. Run `npm run verify:release` before stable promotion/publication. Fix failed checks; document provider checks that cannot run locally.
+- Run `bun run verify` before completing any repository change. For UI changes use `.agents/skills/verify-halaqa/SKILL.md` and the affected feature map. Run `bun run verify:release` before stable promotion/publication. Fix failed checks; document provider checks that cannot run locally.
 - Append events only. Teacher transport permits GET and POST. Corrections reference existing event IDs. Projection uses database sequence order, never device clocks.
 - Attendance choices and totals are Present, Absent and Excused. Project legacy early/late marks as Present while preserving original event payloads and exact retry identity.
 - Parse external data with Zod. Use named payload variants and derive types from schemas. Single quotes, no semicolons; React functions and hooks; Tailwind for the teacher UI.

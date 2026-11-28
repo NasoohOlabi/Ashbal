@@ -54,14 +54,14 @@ try {
   $env:TEST_RAILWAY_DATABASE_URL = $env:DATABASE_URL_UNPOOLED
   $env:TEST_LM_STUDIO_ORIGIN = $modelOriginValue
   [Environment]::SetEnvironmentVariable('TEST_TELEGRAM_AGENT_QUESTION', $Question, 'Process')
-  & npm run db:migrate
+  & bun run db:migrate
   if ($LASTEXITCODE -ne 0) { throw 'Application migrations failed.' }
 
   # The JSON report distinguishes a passing test from a suite skipped by its environment gate.
   $errorPreference = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   try {
-    $output = & npm test -- tests/telegram-agent-live-integration.test.ts --reporter=default --reporter=json "--outputFile.json=$reportPath" 2>&1
+    $output = & bun run test tests/telegram-agent-live-integration.test.ts --reporter=default --reporter=json "--outputFile.json=$reportPath" 2>&1
     $testExitCode = $LASTEXITCODE
   } finally {
     $ErrorActionPreference = $errorPreference

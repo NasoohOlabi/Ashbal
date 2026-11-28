@@ -75,6 +75,6 @@ docker compose --env-file .local/ashbal-dev.env restart web
 docker compose --env-file .local/ashbal-dev.env down
 ```
 
-Run `npm run verify` for repository checks and `npm run verify:ui` for synthetic browser coverage. [Contributing guide](CONTRIBUTING.md) · [Browser verification](.agents/skills/verify-halaqa/SKILL.md)
+Run `bun run verify` for repository checks and `bun run verify:ui` for synthetic browser coverage. [Contributing guide](CONTRIBUTING.md) · [Browser verification](.agents/skills/verify-halaqa/SKILL.md)
 
 **Status** · v0.1.0 in development. Verified changes deploy from `main` to Railway. [Releases](docs/releases.md) · [Security](SECURITY.md)

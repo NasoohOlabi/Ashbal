@@ -90,7 +90,7 @@ services:
     command:
       - sh
       - -ec
-      - bun install --frozen-lockfile --ignore-scripts && exec npm exec -- vite --host 0.0.0.0
+      - bun install --frozen-lockfile --ignore-scripts && exec bun x --no-install vite --host 0.0.0.0
     healthcheck:
       test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:5173/health']
       interval: 3s
