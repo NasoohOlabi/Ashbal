@@ -183,10 +183,9 @@
 
 @media (max-width: 480px) {
   .workspace-sections {
-    gap: 0;
+    column-gap: 0.25rem;
   }
   .workspace-sections :is(a, button) {
-    padding-inline: 0.125rem;
     font-size: clamp(0.75rem, 3.25vw, 0.875rem);
   }
   .course-sections-full-label {

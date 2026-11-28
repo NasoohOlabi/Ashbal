@@ -3022,3 +3022,9 @@ Synthetic English and Arabic browser fixtures separate named assignments from hi
 The owner requested Grok 4.7 design input, a more detailed lantern and subtle movement. The redesign uses the recommended workspace-wide indigo sky and dawn horizon, with an illustrated brass lantern beside the title and solid surfaces for section links, actions and records. The lantern sways once over four seconds and stays still with reduced motion. The lantern uses transparent PNG so the existing artifact checks and offline cache include it.
 
 All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
+
+## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Space workspace subtabs
+
+The owner reported that the Points subtabs read like one sentence on a phone. The shared line-style navigation now keeps 6px of inline padding on each side and 4px between controls at narrow widths. This also separates labels in Attendance, Settings, course sections and the student view switcher. The public header, main workspace navigation, and standalone history and memorization controls already have separately spaced controls.
+
+The Chromium regression check reproduced a 4px gap between Arabic Points labels at 320px. With the fix, all five shared rows meet the 12px label spacing and 44px touch target checks in Arabic and English at 320px and 1280px. Points and the five dawn course links each stay on one row. Browser verification uses synthetic records. Hosted checks and deployment readback are tracked by the PR.

@@ -314,45 +314,96 @@ test('lists saved pages with pagination and back refreshes the records after sav
   await expect(page.getByText('5 → 6', { exact: true })).toBeVisible()
 })
 
-test('workspace sections share the same line style', async ({ page }, testInfo) => {
-  await pointsFixtures(page)
-  await page.setViewportSize({
-    width: testInfo.project.name === 'mobile' ? 320 : 1280,
-    height: 844,
-  })
-  const style = async (trigger: Locator) => {
-    await expect(trigger).toBeVisible()
-    return trigger.evaluate((element) => {
-      const {
-        borderBlockEndColor,
-        borderBlockEndWidth,
-        fontSize,
-        fontWeight,
-        minHeight,
-        paddingInline,
-      } = getComputedStyle(element)
-      return {
-        borderBlockEndColor,
-        borderBlockEndWidth,
-        fontSize,
-        fontWeight,
-        minHeight,
-        paddingInline,
-      }
+for (const ar of [false, true]) {
+  test(`workspace sections keep labels separate in ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, testInfo) => {
+    await pointsFixtures(page, { courses: [{ id: courseId, name: 'رجال الفجر', open: true }] })
+    if (ar) await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+    await page.setViewportSize({
+      width: testInfo.project.name === 'mobile' ? 320 : 1280,
+      height: 844,
     })
-  }
-  await page.goto('/?page=app&view=points')
-  await expect(page.getByRole('tablist', { name: 'Points forms' })).toHaveAttribute(
-    'data-variant',
-    'line',
-  )
-  const line = await style(page.getByRole('tab', { name: 'Pages', selected: true }))
-  expect(line.borderBlockEndWidth).toBe('3px')
-  expect(line.minHeight).toBe('44px')
-  await page.getByRole('button', { name: 'Attendance', exact: true }).click()
-  expect(await style(page.getByRole('button', { name: 'Session', exact: true }))).toEqual(line)
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  expect(await style(page.getByRole('link', { name: 'Accounts', exact: true }))).toEqual(line)
-  await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
-  expect(await style(page.getByRole('link', { name: 'Manage course students' }))).toEqual(line)
-})
+    const style = async (trigger: Locator) => {
+      await expect(trigger).toBeVisible()
+      return trigger.evaluate((element) => {
+        const {
+          borderBlockEndColor,
+          borderBlockEndWidth,
+          fontSize,
+          fontWeight,
+          minHeight,
+          paddingInline,
+        } = getComputedStyle(element)
+        return {
+          borderBlockEndColor,
+          borderBlockEndWidth,
+          fontSize,
+          fontWeight,
+          minHeight,
+          paddingInline,
+        }
+      })
+    }
+    const checkSpacing = async (items: Locator, count: number, wrap = false) => {
+      await expect(items).toHaveCount(count)
+      await items.first().scrollIntoViewIfNeeded()
+      const bounds = await items.evaluateAll((elements) =>
+        elements.map((element) => {
+          const { left, right, top, width, height } = element.getBoundingClientRect()
+          const label = document.createRange()
+          label.selectNodeContents(element)
+          const text = label.getBoundingClientRect()
+          return { left, right, top, width, height, textLeft: text.left, textRight: text.right }
+        }),
+      )
+      const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
+      if (!wrap) expect(new Set(bounds.map(({ top }) => top)).size).toBe(1)
+      for (const [index, item] of bounds.entries()) {
+        expect(item.left).toBeGreaterThanOrEqual(0)
+        expect(item.right).toBeLessThanOrEqual(viewportWidth)
+        expect(Math.min(item.width, item.height)).toBeGreaterThanOrEqual(44)
+        const next = bounds[index + 1]
+        if (next && next.top === item.top) {
+          const gap = ar ? item.textLeft - next.textRight : next.textLeft - item.textRight
+          expect(gap).toBeGreaterThanOrEqual(12)
+        }
+      }
+    }
+
+    await page.goto('/?page=app&view=points')
+    const points = page.getByRole('tablist', { name: ar ? 'نماذج النقاط' : 'Points forms' })
+    await expect(points).toHaveAttribute('data-variant', 'line')
+    const line = await style(points.getByRole('tab', { selected: true }))
+    expect(line.borderBlockEndWidth).toBe('3px')
+    expect(line.minHeight).toBe('44px')
+    await checkSpacing(points.getByRole('tab'), 3)
+
+    await page.getByRole('button', { name: ar ? 'الحضور' : 'Attendance', exact: true }).click()
+    const attendance = page.getByRole('navigation', {
+      name: ar ? 'صفحات الحضور' : 'Attendance pages',
+    })
+    expect(
+      await style(attendance.getByRole('button', { name: ar ? 'الجلسة' : 'Session' })),
+    ).toEqual(line)
+    await checkSpacing(attendance.getByRole('button'), 2)
+
+    await page.getByRole('button', { name: ar ? 'الإعدادات' : 'Settings', exact: true }).click()
+    const settings = page.getByRole('navigation', {
+      name: ar ? 'أقسام الإعدادات' : 'Settings sections',
+    })
+    expect(await style(settings.getByRole('link', { name: ar ? 'الحسابات' : 'Accounts' }))).toEqual(
+      line,
+    )
+    await checkSpacing(settings.getByRole('link'), 7, true)
+
+    await page.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true }).click()
+    const roster = page.getByRole('navigation', { name: ar ? 'عرض الطلاب' : 'Student view' })
+    await checkSpacing(roster.getByRole('link'), 2)
+
+    await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
+    const course = page.getByRole('navigation', { name: ar ? 'أقسام الدورة' : 'Course sections' })
+    await expect(course.locator('[aria-current="page"]')).toHaveCSS('border-block-end-width', '3px')
+    await checkSpacing(course.getByRole('link'), 5)
+  })
+}
