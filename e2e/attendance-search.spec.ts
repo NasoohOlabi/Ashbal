@@ -34,6 +34,42 @@ test('linked Arabic attendance search shows only the assigned group name in a pi
 })
 
 for (const language of ['en', 'ar']) {
+  test(`attendance buttons stay in place when Edit appears and disappears in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const ar = language === 'ar'
+    const name = ar ? 'كريم تجريبي' : 'Mira Haddad'
+    await page.addInitScript((locale) => {
+      localStorage.setItem('halaqa-language-preference', locale)
+    }, language)
+    await mockSyntheticNotebook(page, { names: ['Sample Student', name] })
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
+    await page.goto(`/?page=app&tab=attendance&course=${courseId}&q=${encodeURIComponent(name)}`)
+
+    const row = page.locator('.attendance-table tbody tr')
+    const marks = row.getByRole('group')
+    const present = marks.getByRole('button', { name: ar ? 'حاضر' : 'present', exact: true })
+    const edit = row.getByRole('button', { name: ar ? /تصحيح العلامة/ : /Correct this mark/ })
+    await expect(present).toHaveAttribute('aria-pressed', 'false')
+    await expect(edit).toBeHidden()
+    const original = await marks.boundingBox()
+    if (!original) throw new Error('Attendance buttons are hidden')
+
+    await present.click()
+    await expect(edit).toBeVisible()
+    expect((await marks.boundingBox())?.x).toBe(original.x)
+    const pencil = await edit.boundingBox()
+    if (!pencil) throw new Error('Attendance correction is hidden')
+    expect(pencil.x).toBeGreaterThanOrEqual(original.x + original.width)
+    expect(pencil.width).toBeGreaterThanOrEqual(44)
+    expect(pencil.height).toBeGreaterThanOrEqual(44)
+
+    await present.click()
+    await expect(present).toHaveAttribute('aria-pressed', 'false')
+    await expect(edit).toBeHidden()
+    expect((await marks.boundingBox())?.x).toBe(original.x)
+  })
+
   test(`search and mark attendance directly in ${language}`, async ({ page }, testInfo) => {
     const ar = language === 'ar'
     const mobile = testInfo.project.name === 'mobile'
@@ -63,6 +99,7 @@ for (const language of ['en', 'ar']) {
       `${ar ? 'الحضور' : 'Attendance'} · Synthetic course`,
     )
     await expect(page.locator('.workspace-count')).toHaveCount(0)
+    await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()
     const initialRow = page.locator('tbody tr').filter({ has: attendance(names[0]) })
     await expect(initialRow.locator('td')).toHaveCount(2)
@@ -74,6 +111,7 @@ for (const language of ['en', 'ar']) {
     }
     await search.pressSequentially(term)
     await expect(search).toBeFocused()
+    await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toHaveCount(0)
     await expect(attendance(names[2])).toHaveCount(0)
     const matches = page.getByRole('group', { name: groupLabel })
@@ -126,6 +164,7 @@ for (const language of ['en', 'ar']) {
     await expect(toast).toHaveCount(0)
 
     await search.fill('zzzzzz')
+    await expect(search).toHaveCSS('direction', 'ltr')
     await expect(
       page.getByText(ar ? 'لا يوجد طلاب مطابقون.' : 'No matching students.', { exact: true }),
     ).toBeVisible()
@@ -139,6 +178,7 @@ for (const language of ['en', 'ar']) {
     await page.getByRole('button', { name: ar ? 'مسح البحث' : 'Clear search', exact: true }).click()
     await expect(search).toBeFocused()
     await expect(search).toBeEmpty()
+    await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()
     await expect(attendance(names[2])).toBeVisible()
     if (mobile) {

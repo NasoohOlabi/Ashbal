@@ -3051,6 +3051,14 @@ Synthetic browser checks passed for the course-scoped list, legacy Settings link
 
 The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
 
+## 2026-11-28 22:41 Asia/Damascus (UTC+03:00) - Align the attendance search placeholder
+
+The Arabic attendance search placeholder appeared on the left. An empty field now inherits the page direction, including after clearing the search. Entered names still use automatic text direction.
+
+The new browser assertion reproduced the Arabic failure in desktop and emulated-phone Chromium. The search scenarios passed in Arabic and English with a synthetic roster. The release gate passed with 158 unit and 287 browser tests before the branch incorporated the dawn theme from `main`. PR #19 tracks verification of the combined changes and delivery.
+
+One hosted run failed a touch-target assertion on Arabic sign-in. The CI screenshot shows the settled layout, and the same test passed 12 consecutive local mobile runs. All hosted checks passed on `2ceecbd` and `5e8b05a`. PR #21 later updated the sign-in assertion to wait for the rendered controls.
+
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Space workspace subtabs
 
 The owner reported that the Points subtabs read like one sentence on a phone. The shared line-style navigation now keeps 4px of inline padding on each side and 4px between controls at narrow widths. This also separates labels in Attendance, Settings, course sections and the student view switcher. The public header, main workspace navigation, and standalone history and memorization controls already have separately spaced controls.
@@ -3076,3 +3084,9 @@ All 12 focused Chromium checks passed with synthetic accounts and records. They 
 The owner reported that the waiting banner flashed during attendance saves and moved the page. Online changes pending for 1.2 seconds show a toast with **My changes**. Changes needing review appear immediately, and settled changes clear the waiting toast. Confirmed saves share one toast after 600 milliseconds without another save.
 
 `bun run verify:release` passed at `30fbd31` with 158 core and 291 browser cases. Synthetic browser checks cover rapid saves, held delivery, stable layout and the route to pending changes. The PR tracks hosted checks and the exact-main Railway deployment.
+
+## 2026-11-28 23:35 Asia/Damascus (UTC+03:00) - Keep attendance buttons in place
+
+The owner asked to move Edit to the right and stop the attendance buttons shifting after a tap. Rows that support corrections reserve space on the right for the pencil in English and Arabic. Saving or clearing a mark keeps the segments in the same horizontal position.
+
+The desktop and 320px phone browser regression checks the change with synthetic records in both languages. The local release gate passed with 158 core tests and 295 browser tests before updating to current `main`. The PR records checks on the updated branch and Railway verification.
