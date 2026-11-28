@@ -113,12 +113,208 @@
 .home-error {
   color: #a02b31;
 }
-.home-photo {
-  display: block;
+.home-race {
   min-width: 0;
-  width: 100%;
-  height: auto;
+  border: 1px solid #c9b981;
   border-radius: 12px;
+  padding: 20px;
+  background: linear-gradient(#f7f1df, #efe4c4);
+  color: #474b2c;
+}
+.home-race-heading {
+  position: relative;
+  border-bottom: 1px solid #c9b981;
+  padding-block-end: 12px;
+  padding-inline-end: 48px;
+  margin-bottom: 10px;
+}
+.home-race-heading p {
+  margin: 0 0 3px;
+  color: #76662f;
+  font-weight: 700;
+}
+.ashbal-home .home-race h2,
+:root[data-theme='dark'] .ashbal-home .home-race h2 {
+  margin: 0;
+  color: #3e452a;
+  font-size: 1.35rem;
+}
+.home-race-replay {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #b7a66c;
+  border-radius: 50%;
+  color: #4b5030;
+  background: transparent;
+  cursor: pointer;
+}
+[dir='rtl'] .home-race-replay svg {
+  transform: scaleX(-1);
+}
+.home-race-lanes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.home-race-lanes li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 2.5rem;
+  gap: 8px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.home-race-rank {
+  color: #76662f;
+}
+.home-race-total {
+  text-align: end;
+  font-weight: 700;
+}
+.home-race-track {
+  position: relative;
+  min-width: 0;
+  height: 35px;
+  border-bottom: 1px solid #c8bc92;
+  margin-inline-end: 4px;
+}
+.home-race-track::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  width: 2px;
+  height: 29px;
+  background: #aa8842;
+}
+.home-race-track::before {
+  content: '';
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 4px;
+  width: 9px;
+  height: 7px;
+  background: #b69751;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 70%, 25% 50%, 0 30%);
+}
+.home-race-horse-position {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 1px;
+  width: 38px;
+  height: 28px;
+}
+.home-race-horse {
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  width: 24px;
+  height: 11px;
+  border-radius: 45% 40% 35% 40%;
+  background: #62683c;
+}
+.home-race-horse::before {
+  content: '';
+  position: absolute;
+  right: -4px;
+  bottom: 4px;
+  width: 8px;
+  height: 15px;
+  background: #62683c;
+  transform: skew(-18deg);
+}
+.home-race-horse::after {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-top: 3px solid #62683c;
+  transform: rotate(-30deg);
+}
+.home-race-horse-head {
+  position: absolute;
+  right: -9px;
+  top: -6px;
+  width: 10px;
+  height: 7px;
+  border-radius: 40% 45% 55% 25%;
+  background: #62683c;
+}
+.home-race-horse-head::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 1px;
+  width: 3px;
+  height: 5px;
+  background: #62683c;
+  transform: rotate(-20deg);
+}
+.home-race-horse-leg,
+.home-race-horse-leg::after {
+  position: absolute;
+  top: 8px;
+  width: 3px;
+  height: 10px;
+  background: #62683c;
+  transform-origin: top;
+}
+.home-race-horse-leg {
+  left: 5px;
+  transform: rotate(16deg);
+}
+.home-race-horse-leg::after {
+  content: '';
+  top: 0;
+  left: 14px;
+  transform: rotate(-30deg);
+}
+[dir='rtl'] .home-race-horse {
+  transform: scaleX(-1);
+  transform-origin: 15px center;
+}
+.home-race-running .home-race-horse {
+  animation: home-horse-stride 0.22s ease-in-out infinite alternate;
+}
+.home-race-running .home-race-horse-leg {
+  animation: home-horse-gallop 0.22s ease-in-out infinite alternate;
+}
+@keyframes home-horse-gallop {
+  to {
+    transform: rotate(-35deg);
+  }
+}
+@keyframes home-horse-stride {
+  to {
+    translate: 0 -2px;
+  }
+}
+.home-race-lanes progress {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.home-race-status {
+  margin: 20px 0;
+}
+.home-race-caption {
+  margin: 14px 0 0;
+  color: #665b35;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-race-running :is(.home-race-horse, .home-race-horse-leg) {
+    animation: none;
+  }
 }
 .home-notice {
   margin: 0;

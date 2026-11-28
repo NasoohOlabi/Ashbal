@@ -34,6 +34,7 @@ mod oauth_dpop;
 mod oauth_grant;
 mod oauth_private_jwt;
 mod production_db;
+mod public_attendance;
 mod roster_admin;
 mod session_identity;
 mod staff_reads;

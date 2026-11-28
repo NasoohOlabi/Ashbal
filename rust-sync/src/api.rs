@@ -69,6 +69,7 @@ pub(crate) struct Api {
     secret: Arc<str>,
     secure: bool,
     telegram_worker_secret: Option<Arc<str>>,
+    public_attendance: Arc<tokio::sync::Mutex<crate::public_attendance::Cache>>,
 }
 
 pub(crate) fn create(
@@ -95,6 +96,7 @@ pub(crate) fn create(
         secret,
         secure: origin.starts_with("https://"),
         telegram_worker_secret: telegram_worker_secret.map(Into::into),
+        public_attendance: Arc::default(),
     })
 }
 
@@ -113,6 +115,7 @@ impl Api {
             .route("/api/memorization", any(handle))
             .route("/api/notebook", any(handle))
             .route("/api/student/attendance", any(handle))
+            .route("/api/public/dawn-attendance", get(public_dawn_attendance))
             .route("/api/admin", any(handle))
             .route(REPLAY_PATH, any(handle))
             .route(RETIRED_DIAGNOSTICS_PATH, any(handle))
@@ -163,6 +166,10 @@ impl Api {
         };
         !grant.requires_setup() && tx.commit().await.is_ok()
     }
+}
+
+async fn public_dawn_attendance(State(state): State<Api>) -> Response {
+    crate::public_attendance::response(&state.pool, &state.public_attendance).await
 }
 
 async fn current_session(State(state): State<Api>, request: Request) -> Response {

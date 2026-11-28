@@ -3022,3 +3022,11 @@ Synthetic English and Arabic browser fixtures separate named assignments from hi
 The owner requested Grok 4.7 design input, a more detailed lantern and subtle movement. The redesign uses the recommended workspace-wide indigo sky and dawn horizon, with an illustrated brass lantern beside the title and solid surfaces for section links, actions and records. The lantern sways once over four seconds and stays still with reduced motion. The lantern uses transparent PNG so the existing artifact checks and offline cache include it.
 
 All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
+
+## 2026-11-28 23:01 Asia/Damascus (UTC+03:00) - Highlight dawn attendance on the homepage
+
+The owner asked to replace the homepage photo with a top-ten attendance race for **رجال الفجر**, consulted Grok 4.7, and asked for earlier check-ins to break tied totals. Animated horses run once into the anonymous standings when the board comes into view. Replay uses the same scores. Reduced motion shows the standings at rest. The read-only endpoint publishes only rank and present-day total. It compares the earliest surviving Present mark saved on the latest session date in Asia/Damascus to order equal totals.
+
+Ten focused Chromium checks passed in English and Arabic on desktop and emulated phone widths. A disposable PostgreSQL regression covered corrected counts, tie order and course scope. The Rust HTTP endpoint returned rank and total for synthetic fixtures and rejected POST. The broader local Rust/Node parity run timed out on a request, so the PR's production-image gate tracks that check.
+
+The preceding lantern change merged in [PR #17](https://github.com/NasoohOlabi/Ashbal/pull/17). Railway deployed `f786b6c` as `5d48c579-bddf-4458-8656-3e42311712c4`. Health passed and all four synthetic course scenarios passed against the deployed frontend.
