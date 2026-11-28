@@ -3036,3 +3036,9 @@ The owner asked to replace the homepage photo with a top-ten attendance race for
 Ten focused Chromium checks passed in English and Arabic on desktop and emulated phone widths. A disposable PostgreSQL regression covered corrected counts, tie order and course scope. The Rust HTTP endpoint returned rank and total for synthetic fixtures and rejected POST. The broader local Rust/Node parity run timed out on a request, so the PR's production-image gate tracks that check.
 
 The preceding lantern change merged in [PR #17](https://github.com/NasoohOlabi/Ashbal/pull/17). Railway deployed `f786b6c` as `5d48c579-bddf-4458-8656-3e42311712c4`. Health passed and all four synthetic course scenarios passed against the deployed frontend.
+
+## 2026-11-28 23:16 Asia/Damascus (UTC+03:00) - Update homepage race verification
+
+Two browser shards in [PR #25](https://github.com/NasoohOlabi/Ashbal/pull/25) failed after the homepage change. The verification preview now answers the public race request with an empty board. The PWA fixture checks synthetic online scores and the offline status, and install assertions target the install feedback. The mobile layout assertion waits for the final geometry at the existing 44px minimum and reports measured sizes on failure.
+
+Ten focused scenarios passed on desktop and an emulated phone. The production image job passed on the previous head. Verify reruns on the updated branch before deployment.
