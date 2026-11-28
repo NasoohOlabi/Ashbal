@@ -208,14 +208,17 @@ pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
     let teacher_directory = tx
         .query(
             "SELECT jsonb_build_object(
-                'teacherId',t.id::text,'name',t.name,
+                'teacherId',t.id::text,'name',t.name,'phone',t.phone,'email',t.email,'notes',t.notes,
                 'groups',COALESCE((SELECT jsonb_agg(g.name ORDER BY g.name,g.id)
                     FROM groups g WHERE g.teacher_id=t.id),'[]'::jsonb),
+                'rosterOnly',(t.auth_user_id LIKE 'ashbal:workbook-seed:%'
+                    OR t.auth_user_id LIKE 'ashbal:roster-teacher:%'),
                 'approvedAccess',COALESCE((t.active AND a.role='teacher' AND a.active
                     AND (t.expires_at IS NULL OR t.expires_at>now())
                     AND (a.expires_at IS NULL OR a.expires_at>now())),false))
              FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id
-             WHERE (t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR a.role='teacher')
+             WHERE (t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%' OR a.role='teacher')
+                AND t.archived_at IS NULL
                 AND a.role IS DISTINCT FROM 'administrator'
                 AND t.id <> $1::text::uuid
              ORDER BY t.name,t.id",

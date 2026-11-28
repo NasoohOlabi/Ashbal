@@ -68,6 +68,24 @@ const seed = {
 
 test('seed validation rejects duplicates, dangling credit, and an empty roster', () => {
   expect(validateSeed(seed).events).toHaveLength(5)
+  const legacy = validateSeed(seed)
+  expect(legacy.groups[0].courseId).toBe('f496b5a5-6fd8-4c21-8c1b-7301e27b6f80')
+  expect(legacy.courses.find((course) => course.id === legacy.groups[0].courseId)?.open).toBe(false)
+  expect(
+    validateSeed({ ...seed, groups: [{ ...seed.groups[0], courseId }] }).groups[0].courseId,
+  ).toBe(courseId)
+  expect(() =>
+    validateSeed({ ...seed, groups: [{ ...seed.groups[0], courseId: id(99) }] }),
+  ).toThrow('references')
+  expect(
+    validateSeed({
+      ...seed,
+      teachers: [
+        { ...seed.teachers[0], phone: '123', email: 'test@example.org', notes: 'Synthetic' },
+      ],
+    }).teachers[0].phone,
+  ).toBe('123')
+
   expect(
     validateSeed({ ...seed, groups: [{ ...seed.groups[0], teacherId: null }] }).groups[0].teacherId,
   ).toBeNull()

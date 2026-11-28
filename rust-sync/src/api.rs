@@ -15,6 +15,8 @@ use tokio_postgres::NoTls;
 
 #[path = "points_records.rs"]
 mod points_records;
+#[path = "teacher_profiles.rs"]
+mod teacher_profiles;
 
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
@@ -28,6 +30,9 @@ const WRITE_PATHS: &[&str] = &[
     "/api/points/cst",
     "/api/groups/save",
     "/api/groups/transfer",
+    "/api/groups/remove",
+    "/api/admin/teachers/save",
+    "/api/admin/teachers/remove",
     "/api/memorization/record",
     "/api/memorization/correct",
     "/api/events",
@@ -708,6 +713,11 @@ async fn authorized(
                     admin_accounts::InvitationDelivery::Browser(&state.secret),
                 )
                 .await?
+            } else if matches!(
+                path,
+                "/api/admin/teachers/save" | "/api/admin/teachers/remove"
+            ) {
+                teacher_profiles::write(&tx, path, &input).await?
             } else if matches!(path, "/api/admin/students" | "/api/admin/students/enroll") {
                 roster_admin::apply(&tx, path, input).await?
             } else if matches!(
@@ -735,7 +745,7 @@ async fn authorized(
         {
             let input = read_body(body).await?;
             match path {
-                "/api/groups/save" | "/api/groups/transfer"
+                "/api/groups/save" | "/api/groups/transfer" | "/api/groups/remove"
                     if grant.is_admin() && grant.can_read() =>
                 {
                     memorization::group_write(&tx, path, &input).await?

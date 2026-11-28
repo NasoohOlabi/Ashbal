@@ -5,9 +5,11 @@ const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
 const settingsSectionSchema = z
   .enum(['accounts', 'teachers', 'students', 'groups'])
   .catch('accounts')
-const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer'])
+const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
+const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
 export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
 export type RosterGroupView = z.infer<typeof rosterGroupViewSchema>
+export type RosterTeacherView = z.infer<typeof rosterTeacherViewSchema>
 export type Tab = z.infer<typeof tabSchema>
 export function today() {
   const date = new Date()
@@ -50,6 +52,9 @@ export function useQueryState() {
       z.enum(['pages', 'manual', 'cst']).safeParse(query.get('pointsView')).data ?? 'pages',
     rosterGroup: z.uuid().safeParse(query.get('rosterGroup')).data ?? '',
     rosterGroupView: rosterGroupViewSchema.safeParse(query.get('rosterGroupView')).data ?? 'list',
+    rosterTeacher: z.uuid().safeParse(query.get('rosterTeacher')).data ?? '',
+    rosterTeacherView:
+      rosterTeacherViewSchema.safeParse(query.get('rosterTeacherView')).data ?? 'list',
     rosterStudentStatus:
       studentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
     tab: explicitTab ?? 'dashboard',
@@ -92,6 +97,8 @@ const allowedKeys = new Set([
   'settingsSection',
   'rosterGroup',
   'rosterGroupView',
+  'rosterTeacher',
+  'rosterTeacherView',
   'rosterStudentStatus',
   'date',
   'from',

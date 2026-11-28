@@ -27,6 +27,8 @@ export function SettingsNavigation({
             settingsSection: id === 'teachers' || id === 'students' || id === 'groups' ? id : '',
             rosterGroup: '',
             rosterGroupView: '',
+            rosterTeacher: '',
+            rosterTeacherView: '',
             student: '',
             account: '',
             ...(id === 'courses'

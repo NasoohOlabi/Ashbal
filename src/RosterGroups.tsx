@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Plus, RefreshCw, Save, UserRoundCog, X } from 'lucide-react'
+import { ArrowRightLeft, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { z } from 'zod'
 import { accountFetch } from './accountRequest'
@@ -10,6 +10,7 @@ import { WorkspacePageHeader } from './WorkspacePageHeader'
 import './roster-groups.css'
 
 const groupsSchema = z.object({
+  courses: z.array(z.object({ id: z.uuid(), name: z.string() })).default([]),
   groups: z.array(
     z.object({
       id: z.uuid(),
@@ -17,6 +18,8 @@ const groupsSchema = z.object({
       teacherId: z.uuid().nullable(),
       teacherName: z.string().nullable(),
       studentIds: z.array(z.uuid()),
+      courseId: z.uuid(),
+      courseName: z.string(),
     }),
   ),
 })
@@ -43,11 +46,13 @@ export function RosterGroups({
   const { language } = useLanguage()
   const t = (en: string, ar: string) => (language === 'ar' ? ar : en)
   const [groups, setGroups] = useState<Group[]>([])
+  const [courses, setCourses] = useState<Person[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
-  const [name, setName] = useState('')
-  const [teacherId, setTeacherId] = useState('')
+  const [name, setName] = useState<string | null>(null)
+  const [teacherId, setTeacherId] = useState<string | null>(null)
+  const [courseId, setCourseId] = useState<string | null>(null)
   const [studentId, setStudentId] = useState('')
   const [destination, setDestination] = useState('')
   const [search, setSearch] = useState('')
@@ -58,8 +63,9 @@ export function RosterGroups({
   if (form !== currentForm) {
     setForm(currentForm)
     setDraftId(crypto.randomUUID())
-    setName('')
-    setTeacherId('')
+    setName(null)
+    setTeacherId(null)
+    setCourseId(null)
     setStudentId('')
     setDestination('')
     setSearch('')
@@ -68,14 +74,21 @@ export function RosterGroups({
   const readGroups = useCallback(async () => {
     const response = await accountFetch('/api/groups', userId)
     if (!response.ok) throw new Error('Groups request failed')
-    return groupsSchema.parse(await response.json()).groups
+    return groupsSchema.parse(await response.json())
   }, [userId])
-  const load = () => readGroups().then(setGroups)
+  const load = () =>
+    readGroups().then((result) => {
+      setGroups(result.groups)
+      setCourses(result.courses)
+    })
   useEffect(() => {
     let active = true
     void readGroups()
       .then((result) => {
-        if (active) setGroups(result)
+        if (active) {
+          setGroups(result.groups)
+          setCourses(result.courses)
+        }
       })
       .catch(() => {
         if (active) setError(true)
@@ -135,10 +148,7 @@ export function RosterGroups({
         <p>{t('Group not found.', 'المجموعة غير موجودة.')}</p>
       </section>
     )
-  const members = group ? students.filter((student) => group.studentIds.includes(student.id)) : []
   const selectedStudentGroup = groups.find((item) => item.studentIds.includes(studentId))
-  const assignedIds = new Set(groups.flatMap((item) => item.studentIds))
-  const unassigned = students.filter((student) => !assignedIds.has(student.id))
   return (
     <section className="roster-groups">
       {mode === 'list' && (
@@ -162,6 +172,7 @@ export function RosterGroups({
               <thead>
                 <tr>
                   <th>{t('Group', 'المجموعة')}</th>
+                  <th>{t('Course', 'الدورة')}</th>
                   <th>{t('Teacher', 'المعلم')}</th>
                   <th>{t('Students', 'الطلاب')}</th>
                 </tr>
@@ -177,6 +188,7 @@ export function RosterGroups({
                         {item.name}
                       </button>
                     </td>
+                    <td data-label={t('Course', 'الدورة')}>{item.courseName}</td>
                     <td data-label={t('Teacher', 'المعلم')}>
                       {item.teacherName ?? t('Unassigned', 'غير معين')}
                     </td>
@@ -187,25 +199,35 @@ export function RosterGroups({
             </table>
             {!groups.length && <p>{t('No groups yet.', 'لا توجد مجموعات بعد.')}</p>}
           </div>
-          <div className="panel roster-groups-panel">
-            <h2>{t('Unassigned students', 'الطلاب غير المعينين')}</h2>
-            {unassigned.length ? (
-              <ul>
-                {unassigned.map((student) => (
-                  <li key={student.id}>{student.name}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>{t('No unassigned students.', 'لا يوجد طلاب غير معينين.')}</p>
-            )}
-          </div>
         </>
       )}
-      {mode === 'new' && (
+      {(mode === 'new' || mode === 'group' || mode === 'teacher') && (
         <>
           <WorkspacePageHeader
-            title={t('Add group', 'إضافة مجموعة')}
+            title={group?.name ?? t('Add group', 'إضافة مجموعة')}
             parent={back(t('Groups', 'المجموعات'), 'list')}
+            actions={
+              group && (
+                <>
+                  <button
+                    className="secondary icon-button"
+                    onClick={() => onNavigate('transfer', group.id)}
+                    aria-label={t('Move student', 'نقل طالب')}
+                    title={t('Move student', 'نقل طالب')}
+                  >
+                    <ArrowRightLeft size={18} aria-hidden="true" />
+                  </button>
+                  <button
+                    className="secondary icon-button"
+                    onClick={() => onNavigate('remove', group.id)}
+                    aria-label={t('Remove group', 'حذف المجموعة')}
+                    title={t('Remove group', 'حذف المجموعة')}
+                  >
+                    <Trash2 size={18} aria-hidden="true" />
+                  </button>
+                </>
+              )
+            }
           />
           {errorNotice}
           <form
@@ -214,9 +236,14 @@ export function RosterGroups({
               event.preventDefault()
               void save(
                 '/api/groups/save',
-                { id: draftId, name: name.trim(), teacherId },
+                {
+                  id: group?.id ?? draftId,
+                  name: (name ?? group?.name ?? '').trim(),
+                  teacherId: (teacherId ?? group?.teacherId) || null,
+                  courseId: courseId ?? group?.courseId,
+                },
                 'group',
-                draftId,
+                group?.id ?? draftId,
               )
             }}
           >
@@ -225,20 +252,19 @@ export function RosterGroups({
               <input
                 required
                 maxLength={100}
-                value={name}
+                value={name ?? group?.name ?? ''}
                 onChange={(event) => setName(event.target.value)}
               />
             </label>
             <label>
               {t('Teacher', 'المعلم')}
               <select
-                required
-                value={teacherId}
+                value={teacherId ?? group?.teacherId ?? ''}
                 onChange={(event) => setTeacherId(event.target.value)}
               >
-                <option value="">{t('Choose a teacher', 'اختر معلماً')}</option>
+                <option value="">{t('Unassigned', 'غير معين')}</option>
                 {teachers
-                  .filter((teacher) => teacher.eligible)
+                  .filter((teacher) => teacher.eligible || teacher.id === group?.teacherId)
                   .map((teacher) => (
                     <option value={teacher.id} key={teacher.id}>
                       {teacher.name}
@@ -246,10 +272,32 @@ export function RosterGroups({
                   ))}
               </select>
             </label>
+            <label>
+              {t('Course', 'الدورة')}
+              <select
+                required
+                value={courseId ?? group?.courseId ?? ''}
+                onChange={(event) => setCourseId(event.target.value)}
+              >
+                <option value="">{t('Choose a course', 'اختر دورة')}</option>
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    {course.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {group && (
+              <p>
+                {t('Students', 'الطلاب')}: {group.studentIds.length}
+              </p>
+            )}
             <div className="roster-groups-actions">
               <button
                 className="primary icon-button"
-                disabled={busy || !name.trim()}
+                disabled={
+                  busy || !(name ?? group?.name ?? '').trim() || !(courseId ?? group?.courseId)
+                }
                 aria-label={t('Save', 'حفظ')}
                 title={t('Save', 'حفظ')}
               >
@@ -268,98 +316,31 @@ export function RosterGroups({
           </form>
         </>
       )}
-      {mode === 'group' && group && (
+      {mode === 'remove' && group && (
         <>
           <WorkspacePageHeader
-            parent={back(t('Groups', 'المجموعات'), 'list')}
-            title={group.name}
-            actions={
-              <>
-                <button
-                  className="secondary icon-button"
-                  onClick={() => onNavigate('teacher', group.id)}
-                  aria-label={t('Change teacher', 'تغيير المعلم')}
-                  title={t('Change teacher', 'تغيير المعلم')}
-                >
-                  <UserRoundCog size={18} aria-hidden="true" />
-                </button>
-                <button
-                  className="secondary icon-button"
-                  onClick={() => onNavigate('transfer', group.id)}
-                  aria-label={t('Move student', 'نقل طالب')}
-                  title={t('Move student', 'نقل طالب')}
-                >
-                  <ArrowRightLeft size={18} aria-hidden="true" />
-                </button>
-              </>
-            }
-          >
-            <p>
-              {t('Teacher', 'المعلم')} {group.teacherName ?? t('Unassigned', 'غير معين')}
-            </p>
-          </WorkspacePageHeader>
-          {errorNotice}
-          <div className="panel roster-groups-panel">
-            <h2>{t('Students', 'الطلاب')}</h2>
-            {members.length ? (
-              <ul>
-                {members.map((student) => (
-                  <li key={student.id}>{student.name}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>{t('No students assigned.', 'لا يوجد طلاب في المجموعة.')}</p>
-            )}
-          </div>
-        </>
-      )}
-      {mode === 'teacher' && group && (
-        <>
-          <WorkspacePageHeader
-            title={t('Change teacher', 'تغيير المعلم')}
+            title={t('Remove group', 'حذف المجموعة')}
             parent={back(group.name, 'group', group.id)}
           />
           {errorNotice}
-          <form
-            className="panel roster-groups-panel roster-groups-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void save(
-                '/api/groups/save',
-                { id: group.id, name: group.name, teacherId: teacherId || group.teacherId },
-                'group',
-                group.id,
-              )
-            }}
-          >
-            <label>
-              {t('New teacher', 'المعلم الجديد')}
-              <select
-                required
-                value={teacherId || group.teacherId || ''}
-                onChange={(event) => setTeacherId(event.target.value)}
-              >
-                <option value="">{t('Choose a teacher', 'اختر معلماً')}</option>
-                {teachers
-                  .filter((teacher) => teacher.eligible)
-                  .map((teacher) => (
-                    <option value={teacher.id} key={teacher.id}>
-                      {teacher.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
+          <div className="panel roster-groups-panel">
+            <p>
+              {t(
+                'Remove this group? Its students will become unassigned and their records will be preserved.',
+                'هل تريد حذف المجموعة؟ سيصبح طلابها غير معينين وستُحفظ سجلاتهم.',
+              )}
+            </p>
             <div className="roster-groups-actions">
               <button
                 className="primary icon-button"
-                disabled={busy || !teacherId || teacherId === group.teacherId}
-                aria-label={t('Save', 'حفظ')}
-                title={t('Save', 'حفظ')}
+                disabled={busy}
+                onClick={() => void save('/api/groups/remove', { id: group.id }, 'list')}
+                aria-label={t('Confirm removal', 'تأكيد الحذف')}
+                title={t('Confirm removal', 'تأكيد الحذف')}
               >
-                <Save size={18} aria-hidden="true" />
+                <Trash2 size={18} aria-hidden="true" />
               </button>
               <button
-                type="button"
                 className="secondary icon-button"
                 onClick={() => onNavigate('group', group.id)}
                 aria-label={t('Cancel', 'إلغاء')}
@@ -368,7 +349,7 @@ export function RosterGroups({
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
-          </form>
+          </div>
         </>
       )}
       {mode === 'transfer' && group && (
@@ -406,7 +387,7 @@ export function RosterGroups({
                 }}
               >
                 <option value="">{t('Choose a student', 'اختر طالباً')}</option>
-                {rankStudents(students, search).map((student) => (
+                {(search.trim() ? rankStudents(students, search) : []).map((student) => (
                   <option value={student.id} key={student.id}>
                     {student.name}
                   </option>
@@ -430,7 +411,7 @@ export function RosterGroups({
                 <option value="unassigned">{t('Unassigned', 'غير معين')}</option>
                 {groups.map((item) => (
                   <option value={item.id} key={item.id}>
-                    {item.name}
+                    {item.name} · {item.courseName}
                   </option>
                 ))}
               </select>

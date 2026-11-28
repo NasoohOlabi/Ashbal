@@ -520,6 +520,12 @@ async fn grant(tx: &Transaction<'_>, subject: &str, mut body: Value) -> Result<(
         }
     };
     let user = other_account(user, subject, 256)?;
+    // Teacher archive and group reassignment use the same lock before taking row locks.
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock(hashtextextended('ashbal:teacher-group', 0))",
+        &[],
+    )
+    .await?;
     lock_id(tx, user).await?;
     if tx
         .query_opt(
@@ -536,31 +542,33 @@ async fn grant(tx: &Transaction<'_>, subject: &str, mut body: Value) -> Result<(
         &[&user],
     )
     .await?;
-    let (role, teacher, student) = match target {
-        GrantTarget::Student(student) => {
-            if tx
-                .query_opt(
-                    "SELECT id FROM students WHERE id = $1::text::uuid FOR SHARE",
-                    &[&student],
-                )
-                .await?
-                .is_none()
-            {
-                return Err(Error::Invalid);
+    let (role, teacher, student) =
+        match target {
+            GrantTarget::Student(student) => {
+                if tx
+                    .query_opt(
+                        "SELECT id FROM students WHERE id = $1::text::uuid FOR SHARE",
+                        &[&student],
+                    )
+                    .await?
+                    .is_none()
+                {
+                    return Err(Error::Invalid);
+                }
+                (Role::Student, None, Some(student))
             }
-            (Role::Student, None, Some(student))
-        }
-        GrantTarget::Staff { role, name } => {
-            let teacher: String = tx.query_one(
+            GrantTarget::Staff { role, name } => {
+                let teacher: String = tx.query_opt(
                 "INSERT INTO teachers (id, auth_user_id, name, active, access_mode, expires_at)
                  VALUES (gen_random_uuid(), $1, $2, true, 'read_write', $3::text::timestamptz)
                  ON CONFLICT (auth_user_id) DO UPDATE SET name = EXCLUDED.name, active = true,
-                    access_mode = EXCLUDED.access_mode, expires_at = EXCLUDED.expires_at RETURNING id::text",
+                    access_mode = EXCLUDED.access_mode, expires_at = EXCLUDED.expires_at
+                    WHERE teachers.archived_at IS NULL RETURNING id::text",
                 &[&user, &name, &expiry],
-            ).await?.get(0);
-            (role, Some(teacher), None)
-        }
-    };
+            ).await?.ok_or(Error::Conflict)?.get(0);
+                (role, Some(teacher), None)
+            }
+        };
     tx.execute(
         "INSERT INTO app_accounts (auth_user_id, role, teacher_id, student_id, active, expires_at)
          VALUES ($1, $2, $3::text::uuid, $4::text::uuid, true, $5::text::timestamptz)

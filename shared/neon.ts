@@ -243,8 +243,12 @@ export const neonAdminBoardSchema = z.object({
       z.object({
         teacherId: z.uuid(),
         name: z.string(),
+        phone: z.string().nullable().default(null),
+        email: z.string().nullable().default(null),
+        notes: z.string().nullable().default(null),
         groups: z.array(z.string()),
         approvedAccess: z.boolean(),
+        rosterOnly: z.boolean().default(false),
       }),
     )
     .default([]),

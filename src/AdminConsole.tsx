@@ -34,8 +34,10 @@ import {
   useQueryState,
   studentStatusSchema,
   type RosterGroupView,
+  type RosterTeacherView,
 } from './queryState'
 import { RosterGroups } from './RosterGroups'
+import { TeacherProfiles } from './TeacherProfiles'
 
 type Board = z.infer<typeof neonAdminBoardSchema>
 type Account = Board['accounts'][number]
@@ -98,6 +100,33 @@ export function AdminConsole({
         ? 'accounts'
         : query.settingsSection
   if (selectedSection !== 'accounts' && inviting) setInviting(false)
+  const teacherSettings = selectedSection === 'teachers'
+  const teacherView = query.rosterTeacherView
+  function navigateTeachers(mode: RosterTeacherView, id = query.rosterTeacher) {
+    const values = {
+      settingsSection: 'teachers',
+      rosterTeacherView: mode === 'list' ? '' : mode,
+      rosterTeacher: mode === 'list' || mode === 'new' ? '' : id,
+    }
+    if (mode === 'list' && teacherView === 'remove') setQuery(values, true)
+    else if (mode === 'list' || (mode === 'edit' && teacherView === 'remove'))
+      returnToParent(values)
+    else openChildView(values)
+  }
+  const teacherBack =
+    teacherSettings && teacherView !== 'list'
+      ? {
+          label:
+            teacherView === 'remove'
+              ? ar
+                ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645'
+                : 'Back to teacher'
+              : ar
+                ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645\u064a\u0646'
+                : 'Back to teachers',
+          onClick: () => navigateTeachers(teacherView === 'remove' ? 'edit' : 'list'),
+        }
+      : undefined
   const groupSettings = selectedSection === 'groups'
   const groupView = query.rosterGroupView
   function navigateGroups(mode: RosterGroupView, id = query.rosterGroup) {
@@ -106,8 +135,9 @@ export function AdminConsole({
       rosterGroupView: mode === 'list' ? '' : mode,
       rosterGroup: mode === 'list' || mode === 'new' ? '' : id,
     }
-    if (mode === 'list') returnToParent(values)
-    else if (mode === 'group' && (groupView === 'teacher' || groupView === 'transfer'))
+    if (mode === 'list' && groupView === 'remove') setQuery(values, true)
+    else if (mode === 'list') returnToParent(values)
+    else if (mode === 'group' && ['teacher', 'transfer', 'remove'].includes(groupView))
       returnToParent(values)
     else if (mode === 'group' && groupView === 'new') setQuery(values)
     else openChildView(values)
@@ -115,16 +145,17 @@ export function AdminConsole({
   const groupBack =
     groupSettings && groupView !== 'list'
       ? {
-          label:
-            groupView === 'teacher' || groupView === 'transfer'
-              ? ar
-                ? 'العودة إلى المجموعة'
-                : 'Back to group'
-              : ar
-                ? 'العودة إلى المجموعات'
-                : 'Back to groups',
+          label: ['teacher', 'transfer', 'remove'].includes(groupView)
+            ? ar
+              ? 'العودة إلى المجموعة'
+              : 'Back to group'
+            : ar
+              ? 'العودة إلى المجموعات'
+              : 'Back to groups',
           onClick: () =>
-            navigateGroups(groupView === 'teacher' || groupView === 'transfer' ? 'group' : 'list'),
+            navigateGroups(
+              ['teacher', 'transfer', 'remove'].includes(groupView) ? 'group' : 'list',
+            ),
         }
       : undefined
   const activeEditing = editingStudentId ? linkedStudent : editing
@@ -241,94 +272,71 @@ export function AdminConsole({
         administrator
         offline={offline}
         profile={hasChanges ? { ...profile, openChanges: openStaffChanges } : profile}
-        back={groupBack ?? back}
+        back={teacherBack ?? groupBack ?? back}
         leave={signOut}
       />
       <main id="main-content" className="workspace-main" tabIndex={-1}>
-        {(!groupSettings || groupView === 'list') && (
-          <WorkspacePageHeader
-            title={
-              initialCreateStudent || creating
-                ? ar
-                  ? '\u0625\u0636\u0627\u0641\u0629 \u0637\u0627\u0644\u0628'
-                  : 'Add student'
-                : editingStudentId || editing
+        {(!groupSettings || groupView === 'list') &&
+          (!teacherSettings || teacherView === 'list') && (
+            <WorkspacePageHeader
+              title={
+                initialCreateStudent || creating
                   ? ar
-                    ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
-                    : 'Edit student'
-                  : inviting
+                    ? '\u0625\u0636\u0627\u0641\u0629 \u0637\u0627\u0644\u0628'
+                    : 'Add student'
+                  : editingStudentId || editing
                     ? ar
-                      ? '\u0625\u0646\u0634\u0627\u0621 \u062d\u0633\u0627\u0628\u0627\u062a'
-                      : 'Create accounts'
-                    : query.account
+                      ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
+                      : 'Edit student'
+                    : inviting
                       ? ar
-                        ? '\u0627\u0644\u062d\u0633\u0627\u0628'
-                        : 'Account'
-                      : ar
-                        ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
-                        : 'Settings'
-            }
-            parent={back && !inviting ? <WorkspaceBackButton {...back} /> : undefined}
-            actions={
-              <button
-                className="icon-button"
-                aria-label={t('Refresh')}
-                title={t('Refresh')}
-                onClick={() => {
-                  cached?.reconnect()
-                  void refresh()
-                }}
-              >
-                <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-              </button>
-            }
-          >
-            {!studentFormOpen && !inviting && !query.account && (
-              <SettingsNavigation current={selectedSection} />
-            )}
-          </WorkspacePageHeader>
-        )}
+                        ? '\u0625\u0646\u0634\u0627\u0621 \u062d\u0633\u0627\u0628\u0627\u062a'
+                        : 'Create accounts'
+                      : query.account
+                        ? ar
+                          ? '\u0627\u0644\u062d\u0633\u0627\u0628'
+                          : 'Account'
+                        : ar
+                          ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
+                          : 'Settings'
+              }
+              parent={back && !inviting ? <WorkspaceBackButton {...back} /> : undefined}
+              actions={
+                <button
+                  className="icon-button"
+                  aria-label={t('Refresh')}
+                  title={t('Refresh')}
+                  onClick={() => {
+                    cached?.reconnect()
+                    void refresh()
+                  }}
+                >
+                  <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                </button>
+              }
+            >
+              {!studentFormOpen && !inviting && !query.account && (
+                <SettingsNavigation current={selectedSection} />
+              )}
+            </WorkspacePageHeader>
+          )}
         {hasChanges && <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />}
         {!board && !boardError && !cached?.offline && (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
         )}
         {board && (
           <>
-            {selectedSection === 'teachers' && (
-              <section className="panel role-section">
-                <h2 className="title">{ar ? 'المعلمون' : 'Teachers'}</h2>
-                <table className="mobile-record-table role-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">{ar ? 'الاسم' : 'Name'}</th>
-                      <th scope="col">{ar ? 'المجموعات' : 'Groups'}</th>
-                      <th scope="col">{ar ? 'الوصول' : 'Access'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {board.teacherDirectory.map((teacher) => (
-                      <tr key={teacher.teacherId}>
-                        <td dir="auto" data-label={ar ? 'الاسم' : 'Name'}>
-                          {teacher.name}
-                        </td>
-                        <td dir="auto" data-label={ar ? 'المجموعات' : 'Groups'}>
-                          {teacher.groups.join(ar ? '، ' : ', ') || '—'}
-                        </td>
-                        <td data-label={ar ? 'الوصول' : 'Access'}>
-                          {teacher.approvedAccess
-                            ? ar
-                              ? 'وصول معتمد'
-                              : 'Approved access'
-                            : ar
-                              ? 'لا وصول نشط'
-                              : 'No active access'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!board.teacherDirectory.length && <p>{ar ? 'لا يوجد معلمون.' : 'No teachers.'}</p>}
-              </section>
+            {teacherSettings && (
+              <TeacherProfiles
+                teachers={board.teacherDirectory}
+                teacherId={query.rosterTeacher}
+                mode={teacherView}
+                onNavigate={navigateTeachers}
+                save={save}
+                busy={busy}
+                offline={offline}
+                ar={ar}
+              />
             )}
             {groupSettings && !offline && (
               <RosterGroups
@@ -340,11 +348,13 @@ export function AdminConsole({
                   void refresh()
                   void ledger.refresh()
                 }}
-                teachers={board.teachers.map(({ teacherId: id, name, active }) => ({
-                  id,
-                  name,
-                  eligible: active,
-                }))}
+                teachers={board.teacherDirectory.map(
+                  ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
+                    id,
+                    name,
+                    eligible: rosterOnly || approvedAccess,
+                  }),
+                )}
                 students={board.students.map(({ studentId: id, name }) => ({ id, name }))}
               />
             )}

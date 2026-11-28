@@ -66,10 +66,10 @@ pub(crate) async fn groups(tx: &Transaction<'_>) -> Result<Value, Error> {
         .query(
             "SELECT g.id::text, g.name, g.teacher_id::text, t.name,
                 COALESCE(array_agg(s.id::text ORDER BY s.name, s.id)
-                    FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[])
-         FROM groups g LEFT JOIN teachers t ON t.id = g.teacher_id
+                    FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[]), g.course_id::text, c.name
+         FROM groups g JOIN courses c ON c.id=g.course_id LEFT JOIN teachers t ON t.id = g.teacher_id
          LEFT JOIN students s ON s.group_id = g.id
-         GROUP BY g.id, t.name ORDER BY g.name, g.id",
+         GROUP BY g.id, t.name, c.name ORDER BY c.name, g.name, g.id",
             &[],
         )
         .await?;
@@ -82,27 +82,79 @@ pub(crate) async fn groups(tx: &Transaction<'_>) -> Result<Value, Error> {
                 "teacherId": row.get::<_, Option<String>>(2),
                 "teacherName": row.get::<_, Option<String>>(3),
                 "studentIds": row.get::<_, Vec<String>>(4),
+                "courseId": row.get::<_, String>(5),
+                "courseName": row.get::<_, String>(6),
             })
         })
         .collect();
-    Ok(json!({ "groups": groups }))
+    let rows = tx
+        .query("SELECT id::text,name FROM courses ORDER BY name,id", &[])
+        .await?;
+    let courses: Vec<_> = rows
+        .iter()
+        .map(|row| json!({"id":row.get::<_,String>(0),"name":row.get::<_,String>(1)}))
+        .collect();
+    Ok(json!({ "groups": groups, "courses": courses }))
 }
 pub(crate) async fn group_write(
     tx: &Transaction<'_>,
     path: &str,
     v: &Value,
 ) -> Result<Value, Error> {
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock(hashtextextended('ashbal:teacher-group',0))",
+        &[],
+    )
+    .await?;
     if path.ends_with("/save") {
-        strict(v, &["id", "name", "teacherId"])?;
+        strict(v, &["id", "name", "teacherId", "courseId"])?;
         let id = uuid(v, "id")?;
-        let teacher = uuid(v, "teacherId")?;
+        let teacher = optional_uuid(v, "teacherId")?;
+        let course = uuid(v, "courseId")?;
         let name = v["name"]
             .as_str()
             .map(str::trim)
             .filter(|n| !n.is_empty() && n.chars().count() <= 100)
             .ok_or(Error::Invalid)?;
-        if tx.query_opt("SELECT t.id FROM teachers t JOIN app_accounts a ON a.teacher_id=t.id WHERE t.id=$1::text::uuid AND t.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND a.role='teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at>now()) FOR UPDATE OF t,a", &[&teacher]).await?.is_none() { return Err(Error::Invalid) }
-        tx.execute("INSERT INTO groups(id,name,teacher_id) VALUES($1::text::uuid,$2,$3::text::uuid) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,teacher_id=EXCLUDED.teacher_id", &[&id,&name,&teacher]).await?;
+        if let Some(teacher) = teacher {
+            let eligible = tx.query_opt(
+                "SELECT t.id FROM teachers t
+                 WHERE t.id=$1::text::uuid AND t.archived_at IS NULL
+                   AND t.id <> 'f496b5a5-6fd8-4c21-8c1b-7301e27b6f79'::uuid
+                   AND NOT EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id AND a.role='administrator')
+                   AND (t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%'
+                     OR EXISTS (SELECT 1 FROM groups g WHERE g.id=$2::text::uuid AND g.teacher_id=t.id)
+                     OR (t.active AND (t.expires_at IS NULL OR t.expires_at>now())
+                         AND EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id AND a.role='teacher'
+                           AND a.active AND (a.expires_at IS NULL OR a.expires_at>now()))))
+                 FOR UPDATE OF t",
+                &[&teacher, &id],
+            ).await?;
+            if eligible.is_none() {
+                return Err(Error::Invalid);
+            }
+        }
+        if tx
+            .query_opt(
+                "SELECT id FROM courses WHERE id=$1::text::uuid FOR KEY SHARE",
+                &[&course],
+            )
+            .await?
+            .is_none()
+        {
+            return Err(Error::Invalid);
+        }
+        tx.execute("INSERT INTO groups(id,name,teacher_id,course_id) VALUES($1::text::uuid,$2,$3::text::uuid,$4::text::uuid) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,teacher_id=EXCLUDED.teacher_id,course_id=EXCLUDED.course_id", &[&id,&name,&teacher,&course]).await?;
+    } else if path.ends_with("/remove") {
+        strict(v, &["id"])?;
+        let id = uuid(v, "id")?;
+        tx.execute(
+            "UPDATE students SET group_id=NULL WHERE group_id=$1::text::uuid",
+            &[&id],
+        )
+        .await?;
+        tx.execute("DELETE FROM groups WHERE id=$1::text::uuid", &[&id])
+            .await?;
     } else {
         strict(v, &["studentId", "groupId"])?;
         let student = uuid(v, "studentId")?;

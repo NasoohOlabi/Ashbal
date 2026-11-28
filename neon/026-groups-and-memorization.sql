@@ -6,12 +6,17 @@ CREATE TABLE IF NOT EXISTS groups (
 ALTER TABLE students ADD COLUMN IF NOT EXISTS group_id uuid REFERENCES groups(id);
 CREATE INDEX IF NOT EXISTS groups_teacher_idx ON groups(teacher_id);
 CREATE INDEX IF NOT EXISTS students_group_idx ON students(group_id);
-INSERT INTO groups (id, name, teacher_id)
-SELECT gen_random_uuid(), t.name, t.id FROM teachers t
-WHERE EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=t.id)
-  AND NOT EXISTS (SELECT 1 FROM groups g WHERE g.teacher_id=t.id);
-UPDATE students s SET group_id=(SELECT g.id FROM groups g WHERE g.teacher_id=s.teacher_id ORDER BY g.id LIMIT 1)
-WHERE s.teacher_id IS NOT NULL AND s.group_id IS NULL;
+DO $$ BEGIN
+  -- This bootstrap predates course ownership and must not run on migration replay.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='groups' AND column_name='course_id') THEN
+    INSERT INTO groups (id, name, teacher_id)
+    SELECT gen_random_uuid(), t.name, t.id FROM teachers t
+    WHERE EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=t.id)
+      AND NOT EXISTS (SELECT 1 FROM groups g WHERE g.teacher_id=t.id);
+    UPDATE students s SET group_id=(SELECT g.id FROM groups g WHERE g.teacher_id=s.teacher_id ORDER BY g.id LIMIT 1)
+    WHERE s.teacher_id IS NOT NULL AND s.group_id IS NULL;
+  END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION sync_student_group() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

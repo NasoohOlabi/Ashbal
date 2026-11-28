@@ -22,7 +22,7 @@ Both commands are local-only and can be replayed. Points checks existing records
 
 ## Seed an empty migrated target
 
-Apply the database migrations through `neon/027-unassigned-roster-group-teachers.sql`. Set `DATABASE_URL_UNPOOLED` privately using the intended target connection. For Railway, use the private access procedure in [Railway setup](railway-setup.md). Back up the target before applying a seed.
+Apply the database migrations through `neon/029-course-owned-groups.sql`. Set `DATABASE_URL_UNPOOLED` privately using the intended target connection. For Railway, use the private access procedure in [Railway setup](railway-setup.md). Back up the target before applying a seed.
 
 ```powershell
 bun run db:seed dry-run .local/ashbal-seed/seed.json
@@ -31,4 +31,4 @@ bun run db:seed apply .local/ashbal-seed/seed.json
 
 The dry run exercises the writes and rolls back application rows. PostgreSQL sequence numbers may have gaps. Apply inserts the seed in one transaction. A target with roster, group, course or event data accepts a retry only when every seed record already exists. Replaying the same file preserves later edits and corrections. Historical teacher records preserve assignments and have no sign-in credentials. Grant access separately after verifying identity.
 
-The version 1 file contains `teachers`, `groups`, `students`, `courses`, `enrollments` and `events`. Attendance and memorization store explicit dated records, with course credit when supported by the source. Memorization can reference a historical instructor independently of current roster access. Keep unsupported data and disputed matches in the private archive and reconciliation report. For a future copy of production, restore a private PostgreSQL snapshot into a separate development database. The workbook seed represents the original import.
+The version 1 file contains `teachers`, `groups`, `students`, `courses`, `enrollments` and `events`. Teacher contact fields and group course IDs are supported. Older seeds without group course IDs use the closed **Imported roster** course. Existing attendance and memorization records keep their original credit. Keep disputed matches in the private archive and reconciliation report. The workbook seed represents the original import.

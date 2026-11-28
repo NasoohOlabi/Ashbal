@@ -1,6 +1,8 @@
 # Assigned roster
 
-**Settings → Teachers** lists imported instructors and teachers with accounts. Each row shows the groups assigned to that teacher and whether their teacher access is active. Account approvals remain in **Settings → Accounts**.
+**Settings → Teachers** lists imported instructors and teachers with accounts. Each row shows the teacher's phone, assigned groups and access status. Open a name to edit contact details or use Add to create a profile. Phone, email and notes are optional. Account approvals and verified sign-in numbers remain in **Settings → Accounts**. Removing a teacher archives their profile, ends teacher access and clears current group assignments. It preserves instructor attribution in the record history.
+
+**Settings → Groups** lists groups with their course and instructor. Open a group to edit its name, course or teacher. Use Move student to find and change individual memberships. Removing a group makes its students unassigned and keeps their records. Every group requires an existing course. The closed **Imported roster** course holds the workbook groups because the consolidated records do not identify a course for each group. Historical attendance and course credit keep their existing attribution.
 
 Administrators maintain the complete student register, including historical students without a teacher assignment. Assignment controls Teacher access; it does not determine whether a student record is retained. Unassigned students display **Unassigned** in Settings and can be edited, kept inactive or assigned to an approved active Teacher later. Existing provisional or inactive assignments may be preserved while editing a profile; they cannot be newly assigned. Ignore the unmaintained old/former source flag and preserve stable IDs on roster updates. Keep real data outside Git and use the private CLI in [Railway setup](railway-setup.md) when importing.
 

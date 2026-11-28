@@ -7,8 +7,19 @@ const id = z.uuid().transform((value) => value.toLowerCase())
 const date = z.iso.date()
 const text = (max: number) => z.string().trim().max(max)
 const required = (max: number) => text(max).min(1)
-const teacher = z.strictObject({ id, name: required(100) })
-const group = z.strictObject({ id, name: required(100), teacherId: id.nullable() })
+const teacher = z.strictObject({
+  id,
+  name: required(100),
+  phone: text(40).nullable().optional(),
+  email: text(200).nullable().optional(),
+  notes: z.string().nullable().optional(),
+})
+const group = z.strictObject({
+  id,
+  name: required(100),
+  teacherId: id.nullable(),
+  courseId: id.optional(),
+})
 const student = z.strictObject({
   id,
   firstName: required(200),
@@ -94,8 +105,18 @@ function unique(values: string[]) {
   if (new Set(values).size !== values.length)
     throw new SeedError('Duplicate identifiers or natural keys in seed plan')
 }
+const legacyCourseId = 'f496b5a5-6fd8-4c21-8c1b-7301e27b6f80'
 export function validateSeed(raw: unknown): SeedPlan {
   const plan = schema.parse(raw)
+  if (
+    plan.groups.some((group) => !group.courseId) &&
+    !plan.courses.some((course) => course.id === legacyCourseId)
+  )
+    plan.courses.push({ id: legacyCourseId, name: 'Imported roster', open: false })
+  plan.groups = plan.groups.map((group) => ({
+    ...group,
+    courseId: group.courseId ?? legacyCourseId,
+  }))
   if (plan.students.some((s) => (s.firstName + ' ' + s.lastName).trim().length > 200))
     throw new SeedError('Invalid student name length')
   for (const rows of [
@@ -122,7 +143,12 @@ export function validateSeed(raw: unknown): SeedPlan {
   const courses = new Set(plan.courses.map((x) => x.id))
   const enrollments = new Map(plan.enrollments.map((x) => [x.id, x]))
   if (
-    plan.groups.some((x) => x.teacherId !== null && !teachers.has(x.teacherId)) ||
+    plan.groups.some(
+      (x) =>
+        (x.teacherId !== null && !teachers.has(x.teacherId)) ||
+        !x.courseId ||
+        !courses.has(x.courseId),
+    ) ||
     plan.students.some((x) => x.groupId !== null && !groups.has(x.groupId)) ||
     plan.enrollments.some(
       (x) =>
@@ -216,18 +242,24 @@ export async function saveSeed(
       const members = plan.students.filter((student) =>
         groups.some((group) => group.id === student.groupId && group.name === student.group),
       )
+      await client.query(
+        `INSERT INTO courses(id,name,open)
+         SELECT id,name,open FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text,open boolean)
+         WHERE id = $2 ON CONFLICT(id) DO NOTHING`,
+        [JSON.stringify(plan.courses), legacyCourseId],
+      )
       const inserted = await client.query(
-        `INSERT INTO groups(id,name,teacher_id)
-         SELECT id,name,NULL FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text)
+        `INSERT INTO groups(id,name,teacher_id,course_id)
+         SELECT id,name,NULL,"courseId" FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text,"courseId" uuid)
          ON CONFLICT(id) DO NOTHING`,
         [JSON.stringify(groups)],
       )
       const assigned = await client.query(
         `UPDATE students s SET group_id=x."groupId"
          FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"groupId" uuid,"group" text)
-         JOIN groups g ON g.id=x."groupId" AND g.name=x."group" AND g.teacher_id IS NULL
+         JOIN groups g ON g.id=x."groupId" AND g.name=x."group" AND g.teacher_id IS NULL AND g.course_id=(SELECT (j->>'courseId')::uuid FROM jsonb_array_elements($2::jsonb) j WHERE (j->>'id')::uuid=g.id)
          WHERE s.id=x.id AND s.group_name=x."group" AND s.group_id IS NULL AND s.teacher_id IS NULL`,
-        [JSON.stringify(members)],
+        [JSON.stringify(members), JSON.stringify(groups)],
       )
       await client.query('COMMIT')
       return { inserted: inserted.rowCount ?? 0, assigned: assigned.rowCount ?? 0 }
@@ -315,11 +347,15 @@ export async function saveSeed(
       inserted += result.rowCount ?? 0
     }
     await insert(
-      `INSERT INTO teachers(id,auth_user_id,name,active,access_mode) SELECT id, 'ashbal:workbook-seed:' || id::text, name, false, 'read_only' FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text) ON CONFLICT(id) DO NOTHING`,
+      `INSERT INTO teachers(id,auth_user_id,name,active,access_mode,phone,email,notes) SELECT id, 'ashbal:workbook-seed:' || id::text, name, false, 'read_only',phone,email,notes FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text,phone text,email text,notes text) ON CONFLICT(id) DO NOTHING`,
       teachers,
     )
     await insert(
-      `INSERT INTO groups(id,name,teacher_id) SELECT id,name,"teacherId" FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text,"teacherId" uuid) ON CONFLICT(id) DO NOTHING`,
+      `INSERT INTO courses(id,name,open) SELECT id,name,open FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text,open boolean) ON CONFLICT(id) DO NOTHING`,
+      plan.courses,
+    )
+    await insert(
+      `INSERT INTO groups(id,name,teacher_id,course_id) SELECT id,name,"teacherId","courseId" FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text,"teacherId" uuid,"courseId" uuid) ON CONFLICT(id) DO NOTHING`,
       plan.groups,
     )
     const groupTeachers = new Map(plan.groups.map((row) => [row.id, row.teacherId]))
@@ -330,10 +366,6 @@ export async function saveSeed(
     await insert(
       `INSERT INTO students(id,name,first_name,last_name,group_name,group_id,teacher_id,active,whatsapp,location,birth_year) SELECT id,trim("firstName" || ' ' || "lastName"),"firstName","lastName","group","groupId","teacherId",active,whatsapp,location,"birthYear" FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"firstName" text,"lastName" text,"group" text,"groupId" uuid,"teacherId" uuid,active boolean,whatsapp text,location text,"birthYear" int) ON CONFLICT(id) DO NOTHING`,
       students,
-    )
-    await insert(
-      `INSERT INTO courses(id,name,open) SELECT id,name,open FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text,open boolean) ON CONFLICT(id) DO NOTHING`,
-      plan.courses,
     )
     await insert(
       `INSERT INTO course_enrollments(id,student_id,course_id,teacher_id,level,active,handbook_received,practical,theory,notes) SELECT id,"studentId","courseId","teacherId",level,active,"handbookReceived",practical,theory,notes FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"studentId" uuid,"courseId" uuid,"teacherId" uuid,level text,active boolean,"handbookReceived" boolean,practical numeric,theory numeric,notes text) ON CONFLICT(id) DO NOTHING`,
