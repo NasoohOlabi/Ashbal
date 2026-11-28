@@ -2,7 +2,7 @@
 
 ## User-visible contract
 
-A previously prepared device opens the user's last authorized working data and lets staff take attendance and notes without waiting for Railway. Opening the site for the first time, signing in, switching identity, administering access and performing actions whose authority or external effects need immediate confirmation require a connection. Students can reopen only their own projected attendance. Never claim a durable save before IndexedDB commits. Distinguish saved on this device, accepted by Wartaq, waiting for review and rejected. Preserve the user's draft if fresh data arrives.
+A previously prepared device opens the user's last authorized working data and lets staff take attendance and notes without waiting for Railway. Opening the site for the first time, signing in, switching identity, administering access and performing actions whose authority or external effects need immediate confirmation require a connection. Students can reopen only their own projected attendance. Never claim a durable save before IndexedDB commits. Distinguish saved on this device, accepted by Ashbal, waiting for review and rejected. Preserve the user's draft if fresh data arrives.
 
 ## Architecture decisions
 
@@ -48,6 +48,6 @@ See [verification matrix](sync-verification.md) for release evidence.
 
 ## Operational limits
 
-The device that holds an unsent edit must run Wartaq again with connectivity for that edit to reach other users. Browser storage eviction or clearing site data can remove unsent work. A disconnected device can enforce locally known expiry but learns about an unexpected access withdrawal on reconnect. Data already viewed or downloaded cannot be recalled.
+The device that holds an unsent edit must run Ashbal again with connectivity for that edit to reach other users. Browser storage eviction or clearing site data can remove unsent work. A disconnected device can enforce locally known expiry but learns about an unexpected access withdrawal on reconnect. Data already viewed or downloaded cannot be recalled.
 
 Full projections trade some network and database work for a simple recovery path. Three or four users can still accumulate a large history. Track compressed snapshot size, time to render a warm screen and revalidation latency as history grows. If a complete projection becomes too costly, narrow the projection or introduce a permission-aware cursor behind the same subscription interface.

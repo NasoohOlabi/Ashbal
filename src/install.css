@@ -1,7 +1,7 @@
 ﻿.install-strip {
-  background: #eaf7f7;
-  border-block-end: 1px solid #c6e4e4;
-  color: #005761;
+  background: #f1efdf;
+  border-block-end: 1px solid #d5d0b8;
+  color: #393d28;
   padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
 }
 
@@ -27,7 +27,7 @@
 
 .install-button:focus-visible,
 .install-close:focus-visible {
-  outline: 3px solid #007d8d;
+  outline: 3px solid #625d30;
   outline-offset: -3px;
 }
 

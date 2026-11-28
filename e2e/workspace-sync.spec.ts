@@ -163,6 +163,7 @@ test('offline teacher edits reach a second signed-in student over live sync', as
     await db.query('DELETE FROM course_enrollments WHERE id=$1', [enrollmentId])
     await db.query('DELETE FROM courses WHERE id=$1', [courseId])
     await db.query('DELETE FROM students WHERE id=$1', [studentId])
+    await db.query('DELETE FROM groups WHERE teacher_id=$1', [teacherId])
     await db.query('DELETE FROM teachers WHERE id=$1', [teacherId])
     await db.query('DELETE FROM neon_auth."user" WHERE id=ANY($1::uuid[])', [identities])
     await db.end()

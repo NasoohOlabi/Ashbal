@@ -10,12 +10,12 @@ const url = process.env.TEST_STUDENT_TRANSFER_DATABASE_URL
 const integration = url ? test : test.skip
 
 integration(
-  'versioned backups round-trip domain records, grade receipts and edit versions',
+  'versioned backups round-trip domain records, receipts and edit versions',
   async () => {
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
     const names = Array.from(
-      { length: 16 },
+      { length: 18 },
       () => `transfer_${crypto.randomUUID().replaceAll('-', '')}`,
     )
     const pools: Pool[] = []
@@ -242,6 +242,21 @@ integration(
           .rows[0].count,
       ).toBe(2)
       run('export', files[14], urls[0])
+      await migrate(source, 'neon/030-course-material-receipts.sql')
+      run('compare', files[14], urls[0])
+      await source.query(
+        "UPDATE course_enrollments SET folder_received_on = DATE '2026-10-01', quran_juz_received_on = DATE '2026-10-02' WHERE id = $1",
+        [enrollmentA],
+      )
+      await migrate(source, 'neon/030-course-material-receipts.sql')
+      run('compare', files[14], urls[0], false)
+      run('export', files[15], urls[0])
+      await migrate(source, 'neon/031-course-enrollment-mode.sql')
+      await migrate(source, 'neon/031-course-enrollment-mode.sql')
+      run('compare', files[15], urls[0])
+      await source.query('UPDATE courses SET requires_enrollment = false WHERE id = $1', [courseB])
+      run('compare', files[15], urls[0], false)
+      run('export', files[16], urls[0])
       for (let index = 0; index < targets.length; index++) {
         await migrate(targets[index], 'neon/003-courses.sql')
         await migrate(targets[index], 'neon/004-student-names.sql')
@@ -279,9 +294,15 @@ integration(
           if (index === 14) run('import', files[index], urls[index + 1], false)
           await migrate(targets[index], 'neon/021-edit-versions.sql')
         }
-        if (index === 14) {
+        if (index >= 14) {
           await migrate(targets[index], 'neon/023-compact-attendance.sql')
           await migrate(targets[index], 'neon/025-enable-attendance-packing.sql')
+          if (index === 15) run('import', files[index], urls[index + 1], false)
+          await migrate(targets[index], 'neon/030-course-material-receipts.sql')
+        }
+        if (index >= 15) {
+          if (index === 16) run('import', files[index], urls[index + 1], false)
+          await migrate(targets[index], 'neon/031-course-enrollment-mode.sql')
         }
         run('import', files[index], urls[index + 1])
         run('compare', files[index], urls[index + 1])
@@ -294,7 +315,27 @@ integration(
                 .version,
           ),
         ),
-      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+      const requiresEnrollment = async (pool: Pool) =>
+        (await pool.query('SELECT requires_enrollment FROM courses WHERE id = $1', [courseB]))
+          .rows[0].requires_enrollment
+      expect(await requiresEnrollment(targets[15])).toBe(true)
+      expect(await requiresEnrollment(targets[16])).toBe(false)
+      const dates = async (pool: Pool) =>
+        (
+          await pool.query(
+            'SELECT folder_received_on::text, quran_juz_received_on::text FROM course_enrollments WHERE id = $1',
+            [enrollmentA],
+          )
+        ).rows[0]
+      expect(await dates(targets[14])).toEqual({
+        folder_received_on: null,
+        quran_juz_received_on: null,
+      })
+      expect(await dates(targets[15])).toEqual({
+        folder_received_on: '2026-10-01',
+        quran_juz_received_on: '2026-10-02',
+      })
       expect(
         (await targets[14].query('SELECT count(*)::int AS count FROM events WHERE payload_packed'))
           .rows[0].count,

@@ -60,8 +60,8 @@ export async function renderBot(ctx: BotContext): Promise<Screen> {
       ? heading +
         '\n' +
         t(
-          'Finish setting up your Wartaq account to open your notebook.',
-          'أكمل إعداد حسابك في وارتق لفتح دفترك.',
+          'Finish setting up your Ashbal account to open your notebook.',
+          'أكمل إعداد حسابك في أشبال لفتح دفترك.',
         )
       : heading,
     rows,

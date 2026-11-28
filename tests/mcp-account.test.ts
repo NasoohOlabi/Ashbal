@@ -26,7 +26,7 @@ async function connect(account: NeonAccount, scopes: string[], calls: McpOperati
     },
     scopes,
     account,
-    'https://wartaq.example',
+    'https://ashbal.example',
   )
   const client = new Client({ name: 'test', version: '1' })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -45,7 +45,7 @@ test('pending setup links to browser and does not expose administrator tools', a
     'complete_invitation_setup',
   ])
   const result = await client.callTool({ name: 'complete_invitation_setup' })
-  expect(JSON.stringify(result)).toContain('https://wartaq.example/?page=app')
+  expect(JSON.stringify(result)).toContain('https://ashbal.example/?page=app')
   expect(calls).toEqual([])
   await client.close()
   await server.close()

@@ -1,6 +1,8 @@
-FROM node:24-bookworm AS build
+FROM node:24-bookworm AS frontend-toolchain
 WORKDIR /app
 COPY --from=oven/bun:1.3.0 /usr/local/bin/bun /usr/local/bin/bun
+
+FROM frontend-toolchain AS build
 COPY package.json bun.lock ./
 COPY patches ./patches
 RUN bun install --frozen-lockfile --ignore-scripts
@@ -9,7 +11,7 @@ COPY src ./src
 COPY shared ./shared
 COPY public ./public
 COPY scripts/precompress-assets.mjs ./scripts/precompress-assets.mjs
-RUN npm exec -- vite build && node scripts/precompress-assets.mjs
+RUN bun x --no-install vite build && node scripts/precompress-assets.mjs
 
 FROM rust:1.93-bookworm AS rust-build
 WORKDIR /app/rust-sync
@@ -22,6 +24,6 @@ FROM debian:bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production ASSET_DIR=/app/dist PORT=3000
 COPY --from=build /app/dist ./dist
-COPY --from=rust-build /app/rust-sync/target/release/wartaq-workspace-relay /usr/local/bin/wartaq-web
+COPY --from=rust-build /app/rust-sync/target/release/ashbal-workspace-relay /usr/local/bin/ashbal-web
 USER 65532:65532
-CMD ["wartaq-web"]
+CMD ["ashbal-web"]

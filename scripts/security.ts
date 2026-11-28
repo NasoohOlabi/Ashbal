@@ -9,7 +9,7 @@ const binary = join(
   process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks',
 )
 if (!existsSync(binary))
-  throw new Error('Secret scanner missing. Run npm run setup:security. Checks fail closed.')
+  throw new Error('Secret scanner missing. Run bun run setup:security. Checks fail closed.')
 const mode = process.argv[2]
 if (mode === 'staged' || mode === 'history') {
   const listing = spawnSync(

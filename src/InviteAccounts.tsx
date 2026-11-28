@@ -1,3 +1,4 @@
+import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { Copy } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import type { z } from 'zod'
@@ -72,9 +73,7 @@ export function InviteAccounts({
             : 'Send this message privately to the account holder. The password disappears when you leave this page.'}
         </p>
         <CopyableInvitation invitation={state.invitation} ar={ar}>
-          <button type="button" className="secondary workspace-page-back" onClick={done}>
-            {backLabel}
-          </button>
+          <WorkspaceBackButton label={backLabel} onClick={done} />
         </CopyableInvitation>
       </div>
     )
@@ -184,9 +183,7 @@ export function InviteAccounts({
       )}
       {state.kind !== 'sending' && (
         <div className="role-actions">
-          <button type="button" className="secondary workspace-page-back" onClick={done}>
-            {backLabel}
-          </button>
+          <WorkspaceBackButton label={backLabel} onClick={done} />
         </div>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { openCourseSettings } from './courseSettings'
 import { clickRecordAction, recordActions } from './recordActions'
 import { clickAccountAction } from './profileActions'
 import { expectMobileBack } from './headerLayout'
@@ -109,6 +110,8 @@ async function setupCourses(page: Page) {
       theory: null,
       active: true,
       handbookReceived: false,
+      folderReceivedOn: null,
+      quranJuzReceivedOn: null,
       notes: '',
       gradeDecisions: [],
     },
@@ -123,6 +126,8 @@ async function setupCourses(page: Page) {
       theory: null,
       active: true,
       handbookReceived: false,
+      folderReceivedOn: null,
+      quranJuzReceivedOn: null,
       notes: '',
       gradeDecisions: [],
     },
@@ -287,12 +292,16 @@ async function setupCourses(page: Page) {
         })
       return route.fulfill({ json: { saved: true } })
     }
-    if (path === '/api/admin/enrollments/handbook') {
+    if (path === '/api/admin/enrollments/materials') {
       const body = route.request().postDataJSON()
       const entry = enrollments.find((item) => item.id === body.id)
-      if (entry) entry.handbookReceived = body.handbookReceived
+      if (entry && body.item === 'folder')
+        entry.folderReceivedOn = body.received ? '2026-11-28' : null
+      if (entry && body.item === 'quranJuz')
+        entry.quranJuzReceivedOn = body.received ? '2026-11-28' : null
       return route.fulfill({ json: { saved: true } })
     }
+    if (path === '/api/admin/courses/points') return route.fulfill({ json: { students: [] } })
     if (path === '/api/admin/enrollments/decision') {
       const body = route.request().postDataJSON()
       const entry = enrollments.find((item) => item.id === body.id)
@@ -413,146 +422,6 @@ async function setupCourses(page: Page) {
   }
 }
 
-test('offline grades survive reload and replay from the dashboard with review', async ({
-  page,
-  context,
-}) => {
-  const { enrollments } = await setupCourses(page)
-  let networkAvailable = true
-  await page.route('**/api/**', async (route) => {
-    if (networkAvailable) await route.fallback()
-    else await route.abort('internetdisconnected')
-  })
-  const gradeUrl = `/?page=app&view=courses&course=${courseA}&courseView=grades`
-  await page.goto(gradeUrl)
-  const practical = page.getByLabel('Practical: Synthetic Student')
-  const note = page.getByLabel('Course performance note: Synthetic Student')
-  await expect(practical).toHaveValue('')
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
-  await page.reload()
-  await expect
-    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
-    .toBe(true)
-  networkAvailable = false
-  await context.setOffline(true)
-  await practical.fill('75')
-  await note.fill('Offline performance review')
-  await page.evaluate(() => {
-    const add = IDBObjectStore.prototype.add
-    IDBObjectStore.prototype.add = function (value, key) {
-      if (this.name === 'grades') {
-        IDBObjectStore.prototype.add = add
-        throw new DOMException('Synthetic grade storage failure', 'QuotaExceededError')
-      }
-      return add.call(this, value, key)
-    }
-  })
-  await page.getByRole('button', { name: 'Save grades', exact: true }).click()
-  await expect(
-    page.getByRole('alert').filter({ hasText: 'Unable to save grade changes on this device.' }),
-  ).toBeVisible()
-  await expect(practical).toHaveValue('75')
-  await expect(note).toHaveValue('Offline performance review')
-  await page.getByRole('button', { name: 'Save grades', exact: true }).click()
-  await expect(
-    page.getByText('Grade changes saved on this device and waiting to sync.'),
-  ).toBeVisible()
-  await page.reload()
-  await expect(practical).toHaveValue('75')
-  await expect(note).toHaveValue('Offline performance review')
-  expect(enrollments[0].practical).toBeNull()
-  enrollments[0].practical = 85
-  await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
-  networkAvailable = true
-  await context.setOffline(false)
-  const sync = page.getByRole('complementary', { name: 'Grade sync' })
-  await expect(sync.getByText('Grade changes need review.', { exact: false })).toBeVisible()
-  await expect(sync.getByText('Saved value 85')).toBeVisible()
-  await expect(sync.getByText('Your value 75')).toBeVisible()
-  await sync.getByRole('button', { name: 'Keep my grade changes' }).click()
-  await expect.poll(() => enrollments[0].notes).toBe('Offline performance review')
-  expect(enrollments[0].practical).toBe(75)
-  await expect(sync).toHaveCount(0)
-  await page.goto(gradeUrl)
-  await expect(practical).toHaveValue('75')
-  await expect(note).toHaveValue('Offline performance review')
-})
-
-test('earlier grade edits require the same authorized administrator and an explicit retry', async ({
-  page,
-}) => {
-  const { enrollments, signInAs } = await setupCourses(page)
-  const gradeUrl = `/?page=app&view=courses&course=${courseA}&courseView=grades`
-  const sent: unknown[] = []
-  let reachable = false
-  await page.route('**/api/admin/enrollments/grades', async (route) => {
-    sent.push(route.request().postDataJSON())
-    if (!reachable) return route.abort('connectionreset')
-    return route.fallback()
-  })
-  await page.goto(gradeUrl)
-  await page
-    .getByLabel('Course performance note: Synthetic Student')
-    .fill('Private earlier grade edit')
-  await page.getByRole('button', { name: 'Save grades', exact: true }).click()
-  await expect.poll(() => sent.length).toBeGreaterThan(0)
-  const original = gradeOperationSchema.parse(sent[0])
-  await clickAccountAction(page, 'Sign out')
-  await expect(page.getByRole('button', { name: 'Save grades', exact: true })).toHaveCount(0)
-
-  reachable = true
-  const notice = page.getByRole('complementary', { name: 'Grade sync' })
-  signInAs(otherAdminId, teacherId)
-  await page.goto(gradeUrl)
-  await expect(page.getByRole('region', { name: 'Course grades' })).toBeVisible()
-  await expect(notice).toHaveCount(0)
-  signInAs(teacherId, otherAdminId)
-  await page.reload()
-  await expect(page.getByRole('region', { name: 'Course grades' })).toBeVisible()
-  await expect(notice).toHaveCount(0)
-  signInAs(teacherId, teacherId)
-  const authorizationRequested = Promise.withResolvers<void>()
-  const authorize = Promise.withResolvers<void>()
-  await page.route(
-    '**/api/me',
-    async (route) => {
-      authorizationRequested.resolve()
-      await authorize.promise
-      await route.fallback()
-    },
-    { times: 1 },
-  )
-  await page.reload()
-  await authorizationRequested.promise
-  await expect(notice).toHaveCount(0)
-  authorize.resolve()
-  await expect(notice.getByText('Private earlier grade edit', { exact: false })).toBeVisible()
-  expect(enrollments[0].notes).toBe('')
-  await notice.getByRole('button', { name: 'Send earlier grade changes' }).click()
-  await expect.poll(() => enrollments[0].notes).toBe('Private earlier grade edit')
-  const recovered = gradeRecoverySchema.parse(sent.at(-1))
-  expect(recovered.operation.requestId).toBe(original.requestId)
-  await expect(notice).toHaveCount(0)
-})
-
-test('a browser without Web Locks reports grade delivery unavailable and keeps the draft', async ({
-  page,
-}) => {
-  const { enrollments } = await setupCourses(page)
-  await page.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }))
-  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=grades`)
-  const note = page.getByLabel('Course performance note: Synthetic Student')
-  await expect(
-    page.getByText('This browser cannot safely save and sync grade changes.'),
-  ).toBeVisible()
-  await note.fill('Draft without locks')
-  await page.getByRole('button', { name: 'Save grades', exact: true }).click()
-  await expect(page.getByText('Unable to save grade changes on this device.')).toBeVisible()
-  await expect(note).toHaveValue('Draft without locks')
-  await expect(page.getByRole('complementary', { name: 'Grade sync' })).toHaveCount(0)
-  expect(enrollments[0].notes).toBe('')
-})
-
 test('course sections and Settings keep their place in the workspace', async ({
   page,
 }, testInfo) => {
@@ -564,7 +433,7 @@ test('course sections and Settings keep their place in the workspace', async ({
   await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
   const search = page.getByRole('searchbox', { name: 'Find a student' })
   const students = sections.getByRole('link', { name: 'Manage course students' })
-  const grades = sections.getByRole('link', { name: 'Course grades' })
+  const points = sections.getByRole('link', { name: 'Course points' })
   const history = sections.getByRole('link', { name: 'Course history' })
   await expect(students).toHaveAttribute('aria-current', 'page')
   const frame = await main.boundingBox()
@@ -572,19 +441,25 @@ test('course sections and Settings keep their place in the workspace', async ({
   const studentLink = page.getByRole('link', { name: 'Synthetic', exact: true })
   await expect(studentLink).toHaveCSS('text-decoration-line', 'underline')
   await studentLink.click()
-  await expect(nav.getByRole('button', { name: 'Courses' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('button', { name: 'Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await page.getByRole('button', { name: 'General info', exact: true }).click()
   await expect(page).toHaveURL(/course=none/)
   await page.getByRole('button', { name: 'Back to students' }).click()
   await expect(page).toHaveURL(new RegExp(`course=${courseA}`))
   await expect(search).toHaveValue('Synthetic')
-  await grades.click()
-  await expect(grades).toHaveAttribute('aria-current', 'page')
+  await points.click()
+  await expect(points).toHaveAttribute('aria-current', 'page')
   await history.click()
   await expect(page).toHaveURL(/courseView=history/)
   await expect(history).toHaveAttribute('aria-current', 'page')
   await expect(main.getByRole('heading', { name: /Course A.*History/, level: 1 })).toBeVisible()
-  await expect(nav.getByRole('button', { name: 'Courses' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('button', { name: 'Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toHaveCount(0)
   await mkdir('.artifacts/verification', { recursive: true })
   await page.screenshot({
@@ -605,7 +480,7 @@ test('course sections and Settings keep their place in the workspace', async ({
   await page.reload()
   await expect(history).toHaveAttribute('aria-current', 'page')
   await page.goBack()
-  await expect(grades).toHaveAttribute('aria-current', 'page')
+  await expect(points).toHaveAttribute('aria-current', 'page')
   await nav.getByRole('button', { name: 'Settings' }).click()
   const settings = page.getByRole('navigation', { name: 'Settings sections' })
   await settings.getByRole('link', { name: 'History & corrections' }).click()
@@ -630,12 +505,14 @@ test('student profiles explain missing enrollment and open general information',
   const missingCourseId = '30000000-0000-4000-8000-000000000003'
   const missingCourseName = 'A long course name for a student without an enrollment'
   const numberedCourseId = '30000000-0000-4000-8000-000000000004'
-  const numberedCourseName = 'وارتق 6'
+  const numberedCourseName = 'أشبال 6'
   courses.push(
     { id: missingCourseId, name: missingCourseName, open: true },
     { id: numberedCourseId, name: numberedCourseName, open: true },
   )
+  enrollments[0].folderReceivedOn = '2026-11-27'
   enrollments[1].active = false
+  enrollments[1].quranJuzReceivedOn = '2026-11-28'
   events.push({
     id: '50000000-0000-4000-8000-000000000001',
     actor: 'Admin',
@@ -673,8 +550,15 @@ test('student profiles explain missing enrollment and open general information',
     await expect(name).toHaveText('Synthetic Student')
     await expect(profile.getByText(missingEnrollment)).toHaveCount(0)
     await expect(clear).toBeVisible()
+    const materials = profile
+      .locator('section')
+      .filter({ has: page.locator('#student-materials-title') })
+    await expect(materials).toContainText('2026-11-27')
+    await expect(materials).not.toContainText('2026-11-28')
 
     await page.goto(`${profileUrl}&course=${courseB}`)
+    await expect(materials).toContainText('2026-11-28')
+    await expect(materials).not.toContainText('2026-11-27')
     await expect(profile.getByText(missingEnrollment)).toContainText('Course B')
     await expect(level).toContainText('Advanced')
     await expect(history.getByText('Course B', { exact: true })).toBeVisible()
@@ -693,7 +577,7 @@ test('student profiles explain missing enrollment and open general information',
     await page.goto(`${profileUrl}&course=${numberedCourseId}`)
     await expect(profile.getByText(missingEnrollment)).toContainText(numberedCourseName)
     await expect(clear).toBeInViewport({ ratio: 1 })
-    const logo = await header.locator('.wartaq-logo').boundingBox()
+    const logo = await header.locator('.ashbal-logo').boundingBox()
     const badge = await header.locator('.workspace-course-name span').boundingBox()
     if (!logo || !badge) throw new Error('Missing wordmark or course badge')
     expect(Math.abs(logo.y + logo.height / 2 - badge.y - badge.height / 2)).toBeLessThanOrEqual(1)
@@ -746,51 +630,6 @@ test('course assignment sends a second edit while readback is slow', async ({ pa
   await expect(teacher).toHaveValue('')
 })
 
-test('threshold saves refresh after an older grade read', async ({ page }) => {
-  const { events, holdNextNotebook } = await setupCourses(page)
-  for (const [day, status] of [
-    ['01', 'present'],
-    ['02', 'absent'],
-  ] as const) {
-    events.push({
-      id: `50000000-0000-4000-8000-0000000000${day}`,
-      actor: 'Admin',
-      clientTime: '2026-01-01T12:00:00Z',
-      receivedAt: '',
-      payload: {
-        kind: 'attendance',
-        studentId,
-        enrollmentId: enrollA,
-        date: `2026-01-${day}`,
-        status,
-      },
-    })
-  }
-  await page.goto(`/?page=app&view=courses&courseView=grades&course=${courseA}`)
-  const row = page.getByRole('row').filter({ hasText: 'Synthetic' })
-  await page.getByLabel('Theory: Synthetic Student').fill('80')
-  await page.getByLabel('Practical: Synthetic Student').fill('80')
-  const oldRead = holdNextNotebook()
-  try {
-    await row.getByRole('button', { name: 'Save grades' }).click()
-    await oldRead.captured
-    await page.getByLabel('Minimum attendance %').fill('50')
-    const saved = page.waitForResponse('**/api/admin/courses/settings')
-    await page.getByRole('button', { name: 'Save thresholds' }).click()
-    expect(await (await saved).json()).toEqual({ saved: true })
-    // Let the client handle the write acknowledgement while the older snapshot is held.
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        ),
-    )
-  } finally {
-    oldRead.release()
-  }
-  await expect(row.locator('td[data-label="Result"] div > span').first()).toHaveText('Pass')
-})
-
 test('mobile course subpages put All courses in the app bar', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile')
   await page.setViewportSize({ width: 360, height: 800 })
@@ -799,7 +638,8 @@ test('mobile course subpages put All courses in the app bar', async ({ page }, t
   await page.goto(list)
   for (const ar of [false, true]) {
     if (ar) await clickAccountAction(page, 'العربية')
-    for (const section of ['create', 'edit', 'students', 'grades', 'history', 'unavailable']) {
+    await expect(page.locator('html')).toHaveAttribute('lang', ar ? 'ar' : 'en')
+    for (const section of ['create', 'edit', 'students', 'points', 'history', 'unavailable']) {
       await page.goto(
         section === 'unavailable'
           ? `${list}&courseView=edit`
@@ -904,24 +744,10 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   const row = list.locator(`[data-student-id="${studentId}"]`)
   await expect(
     list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText([
-    'First name',
-    'Last name',
-    'Phone',
-    'Attendance',
-    'Level',
-    'Birth year',
-    'Courses',
-    'Active',
-    'Actions',
-  ])
+  ).toHaveText(['First name', 'Last name', 'Phone', 'Attendance', 'Group', 'Courses', 'Actions'])
   const level = row.locator('td[data-label="Level"]')
-  await expect(level).toHaveText('Roster level')
-  await expect(row.getByRole('img', { name: 'Active', exact: true })).toBeVisible()
-  await expect(row.getByRole('img', { name: 'Active', exact: true })).toHaveAttribute(
-    'title',
-    'Active',
-  )
+  await expect(row.locator('td[data-label="Group"]')).toHaveText('Roster level')
+  await expect(row.getByRole('img', { name: 'Active', exact: true })).toHaveCount(0)
   await expectCompactLevel(list)
   await selectCourse(page, 'Course A')
   await expect(level).toHaveText('—')
@@ -1011,7 +837,6 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     'رقم الهاتف',
     'الحضور',
     'المستوى',
-    'سنة الميلاد',
     'الدورات',
     'الحالة',
     'الإجراءات',
@@ -1033,7 +858,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     }
   }
   await clickAccountAction(page, 'English')
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   const courseList = page.getByRole('region', { name: 'Course list' })
   const wide = testInfo.project.name === 'chromium'
   const firstCourseRow = page.getByRole('row').filter({ hasText: 'Course A' })
@@ -1322,15 +1147,15 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     location: 'Area',
     birthYear: 2000,
   })
-  const coursesNavigation = page.getByRole('button', { name: 'Courses', exact: true })
-  await coursesNavigation.click()
+  await openCourseSettings(page)
   await expect(page.getByRole('heading', { name: 'Courses', exact: true })).toBeVisible()
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
   if (testInfo.project.name === 'mobile') {
     await page.setViewportSize({ width: 320, height: 844 })
     const tabs = page.getByRole('navigation', { name: 'Course sections' })
     const links = tabs.getByRole('link')
-    await expect(links).toHaveCount(4)
+    await expect(links).toHaveCount(5)
+    await expect(tabs.getByRole('link', { name: 'Course memorization' })).toBeVisible()
     const boxes = await links.evaluateAll((items) =>
       items.map((item) => {
         const r = item.getBoundingClientRect()
@@ -1344,7 +1169,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
       fullPage: true,
     })
   }
-  const handbook = page.getByRole('checkbox', { name: 'Handbook received: Synthetic Student' })
+  const handbook = page.getByRole('checkbox', { name: 'Folder received: Synthetic Student' })
   const handbookTarget = handbook.locator('..')
   await expect(handbook).toHaveCSS('width', '20px')
   await expect(handbook).toHaveCSS('height', '20px')
@@ -1353,12 +1178,17 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(handbookTarget).toHaveCSS('height', '44px')
   await expect(handbookTarget).toHaveCSS('cursor', 'pointer')
   await expect(
-    page.getByRole('checkbox', { name: 'Handbook received: Quick Student' }),
+    page.getByRole('checkbox', { name: 'Folder received: Quick Student' }),
   ).toBeDisabled()
   await expect(handbook).not.toBeChecked()
   await handbookTarget.click({ position: { x: 4, y: 4 } })
   await expect(handbook).toBeChecked()
+  const juz = page.getByLabel('Qur’an juz’ received: Synthetic Student')
+  await expect(juz).not.toBeChecked()
+  await juz.click()
+  await expect(juz).toBeChecked()
   await page.reload()
+  await expect(juz).toBeChecked()
   await expect(handbook).toBeChecked()
   await handbook.scrollIntoViewIfNeeded()
   await page.screenshot({
@@ -1369,11 +1199,11 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('\u2014')
   await page.getByLabel('Teacher: Synthetic Student').selectOption(teacherId)
   await expect.poll(() => enrollments[0].teacherId).toBe(teacherId)
-  await coursesNavigation.click()
+  await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course B' }), 'Manage students')
-  await expect(page.getByLabel('Handbook received: Synthetic Student')).not.toBeChecked()
+  await expect(page.getByLabel('Folder received: Synthetic Student')).not.toBeChecked()
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('Advanced')
-  await coursesNavigation.click()
+  await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('\u2014')
   await expect(page.getByLabel('Teacher: Synthetic Student')).toHaveValue(teacherId)
@@ -1385,7 +1215,7 @@ test('course management updates an existing enrollment for an inactive roster st
   const { assignments, board, enrollments, savedToast, students } = await setupCourses(page)
   students[0].active = false
   board.students[0].active = false
-  Object.assign(enrollments[0], { level: '4', theory: 90, handbookReceived: true })
+  Object.assign(enrollments[0], { level: '4', theory: 90, folderReceivedOn: '2026-11-28' })
   const ar = testInfo.project.name === 'mobile'
   if (ar) await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
@@ -1394,7 +1224,7 @@ test('course management updates an existing enrollment for an inactive roster st
     name: `${ar ? 'مسجل' : 'Enrolled'}: Synthetic Student`,
   })
   const handbook = page.getByRole('checkbox', {
-    name: `${ar ? 'استلم الكتاب' : 'Handbook received'}: Synthetic Student`,
+    name: `${ar ? 'استلم الملف' : 'Folder received'}: Synthetic Student`,
   })
   await expect(membership).toBeChecked()
   await expect(handbook).toBeChecked()
@@ -1413,7 +1243,7 @@ test('course management updates an existing enrollment for an inactive roster st
     { kind: 'edit', courseId: courseA, id: enrollA, active: true },
   ])
   expect(enrollments.filter((entry) => entry.courseId === courseA)).toMatchObject([
-    { id: enrollA, level: '4', theory: 90, handbookReceived: true },
+    { id: enrollA, level: '4', theory: 90, folderReceivedOn: '2026-11-28' },
   ])
   expect(students[0].active).toBe(false)
 })
@@ -1724,7 +1554,7 @@ test('course roster modes focus the table and save a group across searches', asy
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
   const view = page.getByRole('combobox', { name: 'Student view' })
   const level = page.getByRole('row').filter({ hasText: 'Synthetic' }).locator('td').nth(2)
-  const receipt = page.getByLabel('Handbook received: Synthetic Student')
+  const receipt = page.getByLabel('Folder received: Synthetic Student')
   const teachers = page.getByRole('combobox', { name: 'Teacher for selected' })
   const apply = page.getByRole('button', { name: 'Apply to selected' })
   const search = page.getByRole('searchbox', { name: 'Find a student' })
@@ -1778,7 +1608,7 @@ test('course roster modes focus the table and save a group across searches', asy
     practical: 0,
     theory: 92,
     notes: 'Private feedback',
-    handbookReceived: true,
+    folderReceivedOn: '2026-11-28',
     level: '',
   })
   expect(enrollments[1]).toMatchObject({ level: 'Advanced', teacherId: null })
@@ -1858,7 +1688,7 @@ test('course roster modes focus the table and save a group across searches', asy
         expect(
           await table
             .locator('..')
-            .evaluate((element) => element.scrollWidth <= element.clientWidth),
+            .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
         ).toBe(true)
         const firstRowFields = mode === 'books' ? 2 : 3
         for (const row of await table.locator('tbody tr').all()) {
@@ -1873,8 +1703,9 @@ test('course roster modes focus the table and save a group across searches', asy
             expect(new Set(tops).size).toBe(1)
           } else {
             expect(new Set(tops.slice(0, firstRowFields)).size).toBe(1)
-            expect(new Set(tops.slice(firstRowFields)).size).toBe(1)
+            expect(tops.slice(firstRowFields).every((top) => top > tops[0])).toBe(true)
             expect(tops[firstRowFields]).toBeGreaterThan(tops[0])
+            if (mode !== 'groups') expect(tops.at(-1)).toBe(tops.at(-2))
             expect(fields.every((field) => field.fits)).toBe(true)
           }
         }
@@ -1887,350 +1718,14 @@ test('course roster modes focus the table and save a group across searches', asy
   }
 })
 
-test('missing scores uses the left side of the Grades controls', async ({ page }, testInfo) => {
-  await setupCourses(page)
-  const phone = testInfo.project.name === 'mobile'
-  await page.setViewportSize({ width: phone ? 320 : 1750, height: 844 })
-  await page.goto(`/?page=app&view=courses&courseView=grades&course=${courseA}`)
-
-  for (const ar of [false, true]) {
-    if (ar) await clickAccountAction(page, 'العربية')
-    const filter = page.getByRole('button', {
-      name: ar ? /إظهار الدرجات الناقصة/ : /Show missing scores/,
-    })
-    const save = page.getByRole('button', { name: ar ? 'حفظ الحدود' : 'Save thresholds' })
-    const grades = page.getByRole('region', { name: ar ? 'درجات الدورة' : 'Course grades' })
-    await expect(filter).toBeVisible()
-    const filterBox = await filter.boundingBox()
-    const saveBox = await save.boundingBox()
-    const gradesBox = await grades.boundingBox()
-    if (!filterBox || !saveBox || !gradesBox) throw new Error('Grades controls must be visible')
-    expect(filterBox.x).toBeCloseTo(gradesBox.x, 0)
-    expect(filterBox.height).toBeGreaterThanOrEqual(44)
-    if (phone) {
-      expect(filterBox.y).toBeGreaterThanOrEqual(saveBox.y + saveBox.height)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      )
-    } else {
-      expect(filterBox.y + filterBox.height).toBeCloseTo(saveBox.y + saveBox.height, 0)
-    }
-    if (ar) {
-      await page.screenshot({
-        path: `.artifacts/verification/missing-scores-${testInfo.project.name}-ar.png`,
-      })
-    }
-  }
-})
-
-test('grades, attendance, and withdrawal preserve course history', async ({ page }, testInfo) => {
-  const { board, enrollments, events } = await setupCourses(page)
-  enrollments[0].level = 'Intermediate'
-  enrollments[1].level = 'Updated B'
+test('attendance and withdrawal preserve course history through closing and reopening', async ({
+  page,
+}, testInfo) => {
+  const { events, enrollments } = await setupCourses(page)
   enrollments[1].teacherId = teacherId
   enrollments[1].teacherName = 'Admin'
-  await page.goto(`/?page=app&view=courses&courseView=grades&course=${courseA}`)
-  enrollments.push({
-    ...enrollments[0],
-    id: '40000000-0000-4000-8000-000000000099',
-    studentId: secondStudentId,
-    active: false,
-  })
-  await page.reload()
-  const missingScores = page.getByRole('button', { name: /Show missing scores/ })
-  await expect(missingScores).toBeVisible()
-  await missingScores.click()
-  await expect(missingScores).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByLabel('Theory: Synthetic Student')).toBeVisible()
-  await expect(page.getByLabel('Theory: New Student')).toHaveCount(0)
-  await missingScores.click()
-  await expect(missingScores).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.getByLabel('Theory: New Student')).toBeVisible()
-  enrollments.pop()
-  await page.reload()
-  const originalViewport = page.viewportSize()
-  await page.setViewportSize({ width: 1440, height: 900 })
-  const compactGradeRow = page.getByRole('row').filter({ hasText: 'Synthetic' })
-  const overrideButton = recordActions(compactGradeRow)
-  await expect(overrideButton).toBeVisible()
-  await expect(page.getByText('Offline', { exact: true })).toHaveCount(0)
-  await expect
-    .poll(async () => {
-      const [saveBounds, overrideBounds] = await Promise.all([
-        compactGradeRow.getByRole('button', { name: 'Save grades' }).boundingBox(),
-        overrideButton.boundingBox(),
-      ])
-      return saveBounds && overrideBounds ? overrideBounds.y - saveBounds.y : null
-    })
-    .toBe(0)
-  await clickRecordAction(compactGradeRow, 'Override result')
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Save decision' })).toBeDisabled()
-  await dialog.getByLabel('Decision note (required)').fill('   ')
-  await expect(dialog.getByRole('button', { name: 'Save decision' })).toBeDisabled()
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeHidden()
-  await expect(overrideButton).toBeFocused()
-  await clickRecordAction(compactGradeRow, 'Override result')
-  const decisionRequests: string[] = []
-  await page.route('**/api/admin/enrollments/decision', async (route) => {
-    decisionRequests.push(route.request().postDataJSON().requestId)
-    if (decisionRequests.length === 1) return route.fulfill({ status: 500 })
-    return route.fallback()
-  })
-  await dialog.getByLabel('Decision note (required)').fill('Reviewed')
-  await dialog.getByRole('button', { name: 'Save decision' }).click()
-  await expect(dialog.getByRole('alert')).toContainText('Could not save decision')
-  await expect(dialog.getByLabel('Decision note (required)')).toHaveValue('Reviewed')
-  await dialog.getByRole('button', { name: 'Save decision' }).click()
-  await expect(dialog).toBeHidden()
-  expect(decisionRequests[0]).toBe(decisionRequests[1])
-  await expect(compactGradeRow).toContainText('Effective: Pass')
-  await expect(compactGradeRow).toHaveCSS('background-color', 'rgb(234, 247, 237)')
-  await expect(compactGradeRow.locator('span.grade-pass').filter({ hasText: /^Pass$/ })).toHaveCSS(
-    'color',
-    'rgb(23, 101, 44)',
-  )
-  await page.reload()
-  await expect(compactGradeRow).toContainText('Effective: Pass')
-  await clickRecordAction(compactGradeRow, 'Override result')
-  await page.getByRole('dialog').getByRole('combobox').selectOption('fail')
-  await page
-    .getByRole('dialog')
-    .getByLabel('Decision note (required)')
-    .fill('Reviewed failure\nSecond line')
-  await page.getByRole('dialog').getByRole('button', { name: 'Save decision' }).click()
-  await expect(compactGradeRow).toContainText('Effective: Fail')
-  await expect(compactGradeRow).toHaveCSS('background-color', 'rgb(252, 238, 238)')
-  await expect(compactGradeRow.locator('span.grade-fail')).toHaveCSS('color', 'rgb(161, 27, 27)')
-  await clickRecordAction(compactGradeRow, 'Override result')
-  await page.getByRole('dialog').getByRole('combobox').selectOption('calculated')
-  await page.getByRole('dialog').getByLabel('Decision note (required)').fill('Restore')
-  await page.getByRole('dialog').getByRole('button', { name: 'Save decision' }).click()
-  await clickRecordAction(compactGradeRow, 'Override result')
-  const storedDecisions = enrollmentSchema.parse(enrollments[0]).gradeDecisions
-  const requestCount = decisionRequests.length
-  await page.getByRole('dialog').getByText('Decision history').click()
-  await expect(page.getByRole('dialog')).toContainText('Reviewed')
-  await expect(page.getByRole('dialog')).toContainText('Restore')
-  const history = dialog.locator('.decision-history')
-  const decisions = history.locator('li')
-  await expect(decisions).toHaveCount(3)
-  await expect(decisions.nth(0)).toContainText('Calculated')
-  await expect(decisions.nth(1)).toContainText('Fail')
-  await expect(decisions.nth(1).locator('p')).toHaveText('Reviewed failure\nSecond line')
-  await expect(decisions.nth(2)).toContainText('Pass')
-  await expect(decisions.nth(2)).toContainText('Administrator name unavailable')
-  await expect(decisions.nth(2)).not.toContainText('deleted-actor')
-  await expect(decisions.nth(1).getByRole('link', { name: 'Other Admin' })).toHaveAttribute(
-    'href',
-    `?page=app&view=settings&account=${otherAdminId}`,
-  )
-  const time = decisions.first().locator('time')
-  const timestamp = await time.getAttribute('datetime')
-  expect(timestamp).toBeTruthy()
-  const formatted = await time.evaluate((element) =>
-    new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(
-      new Date(element.getAttribute('datetime') ?? ''),
-    ),
-  )
-  await expect(time).toHaveText(formatted)
-  const actorLink = decisions.first().getByRole('link', { name: 'Updated Admin' })
-  await expect(actorLink).toHaveAttribute('href', `?page=app&view=settings&account=${teacherId}`)
-  await expect(decisions.first()).not.toContainText(teacherId)
-  expect((await actorLink.boundingBox())?.height).toBeGreaterThanOrEqual(44)
-  await page.screenshot({
-    path: `.artifacts/verification/admin-name-link-${testInfo.project.name}.png`,
-  })
-  board.accounts[0].profileName = '   '
-  await actorLink.click()
-  await expect(page.locator('.role-account strong')).toHaveText('Updated Admin')
-  await expect(page.getByText('+12025550174')).toBeVisible()
-  await expect(page.getByLabel('Role', { exact: true })).toHaveCount(0)
-  await page.reload()
-  await expect(page.locator('.role-account strong')).toHaveText('Updated Admin')
-  await expect(page.getByText('+12025550174')).toBeVisible()
-  await page.goBack()
-  await clickRecordAction(compactGradeRow, 'Override result')
-  await page.getByRole('dialog').getByText('Decision history').click()
-  const phoneFallback = page.getByRole('dialog').getByRole('link', {
-    name: '+12025550173',
-  })
-  await expect(phoneFallback).toHaveAttribute(
-    'href',
-    `?page=app&view=settings&account=${otherAdminId}`,
-  )
-  await phoneFallback.click()
-  await expect(page.getByText('+12025550173')).toBeVisible()
-  await expect(page.getByLabel('Role')).toBeVisible()
-  board.accounts[0].profileName = 'Other Admin'
-  await page.goBack()
-  await clickRecordAction(compactGradeRow, 'Override result')
-  await page.getByRole('dialog').getByText('Decision history').click()
-  expect(enrollmentSchema.parse(enrollments[0]).gradeDecisions).toEqual(storedDecisions)
-  expect(decisionRequests).toHaveLength(requestCount)
-  await page.screenshot({
-    path: `.artifacts/verification/decision-history-desktop-en-${testInfo.project.name}.png`,
-  })
-  const resultCell = compactGradeRow.locator('td[data-label="Result"]')
-  await expect(compactGradeRow.locator('td').first()).toHaveCSS('vertical-align', 'top')
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
-  const checkGradeOrder = async (theory: string, practical: string) => {
-    const headers = page.locator('thead th')
-    await expect(headers.nth(4)).toContainText(theory)
-    await expect(headers.nth(5)).toContainText(practical)
-    await expect(compactGradeRow.locator('td').nth(4)).toHaveAttribute('data-label', theory)
-    await expect(compactGradeRow.locator('td').nth(5)).toHaveAttribute('data-label', practical)
-  }
-  const checkGradeSave = async (label: string) => {
-    const button = compactGradeRow.getByRole('button', { name: label })
-    await expect(button).toHaveAttribute('title', label)
-    await expect(button.locator('svg')).toBeVisible()
-    const bounds = await button.boundingBox()
-    expect(bounds?.width).toBeGreaterThanOrEqual(44)
-    expect(bounds?.height).toBeGreaterThanOrEqual(44)
-  }
-  await checkGradeSave('Save grades')
-  await checkGradeOrder('Theory', 'Practical')
-  expect(
-    (await page.getByLabel('Practical: Synthetic Student').boundingBox())?.height,
-  ).toBeGreaterThanOrEqual(44)
-  await expect(page.getByLabel('Course performance note: Synthetic Student')).toBeVisible()
-  expect(
-    (await page.getByLabel('Course performance note: Synthetic Student').boundingBox())?.width,
-  ).toBeGreaterThanOrEqual(192)
-  await clickAccountAction(page, '\u0627\u0644\u0639\u0631\u0628\u064a\u0629')
-  await checkGradeSave('حفظ الدرجات')
-  await checkGradeOrder('نظري', 'عملي')
-  await expect(
-    page.getByLabel(
-      '\u0645\u0644\u0627\u062d\u0638\u0629 \u0623\u062f\u0627\u0621 \u0627\u0644\u062f\u0648\u0631\u0629: Synthetic Student',
-    ),
-  ).toBeVisible()
-  await page.setViewportSize({ width: 320, height: 844 })
-  await checkGradeSave('حفظ الدرجات')
-  await checkGradeOrder('نظري', 'عملي')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  const arabicOverride = recordActions(compactGradeRow)
-  const mobileSaveBounds = await compactGradeRow
-    .getByRole('button', { name: 'حفظ الدرجات' })
-    .boundingBox()
-  const mobileOverrideBounds = await arabicOverride.boundingBox()
-  expect(mobileOverrideBounds?.y).toBe(mobileSaveBounds?.y)
-  await clickRecordAction(compactGradeRow, 'تعديل النتيجة')
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-  await dialog.locator('.decision-history > summary').click()
-  await expect(dialog.locator('.decision-history li')).toHaveCount(3)
-  await expect(dialog.getByRole('link', { name: 'Updated Admin' })).toBeVisible()
-  const arabicTime = dialog.locator('.decision-history time').first()
-  const arabicFormatted = await arabicTime.evaluate((element) =>
-    new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(
-      new Date(element.getAttribute('datetime') ?? ''),
-    ),
-  )
-  await expect(arabicTime).toHaveText(arabicFormatted)
-  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-  await page.screenshot({
-    path: `.artifacts/verification/admin-name-link-320-ar-dark-${testInfo.project.name}.png`,
-  })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.getByRole('dialog').getByRole('button', { name: 'إلغاء' }).click()
-  await expect(arabicOverride).toBeFocused()
-  await clickAccountAction(page, 'English')
-  await checkGradeSave('Save grades')
-  await checkGradeOrder('Theory', 'Practical')
-  await clickRecordAction(compactGradeRow, 'Override result')
-  await page.getByRole('dialog').getByLabel('Decision note (required)').fill('x'.repeat(300))
-  await page.getByRole('dialog').getByRole('button', { name: 'Save decision' }).click()
-  await clickRecordAction(compactGradeRow, 'Override result')
-  await page.getByRole('dialog').getByText('Decision history').click()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await expect(dialog.locator('.decision-history li').first().locator('p')).toHaveText(
-    'x'.repeat(300),
-  )
-  for (const width of [320, 390]) {
-    await page.setViewportSize({ width, height: 844 })
-    for (const theme of ['light', 'dark']) {
-      await page.evaluate(
-        (value) => document.documentElement.setAttribute('data-theme', value),
-        theme,
-      )
-      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-        true,
-      )
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      )
-    }
-  }
-  expect(await resultCell.evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true)
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
-  await clickAccountAction(page, '\u0627\u0644\u0639\u0631\u0628\u064a\u0629')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await clickAccountAction(page, 'English')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  for (const width of [390, 430]) {
-    await page.setViewportSize({ width, height: 844 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await clickAccountAction(page, '\u0627\u0644\u0639\u0631\u0628\u064a\u0629')
-    await expect(
-      page.getByLabel(
-        '\u0645\u0644\u0627\u062d\u0638\u0629 \u0623\u062f\u0627\u0621 \u0627\u0644\u062f\u0648\u0631\u0629: Synthetic Student',
-      ),
-    ).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await clickAccountAction(page, 'English')
-  }
-  if (originalViewport) await page.setViewportSize(originalViewport)
-  await clickRecordAction(compactGradeRow, 'Override result')
-  await page.getByRole('dialog').getByRole('combobox').selectOption('calculated')
-  await page
-    .getByRole('dialog')
-    .getByLabel('Decision note (required)')
-    .fill('Resume calculated grading')
-  await page.getByRole('dialog').getByRole('button', { name: 'Save decision' }).click()
-  await expect(page.getByRole('button', { name: 'Close course' })).toBeDisabled()
-  await expect(page.getByText('Unavailable', { exact: true })).toBeVisible()
-  await page.getByLabel('Minimum attendance %').fill('60')
-  await page.getByRole('button', { name: 'Save thresholds' }).click()
-  await expect(page.getByLabel('Minimum attendance %')).toHaveValue('60')
-  await page.getByLabel('Practical: Synthetic Student').fill('0')
-  await page.getByLabel('Theory: Synthetic Student').fill('100')
-  await page
-    .getByLabel('Course performance note: Synthetic Student')
-    .fill('First line\nSecond line')
-  await page
-    .getByRole('row')
-    .filter({ hasText: 'Synthetic' })
-    .getByRole('button', { name: 'Save grades' })
-    .click()
-  await expect.poll(() => enrollments[0].theory).toBe(100)
-  expect(enrollments[0]).toMatchObject({
-    level: 'Intermediate',
-    active: true,
-    practical: 0,
-    theory: 100,
-  })
-  await page.reload()
-  await expect(page.getByLabel('Course performance note: Synthetic Student')).toHaveValue(
-    'First line\nSecond line',
-  )
-  await page.getByLabel('Course performance note: Synthetic Student').fill('')
-  await compactGradeRow.getByRole('button', { name: 'Save grades' }).click()
-  await expect.poll(() => enrollments[0].notes).toBe('')
-  await page.reload()
-  await expect(page.getByLabel('Course performance note: Synthetic Student')).toHaveValue('')
-  await expect(page.getByLabel('Practical: Synthetic Student')).toHaveValue('0')
-  await page.goBack()
-  await page.goForward()
-  await expect(page.getByLabel('Theory: Synthetic Student')).toHaveValue('100')
+  await page.goto('/?page=app')
   await mkdir('.artifacts/verification', { recursive: true })
-  await page.screenshot({
-    path: `.artifacts/verification/courses-${testInfo.project.name}-en.png`,
-    fullPage: true,
-  })
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await makeCurrent(page, 'Course A')
   const date = await page.getByLabel('Session date').inputValue()
@@ -2287,7 +1782,7 @@ test('grades, attendance, and withdrawal preserve course history', async ({ page
   await expect(
     page.getByLabel('Attendance for Synthetic Student').getByRole('button', { pressed: true }),
   ).toHaveAccessibleName('present')
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   const courseRow = page.getByRole('row').filter({ hasText: 'Course A' })
   await clickRecordAction(courseRow, 'Close course')
   await expect(courseRow).toContainText('Closed')
@@ -2320,205 +1815,13 @@ test('grades, attendance, and withdrawal preserve course history', async ({ page
   ).toBeVisible()
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
-  await clickRecordAction(courseRow, 'Reopen course')
-  await expect(courseRow).toContainText('Open')
-  await clickRecordAction(courseRow, 'Grades')
-  await expect(page.getByLabel('Practical: Synthetic Student')).toHaveValue('0')
-  await expect(page.getByLabel('Theory: Synthetic Student')).toHaveValue('100')
-  const gradeRow = page.getByRole('row').filter({ hasText: 'Synthetic' })
-  const calculatedResult = gradeRow
-    .locator('td[data-label="Result"], td[data-label="النتيجة"]')
-    .locator('div > span')
-    .first()
-  await expect(gradeRow).toContainText('100.0%')
-  await expect(calculatedResult).toHaveText('Fail')
-  await expect(gradeRow).not.toContainText('Practical grade below passing')
-  await expect(gradeRow).not.toContainText('Insufficient attendance')
-  await expect(gradeRow).toHaveCSS('background-color', 'rgb(252, 238, 238)')
-  await expect(page.getByLabel('Practical: Synthetic Student')).toHaveCSS(
-    'color',
-    'rgb(161, 27, 27)',
-  )
-  await expect(page.getByLabel('Theory: Synthetic Student')).toHaveCSS('color', 'rgb(23, 101, 44)')
-  await page.getByLabel('Practical: Synthetic Student').fill('80')
-  await expect(calculatedResult).toHaveText('Pending')
-  await expect(gradeRow).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(page.getByLabel('Practical: Synthetic Student')).not.toHaveCSS(
-    'color',
-    'rgb(23, 101, 44)',
-  )
-  await expect(gradeRow).not.toContainText('Practical grade below passing')
-  await expect(page.getByRole('button', { name: 'Close course' })).toBeDisabled()
-  await page.getByLabel('Practical: Synthetic Student').fill('101')
-  await expect(page.getByLabel('Practical: Synthetic Student')).not.toHaveCSS(
-    'color',
-    'rgb(23, 101, 44)',
-  )
-  await page.getByLabel('Practical: Synthetic Student').fill('80')
-  let releaseGradeSave = () => {}
-  const heldGradeSave = new Promise<void>((resolve) => {
-    releaseGradeSave = resolve
-  })
-  await page.route(
-    '**/api/admin/enrollments/grades',
-    async (route) => {
-      await heldGradeSave
-      await route.fallback()
-    },
-    { times: 1 },
-  )
-  await gradeRow.getByRole('button', { name: 'Save grades' }).click()
-  await expect(calculatedResult).toHaveText('Pending')
-  releaseGradeSave()
-  await expect(calculatedResult).toHaveText('Pass')
-  await expect.poll(() => enrollments[0].practical).toBe(80)
-  events.push({
-    id: '50000000-0000-4000-8000-000000000002',
-    actor: 'Admin',
-    clientTime: new Date().toISOString(),
-    receivedAt: '',
-    payload: {
-      kind: 'attendance',
-      studentId,
-      enrollmentId: enrollA,
-      date: '2026-01-01',
-      status: 'absent',
-    },
-  })
-  await page.reload()
-  await expect(gradeRow).toContainText('50.0%')
-  await expect(calculatedResult).toHaveText('Fail')
-  await expect(gradeRow).not.toContainText('Insufficient attendance')
-  await expect(gradeRow).not.toContainText('Practical grade below passing')
-  await expect(gradeRow.getByText('50.0%')).toHaveCSS('color', 'rgb(161, 27, 27)')
-  await clickRecordAction(gradeRow, 'Override result')
-  await page.getByRole('dialog').getByRole('combobox').selectOption('pass')
-  await page.getByRole('dialog').getByLabel('Decision note (required)').fill('Attendance reviewed')
-  await page.getByRole('dialog').getByRole('button', { name: 'Save decision' }).click()
-  await expect(gradeRow).toContainText('Calculated: Fail')
-  await expect(gradeRow).toContainText('Effective: Pass')
-  await expect(gradeRow).toHaveCSS('background-color', 'rgb(234, 247, 237)')
-  await expect(gradeRow.getByText('50.0%')).toHaveCSS('color', 'rgb(161, 27, 27)')
-  await expect(gradeRow).not.toContainText('Insufficient attendance')
-  await clickAccountAction(page, 'Dark')
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await clickRecordAction(gradeRow, 'Override result')
-  await expect(page.getByRole('dialog')).toHaveCSS('background-color', 'rgb(45, 48, 50)')
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
-  await expect(gradeRow).toHaveCSS('background-color', 'rgb(38, 56, 45)')
-  await expect(gradeRow.getByText('50.0%')).toHaveCSS('color', 'rgb(255, 193, 197)')
-  await expect(page.getByLabel('Practical: Synthetic Student')).toHaveCSS(
-    'color',
-    'rgb(181, 239, 210)',
-  )
-  await page.screenshot({
-    path: `.artifacts/verification/grade-pass-dark-${testInfo.project.name}.png`,
-    fullPage: true,
-  })
-  await clickRecordAction(gradeRow, 'Override result')
-  await page.getByRole('dialog').getByRole('combobox').selectOption('calculated')
-  await page
-    .getByRole('dialog')
-    .getByLabel('Decision note (required)')
-    .fill('Restore calculated attendance')
-  await page.getByRole('dialog').getByRole('button', { name: 'Save decision' }).click()
-  await expect(gradeRow).toHaveCSS('background-color', 'rgb(62, 41, 45)')
-  await clickAccountAction(page, 'العربية')
-  await page.setViewportSize({ width: 320, height: 844 })
-  await expect(gradeRow).not.toContainText('الحضور أقل من الحد الأدنى')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({
-    path: `.artifacts/verification/grade-fail-dark-${testInfo.project.name}-ar.png`,
-    fullPage: true,
-  })
-  await clickAccountAction(page, 'English')
-  if (originalViewport) await page.setViewportSize(originalViewport)
-  await clickAccountAction(page, 'Light')
-  await expect(gradeRow).toHaveCSS('background-color', 'rgb(252, 238, 238)')
-  await page.getByLabel('Practical: Synthetic Student').fill('0')
-  await page.getByLabel('Theory: Synthetic Student').fill('0')
-  await gradeRow.getByRole('button', { name: 'Save grades' }).click()
-  await expect(gradeRow).not.toContainText('Insufficient attendance')
-  await expect(gradeRow).not.toContainText('Practical grade below passing')
-  await expect(gradeRow).not.toContainText('Theory grade below passing')
-  await page.screenshot({
-    path: `.artifacts/verification/grade-failure-${testInfo.project.name}-en.png`,
-    fullPage: true,
-  })
-  await clickAccountAction(page, 'العربية')
-  await expect(gradeRow).not.toContainText('الحضور أقل من الحد الأدنى')
-  await expect(gradeRow).not.toContainText('الدرجة العملية أقل من حد النجاح')
-  await expect(gradeRow).not.toContainText('الدرجة النظرية أقل من حد النجاح')
-  await page.setViewportSize({ width: 320, height: 844 })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({
-    path: `.artifacts/verification/grade-failure-${testInfo.project.name}-ar.png`,
-    fullPage: true,
-  })
-  await clickAccountAction(page, 'English')
-  await page.getByLabel('Practical: Synthetic Student').fill('80')
-  await page.getByLabel('Theory: Synthetic Student').fill('80')
-  await gradeRow.getByRole('button', { name: 'Save grades' }).click()
-  await page.getByLabel('Minimum attendance %').fill('50')
-  await expect(calculatedResult).toHaveText('Pending')
-  await expect(gradeRow).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(gradeRow.getByText('50.0%')).not.toHaveCSS('color', 'rgb(161, 27, 27)')
-  await expect(page.getByLabel('Practical: Synthetic Student')).not.toHaveCSS(
-    'color',
-    'rgb(23, 101, 44)',
-  )
-  await page.getByRole('button', { name: 'Save thresholds' }).click()
-  await expect(calculatedResult).toHaveText('Pass')
-  await expect(gradeRow).toHaveCSS('background-color', 'rgb(234, 247, 237)')
-  await expect(gradeRow.locator('span.grade-pass').filter({ hasText: /^Pass$/ })).toHaveCSS(
-    'color',
-    'rgb(23, 101, 44)',
-  )
-  await expect(gradeRow.getByText('50.0%')).toHaveCSS('color', 'rgb(23, 101, 44)')
-  await expect(page.getByLabel('Practical: Synthetic Student')).toHaveCSS(
-    'color',
-    'rgb(23, 101, 44)',
-  )
-  await page.getByLabel('Course performance note: Synthetic Student').fill('Draft note')
-  await expect(calculatedResult).toHaveText('Pending')
-  await expect(gradeRow).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await page.getByLabel('Course performance note: Synthetic Student').fill('')
-  await expect(calculatedResult).toHaveText('Pass')
-  await clickAccountAction(page, 'العربية')
-  await expect(page.getByLabel('الحد الأدنى للحضور %')).toHaveValue('50')
-  await expect(calculatedResult).toHaveText('ناجح')
-  for (const width of [320, 390, 430]) {
-    await page.setViewportSize({ width, height: 844 })
-    const grades = page.getByRole('region', { name: 'درجات الدورة' })
-    const bounds = await grades.evaluate((element) => ({
-      scroll: element.scrollWidth,
-      visible: element.clientWidth,
-      table: element.querySelector('table')?.getBoundingClientRect().width ?? 0,
-    }))
-    expect(bounds.table).toBeLessThanOrEqual(bounds.visible + 1)
-    expect(bounds.scroll).toBeLessThanOrEqual(bounds.visible + 1)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
-  await page.screenshot({
-    path: `.artifacts/verification/grades-${testInfo.project.name}-ar.png`,
-    fullPage: true,
-  })
-  await clickAccountAction(page, 'English')
-  await page.getByRole('button', { name: 'Close course', exact: true }).click()
-  await expect(
-    page.getByRole('status', { exact: false }).filter({ hasText: 'Course closed' }),
-  ).toBeVisible()
-  await page.reload()
-  await expect(page.getByText('Course closed', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
-  await expect(courseRow).toContainText('Closed')
+  await openCourseSettings(page)
   await clickRecordAction(courseRow, 'Reopen course')
   await expect(courseRow).toContainText('Open')
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await makeCurrent(page, 'Course A')
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   await clickRecordAction(courseRow, 'Manage students')
   await page.getByRole('switch', { name: 'Enrolled: Synthetic Student' }).click()
   await expect.poll(() => enrollments[0].active).toBe(false)
@@ -2709,7 +2012,18 @@ test('administrator no-course Students includes the complete inactive register',
   await page.goto('/?page=app&tab=roster')
   const rows = page.locator('.roster-table tbody tr'),
     count = page.locator('.workspace-count strong')
+  const status = page.getByRole('combobox', { name: 'Student status' })
+  await expect(status).toHaveValue('active')
+  await expect(rows).toHaveCount(1)
+  await expect(count).toHaveText('1')
+  await expect(page.getByRole('columnheader', { name: 'Status' })).toHaveCount(0)
+  await status.selectOption('inactive')
+  await expect(rows).toHaveCount(2)
+  await expect(count).toHaveText('2')
+  await expect(page.locator('td[data-label="Status"]')).toHaveCount(0)
+  await status.selectOption('all')
   await expect(rows).toHaveCount(3)
+  await expect(page.locator('td[data-label="Status"]')).toHaveCount(3)
   await expect(page.locator('.workspace-course-name')).toHaveText('All students')
   await page.locator('.workspace-course-switcher summary').click()
   await expect(
@@ -2738,20 +2052,12 @@ test('administrator no-course Students includes the complete inactive register',
   await expect(detail.getByRole('button', { name: 'Take attendance' })).toHaveCount(0)
   const results = detail.locator('.student-course-results')
   const firstResult = results.locator('tbody tr').filter({ hasText: 'Synthetic Course' })
-  await expect(firstResult.locator('td[data-label="Theory"]')).toHaveText('90')
-  await expect(firstResult.locator('td[data-label="Practical"]')).toHaveText('0')
   await expect(firstResult.locator('td[data-label="Attendance rate"]')).toHaveText('100.0%')
-  await expect(firstResult.locator('td[data-label="Result"]')).toHaveText('Fail')
   const closedResult = results.locator('tbody tr').filter({ hasText: 'Closed Course' })
   await expect(closedResult).toContainText('Closed')
-  await expect(closedResult.locator('td[data-label="Practical"]')).toHaveText('—')
   await expect(closedResult.locator('td[data-label="Attendance rate"]')).toHaveText('—')
-  await expect(closedResult.locator('td[data-label="Result"]')).toHaveText('Pass')
   await expect(results.locator('tbody tr').filter({ hasText: 'Withdrawn Course' })).toContainText(
     'Withdrawn',
-  )
-  await expect(results.locator('tbody tr').filter({ hasText: 'Withdrawn Course' })).toContainText(
-    'Pending',
   )
   const history = detail.locator('details')
   await expect(history).not.toHaveAttribute('open', '')
@@ -2838,8 +2144,7 @@ test('administrator no-course Students includes the complete inactive register',
     'اسم العائلة',
     'رقم الهاتف',
     'الحضور',
-    'المستوى',
-    'سنة الميلاد',
+    'المجموعة',
     'الدورات',
     'الحالة',
     'الإجراءات',
@@ -2985,4 +2290,70 @@ test('membership switch shows pending changes and retries safely', async ({ page
   expect(assignmentEdits[1].id).toBeTruthy()
   expect(assignmentEdits[1].id).not.toBe(assignmentEdits[0].id)
   expect(assignmentEdits[2]).toEqual(assignmentEdits[1])
+})
+
+test('automatic enrollment settings and provisional membership', async ({ page }, testInfo) => {
+  const { enrollments } = await setupCourses(page)
+  const provisionalId = '40000000-0000-4000-8000-000000000099'
+  enrollments.push({
+    ...enrollments[0],
+    id: provisionalId,
+    studentId: secondStudentId,
+    provisional: true,
+  })
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=edit`)
+  const mode = page.getByLabel('Enrollment mode')
+  await expect(mode).toHaveValue('manual')
+  await mode.selectOption('automatic')
+  await page.getByRole('button', { name: 'Save course' }).click()
+  // The fixture drops the first response to exercise safe retry.
+  await expect(page.getByText(/Save failed|Failed to fetch/i).first()).toBeVisible()
+  const courseWrite = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === '/api/admin/courses',
+  )
+  await page.getByRole('button', { name: 'Save course' }).click()
+  expect((await courseWrite).postDataJSON()).toMatchObject({ requiresEnrollment: false })
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
+  await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
+  const membership = page.getByRole('switch', { name: 'Enrolled: New Student' })
+  await expect(membership).toBeChecked()
+  const request = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === '/api/admin/enrollments/membership',
+  )
+  await membership.uncheck()
+  expect((await request).postDataJSON()).toMatchObject({
+    id: provisionalId,
+    active: false,
+    studentId: secondStudentId,
+  })
+})
+
+test('a provisional material receipt creates membership', async ({ page }, testInfo) => {
+  const { enrollments } = await setupCourses(page)
+  const provisionalId = '40000000-0000-4000-8000-000000000099'
+  const entry = {
+    ...enrollments[0],
+    id: provisionalId,
+    studentId: secondStudentId,
+    provisional: true,
+  }
+  enrollments.push(entry)
+  await page.route('**/api/admin/enrollments/materials', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      id: provisionalId,
+      studentId: secondStudentId,
+      item: 'folder',
+      received: true,
+    })
+    entry.provisional = false
+    entry.folderReceivedOn = '2026-11-28'
+    await route.fulfill({ json: { saved: true } })
+  })
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
+  await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Folder received: New Student' }).click()
+  await expect(page.getByText('Available automatically; not yet enrolled')).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: 'Folder received: New Student' })).toBeChecked()
 })

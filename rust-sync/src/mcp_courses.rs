@@ -556,6 +556,6 @@ pub(crate) fn export(data: &Value, filter: &Value) -> Result<Value, &'static str
     sheet.append(&mut rows);
     let blob = STANDARD.encode(crate::mcp_workbook::xlsx(&sheet, columns.len().max(5))?);
     Ok(
-        json!({"content":[{"type":"resource","resource":{"uri":format!("wartaq://courses/{course_id}/{report}.xlsx"),"mimeType":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","blob":blob}}]}),
+        json!({"content":[{"type":"resource","resource":{"uri":format!("ashbal://courses/{course_id}/{report}.xlsx"),"mimeType":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","blob":blob}}]}),
     )
 }

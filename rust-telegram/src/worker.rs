@@ -93,7 +93,7 @@ impl Config {
         };
         Ok(Self {
             token: required("TELEGRAM_BOT_TOKEN")?,
-            origin: origin("WARTAQI_ORIGIN")?,
+            origin: origin("ASHBAL_ORIGIN")?,
             public: origin("TELEGRAM_PUBLIC_ORIGIN")?,
             path: required("TELEGRAM_DB_PATH")?.into(),
             storage_key: required("TELEGRAM_STORAGE_KEY")?,
@@ -416,8 +416,8 @@ impl Worker {
             url,
         )]]);
         self.telegram.send_message(chat.id, lang.text(
-            "Open Wartaq in your browser, sign in and approve the link, then paste the eight-digit code here.",
-            "افتح وارتق في المتصفح، وسجّل الدخول ووافق على الربط، ثم أرسل الرمز المكوّن من ثمانية أرقام هنا."
+            "Open Ashbal in your browser, sign in and approve the link, then paste the eight-digit code here.",
+            "افتح أشبال في المتصفح، وسجّل الدخول ووافق على الربط، ثم أرسل الرمز المكوّن من ثمانية أرقام هنا."
         ), Some(keyboard.into())).await?;
         Ok(())
     }
@@ -732,7 +732,7 @@ impl Worker {
                 } else {
                     lang.text(
                         "Type a question directly for help. Administrators may review assistant questions and replies for three days; leave out personal information.",
-                        "اكتب سؤالك مباشرة للمساعدة. يمكن لمسؤولي وارتق مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك.",
+                        "اكتب سؤالك مباشرة للمساعدة. يمكن لمسؤولي أشبال مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك.",
                     )
                 };
                 self.say(chat, format!("{commands} {help}")).await
@@ -831,8 +831,8 @@ impl Worker {
                         .say(
                             chat,
                             lang.text(
-                                "The assistant is unavailable. Use /menu to open Wartaq.",
-                                "المساعد غير متاح الآن. استخدم /menu لفتح وارتق.",
+                                "The assistant is unavailable. Use /menu to open Ashbal.",
+                                "المساعد غير متاح الآن. استخدم /menu لفتح أشبال.",
                             ),
                         )
                         .await;
@@ -1012,8 +1012,8 @@ impl Worker {
                     .is_some_and(|error| error.0 == StatusCode::FORBIDDEN) =>
             {
                 return self.phone_issue(chat, lang,
-                    "Students, check that your Telegram number matches the phone number on your roster. Teachers, use your verified Wartaq sign-in number.",
-                    "للطلاب، تأكّدوا من أن رقم تيليجرام يطابق الرقم المسجل في قائمة الطلاب. للمعلمين، استخدموا رقم تسجيل الدخول المؤكد في وارتق.",
+                    "Students, check that your Telegram number matches the phone number on your roster. Teachers, use your verified Ashbal sign-in number.",
+                    "للطلاب، تأكّدوا من أن رقم تيليجرام يطابق الرقم المسجل في قائمة الطلاب. للمعلمين، استخدموا رقم تسجيل الدخول المؤكد في أشبال.",
                 ).await;
             }
             Err(_) => {
@@ -1155,7 +1155,7 @@ async fn callback(
                     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
                     (header::CONTENT_SECURITY_POLICY, &policy),
                 ],
-                LINK_PAGE.replace("WARTAQ_CONFIRMATION_CODE", &code),
+                LINK_PAGE.replace("ASHBAL_CONFIRMATION_CODE", &code),
             )
                 .into_response();
         }

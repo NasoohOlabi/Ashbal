@@ -36,7 +36,7 @@ function withReplica<T>(
   access: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const opening = indexedDB.open('wartaq-role-replicas', 1)
+    const opening = indexedDB.open('ashbal-role-replicas', 1)
     opening.onupgradeneeded = () => opening.result.createObjectStore('replicas')
     opening.onerror = () => reject(opening.error)
     opening.onsuccess = () => {

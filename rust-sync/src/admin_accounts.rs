@@ -20,6 +20,7 @@ const INVITE_MESSAGE: &str = "/api/admin/accounts/invite-message";
 const VERIFY_PHONE: &str = "/api/admin/accounts/verify-phone";
 const GRANT: &str = "/api/admin/accounts/grant";
 const DISABLE: &str = "/api/admin/accounts/disable";
+const DELETE: &str = "/api/admin/accounts/delete";
 const RESET: &str = "/api/admin/accounts/reset-password";
 const GENERATED_RESET: &str = "/api/admin/accounts/reset-password-generated";
 
@@ -29,6 +30,7 @@ pub(crate) const PATHS: &[&str] = &[
     VERIFY_PHONE,
     GRANT,
     DISABLE,
+    DELETE,
     RESET,
     GENERATED_RESET,
 ];
@@ -216,7 +218,10 @@ async fn hash(password: &str) -> Result<String, Error> {
 }
 
 pub(crate) async fn lock_auth(tx: &Transaction<'_>, path: &str) -> Result<(), Error> {
-    if matches!(path, INVITE | VERIFY_PHONE | RESET | GENERATED_RESET) {
+    if matches!(
+        path,
+        INVITE | VERIFY_PHONE | RESET | GENERATED_RESET | DELETE
+    ) {
         tx.query_one(
             "SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))",
             &[],
@@ -520,6 +525,12 @@ async fn grant(tx: &Transaction<'_>, subject: &str, mut body: Value) -> Result<(
         }
     };
     let user = other_account(user, subject, 256)?;
+    // Teacher archive and group reassignment use the same lock before taking row locks.
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock(hashtextextended('ashbal:teacher-group', 0))",
+        &[],
+    )
+    .await?;
     lock_id(tx, user).await?;
     if tx
         .query_opt(
@@ -536,31 +547,42 @@ async fn grant(tx: &Transaction<'_>, subject: &str, mut body: Value) -> Result<(
         &[&user],
     )
     .await?;
-    let (role, teacher, student) = match target {
-        GrantTarget::Student(student) => {
-            if tx
-                .query_opt(
-                    "SELECT id FROM students WHERE id = $1::text::uuid FOR SHARE",
+    let (role, teacher, student) =
+        match target {
+            GrantTarget::Student(student) => {
+                if tx
+                    .query_opt(
+                        "SELECT id FROM students WHERE id = $1::text::uuid FOR SHARE",
+                        &[&student],
+                    )
+                    .await?
+                    .is_none()
+                {
+                    return Err(Error::Invalid);
+                }
+                // An explicit new grant can replace the inactive link left by a deleted login.
+                tx.execute(
+                    r#"DELETE FROM app_accounts a WHERE a.student_id = $1::text::uuid
+                       AND NOT a.active AND NOT EXISTS (
+                           SELECT 1 FROM neon_auth."user" u WHERE u.id::text = a.auth_user_id
+                       )"#,
                     &[&student],
                 )
-                .await?
-                .is_none()
-            {
-                return Err(Error::Invalid);
+                .await?;
+                (Role::Student, None, Some(student))
             }
-            (Role::Student, None, Some(student))
-        }
-        GrantTarget::Staff { role, name } => {
-            let teacher: String = tx.query_one(
+            GrantTarget::Staff { role, name } => {
+                let teacher: String = tx.query_opt(
                 "INSERT INTO teachers (id, auth_user_id, name, active, access_mode, expires_at)
                  VALUES (gen_random_uuid(), $1, $2, true, 'read_write', $3::text::timestamptz)
                  ON CONFLICT (auth_user_id) DO UPDATE SET name = EXCLUDED.name, active = true,
-                    access_mode = EXCLUDED.access_mode, expires_at = EXCLUDED.expires_at RETURNING id::text",
+                    access_mode = EXCLUDED.access_mode, expires_at = EXCLUDED.expires_at
+                    WHERE teachers.archived_at IS NULL RETURNING id::text",
                 &[&user, &name, &expiry],
-            ).await?.get(0);
-            (role, Some(teacher), None)
-        }
-    };
+            ).await?.ok_or(Error::Conflict)?.get(0);
+                (role, Some(teacher), None)
+            }
+        };
     tx.execute(
         "INSERT INTO app_accounts (auth_user_id, role, teacher_id, student_id, active, expires_at)
          VALUES ($1, $2, $3::text::uuid, $4::text::uuid, true, $5::text::timestamptz)
@@ -609,6 +631,58 @@ async fn reset(
     Ok(result)
 }
 
+async fn delete_account(tx: &Transaction<'_>, target: &str) -> Result<(), Error> {
+    lock_id(tx, target).await?;
+    // Block new foreign-key references while clearing existing OAuth state.
+    if tx
+        .query_opt(
+            r#"SELECT id FROM neon_auth."user" WHERE id::text = $1 FOR UPDATE"#,
+            &[&target],
+        )
+        .await?
+        .is_none()
+    {
+        return Ok(());
+    }
+    // The inactive link also prevents a deleted student from regaining access through roster-phone lookup.
+    tx.execute(
+        "UPDATE app_accounts SET active = false, verified_phone = NULL, invitation_username = NULL,
+         invitation_phone = NULL, invitation_birth_date = NULL, invitation_requires_setup = false
+         WHERE auth_user_id = $1",
+        &[&target],
+    )
+    .await?;
+    revoke_access(tx, target, true).await?;
+    tx.execute(
+        r#"DELETE FROM neon_auth."oauthAccessToken" WHERE "userId"::text = $1 OR "refreshId" IN (
+           SELECT id FROM neon_auth."oauthRefreshToken" WHERE "userId"::text = $1
+        )"#,
+        &[&target],
+    )
+    .await?;
+    tx.execute(
+        r#"DELETE FROM neon_auth."oauthRefreshToken" WHERE "userId"::text = $1"#,
+        &[&target],
+    )
+    .await?;
+    tx.execute(
+        r#"DELETE FROM neon_auth."oauthConsent" WHERE "userId"::text = $1"#,
+        &[&target],
+    )
+    .await?;
+    tx.execute(
+        r#"UPDATE neon_auth."oauthClient" SET "userId" = NULL WHERE "userId"::text = $1"#,
+        &[&target],
+    )
+    .await?;
+    tx.execute(
+        r#"DELETE FROM neon_auth."user" WHERE id::text = $1"#,
+        &[&target],
+    )
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn apply(
     tx: &Transaction<'_>,
     path: &str,
@@ -636,6 +710,11 @@ pub(crate) async fn apply(
             )
             .await?;
             revoke_access(tx, target, false).await?;
+        }
+        DELETE => {
+            let data: AccountInput = input(body)?;
+            let target = other_account(&data.auth_user_id, subject, 256)?;
+            delete_account(tx, target).await?;
         }
         GENERATED_RESET => {
             if !matches!(delivery, InvitationDelivery::Browser(_)) {
@@ -714,6 +793,181 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn delete_account_revokes_login_and_keeps_the_student_roster() {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use tower::ServiceExt;
+
+        let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
+            return;
+        };
+        let origin = "http://127.0.0.1:3000";
+        let secret = "synthetic account-deletion signing secret";
+        let api =
+            crate::api::create(&database_url, origin, secret.into(), Some(secret.into())).unwrap();
+        let db = api.pool().get().await.unwrap();
+        let ids = db
+            .query_one(
+                "SELECT gen_random_uuid()::text, gen_random_uuid()::text, gen_random_uuid()::text, gen_random_uuid()::text",
+                &[],
+            )
+            .await
+            .unwrap();
+        let admin: &str = ids.get(0);
+        let target: &str = ids.get(1);
+        let student: &str = ids.get(2);
+        let replacement: &str = ids.get(3);
+        let phone = "+12025550167";
+        for id in [admin, target, replacement] {
+            db.execute(r#"INSERT INTO neon_auth."user" (id, name, email) VALUES ($1::text::uuid, 'Synthetic identity', $1 || '@example.test')"#, &[&id]).await.unwrap();
+            db.execute(r#"INSERT INTO neon_auth.session ("userId", token, "expiresAt") VALUES ($1::text::uuid, $1, now() + interval '1 hour')"#, &[&id]).await.unwrap();
+        }
+        db.execute("INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1::text::uuid, $1, 'Synthetic admin', 'read_write')", &[&admin]).await.unwrap();
+        db.execute("INSERT INTO students (id, name, whatsapp) VALUES ($1::text::uuid, 'Synthetic student', $2)", &[&student, &phone]).await.unwrap();
+        db.execute("INSERT INTO app_accounts (auth_user_id, role, teacher_id) VALUES ($1, 'administrator', $1::text::uuid)", &[&admin]).await.unwrap();
+        db.execute("INSERT INTO app_accounts (auth_user_id, role, student_id, verified_phone) VALUES ($1, 'student', $2::text::uuid, $3)", &[&target, &student, &phone]).await.unwrap();
+        let note = json!({"kind":"note", "studentId":student, "date":"2026-11-28", "tags":["review"], "text":"Synthetic history"});
+        db.execute("INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload) VALUES (gen_random_uuid(), $1::text::uuid, $2::text::uuid, $1, now(), $3)", &[&admin, &student, &note]).await.unwrap();
+        db.execute(
+            r#"INSERT INTO neon_auth."oauthClient" ("clientId", "redirectUris") VALUES ($1, '[]')"#,
+            &[&target],
+        )
+        .await
+        .unwrap();
+        db.execute(r#"INSERT INTO neon_auth."oauthRefreshToken" (token, "clientId", "userId", "expiresAt", "createdAt", scopes) VALUES ($1, $1, $1::text::uuid, now() + interval '1 hour', now(), '[]')"#, &[&target]).await.unwrap();
+        db.execute(r#"INSERT INTO neon_auth."oauthAccessToken" (token, "clientId", "refreshId", "expiresAt", "createdAt", scopes) SELECT $1, $1, id, now() + interval '1 hour', now(), '[]' FROM neon_auth."oauthRefreshToken" WHERE token = $1"#, &[&target]).await.unwrap();
+
+        let router = api.router();
+        let call = |path: &str, actor: &str, body: Value| {
+            let cookie = crate::auth_get_session::signed_cookie(
+                "session_token",
+                actor,
+                secret,
+                false,
+                false,
+            );
+            router.clone().oneshot(
+                Request::post(path)
+                    .header("origin", origin)
+                    .header("x-user-id", actor)
+                    .header("cookie", cookie.split(';').next().unwrap())
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+        };
+        let telegram = || {
+            router.clone().oneshot(
+                Request::post("/api/telegram/student")
+                    .header("authorization", format!("Bearer {secret}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"action": "login-phone", "phone": phone}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+        };
+        let payload = json!({"authUserId": target});
+        assert_eq!(telegram().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(
+            call(DELETE, target, payload.clone())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            call(DELETE, admin, json!({"authUserId": admin}))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        for _ in 0..2 {
+            let response = call(DELETE, admin, payload.clone()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let board: Value = serde_json::from_slice(
+                &axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            assert!(
+                !board["accounts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|account| account["authUserId"] == target)
+            );
+            assert!(
+                board["students"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|entry| entry["studentId"] == student)
+            );
+        }
+        assert_eq!(
+            call(DELETE, target, payload).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(telegram().await.unwrap().status(), StatusCode::FORBIDDEN);
+        let stored: Value = db
+            .query_one(
+                "SELECT payload FROM events WHERE student_id = $1::text::uuid",
+                &[&student],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(stored, note);
+        let new_grant = json!({"authUserId": replacement, "role": "student", "studentId": student, "expiresAt": null});
+        assert_eq!(
+            call(GRANT, admin, new_grant).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(telegram().await.unwrap().status(), StatusCode::OK);
+        db.execute(
+            "DELETE FROM events WHERE student_id = $1::text::uuid",
+            &[&student],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            db.execute(
+                r#"DELETE FROM neon_auth."oauthClient" WHERE "clientId" = $1"#,
+                &[&target]
+            )
+            .await
+            .unwrap(),
+            1
+        );
+        db.execute(
+            "DELETE FROM app_accounts WHERE auth_user_id IN ($1, $2, $3)",
+            &[&admin, &target, &replacement],
+        )
+        .await
+        .unwrap();
+        db.execute(
+            r#"DELETE FROM neon_auth."user" WHERE id IN ($1::text::uuid, $2::text::uuid)"#,
+            &[&admin, &replacement],
+        )
+        .await
+        .unwrap();
+        db.execute("DELETE FROM teachers WHERE id = $1::text::uuid", &[&admin])
+            .await
+            .unwrap();
+        db.execute(
+            "DELETE FROM students WHERE id = $1::text::uuid",
+            &[&student],
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

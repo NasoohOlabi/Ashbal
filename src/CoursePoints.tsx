@@ -1,0 +1,220 @@
+import { useEffect, useState } from 'react'
+import { z } from 'zod'
+import { Download } from 'lucide-react'
+import { useLanguage } from './useLanguage'
+import { formatLevel } from './levelFormat'
+import { TableControls, TableHeader } from './DataTable'
+import { useDataTable } from './useDataTable'
+import { accountFetch } from './accountRequest'
+import { pointDigits } from './pointPages'
+
+const tallySchema = z.object({
+  students: z.array(
+    z.object({
+      studentId: z.uuid(),
+      firstName: z.string(),
+      lastName: z.string(),
+      level: z.string(),
+      pages: z.number().nonnegative(),
+      manualPoints: z.number().nonnegative(),
+      assessments: z.number().nonnegative(),
+    }),
+  ),
+})
+type Tally = z.infer<typeof tallySchema>['students']
+
+export function CoursePoints({
+  courseId,
+  userId,
+  onStudent,
+}: {
+  courseId: string
+  userId: string
+  onStudent: (studentId: string) => void
+}) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const [students, setStudents] = useState<Tally | null>(null)
+  const [error, setError] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [exportError, setExportError] = useState(false)
+  const [pageFactor, setPageFactor] = useState('10')
+  const [assessmentFactor, setAssessmentFactor] = useState('300')
+  useEffect(() => {
+    const controller = new AbortController()
+    // Reset the request state when changing course or retrying.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setStudents(null)
+    setError(false)
+    accountFetch(
+      `/api/admin/courses/points?${new URLSearchParams({ courseId })}`,
+      userId,
+      undefined,
+      undefined,
+      undefined,
+      controller.signal,
+    )
+      .then((response) => {
+        if (!response.ok) throw new Error('Request failed')
+        return response.json()
+      })
+      .then((value: unknown) => {
+        if (!controller.signal.aborted) setStudents(tallySchema.parse(value).students)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true)
+      })
+    return () => controller.abort()
+  }, [courseId, userId, retry])
+  const validFactor = (value: string) =>
+    /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value))
+  const total = (student: Tally[number]) =>
+    student.pages * Number(pageFactor) +
+    student.assessments * Number(assessmentFactor) +
+    student.manualPoints
+  const valid =
+    validFactor(pageFactor) &&
+    validFactor(assessmentFactor) &&
+    (students ?? []).every((student) => Number.isFinite(total(student)))
+  const rows = [...(students ?? [])].sort(
+    (a, b) =>
+      (valid ? total(b) - total(a) : 0) ||
+      a.firstName.localeCompare(b.firstName) ||
+      a.lastName.localeCompare(b.lastName) ||
+      a.studentId.localeCompare(b.studentId),
+  )
+  const labels = ar
+    ? [
+        'الاسم الأول',
+        'اسم العائلة',
+        'مستوى الدورة',
+        'الصفحات',
+        'الأوقاف',
+        'النقاط اليدوية',
+        'المجموع',
+      ]
+    : ['First name', 'Last name', 'Course level', 'Pages', 'Awqaf', 'Manual points', 'Total']
+  const table = useDataTable(
+    'coursePoints',
+    rows,
+    [
+      { id: 'first', label: labels[0], value: (row) => row.firstName },
+      { id: 'last', label: labels[1], value: (row) => row.lastName },
+      { id: 'level', label: labels[2], value: (row) => formatLevel(row.level) },
+      { id: 'pages', label: labels[3], value: (row) => row.pages },
+      { id: 'awqaf', label: labels[4], value: (row) => row.assessments },
+      { id: 'manual', label: labels[5], value: (row) => row.manualPoints },
+      { id: 'total', label: labels[6], value: (row) => (valid ? total(row) : null) },
+    ],
+    false,
+  )
+  async function exportExcel() {
+    const { default: writeExcelFile } = await import('write-excel-file/universal')
+    const data = [
+      labels,
+      ...table.rows.map((row) => [
+        row.firstName,
+        row.lastName,
+        formatLevel(row.level),
+        row.pages,
+        row.assessments,
+        row.manualPoints,
+        total(row),
+      ]),
+    ]
+    const blob = await writeExcelFile(data).toBlob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'course-points.xlsx'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
+  const formatTotal = new Intl.NumberFormat(language, { maximumFractionDigits: 2 })
+  return (
+    <section className="space-y-4" aria-label={ar ? 'جدول نقاط الدورة' : 'Course points tally'}>
+      <div className="table-toolbar flex flex-wrap items-end gap-4">
+        <label>
+          {ar ? 'نقاط الصفحة' : 'Points per page'}{' '}
+          <input
+            className="block w-28"
+            inputMode="decimal"
+            value={pageFactor}
+            onChange={(event) => setPageFactor(pointDigits(event.target.value))}
+            aria-invalid={!validFactor(pageFactor)}
+          />
+        </label>
+        <label>
+          {ar ? 'نقاط لكل سبر أوقاف' : 'Points per Awqaf assessment'}{' '}
+          <input
+            className="block w-28"
+            inputMode="decimal"
+            value={assessmentFactor}
+            onChange={(event) => setAssessmentFactor(pointDigits(event.target.value))}
+            aria-invalid={!validFactor(assessmentFactor)}
+          />
+        </label>
+        <div className="table-toolbar-actions">
+          <TableControls model={table} />
+          <button
+            type="button"
+            className="secondary icon-button"
+            aria-label={exportLabel}
+            title={exportLabel}
+            disabled={!students?.length || !valid}
+            onClick={() => {
+              setExportError(false)
+              void exportExcel().catch(() => setExportError(true))
+            }}
+          >
+            <Download size={18} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      {!valid && <p role="alert">{ar ? 'أدخل أرقاماً غير سالبة.' : 'Enter nonnegative numbers.'}</p>}
+      {exportError && <p role="alert">{ar ? 'تعذر تصدير النقاط.' : 'Could not export points.'}</p>}
+      {error ? (
+        <div role="alert">
+          {ar ? 'تعذر تحميل النقاط.' : 'Could not load points.'}{' '}
+          <button type="button" className="secondary" onClick={() => setRetry((n) => n + 1)}>
+            {ar ? 'إعادة المحاولة' : 'Retry'}
+          </button>
+        </div>
+      ) : !students ? (
+        <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
+      ) : students.length === 0 ? (
+        <p>{ar ? 'لا يوجد طلاب في هذه الدورة.' : 'No students in this course.'}</p>
+      ) : (
+        <table className="mobile-record-table role-table w-full">
+          <TableHeader model={table} />
+          <tbody>
+            {table.rows.map((row) => (
+              <tr key={row.studentId}>
+                <td data-label={labels[0]} dir="auto">
+                  <button
+                    type="button"
+                    className="course-name-link"
+                    onClick={() => onStudent(row.studentId)}
+                  >
+                    {row.firstName}
+                  </button>
+                </td>
+                <td data-label={labels[1]} dir="auto">
+                  {row.lastName || '—'}
+                </td>
+                <td data-label={labels[2]}>
+                  <bdi>{formatLevel(row.level) || '—'}</bdi>
+                </td>
+                <td data-label={labels[3]}>{row.pages}</td>
+                <td data-label={labels[4]}>{row.assessments}</td>
+                <td data-label={labels[5]}>{row.manualPoints}</td>
+                <td data-label={labels[6]}>{valid ? formatTotal.format(total(row)) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}

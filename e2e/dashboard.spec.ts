@@ -114,7 +114,7 @@ test('dashboard charts and alphabetic attendance reflect immediate marks', async
   }
   await absent.press('Space')
   await expect(mark).toHaveCount(0)
-  await expect(page.getByText('Changes accepted by Wartaq.')).toBeVisible()
+  await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
   await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
   await expect(page.getByText('2 marked, 0 unmarked')).toBeVisible()

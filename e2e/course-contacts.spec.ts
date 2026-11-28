@@ -73,6 +73,7 @@ test('exports the active course roster as CSV, Excel and contacts', async ({ pag
   })
   await page.goto('/?page=app&tab=roster')
   await expect(page.locator('.roster-students-table')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Student status' }).selectOption('all')
   await expect(page.getByRole('img', { name: 'Inactive', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Export students' })).toHaveCount(0)
   await page.goto(`/?page=app&tab=roster&course=${course}`)

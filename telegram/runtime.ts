@@ -11,7 +11,7 @@ import { createAgentDelivery } from './runtime/agent-delivery'
 
 const configSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().min(1),
-  WARTAQI_ORIGIN: z.url(),
+  ASHBAL_ORIGIN: z.url(),
   TELEGRAM_PUBLIC_ORIGIN: z.url(),
   TELEGRAM_DB_PATH: z.string().min(1),
   TELEGRAM_STORAGE_KEY: z.string().min(1),
@@ -23,7 +23,7 @@ export function createWorker(env: Record<string, string | undefined>) {
   const parsed = configSchema.safeParse(env)
   if (!parsed.success) throw new Error('Invalid Telegram worker configuration')
   const config = parsed.data
-  for (const value of [config.WARTAQI_ORIGIN, config.TELEGRAM_PUBLIC_ORIGIN]) {
+  for (const value of [config.ASHBAL_ORIGIN, config.TELEGRAM_PUBLIC_ORIGIN]) {
     const url = new URL(value)
     if (url.protocol !== 'https:' || url.origin !== value)
       throw new Error('Origins must be HTTPS origins without a trailing slash')
@@ -31,23 +31,23 @@ export function createWorker(env: Record<string, string | undefined>) {
   const store = new Storage(config.TELEGRAM_DB_PATH, config.TELEGRAM_STORAGE_KEY)
   const auth = new Auth(
     store,
-    config.WARTAQI_ORIGIN,
+    config.ASHBAL_ORIGIN,
     config.TELEGRAM_PUBLIC_ORIGIN,
     config.TELEGRAM_WORKER_SECRET,
   )
   const api = telegramApi(config.TELEGRAM_BOT_TOKEN)
-  const navigation = createNavigation(store, auth, api, config.WARTAQI_ORIGIN)
+  const navigation = createNavigation(store, auth, api, config.ASHBAL_ORIGIN)
   const model = assistantConfig(env)
   const agentEnabled = config.TELEGRAM_LANGGRAPH_ENABLED === '1'
   const agent = agentEnabled
-    ? createAgentDelivery(config.WARTAQI_ORIGIN, auth, model, store, api)
+    ? createAgentDelivery(config.ASHBAL_ORIGIN, auth, model, store, api)
     : undefined
   const assistant =
     agent ??
     createAssistant(
       model,
       config.TELEGRAM_WORKER_SECRET
-        ? { origin: config.WARTAQI_ORIGIN, secret: config.TELEGRAM_WORKER_SECRET }
+        ? { origin: config.ASHBAL_ORIGIN, secret: config.TELEGRAM_WORKER_SECRET }
         : undefined,
     )
   const { process, notifyFailure } = createUpdates(

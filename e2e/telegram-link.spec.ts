@@ -25,7 +25,10 @@ test('link page fits the viewport and copies the code under the worker CSP', asy
   await page.goto(origin + '/callback')
   await expect(page.getByText(code, { exact: true })).toHaveCount(1)
   await expect(page.locator('[lang="ar"]').first()).toHaveCSS('direction', 'rtl')
-  await expect(page.getByRole('link')).toHaveAttribute('href', 'https://t.me/WartaqBot?start=link')
+  await expect(page.getByRole('link')).toHaveAttribute(
+    'href',
+    'https://t.me/ashbalsybot?start=link',
+  )
   const card = await page.locator('main').boundingBox()
   expect(card?.width).toBeLessThan(650)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(

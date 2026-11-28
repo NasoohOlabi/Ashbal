@@ -1,4 +1,5 @@
-﻿import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { z } from 'zod'
 import {
   telegramConversationsPath,
@@ -142,13 +143,7 @@ export function TelegramConversationsPage({
         <section className="panel space-y-4" aria-busy={loading}>
           {selected ? (
             <>
-              <button
-                className="secondary workspace-page-back"
-                type="button"
-                onClick={back.onClick}
-              >
-                {back.label}
-              </button>
+              <WorkspaceBackButton label={back.label} onClick={back.onClick} />
               <h2 className="title" ref={detailHeading} tabIndex={-1}>
                 {ar ? 'المحادثة' : 'Conversation'}
               </h2>

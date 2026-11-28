@@ -17,14 +17,14 @@ test('shared view links keep the open screen and drop secrets', () => {
   const course = '40000000-0000-4000-8000-000000000001'
   const link = viewLinkFrom(
     new URL(
-      `https://wartaq.example/notebook/?page=app&view=notebook&tab=attendance&course=${course}&token=secret#how-it-works`,
+      `https://ashbal.example/notebook/?page=app&view=notebook&tab=attendance&course=${course}&token=secret#how-it-works`,
     ),
   )
   expect(link).toBe(
-    `https://wartaq.example/notebook/?page=app&view=notebook&tab=attendance&course=${course}#how-it-works`,
+    `https://ashbal.example/notebook/?page=app&view=notebook&tab=attendance&course=${course}#how-it-works`,
   )
-  expect(viewLinkFrom(new URL('https://wartaq.example/?page=home#access=secret'))).toBe(
-    'https://wartaq.example/?page=home',
+  expect(viewLinkFrom(new URL('https://ashbal.example/?page=home#access=secret'))).toBe(
+    'https://ashbal.example/?page=home',
   )
 })
 

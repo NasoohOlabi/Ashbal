@@ -19,7 +19,7 @@
   direction: ltr;
   flex-direction: row-reverse;
   padding-bottom: 2rem;
-  border-bottom: 1px solid #cde1df;
+  border-bottom: 1px solid #d9d5c0;
 }
 .role-heading {
   margin: 2rem 0;
@@ -29,7 +29,7 @@
   font-weight: 600;
 }
 .role-heading > div > span {
-  color: #007d8d;
+  color: #625d30;
   font-weight: 600;
 }
 .role-section {
@@ -66,44 +66,11 @@
   align-items: center;
   flex-shrink: 0;
   gap: 0.25rem;
-  color: var(--dark-accent, #007d8d);
+  color: var(--dark-accent, #625d30);
   font-weight: 600;
 }
 .role-account[open] .role-manage svg {
   transform: rotate(180deg);
-}
-.settings-sections {
-  margin-block-end: 1.5rem;
-  border-block-end: 1px solid var(--dark-border, #cde1df);
-}
-.settings-sections ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: clamp(0.25rem, 2vw, 1rem);
-}
-.settings-sections a {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  min-width: 44px;
-  padding-inline: clamp(0.375rem, 1.4vw, 0.875rem);
-  border-block-end: 3px solid transparent;
-  color: var(--dark-muted, #47656a);
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-align: center;
-}
-.settings-sections a:hover,
-.settings-sections a[aria-current='page'] {
-  color: var(--dark-text, #133f46);
-}
-.settings-sections a[aria-current='page'] {
-  border-block-end-color: var(--dark-accent, #007d8d);
-}
-.settings-sections a:focus-visible {
-  outline-color: var(--dark-accent, #007d8d);
-  outline-offset: -3px;
 }
 .role-fields {
   display: flex;
@@ -276,7 +243,11 @@
 }
 
 .course-students-table {
-  min-width: 68rem;
+  min-width: 0;
+  table-layout: fixed;
+}
+.course-students-table th {
+  overflow-wrap: anywhere;
 }
 .course-students-table input[role='switch'] {
   appearance: none;
@@ -310,7 +281,7 @@
   background: white;
 }
 .course-students-table input[role='switch']:checked::before {
-  background: #007d8d;
+  background: #625d30;
 }
 .course-students-table input[role='switch']:checked::after {
   inset-inline-start: 25px;
@@ -383,10 +354,6 @@
   text-align: center;
 }
 
-.roster-birth-year-column {
-  width: 7rem;
-}
-
 .roster-students-table .roster-mobile-open,
 .roster-mobile-status {
   display: none;
@@ -430,12 +397,28 @@
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) 44px;
     column-gap: 0.375rem;
   }
-  .role-students-toolbar,
-  .role-students-toolbar .table-toolbar-actions {
-    gap: 0.25rem;
+  .role-students-table td:nth-child(1) {
+    grid-column: 1;
+    grid-row: 1;
   }
-  .role-students-table td:nth-child(2n + 4) {
-    grid-column: span 2;
+  .role-students-table td:nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .role-students-table td:nth-child(3) {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .role-students-table .roster-student-phone {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .role-students-table td:nth-child(5) {
+    grid-column: 2 / -1;
+    grid-row: 3;
+  }
+  .role-students-table td:nth-child(6):not(.role-student-edit) {
+    grid-column: 1 / -1;
   }
   .role-students-table .role-student-edit {
     grid-column: 3;
@@ -448,8 +431,12 @@
     grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.9fr) minmax(0, 1fr);
     column-gap: 0.375rem;
   }
-  .course-students-groups .course-student-teacher {
+  .course-student-teacher,
+  .course-students-all td:last-child {
     grid-column: span 2;
+  }
+  .course-students-books td:nth-child(3) {
+    grid-column: 1 / -1;
   }
   .course-student-teacher select {
     width: 100%;
@@ -525,10 +512,7 @@
     grid-column: 1;
   }
   .roster-students-table tbody td:nth-child(6) {
-    grid-column: 2 / 4;
-  }
-  .roster-students-table tbody td:nth-child(7) {
-    grid-column: 4;
+    grid-column: 2 / -1;
   }
   .roster-students-table .roster-mobile-open {
     display: flex;
@@ -549,7 +533,7 @@
 .table-sort-priority {
   margin-inline-start: 0.25rem;
   font-size: 0.75em;
-  color: #007d8d;
+  color: #625d30;
 }
 .table-toolbar {
   display: flex;
@@ -557,6 +541,29 @@
   justify-content: space-between;
   gap: 0.5rem;
   min-width: 0;
+}
+.role-students-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.role-students-list-tools .table-toolbar {
+  flex: 1 1 17rem;
+}
+.role-students-list-tools select {
+  min-height: 44px;
+  max-width: 100%;
+}
+@media (max-width: 700px) {
+  .role-students-list-tools .table-toolbar,
+  .role-students-list-tools .table-toolbar-actions {
+    gap: 0.25rem;
+  }
+  .role-students-list-tools .title {
+    font-size: 1.35rem;
+    white-space: nowrap;
+  }
 }
 .table-toolbar > :first-child {
   min-width: 0;
@@ -583,7 +590,7 @@
   inset-inline-end: 0;
   min-width: 1rem;
   border-radius: 1rem;
-  background: #007d8d;
+  background: #625d30;
   color: white;
   font-size: 0.7rem;
   line-height: 1rem;
@@ -595,17 +602,17 @@
   overflow: auto;
   margin: auto;
   padding: 0.75rem;
-  border: 1px solid #cde1df;
+  border: 1px solid #d9d5c0;
   border-radius: 0.75rem;
-  color: #004d57;
+  color: #393d28;
   background: white;
-  box-shadow: 0 8px 30px #004d5733;
+  box-shadow: 0 8px 30px #393d2833;
 }
 .table-popup-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #cde1df;
+  border-bottom: 1px solid #d9d5c0;
   margin-bottom: 0.5rem;
 }
 .table-control-popup button {
@@ -624,7 +631,7 @@
   border-radius: 0.5rem;
 }
 .table-control-popup button:focus-visible {
-  outline: 2px solid #007d8d;
+  outline: 2px solid #625d30;
   outline-offset: 2px;
 }
 .sort-popup-content {
@@ -665,21 +672,21 @@
   gap: 0.35rem;
 }
 .sort-toolbar-label {
-  color: #004d57;
+  color: #393d28;
   font-weight: 600;
   margin-inline-end: 0.3rem;
 }
 .sort-pill {
   background: #eef8f7;
-  border: 1px solid #cde1df;
+  border: 1px solid #d9d5c0;
   border-radius: 0.65rem;
   gap: 0;
-  color: #004d57;
+  color: #393d28;
   max-width: 100%;
 }
 .sort-pill.is-dragging {
   opacity: 0.7;
-  box-shadow: 0 4px 12px #004d5733;
+  box-shadow: 0 4px 12px #393d2833;
 }
 .sort-pill-label {
   display: inline-flex;
@@ -691,7 +698,7 @@
   flex-direction: row;
 }
 .sort-pill-number {
-  color: #007d8d;
+  color: #625d30;
   font-size: 0.8em;
 }
 .sort-toolbar button,
@@ -716,7 +723,7 @@
 .sort-toolbar button:focus-visible,
 .sort-add:focus-within,
 .sort-help:focus-visible {
-  outline: 2px solid #007d8d;
+  outline: 2px solid #625d30;
   outline-offset: 2px;
 }
 .sort-grip {
@@ -748,11 +755,11 @@
 .sort-help-popover {
   max-width: min(22rem, calc(100vw - 2rem));
   padding: 1rem;
-  border: 1px solid #cde1df;
+  border: 1px solid #d9d5c0;
   border-radius: 0.65rem;
-  color: #004d57;
+  color: #393d28;
   background: white;
-  box-shadow: 0 6px 24px #004d5726;
+  box-shadow: 0 6px 24px #393d2826;
 }
 
 /* Saved grade outcomes retain contrast on both desktop rows and mobile cards. */

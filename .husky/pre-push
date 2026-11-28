@@ -1,2 +1,2 @@
-npm run verify
-npm run security:history
+bun run verify
+bun run security:history

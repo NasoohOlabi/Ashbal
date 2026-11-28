@@ -1,4 +1,4 @@
-use wartaq_telegram::{
+use ashbal_telegram::{
     assistant::HelpModel,
     worker::{Config, Worker},
 };

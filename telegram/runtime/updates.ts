@@ -201,8 +201,8 @@ export function createUpdates(
           chat,
           denied
             ? phoneIssue(
-                'Students, check that your Telegram number matches the phone number on your roster record. Teachers, use your verified Wartaq sign-in number.',
-                'للطلاب، تأكّدوا من أن رقم تيليجرام يطابق رقم الهاتف المسجل في قائمة الطلاب. للمعلمين، استخدموا رقم تسجيل الدخول المؤكد في وارتق.',
+                'Students, check that your Telegram number matches the phone number on your roster record. Teachers, use your verified Ashbal sign-in number.',
+                'للطلاب، تأكّدوا من أن رقم تيليجرام يطابق رقم الهاتف المسجل في قائمة الطلاب. للمعلمين، استخدموا رقم تسجيل الدخول المؤكد في أشبال.',
               )
             : phoneIssue(
                 'Phone sign-in is temporarily unavailable. Try /sharephone again.',
@@ -322,7 +322,7 @@ export function createUpdates(
           ? 'جرّب «أرني سجل حضوري». اكتب سؤالك مباشرة وتجنّب المعلومات الشخصية.'
           : 'Try asking “Show my attendance”. Type your question directly and leave out personal information.'
         : ar
-          ? 'اكتب سؤالك مباشرة للمساعدة. يمكن لمسؤولي وارتق مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك.'
+          ? 'اكتب سؤالك مباشرة للمساعدة. يمكن لمسؤولي أشبال مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك.'
           : 'Type a question directly for help. Administrators may review assistant questions and replies for three days; leave out personal information.'
       await say(chat, `${commands} ${help}`)
       return

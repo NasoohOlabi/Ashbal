@@ -17,7 +17,7 @@ test('every registered screen has one owner and removed destinations expire with
       route,
       args: {},
       lang: 'en',
-      website: 'https://wartaq.example',
+      website: 'https://ashbal.example',
       tools: new Set(),
       call: () => {
         throw new Error('Expired actions must not access school records')

@@ -179,6 +179,9 @@ integration(
       await pool.query('DELETE FROM app_accounts WHERE auth_user_id = ANY($1::text[])', [
         [admin, other],
       ])
+      await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
+        [adminId, otherId],
+      ])
       await pool.query('DELETE FROM teachers WHERE id = ANY($1::uuid[])', [[adminId, otherId]])
       await pool.end()
     }

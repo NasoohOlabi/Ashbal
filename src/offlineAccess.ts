@@ -9,8 +9,8 @@ import {
 const key = 'halaqa-offline-access'
 export type CachedAccess = { offline: boolean; reconnect: () => void }
 
-export const grantStorageKey = 'wartaq-local-grant'
-export const grantChangeEvent = 'wartaq-local-grant-change'
+export const grantStorageKey = 'ashbal-local-grant'
+export const grantChangeEvent = 'ashbal-local-grant-change'
 const localAccountSchema = z.union([
   neonTeacherSchema.omit({ invitationProfile: true }),
   neonStudentAccountSchema.omit({ invitationProfile: true }),

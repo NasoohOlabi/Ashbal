@@ -1,8 +1,8 @@
-# Wartaq · وارتق
+# Ashbal · أشبال
 
-Wartaq is a bilingual website for Qur’an recitation courses. The public homepage introduces the course and its learning path. The private notebook gives staff a place to record attendance, keep tagged notes, and manage course progress. Students can check their own attendance by course and date.
+Ashbal is a bilingual website for Qur’an recitation courses. The public homepage introduces the course and its learning path. The private notebook gives staff a place to record attendance, keep tagged notes, and manage course progress. Students can check their own attendance by course and date.
 
-[Visit the course homepage](https://wartaqi.up.railway.app/) · [Open the notebook](https://wartaqi.up.railway.app/?page=app)
+[Visit the course homepage](https://ashbal.up.railway.app/) · [Open the notebook](https://ashbal.up.railway.app/?page=app)
 
 The site works on phones and desktops, with English and right-to-left Arabic layouts. You can install the web app on supported devices. [Installation guide](docs/pwa.md)
 
@@ -55,18 +55,26 @@ Open the notebook online once to save the authorized roster on your device. Atte
 
 ## Telegram and MCP
 
-- **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @WartaqBot](https://t.me/WartaqBot) · [Telegram guide](docs/telegram.md)
-- **MCP** lets a compatible client connect over Streamable HTTP with OAuth. The tools available depend on your Wartaq role and the scopes you grant. [MCP setup and tools](docs/mcp.md)
+- **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @ashbalsybot](https://t.me/ashbalsybot) · [Telegram guide](docs/telegram.md)
+- **MCP** lets a compatible client connect over Streamable HTTP with OAuth. The tools available depend on your Ashbal role and the scopes you grant. [MCP setup and tools](docs/mcp.md)
 
 ## Run it locally
 
-Use Bun 1.3.0 for dependencies and Node.js 24 with npm 11 for scripts. The dev server opens the public site shell. For authenticated use, configure a disposable PostgreSQL database and serve the built app with Docker. [Local auth and database setup](docs/railway-setup.md)
+Start Docker Desktop, then run this in PowerShell with Bun 1.3.0 and Node.js 24 available.
 
 ```powershell
-bun install --frozen-lockfile
-npm run dev
+.\scripts\start-dev.ps1
 ```
 
-Run `npm run verify` for repository checks and `npm run verify:ui` for synthetic browser coverage. [Contributing guide](CONTRIBUTING.md) · [Browser verification](.agents/skills/verify-halaqa/SKILL.md)
+Open [the local Ashbal site](http://127.0.0.1:5173). Compose starts Vite with hot reload, the Rust server, and a separate PostgreSQL database. The script migrates that database and creates a local administrator. Its sign-in credentials are in `.local/ashbal-dev-admin.json`.
+
+After editing Rust, restart its container to rebuild with the cached dependencies. Stop the stack when finished to keep the local database and build caches between sessions.
+
+```powershell
+docker compose --env-file .local/ashbal-dev.env restart web
+docker compose --env-file .local/ashbal-dev.env down
+```
+
+Run `bun run verify` for repository checks and `bun run verify:ui` for synthetic browser coverage. [Contributing guide](CONTRIBUTING.md) · [Browser verification](.agents/skills/verify-halaqa/SKILL.md)
 
 **Status** · v0.1.0 in development. Verified changes deploy from `main` to Railway. [Releases](docs/releases.md) · [Security](SECURITY.md)

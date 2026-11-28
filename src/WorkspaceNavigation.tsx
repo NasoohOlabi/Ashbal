@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ProfileMenu, type Profile } from './ProfileMenu'
-import { ArrowLeft, BookOpen, House, Settings, UserRound } from 'lucide-react'
+import { ArrowLeft, House, Settings, Star, UserRound } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
 import {
   navigateNotebook,
@@ -10,7 +10,7 @@ import {
   useQueryState,
   type Tab,
 } from './queryState'
-import { WartaqIcon, WartaqLogo } from './brand/components'
+import { AshbalIcon, AshbalLogo } from './brand/components'
 
 const tabs: { id: Exclude<Tab, 'dashboard'>; label: TranslationKey }[] = [
   { id: 'attendance', label: 'Attendance' },
@@ -52,6 +52,8 @@ export function WorkspaceNavigation({
     query.view === 'notebook' ||
     query.view === 'history' ||
     query.view === 'student' ||
+    query.view === 'memorization' ||
+    query.view === 'record-pages' ||
     (query.view === 'courses' && !!query.course) ||
     query.view === 'changes'
       ? query.courseScope === 'all'
@@ -60,16 +62,20 @@ export function WorkspaceNavigation({
       : defaultCourse
   const roster = query.view === 'notebook' && query.tab === 'roster'
   const studentSubview = ['student', 'add-student', 'edit-student'].includes(query.view)
-  const coursesActive = query.view === 'courses' || (studentSubview && !!query.courseView)
-  const settingsActive = [
-    'settings',
-    'administration',
-    'history',
-    'telegram',
-    'invitation-message',
-  ].includes(query.view)
-  const notebookActive = query.view === 'notebook' || (studentSubview && !query.courseView)
-  const courseNumber = courseName?.match(/^وارتق\s+([0-9\u0660-\u0669\u06f0-\u06f9]+)$/u)?.[1]
+  const memorization = query.view === 'memorization' || query.view === 'record-pages'
+  const courseMemorization = memorization && query.courseView === 'memorization'
+  const coursesActive =
+    query.view === 'courses' || (studentSubview && !!query.courseView) || courseMemorization
+  const settingsActive =
+    coursesActive ||
+    ['settings', 'administration', 'history', 'telegram', 'invitation-message'].includes(query.view)
+  const notebookActive =
+    query.view === 'notebook' ||
+    (studentSubview && !query.courseView) ||
+    (memorization && !courseMemorization)
+  const courseNumber = courseName?.match(
+    /^(?:أشبال|وارتق)\s+([0-9\u0660-\u0669\u06f0-\u06f9]+)$/u,
+  )?.[1]
   const switcher = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     function dismiss(event: MouseEvent | KeyboardEvent) {
@@ -108,7 +114,7 @@ export function WorkspaceNavigation({
               <ArrowLeft className="icon-directional" size={24} aria-hidden="true" />
             </button>
           )}
-          <WartaqLogo />
+          <AshbalLogo />
         </div>
         <ProfileMenu
           profile={profile}
@@ -234,7 +240,7 @@ export function WorkspaceNavigation({
               aria-current={query.view !== 'profile' ? 'page' : undefined}
               onClick={() => returnToParent({ view: 'notebook' })}
             >
-              <WartaqIcon name="attendance" />
+              <AshbalIcon name="attendance" />
               <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
             </button>
             <button
@@ -269,32 +275,25 @@ export function WorkspaceNavigation({
                 {language === 'ar' ? 'الرئيسية' : 'Home'}
               </span>
             </button>
-            {administrator && (
-              <button
-                className={coursesActive ? 'active' : ''}
-                aria-current={coursesActive ? 'page' : undefined}
-                onClick={() =>
-                  setQuery(
-                    {
-                      view: 'courses',
-                      courseView: '',
-                      course: '',
-                      q: '',
-                      student: '',
-                      account: '',
-                    },
-                    true,
-                  )
-                }
-              >
-                <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-                <span>{language === 'ar' ? 'الدورات' : 'Courses'}</span>
-              </button>
-            )}
+            <button
+              className={query.view === 'points' ? 'active' : ''}
+              aria-current={query.view === 'points' ? 'page' : undefined}
+              onClick={() =>
+                setQuery(
+                  { view: 'points', pointsView: '', courseView: '', student: '', account: '' },
+                  true,
+                )
+              }
+            >
+              <Star size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+              <span>{language === 'ar' ? 'نقاط' : 'Points'}</span>
+            </button>
             {tabs.map((tab) => {
               const active =
                 notebookActive &&
-                (query.tab === tab.id || (tab.id === 'attendance' && query.tab === 'summary'))
+                (memorization
+                  ? tab.id === 'roster'
+                  : query.tab === tab.id || (tab.id === 'attendance' && query.tab === 'summary'))
               return (
                 <button
                   key={tab.id}
@@ -313,7 +312,7 @@ export function WorkspaceNavigation({
                     )
                   }
                 >
-                  <WartaqIcon name={tab.id === 'roster' ? 'students' : tab.id} />
+                  <AshbalIcon name={tab.id === 'roster' ? 'students' : tab.id} />
                   <span className={tab.id === 'attendance' ? 'workspace-tab-long' : undefined}>
                     {t(tab.label)}
                   </span>
@@ -335,6 +334,8 @@ export function WorkspaceNavigation({
                       view: 'settings',
                       student: '',
                       settingsSection: '',
+                      rosterGroup: '',
+                      rosterGroupView: '',
                       courseView: '',
                       account: '',
                     },

@@ -1,17 +1,3 @@
-.attendance-siblings {
-  display: flex;
-  gap: 1rem;
-  margin-bottom: 0.75rem;
-}
-.attendance-siblings button {
-  min-height: 44px;
-  padding: 0 0.25rem;
-  border-bottom: 3px solid transparent;
-}
-.attendance-siblings button[aria-current='page'] {
-  border-bottom-color: currentColor;
-  font-weight: 700;
-}
 .student-name-link {
   min-width: 44px;
   min-height: 44px;

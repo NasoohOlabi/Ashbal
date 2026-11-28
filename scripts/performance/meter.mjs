@@ -77,7 +77,7 @@ export async function startMeter(listenPort, upstreamPort) {
   })
   server.on('upgrade', (request, browser, head) => {
     const record = sample(request)
-    if (process.env.WARTAQ_PERF_BLACKHOLE_WS === '1') return
+    if (process.env.ASHBAL_PERF_BLACKHOLE_WS === '1') return
     const upstream = connect(upstreamPort, '127.0.0.1')
     upstream.on('error', () => browser.destroy())
     browser.on('error', () => upstream.destroy())

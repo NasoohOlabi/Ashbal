@@ -297,7 +297,7 @@ test('the full roster, attendance, notes and profile edits survive a cold offlin
   }
   await offlinePage.goto('/?page=app&view=profile')
   await expect(navigation).toBeVisible()
-  await expect(offlinePage.getByText('Connect to Wartaq to open this page.')).toBeVisible()
+  await expect(offlinePage.getByText('Connect to Ashbal to open this page.')).toBeVisible()
   await expect(offlinePage).toHaveURL(/view=profile/)
   await openUnenrolledStudent()
   const profile = offlinePage.getByRole('button', { name: 'Profile', exact: true })
@@ -456,7 +456,7 @@ test('the full roster, attendance, notes and profile edits survive a cold offlin
   await expect(offlinePage.getByText('First offline note', { exact: true })).toHaveCount(1)
   await offlinePage.evaluate(() => {
     localStorage.removeItem('halaqa-offline-access')
-    localStorage.removeItem('wartaq-local-grant')
+    localStorage.removeItem('ashbal-local-grant')
   })
   await offlinePage.clock.runFor(1_000)
   await expect(offlinePage.getByRole('alert')).toHaveText(

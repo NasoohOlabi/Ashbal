@@ -16,7 +16,7 @@ let legacyWorker = false
 let htmlVersion = 'one'
 const legacyWorkerSource = `
 const scope = new URL(self.registration.scope)
-const cacheName = 'wartaq-' + encodeURIComponent(scope.pathname) + '-legacy'
+const cacheName = 'ashbal-' + encodeURIComponent(scope.pathname) + '-legacy'
 const index = new URL('index.html', scope).href
 self.addEventListener('install', event => event.waitUntil(caches.open(cacheName).then(cache => cache.add(index))))
 self.addEventListener('fetch', event => {
@@ -142,6 +142,13 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   await expect
     .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL))
     .toBe(origin + prefix + 'sw.js')
+  const mark = page.locator('.home-header .ashbal-mark-dark')
+  await expect(mark).toBeVisible()
+  await expect
+    .poll(() =>
+      mark.evaluate((image) => (image instanceof HTMLImageElement ? image.naturalWidth : 0)),
+    )
+    .toBeGreaterThan(0)
   const manifestUrl = await page
     .locator('link[rel=manifest]')
     .evaluate((element) => element.getAttribute('href'))
@@ -161,19 +168,19 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
       icons: z.array(z.object({ src: z.string(), sizes: z.string(), purpose: z.string() })),
     })
     .parse(await response.json())
-  expect(manifest.name).toBe('وارتق')
+  expect(manifest.name).toBe('أشبال')
   expect(manifest.id).toBe('./')
   expect(new URL(manifest.start_url, origin + prefix + 'manifest.webmanifest').href).toBe(
     origin + prefix + '?page=app',
   )
   expect(new URL(manifest.scope, origin + prefix).href).toBe(origin + prefix)
   expect(manifest.display).toBe('standalone')
-  expect(manifest.theme_color).toBe('#f5fafc')
-  expect(manifest.theme_color).toBe(manifest.background_color)
+  expect(manifest.theme_color).toBe('#393d28')
+  expect(manifest.background_color).toBe('#211e15')
   expect(manifest.related_applications).toContainEqual({
     platform: 'webapp',
     url: './manifest.webmanifest',
-    id: 'https://wartaqi.up.railway.app/',
+    id: 'https://ashbal.up.railway.app/',
   })
   for (const icon of manifest.icons) {
     const size = Number(icon.sizes.split('x')[0])
@@ -237,7 +244,7 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   )
   expect(bypasses).toEqual([true, true, true, true])
   await page.reload()
-  await expect(page.locator('.wartaq-home h1')).toBeVisible()
+  await expect(page.locator('.ashbal-home h1')).toBeVisible()
   await page.locator('.home-photo').evaluate(async (image) => {
     if (!(image instanceof HTMLImageElement)) throw new Error('Missing homepage photo')
     await image.decode()
@@ -245,7 +252,7 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#181a1b')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#211f1a')
   await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('dark')
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
   await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()
@@ -307,7 +314,7 @@ test('normal refresh upgrades a legacy worker without disturbing another tab', a
     await secondPage.getByLabel('Note', { exact: true }).fill('Unsaved synthetic note')
     await page.evaluate(async () => {
       await caches.open('other-project-sentinel')
-      const legacy = await caches.open('wartaq-' + encodeURIComponent('/notebook/') + '-legacy')
+      const legacy = await caches.open('ashbal-' + encodeURIComponent('/notebook/') + '-legacy')
       await legacy.put('./assets/old-lazy.js', new Response('old lazy asset'))
       localStorage.setItem('synthetic-pending', 'preserved')
     })
@@ -400,7 +407,7 @@ for (const outcome of ['empty', 'rejected', 'unrelated']) {
       })
     }, outcome)
     await openInEnglish(page)
-    await page.getByRole('button', { name: 'Install Wartaq', exact: true }).click()
+    await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Close install help' })).toBeVisible()
   })
 }
@@ -421,12 +428,12 @@ test('install button uses the Web Install API without a deferred prompt and hand
     })
   })
   await openInEnglish(page)
-  await page.getByRole('button', { name: 'Install Wartaq', exact: true }).click()
+  await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-install-calls', '1')
   await expect(page.locator('html')).toHaveAttribute('data-install-activation', 'true')
   await expect(page.getByRole('status')).toContainText('canceled or could not complete')
   await expect(page.getByRole('button', { name: 'Close install help' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Install Wartaq', exact: true }).click()
+  await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-install-calls', '2')
   await expect(page.getByRole('status')).toContainText('installed or opened')
 })
@@ -451,12 +458,12 @@ test('install button calls the deferred native prompt once and localizes dismiss
     })
     window.dispatchEvent(event)
   })
-  await page.getByRole('button', { name: 'Install Wartaq', exact: true }).click()
+  await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
   await expect(page.getByRole('status')).toContainText('dismissed')
   await page.getByRole('button', { name: 'العربية', exact: true }).click()
   await expect(page.getByRole('status')).not.toContainText('dismissed')
-  await page.getByRole('button', { name: 'تثبيت وارتق', exact: true }).click()
+  await page.getByRole('button', { name: 'تثبيت أشبال', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
   await expect(page.getByRole('button', { name: 'إغلاق إرشادات التثبيت' })).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')))
@@ -473,7 +480,7 @@ test('phone install help preserves language and is hidden when already standalon
   })
   await page.setViewportSize({ width: 320, height: 568 })
   await openInEnglish(page)
-  await page.getByRole('button', { name: 'Install Wartaq', exact: true }).click()
+  await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
   await expect(page.locator('.install-guidance')).toContainText(
     'In Safari, tap Share, then Add to Home Screen.',
   )

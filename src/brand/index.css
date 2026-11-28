@@ -1,67 +1,91 @@
 ﻿@font-face {
-  font-family: 'Wartaq Plex';
-  src: url('/brand/wartaq/plex-sans-latin.woff2') format('woff2');
+  font-family: 'Ashbal Plex';
+  src: url('/brand/ashbal/plex-sans-latin.woff2') format('woff2');
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;
 }
 @font-face {
-  font-family: 'Wartaq Plex Arabic';
-  src: url('/brand/wartaq/plex-arabic-400.woff2') format('woff2');
+  font-family: 'Ashbal Plex Arabic';
+  src: url('/brand/ashbal/plex-arabic-400.woff2') format('woff2');
   font-style: normal;
   font-weight: 400;
   font-display: swap;
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFF;
 }
 @font-face {
-  font-family: 'Wartaq Plex Arabic';
-  src: url('/brand/wartaq/plex-arabic-600.woff2') format('woff2');
+  font-family: 'Ashbal Plex Arabic';
+  src: url('/brand/ashbal/plex-arabic-600.woff2') format('woff2');
   font-style: normal;
   font-weight: 600;
   font-display: swap;
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFF;
 }
 @font-face {
-  font-family: 'Wartaq Plex Arabic';
-  src: url('/brand/wartaq/plex-arabic-700.woff2') format('woff2');
+  font-family: 'Ashbal Plex Arabic';
+  src: url('/brand/ashbal/plex-arabic-700.woff2') format('woff2');
   font-style: normal;
   font-weight: 700;
   font-display: swap;
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFF;
 }
-:is(.wartaq-drafts, .wartaq-site) {
-  --wartaq-deep: #004d57;
-  --wartaq-teal: #007d8d;
-  --wartaq-turquoise: #00a7b5;
-  --wartaq-sky: #cceaf2;
-  --wartaq-cloud: #f5fafc;
-  --wartaq-sand: #e8d9c4;
-  --wartaq-space: 8px;
-  --wartaq-radius: 12px;
-  --wartaq-radius-large: 18px;
-  color: var(--wartaq-deep);
-  font-family: 'Wartaq Plex Arabic', 'Wartaq Plex', sans-serif;
+:is(.ashbal-drafts, .ashbal-site) {
+  --ashbal-deep: #393d28;
+  --ashbal-teal: #625d30;
+  --ashbal-turquoise: #9a803c;
+  --ashbal-sky: #e9dfbb;
+  --ashbal-cloud: #faf8ef;
+  --ashbal-sand: #e8d9c4;
+  --ashbal-space: 8px;
+  --ashbal-radius: 12px;
+  --ashbal-radius-large: 18px;
+  color: var(--ashbal-deep);
+  font-family: 'Ashbal Plex Arabic', 'Ashbal Plex', sans-serif;
 }
-:is(.wartaq-drafts, .wartaq-site) .wartaq-logo {
+:is(.ashbal-drafts, .ashbal-site) .ashbal-logo {
   display: inline-flex;
   align-items: center;
-  color: var(--wartaq-deep);
+  gap: 0.5rem;
+  color: var(--ashbal-deep);
   min-height: 44px;
   font-size: 2rem;
   font-weight: 700;
   line-height: 1.4;
 }
-:is(.wartaq-drafts, .wartaq-site) :focus-visible {
-  outline: 3px solid #007d8d;
+:is(.ashbal-drafts, .ashbal-site) :focus-visible {
+  outline: 3px solid #625d30;
   outline-offset: 3px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .wartaq-drafts *,
-  .wartaq-drafts *::before,
-  .wartaq-drafts *::after {
+  .ashbal-drafts *,
+  .ashbal-drafts *::before,
+  .ashbal-drafts *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+.ashbal-mark {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  object-fit: contain;
+  flex: none;
+}
+.ashbal-mark-dark,
+:root[data-theme='dark'] .ashbal-mark-light,
+:is(.home-header, .home-footer, .workspace-rail, .workspace-loading aside) .ashbal-mark-light {
+  display: none;
+}
+:root[data-theme='dark'] .ashbal-mark-dark,
+:is(.home-header, .home-footer, .workspace-rail, .workspace-loading aside) .ashbal-mark-dark {
+  display: block;
+}
+@media (max-width: 700px) {
+  .ashbal-mark {
+    width: 2.25rem;
+    height: 2.25rem;
   }
 }

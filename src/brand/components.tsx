@@ -1,7 +1,21 @@
-export function WartaqLogo() {
+import { brandAsset } from './assets'
+
+export function AshbalLogo() {
   return (
-    <span className="wartaq-logo" lang="ar" dir="rtl">
-      وارتق
+    <span className="ashbal-logo" lang="ar" dir="rtl">
+      <span>أشبال</span>
+      <img
+        className="ashbal-mark ashbal-mark-light"
+        src={brandAsset('mark-light.png')}
+        alt=""
+        loading="lazy"
+      />
+      <img
+        className="ashbal-mark ashbal-mark-dark"
+        src={brandAsset('mark-dark.png')}
+        alt=""
+        loading="lazy"
+      />
     </span>
   )
 }
@@ -33,7 +47,7 @@ const paths: Record<IconName, string> = {
   close: 'M5 5l14 14 M19 5 5 19',
 }
 
-export function WartaqIcon({ name, size = 20 }: { name: IconName; size?: number }) {
+export function AshbalIcon({ name, size = 20 }: { name: IconName; size?: number }) {
   return (
     <svg
       aria-hidden="true"

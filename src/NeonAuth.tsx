@@ -21,7 +21,7 @@ import {
 import { InvitationSetupForm } from './InvitationProfile'
 import { WorkspaceLoading } from './WorkspaceLoading'
 import type { Profile } from './ProfileMenu'
-import { WartaqLogo } from './brand/components'
+import { AshbalLogo } from './brand/components'
 import { AccountChoices } from './AccountChoices'
 import {
   authorizeLocalGrant,
@@ -44,7 +44,7 @@ function AuthHeader() {
         href={window.location.pathname}
         aria-label={language === 'ar' ? 'الصفحة الرئيسية' : 'Home'}
       >
-        <WartaqLogo />
+        <AshbalLogo />
       </a>
       <LanguageSwitch />
     </header>
@@ -331,7 +331,7 @@ export function NeonAuth({
         name: offlineSession.value.name,
         image: null,
         update: async () => {
-          throw new Error('Connect to Wartaq to edit your profile.')
+          throw new Error('Connect to Ashbal to edit your profile.')
         },
       },
       cachedActions,

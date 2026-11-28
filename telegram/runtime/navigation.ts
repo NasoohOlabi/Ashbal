@@ -150,8 +150,8 @@ export function createNavigation(
         chat_id: chat,
         text:
           lang === 'ar'
-            ? 'افتح وارتق في المتصفح، وسجّل الدخول ووافق على الربط، ثم أرسل الرمز المكوّن من ثمانية أرقام هنا.'
-            : 'Open Wartaq in your browser, sign in and approve the link, then paste the eight-digit code here.',
+            ? 'افتح أشبال في المتصفح، وسجّل الدخول ووافق على الربط، ثم أرسل الرمز المكوّن من ثمانية أرقام هنا.'
+            : 'Open Ashbal in your browser, sign in and approve the link, then paste the eight-digit code here.',
         reply_markup: {
           inline_keyboard: [[{ text: lang === 'ar' ? 'ربط الحساب' : 'Link account', url }]],
         },

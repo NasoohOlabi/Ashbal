@@ -21,10 +21,10 @@ const PROTOCOL_VERSIONS: &[&str] = &[
     "2024-11-05",
     "2024-10-07",
 ];
-const INSTRUCTIONS: &str = "Tools follow the signed-in Wartaq account and its granted scopes. Start with get_account when available. Staff can use list_courses and find_students to resolve names to IDs. Read the selected session before syncing attendance. Reuse the same IDs, times and payloads on retries. Open private Wartaq links in a browser for setup, passwords and invitation messages.";
+const INSTRUCTIONS: &str = "Tools follow the signed-in Ashbal account and its granted scopes. Start with get_account when available. Staff can use list_courses and find_students to resolve names to IDs. Read the selected session before syncing attendance. Reuse the same IDs, times and payloads on retries. Open private Ashbal links in a browser for setup, passwords and invitation messages.";
 const MAX_RPC_BODY: usize = 4 * 1024 * 1024;
 const MAX_BATCH_SIZE: usize = 100;
-const INVITATION_URI: &str = "ui://wartaq/invitation.html";
+const INVITATION_URI: &str = "ui://ashbal/invitation.html";
 const INVITATION_MIME: &str = "text/html;profile=mcp-app";
 
 pub(crate) async fn public(
@@ -396,7 +396,7 @@ async fn dispatch(
             if has_resource {
                 capabilities["resources"] = json!({"listChanged":true});
             }
-            json!({"protocolVersion":version, "capabilities":capabilities, "serverInfo":{"name":"Wartaq","title":"Wartaq attendance notebook","version":"0.1.0","websiteUrl":origin}, "instructions":INSTRUCTIONS})
+            json!({"protocolVersion":version, "capabilities":capabilities, "serverInfo":{"name":"Ashbal","title":"Ashbal attendance notebook","version":"0.1.0","websiteUrl":origin}, "instructions":INSTRUCTIONS})
         }
         "ping" => json!({}),
         "tools/list" => {
@@ -443,7 +443,7 @@ async fn dispatch(
             }
             let origin_literal = serde_json::to_string(origin).expect("valid origin string");
             let html =
-                include_str!("mcp_invitation.html").replace("WARTAQ_ORIGIN", &origin_literal);
+                include_str!("mcp_invitation.html").replace("ASHBAL_ORIGIN", &origin_literal);
             json!({"contents":[{"uri":INVITATION_URI,"mimeType":INVITATION_MIME,"text":html,"_meta":{"openai/widgetCSP":{"redirect_domains":[origin]}}}]})
         }
         _ => return error_value(id, -32601, "Method not found"),
@@ -458,17 +458,17 @@ mod tests {
     #[test]
     fn resource_requires_canonical_host_and_same_origin() {
         let mut req = Request::builder()
-            .header(header::HOST, "WARTAQ.EXAMPLE:443")
+            .header(header::HOST, "ASHBAL.EXAMPLE:443")
             .body(axum::body::Body::empty())
             .unwrap();
-        assert!(same_site("https://wartaq.example", &req));
+        assert!(same_site("https://ashbal.example", &req));
         req.headers_mut().insert(
             header::ORIGIN,
             HeaderValue::from_static("https://other.example"),
         );
-        assert!(!same_site("https://wartaq.example", &req));
+        assert!(!same_site("https://ashbal.example", &req));
         req.headers_mut().clear();
-        assert!(!same_site("https://wartaq.example", &req));
+        assert!(!same_site("https://ashbal.example", &req));
     }
 
     #[test]

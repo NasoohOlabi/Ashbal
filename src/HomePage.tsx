@@ -1,4 +1,4 @@
-﻿import { WartaqLogo } from './brand/components'
+﻿import { AshbalLogo } from './brand/components'
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import './home.css'
@@ -111,13 +111,13 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
   const c = copy[language]
   return (
     <div
-      className="wartaq-site wartaq-home"
+      className="ashbal-site ashbal-home"
       dir={language === 'ar' ? 'rtl' : 'ltr'}
       lang={language}
     >
       <header className="home-header">
         <div className="home-header-inner">
-          <WartaqLogo />
+          <AshbalLogo />
           <nav aria-label={c.nav}>
             <a href="#how-it-works">{c.outline}</a>
             <a href="#enrollment">{c.details}</a>
@@ -149,7 +149,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
           </div>
           <img
             className="home-photo"
-            src={`${import.meta.env.BASE_URL}brand/wartaq/quran-class.jpg`}
+            src={`${import.meta.env.BASE_URL}brand/ashbal/quran-class.jpg`}
             alt={c.photoAlt}
             width="1660"
             height="924"
@@ -242,7 +242,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
       </main>
       <footer className="home-footer">
         <div className="home-wrap">
-          <WartaqLogo />
+          <AshbalLogo />
           <p>{c.footer}</p>
           <LanguageSwitch />
         </div>

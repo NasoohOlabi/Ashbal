@@ -12,8 +12,8 @@ import {
 import { NeonRequestError, request } from './neon'
 import { localGrant } from './offlineAccess'
 
-const changedEvent = 'wartaq-grade-queue-change'
-export const gradeAcceptedEvent = 'wartaq-grade-accepted'
+const changedEvent = 'ashbal-grade-queue-change'
+export const gradeAcceptedEvent = 'ashbal-grade-accepted'
 const pendingSchema = z.object({
   operation: gradeOperationSchema,
   label: z.string(),
@@ -42,7 +42,7 @@ async function accessQueue<T>(
   access: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const opening = indexedDB.open('wartaq-grade-sync', 1)
+    const opening = indexedDB.open('ashbal-grade-sync', 1)
     opening.onupgradeneeded = () => opening.result.createObjectStore('grades')
     opening.onblocked = () => reject(new Error('Grade storage is blocked'))
     opening.onerror = () => reject(opening.error)
@@ -193,7 +193,7 @@ export async function queueGradeEdit({
 }
 
 function gradeLock(scope: Scope) {
-  return JSON.stringify(['wartaq-grade-sync', scope.userId, scope.account.id])
+  return JSON.stringify(['ashbal-grade-sync', scope.userId, scope.account.id])
 }
 
 export async function replayGrades(scope: Scope, retryBlocked = false) {

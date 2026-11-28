@@ -146,6 +146,7 @@ integration(
         'course_enrollments',
         'courses',
         'events',
+        'groups',
         'students',
         'teachers',
       ])

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use tokio_postgres::{Row, Transaction};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-pub(crate) const VISIBLE_LEDGER_EVENT: &str = "(e.payload->>'kind' = 'contact_receipt' AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint') AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE";
+pub(crate) const VISIBLE_LEDGER_EVENT: &str = "(e.payload->>'kind' = 'contact_receipt' AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint') AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE AND (e.payload->>'kind' IS NULL OR e.payload->>'kind' NOT IN ('memorization', 'memorization_correction', 'memorization_receipt', 'manual_points', 'cst'))";
 
 #[derive(Debug)]
 pub(crate) struct InvalidData;

@@ -1,3 +1,4 @@
+import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { invitationResponseSchema } from '../shared/invitations'
@@ -106,9 +107,7 @@ export function InvitationMessageViewer({
               ))}
             </>
           )}
-          <button className="secondary workspace-page-back" onClick={back.onClick}>
-            {back.label}
-          </button>
+          <WorkspaceBackButton label={back.label} onClick={back.onClick} />
         </section>
       </main>
     </div>

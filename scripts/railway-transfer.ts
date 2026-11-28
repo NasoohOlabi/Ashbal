@@ -55,6 +55,7 @@ const gradeReceiptTable = {
   name: 'public.grade_sync_receipts',
   columns: ['request_id', 'fingerprint'],
 } as const
+const materialReceiptColumns = ['folder_received_on', 'quran_juz_received_on']
 type Version = Backup['version']
 function tablesFor(version: Version) {
   if (version < 3) return [...baseTables]
@@ -86,6 +87,7 @@ function columnsFor(
       'open',
       ...(version >= 7 ? ['attendance_minimum', 'practical_minimum', 'theory_minimum'] : []),
       ...editColumns,
+      ...(version >= 17 ? ['requires_enrollment'] : []),
     ]
   if (table.name === 'public.course_enrollments' && version >= 4)
     return [
@@ -95,6 +97,7 @@ function columnsFor(
       ...(version >= 9 ? ['notes'] : []),
       ...(version >= 10 ? ['grade_decisions'] : []),
       ...(version >= 11 ? ['teacher_id'] : []),
+      ...(version >= 16 ? materialReceiptColumns : []),
       ...editColumns,
     ]
   if (table.name === 'public.events' && version >= 3)
@@ -119,6 +122,8 @@ const backupSchema = z.strictObject({
     z.literal(13),
     z.literal(14),
     z.literal(15),
+    z.literal(16),
+    z.literal(17),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -248,6 +253,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
        OR (column_name = 'invitation_birth_date' AND data_type = 'date')))
       OR (column_name = 'invitation_requires_setup' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'false')
     )) AS invitation_fields,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = ANY($2::text[])) AS material_columns,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = ANY($2::text[]) AND data_type = 'date' AND is_nullable = 'YES' AND column_default IS NULL) AS material_dates,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'teacher_id') AS teacher_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'teacher_id' AND data_type = 'uuid' AND is_nullable = 'YES') AS enrollment_teacher,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'grade_decisions' AND data_type = 'jsonb' AND is_nullable = 'NO' AND column_default = '''[]''::jsonb') AS decisions,
@@ -263,13 +270,15 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'active') AS membership_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'open' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'true') AS course_open,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'open') AS course_open_column,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'requires_enrollment' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'true') AS enrollment_mode,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'requires_enrollment') AS enrollment_mode_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'students' AND ((column_name IN ('whatsapp', 'location') AND data_type = 'text' AND is_nullable = 'YES') OR (column_name = 'birth_year' AND data_type = 'integer' AND is_nullable = 'YES'))) AS profile,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'students' AND column_name IN ('whatsapp', 'location', 'birth_year')) AS profile_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'handbook_received' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'false') AS handbook,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'handbook_received') AS handbook_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name IN ('attendance_minimum', 'practical_minimum', 'theory_minimum') AND data_type = 'double precision' AND is_nullable = 'NO') AS grading,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name IN ('attendance_minimum', 'practical_minimum', 'theory_minimum')) AS grading_columns`,
-    [invitationColumns],
+    [invitationColumns, materialReceiptColumns],
   )
   const {
     grade_receipts,
@@ -278,6 +287,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     verified_phone,
     invitation_columns,
     invitation_fields,
+    material_columns,
+    material_dates,
     teacher_column,
     enrollment_teacher,
     decisions,
@@ -293,6 +304,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     membership_column,
     course_open,
     course_open_column,
+    enrollment_mode,
+    enrollment_mode_column,
     profile,
     profile_columns,
     handbook,
@@ -307,6 +320,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       verified_phone: z.number(),
       invitation_columns: z.number(),
       invitation_fields: z.number(),
+      material_columns: z.number(),
+      material_dates: z.number(),
       teacher_column: z.number(),
       enrollment_teacher: z.number(),
       decisions: z.number(),
@@ -322,6 +337,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       membership_column: z.number(),
       course_open: z.number(),
       course_open_column: z.number(),
+      enrollment_mode: z.number(),
+      enrollment_mode_column: z.number(),
       profile: z.number(),
       profile_columns: z.number(),
       handbook: z.number(),
@@ -367,9 +384,18 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       !invitation_columns)
   )
     throw new Error('Incomplete grade receipt migration')
+  if (
+    material_columns &&
+    (material_dates !== materialReceiptColumns.length || !grade_receipts || !editColumnCount)
+  )
+    throw new Error('Incomplete material receipt migration')
+  if (enrollment_mode !== enrollment_mode_column || (enrollment_mode && !material_dates))
+    throw new Error('Incomplete course enrollment mode migration')
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
+    if (enrollment_mode) return 17
+    if (material_dates) return 16
     return grade_receipts ? (editColumnCount ? 15 : 14) : verified_phone ? 13 : 12
   }
   if (enrollment_teacher) return 11
@@ -397,7 +423,7 @@ async function main() {
   const [command, path] = process.argv.slice(2)
   if (!path || !['export', 'import', 'compare'].includes(command ?? ''))
     throw new Error(
-      'Usage: npm exec -- tsx scripts/railway-transfer.ts export|import|compare .local/backup.json',
+      'Usage: bun x --no-install tsx scripts/railway-transfer.ts export|import|compare .local/backup.json',
     )
   const file = privateFile(path)
   const connectionString =
@@ -543,6 +569,19 @@ async function main() {
            UNION ALL SELECT 1 FROM events WHERE edit_time IS NOT NULL LIMIT 1`,
         )
         if (versions.rowCount) throw new Error('Legacy backup cannot represent edit versions')
+      }
+      if (backup.version < 16 && targetVersion >= 16) {
+        const materials = await db.query(
+          'SELECT 1 FROM course_enrollments WHERE folder_received_on IS NOT NULL OR quran_juz_received_on IS NOT NULL LIMIT 1',
+        )
+        if (materials.rowCount) throw new Error('Legacy backup cannot represent material receipts')
+      }
+      if (backup.version < 17 && targetVersion >= 17) {
+        const automaticCourses = await db.query(
+          'SELECT 1 FROM courses WHERE NOT requires_enrollment LIMIT 1',
+        )
+        if (automaticCourses.rowCount)
+          throw new Error('Legacy backup cannot represent automatic course enrollment')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {

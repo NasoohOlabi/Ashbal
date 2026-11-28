@@ -112,6 +112,7 @@ integration(
           id: courseIds[i],
           name: `Synthetic course ${i + 1}`,
           open: true,
+          requiresEnrollment: true,
           attendanceMinimum: 70,
           practicalMinimum: 80,
           theoryMinimum: 80,
@@ -1353,6 +1354,9 @@ integration(
       ])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
         [studentId, otherStudentId, ...promotionStudents],
+      ])
+      await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
+        [adminId, teacherId, otherTeacherId],
       ])
       await pool.query('DELETE FROM teachers WHERE id = ANY($1::uuid[])', [
         [adminId, teacherId, otherTeacherId],

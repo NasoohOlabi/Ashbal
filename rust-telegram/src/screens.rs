@@ -4,7 +4,7 @@ use chrono::{FixedOffset, NaiveDate, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use url::Url;
-use wartaq_common::rank_by_name;
+use ashbal_common::rank_by_name;
 
 use crate::{
     auth::{Access, Auth, Result, random},
@@ -299,8 +299,8 @@ pub(crate) async fn render(
                 );
                 screen.text.push('\n');
                 screen.text.push_str(lang.text(
-                    "Finish setting up your Wartaq account to open your notebook.",
-                    "أكمل إعداد حسابك في وارتق لفتح دفترك.",
+                    "Finish setting up your Ashbal account to open your notebook.",
+                    "أكمل إعداد حسابك في أشبال لفتح دفترك.",
                 ));
                 return Ok(screen);
             }

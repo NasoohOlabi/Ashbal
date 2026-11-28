@@ -81,6 +81,11 @@ test('administrator reconnects and syncs attendance from Settings', async ({ con
     .click()
   const settings = page.getByRole('heading', { name: 'Settings', exact: true })
   await expect(settings).toBeVisible()
+  const warning = page.locator('[data-workspace-toast][data-kind="warning"]:visible')
+  await expect(warning).toContainText('Connect to Ashbal to save administration changes.')
+  await expect(
+    page.locator('main').getByText('Connect to Ashbal to save administration changes.'),
+  ).toHaveCount(0)
   const waiting = page.getByText('Changes saved on this device are waiting to sync.')
   await expect(waiting).toBeVisible()
   await page.getByRole('button', { name: 'My changes', exact: true }).click()

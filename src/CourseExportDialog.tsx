@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './courseExportDialog.css'
 import {
   courseExportColumnLabels,
@@ -13,11 +13,8 @@ import {
 } from './courseExport'
 
 const reports: { value: CourseExportReport; en: string; ar: string }[] = [
-  { value: 'full', en: 'Full workbook', ar: 'المصنف الكامل' },
-  { value: 'grades', en: 'Grades', ar: 'الدرجات' },
   { value: 'students', en: 'Student details', ar: 'تفاصيل الطلاب' },
   { value: 'attendance', en: 'Daily attendance records', ar: 'سجلات الحضور اليومية' },
-  { value: 'participants', en: 'Exam participants', ar: 'المشاركون في الامتحان' },
 ]
 
 export function CourseExportDialog({
@@ -26,8 +23,10 @@ export function CourseExportDialog({
 }: CourseExportInput & { onClose: () => void }) {
   const { ar, entries, students, course, attendance } = input
   const dialog = useRef<HTMLDialogElement>(null)
-  const [options, setOptions] = useState<CourseExportOptions>({ report: 'full' })
-  const [columns, setColumns] = useState<CourseExportColumn[]>(courseExportDefaultColumns('full'))
+  const [options, setOptions] = useState<CourseExportOptions>({ report: 'students' })
+  const [columns, setColumns] = useState<CourseExportColumn[]>(
+    courseExportDefaultColumns('students'),
+  )
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
   useEffect(() => {
@@ -39,15 +38,7 @@ export function CourseExportDialog({
     () => courseExportRows({ course, entries, students, attendance, ar, options }).length,
     [course, entries, students, attendance, ar, options],
   )
-  const emptyFull =
-    options.report === 'full' &&
-    !entries.some((entry) => entry.courseId === course.id) &&
-    !options.studentId &&
-    options.level === undefined &&
-    (!options.enrollment || options.enrollment === 'all') &&
-    (!options.coverage || options.coverage === 'all') &&
-    (!options.result || options.result === 'all')
-  const canDownload = rows > 0 || emptyFull
+  const canDownload = rows > 0
   const invalidDates = !!options.from && !!options.to && options.from > options.to
   const courseEntries = entries.filter((entry) => entry.courseId === course.id)
   const levels = [...new Set(courseEntries.map((entry) => entry.level))].sort()
@@ -101,13 +92,6 @@ export function CourseExportDialog({
             ))}
           </select>
         </label>
-        {options.report === 'participants' && (
-          <p>
-            {ar
-              ? 'المشارك لديه درجة محفوظة واحدة على الأقل، بما فيها الصفر. الدرجة الفارغة غير معروفة.'
-              : 'A participant has at least one saved score, including zero. A blank score is unknown.'}
-          </p>
-        )}
         <details>
           <summary className="cursor-pointer py-2">
             {ar ? 'خيارات متقدمة' : 'Advanced options'}
@@ -190,66 +174,6 @@ export function CourseExportDialog({
                 ))}
               </select>
             </label>
-            <label>
-              {ar ? 'الدرجات المحفوظة' : 'Saved score coverage'}
-              <select
-                value={options.coverage ?? 'all'}
-                disabled={pending}
-                onChange={(event) => {
-                  const value = event.target.value
-                  if (
-                    value === 'all' ||
-                    value === 'any' ||
-                    value === 'both' ||
-                    value === 'theory' ||
-                    value === 'practical' ||
-                    value === 'none'
-                  )
-                    update({ coverage: value })
-                }}
-              >
-                <option value="all">
-                  {options.report === 'participants'
-                    ? ar
-                      ? 'درجة واحدة على الأقل'
-                      : 'At least one score'
-                    : ar
-                      ? 'الكل'
-                      : 'All'}
-                </option>
-                {options.report !== 'participants' && (
-                  <option value="any">{ar ? 'درجة واحدة على الأقل' : 'At least one score'}</option>
-                )}
-                <option value="both">{ar ? 'النظري والعملي' : 'Both scores'}</option>
-                <option value="theory">{ar ? 'النظري' : 'Theory'}</option>
-                <option value="practical">{ar ? 'العملي' : 'Practical'}</option>
-                {options.report !== 'participants' && (
-                  <option value="none">{ar ? 'بلا درجات' : 'No scores'}</option>
-                )}
-              </select>
-            </label>
-            <label>
-              {ar ? 'النتيجة المحفوظة' : 'Saved result'}
-              <select
-                value={options.result ?? 'all'}
-                disabled={pending}
-                onChange={(event) => {
-                  const value = event.target.value
-                  if (
-                    value === 'all' ||
-                    value === 'pass' ||
-                    value === 'fail' ||
-                    value === 'pending'
-                  )
-                    update({ result: value })
-                }}
-              >
-                <option value="all">{ar ? 'الكل' : 'All'}</option>
-                <option value="pass">{ar ? 'ناجح' : 'Pass'}</option>
-                <option value="fail">{ar ? 'راسب' : 'Fail'}</option>
-                <option value="pending">{ar ? 'قيد الانتظار' : 'Pending'}</option>
-              </select>
-            </label>
             {options.report === 'attendance' && (
               <>
                 <label>
@@ -315,7 +239,7 @@ export function CourseExportDialog({
           </div>
         </details>
         <p aria-live="polite">{ar ? `الصفوف المطابقة: ${rows}` : `Matching rows: ${rows}`}</p>
-        {!rows && !emptyFull && (
+        {!rows && (
           <p>
             {ar
               ? 'لا توجد صفوف مطابقة. غيّر المرشحات أو أعد ضبط الخيارات.'
