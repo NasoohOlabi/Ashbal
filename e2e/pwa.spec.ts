@@ -252,7 +252,7 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#181a1b')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#211f1a')
   await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('dark')
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
   await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()

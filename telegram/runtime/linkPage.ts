@@ -61,7 +61,7 @@ export function linkPage(code: string) {
     <div class="mark" aria-hidden="true"></div>
     <section>
       <h1>Connect Ashbal</h1>
-      <p>Copy the code, then paste and send it in your private AshbalBot chat. Keep it private.</p>
+      <p>Copy the code, then paste and send it in your private Ashbal bot chat. Keep it private.</p>
     </section>
     <section class="arabic" lang="ar" dir="rtl">
       <h2>ربط أشبال</h2>
@@ -72,7 +72,7 @@ export function linkPage(code: string) {
       <button id="copy-code" type="button" hidden>Copy code · <span lang="ar" dir="rtl">نسخ الرمز</span></button>
       <p id="copy-status" role="status"></p>
     </div>
-    <a href="https://t.me/AshbalBot?start=link">Open Telegram · <span lang="ar" dir="rtl">فتح تيليغرام</span></a>
+    <a href="https://t.me/ashbalsybot?start=link">Open Telegram · <span lang="ar" dir="rtl">فتح تيليغرام</span></a>
   </main>
   <script>${script}</script>
 </body>

@@ -33,6 +33,20 @@
 .ashbal-site .workspace-brand .ashbal-logo {
   color: white;
 }
+@media (width > 700px) {
+  .workspace-brand:where(:has(.workspace-course-controls[data-numbered='true'])) {
+    margin-inline: 0;
+    column-gap: 4px;
+  }
+  .ashbal-site .workspace-brand .ashbal-logo {
+    gap: 4px;
+    font-size: 1.5rem;
+  }
+  .workspace-brand .ashbal-mark {
+    width: 24px;
+    height: 24px;
+  }
+}
 .workspace-brand > .profile-menu {
   grid-column: 3;
   grid-row: 1;

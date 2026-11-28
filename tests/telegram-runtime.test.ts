@@ -579,7 +579,7 @@ test.each(['en', 'ar'])('phone button accepts its own native contact in %s', asy
     expect(worker.store.get('phone:123')).toBeNull()
     await send(13, '/unlink')
     expect(requests.at(-1)?.action).toBe('unlink')
-    await send(14, '/sharephone@AshbalBot')
+    await send(14, '/sharephone@ashbalsybot')
     expect(messages.at(-1)?.reply_markup).toMatchObject({ keyboard: [[{ request_contact: true }]] })
     await share(15, { phone_number: '963991234567', user_id: 123 })
     expect(requests.filter((request) => request.action === 'login-phone')).toHaveLength(2)
