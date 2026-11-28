@@ -85,7 +85,28 @@ test('administrator creates one invitation and can safely retry it', async ({
   await page.goto('/?page=app')
   await expect(page.getByRole('button', { name: 'Take attendance' })).toBeVisible()
   await clickAccountAction(page, 'Settings')
-  await page.getByRole('button', { name: 'Create accounts' }).click()
+  for (const { language, label } of [
+    { language: 'العربية', label: 'إنشاء حسابات' },
+    { language: 'English', label: 'Create accounts' },
+  ]) {
+    await clickAccountAction(page, language)
+    const add = page.getByRole('button', { name: label, exact: true })
+    await expect(add).toHaveAttribute('title', label)
+    await expect(add.locator('svg.lucide-plus')).toBeVisible()
+    const target = await add.evaluate((button) => {
+      const bounds = button.getBoundingClientRect()
+      const header = button.parentElement?.getBoundingClientRect()
+      return {
+        width: bounds.width,
+        height: bounds.height,
+        atTopLeft: bounds.left === header?.left && bounds.top === header?.top,
+      }
+    })
+    expect(target.atTopLeft).toBe(true)
+    expect(target.width).toBeGreaterThanOrEqual(44)
+    expect(target.height).toBeGreaterThanOrEqual(44)
+  }
+  await page.getByRole('button', { name: 'Create accounts', exact: true }).click()
   if (testInfo.project.name === 'mobile') {
     await expectMobileBack(page, 'Back to accounts')
     await clickAccountAction(page, 'العربية')
