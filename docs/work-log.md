@@ -3034,3 +3034,11 @@ The invitation browser suite checked the icon, placement, 44px target and invita
 The owner reported that the Points subtabs read like one sentence on a phone. The shared line-style navigation now keeps 4px of inline padding on each side and 4px between controls at narrow widths. This also separates labels in Attendance, Settings, course sections and the student view switcher. The public header, main workspace navigation, and standalone history and memorization controls already have separately spaced controls.
 
 The Chromium regression check reproduced a 4px gap between Arabic Points labels at 320px. The initial 6px padding wrapped course links on the 320px membership and groups pages. The final padding is 4px, and the course links use more of the header width at 360px and below. All 12 final focused tests passed with synthetic records, including 12px label spacing, 44px targets, and single-row Points and course navigation. Hosted checks and deployment readback are tracked by the PR.
+
+## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
+
+The owner asked to keep the group beside the student and attendance buttons on phones. Attendance and Student information show the saved name alone in a light pill. Unassigned students have no pill. On Attendance, the desktop column and table controls say Group.
+
+Synthetic Chromium checks cover Arabic search, unassigned students, and long mixed-direction names beside the marks and correction button at 320, 390 and 430px. The PR records hosted checks and Railway verification.
+
+The closing and reopening browser scenario now finds the Teacher cell by its label. Phone rows move the group pill beside the student, shifting the accessible cell positions.
