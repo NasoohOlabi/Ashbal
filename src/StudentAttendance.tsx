@@ -1,5 +1,4 @@
 import { today } from './queryState'
-import { formatLevel } from './levelFormat'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { RefreshCw } from 'lucide-react'
@@ -88,8 +87,8 @@ export function StudentAttendance({
               <dd dir="auto">{data.student.name}</dd>
             </div>
             <div>
-              <dt>{ar ? 'مستوى السجل' : 'Roster level'}</dt>
-              <dd dir="auto">{formatLevel(data.student.group) || '—'}</dd>
+              <dt>{ar ? 'اسم المجموعة' : 'Group name'}</dt>
+              <dd dir="auto">{data.student.groupName || '—'}</dd>
             </div>
           </dl>
         )}

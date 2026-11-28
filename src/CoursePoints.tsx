@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { Download } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { formatLevel } from './levelFormat'
 import { TableControls, TableHeader } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { accountFetch } from './accountRequest'
@@ -14,7 +13,7 @@ const tallySchema = z.object({
       studentId: z.uuid(),
       firstName: z.string(),
       lastName: z.string(),
-      level: z.string(),
+      groupName: z.string().optional().default(''),
       pages: z.number().nonnegative(),
       manualPoints: z.number().nonnegative(),
       assessments: z.number().nonnegative(),
@@ -87,20 +86,20 @@ export function CoursePoints({
     ? [
         'الاسم الأول',
         'اسم العائلة',
-        'مستوى الدورة',
+        'اسم المجموعة',
         'الصفحات',
         'الأوقاف',
         'النقاط اليدوية',
         'المجموع',
       ]
-    : ['First name', 'Last name', 'Course level', 'Pages', 'Awqaf', 'Manual points', 'Total']
+    : ['First name', 'Last name', 'Group name', 'Pages', 'Awqaf', 'Manual points', 'Total']
   const table = useDataTable(
     'coursePoints',
     rows,
     [
       { id: 'first', label: labels[0], value: (row) => row.firstName },
       { id: 'last', label: labels[1], value: (row) => row.lastName },
-      { id: 'level', label: labels[2], value: (row) => formatLevel(row.level) },
+      { id: 'groupName', label: labels[2], value: (row) => row.groupName },
       { id: 'pages', label: labels[3], value: (row) => row.pages },
       { id: 'awqaf', label: labels[4], value: (row) => row.assessments },
       { id: 'manual', label: labels[5], value: (row) => row.manualPoints },
@@ -115,7 +114,7 @@ export function CoursePoints({
       ...table.rows.map((row) => [
         row.firstName,
         row.lastName,
-        formatLevel(row.level),
+        row.groupName,
         row.pages,
         row.assessments,
         row.manualPoints,
@@ -204,7 +203,7 @@ export function CoursePoints({
                   {row.lastName || '—'}
                 </td>
                 <td data-label={labels[2]}>
-                  <bdi>{formatLevel(row.level) || '—'}</bdi>
+                  <bdi>{row.groupName || '—'}</bdi>
                 </td>
                 <td data-label={labels[3]}>{row.pages}</td>
                 <td data-label={labels[4]}>{row.assessments}</td>

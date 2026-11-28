@@ -69,6 +69,9 @@ parity(
           [user, role, role === 'student' ? null : id, role === 'student' ? id : null, phone],
         )
       }
+      await pool.query("UPDATE groups SET name = 'Synthetic named group' WHERE teacher_id = $1", [
+        teacherId,
+      ])
       await pool.query(
         "INSERT INTO students (id,name,active) VALUES ($1,'Historical learner',false)",
         [historicalId],
@@ -233,7 +236,7 @@ parity(
           expect(board.teacherDirectory).toContainEqual({
             teacherId,
             name: 'Synthetic teacher',
-            groups: ['Synthetic teacher'],
+            groups: ['Synthetic named group'],
             approvedAccess: true,
             rosterOnly: false,
             phone: null,
@@ -343,14 +346,38 @@ parity(
       await same('/api/me', 403, { headers: { ...admin, origin: 'https://foreign.invalid' } })
       await same('/api/me', 405, { headers: teacher, method: 'POST' })
       for (const headers of [teacher, admin, student]) await same('/api/me', 200, { headers })
-      await same('/api/notebook', 200, { headers: teacher })
+      expect(await same('/api/notebook', 200, { headers: teacher })).toMatchObject({
+        students: expect.arrayContaining([
+          expect.objectContaining({ studentId, groupName: 'Synthetic named group' }),
+        ]),
+      })
       await same('/api/notebook', 200, { headers: admin })
       await same('/api/notebook', 403, { headers: student })
-      await same('/api/admin', 200, { headers: admin })
+      expect(await same('/api/admin', 200, { headers: admin })).toMatchObject({
+        students: expect.arrayContaining([
+          expect.objectContaining({ studentId, groupName: 'Synthetic named group' }),
+          expect.objectContaining({ studentId: historicalId, groupName: '' }),
+        ]),
+      })
+      const tally = await fetch(
+        `${rust.origin}/api/admin/courses/points?courseId=${courseIds[0]}`,
+        {
+          headers: admin,
+        },
+      )
+      expect(tally.status).toBe(200)
+      expect(await tally.json()).toMatchObject({
+        students: [expect.objectContaining({ studentId, groupName: 'Synthetic named group' })],
+      })
       await same('/api/admin', 403, { headers: teacher })
       await same('/api/student/attendance', 403, { headers: admin })
       expect(await same('/api/student/attendance', 200, { headers: student })).toEqual({
-        student: { studentId, name: 'Synthetic learner', group: 'Roster level' },
+        student: {
+          studentId,
+          name: 'Synthetic learner',
+          group: 'Roster level',
+          groupName: 'Synthetic named group',
+        },
         attendance: [
           { date, status: 'excused', enrollmentId: enrollmentIds[1], course: 'Álgebra' },
         ],
@@ -900,7 +927,7 @@ parity(
       expect(await mark(null)).toMatchObject({ outcomes: [{ kind: 'saved' }] })
       expect(await mark(null)).toMatchObject({ outcomes: [{ kind: 'saved' }] })
       expect((await post('/api/events', { events: [event] })).status).toBe(200)
-      expect(await saved()).toEqual([{ id: attendanceId, level: 'Level 2' }])
+      expect(await saved()).toEqual([{ id: attendanceId, level: '' }])
 
       const assessment = {
         id: uuid(),
@@ -916,8 +943,8 @@ parity(
       expect((await post('/api/points/cst', assessment)).status).toBe(200)
       expect(await saved()).toEqual(
         expect.arrayContaining([
-          { id: attendanceId, level: 'Level 2' },
-          { id: pointsId, level: 'Level 2' },
+          { id: attendanceId, level: '' },
+          { id: pointsId, level: '' },
         ]),
       )
       expect(await saved()).toHaveLength(2)

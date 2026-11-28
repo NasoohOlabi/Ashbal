@@ -3004,3 +3004,9 @@ The focused browser checks passed in English and Arabic on desktop and an emulat
 The owner asked to open a PR and deploy the light and Arabic defaults. Production at `40aa9ec` already served those defaults. A fresh English browser using a dark system theme opened the homepage and sign-in in light Arabic on desktop and an emulated phone. Explicit English and Dark survived reload. The browser regression now checks those behaviors together. The PR tracks release checks and the resulting Railway deployment.
 
 `bun run verify:release` passed with 159 core tests and 279 browser tests before integrating the Points update from `main`.
+
+## 2026-11-28 22:18 Asia/Damascus (UTC+03:00) - Replace student levels with assigned group names
+
+The owner reported that Student information still showed a level. The website now uses the assigned group name in student profiles, registers, attendance, course management, points, downloads and the student portal. Staff manage membership through Settings → Groups. Course closure saves the course status, and new enrollment leaves the historic field blank. Existing records stay readable by older integrations and backups.
+
+Synthetic English and Arabic browser fixtures separate named assignments from historical values. Disposable PostgreSQL verified course closure, enrollment retries and the export filter. The PR records hosted checks and exact-main Railway verification.

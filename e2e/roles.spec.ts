@@ -162,7 +162,12 @@ test('student sees only their attendance and loses it after access is denied', a
       return route.fulfill({
         headers,
         json: {
-          student: { studentId, name: 'Synthetic Student', group: 'Synthetic Group' },
+          student: {
+            studentId,
+            name: 'Synthetic Student',
+            group: 'Legacy',
+            groupName: 'Synthetic Group',
+          },
           attendance: [
             { date: '2026-11-12', status: 'present' },
             { date: '2026-11-14', status: 'excused' },
@@ -175,7 +180,7 @@ test('student sees only their attendance and loses it after access is denied', a
   await expect(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'History & corrections' })).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toBeVisible()
-  await expect(page.locator('dl')).toContainText('Roster level')
+  await expect(page.locator('dl')).toContainText('Group name')
   await expect(page.locator('dl dd')).toHaveText(['Synthetic Student', 'Synthetic Group'])
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
@@ -351,7 +356,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
         name: 'Synthetic Student',
         firstName: 'Synthetic Student',
         lastName: '',
-        group: 'Group A',
+        group: 'Legacy A',
+        groupName: 'Group A',
         active: true,
         teacherId,
       },
@@ -360,7 +366,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
         name: 'أحمد محمد علي',
         firstName: 'أحمد محمد',
         lastName: 'علي',
-        group: 'المستوى الثاني',
+        group: 'Legacy B',
+        groupName: 'Assigned B',
         active: false,
         teacherId,
       },
@@ -369,7 +376,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
         name: 'Mononym',
         firstName: 'Mononym',
         lastName: '',
-        group: 'Level C',
+        group: 'Legacy C',
+        groupName: 'Assigned C',
         active: true,
         teacherId: null,
       },
@@ -487,7 +495,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await page.getByRole('button', { name: 'Add student', exact: true }).click()
   await page.locator('form.role-editor').getByLabel('First name').fill('Synthetic Direct')
   await page.locator('form.role-editor').getByLabel('Last name').fill('Student')
-  await page.locator('form.role-editor').getByLabel('Level', { exact: true }).fill('Group B')
+  await expect(page.locator('form.role-editor').getByLabel('Level', { exact: true })).toHaveCount(0)
   await expect(page.locator('form.role-editor').getByLabel('Teacher')).toHaveValue('')
   await expect(
     page.locator('form.role-editor').getByLabel('Teacher').locator('option:checked'),
@@ -844,7 +852,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(headers).toHaveText([
     'First name',
     'Last name',
-    'Group',
+    'Group name',
     'WhatsApp',
     'Teacher',
     'Actions',
@@ -870,7 +878,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(headers).toHaveText([
     'First name',
     'Last name',
-    'Group',
+    'Group name',
     'WhatsApp',
     'Teacher',
     'Actions',
@@ -879,7 +887,15 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(rows).toHaveCount(3)
   await expect(
     list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText(['First name', 'Last name', 'Group', 'WhatsApp', 'Teacher', 'Status', 'Actions'])
+  ).toHaveText([
+    'First name',
+    'Last name',
+    'Group name',
+    'WhatsApp',
+    'Teacher',
+    'Status',
+    'Actions',
+  ])
   await expect(list.locator('th[scope="col"]')).toHaveCount(7)
   await expect(rows.nth(0).locator('td')).toHaveText([
     'Synthetic Student',
@@ -893,7 +909,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(rows.nth(1).locator('td')).toHaveText([
     'أحمد محمد',
     'علي',
-    'المستوى الثاني',
+    'Assigned B',
     '—',
     'Synthetic Teacher',
     'Inactive',
@@ -902,7 +918,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(rows.nth(2).locator('td')).toHaveText([
     'Mononym',
     '—',
-    'Level C',
+    'Assigned C',
     '—',
     'Unassigned',
     'Active',
@@ -934,7 +950,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
       studentId: '20000000-0000-4000-8000-000000000002',
       firstName: 'أحمد محمد',
       lastName: 'خالد',
-      group: 'المستوى الثاني',
+      group: 'Legacy B',
       active: false,
       teacherId,
       whatsapp: '+963 123',
@@ -978,7 +994,15 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await clickAccountAction(page, 'العربية')
   await expect(
     page.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText(['الاسم الأول', 'اسم العائلة', 'حلقة', 'واتساب', 'المعلم', 'الحالة', 'الإجراءات'])
+  ).toHaveText([
+    'الاسم الأول',
+    'اسم العائلة',
+    'اسم المجموعة',
+    'واتساب',
+    'المعلم',
+    'الحالة',
+    'الإجراءات',
+  ])
   await page.setViewportSize({ width: 320, height: 844 })
   const arabicSearch = page.getByRole('searchbox', { name: 'ابحث عن طالب' })
   await expect(arabicSearch).toBeVisible()
@@ -1000,7 +1024,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await page.locator('form.role-editor').getByLabel('First name').fill('Synthetic New')
   await expect(list).toHaveCount(0)
   await page.locator('form.role-editor').getByLabel('Last name').fill('Student')
-  await page.locator('form.role-editor').getByLabel('Level', { exact: true }).fill('Group B')
+  await expect(page.locator('form.role-editor').getByLabel('Level', { exact: true })).toHaveCount(0)
   await page
     .locator('form')
     .filter({ has: page.getByRole('button', { name: 'Save student' }) })
@@ -1013,7 +1037,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     studentId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     firstName: 'Synthetic New',
     lastName: 'Student',
-    group: 'Group B',
+    group: '',
     teacherId,
     active: true,
     whatsapp: null,
@@ -1089,9 +1113,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(page.locator('form.role-editor').getByLabel('First name')).toHaveValue(
     'Synthetic Student',
   )
-  await expect(
-    page.locator('form.role-editor').getByLabel('Level', { exact: true }),
-  ).toHaveAttribute('readonly', '')
+  await expect(page.locator('form.role-editor').getByLabel('Level', { exact: true })).toHaveCount(0)
   await page.locator('form.role-editor').getByLabel('Teacher').selectOption('')
   const savedStudent = page.waitForResponse(
     (response) =>

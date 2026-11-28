@@ -1,16 +1,15 @@
-import type { Enrollment, NeonRosterStudent } from '../shared/neon'
-import { formatLevel } from './levelFormat'
+import type { NeonRosterStudent } from '../shared/neon'
 
-export function rosterRows(students: NeonRosterStudent[], enrollments: Enrollment[], ar: boolean) {
+export function rosterRows(students: NeonRosterStudent[], ar: boolean) {
   return [
     ar
-      ? ['الاسم الأول', 'اسم العائلة', 'رقم الهاتف', 'المستوى']
-      : ['First name', 'Last name', 'Phone', 'Level'],
+      ? ['الاسم الأول', 'اسم العائلة', 'رقم الهاتف', 'اسم المجموعة']
+      : ['First name', 'Last name', 'Phone', 'Group name'],
     ...students.map((student) => [
       student.firstName ?? student.name,
       student.lastName ?? '',
       student.whatsapp ?? '',
-      formatLevel(enrollments.find((entry) => entry.studentId === student.studentId)?.level ?? ''),
+      student.groupName ?? '',
     ]),
   ]
 }

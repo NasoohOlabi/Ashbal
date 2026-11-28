@@ -27,6 +27,7 @@ async function syntheticTables(
     firstName,
     lastName: index === 4 ? 'Alpha Family' : 'Family',
     group: index === 0 ? '1.0' : String(index + 1),
+    groupName: index === 4 ? '' : index === 0 ? 'Assigned A' : `Assigned ${index + 1}`,
     active: true,
     teacherId: actorId,
     whatsapp: index === 4 ? null : `00123${index}`,
@@ -54,6 +55,7 @@ async function syntheticTables(
     firstName: 'Historical',
     lastName: 'Family',
     group: '',
+    groupName: '',
     active: false,
     teacherId: actorId,
     whatsapp: null,
@@ -154,6 +156,7 @@ async function syntheticTables(
             firstName: students[index].firstName,
             lastName: students[index].lastName,
             level: entry.level,
+            groupName: students[index].groupName,
             pages: enrollments.length - index,
             manualPoints: 0,
             assessments: 0,
@@ -164,7 +167,12 @@ async function syntheticTables(
     if (path === '/api/student/attendance')
       return route.fulfill({
         json: {
-          student: { studentId: studentIds[0], name: 'Synthetic student', group: '1.0' },
+          student: {
+            studentId: studentIds[0],
+            name: 'Synthetic student',
+            group: '1.0',
+            groupName: 'Assigned A',
+          },
           attendance: [
             { date: '2026-11-14', status: 'absent', course: 'Zebra course' },
             { date: '2026-11-12', status: 'present', course: 'Alpha course' },
@@ -313,24 +321,24 @@ test('course roster ignores old birth-year sorting and filters', async ({ page }
   expect(writes).toEqual([])
 })
 
-test('whole decimal levels display consistently and retain raw edit values', async ({ page }) => {
+test('assigned group displays consistently across student and course views', async ({ page }) => {
   const { writes } = await syntheticTables(page)
   await page.goto('/?page=app&tab=roster')
   await expect(
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(4),
-  ).toHaveText('1')
+  ).toHaveText('Assigned A')
   await page.goto(`/?page=app&view=student&student=${studentIds[0]}`)
-  const levelBadge = page.locator('.student-detail-profile .student-detail-level')
-  await expect(levelBadge).toHaveText('Level 1')
+  const levelBadge = page.locator('.student-detail-profile .student-detail-group')
+  await expect(levelBadge).toHaveText('Group name Assigned A')
   await page.goto(`/?page=app&view=student&student=${studentIds[0]}&course=${courseId}`)
-  await expect(levelBadge).toHaveText('Level 2')
+  await expect(levelBadge).toHaveText('Group name Assigned A')
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
   const row = page.locator('tbody tr').filter({ hasText: 'Zulu' })
-  await expect(row.locator('td').nth(2)).toHaveText('2')
+  await expect(row.locator('td').nth(2)).toHaveText('Assigned A')
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=points`)
   await expect(
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(2),
-  ).toHaveText('2')
+  ).toHaveText('Assigned A')
   await expect(page.getByRole('button', { name: 'Sort by Enrolled' })).toHaveCount(0)
   await expect(page.locator('tbody tr')).toHaveCount(5)
   expect(writes).toEqual([])
@@ -612,7 +620,7 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
     await expect(profileTitle).toBeVisible()
     const profile = details.locator('.student-detail-profile')
     const name = profile.locator('.student-detail-name')
-    const level = profile.locator('.student-detail-level')
+    const level = profile.locator('.student-detail-group')
     const chat = profile.getByRole('link', { name: ar ? /محادثة واتساب/ : /WhatsApp chat/ })
     const dial = profile.getByRole('link', { name: '0912 345 678', exact: true })
     const location = profile.getByText('حمص', { exact: true })
@@ -636,7 +644,7 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
     const history = details.getByRole('region', { name: ar ? 'سجل الحضور' : 'Attendance history' })
     const addNote = details.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note' })
     await expect(name).toHaveText('Zulu Family')
-    await expect(level).toHaveText(ar ? 'المستوى 1' : 'Level 1')
+    await expect(level).toHaveText(ar ? 'اسم المجموعة Assigned A' : 'Group name Assigned A')
     await expect(chat).toHaveAttribute('href', 'https://wa.me/963912345678')
     await expect(dial).toHaveAttribute('href', 'tel:0912345678')
     await expect(dial).toHaveAttribute('dir', 'ltr')
@@ -909,9 +917,9 @@ test('student portal dates sort chronologically and combine course/status filter
   await expect(
     page
       .locator('dl div')
-      .filter({ has: page.locator('dt', { hasText: /^Roster level$/ }) })
+      .filter({ has: page.locator('dt', { hasText: /^Group name$/ }) })
       .locator('dd'),
-  ).toHaveText('1')
+  ).toHaveText('Assigned A')
   const table = page.locator('table')
   for (const ar of [false, true]) {
     if (ar) await clickAccountAction(page, 'العربية')

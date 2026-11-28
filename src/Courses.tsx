@@ -3,7 +3,6 @@ import { WorkspaceBackButton } from './WorkspaceBackButton'
 import './course-sections.css'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { RowActions } from './RowActions'
-import { formatLevel } from './levelFormat'
 import { TableControls, TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { useEffect, useRef, useState } from 'react'
@@ -624,13 +623,9 @@ export function Courses({
     { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
     { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
     {
-      id: 'course-level',
-      label: ar ? 'مستوى الدورة' : 'Course level',
-      value: (s) =>
-        formatLevel(
-          courseEntries.find((entry) => entry.studentId === s.studentId && !entry.provisional)
-            ?.level ?? s.group,
-        ),
+      id: 'groupName',
+      label: ar ? 'اسم المجموعة' : 'Group name',
+      value: (s) => s.groupName ?? '',
     },
     {
       id: 'teacher',
@@ -1212,12 +1207,8 @@ export function Courses({
                             {student.lastName || '—'}
                           </td>
                           {query.studentMode !== 'books' && (
-                            <td data-label={ar ? 'مستوى الدورة' : 'Course level'}>
-                              <bdi>
-                                {formatLevel(
-                                  entry && !entry.provisional ? entry.level : student.group,
-                                ) || '—'}
-                              </bdi>
+                            <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
+                              <bdi>{student.groupName || '—'}</bdi>
                             </td>
                           )}
                           {query.studentMode !== 'books' && (

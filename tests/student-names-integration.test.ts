@@ -20,6 +20,7 @@ integration(title, { timeout: 30_000 }, async () => {
   const student = crypto.randomUUID()
   const rosterCourseIds = Array.from({ length: 4 }, () => crypto.randomUUID())
   let migrated = false
+  let migratedGroups = false
   let addedBanColumn = false
   const exportPath = `.local/student-names-${student}.json`
   const bannedPath = `.local/student-names-banned-${student}.json`
@@ -68,12 +69,18 @@ integration(title, { timeout: 30_000 }, async () => {
       'neon/012-enrollment-teacher.sql',
       'neon/013-invitations.sql',
       'neon/014-verified-phone.sql',
+      'neon/019-workspace-invalidation.sql',
       'neon/020-grade-sync-receipts.sql',
       'neon/021-edit-versions.sql',
       'neon/023-compact-attendance.sql',
+      'neon/024-ledger-invalidation.sql',
+      'neon/026-groups-and-memorization.sql',
+      'neon/027-unassigned-roster-group-teachers.sql',
+      'neon/029-course-owned-groups.sql',
       'neon/030-course-material-receipts.sql',
     ])
       await pool.query(await readFile(file, 'utf8'))
+    migratedGroups = true
     const handler = createHandler(pool, async () => admin, ['https://app.example'])
     const call = (body?: unknown) =>
       handler(
@@ -92,6 +99,7 @@ integration(title, { timeout: 30_000 }, async () => {
       name: 'Legacy Full Name',
       firstName: 'Legacy Full Name',
       lastName: '',
+      groupName: 'Synthetic teacher',
     })
     const fields = { studentId: student, teacherId: teacher, group: 'Level A', active: true }
     expect((await call({ ...fields, firstName: '  ', lastName: '' })).status).toBe(400)
@@ -419,6 +427,11 @@ integration(title, { timeout: 30_000 }, async () => {
         [admin, teacher],
       ])
       await pool.query('DELETE FROM students WHERE id = $1', [student])
+      if (migratedGroups) {
+        await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
+          [admin, teacher],
+        ])
+      }
       await pool.query('DELETE FROM teachers WHERE id = ANY($1::uuid[])', [[admin, teacher]])
       await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [admin])
       if (addedBanColumn) await pool.query('ALTER TABLE neon_auth."user" DROP COLUMN banned')

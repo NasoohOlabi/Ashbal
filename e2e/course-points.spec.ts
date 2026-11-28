@@ -23,7 +23,8 @@ test('course Points opens the tally, changes its weights and exports totals', as
           studentId: student.studentId,
           firstName: student.name,
           lastName: '',
-          level: '2.00',
+          groupName: index ? 'Blue group' : '',
+          level: 'Retired enrollment value',
           pages: index ? 12 : 9,
           manualPoints: index ? 25 : 0,
           assessments: index ? 1 : 0,
@@ -59,6 +60,8 @@ test('course Points opens the tally, changes its weights and exports totals', as
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=grades`)
   await expect(tally).toBeVisible()
   await expect(tally.locator('tbody tr').first().locator('[data-label="Total"]')).toHaveText('445')
+  await expect(page.getByText('Blue group', { exact: true })).toBeVisible()
+  await expect(page.getByText('Retired enrollment value', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Theory', { exact: true })).toHaveCount(0)
   await tally.getByRole('button', { name: 'Bilal' }).click()
   await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()

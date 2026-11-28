@@ -199,6 +199,7 @@ test('focused reports filter saved scores and export projected daily attendance'
         name: 'First',
         firstName: 'First',
         lastName: '',
+        groupName: 'Blue group',
         whatsapp: 'private contact',
         location: 'private location',
         birthYear: 2000,
@@ -225,7 +226,7 @@ test('focused reports filter saved scores and export projected daily attendance'
     ),
   ).toEqual(['Second'])
   expect(
-    courseExportRows({ ...input, options: { report: 'grades', level: '' } }).map(
+    courseExportRows({ ...input, options: { report: 'grades', groupName: 'Blue group' } }).map(
       (row) => row.firstName,
     ),
   ).toEqual(['First'])
@@ -270,9 +271,12 @@ test('focused reports filter saved scores and export projected daily attendance'
       expect(focusedXml).toContain('Result')
       expect(focusedXml).not.toContain('Total recorded')
       expect(focusedXml).not.toContain('Attendance %')
-      expect(focusedXml).not.toContain('Course level')
+      expect(focusedXml).not.toContain('Group name')
     }
+    expect(focusedXml).not.toContain('Course level')
     if (report === 'students' || report === 'attendance') {
+      expect(focusedXml).toContain('Group name')
+      expect(focusedXml).toContain('Blue group')
       expect(focusedXml).not.toContain('Theory')
       expect(focusedXml).not.toContain('Practical')
       expect(focusedXml).not.toContain('Result')

@@ -12,7 +12,7 @@ pub(crate) async fn materialize(
     }
     let course = tx.query_opt("SELECT c.id::text FROM courses c JOIN students s ON s.id=$2::text::uuid WHERE c.open AND NOT c.requires_enrollment AND s.active AND ashbal_provisional_enrollment(c.id,s.id)=$1::text::uuid FOR SHARE OF c", &[&id, &student]).await?.ok_or(Error::Forbidden)?;
     let course: String = course.get(0);
-    tx.execute("INSERT INTO course_enrollments(id,course_id,student_id,level,active,teacher_id) SELECT $1::text::uuid,$2::text::uuid,s.id,s.group_name,true,NULL FROM students s WHERE s.id=$3::text::uuid ON CONFLICT DO NOTHING", &[&id,&course,&student]).await?;
+    tx.execute("INSERT INTO course_enrollments(id,course_id,student_id,level,active,teacher_id) SELECT $1::text::uuid,$2::text::uuid,s.id,'',true,NULL FROM students s WHERE s.id=$3::text::uuid ON CONFLICT DO NOTHING", &[&id,&course,&student]).await?;
     if tx.query_opt("SELECT id FROM course_enrollments WHERE id=$1::text::uuid AND student_id=$2::text::uuid AND course_id=$3::text::uuid AND active FOR SHARE", &[&id,&student,&course]).await?.is_none() {
         return Err(Error::Conflict);
     }
@@ -65,7 +65,7 @@ mod tests {
         materialize(&tx, student, &id).await.unwrap();
         let row = tx.query_one("SELECT count(*)::int,min(level) FROM course_enrollments WHERE course_id=$1::text::uuid AND student_id=$2::text::uuid", &[&course,&student]).await.unwrap();
         assert_eq!(row.get::<_, i32>(0), 1);
-        assert_eq!(row.get::<_, String>(1), "3");
+        assert_eq!(row.get::<_, String>(1), "");
         tx.execute(
             "UPDATE course_enrollments SET active=false WHERE id=$1::text::uuid",
             &[&id],
