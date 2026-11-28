@@ -36,6 +36,78 @@
   font-weight: 600;
 }
 
+.course-editor {
+  width: 100%;
+  max-width: 42rem;
+}
+
+.course-enrollment-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.75rem;
+}
+
+.course-enrollment-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 0.625rem;
+  min-height: 44px;
+  padding: 0.875rem;
+  border: 1px solid var(--dark-control-border, #d5d0b8);
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+
+.course-enrollment-option:hover,
+.course-enrollment-option[data-checked] {
+  border-color: var(--dark-accent, #625d30);
+}
+
+.course-enrollment-option[data-checked] {
+  background: var(--dark-active, #f1efdf);
+}
+
+.course-enrollment-marker {
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-block-start: 0.125rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--dark-accent, #625d30);
+}
+
+.course-enrollment-marker > span {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.course-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--dark-border, #e6e2d2);
+}
+
+:root[data-theme='dark'] .course-editor-actions > button:enabled {
+  background: var(--dark-accent);
+  color: var(--dark-page);
+}
+
+:root[data-theme='dark'] .course-editor-actions > button:enabled:hover {
+  background: color-mix(in srgb, var(--dark-accent) 85%, white);
+}
+
+@media (max-width: 480px) {
+  .course-editor-actions > button {
+    width: 100%;
+  }
+}
+
 .course-student-tools :is(input, select) {
   width: 100%;
   min-width: 0;

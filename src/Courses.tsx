@@ -1,5 +1,8 @@
 import { WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
+import { Radio } from '@base-ui/react/radio'
+import { RadioGroup } from '@base-ui/react/radio-group'
 import './course-sections.css'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { RowActions } from './RowActions'
@@ -297,7 +300,7 @@ function CourseForm({
   const [id] = useState(() => course?.id ?? crypto.randomUUID())
   return (
     <form
-      className="flex flex-wrap items-end gap-3"
+      className="grid gap-6"
       onSubmit={(event) => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)
@@ -306,30 +309,71 @@ function CourseForm({
           void submit(id, name, form.get('enrollmentMode') !== 'automatic')
       }}
     >
-      <label>
-        {ar ? 'اسم الدورة' : 'Course name'}
-        <input name="name" required maxLength={200} defaultValue={course?.name ?? ''} />
+      <label className="gap-2 font-semibold text-inherit">
+        <span>{ar ? 'اسم الدورة' : 'Course name'}</span>
+        <input
+          className="w-full font-normal"
+          name="name"
+          required
+          maxLength={200}
+          defaultValue={course?.name ?? ''}
+        />
       </label>
-      <label>
-        {ar ? 'طريقة التسجيل' : 'Enrollment mode'}
-        <select
-          name="enrollmentMode"
-          defaultValue={course?.requiresEnrollment === false ? 'automatic' : 'manual'}
-        >
-          <option value="manual">{ar ? 'تسجيل يدوي' : 'Manual enrollment'}</option>
-          <option value="automatic">
-            {ar ? 'تلقائي عند أول سجل' : 'Automatic on first record'}
-          </option>
-        </select>
-        <span className="muted block text-sm">
-          {ar
-            ? 'في الوضع التلقائي، يُسجّل الطالب عند حفظ أول سجل له في الدورة.'
-            : 'Automatically enroll a student when their first course record is saved.'}
+      <div className="grid gap-2">
+        <span id="course-enrollment-label" className="text-sm font-semibold">
+          {ar ? 'طريقة التسجيل' : 'Enrollment mode'}
         </span>
-      </label>
-      <button className="primary" disabled={busy}>
-        {ar ? 'حفظ الدورة' : 'Save course'}
-      </button>
+        <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
+          <RadioGroup
+            aria-labelledby="course-enrollment-label"
+            className="course-enrollment-options"
+            name="enrollmentMode"
+            defaultValue={course?.requiresEnrollment === false ? 'automatic' : 'manual'}
+          >
+            {[
+              {
+                value: 'manual',
+                title: ar ? 'تسجيل يدوي' : 'Manual enrollment',
+                details: ar
+                  ? 'تختار الطلاب من صفحة إدارة الطلاب.'
+                  : 'Choose students in Manage students.',
+              },
+              {
+                value: 'automatic',
+                title: ar ? 'تلقائي عند أول سجل' : 'Automatic on first record',
+                details: ar
+                  ? 'يُسجّل الطالب عند حفظ أول سجل له في الدورة.'
+                  : 'Students enroll when you save their first course record.',
+              },
+            ].map(({ value, title, details }) => (
+              <Radio.Root
+                key={value}
+                value={value}
+                aria-labelledby={`course-enrollment-${value}`}
+                aria-describedby={`course-enrollment-${value}-details`}
+                className="course-enrollment-option"
+              >
+                <span className="course-enrollment-marker" aria-hidden="true">
+                  <Radio.Indicator />
+                </span>
+                <span>
+                  <strong id={`course-enrollment-${value}`} className="block">
+                    {title}
+                  </strong>
+                  <span id={`course-enrollment-${value}-details`} className="muted mt-1 block">
+                    {details}
+                  </span>
+                </span>
+              </Radio.Root>
+            ))}
+          </RadioGroup>
+        </DirectionProvider>
+      </div>
+      <div className="course-editor-actions">
+        <button type="submit" className="primary" disabled={busy}>
+          {ar ? 'حفظ الدورة' : 'Save course'}
+        </button>
+      </div>
     </form>
   )
 }
@@ -677,8 +721,9 @@ export function Courses({
     return entry ? [entry.id] : []
   })
   const retries = Object.values(failedSaves)
+  const editingCourse = query.courseView === 'create' || (query.courseView === 'edit' && course)
   return (
-    <section className="panel space-y-5">
+    <section className={editingCourse ? 'panel space-y-5 course-editor' : 'panel space-y-5'}>
       <div className="course-save-status" role="status">
         {saved && (
           <span className="flex items-center gap-2 rounded-lg bg-[var(--dark-active,#004d57)] px-4 py-2.5 text-sm font-medium text-white shadow-lg">
@@ -831,7 +876,7 @@ export function Courses({
           )}
         </>
       )}
-      {(query.courseView === 'create' || (query.courseView === 'edit' && course)) && (
+      {editingCourse && (
         <>
           <WorkspacePageHeader
             parent={<WorkspaceBackButton {...back} />}

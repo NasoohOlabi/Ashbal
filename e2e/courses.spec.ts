@@ -658,6 +658,60 @@ test('mobile course subpages put All courses in the app bar', async ({ page }, t
   }
 })
 
+test('course form shows both enrollment choices and fits in English and Arabic', async ({
+  page,
+}, testInfo) => {
+  await setupCourses(page)
+  const mobile = testInfo.project.name === 'mobile'
+  await page.setViewportSize({ width: mobile ? 320 : 1440, height: 844 })
+  await page.goto('/?page=app&view=courses&courseView=create')
+
+  for (const ar of [false, true]) {
+    if (ar) {
+      await clickAccountAction(page, 'العربية')
+      await page.evaluate(() => localStorage.setItem('halaqa-theme', 'dark'))
+      await page.reload()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    }
+    const name = page.getByRole('textbox', { name: ar ? 'اسم الدورة' : 'Course name' })
+    const group = page.getByRole('radiogroup', { name: ar ? 'طريقة التسجيل' : 'Enrollment mode' })
+    const manual = group.getByRole('radio', { name: ar ? 'تسجيل يدوي' : 'Manual enrollment' })
+    const automatic = group.getByRole('radio', {
+      name: ar ? 'تلقائي عند أول سجل' : 'Automatic on first record',
+    })
+    const save = page.getByRole('button', { name: ar ? 'حفظ الدورة' : 'Save course' })
+    await expect(manual).toBeChecked()
+    await expect(automatic).toBeVisible()
+    const [nameBox, groupBox, manualBox, automaticBox, saveBox] = await Promise.all(
+      [name, group, manual, automatic, save].map((control) => control.boundingBox()),
+    )
+    if (!nameBox || !groupBox || !manualBox || !automaticBox || !saveBox)
+      throw new Error('Course form controls must be visible')
+    expect(nameBox.width).toBeCloseTo(groupBox.width, 0)
+    expect(nameBox.y + nameBox.height).toBeLessThan(groupBox.y)
+    expect(saveBox.y).toBeGreaterThan(groupBox.y + groupBox.height)
+    expect(saveBox.height).toBeGreaterThanOrEqual(44)
+    if (mobile) {
+      expect(automaticBox.y).toBeGreaterThan(manualBox.y + manualBox.height)
+      expect(saveBox.width).toBeCloseTo(groupBox.width, 0)
+    } else {
+      expect(manualBox.y).toBe(automaticBox.y)
+      expect(groupBox.width).toBeLessThan(680)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      mobile ? 320 : 1440,
+    )
+    await manual.focus()
+    await manual.press(mobile ? 'ArrowDown' : ar ? 'ArrowLeft' : 'ArrowRight')
+    await expect(automatic).toBeChecked()
+    await automatic.click()
+    await page.screenshot({
+      path: `.artifacts/verification/course-editor-${ar ? 'ar' : 'en'}-${mobile ? 'phone' : 'desktop'}.png`,
+      animations: 'disabled',
+    })
+  }
+})
+
 test('course creation keeps retry and navigation identities separate', async ({ page }) => {
   const { courses, attemptedCourseIds, savedToast } = await setupCourses(page)
   await page.goto('/?page=app&view=courses')
@@ -2284,9 +2338,10 @@ test('automatic enrollment settings and provisional membership', async ({ page }
   })
   if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
   await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=edit`)
-  const mode = page.getByLabel('Enrollment mode')
-  await expect(mode).toHaveValue('manual')
-  await mode.selectOption('automatic')
+  const mode = page.getByRole('radiogroup', { name: 'Enrollment mode' })
+  const automatic = mode.getByRole('radio', { name: 'Automatic on first record' })
+  await expect(mode.getByRole('radio', { name: 'Manual enrollment' })).toBeChecked()
+  await automatic.click()
   await page.getByRole('button', { name: 'Save course' }).click()
   // The fixture drops the first response to exercise safe retry.
   await expect(page.getByText(/Save failed|Failed to fetch/i).first()).toBeVisible()
@@ -2295,6 +2350,9 @@ test('automatic enrollment settings and provisional membership', async ({ page }
   )
   await page.getByRole('button', { name: 'Save course' }).click()
   expect((await courseWrite).postDataJSON()).toMatchObject({ requiresEnrollment: false })
+  await expect(page.getByRole('heading', { name: 'Courses' })).toBeVisible()
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=edit`)
+  await expect(automatic).toBeChecked()
   await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
   await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
   const membership = page.getByRole('switch', { name: 'Enrolled: New Student' })

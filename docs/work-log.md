@@ -2892,3 +2892,9 @@ Bun verification passed in an isolated copy. Twelve focused browser cases passed
 The owner requested a course setting for manual enrollment or automatic enrollment on first record. Automatic courses show eligible active students without saving memberships on read. The first valid course record atomically saves the membership and captures the roster level. Explicit withdrawals and closed courses still block new course records.
 
 The isolated Bun gate and 30 desktop/mobile course browser cases passed. Signed-in Rust and disposable PostgreSQL checks covered read-only eligibility, authorization, stale writes, exact retries, attendance, Points and version 17 backup restoration. Applied migration 031 to the local stack with unchanged student, enrollment and event counts. The restarted Rust service passed health and the local frontend served the new control. The bootstrap login did not verify the running local catalog. The owner requested the current local branch and no Railway publication.
+
+## 2026-11-28 20:04 Asia/Damascus (UTC+03:00) - Redesign the course form
+
+The owner asked to fix the crowded course form shown in the Arabic desktop screenshot. Create and Edit now use a narrower panel with a full-width name field, two labeled enrollment choices with descriptions, and Save below them. The choices share a row on desktop and stack on phones. Dark mode uses the Ashbal gold accent for Save.
+
+An isolated snapshot passed `bun run verify` with 159 tests and the full `bun run verify:ui --workers=4` with 265 synthetic browser tests. Focused checks exercised English light mode and Arabic dark mode at 1440px and 320px, keyboard selection, save retry and Edit readback. The shared checkout's format gate stopped on an existing change in `e2e/grouped-roster.spec.ts`. The local development server serves the updated form. Browser checks use synthetic sessions. Railway publication remains paused for the rebrand branch.
