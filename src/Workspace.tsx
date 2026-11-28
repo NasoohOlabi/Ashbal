@@ -1109,6 +1109,11 @@ function StudentDetails({
   for (const { value } of detailRecords) counts[value.status]++
   const notes = projected.notes.filter(({ value }) => value.studentId === student.studentId)
   const memberships = enrollments.filter((entry) => entry.studentId === student.studentId)
+  const materialMemberships = memberships.filter(
+    (entry) =>
+      (!courseId || entry.courseId === courseId) &&
+      (entry.active || entry.folderReceivedOn || entry.quranJuzReceivedOn),
+  )
   const courseMembership = memberships.find((entry) => entry.courseId === courseId)
   const selectedCourse = courses.find((course) => course.id === courseId)
   const activeCourses = courses.filter((course) =>
@@ -1514,6 +1519,39 @@ function StudentDetails({
           </details>
         </section>
       </div>
+      <section className="panel mt-4" aria-labelledby="student-materials-title">
+        <header className="student-details-section-heading">
+          <h2 id="student-materials-title">{ar ? 'سجل المستلزمات' : 'Materials record'}</h2>
+        </header>
+        {materialMemberships.length ? (
+          <table className="mobile-record-table role-table">
+            <thead>
+              <tr>
+                <th scope="col">{ar ? 'الدورة' : 'Course'}</th>
+                <th scope="col">{ar ? 'استلم الملف' : 'Folder received'}</th>
+                <th scope="col">{ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {materialMemberships.map((entry) => (
+                <tr key={entry.id}>
+                  <td data-label={ar ? 'الدورة' : 'Course'}>
+                    <bdi>{courses.find((course) => course.id === entry.courseId)?.name ?? '—'}</bdi>
+                  </td>
+                  <td data-label={ar ? 'استلم الملف' : 'Folder received'}>
+                    <bdi>{entry.folderReceivedOn ?? '—'}</bdi>
+                  </td>
+                  <td data-label={ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}>
+                    <bdi>{entry.quranJuzReceivedOn ?? '—'}</bdi>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
+        )}
+      </section>
     </div>
   )
 }

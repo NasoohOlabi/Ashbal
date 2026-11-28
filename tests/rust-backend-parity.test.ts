@@ -446,6 +446,38 @@ parity(
         ).rows,
       ).toEqual([{ handbook_received: true }])
       const membership = { id: enrollmentIds[0], courseId: courseIds[0], studentId, active: false }
+      // Existing dates survive repeated checks; the other item is independent, even on withdrawn memberships.
+      const materialsPath = '/api/admin/enrollments/materials'
+      const material = { id: enrollmentIds[2], item: 'folder', received: true }
+      await pool.query(
+        "UPDATE course_enrollments SET folder_received_on = '2020-01-02' WHERE id = $1",
+        [enrollmentIds[2]],
+      )
+      await same(materialsPath, 403, post(teacher, material))
+      await same(materialsPath, 403, post(student, material))
+      await same(materialsPath, 400, post(admin, { ...material, item: 'book' }))
+      await same(materialsPath, 400, post(admin, { ...material, received: 'true' }))
+      await same(materialsPath, 400, post(admin, { ...material, extra: true }))
+      await same(materialsPath, 200, post(admin, material))
+      await same(materialsPath, 200, post(admin, { ...material, item: 'quranJuz' }))
+      let savedMaterials = await pool.query(
+        "SELECT folder_received_on::text AS folder, quran_juz_received_on::text AS juz, (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date::text AS today FROM course_enrollments WHERE id = $1",
+        [enrollmentIds[2]],
+      )
+      expect(savedMaterials.rows[0].folder).toBe('2020-01-02')
+      expect(savedMaterials.rows[0].juz).toBe(savedMaterials.rows[0].today)
+      await same(materialsPath, 200, post(admin, { ...material, received: false }))
+      savedMaterials = await pool.query(
+        'SELECT folder_received_on::text AS folder, quran_juz_received_on::text AS juz FROM course_enrollments WHERE id = $1',
+        [enrollmentIds[2]],
+      )
+      expect(savedMaterials.rows[0].folder).toBeNull()
+      expect(savedMaterials.rows[0].juz).not.toBeNull()
+      const editHeaders = { ...admin, 'x-edit-time': new Date().toISOString(), 'x-edit-id': uuid() }
+      await same(materialsPath, 200, post(editHeaders, material))
+      await same(materialsPath, 200, post(editHeaders, material))
+      await same(materialsPath, 409, post(editHeaders, { ...material, received: false }))
+
       await same('/api/admin/enrollments/membership', 200, post(admin, membership))
       expect(
         (

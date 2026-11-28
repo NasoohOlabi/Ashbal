@@ -569,6 +569,14 @@ export function Courses({
       value: (item) => (item.open ? (ar ? 'مفتوحة' : 'Open') : ar ? 'مغلقة' : 'Closed'),
     },
   ])
+  const materials = [
+    { item: 'folder', label: ar ? 'استلم الملف' : 'Folder received', date: 'folderReceivedOn' },
+    {
+      item: 'quranJuz',
+      label: ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received',
+      date: 'quranJuzReceivedOn',
+    },
+  ] as const
   const membershipColumns: Parameters<typeof useDataTable<(typeof matching)[number]>>[2] = [
     { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
     { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
@@ -603,19 +611,15 @@ export function Courses({
             ? 'لا'
             : 'No',
     },
-    {
-      id: 'handbook',
+    ...materials.map(({ item, label, date }) => ({
+      id: item,
+      label,
       choices: ar ? ['نعم', 'لا'] : ['Yes', 'No'],
-      label: ar ? 'استلم الكتاب' : 'Handbook received',
-      value: (s) =>
-        courseEntries.find((entry) => entry.studentId === s.studentId)?.handbookReceived
-          ? ar
-            ? 'نعم'
-            : 'Yes'
-          : ar
-            ? 'لا'
-            : 'No',
-    },
+      value: (s: (typeof matching)[number]) => {
+        const received = courseEntries.find((entry) => entry.studentId === s.studentId)?.[date]
+        return received ? (ar ? 'نعم' : 'Yes') : ar ? 'لا' : 'No'
+      },
+    })),
   ]
   const membershipTable = useDataTable(
     'course-students',
@@ -624,8 +628,8 @@ export function Courses({
       (column) =>
         query.studentMode === 'all' ||
         (query.studentMode === 'groups'
-          ? column.id !== 'handbook'
-          : ['first', 'last', 'enrolled', 'handbook'].includes(column.id)),
+          ? !['folder', 'quranJuz'].includes(column.id)
+          : ['first', 'last', 'enrolled', 'folder', 'quranJuz'].includes(column.id)),
     ),
   )
   const selectedIds = selected[course?.id ?? ''] ?? []
@@ -899,7 +903,7 @@ export function Courses({
                   >
                     <option value="all">{ar ? 'كل الأعمدة' : 'All columns'}</option>
                     <option value="groups">{ar ? 'المجموعات' : 'Groups'}</option>
-                    <option value="books">{ar ? 'الكتب' : 'Books'}</option>
+                    <option value="books">{ar ? 'المستلزمات' : 'Materials'}</option>
                   </select>
                 </label>
                 <div className="flex min-w-0 flex-[1_0_10rem] items-end gap-2">
@@ -1181,27 +1185,30 @@ export function Courses({
                               onChange={(event) => saveMembership(event.target.checked)}
                             />
                           </td>
-                          {query.studentMode !== 'groups' && (
-                            <td data-label={ar ? 'استلم الكتاب' : 'Handbook received'}>
-                              <label className="inline-flex size-11 items-center justify-center align-middle">
-                                <input
-                                  type="checkbox"
-                                  aria-label={`${ar ? 'استلم الكتاب' : 'Handbook received'}: ${student.firstName} ${student.lastName}`}
-                                  checked={entry?.handbookReceived ?? false}
-                                  disabled={busy || offline || !entry}
-                                  onChange={(event) =>
-                                    entry &&
-                                    void submit(
-                                      '/api/admin/enrollments/handbook',
-                                      { id: entry.id, handbookReceived: event.target.checked },
-                                      undefined,
-                                      `handbook:${draftKey}`,
-                                    )
-                                  }
-                                />
-                              </label>
-                            </td>
-                          )}
+                          {query.studentMode !== 'groups' &&
+                            materials.map(({ item, label, date }) => {
+                              return (
+                                <td key={item} data-label={label}>
+                                  <label className="inline-flex size-11 items-center justify-center align-middle">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`${label}: ${student.firstName} ${student.lastName}`}
+                                      checked={!!entry?.[date]}
+                                      disabled={busy || offline || !entry}
+                                      onChange={(event) =>
+                                        entry &&
+                                        void submit(
+                                          '/api/admin/enrollments/materials',
+                                          { id: entry.id, item, received: event.target.checked },
+                                          undefined,
+                                          `${item}:${draftKey}`,
+                                        )
+                                      }
+                                    />
+                                  </label>
+                                </td>
+                              )
+                            })}
                         </tr>
                       )
                     })}

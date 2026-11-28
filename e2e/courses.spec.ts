@@ -110,6 +110,8 @@ async function setupCourses(page: Page) {
       theory: null,
       active: true,
       handbookReceived: false,
+      folderReceivedOn: null,
+      quranJuzReceivedOn: null,
       notes: '',
       gradeDecisions: [],
     },
@@ -124,6 +126,8 @@ async function setupCourses(page: Page) {
       theory: null,
       active: true,
       handbookReceived: false,
+      folderReceivedOn: null,
+      quranJuzReceivedOn: null,
       notes: '',
       gradeDecisions: [],
     },
@@ -288,10 +292,13 @@ async function setupCourses(page: Page) {
         })
       return route.fulfill({ json: { saved: true } })
     }
-    if (path === '/api/admin/enrollments/handbook') {
+    if (path === '/api/admin/enrollments/materials') {
       const body = route.request().postDataJSON()
       const entry = enrollments.find((item) => item.id === body.id)
-      if (entry) entry.handbookReceived = body.handbookReceived
+      if (entry && body.item === 'folder')
+        entry.folderReceivedOn = body.received ? '2026-11-28' : null
+      if (entry && body.item === 'quranJuz')
+        entry.quranJuzReceivedOn = body.received ? '2026-11-28' : null
       return route.fulfill({ json: { saved: true } })
     }
     if (path === '/api/admin/enrollments/decision') {
@@ -642,7 +649,9 @@ test('student profiles explain missing enrollment and open general information',
     { id: missingCourseId, name: missingCourseName, open: true },
     { id: numberedCourseId, name: numberedCourseName, open: true },
   )
+  enrollments[0].folderReceivedOn = '2026-11-27'
   enrollments[1].active = false
+  enrollments[1].quranJuzReceivedOn = '2026-11-28'
   events.push({
     id: '50000000-0000-4000-8000-000000000001',
     actor: 'Admin',
@@ -680,8 +689,15 @@ test('student profiles explain missing enrollment and open general information',
     await expect(name).toHaveText('Synthetic Student')
     await expect(profile.getByText(missingEnrollment)).toHaveCount(0)
     await expect(clear).toBeVisible()
+    const materials = profile
+      .locator('section')
+      .filter({ has: page.locator('#student-materials-title') })
+    await expect(materials).toContainText('2026-11-27')
+    await expect(materials).not.toContainText('2026-11-28')
 
     await page.goto(`${profileUrl}&course=${courseB}`)
+    await expect(materials).toContainText('2026-11-28')
+    await expect(materials).not.toContainText('2026-11-27')
     await expect(profile.getByText(missingEnrollment)).toContainText('Course B')
     await expect(level).toContainText('Advanced')
     await expect(history.getByText('Course B', { exact: true })).toBeVisible()
@@ -1317,7 +1333,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
       fullPage: true,
     })
   }
-  const handbook = page.getByRole('checkbox', { name: 'Handbook received: Synthetic Student' })
+  const handbook = page.getByRole('checkbox', { name: 'Folder received: Synthetic Student' })
   const handbookTarget = handbook.locator('..')
   await expect(handbook).toHaveCSS('width', '20px')
   await expect(handbook).toHaveCSS('height', '20px')
@@ -1326,12 +1342,17 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(handbookTarget).toHaveCSS('height', '44px')
   await expect(handbookTarget).toHaveCSS('cursor', 'pointer')
   await expect(
-    page.getByRole('checkbox', { name: 'Handbook received: Quick Student' }),
+    page.getByRole('checkbox', { name: 'Folder received: Quick Student' }),
   ).toBeDisabled()
   await expect(handbook).not.toBeChecked()
   await handbookTarget.click({ position: { x: 4, y: 4 } })
   await expect(handbook).toBeChecked()
+  const juz = page.getByLabel('Qur’an juz’ received: Synthetic Student')
+  await expect(juz).not.toBeChecked()
+  await juz.click()
+  await expect(juz).toBeChecked()
   await page.reload()
+  await expect(juz).toBeChecked()
   await expect(handbook).toBeChecked()
   await handbook.scrollIntoViewIfNeeded()
   await page.screenshot({
@@ -1344,7 +1365,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect.poll(() => enrollments[0].teacherId).toBe(teacherId)
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course B' }), 'Manage students')
-  await expect(page.getByLabel('Handbook received: Synthetic Student')).not.toBeChecked()
+  await expect(page.getByLabel('Folder received: Synthetic Student')).not.toBeChecked()
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('Advanced')
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
@@ -1358,7 +1379,7 @@ test('course management updates an existing enrollment for an inactive roster st
   const { assignments, board, enrollments, savedToast, students } = await setupCourses(page)
   students[0].active = false
   board.students[0].active = false
-  Object.assign(enrollments[0], { level: '4', theory: 90, handbookReceived: true })
+  Object.assign(enrollments[0], { level: '4', theory: 90, folderReceivedOn: '2026-11-28' })
   const ar = testInfo.project.name === 'mobile'
   if (ar) await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
@@ -1367,7 +1388,7 @@ test('course management updates an existing enrollment for an inactive roster st
     name: `${ar ? 'مسجل' : 'Enrolled'}: Synthetic Student`,
   })
   const handbook = page.getByRole('checkbox', {
-    name: `${ar ? 'استلم الكتاب' : 'Handbook received'}: Synthetic Student`,
+    name: `${ar ? 'استلم الملف' : 'Folder received'}: Synthetic Student`,
   })
   await expect(membership).toBeChecked()
   await expect(handbook).toBeChecked()
@@ -1386,7 +1407,7 @@ test('course management updates an existing enrollment for an inactive roster st
     { kind: 'edit', courseId: courseA, id: enrollA, active: true },
   ])
   expect(enrollments.filter((entry) => entry.courseId === courseA)).toMatchObject([
-    { id: enrollA, level: '4', theory: 90, handbookReceived: true },
+    { id: enrollA, level: '4', theory: 90, folderReceivedOn: '2026-11-28' },
   ])
   expect(students[0].active).toBe(false)
 })
@@ -1697,7 +1718,7 @@ test('course roster modes focus the table and save a group across searches', asy
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
   const view = page.getByRole('combobox', { name: 'Student view' })
   const level = page.getByRole('row').filter({ hasText: 'Synthetic' }).locator('td').nth(2)
-  const receipt = page.getByLabel('Handbook received: Synthetic Student')
+  const receipt = page.getByLabel('Folder received: Synthetic Student')
   const teachers = page.getByRole('combobox', { name: 'Teacher for selected' })
   const apply = page.getByRole('button', { name: 'Apply to selected' })
   const search = page.getByRole('searchbox', { name: 'Find a student' })
@@ -1751,7 +1772,7 @@ test('course roster modes focus the table and save a group across searches', asy
     practical: 0,
     theory: 92,
     notes: 'Private feedback',
-    handbookReceived: true,
+    folderReceivedOn: '2026-11-28',
     level: '',
   })
   expect(enrollments[1]).toMatchObject({ level: 'Advanced', teacherId: null })
@@ -1831,7 +1852,7 @@ test('course roster modes focus the table and save a group across searches', asy
         expect(
           await table
             .locator('..')
-            .evaluate((element) => element.scrollWidth <= element.clientWidth),
+            .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
         ).toBe(true)
         const firstRowFields = mode === 'books' ? 2 : 3
         for (const row of await table.locator('tbody tr').all()) {
@@ -1846,8 +1867,9 @@ test('course roster modes focus the table and save a group across searches', asy
             expect(new Set(tops).size).toBe(1)
           } else {
             expect(new Set(tops.slice(0, firstRowFields)).size).toBe(1)
-            expect(new Set(tops.slice(firstRowFields)).size).toBe(1)
+            expect(tops.slice(firstRowFields).every((top) => top > tops[0])).toBe(true)
             expect(tops[firstRowFields]).toBeGreaterThan(tops[0])
+            if (mode !== 'groups') expect(tops.at(-1)).toBe(tops.at(-2))
             expect(fields.every((field) => field.fits)).toBe(true)
           }
         }

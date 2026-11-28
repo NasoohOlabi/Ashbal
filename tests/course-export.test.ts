@@ -15,6 +15,8 @@ test('workbook contains projected course data and literal strings', async () => 
     active: false,
     theory: 0,
     practical: null,
+    folderReceivedOn: '2026-01-12',
+    quranJuzReceivedOn: '2026-01-14',
   })
   const first = makeEvent('test', {
     kind: 'attendance',
@@ -121,6 +123,17 @@ test('workbook contains projected course data and literal strings', async () => 
   expect(xml).not.toContain('private decision note')
   expect(xml).toContain('Pending')
   expect(xml).toContain('Total recorded')
+  const materials = await courseWorkbook({
+    ...input,
+    options: { report: 'students', columns: ['folderReceivedOn', 'quranJuzReceivedOn'] },
+  })
+  const materialStrings = strFromU8(
+    unzipSync(new Uint8Array(await materials.arrayBuffer()))['xl/sharedStrings.xml'],
+  )
+  expect(materialStrings).toContain('Folder received on')
+  expect(materialStrings).toContain('Qur’an juz’ received on')
+  expect(materialStrings).toContain('2026-01-12')
+  expect(materialStrings).toContain('2026-01-14')
 })
 
 test('focused reports filter saved scores and export projected daily attendance', async () => {

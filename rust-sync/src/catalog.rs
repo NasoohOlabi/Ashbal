@@ -78,6 +78,28 @@ pub(crate) async fn apply(
                 .ok_or(Error::Invalid)?;
             if tx.execute("UPDATE course_enrollments SET handbook_received = $2 WHERE id = $1::text::uuid", &[&id, &received]).await? == 0 { return Err(Error::Invalid) }
         }
+        "/api/admin/enrollments/materials" => {
+            strict(&body, &["id", "item", "received"])?;
+            let received = body
+                .get("received")
+                .and_then(Value::as_bool)
+                .ok_or(Error::Invalid)?;
+            let (select, update) = match body.get("item").and_then(Value::as_str) {
+                Some("folder") => (
+                    "SELECT folder_received_on IS NOT NULL FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
+                    "UPDATE course_enrollments SET folder_received_on = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1::text::uuid",
+                ),
+                Some("quranJuz") => (
+                    "SELECT quran_juz_received_on IS NOT NULL FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
+                    "UPDATE course_enrollments SET quran_juz_received_on = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1::text::uuid",
+                ),
+                _ => return Err(Error::Invalid),
+            };
+            let row = tx.query_opt(select, &[&id]).await?.ok_or(Error::Invalid)?;
+            if row.get::<_, bool>(0) != received {
+                tx.execute(update, &[&id, &received]).await?;
+            }
+        }
         "/api/admin/enrollments/grades" => {
             strict(&body, &["id", "practical", "theory", "notes"])?;
             let practical = grade(&body, "practical")?

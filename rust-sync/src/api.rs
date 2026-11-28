@@ -48,6 +48,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/admin/enrollments",
     "/api/admin/enrollments/decision",
     "/api/admin/enrollments/handbook",
+    "/api/admin/enrollments/materials",
     "/api/admin/enrollments/grades",
     "/api/admin/enrollments/membership",
     "/api/admin/enrollments/save",

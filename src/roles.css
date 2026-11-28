@@ -243,7 +243,11 @@
 }
 
 .course-students-table {
-  min-width: 68rem;
+  min-width: 0;
+  table-layout: fixed;
+}
+.course-students-table th {
+  overflow-wrap: anywhere;
 }
 .course-students-table input[role='switch'] {
   appearance: none;
@@ -431,8 +435,12 @@
     grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.9fr) minmax(0, 1fr);
     column-gap: 0.375rem;
   }
-  .course-students-groups .course-student-teacher {
+  .course-student-teacher,
+  .course-students-all td:last-child {
     grid-column: span 2;
+  }
+  .course-students-books td:nth-child(3) {
+    grid-column: 1 / -1;
   }
   .course-student-teacher select {
     width: 100%;

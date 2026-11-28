@@ -4,9 +4,9 @@ See [Memorization and roster groups](memorization.md) for course page credit and
 
 Administrators open **Settings → Courses** to see every saved course, including courses with no students. The default is the list; **Create course** opens a separate page and returns to the list after saving. Each visit to Create course starts a fresh record, including from a bookmark or Back. A failed save keeps the same course ID for retry. Create/edit a course, **Manage students**, and **Grades** are separate destinations with individual page headings and the notebook navigation retained. Course pages omit the generic notebook introduction and unrelated student count. The localized account role appears once in the header. Choose a course from its row rather than combining course/student selectors and scores in one form.
 
-**Manage students** searches the existing roster by name. **All columns** and **Groups** display one **Course level** field. Before a student first joins, it shows the current student level that enrollment will record. The server copies that value at first enrollment. The recorded course level stays fixed, including when it is blank. **Books** focuses on enrollment and handbook receipt. The current view is saved in the page link.
+**Manage students** searches the existing roster by name. **All columns** and **Groups** display one **Course level** field. Before a student first joins, it shows the current student level that enrollment will record. The server copies that value at first enrollment. The recorded course level stays fixed, including when it is blank. **Materials** focuses on enrollment and the two receipt controls. The current view is saved in the page link.
 
-On a phone, each student uses two rows. The first holds the name fields and course level when shown. The second holds the controls for the selected view.
+On a phone, each record starts with the name fields and course level when shown. The controls wrap below, with both materials on the same row.
 
 In **Groups**, select enrolled students individually or select the visible matches. Selections carry across searches within the course. Check the selected count and apply a shared teacher. The server applies the group assignment in one transaction and rejects it if any selected enrollment has been withdrawn. Reopen the view to refresh enrollment status if it has changed.
 
@@ -62,7 +62,7 @@ Closing from Courses or Grades advances the current level for active students wi
 
 Apply `npm run db:migrate` through `neon/006-closed-courses.sql` before deployment. Existing and new courses default to open. Version 5 backups preserve course status; older backups restore courses as open and cannot compare successfully with closed courses. Test against a disposable database first.
 
-Manage students records **Handbook received** independently for each existing enrollment. It defaults to false and survives withdrawal, re-enrollment, level and grade changes.
+In **Manage students**, mark **Folder received** and **Qur’an juz’ received** separately. Each check records that day's date in Damascus. Clear an incorrect check to remove that item's date. Dates are saved per course enrollment and survive withdrawal, rejoining, level changes and grade changes. Open a student’s name to see each receipt date on **Student information**. Both dates are selectable columns in the Excel Student details report. New receipts start blank because legacy handbook flags have neither an item identity nor a receipt date.
 
 Open a course name to manage its students. Within a course, switch between Students, Grades, and History. Course row actions appear as named icons on wide lists and in the three-dot menu on narrow lists. A right-click or long press on the course row background opens the same menu. Select an action explicitly to apply it. Scrolling cancels a long press.
 

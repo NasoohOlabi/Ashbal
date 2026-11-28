@@ -84,8 +84,15 @@ export const enrollmentSchema = z.object({
   theory: z.number().min(0).max(100).nullable(),
   active: z.boolean().default(true),
   handbookReceived: z.boolean().default(false),
+  folderReceivedOn: z.iso.date().nullable().default(null),
+  quranJuzReceivedOn: z.iso.date().nullable().default(null),
   notes: z.string().default(''),
   gradeDecisions: z.array(gradeDecisionSchema).default([]),
+})
+export const enrollmentMaterialsSchema = z.strictObject({
+  id: z.uuid(),
+  item: z.enum(['folder', 'quranJuz']),
+  received: z.boolean(),
 })
 export const enrollmentHandbookSchema = z.strictObject({
   id: z.uuid(),

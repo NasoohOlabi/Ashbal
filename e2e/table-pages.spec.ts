@@ -317,7 +317,7 @@ test('every staff table column sorts and filters without writes', async ({ page 
   const { writes } = await syntheticTables(page)
   for (const [query, columns, actions] of [
     ['view=courses', 2, true],
-    [`view=courses&course=${courseId}&courseView=students`, 6, false],
+    [`view=courses&course=${courseId}&courseView=students`, 7, false],
     [`view=courses&course=${courseId}&courseView=grades`, 8, true],
     ['tab=roster', 6, true],
     ['tab=roster&rosterStudentStatus=all', 7, true],
@@ -437,6 +437,7 @@ test('wide student details align profile fields, attendance and notes', async ({
     await expect(rows).toHaveCount(3)
     for (const width of [1624, 1920, 2560]) {
       await page.setViewportSize({ width, height: 560 })
+      await page.evaluate(() => window.scrollTo(0, 0))
       await expect(results.locator('tbody tr').first()).toBeInViewport({ ratio: 1 })
       const profileBounds = await details.locator('.student-details-overview').boundingBox()
       const memorizationBounds = await details
