@@ -703,17 +703,6 @@ function Notebook({
             {errorMessage(ledger.error)}
           </p>
         )}
-        {showingUnmarkedAttendance ? (
-          <p role="status" className="sr-only">
-            {ledger.message}
-          </p>
-        ) : (
-          ledger.message && (
-            <p role="status" className="mb-4 rounded-lg bg-emerald-50 p-4 text-emerald-800">
-              {ledger.message}
-            </p>
-          )
-        )}
         {projected.conflicts > 0 && (
           <p role="alert" className="mb-4 text-red-800">
             {language === 'ar'

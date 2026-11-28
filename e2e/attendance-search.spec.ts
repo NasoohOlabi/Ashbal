@@ -95,6 +95,13 @@ for (const language of ['en', 'ar']) {
       await present.click()
     }
     await expect(present).toHaveAttribute('aria-pressed', 'true')
+    const message = ar ? 'تم حفظ التغييرات.' : 'Changes saved.'
+    const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
+    await expect(toast).toHaveText(message)
+    await expect(toast).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('main').getByText(message, { exact: true })).toHaveCount(0)
+    await toast.getByTitle(ar ? 'إغلاق الإشعار' : 'Close notification').click()
+    await expect(toast).toHaveCount(0)
 
     await search.fill('zzzzzz')
     await expect(

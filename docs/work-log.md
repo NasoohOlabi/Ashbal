@@ -3010,3 +3010,9 @@ The owner asked to open a PR and deploy the light and Arabic defaults. Productio
 The owner reported that Student information still showed a level. The website now uses the assigned group name in student profiles, registers, attendance, course management, points, downloads and the student portal. Staff manage membership through Settings → Groups. Course closure saves the course status, and new enrollment leaves the historic field blank. Existing records stay readable by older integrations and backups.
 
 Synthetic English and Arabic browser fixtures separate named assignments from historical values. Disposable PostgreSQL verified course closure, enrollment retries and the export filter. The PR records hosted checks and exact-main Railway verification.
+
+## 2026-11-28 22:32 Asia/Damascus (UTC+03:00) - Show a toast for confirmed notebook saves
+
+The owner requested a toast and clearer attendance feedback. Confirmed saves show “Changes saved.” or “تم حفظ التغييرات.” in a dismissible workspace toast. Dismissing it allows the next save to show its own confirmation. Edits still waiting to sync appear in the existing pending indicators.
+
+`bun run verify` passed with 158 tests. Twelve focused browser checks passed on desktop and emulated phones with synthetic records. They cover English and Arabic copy, dismissal, rapid follow-up saves and reconnecting with pending edits. The PR tracks the exact-main Railway deployment.

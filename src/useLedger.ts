@@ -1,4 +1,5 @@
 import { useLanguage } from './useLanguage'
+import { useWorkspaceToast } from './useWorkspaceToast'
 import {
   useCallback,
   useEffect,
@@ -101,6 +102,13 @@ export function useLedger(
   focus?: NotebookFocus,
 ) {
   const { t, language } = useLanguage()
+  const notify = useWorkspaceToast()
+  const announceSaved = () =>
+    notify({
+      id: 'notebook-save',
+      kind: 'success',
+      message: language === 'ar' ? 'تم حفظ التغييرات.' : 'Changes saved.',
+    })
   const neonUserId = neon.userId
   const [snapshotTeacher, setSnapshotTeacher] = useState<NeonTeacher>()
   const key = `halaqa-pending-neon:${apiUrl}:${snapshotTeacher?.id ?? neon.teacher.id}`
@@ -117,7 +125,6 @@ export function useLedger(
   const locked = useRef(false)
   const [error, setError] = useState('')
   const [readError, setReadError] = useState('')
-  const [message, setMessage] = useState('')
   const [offline, setOffline] = useState(startOffline)
   const [offlineExpired, setOfflineExpired] = useState(false)
   const [offlinePrepared, setOfflinePrepared] = useState(false)
@@ -449,7 +456,7 @@ export function useLedger(
           !remainingMarks.length &&
           !remainingStudents.length
         )
-          setMessage(language === 'ar' ? 'قبلت أشبال التغييرات.' : 'Changes accepted by Ashbal.')
+          announceSaved()
       }
       const denied = outcomes.some(
         (result) =>
@@ -608,7 +615,6 @@ export function useLedger(
     readEpoch.current += 1
     setBusy(true)
     setError('')
-    setMessage('')
     let writeStarted = false
     try {
       if (!navigator.locks) {
@@ -704,10 +710,10 @@ export function useLedger(
         localStorage.removeItem(key)
         return true
       })
-      if (!saved) return false
+      if (!saved || !isCurrent()) return false
       setPending([])
       if (confirmed.current?.focus) queueMicrotask(() => void refreshAfterWrite())
-      setMessage(`${batch.length} record${batch.length === 1 ? '' : 's'} saved.`)
+      announceSaved()
       return true
     } catch (cause) {
       if (!isCurrent()) return false
@@ -788,11 +794,6 @@ export function useLedger(
       })
       if (!isCurrent()) return true
       writeEpoch.current += 1
-      setMessage(
-        language === 'ar'
-          ? '\u062d\u064f\u0641\u0638\u062a \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632. \u0628\u0627\u0646\u062a\u0638\u0627\u0631 \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629.'
-          : 'Saved on this device. Waiting to sync.',
-      )
       await loadOffline().catch(() => false)
       void drain()
       return true
@@ -873,11 +874,6 @@ export function useLedger(
       if (!isCurrent()) return true
       writeEpoch.current += 1
       setError('')
-      setMessage(
-        language === 'ar'
-          ? '\u062d\u064f\u0641\u0638\u062a \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632. \u0628\u0627\u0646\u062a\u0638\u0627\u0631 \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629.'
-          : 'Saved on this device. Waiting to sync.',
-      )
       await loadOffline().catch(() => false)
       void drain()
       return true
@@ -904,7 +900,6 @@ export function useLedger(
     focus: focused?.key === focusKey ? focused?.value : undefined,
     busy,
     error: readError || error,
-    message,
     invalid,
     invalidSnapshot,
     offline,

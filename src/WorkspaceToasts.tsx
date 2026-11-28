@@ -26,7 +26,15 @@ function WorkspaceToastContent({ children }: { children: ReactNode }) {
       }
       if (recent.current.has(key)) return
       recent.current.set(key, now)
-      add({ id: id ?? key, description: message, type: kind, priority: 'low' })
+      add({
+        id: id ?? key,
+        description: message,
+        type: kind,
+        priority: 'low',
+        onClose() {
+          recent.current.delete(key)
+        },
+      })
     },
     [add],
   )

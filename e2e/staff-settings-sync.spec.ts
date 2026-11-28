@@ -72,9 +72,7 @@ test('administrator reconnects and syncs attendance from Settings', async ({ con
   await context.setOffline(true)
   await expect(page.getByText('Offline', { exact: true })).toBeVisible()
   await attendance.getByRole('button', { name: 'absent', exact: true }).click()
-  await expect(
-    page.getByText('Saved on this device. Waiting to sync.', { exact: true }),
-  ).toBeVisible()
+  await expect(page.getByText('Offline · 1 pending changes', { exact: true })).toBeVisible()
   await page
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('button', { name: 'Settings', exact: true })
@@ -102,6 +100,9 @@ test('administrator reconnects and syncs attendance from Settings', async ({ con
   await context.setOffline(false)
   await synced
   await expect(waiting).toHaveCount(0)
+  await expect(page.locator('[data-workspace-toast][data-kind="success"]:visible')).toHaveText(
+    'Changes saved.',
+  )
   await expect(settings).toBeVisible()
   await page
     .getByRole('navigation', { name: 'Main navigation' })
