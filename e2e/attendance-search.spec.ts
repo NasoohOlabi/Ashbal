@@ -2,17 +2,35 @@ import { expect, test } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
-test('linked Arabic attendance search shows the assigned group name', async ({ page }) => {
+test('linked Arabic attendance search shows only the assigned group name in a pill', async ({
+  page,
+}, testInfo) => {
   await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
-  await mockSyntheticNotebook(page, { names: ['طالب عينة', 'كريم تجريبي'], role: 'teacher' })
+  await mockSyntheticNotebook(page, {
+    names: ['طالب عينة', 'كريم تجريبي', 'غير منتسب'],
+    role: 'teacher',
+  })
   await page.goto(`/?page=app&view=notebook&tab=attendance&course=${courseId}&q=كريم`)
 
   const list = page.getByRole('region', { name: 'قائمة الحضور' })
   const row = list.locator('tbody tr')
   await expect(row).toHaveCount(1)
-  await expect(row.locator('td[data-label="اسم المجموعة"]')).toHaveText('الحلقة الأولى')
+  const pill = row.locator('.attendance-group-pill:visible')
+  await expect(pill).toHaveText('الحلقة الأولى')
+  await expect(pill).toHaveCSS('border-top-left-radius', '999px')
+  if (testInfo.project.name === 'chromium') {
+    await expect(list.getByRole('columnheader', { name: /Group/ })).toBeVisible()
+  }
+  await expect(list.getByText('اسم المجموعة', { exact: true })).toHaveCount(0)
   await expect(list.getByText('المستوى', { exact: true })).toHaveCount(0)
   await expect(list.getByText('Retired enrollment value', { exact: true })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'مسح البحث', exact: true }).click()
+  const unassigned = row.filter({
+    has: page.getByRole('button', { name: 'غير منتسب', exact: true }),
+  })
+  await expect(unassigned).toBeVisible()
+  await expect(unassigned.locator('.attendance-group-pill')).toHaveCount(0)
 })
 
 for (const language of ['en', 'ar']) {
