@@ -294,11 +294,11 @@ test('cached public shell opens without waiting for a stalled navigation', async
   }
 })
 
-test('normal refresh upgrades a legacy worker without disturbing another tab', async ({
+test('replacement workers update the public page while preserving a notebook draft', async ({
   page,
   context,
 }) => {
-  test.setTimeout(2 * workerActivationTimeout + 15_000)
+  test.setTimeout(2 * workerActivationTimeout + 30_000)
   legacyWorker = true
   htmlVersion = 'one'
   try {
@@ -308,7 +308,8 @@ test('normal refresh upgrades a legacy worker without disturbing another tab', a
     await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'one')
     const secondPage = await context.newPage()
     await mockSyntheticNotebook(secondPage, { role: 'teacher' })
-    await secondPage.goto(origin + prefix + '?page=app')
+    await secondPage.goto(origin + prefix)
+    await secondPage.getByRole('button', { name: 'Sign in', exact: true }).click()
     await secondPage.getByRole('button', { name: 'Attendance', exact: true }).click()
     await secondPage.getByRole('button', { name: 'Add note for Omar', exact: true }).click()
     await secondPage.getByLabel('Note', { exact: true }).fill('Unsaved synthetic note')
@@ -318,12 +319,16 @@ test('normal refresh upgrades a legacy worker without disturbing another tab', a
       await legacy.put('./assets/old-lazy.js', new Response('old lazy asset'))
       localStorage.setItem('synthetic-pending', 'preserved')
     })
+    await page.bringToFront()
     await activateWorkerUpdate(page, () => {
       htmlVersion = 'two'
       legacyWorker = false
     })
-    await page.reload()
-    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
+    await expect(page.locator('.update-notice')).toContainText('Updating this page')
+    await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(0)
+    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two', {
+      timeout: 10000,
+    })
     await expect(secondPage.getByLabel('Note', { exact: true })).toHaveValue(
       'Unsaved synthetic note',
     )
@@ -334,27 +339,66 @@ test('normal refresh upgrades a legacy worker without disturbing another tab', a
     expect(await secondPage.evaluate(() => localStorage.getItem('synthetic-pending'))).toBe(
       'preserved',
     )
-    await activateWorkerUpdate(page, () => {
+
+    await page.getByRole('button', { name: 'العربية', exact: true }).click()
+    await activateWorkerUpdate(secondPage, () => {
+      htmlVersion = 'three'
       workerRevision++
     })
-    await expect(page.locator('.update-notice')).toContainText('refresh this page')
-    await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'العربية', exact: true }).click()
-    await expect(page.locator('.update-notice')).toContainText('حدّث الصفحة')
-    await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(0)
-    htmlVersion = 'three'
-    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
-    await Promise.all([
-      page.waitForEvent('load'),
-      page.getByRole('button', { name: 'تحديث', exact: true }).click(),
-    ])
-    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'three')
+    await expect(page.locator('.update-notice')).toContainText('جارٍ تحديث الصفحة')
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'three', {
+      timeout: 10000,
+    })
+    await expect(secondPage.getByLabel('Note', { exact: true })).toHaveValue(
+      'Unsaved synthetic note',
+    )
+    await secondPage.bringToFront()
+    while (new URL(secondPage.url()).searchParams.get('page') === 'app') {
+      await secondPage.goBack()
+    }
+    await expect(secondPage.locator('meta[name=test-version]')).toHaveAttribute(
+      'content',
+      'three',
+      { timeout: 10000 },
+    )
     await context.setOffline(true)
     await page.reload()
-    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
+    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'three')
     await context.setOffline(false)
   } finally {
     legacyWorker = false
+    htmlVersion = 'one'
+  }
+})
+
+test('an open tab checks for updates and opening sign-in defers the refresh', async ({ page }) => {
+  test.setTimeout(workerActivationTimeout + 20_000)
+  await page.clock.install()
+  await openInEnglish(page)
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+    document.documentElement.dataset.firstVisit = 'true'
+  })
+  await page.clock.fastForward(4000)
+  await expect(page.locator('html')).toHaveAttribute('data-first-visit', 'true')
+
+  try {
+    htmlVersion = 'two'
+    workerRevision++
+    await page.clock.fastForward(60 * 60 * 1000)
+    await expect(page.locator('.update-notice')).toBeVisible({ timeout: workerActivationTimeout })
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await page.clock.fastForward(4000)
+    await expect(page).toHaveURL(origin + prefix + '?page=app')
+    await expect(page.locator('html')).toHaveAttribute('data-first-visit', 'true')
+    await expect(page.locator('.update-notice')).toHaveCount(0)
+
+    await page.goBack()
+    await expect(page.locator('.update-notice')).toBeVisible()
+    await page.clock.fastForward(4000)
+    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
+  } finally {
     htmlVersion = 'one'
   }
 })
