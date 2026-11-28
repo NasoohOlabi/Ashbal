@@ -2,6 +2,19 @@ import { expect, test } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
+test('linked Arabic attendance search shows the assigned group name', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+  await mockSyntheticNotebook(page, { names: ['طالب عينة', 'كريم تجريبي'], role: 'teacher' })
+  await page.goto(`/?page=app&view=notebook&tab=attendance&course=${courseId}&q=كريم`)
+
+  const list = page.getByRole('region', { name: 'قائمة الحضور' })
+  const row = list.locator('tbody tr')
+  await expect(row).toHaveCount(1)
+  await expect(row.locator('td[data-label="اسم المجموعة"]')).toHaveText('الحلقة الأولى')
+  await expect(list.getByText('المستوى', { exact: true })).toHaveCount(0)
+  await expect(list.getByText('Retired enrollment value', { exact: true })).toHaveCount(0)
+})
+
 for (const language of ['en', 'ar']) {
   test(`search and mark attendance directly in ${language}`, async ({ page }, testInfo) => {
     const ar = language === 'ar'
@@ -22,7 +35,7 @@ for (const language of ['en', 'ar']) {
       localStorage.setItem('halaqa-language-preference', locale)
     }, language)
     const roster = [...names, ...Array.from({ length: 12 }, (_, index) => `Participant ${index}`)]
-    await mockSyntheticNotebook(page, { names: roster, role: 'teacher', includeLevels: false })
+    await mockSyntheticNotebook(page, { names: roster, role: 'teacher', includeGroupNames: false })
     if (mobile) await page.setViewportSize({ width: 320, height: 720 })
     await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
 

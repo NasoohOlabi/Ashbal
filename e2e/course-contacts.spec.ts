@@ -29,7 +29,8 @@ test('exports the active course roster as CSV, Excel and contacts', async ({ pag
     ...student,
     kind: 'student',
     studentId: `20000000-0000-4000-8000-00000000000${i + 1}`,
-    group: 'Roster level',
+    group: 'Retired roster value',
+    groupName: i === 0 ? 'Blue group' : '',
     firstName: student.firstName ?? student.name.split(' ')[0],
     lastName: student.lastName ?? student.name.split(' ').slice(1).join(' '),
   }))
@@ -37,7 +38,7 @@ test('exports the active course roster as CSV, Excel and contacts', async ({ pag
     id: `40000000-0000-4000-8000-00000000000${i + 1}`,
     courseId: i === 5 ? other : course,
     studentId: student.studentId,
-    level: i === 0 ? 'Course level' : '',
+    level: 'Retired enrollment value',
     active: i !== 3,
     practical: null,
     theory: null,
@@ -127,10 +128,10 @@ test('exports the active course roster as CSV, Excel and contacts', async ({ pag
   expect(content).not.toMatch(/Missing|Withdrawn|Inactive|Other/)
   const csv = await downloadFormat('CSV', 'Synthetic Course-students.csv')
   const csvRows = csv.toString('utf8').split('\r\n')
-  expect(csvRows[0]).toBe('\uFEFF"First name","Last name","Phone","Level"')
+  expect(csvRows[0]).toBe('\uFEFF"First name","Last name","Phone","Group name"')
   expect(csvRows.slice(1).sort()).toEqual([
     `"'=1+1","Missing ""Test""","",""`,
-    '"Alpha,","Test","٠٩١٢٣٤٥٦٧٨","Course level"',
+    '"Alpha,","Test","٠٩١٢٣٤٥٦٧٨","Blue group"',
     '"أحمد","محمد عبد الرحمن عبد الكريم عبد الوهاب Test","00442012345678",""',
   ])
   const workbook = await downloadFormat('Excel', 'Synthetic Course-students.xlsx')
@@ -155,8 +156,8 @@ test('exports the active course roster as CSV, Excel and contacts', async ({ pag
     { sheet, strings: strings ? strFromU8(strings) : '<sst/>' },
   )
   expect(rows).toHaveLength(4)
-  expect(rows[0]).toEqual(['First name', 'Last name', 'Phone', 'Level'])
-  expect(rows).toContainEqual(['Alpha,', 'Test', '٠٩١٢٣٤٥٦٧٨', 'Course level'])
+  expect(rows[0]).toEqual(['First name', 'Last name', 'Phone', 'Group name'])
+  expect(rows).toContainEqual(['Alpha,', 'Test', '٠٩١٢٣٤٥٦٧٨', 'Blue group'])
   expect(rows).toContainEqual([
     'أحمد',
     'محمد عبد الرحمن عبد الكريم عبد الوهاب Test',
@@ -281,7 +282,7 @@ test('exports the active course roster as CSV, Excel and contacts', async ({ pag
   const arabicCsv = await pending
   expect(arabicCsv.suggestedFilename()).toBe('Other Course-students.csv')
   const arabicText = await readFile(await arabicCsv.path(), 'utf8')
-  expect(arabicText).toContain('"الاسم الأول","اسم العائلة","رقم الهاتف","المستوى"')
+  expect(arabicText).toContain('"الاسم الأول","اسم العائلة","رقم الهاتف","اسم المجموعة"')
   expect(arabicText).toContain('"Other","Test","1234567",""')
   expect(arabicText).not.toContain('Alpha')
 })

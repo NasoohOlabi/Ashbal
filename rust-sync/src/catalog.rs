@@ -171,18 +171,13 @@ pub(crate) async fn apply(
                 &[&course],
             )
             .await?;
-            let student_row = tx
-                .query_opt(
-                    "SELECT group_name FROM students WHERE id = $1::text::uuid FOR UPDATE",
-                    &[&student],
-                )
-                .await?
-                .ok_or(Error::Invalid)?;
-            let level: String = student_row.get(0);
-            let level = explicit_level.unwrap_or_else(|| js_trim(&level));
-            if level.encode_utf16().count() > 200 {
-                return Err(Error::Invalid);
-            }
+            tx.query_opt(
+                "SELECT id FROM students WHERE id = $1::text::uuid FOR UPDATE",
+                &[&student],
+            )
+            .await?
+            .ok_or(Error::Invalid)?;
+            let level = explicit_level.unwrap_or_default();
             if tx
                 .query_opt(
                     "SELECT id FROM courses WHERE id = $1::text::uuid FOR SHARE",

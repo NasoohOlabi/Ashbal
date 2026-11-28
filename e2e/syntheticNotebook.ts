@@ -14,12 +14,12 @@ export async function mockSyntheticNotebook(
   {
     names = ['أحمد', 'Omar'],
     role = 'administrator',
-    includeLevels = true,
+    includeGroupNames = true,
     courses = [course],
   }: {
     names?: string[]
     role?: 'administrator' | 'teacher'
-    includeLevels?: boolean
+    includeGroupNames?: boolean
     courses?: (typeof course)[]
   } = {},
 ) {
@@ -35,14 +35,15 @@ export async function mockSyntheticNotebook(
     kind: 'student',
     studentId: crypto.randomUUID(),
     name,
-    group: index < 2 ? 'الحلقة الأولى' : '',
+    group: 'Retired roster value',
+    groupName: includeGroupNames && index < 2 ? 'الحلقة الأولى' : '',
     active: true,
   }))
   const enrollments = students.map((student) => ({
     id: crypto.randomUUID(),
     courseId,
     studentId: student.studentId,
-    level: includeLevels ? student.group : '',
+    level: 'Retired enrollment value',
     practical: null,
     theory: null,
   }))

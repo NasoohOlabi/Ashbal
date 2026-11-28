@@ -6,7 +6,7 @@ Choose **Without a course** or one of the student’s active enrollments in an o
 
 Consecutive pages display as an inclusive range, such as `596 → 604`. A gap starts a separate range or single page. In student history, pages with the same date and course credit can share a row. Expand the row to change course credit or remove an individual page.
 
-In **Settings → Groups**, an administrator can create a named roster group, replace its teacher, or move a student to another group or to **Unassigned**. A group has one teacher. The migration creates a group for each existing teacher assignment and attaches the assigned students. The original roster label remains available. Course enrollment teacher assignments follow their existing course workflow.
+In **Settings → Groups**, an administrator can create a named roster group, replace its teacher, or move a student to another group or to **Unassigned**. A group has one teacher. The migration creates a group for each existing teacher assignment and attaches the assigned students. Student profiles, registers and course exports use the assigned group name. Course enrollment teacher assignments follow their existing course workflow.
 
 An administrator can view all students’ memorization. An assigned teacher with read and write access can record pages for their active students. The student portal continues to show that student’s own attendance. Both new workflows require a connection.
 

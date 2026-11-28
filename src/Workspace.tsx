@@ -3,8 +3,6 @@ import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { GroupedRoster } from './GroupedRoster'
 import { RowActions } from './RowActions'
-import { LevelInput } from './level'
-import { formatLevel } from './levelFormat'
 import { PhoneNumber } from './PhoneNumber'
 import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
@@ -367,13 +365,13 @@ function Notebook({
         ).length
       : courseStudents.length
   const groups = [
-    ...new Set(projected.students.map((student) => student.group).filter(Boolean)),
+    ...new Set(projected.students.map((student) => student.groupName ?? '').filter(Boolean)),
   ].sort()
   const students = projected.students.filter(
     (student) =>
       (includeInactive || query.all || student.active) &&
       (tab === 'attendance' || !query.student || student.studentId === query.student) &&
-      (tab === 'attendance' || !query.group || student.group === query.group) &&
+      (tab === 'attendance' || !query.group || student.groupName === query.group) &&
       (tab === 'attendance' || matchesText(student.name, query.q)),
   )
   const visibleIds = new Set(students.map((student) => student.studentId))
@@ -655,7 +653,7 @@ function Notebook({
               <option value="">{t('All groups')}</option>
               {groups.map((group) => (
                 <option key={group} value={group}>
-                  {formatLevel(group)}
+                  {group}
                 </option>
               ))}
             </select>
@@ -952,7 +950,6 @@ function Notebook({
                 exportStudents={courseStudents}
                 selectedCourse={selectedCourse}
                 courseSelected={!!query.course}
-                enrollments={selectedEnrollments}
                 courses={ledger.courses}
                 allEnrollments={ledger.enrollments}
                 attendance={
@@ -1181,12 +1178,8 @@ function StudentDetails({
                   : student.name}
               </bdi>
             </strong>
-            <span className="student-detail-level">
-              {ar ? 'المستوى' : 'Level'}{' '}
-              <bdi>
-                {formatLevel(courseId ? (courseMembership?.level ?? '') : student.group) ||
-                  '\u2014'}
-              </bdi>
+            <span className="student-detail-group">
+              {ar ? 'اسم المجموعة' : 'Group name'} <bdi>{student.groupName || '—'}</bdi>
             </span>
             {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
           </div>
@@ -1521,14 +1514,8 @@ function StudentDetails({
   )
 }
 
-function studentLevel(
-  student: Student,
-  courseSelected: boolean,
-  enrollments: import('../shared/neon').Enrollment[],
-) {
-  return courseSelected
-    ? formatLevel(enrollments.find((entry) => entry.studentId === student.studentId)?.level ?? '')
-    : formatLevel(student.group)
+function studentGroup(student: Student) {
+  return student.groupName ?? ''
 }
 
 type AttendanceMarks = Partial<Record<string, { status: Status | null }>>
@@ -1541,7 +1528,6 @@ function AttendanceView({
   date,
   save,
   enrollments,
-  courseSelected,
   courseName,
   disabled,
   saveError,
@@ -1584,15 +1570,20 @@ function AttendanceView({
       .map(({ value }) => [value.studentId, value.status]),
   )
   const candidates = [...students].sort((a, b) => a.name.localeCompare(b.name, language))
-  const level = (student: Student) => studentLevel(student, courseSelected, enrollments)
   const teacherName = (student: Student) =>
     enrollments.find((entry) => entry.studentId === student.studentId)?.teacherName ?? ''
-  const showLevel = candidates.some(level)
+  const showGroupName = candidates.some(studentGroup)
   const showTeacher = candidates.some(teacherName)
   const attendanceTable = useDataTable('attendance', rankStudents(candidates, query.q), [
     { id: 'student', label: t('Student'), value: (student) => student.name },
-    ...(showLevel
-      ? [{ id: 'level', label: language === 'ar' ? 'المستوى' : 'Level', value: level }]
+    ...(showGroupName
+      ? [
+          {
+            id: 'groupName',
+            label: language === 'ar' ? 'اسم المجموعة' : 'Group name',
+            value: studentGroup,
+          },
+        ]
       : []),
     ...(showTeacher
       ? [{ id: 'teacher', label: language === 'ar' ? 'المعلم' : 'Teacher', value: teacherName }]
@@ -1669,7 +1660,7 @@ function AttendanceView({
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
     name: student.name,
-    level: level(student),
+    groupName: studentGroup(student),
     teacherName: teacherName(student),
     saved:
       pendingMarks[student.studentId]?.status === null
@@ -1825,7 +1816,7 @@ function AttendanceView({
               rows={attendanceRows}
               exitingRows={exitingRows}
               header={<TableHeader model={attendanceTable} />}
-              showLevel={showLevel}
+              showGroupName={showGroupName}
               showTeacher={showTeacher}
               canCorrect={canCorrect}
               disabled={disabled}
@@ -1880,7 +1871,6 @@ function RosterView({
   exportStudents,
   selectedCourse,
   courseSelected,
-  enrollments,
   courses,
   allEnrollments,
   attendance,
@@ -1899,7 +1889,6 @@ function RosterView({
   exportStudents: import('../shared/neon').NeonRosterStudent[]
   selectedCourse: import('../shared/neon').Course | undefined
   courseSelected: boolean
-  enrollments: import('../shared/neon').Enrollment[]
   courses: import('../shared/neon').Course[]
   allEnrollments: import('../shared/neon').Enrollment[]
   attendance: { value: Attendance }[]
@@ -1940,7 +1929,7 @@ function RosterView({
       setExportErrorCourse(selectedCourse.id)
     }
   }
-  const rosterLevelLabel = courseSelected ? (ar ? 'المستوى' : 'Level') : ar ? 'المجموعة' : 'Group'
+  const groupNameLabel = ar ? 'اسم المجموعة' : 'Group name'
   const rosterTable = useDataTable('roster', visibleStudents, [
     {
       id: 'first',
@@ -1971,9 +1960,9 @@ function RosterView({
       },
     },
     {
-      id: 'level',
-      label: rosterLevelLabel,
-      value: (s) => studentLevel(s, courseSelected, enrollments),
+      id: 'groupName',
+      label: groupNameLabel,
+      value: studentGroup,
     },
     {
       id: 'courses',
@@ -2052,10 +2041,7 @@ function RosterView({
                   type="button"
                   onClick={() =>
                     void exportRoster(() =>
-                      downloadRosterCsv(
-                        selectedCourse.name,
-                        rosterRows(exportStudents, enrollments, ar),
-                      ),
+                      downloadRosterCsv(selectedCourse.name, rosterRows(exportStudents, ar)),
                     )
                   }
                 >
@@ -2065,10 +2051,7 @@ function RosterView({
                   type="button"
                   onClick={() =>
                     void exportRoster(() =>
-                      downloadRosterExcel(
-                        selectedCourse.name,
-                        rosterRows(exportStudents, enrollments, ar),
-                      ),
+                      downloadRosterExcel(selectedCourse.name, rosterRows(exportStudents, ar)),
                     )
                   }
                 >
@@ -2118,7 +2101,7 @@ function RosterView({
                 <col className="roster-name-column" />
                 <col className="roster-phone-column" />
                 <col className="roster-summary-column" />
-                <col className={courseSelected ? 'roster-level-column' : 'roster-group-column'} />
+                <col className="roster-group-column" />
                 <col className="roster-courses-column" />
                 {showStatus && <col className="roster-active-column" />}
                 <col className="roster-actions-column" />
@@ -2205,8 +2188,8 @@ function RosterView({
                         )
                       })()}
                     </td>
-                    <td data-label={rosterLevelLabel}>
-                      <bdi>{studentLevel(student, courseSelected, enrollments) || '—'}</bdi>
+                    <td data-label={groupNameLabel}>
+                      <bdi>{studentGroup(student) || '—'}</bdi>
                     </td>
                     <td data-label={ar ? 'الدورات' : 'Courses'}>
                       {(() => {
@@ -2394,10 +2377,6 @@ function TeacherStudentForm({
             value={lastName}
             onChange={(e) => setLastName(e.target.value)}
           />
-        </label>
-        <label>
-          {ar ? '\u0627\u0644\u0645\u0633\u062a\u0648\u0649' : 'Level'}
-          <LevelInput maxLength={100} dir="auto" readOnly value={group} />
         </label>
         <label>
           {ar ? '\u0631\u0642\u0645 \u0648\u0627\u062a\u0633\u0627\u0628' : 'WhatsApp number'}
@@ -2652,10 +2631,6 @@ function History({
                   <div>
                     <dt>{t('Student')}</dt>
                     <dd dir="auto">{event.payload.name}</dd>
-                  </div>
-                  <div>
-                    <dt>{language === 'ar' ? 'المستوى' : 'Level'}</dt>
-                    <dd dir="auto">{formatLevel(event.payload.group) || '—'}</dd>
                   </div>
                   <div>
                     <dt>{language === 'ar' ? 'الحالة' : 'Status'}</dt>

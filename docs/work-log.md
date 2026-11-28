@@ -3005,8 +3005,14 @@ The owner asked to open a PR and deploy the light and Arabic defaults. Productio
 
 `bun run verify:release` passed with 159 core tests and 279 browser tests before integrating the Points update from `main`.
 
+## 2026-11-28 22:18 Asia/Damascus (UTC+03:00) - Replace student levels with assigned group names
+
+The owner reported that Student information still showed a level. The website now uses the assigned group name in student profiles, registers, attendance, course management, points, downloads and the student portal. Staff manage membership through Settings → Groups. Course closure saves the course status, and new enrollment leaves the historic field blank. Existing records stay readable by older integrations and backups.
+
+Synthetic English and Arabic browser fixtures separate named assignments from historical values. Disposable PostgreSQL verified course closure, enrollment retries and the export filter. The PR records hosted checks and exact-main Railway verification.
+
 ## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Move the Create accounts action
 
 The owner requested a plus icon at the top left of the Accounts card. Settings shows the icon in that position in English and Arabic, with a localized tooltip and accessible name. It opens the existing invitation form.
 
-The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The PR tracks the exact-main Railway deployment.
+The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
