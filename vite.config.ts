@@ -99,6 +99,8 @@ self.addEventListener('fetch', (event) => {
   }
 }
 
+const backend = process.env.ASHBAL_DEV_BACKEND
+
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [
@@ -130,5 +132,19 @@ export default defineConfig(({ mode }) => ({
       },
     },
   ],
-  server: { port: 5173, strictPort: true, proxy: { '/api': 'http://127.0.0.1:3000' } },
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/api': backend ?? 'http://127.0.0.1:3000',
+      ...(backend
+        ? {
+            '/health': backend,
+            '/.well-known': backend,
+            '/mcp': backend,
+            '/socket.io': { target: backend, ws: true },
+          }
+        : {}),
+    },
+  },
 }))

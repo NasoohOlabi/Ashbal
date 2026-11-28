@@ -2798,3 +2798,9 @@ The owner requested **أشبال** branding across the app and a separate Railwa
 Provisioned a fresh AppSuite Railway project with private Postgres, applied all ordered migrations and bootstrapped the first administrator through the private CLI. The new database began with an empty roster, course catalog and ledger. Reserved the public web origin, configured Telegram's separate bot and persistent volume, and required GitHub's Verify check for main. The web service's protected GitHub trigger was read back with Wait for CI enabled.
 
 Local `npm run verify` passed. The native Telegram suite passed all 15 tests using Rust's Windows GNU toolchain. Release verification also covers the exact merged Railway deployment, public branding, sign-in and Telegram polling. Physical PWA installation and a Telegram conversation from a personal client are outside the automated checks.
+
+## 2026-11-28 13:12 Asia/Damascus (UTC+03:00) - Start the local Ashbal development stack
+
+The owner requested fast local iteration and paused deployment of the rebrand. Added a PowerShell launcher and a Compose stack with a hot-reloading Vite frontend, the Rust server with cached build output, and a separate PostgreSQL database. The launcher applies the ordered schema migrations and provisions a synthetic local administrator. Database and Auth settings stay in ignored local files.
+
+Docker reported healthy frontend, web and Postgres services. Browser verification confirmed phone sign-in, the administrator role, an HttpOnly session that survived reload, and sign-out. A temporary CSS edit applied to the open browser page without reloading and was removed. Slow container dependency downloads recovered after seeding their isolated caches from existing local package downloads. The stack remains running on port 5173. Railway publication of the rebrand is paused.

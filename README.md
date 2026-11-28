@@ -55,16 +55,24 @@ Open the notebook online once to save the authorized roster on your device. Atte
 
 ## Telegram and MCP
 
-- **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @AshbalBot](https://t.me/AshbalBot) · [Telegram guide](docs/telegram.md)
+- **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @ashbalsybot](https://t.me/ashbalsybot) · [Telegram guide](docs/telegram.md)
 - **MCP** lets a compatible client connect over Streamable HTTP with OAuth. The tools available depend on your Ashbal role and the scopes you grant. [MCP setup and tools](docs/mcp.md)
 
 ## Run it locally
 
-Use Bun 1.3.0 for dependencies and Node.js 24 with npm 11 for scripts. The dev server opens the public site shell. For authenticated use, configure a disposable PostgreSQL database and serve the built app with Docker. [Local auth and database setup](docs/railway-setup.md)
+Start Docker Desktop, then run this in PowerShell with Bun 1.3.0 and Node.js 24 available.
 
 ```powershell
-bun install --frozen-lockfile
-npm run dev
+.\scripts\start-dev.ps1
+```
+
+Open [the local Ashbal site](http://127.0.0.1:5173). Compose starts Vite with hot reload, the Rust server, and a separate PostgreSQL database. The script migrates that database and creates a local administrator. Its sign-in credentials are in `.local/ashbal-dev-admin.json`.
+
+After editing Rust, restart its container to rebuild with the cached dependencies. Stop the stack when finished to keep the local database and build caches between sessions.
+
+```powershell
+docker compose --env-file .local/ashbal-dev.env restart web
+docker compose --env-file .local/ashbal-dev.env down
 ```
 
 Run `npm run verify` for repository checks and `npm run verify:ui` for synthetic browser coverage. [Contributing guide](CONTRIBUTING.md) · [Browser verification](.agents/skills/verify-halaqa/SKILL.md)
