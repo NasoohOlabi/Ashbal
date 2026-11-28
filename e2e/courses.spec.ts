@@ -1870,8 +1870,7 @@ test('attendance and withdrawal preserve course history through closing and reop
       .getByRole('region', { name: 'Attendance list' })
       .getByRole('row')
       .filter({ hasText: 'Synthetic Student' })
-      .getByRole('cell')
-      .nth(2),
+      .locator('td[data-label="Teacher"]'),
   ).toHaveText('Admin')
   await page
     .getByLabel('Attendance for Synthetic Student')
