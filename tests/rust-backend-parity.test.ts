@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { listenFetch } from '../server/http'
+import { neonAdminBoardSchema } from '../shared/neon'
 import { createIdentity } from './integration-identity'
 import { startIntegrationServer } from './integration-server'
 import { startRustBackend } from './rust-backend-server'
@@ -222,7 +223,27 @@ parity(
           return body ? JSON.parse(body) : undefined
         }
         const expected = await reply(baseline)
-        expect(await reply(candidate), `${path} response body`).toEqual(expected)
+        const actual = await reply(candidate)
+        if (path === '/api/admin' && status === 200) {
+          const board = neonAdminBoardSchema.parse(actual)
+          expect(actual).toEqual(board)
+          expect({ ...board, teacherDirectory: [] }, `${path} shared response body`).toEqual(
+            expected,
+          )
+          expect(board.teacherDirectory).toContainEqual({
+            teacherId,
+            name: 'Synthetic teacher',
+            groups: ['Synthetic teacher'],
+            approvedAccess: true,
+            rosterOnly: false,
+            phone: null,
+            email: null,
+            notes: null,
+          })
+          expect(board.teacherDirectory.some((entry) => entry.teacherId === adminId)).toBe(false)
+        } else {
+          expect(actual, `${path} response body`).toEqual(expected)
+        }
         return expected
       }
       await same('/api/me', 401)

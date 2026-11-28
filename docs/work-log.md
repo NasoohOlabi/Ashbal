@@ -2942,3 +2942,9 @@ Disposable PostgreSQL reproduced the original failures. The affected course and 
 The owner requested publication of the completed local features and the current workbook and database data after the roster search, group views and course autofill work finished. The release includes the Ashbal interface, student and group management, course materials and enrollment modes, Points and memorization, and both production fixes.
 
 The validated workbook seed IDs matched the current local data. Restored a pre-release Railway backup in isolated PostgreSQL 18 and verified a rollback rehearsal and a committed transfer. The transfer preserves the production administrator, imports the current application records with their stable IDs and ledger sequence, and compares every transferred row before commit. The private workbooks, seed, archives and local identity remain outside Git. Production verification follows the exact main deployment with Wait for CI.
+
+## 2026-11-28 18:41 Asia/Damascus (UTC+03:00) - Fix release CI for sign-in layout and runtime parity
+
+Both failed browser shards showed the phone sign-in controls wrapping below the Ashbal logo at 320 px. Keep the sign-in header and its controls on one row at narrow widths, with room for the native theme selector. The failed image job compared the Rust teacher directory with the legacy Node response. The parity test now compares their shared response exactly and separately checks the Rust directory, including group names and Administrator exclusion.
+
+Linux Chromium passed 12 repeated sign-in checks across both projects and languages. The built Rust web binary passed the 12 API and transport integration tests on disposable PostgreSQL and the signed-in offline browser sync test.
