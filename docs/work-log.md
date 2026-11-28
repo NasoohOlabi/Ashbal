@@ -2962,3 +2962,9 @@ The branch incorporated the Ashbal release at `a6b99bb` after it landed on main.
 The owner asked to remove the recurring Update click. Ashbal now checks for new builds when returning to a tab and hourly while visible and online. A replacement worker triggers a brief Arabic or English notice and refreshes the public homepage. Opening sign-in or the notebook pauses the refresh until the user returns home or reopens the app, preserving unsaved work in open tabs.
 
 The focused desktop and emulated-phone checks passed with the built service worker. They covered the first install, scheduled detection in an open tab, localized notices, automatic refresh, sign-in opened during the notice, a draft in another tab and the latest offline shell. A tab already running the former Update banner needs a normal visit to pick up the new behavior. Physical-device installation remains unverified.
+
+## 2026-11-28 20:45 Asia/Damascus (UTC+03:00) - Resume GitHub and Railway delivery
+
+The owner resumed pushes and Railway deployment for completed changes. AGENTS.md reserves the local development environment for testing and fuzzing when needed and directs completed work through a checked PR to main and the Wait for CI Railway deployment.
+
+Host `bun run verify` passed with 159 tests. The policy changes agent instructions. The release PR records full gate results and tracks the Railway rollout.
