@@ -2936,3 +2936,9 @@ The Bun verification gate passed in an isolated clone. The change stays local un
 The combined release made student inserts create a roster group, added its workspace notification, and returned the new course enrollment mode. The database suites now remove their synthetic groups before deleting teachers and check the current course and notification contracts. The legacy student-name migration test applies the receipt columns read by the reference handler and verifies backup version 16.
 
 Disposable PostgreSQL reproduced the original failures. The affected course and notification tests passed after the fixture changes, and the student-name and session tests passed with their updated schema and cleanup.
+
+## 2026-11-28 18:15 Asia/Damascus (UTC+03:00) - Prepare the combined Ashbal release
+
+The owner requested publication of the completed local features and the current workbook and database data after the roster search, group views and course autofill work finished. The release includes the Ashbal interface, student and group management, course materials and enrollment modes, Points and memorization, and both production fixes.
+
+The validated workbook seed IDs matched the current local data. Restored a pre-release Railway backup in isolated PostgreSQL 18 and verified a rollback rehearsal and a committed transfer. The transfer preserves the production administrator, imports the current application records with their stable IDs and ledger sequence, and compares every transferred row before commit. The private workbooks, seed, archives and local identity remain outside Git. Production verification follows the exact main deployment with Wait for CI.
