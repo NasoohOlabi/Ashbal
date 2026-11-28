@@ -3036,3 +3036,11 @@ The owner asked for separate light and dark logos, a larger mark and removal of 
 The local release gate passed with 158 core tests and 289 browser tests before integrating the dawn course change. Synthetic browser checks covered desktop, 320px and 390px phones, and short landscape in English and Arabic. The regression check reproduced the extra label against the previous production bundle. The PR tracks the exact-main Railway deployment.
 
 The first hosted browser run measured the Arabic sign-in controls before the sign-in frame painted. The failure screenshot showed the rendered controls at their intended size, and eight repetitions passed on local Linux Chromium. The layout assertion now waits for the same 44px minimum and reports measured dimensions on failure.
+
+## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
+
+The owner asked to keep the group beside the student and attendance buttons on phones. Attendance and Student information show the saved name alone in a light pill. Unassigned students have no pill. On Attendance, the desktop column and table controls say Group.
+
+Synthetic Chromium checks cover Arabic search, unassigned students, and long mixed-direction names beside the marks and correction button at 320, 390 and 430px. The PR records hosted checks and Railway verification.
+
+The closing and reopening browser scenario now finds the Teacher cell by its label. Phone rows move the group pill beside the student, shifting the accessible cell positions.
