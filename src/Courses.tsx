@@ -1,6 +1,7 @@
 import { WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import './course-sections.css'
+import dawnLantern from './assets/dawn-lantern.png'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { RowActions } from './RowActions'
 import { formatLevel } from './levelFormat'
@@ -342,6 +343,7 @@ function CourseForm({
 }
 
 type CourseSection = 'students' | 'groups' | 'points' | 'history' | 'memorization'
+const dawnCourseName = 'رجال الفجر'
 
 function CourseSections({
   courseId,
@@ -458,12 +460,10 @@ export function CoursePageHeader({
       <CourseSections courseId={course.id} ar={ar} current={current} />
     </WorkspacePageHeader>
   )
-  if (course.name !== 'رجال الفجر') return header
+  if (course.name !== dawnCourseName) return header
   return (
     <div className="course-dawn-header">
-      <div className="course-dawn-lantern" aria-hidden="true">
-        <span />
-      </div>
+      <img className="course-dawn-lantern" src={dawnLantern} alt="" aria-hidden="true" />
       {header}
     </div>
   )
@@ -693,7 +693,39 @@ export function Courses({
     return entry ? [entry.id] : []
   })
   const retries = Object.values(failedSaves)
-  return (
+  const courseView = query.courseView
+  const courseHeader =
+    course &&
+    (courseView === 'students' ||
+      courseView === 'groups' ||
+      courseView === 'points' ||
+      courseView === 'memorization') ? (
+      <CoursePageHeader
+        course={course}
+        ar={ar}
+        current={courseView}
+        actions={
+          courseView === 'students' && (
+            <div className="table-toolbar-actions">
+              <TableControls model={membershipTable} />
+              <button
+                ref={exportButton}
+                type="button"
+                className="secondary icon-button"
+                aria-label={exportLabel}
+                title={exportLabel}
+                disabled={!board || offline || exporting}
+                onClick={() => void openExport(course.id)}
+              >
+                <Download size={18} aria-hidden="true" />
+              </button>
+            </div>
+          )
+        }
+      />
+    ) : null
+  const dawnHeader = course?.name === dawnCourseName ? courseHeader : null
+  const panel = (
     <section className="panel space-y-5">
       <div className="course-save-status" role="status">
         {saved && (
@@ -882,9 +914,9 @@ export function Courses({
           parent={<WorkspaceBackButton {...back} />}
         />
       )}
+      {!dawnHeader && courseHeader}
       {course && query.courseView === 'memorization' && (
         <>
-          <CoursePageHeader course={course} ar={ar} current="memorization" />
           {offline ? (
             <p role="status">
               {ar
@@ -905,7 +937,6 @@ export function Courses({
       )}
       {course && query.courseView === 'groups' && (
         <>
-          <CoursePageHeader course={course} ar={ar} current="groups" />
           {board && (
             <CourseGroups
               key={course.id}
@@ -929,7 +960,6 @@ export function Courses({
         <>
           {query.courseView === 'points' ? (
             <>
-              <CoursePageHeader course={course} ar={ar} current="points" />
               {!offline && (
                 <CoursePoints
                   key={course.id}
@@ -943,27 +973,6 @@ export function Courses({
             </>
           ) : (
             <>
-              <CoursePageHeader
-                course={course}
-                ar={ar}
-                current="students"
-                actions={
-                  <div className="table-toolbar-actions">
-                    <TableControls model={membershipTable} />
-                    <button
-                      ref={exportButton}
-                      type="button"
-                      className="secondary icon-button"
-                      aria-label={exportLabel}
-                      title={exportLabel}
-                      disabled={!board || offline || exporting}
-                      onClick={() => void openExport(course.id)}
-                    >
-                      <Download size={18} aria-hidden="true" />
-                    </button>
-                  </div>
-                }
-              />
               {board && exportData?.courseId === course.id && (
                 <CourseExportDialog
                   course={course}
@@ -1326,5 +1335,13 @@ export function Courses({
         </>
       )}
     </section>
+  )
+  return dawnHeader ? (
+    <>
+      {dawnHeader}
+      {panel}
+    </>
+  ) : (
+    panel
   )
 }

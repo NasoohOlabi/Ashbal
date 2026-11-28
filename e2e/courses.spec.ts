@@ -445,11 +445,16 @@ for (const language of ['en', 'ar']) {
     await dawnCourse.click()
     await expect(lantern).toBeVisible()
     await expect(lantern).toHaveAttribute('aria-hidden', 'true')
+    await expect(lantern).toHaveAttribute('alt', '')
+    await expect(lantern).toHaveJSProperty('naturalWidth', 140)
     await expect(lantern).toHaveCSS('pointer-events', 'none')
     await expect(lantern).toHaveCSS('animation-duration', '4s')
+    await expect(lantern).toHaveCSS('animation-iteration-count', '1')
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await expect(lantern).toHaveCSS('animation-name', 'none')
-    const header = page.locator('.course-dawn-header')
+    const main = page.getByRole('main')
+    await expect(main).toHaveCSS('background-image', /linear-gradient/)
+    const header = main.locator(':scope > .course-dawn-header')
     const heading = header.getByRole('heading', { name: new RegExp(courseName) })
     const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
     const exportButton = header.getByRole('button', { name: exportLabel })
@@ -466,6 +471,15 @@ for (const language of ['en', 'ar']) {
       path: `.artifacts/verification/course-dawn-${info.project.name}-${language}.png`,
     })
 
+    for (const name of ar
+      ? ['خيارات الفرز', 'خيارات التصفية']
+      : ['Sort options', 'Filter options']) {
+      await header.getByRole('button', { name }).click()
+      const popup = page.getByRole('dialog', { name })
+      await expect(popup).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(popup).toBeHidden()
+    }
     await exportButton.click()
     const dialog = page.getByRole('dialog', { name: exportLabel })
     await expect(dialog).toBeVisible()
@@ -480,12 +494,16 @@ for (const language of ['en', 'ar']) {
       await expect(section).toHaveAttribute('aria-current', 'page')
       await expect(lantern).toBeVisible()
     }
+    await page.screenshot({
+      path: `.artifacts/verification/course-dawn-history-${info.project.name}-${language}.png`,
+    })
     await page.getByRole('button', { name: ar ? 'كل الدورات' : 'All courses' }).click()
     await expect(dawnCourse).toBeVisible()
     await expect(lantern).toHaveCount(0)
     await page.getByRole('link', { name: 'Course B', exact: true }).click()
     await expect(page.getByRole('heading', { name: /Course B/ })).toBeVisible()
     await expect(lantern).toHaveCount(0)
+    await expect(main).toHaveCSS('background-image', 'none')
   })
 }
 

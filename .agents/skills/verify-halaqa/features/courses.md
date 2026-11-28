@@ -1,6 +1,6 @@
 # Courses and enrollment
 
-Open a synthetic course named **رجال الفجر** from Settings → Courses. Verify the night-sky header and floating lantern on Students, Groups, Points, Memorization, and History. Check the title, section navigation, Export dialog and return action on desktop and at 320px in English and Arabic. With reduced motion enabled, verify the lantern stays still. The settings list and a second course use the regular appearance. `e2e/courses.spec.ts` exercises these paths.
+Open a synthetic course named **رجال الفجر** from Settings → Courses. Verify the workspace-wide pre-dawn sky and illustrated lantern on Students, Groups, Points, Memorization, and History. At desktop and 320px widths, check Arabic RTL and English title fit, section navigation, Sort, Filter, Export, and the return action. The lantern sways once and stays still with reduced motion. Confirm the settings list and a second course use the regular appearance. `e2e/courses.spec.ts` exercises these paths.
 
 Focus **Course name** on Create course and Edit course in English and Arabic. Check that Proton Pass leaves the field clear, a saved name still appears in Edit, and the field accepts typing. `e2e/courses.spec.ts` checks the rendered autofill opt-outs on desktop and mobile.
 

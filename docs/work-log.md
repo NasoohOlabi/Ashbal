@@ -2998,3 +2998,9 @@ The owner requested single-row attendance controls for courses without levels an
 The owner asked for a floating lantern and night background for this course, with course controls still usable. The first draft decorates the shared course header using the exact title supplied in the request. It keeps the lantern outside the interactive layout and respects reduced motion.
 
 `bun run verify` and the four focused Chromium scenarios passed. Synthetic desktop and 320px phone checks covered the English and Arabic course sections, export, return navigation and theme scoping. The first draft remains local while Grok 4.7 reviews the design at the owner's request. Full release verification and deployment remain pending.
+
+## 2026-11-28 22:24 Asia/Damascus (UTC+03:00) - Rework the dawn course scene
+
+The owner requested Grok 4.7 design input, a more detailed lantern and subtle movement. The redesign uses the recommended workspace-wide indigo sky and dawn horizon, with an illustrated brass lantern beside the title and solid surfaces for section links, actions and records. The lantern sways once over four seconds and stays still with reduced motion. The lantern uses transparent PNG so the existing artifact checks and offline cache include it.
+
+All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
