@@ -3029,6 +3029,14 @@ The owner requested a plus icon at the top left of the Accounts card. Settings s
 
 The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
 
+## 2026-11-28 22:38 Asia/Damascus (UTC+03:00) - Put groups inside courses
+
+The owner asked for groups to appear under the courses that own them. Settings now opens them through **Courses → Groups**. The selected course supplies the group’s owner when creating or saving it. Existing course enrollment teacher assignments are available inside Groups, and students can still move between named groups in different courses.
+
+Synthetic browser checks passed for the course-scoped list, legacy Settings links, creation, editing, moving students, removal and direct group links in both languages on desktop and a 320px emulated phone. These tests exercised the browser flows with synthetic API responses. The PR tracks the production release and deployment verification.
+
+The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
+
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
 
 The owner asked to keep the group beside the student and attendance buttons on phones. Attendance and Student information show the saved name alone in a light pill. Unassigned students have no pill. On Attendance, the desktop column and table controls say Group.

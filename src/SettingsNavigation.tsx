@@ -5,7 +5,7 @@ import { useLanguage } from './useLanguage'
 export function SettingsNavigation({
   current,
 }: {
-  current: 'accounts' | 'teachers' | 'students' | 'groups' | 'courses' | 'history' | 'telegram'
+  current: 'accounts' | 'teachers' | 'students' | 'courses' | 'history' | 'telegram'
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
@@ -13,7 +13,6 @@ export function SettingsNavigation({
     { id: 'accounts', label: ar ? 'الحسابات' : 'Accounts' },
     { id: 'teachers', label: ar ? 'المعلمون' : 'Teachers' },
     { id: 'students', label: t('Students') },
-    { id: 'groups', label: ar ? 'المجموعات' : 'Groups' },
     { id: 'courses', label: ar ? 'الدورات' : 'Courses' },
     { id: 'history', label: t('History & corrections') },
     { id: 'telegram', label: ar ? 'تيليغرام' : 'Telegram' },
@@ -24,7 +23,7 @@ export function SettingsNavigation({
         ? {}
         : {
             view: id === 'history' || id === 'telegram' || id === 'courses' ? id : 'settings',
-            settingsSection: id === 'teachers' || id === 'students' || id === 'groups' ? id : '',
+            settingsSection: id === 'teachers' || id === 'students' ? id : '',
             rosterGroup: '',
             rosterGroupView: '',
             rosterTeacher: '',

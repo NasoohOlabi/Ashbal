@@ -18,7 +18,7 @@ bun run db:seed append-points .local/ashbal-seed/seed.json
 bun run db:seed append-groups .local/ashbal-seed/seed.json
 ```
 
-Both commands are local-only and can be replayed. Points checks existing records for exact matches. Groups uses confirmed roster labels, preserves existing teacher assignments and memberships, and leaves imported groups available for teacher assignment in Settings. The reconciliation report records unresolved student matches and original archive flags. Workbook archive flags are retained as source metadata for historical points and assessments.
+Both commands are local-only and can be replayed. Points checks existing records for exact matches. Groups uses confirmed roster labels, preserves existing teacher assignments and memberships, and leaves imported groups available for teacher assignment under their course in Settings. The reconciliation report records unresolved student matches and original archive flags. Workbook archive flags are retained as source metadata for historical points and assessments.
 
 ## Seed an empty migrated target
 
