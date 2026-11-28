@@ -21,7 +21,24 @@ const schemas = {
 type Kind = keyof typeof schemas
 type RecordRow = z.infer<(typeof schemas)[Kind]>
 
-export function PointsRecords({ kind, userId, ar }: { kind: Kind; userId: string; ar: boolean }) {
+function recordsPath(kind: Kind, course: string, before?: string) {
+  const query = new URLSearchParams({ kind })
+  if (course) query.set('course', course)
+  if (before) query.set('before', before)
+  return `/api/points/records?${query}`
+}
+
+export function PointsRecords({
+  kind,
+  course,
+  userId,
+  ar,
+}: {
+  kind: Kind
+  course: string
+  userId: string
+  ar: boolean
+}) {
   const [records, setRecords] = useState<RecordRow[]>([])
   const [next, setNext] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -38,7 +55,7 @@ export function PointsRecords({ kind, userId, ar }: { kind: Kind; userId: string
     setFailed(false)
     const schema = z.object({ records: z.array(schemas[kind]), nextBefore: z.string().nullable() })
     void accountFetch(
-      `/api/points/records?kind=${kind}`,
+      recordsPath(kind, course),
       userId,
       undefined,
       undefined,
@@ -65,7 +82,7 @@ export function PointsRecords({ kind, userId, ar }: { kind: Kind; userId: string
         if (!abort.signal.aborted) setLoading(false)
       })
     return () => abort.abort()
-  }, [kind, userId, attempt, notify, failureMessage])
+  }, [kind, course, userId, attempt, notify, failureMessage])
   async function loadMore() {
     if (!next || loading) return
     setLoading(true)
@@ -75,10 +92,7 @@ export function PointsRecords({ kind, userId, ar }: { kind: Kind; userId: string
         records: z.array(schemas[kind]),
         nextBefore: z.string().nullable(),
       })
-      const response = await accountFetch(
-        `/api/points/records?${new URLSearchParams({ kind, before: next })}`,
-        userId,
-      )
+      const response = await accountFetch(recordsPath(kind, course, next), userId)
       if (!response.ok) throw new Error('Records request failed')
       const result = schema.parse(await response.json())
       setRecords((current) => [...current, ...result.records])
