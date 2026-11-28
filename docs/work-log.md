@@ -2956,3 +2956,9 @@ The owner requested the Ashbal side of desktop sign-in and an integration guide.
 The Chromium integration used the release Rust binary and disposable PostgreSQL. It passed signed-out phone entry, narrow Arabic and wide English layouts, approval and decline through a real loopback callback, invalid redirect and verifier rejection, stale consent rejection, one-time code exchange, token audience isolation and grant withdrawal. The existing MCP integration and Rust/Better Auth OAuth interoperability tests passed against the same disposable database. Railway deployment and live smoke verification follow the main merge. The desktop client implementation is a separate change in its repository.
 
 The branch incorporated the Ashbal release at `a6b99bb` after it landed on main. The Chromium sign-in, MCP and interoperability checks passed again with the merged release binary and a fresh database migrated through 031.
+
+## 2026-11-28 20:08 Asia/Damascus (UTC+03:00) - Apply site updates automatically
+
+The owner asked to remove the recurring Update click. Ashbal now checks for new builds when returning to a tab and hourly while visible and online. A replacement worker triggers a brief Arabic or English notice and refreshes the public homepage. Opening sign-in or the notebook pauses the refresh until the user returns home or reopens the app, preserving unsaved work in open tabs.
+
+The focused desktop and emulated-phone checks passed with the built service worker. They covered the first install, scheduled detection in an open tab, localized notices, automatic refresh, sign-in opened during the notice, a draft in another tab and the latest offline shell. A tab already running the former Update banner needs a normal visit to pick up the new behavior. Physical-device installation remains unverified.

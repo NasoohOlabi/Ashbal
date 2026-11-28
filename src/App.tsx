@@ -18,7 +18,6 @@ export function App() {
           <SkipText />
         </a>
         <InstallApp />
-        <AppUpdate />
         <AppContent />
       </div>
     </LanguageProvider>
@@ -38,7 +37,13 @@ function AppContent() {
           ? 'أشبال'
           : 'Ashbal'
   }, [language, query.page])
-  if (query.page === 'home') return <HomePage onOpenApp={() => navigatePage('app')} />
+  if (query.page === 'home')
+    return (
+      <>
+        <AppUpdate />
+        <HomePage onOpenApp={() => navigatePage('app')} />
+      </>
+    )
   return (
     <Suspense fallback={<WorkspaceLoading message={t('Loading your session…')} />}>
       <WorkspaceToastProvider>
