@@ -21,6 +21,7 @@ use tokio_postgres::GenericClient;
 use url::{Host, Url};
 
 pub(crate) const SCOPES: &[&str] = &["mcp:read", "mcp:write", "offline_access"];
+pub(crate) const ATTENDANCE: &str = "ashbal-attendance-app";
 pub(crate) const GRANTS: &[&str] = &["authorization_code", "refresh_token"];
 
 #[derive(Deserialize)]
@@ -45,6 +46,9 @@ pub(crate) struct Client {
 
 impl Client {
     pub(crate) fn allows_grant(&self, grant: &str) -> bool {
+        if self.client_id == ATTENDANCE {
+            return grant == "authorization_code";
+        }
         let allows_code = self
             .grant_types
             .as_ref()
@@ -58,6 +62,9 @@ impl Client {
     }
 
     pub(crate) fn allows_scopes(&self, scopes: &[String]) -> bool {
+        if self.client_id == ATTENDANCE {
+            return scopes == ["identity"];
+        }
         scopes.iter().all(|scope| {
             SCOPES.contains(&scope.as_str())
                 && self
@@ -89,6 +96,15 @@ impl Client {
     }
 
     pub(crate) fn valid_redirect(&self, requested: &str) -> bool {
+        if self.client_id == ATTENDANCE {
+            return Url::parse(requested)
+                .ok()
+                .and_then(|url| url.port())
+                .is_some_and(|port| {
+                    port != 0
+                        && requested == format!("http://127.0.0.1:{port}/oauth/ashbal/callback")
+                });
+        }
         let web = self.application_type.as_deref() == Some("web");
         let Some(url) = redirect_uri(requested, web) else {
             return false;

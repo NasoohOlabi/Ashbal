@@ -1,0 +1,64 @@
+# Sign in with Ashbal from Masjid Attendance
+
+The Masjid Attendance desktop app can identify an approved Ashbal account through OAuth 2.0 Authorization Code with S256 PKCE. Ashbal opens in the system browser and asks the user to approve sharing their account ID and display name. The client fetches those two fields from the identity endpoint after exchanging the code. [Masjid Attendance repository](https://github.com/NasoohOlabi/attendance-app)
+
+| Setting                       | Value                                                      |
+| ----------------------------- | ---------------------------------------------------------- |
+| Production origin             | `https://ashbal.up.railway.app`                            |
+| Issuer (`iss`)                | `<origin>/api/auth`                                        |
+| Client ID                     | `ashbal-attendance-app`                                    |
+| Client authentication         | `none` (public native client)                              |
+| Redirect URI                  | `http://127.0.0.1:<port>/oauth/ashbal/callback`            |
+| Scope                         | `identity`                                                 |
+| Resource                      | `<origin>/api/auth/oauth2/userinfo`                        |
+| Authorization endpoint        | `<origin>/api/auth/oauth2/authorize`                       |
+| Token endpoint                | `<origin>/api/auth/oauth2/token`                           |
+| Authorization server metadata | `<origin>/.well-known/oauth-authorization-server/api/auth` |
+
+Ashbal provisions the registered client using its existing OAuth tables. Use this ID directly. For local integration, replace the production origin with the origin configured for the Rust server via `BETTER_AUTH_URL`.
+
+## Start the browser flow
+
+1. In the Electron main process, start a temporary HTTP listener bound to `127.0.0.1` on port `0`. Read the assigned port and use it to build the redirect URI above. Accept callbacks only on the registered path. Keep the listener and transaction state alive until completion or timeout.
+2. Generate a fresh cryptographically random `state` and PKCE verifier for this attempt. For example, use `randomBytes(32).toString('base64url')` separately for each. Calculate `code_challenge` with `createHash('sha256').update(verifier).digest('base64url')`. Keep `state`, verifier and redirect URI in the main process.
+3. Open the authorization URL with Electron's `shell.openExternal`. Construct the query with `URLSearchParams` and the following fields.
+
+```text
+response_type=code
+client_id=ashbal-attendance-app
+redirect_uri=http://127.0.0.1:<port>/oauth/ashbal/callback
+scope=identity
+resource=https://ashbal.up.railway.app/api/auth/oauth2/userinfo
+state=<state>
+code_challenge=<code_challenge>
+code_challenge_method=S256
+```
+
+Ashbal uses the existing browser session or prompts for Ashbal phone and password. The user can choose another account in the browser. First-time invitees must finish account setup before approving sign-in. The app never handles the user's Ashbal password.
+
+## Handle the callback and get the identity
+
+1. On the loopback callback, require exactly one `state` matching the pending attempt and exactly one `iss` matching the configured issuer. Verify these before handling either `code` or `error`. Accept only one terminal callback. `error=access_denied` means the user declined or the Ashbal account cannot authorize. Show a completion message in the browser and close the listener when the attempt ends. Also close it on cancellation or timeout.
+2. From the Electron main process, send a `POST` to the token endpoint with `Content-Type: application/x-www-form-urlencoded`. Use the exact redirect URI from the original request, including its port. `code` and `code_verifier` come from the callback and the pending attempt, respectively.
+
+```text
+grant_type=authorization_code
+client_id=ashbal-attendance-app
+code=<code>
+redirect_uri=http://127.0.0.1:<port>/oauth/ashbal/callback
+code_verifier=<verifier>
+resource=https://ashbal.up.railway.app/api/auth/oauth2/userinfo
+```
+
+3. Read `access_token` from the JSON response and send `GET` to the resource URL with `Authorization: Bearer <access_token>`. The code is single-use. If the exchange response is lost, start a fresh browser flow. A successful identity response contains these fields.
+
+```json
+{
+  "sub": "3d86fce9-bd91-45ea-accc-50b21f178be0",
+  "name": "Example account"
+}
+```
+
+Use `(issuer, sub)` as the local account key and `name` for display. Confirm the identity response before establishing the local session. Keep the code, verifier and token out of logs and renderer storage. The token is valid for five minutes at the identity endpoint. Discard it after fetching the identity and start a new browser flow when the app needs a fresh sign-in. The identity endpoint checks the current Ashbal session and account access, so an expired token, sign-out or withdrawn account access can invalidate the lookup. Configure any local attendance-app permissions separately.
+
+The native browser and loopback flow follows [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html).

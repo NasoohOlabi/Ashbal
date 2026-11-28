@@ -52,6 +52,7 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/error", get(error_page))
         .route("/api/auth/oauth2/register", post(machine))
         .route("/api/auth/oauth2/token", post(machine))
+        .route("/api/auth/oauth2/userinfo", get(userinfo))
         .route("/api/auth/oauth2/revoke", post(machine))
         .route("/api/auth/oauth2/introspect", post(machine))
         .route("/api/auth/oauth2/authorize", get(browser).post(browser))
@@ -77,6 +78,28 @@ impl App {
                 r#"INSERT INTO neon_auth."oauthResource" (identifier, name, "createdAt", "updatedAt")
                    VALUES ($1, $1, now(), now()) ON CONFLICT (identifier) DO NOTHING"#,
                 &[&self.resource],
+            ).await?;
+            let identity = format!("{}/oauth2/userinfo", self.issuer);
+            db.execute(
+                r#"INSERT INTO neon_auth."oauthResource" (identifier, name, "createdAt", "updatedAt")
+                   VALUES ($1, $1, now(), now()) ON CONFLICT (identifier) DO NOTHING"#,
+                &[&identity],
+            ).await?;
+            db.execute(
+                r#"INSERT INTO neon_auth."oauthClient"
+                     ("clientId", "redirectUris", "tokenEndpointAuthMethod", "applicationType",
+                      "grantTypes", "responseTypes", scopes, "requirePKCE", name, "createdAt", "updatedAt")
+                   VALUES ($1, $2, 'none', 'native', $3, $4, $5, true, 'Masjid Attendance', now(), now())
+                   ON CONFLICT ("clientId") DO NOTHING"#,
+                &[
+                    &oauth_client::ATTENDANCE, &json!(["http://127.0.0.1/oauth/ashbal/callback"]),
+                    &json!(["authorization_code"]), &json!(["code"]), &json!(["identity"]),
+                ],
+            ).await?;
+            db.execute(
+                r#"INSERT INTO neon_auth."oauthClientResource" ("clientId", "resourceId", "createdAt")
+                   VALUES ($1, $2, now()) ON CONFLICT ("clientId", "resourceId") DO NOTHING"#,
+                &[&oauth_client::ATTENDANCE, &identity],
             ).await.map(|_| ())
         }).await?;
         Ok(())
@@ -402,6 +425,8 @@ pub(crate) struct Query {
     #[serde(skip_serializing_if = "Option::is_none")]
     claims: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    consent_session: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     request: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_uri: Option<String>,
@@ -706,6 +731,9 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
             as_json,
         ));
     };
+    if !matches!(step, BrowserStep::Consent { .. }) {
+        query.consent_session = None;
+    }
     let mut db = app.pool.get().await.map_err(|_| Error::Internal)?;
     app.ensure_resource(&**db).await?;
     let current = session(&**db, app, &headers).await?;
@@ -778,6 +806,20 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
             &query,
             "invalid_request",
             "Invalid authorization parameters",
+        );
+    }
+    if query.client_id == oauth_client::ATTENDANCE
+        && (query
+            .state
+            .as_deref()
+            .is_none_or(|state| state.trim().is_empty())
+            || query.scope.as_deref() != Some("identity")
+            || query.dpop_jkt.is_some())
+    {
+        return invalid(
+            &query,
+            "invalid_request",
+            "Invalid attendance authorization request",
         );
     }
     let mut allowed_scopes = query.scope.as_deref().map(scopes).unwrap_or_else(|| {
@@ -853,6 +895,12 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
             as_json,
         ));
     };
+    if query.client_id == oauth_client::ATTENDANCE
+        && matches!(step, BrowserStep::Consent { .. })
+        && query.consent_session.as_deref() != Some(&hash(current.id.as_bytes()))
+    {
+        return Err(Error::denied());
+    }
     query.max_age = None;
     if matches!(step, BrowserStep::Authorize) && query.has_prompt("select_account") {
         return Ok(navigation(
@@ -884,6 +932,18 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
         .await?;
     if locked.is_none() {
         return Err(Error::denied());
+    }
+    if query.client_id == oauth_client::ATTENDANCE
+        && matches!(step, BrowserStep::Consent { .. })
+        && !crate::access::load(&tx, &current.user)
+            .await?
+            .is_some_and(|grant| !grant.requires_setup())
+    {
+        return invalid(
+            &query,
+            "access_denied",
+            "Account access or setup is required",
+        );
     }
     let resources = query.resources().to_vec();
     let recorded: bool = if matches!(step, BrowserStep::Consent { .. }) {
@@ -933,14 +993,24 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
         .await?
         .get(0)
     };
-    if query.has_prompt("consent") || !recorded {
+    if query.has_prompt("consent")
+        || !recorded
+        || (query.client_id == oauth_client::ATTENDANCE
+            && !matches!(step, BrowserStep::Consent { .. }))
+    {
         if prompt_none {
             return invalid(&query, "consent_required", "Consent is required");
+        }
+        if query.client_id == oauth_client::ATTENDANCE {
+            query.consent_session = Some(hash(current.id.as_bytes()));
         }
         return Ok(navigation(
             &format!("/mcp/consent?{}", query.to_pairs()?.signed(&app.secret)),
             as_json,
         ));
+    }
+    if query.client_id == oauth_client::ATTENDANCE {
+        oauth_grant::policy(&*tx, app, &query.client_id, &resources, &allowed_scopes).await?;
     }
     let code = random_token()?;
     let value = serde_json::to_string(&Code {
@@ -993,5 +1063,19 @@ mod tests {
                 .len(),
             2
         );
+    }
+}
+
+async fn userinfo(State(app): State<App>, request: Request) -> Response {
+    match oauth_grant::userinfo(&app, request.headers()).await {
+        Ok(Some(value)) => json_response(StatusCode::OK, value),
+        Ok(None) => {
+            let mut response = Error::denied().response();
+            response
+                .headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+            response
+        }
+        Err(error) => error.response(),
     }
 }

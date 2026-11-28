@@ -2804,3 +2804,9 @@ The owner reported that the Settings student register offered no visible search.
 The Bun verification gate passed with 158 tests. The browser regression exercises the register with synthetic records in English and Arabic, including reload, clearing and 320px layout. Railway and authenticated production verification were pending at commit time.
 
 The release gate passed with 263 browser checks, including the Settings search in desktop and mobile. The release branch incorporated the independently merged course autofill fix and preserved both work-log entries.
+
+## 2026-11-28 18:59 Asia/Damascus (UTC+03:00) - Add Ashbal sign-in for Masjid Attendance
+
+The owner requested the Ashbal side of desktop sign-in and an integration guide. The Rust OAuth provider registers a public native client with a fixed loopback callback path and mandatory S256 PKCE. The browser asks for approval on each attempt. Ashbal returns a five-minute identity grant after consent from an approved account with completed setup. The grant is tied to the Ashbal session and can read only the account ID and display name. The [desktop OAuth guide](attendance-app-oauth.md) documents the Electron request, callback validation and identity lookup.
+
+The Chromium integration used the release Rust binary and disposable PostgreSQL. It passed signed-out phone entry, narrow Arabic and wide English layouts, approval and decline through a real loopback callback, invalid redirect and verifier rejection, stale consent rejection, one-time code exchange, token audience isolation and grant withdrawal. The existing MCP integration and Rust/Better Auth OAuth interoperability tests passed against the same disposable database. Railway deployment and live smoke verification follow the main merge. The desktop client implementation is a separate change in its repository.
