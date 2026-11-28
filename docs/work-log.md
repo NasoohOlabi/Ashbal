@@ -3023,8 +3023,16 @@ The owner requested Grok 4.7 design input, a more detailed lantern and subtle mo
 
 All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
 
+## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Move the Create accounts action
+
+The owner requested a plus icon at the top left of the Accounts card. Settings shows the icon in that position in English and Arabic, with a localized tooltip and accessible name. It opens the existing invitation form.
+
+The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
+
 ## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Update the workspace logo
 
 The owner asked for separate light and dark logos, a larger mark and removal of the extra «أشبال» label in the workspace header. The header now uses the existing artwork for each theme. A cream background gives the light mark contrast against the olive navigation, and the mark retains its accessible name. The sidebar navigation scrolls vertically when a short viewport would clip its destinations.
 
 The local release gate passed with 158 core tests and 289 browser tests before integrating the dawn course change. Synthetic browser checks covered desktop, 320px and 390px phones, and short landscape in English and Arabic. The regression check reproduced the extra label against the previous production bundle. The PR tracks the exact-main Railway deployment.
+
+The first hosted browser run measured the Arabic sign-in controls before the sign-in frame painted. The failure screenshot showed the rendered controls at their intended size, and eight repetitions passed on local Linux Chromium. The layout assertion now waits for the same 44px minimum and reports measured dimensions on failure.
