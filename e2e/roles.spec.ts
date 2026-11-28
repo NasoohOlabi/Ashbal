@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { compactHeader } from './headerLayout'
+import { mockSyntheticNotebook } from './syntheticNotebook'
 
 test.use({ trace: 'off' })
 let auth = ''
@@ -27,7 +28,7 @@ async function expectSettingsLayout(navigation: Locator, rtl: boolean) {
       return { top, width, height, right, left, viewport: innerWidth }
     }),
   )
-  expect(boxes).toHaveLength(6)
+  expect(boxes).toHaveLength(7)
   for (const [index, box] of boxes.entries()) {
     expect(box.width).toBeGreaterThanOrEqual(44)
     expect(box.height).toBeGreaterThanOrEqual(44)
@@ -246,6 +247,61 @@ test('student sees only their attendance and loses it after access is denied', a
   expect(new Set(paths)).toEqual(
     new Set(['/api/me', '/api/student/attendance', '/api/device-accounts']),
   )
+})
+
+test('Settings Teachers lists imported instructors and distinguishes approved access', async ({
+  page,
+}, testInfo) => {
+  await mockSyntheticNotebook(page)
+  await page.route('**/api/admin', (route) =>
+    route.fulfill({
+      json: {
+        accounts: [],
+        teachers: [],
+        students: [],
+        teacherDirectory: [
+          {
+            teacherId,
+            name: 'Synthetic approved teacher',
+            groups: ['Group A'],
+            approvedAccess: true,
+          },
+          {
+            teacherId: '10000000-0000-4000-8000-000000000009',
+            name: 'Synthetic imported instructor',
+            groups: [],
+            approvedAccess: false,
+          },
+        ],
+      },
+    }),
+  )
+  await page.setViewportSize({
+    width: testInfo.project.name === 'mobile' ? 320 : 1280,
+    height: 844,
+  })
+  await page.goto('/?page=app&view=settings')
+  const settings = page.getByRole('navigation', { name: 'Settings sections' })
+  const teachers = settings.getByRole('link', { name: 'Teachers', exact: true })
+  await teachers.click()
+  await expect(teachers).toHaveAttribute('aria-current', 'page')
+  await expect(page).toHaveURL(/settingsSection=teachers/)
+  const rows = page.locator('main tbody tr')
+  await expect(rows).toHaveCount(2)
+  const approved = rows.filter({ hasText: 'Synthetic approved teacher' })
+  const imported = rows.filter({ hasText: 'Synthetic imported instructor' })
+  await expect(approved).toContainText('Group A')
+  await expect(approved).toContainText('Approved')
+  await expect(imported).toContainText('No active access')
+  await page.reload()
+  await expect(rows).toHaveCount(2)
+  await clickAccountAction(page, 'العربية')
+  await expect(page.getByRole('link', { name: 'المعلمون', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(rows).toHaveCount(2)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
 test('administrator assigns roles and creates an assigned student', async ({ page }, testInfo) => {
@@ -487,6 +543,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   const settingsSections = page.getByRole('navigation', { name: 'Settings sections' })
   await expect(settingsSections.getByRole('link')).toHaveText([
     'Accounts',
+    'Teachers',
     'Students',
     'Groups',
     'Courses',
@@ -497,6 +554,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   const studentsSection = settingsSections.getByRole('link', { name: 'Students' })
   await expect(accountsSection).toHaveAttribute('aria-current', 'page')
   await accountsSection.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(settingsSections.getByRole('link', { name: 'Teachers' })).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(studentsSection).toBeFocused()
   await page.keyboard.press('Enter')
@@ -560,6 +619,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   const arabicSettings = page.getByRole('navigation', { name: 'أقسام الإعدادات' })
   const arabicAccounts = arabicSettings.getByRole('link', { name: 'الحسابات' })
   await arabicAccounts.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(arabicSettings.getByRole('link', { name: 'المعلمون' })).toBeFocused()
   await page.keyboard.press('ArrowLeft')
   await expect(arabicSettings.getByRole('link', { name: 'الطلاب' })).toBeFocused()
   await expect(

@@ -238,6 +238,16 @@ export const neonAdminBoardSchema = z.object({
     }),
   ),
   teachers: z.array(z.object({ teacherId: z.uuid(), name: z.string(), active: z.boolean() })),
+  teacherDirectory: z
+    .array(
+      z.object({
+        teacherId: z.uuid(),
+        name: z.string(),
+        groups: z.array(z.string()),
+        approvedAccess: z.boolean(),
+      }),
+    )
+    .default([]),
   students: z.array(
     z.object({
       studentId: z.uuid(),

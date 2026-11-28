@@ -2854,3 +2854,9 @@ Applied migration 027 and appended both datasets to local development. Reapplyin
 The owner requested saved lists for Pages, Manual points and Awqaf assessments with a fast Add flow. Each list now opens on saved records in server sequence order. Add opens a dedicated page and keeps the existing keyboard flow. Saving focuses the next student field, and Back returns to the list and reloads saved rows. An authenticated disposable API check verified teacher scope, instructor attribution, page corrections and exact retries.
 
 Settings and the unscoped notebook roster now default to active students. The activity selector exposes inactive and mixed lists, and Status appears in the mixed view. The Settings listing uses Group / حلقة. Birth year is omitted from both lists, and Location is omitted from Settings. The optional fields stay on student forms and profiles. Settings and Points feedback uses a shared nonmodal toast viewport with duplicate suppression and a three-toast limit. Local verification used synthetic browser records and the existing development stack.
+
+## 2026-11-28 16:20 Asia/Damascus (UTC+03:00) - Add a Teachers tab in Settings
+
+The owner requested a tab for the teacher roster after reconciling the workbook seed with development. The read-only directory lists imported instructors and teachers with accounts, including those with no assigned group. It shows assigned groups and whether access is active. The administrator-only directory is separate from teacher selection and account approval. The work is scoped to local development.
+
+The Bun and Rust gates passed. Browser checks covered Settings navigation, reload, and English and Arabic layouts. A signed-in development session showed 20 teachers, seven group assignments, and two teachers with approved access. The internal workbook import author is excluded from the directory.

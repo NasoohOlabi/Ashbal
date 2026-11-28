@@ -1,5 +1,7 @@
 # Assigned roster
 
+**Settings → Teachers** lists imported instructors and teachers with accounts. Each row shows the groups assigned to that teacher and whether their teacher access is active. Account approvals remain in **Settings → Accounts**.
+
 Administrators maintain the complete student register, including historical students without a teacher assignment. Assignment controls Teacher access; it does not determine whether a student record is retained. Unassigned students display **Unassigned** in Settings and can be edited, kept inactive or assigned to an approved active Teacher later. Existing provisional or inactive assignments may be preserved while editing a profile; they cannot be newly assigned. Ignore the unmaintained old/former source flag and preserve stable IDs on roster updates. Keep real data outside Git and use the private CLI in [Railway setup](railway-setup.md) when importing.
 
 The server checks the authenticated role, active state, expiry and current assignment. Teachers can read and edit attendance, notebook notes and profile information for their active assigned students. Reassignment changes access to the student's history. Grades and roster assignments require the Administrator role. Students receive only their own projected attendance. See [roles](roles.md).

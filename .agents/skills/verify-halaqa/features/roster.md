@@ -4,6 +4,8 @@
 
 Administrators manage assignments in Settings. Teachers see their assigned roster.
 
+Open **Settings → Teachers** in English and Arabic on desktop and at 320px. Verify a teacher with approved access shows their group and an imported instructor with no group still appears with no active access. Reload the Teachers URL to check it stays selected. Check that the list remains readable without horizontal scrolling.
+
 In the notebook **Students** list, verify distinct Student, Group and Actions columns in the All students course scope. The Group cell shows the roster group. Select a course to verify that Level shows the matching enrollment level and uses an em dash for a blank enrollment. Use one synthetic student with a roster group and different Course A and Course B levels. Switch courses and reload, and verify the column labels, cell values and Open student action. Preserve labelled fields with no horizontal scrolling at 320/390/430px in English and Arabic.
 
 On compact screens, the first record appears immediately after the roster toolbar. Sort and Filter offer the visible fields. At 320px with a course selected, verify the toolbar wraps and keeps the heading and Export students readable. Each student's full name opens Student information directly. The mixed roster shows a status icon beside the name. Phone and attendance share a row. Check that group or course level and courses stay readable. Check that Back returns to the roster. Verify sorting and filtering from the toolbar, reload and clearing. Check the wide table still has sortable headers and separate name columns.

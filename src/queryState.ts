@@ -2,7 +2,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
-const settingsSectionSchema = z.enum(['accounts', 'students', 'groups']).catch('accounts')
+const settingsSectionSchema = z
+  .enum(['accounts', 'teachers', 'students', 'groups'])
+  .catch('accounts')
 const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer'])
 export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
 export type RosterGroupView = z.infer<typeof rosterGroupViewSchema>

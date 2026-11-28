@@ -294,6 +294,42 @@ export function AdminConsole({
         )}
         {board && (
           <>
+            {selectedSection === 'teachers' && (
+              <section className="panel role-section">
+                <h2 className="title">{ar ? 'المعلمون' : 'Teachers'}</h2>
+                <table className="mobile-record-table role-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{ar ? 'الاسم' : 'Name'}</th>
+                      <th scope="col">{ar ? 'المجموعات' : 'Groups'}</th>
+                      <th scope="col">{ar ? 'الوصول' : 'Access'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {board.teacherDirectory.map((teacher) => (
+                      <tr key={teacher.teacherId}>
+                        <td dir="auto" data-label={ar ? 'الاسم' : 'Name'}>
+                          {teacher.name}
+                        </td>
+                        <td dir="auto" data-label={ar ? 'المجموعات' : 'Groups'}>
+                          {teacher.groups.join(ar ? '، ' : ', ') || '—'}
+                        </td>
+                        <td data-label={ar ? 'الوصول' : 'Access'}>
+                          {teacher.approvedAccess
+                            ? ar
+                              ? 'وصول معتمد'
+                              : 'Approved access'
+                            : ar
+                              ? 'لا وصول نشط'
+                              : 'No active access'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!board.teacherDirectory.length && <p>{ar ? 'لا يوجد معلمون.' : 'No teachers.'}</p>}
+              </section>
+            )}
             {groupSettings && !offline && (
               <RosterGroups
                 userId={userId}
