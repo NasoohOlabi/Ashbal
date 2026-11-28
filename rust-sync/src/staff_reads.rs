@@ -161,7 +161,7 @@ fn snapshot_queries(
         "SELECT e.id::text AS id, e.actor::text AS actor, to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS client_time, to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS received_at, wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload FROM events e JOIN students s ON s.id=e.student_id WHERE {scope} AND {VISIBLE_LEDGER_EVENT} ORDER BY e.sequence"
     );
     let enrollments = format!(
-        "SELECT jsonb_build_object('id',ce.id::text,'courseId',ce.course_id::text,'studentId',ce.student_id::text,'level',ce.level,'practical',{},'theory',{},'notes',{},'active',ce.active,'handbookReceived',ce.handbook_received,'folderReceivedOn',ce.folder_received_on::text,'quranJuzReceivedOn',ce.quran_juz_received_on::text,'teacherId',ce.teacher_id::text,'teacherName',(SELECT name FROM teachers WHERE id=ce.teacher_id),'gradeDecisions',{}) FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE {scope} ORDER BY ce.id{}",
+        "WITH saved AS (SELECT jsonb_build_object('id',ce.id::text,'courseId',ce.course_id::text,'studentId',ce.student_id::text,'level',ce.level,'practical',{},'theory',{},'notes',{},'active',ce.active,'handbookReceived',ce.handbook_received,'folderReceivedOn',ce.folder_received_on::text,'quranJuzReceivedOn',ce.quran_juz_received_on::text,'teacherId',ce.teacher_id::text,'teacherName',(SELECT name FROM teachers WHERE id=ce.teacher_id),'gradeDecisions',{}) AS object FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE {scope}{}), entries AS (SELECT object FROM saved UNION ALL SELECT jsonb_build_object('id',ashbal_provisional_enrollment(c.id,s.id)::text,'courseId',c.id::text,'studentId',s.id::text,'level','','practical',NULL,'theory',NULL,'notes','','active',true,'handbookReceived',false,'folderReceivedOn',NULL,'quranJuzReceivedOn',NULL,'teacherId',NULL,'teacherName',NULL,'gradeDecisions','[]'::jsonb,'provisional',true) FROM students s CROSS JOIN courses c WHERE {scope} AND s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments existing WHERE existing.student_id=s.id AND existing.course_id=c.id)) SELECT object FROM entries ORDER BY object->>'id'",
         if admin {
             "ce.practical::float8"
         } else {
@@ -178,12 +178,12 @@ fn snapshot_queries(
         } else {
             "'[]'::jsonb"
         },
-        if lock { " FOR SHARE OF ce" } else { "" }
+        if lock { " ORDER BY ce.id FOR SHARE OF ce" } else { "" }
     );
     let course_sql = if admin {
-        "SELECT jsonb_build_object('id',id::text,'name',name,'open',open,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8) FROM courses ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR SHARE"
+        "SELECT jsonb_build_object('id',id::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8) FROM courses ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR SHARE"
     } else {
-        "SELECT jsonb_build_object('id',c.id::text,'name',c.name,'open',c.open,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80) FROM courses c WHERE EXISTS (SELECT 1 FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE ce.course_id=c.id AND s.teacher_id=$1::text::uuid AND s.active) ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
+        "SELECT jsonb_build_object('id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80) FROM courses c WHERE EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=$1::text::uuid AND s.active AND (EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id) OR (c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id)))) ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
     };
     let course_sql = if lock {
         course_sql.to_owned()
@@ -312,6 +312,7 @@ fn snapshot_shapes(
         uuid(c, "id", false)?;
         string(c, "name", 1, 200, true)?;
         boolean(c, "open")?;
+        boolean(c, "requiresEnrollment")?;
         for k in ["attendanceMinimum", "practicalMinimum", "theoryMinimum"] {
             percent(c, k, false)?;
         }

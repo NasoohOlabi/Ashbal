@@ -49,7 +49,10 @@ async fn scope(
 }
 async fn enrollment(tx: &Transaction<'_>, student: &str, id: Option<&str>) -> Result<(), Error> {
     if let Some(id) = id {
-        if tx.query_opt("SELECT e.id FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.id=$1::text::uuid AND e.student_id=$2::text::uuid AND e.active AND c.open FOR SHARE OF e,c", &[&id, &student]).await?.is_none() { return Err(Error::Invalid) }
+        match crate::automatic_enrollment::materialize(tx, student, id).await {
+            Err(Error::Forbidden | Error::Conflict) => return Err(Error::Invalid),
+            result => result?,
+        }
     }
     Ok(())
 }
@@ -195,13 +198,13 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
             scope(tx, grant, id, false).await?;
             let rows = tx.query(EFFECTIVE, &[&id]).await?;
             let pages:Vec<_>=rows.iter().filter(|r| !r.get::<_,bool>(4)).map(|r| json!({"id":r.get::<_,String>(0),"page":r.get::<_,i32>(1),"memorizedOn":r.get::<_,String>(2),"enrollmentId":r.get::<_,Option<String>>(3)})).collect();
-            let rows=tx.query("SELECT e.id::text,c.id::text,c.name,e.active,c.open FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1::text::uuid ORDER BY c.name,c.id", &[&id]).await?;
+            let rows=tx.query("SELECT e.id::text,c.id::text,c.name,e.active,c.open FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1::text::uuid UNION ALL SELECT ashbal_provisional_enrollment(c.id,s.id)::text,c.id::text,c.name,true,c.open FROM courses c JOIN students s ON s.id=$1::text::uuid WHERE s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id) ORDER BY 3,2", &[&id]).await?;
             Ok(
                 json!({"pages":pages,"enrollments":rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"courseId":r.get::<_,String>(1),"name":r.get::<_,String>(2),"active":r.get::<_,bool>(3),"open":r.get::<_,bool>(4)})).collect::<Vec<_>>()}),
             )
         }
         "courseId" if grant.is_admin() => {
-            let rows=tx.query("SELECT s.id::text,s.name,e.id::text FROM course_enrollments e JOIN students s ON s.id=e.student_id WHERE e.course_id=$1::text::uuid ORDER BY s.name,s.id", &[&id]).await?;
+            let rows=tx.query("SELECT s.id::text,s.name,e.id::text FROM course_enrollments e JOIN students s ON s.id=e.student_id WHERE e.course_id=$1::text::uuid UNION ALL SELECT s.id::text,s.name,ashbal_provisional_enrollment(c.id,s.id)::text FROM students s JOIN courses c ON c.id=$1::text::uuid WHERE s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id) ORDER BY 2,1", &[&id]).await?;
             let mut students = Vec::new();
             for row in rows {
                 let student: String = row.get(0);
@@ -352,7 +355,13 @@ pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Resul
          JOIN students s ON s.id=e.student_id LEFT JOIN groups g ON g.id=s.group_id
          WHERE c.open AND e.active AND s.active
            AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid)
-         ORDER BY c.name,c.id",
+         UNION ALL
+         SELECT ashbal_provisional_enrollment(c.id,s.id)::text,s.id::text,c.name
+         FROM students s CROSS JOIN courses c LEFT JOIN groups g ON g.id=s.group_id
+         WHERE s.active AND c.open AND NOT c.requires_enrollment
+           AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid)
+           AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.course_id=c.id AND e.student_id=s.id)
+         ORDER BY 3,1",
             &[&grant.is_admin(), &grant.id()],
         )
         .await?;

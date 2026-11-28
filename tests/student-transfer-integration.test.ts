@@ -15,7 +15,7 @@ integration(
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
     const names = Array.from(
-      { length: 17 },
+      { length: 18 },
       () => `transfer_${crypto.randomUUID().replaceAll('-', '')}`,
     )
     const pools: Pool[] = []
@@ -251,6 +251,12 @@ integration(
       await migrate(source, 'neon/030-course-material-receipts.sql')
       run('compare', files[14], urls[0], false)
       run('export', files[15], urls[0])
+      await migrate(source, 'neon/031-course-enrollment-mode.sql')
+      await migrate(source, 'neon/031-course-enrollment-mode.sql')
+      run('compare', files[15], urls[0])
+      await source.query('UPDATE courses SET requires_enrollment = false WHERE id = $1', [courseB])
+      run('compare', files[15], urls[0], false)
+      run('export', files[16], urls[0])
       for (let index = 0; index < targets.length; index++) {
         await migrate(targets[index], 'neon/003-courses.sql')
         await migrate(targets[index], 'neon/004-student-names.sql')
@@ -294,6 +300,10 @@ integration(
           if (index === 15) run('import', files[index], urls[index + 1], false)
           await migrate(targets[index], 'neon/030-course-material-receipts.sql')
         }
+        if (index >= 15) {
+          if (index === 16) run('import', files[index], urls[index + 1], false)
+          await migrate(targets[index], 'neon/031-course-enrollment-mode.sql')
+        }
         run('import', files[index], urls[index + 1])
         run('compare', files[index], urls[index + 1])
       }
@@ -305,7 +315,12 @@ integration(
                 .version,
           ),
         ),
-      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+      const requiresEnrollment = async (pool: Pool) =>
+        (await pool.query('SELECT requires_enrollment FROM courses WHERE id = $1', [courseB]))
+          .rows[0].requires_enrollment
+      expect(await requiresEnrollment(targets[15])).toBe(true)
+      expect(await requiresEnrollment(targets[16])).toBe(false)
       const dates = async (pool: Pool) =>
         (
           await pool.query(

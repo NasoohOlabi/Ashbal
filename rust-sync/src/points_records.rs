@@ -126,6 +126,11 @@ pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
           SELECT e.id, e.student_id, e.level, s.name, s.first_name, s.last_name
           FROM course_enrollments e JOIN students s ON s.id=e.student_id
           WHERE e.course_id=$1::text::uuid
+          UNION ALL
+          SELECT ashbal_provisional_enrollment(c.id,s.id), s.id, ''::text, s.name, s.first_name, s.last_name
+          FROM students s JOIN courses c ON c.id=$1::text::uuid
+          WHERE s.active AND c.open AND NOT c.requires_enrollment
+            AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.course_id=c.id AND e.student_id=s.id)
         ), effective AS (
           SELECT DISTINCT ON (e.student_id, (e.payload->>'page')::int)
             e.student_id, e.enrollment_id, e.payload

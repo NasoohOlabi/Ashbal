@@ -14,6 +14,8 @@ Attendance has three current statuses: **Present**, **Absent** and **Excused**. 
 
 Migration 023 adds a reader for both attendance layouts while leaving existing payloads intact. Once every web instance uses this reader, migration 025 packs eligible rows by storing each student and enrollment ID once in its relational column. API reads, exact retry checks and backup exports reconstruct the original JSON. Legacy and irregular payloads keep their original representation. PostgreSQL returns space to the filesystem after a separate `VACUUM FULL` on `events`, which locks the table and requires temporary disk space. Measure the database and write-ahead log separately.
 
+Open automatic courses project a provisional enrollment ID from the course and student IDs. Staff reads use their existing roster scopes and save no rows. For the first course record, the server validates eligibility and inserts the enrollment and record in the same transaction. The existing unique course/student key and stable ID serialize competing saves. An existing inactive enrollment suppresses provisional eligibility. Event payloads and retry IDs use the same format in both enrollment modes.
+
 ## Delivery
 
 Protected browser requests send the expected account and use the same-origin session cookie. The server checks both with each request. The browser renews an active session through the session endpoint, which can return a refreshed cookie.

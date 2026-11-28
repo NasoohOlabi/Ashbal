@@ -2,6 +2,7 @@ import { expect, test } from 'vitest-runner'
 import { createHash, randomBytes } from 'node:crypto'
 import { Pool } from 'pg'
 import { z } from 'zod'
+import { listenFetch } from '../server/http'
 import { createIdentity } from './integration-identity'
 import { startIntegrationServer } from './integration-server'
 import { startRustBackend } from './rust-backend-server'
@@ -696,8 +697,221 @@ parity(
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
         [studentId, historicalId],
       ])
+      await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
+        [teacherId, adminId],
+      ])
       await pool.query('DELETE FROM teachers WHERE id = ANY($1::uuid[])', [[teacherId, adminId]])
       await pool.query('DELETE FROM neon_auth."user" WHERE id = ANY($1::uuid[])', [users])
+      await pool.end()
+    }
+  },
+  30_000,
+)
+
+parity(
+  'the Rust web app enrolls eligible students on their first successful course record',
+  async () => {
+    if (!databaseUrl || !binary)
+      throw new Error('A disposable database and Rust binary are required')
+    const pool = new Pool({ connectionString: databaseUrl })
+    const uuid = () => crypto.randomUUID()
+    const teacherId = uuid()
+    const learners = Array.from({ length: 4 }, uuid)
+    const [attendance, points, withdrawn, unassigned] = learners
+    const courses = Array.from({ length: 3 }, uuid)
+    const [automatic, manual, closed] = courses
+    const secret = randomBytes(32).toString('hex')
+    const password = 'synthetic-enrollment-password'
+    let user: string | undefined
+    let rust: Awaited<ReturnType<typeof startRustBackend>> | undefined
+    try {
+      const slot = await listenFetch(() => new Response(null, { status: 404 }), {
+        hostname: '127.0.0.1',
+        port: 0,
+      })
+      const { origin } = slot
+      await slot.close()
+      rust = await startRustBackend(
+        binary,
+        databaseUrl,
+        {
+          publicOrigin: origin,
+          port: new URL(origin).port,
+        },
+        secret,
+      )
+      user = await createIdentity(pool, 'Synthetic enrollment teacher', password)
+      await pool.query(
+        "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1,$2,'Synthetic enrollment teacher','read_write')",
+        [teacherId, user],
+      )
+      await pool.query(
+        "INSERT INTO app_accounts (auth_user_id,role,teacher_id,verified_phone) VALUES ($1,'teacher',$2,'+12025550184')",
+        [user, teacherId],
+      )
+      for (const learner of learners) {
+        await pool.query(
+          "INSERT INTO students (id,name,teacher_id,group_name) VALUES ($1,'Synthetic learner',$2,'Level 2')",
+          [learner, learner === unassigned ? null : teacherId],
+        )
+      }
+      await pool.query(
+        "INSERT INTO courses (id,name,requires_enrollment,open) VALUES ($1,'Automatic',false,true),($2,'Manual',true,true),($3,'Closed',false,false)",
+        courses,
+      )
+      await pool.query(
+        "INSERT INTO course_enrollments (id,course_id,student_id,level,active) VALUES ($1,$2,$3,'',false)",
+        [uuid(), automatic, withdrawn],
+      )
+      const login = await fetch(`${origin}/api/auth/sign-in/phone`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ phone: '+12025550184', password }),
+      })
+      expect(login.status).toBe(200)
+      const headers = {
+        origin,
+        cookie: login.headers
+          .getSetCookie()
+          .map((item) => item.split(';')[0])
+          .join('; '),
+        'x-user-id': user,
+      }
+      const notebook = await fetch(`${origin}/api/notebook`, { headers })
+      expect(notebook.status).toBe(200)
+      const { enrollments } = z
+        .object({
+          enrollments: z.array(
+            z.object({
+              id: z.uuid(),
+              courseId: z.uuid(),
+              studentId: z.uuid(),
+              active: z.boolean(),
+              provisional: z.boolean().optional(),
+            }),
+          ),
+        })
+        .parse(await notebook.json())
+      const provisional = enrollments.filter((entry) => entry.provisional)
+      expect(provisional.map((entry) => [entry.courseId, entry.studentId])).toEqual(
+        expect.arrayContaining([
+          [automatic, attendance],
+          [automatic, points],
+        ]),
+      )
+      expect(provisional).toHaveLength(2)
+      expect(enrollments.find((entry) => entry.studentId === withdrawn)?.active).toBe(false)
+      const attendanceId = provisional.find((entry) => entry.studentId === attendance)?.id
+      const pointsId = provisional.find((entry) => entry.studentId === points)?.id
+      if (!attendanceId || !pointsId) throw new Error('Missing automatic enrollment candidates')
+      const saved = async () =>
+        (
+          await pool.query(
+            'SELECT id, level FROM course_enrollments WHERE course_id = $1 AND active ORDER BY id',
+            [automatic],
+          )
+        ).rows
+      expect(await saved()).toEqual([])
+
+      const post = (path: string, body: unknown) =>
+        fetch(`${origin}${path}`, {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      const date = '2026-11-20'
+      const event = {
+        id: uuid(),
+        actor: 'Synthetic enrollment teacher',
+        clientTime: `${date}T06:05:04.123Z`,
+        receivedAt: `${date}T06:05:04.123Z`,
+        payload: {
+          kind: 'attendance',
+          studentId: attendance,
+          enrollmentId: attendanceId,
+          date,
+          status: 'present',
+        },
+      }
+      const mark = async (expectedEventId: string | null) => {
+        const response = await post('/api/attendance/sync', {
+          accountId: user,
+          records: [{ event, expectedEventId }],
+        })
+        expect(response.status, await response.clone().text()).toBe(200)
+        return response.json()
+      }
+      expect(await mark(uuid())).toMatchObject({ outcomes: [{ kind: 'conflict' }] })
+      for (const [courseId, studentId] of [
+        [manual, attendance],
+        [closed, attendance],
+        [automatic, withdrawn],
+        [automatic, unassigned],
+      ]) {
+        const virtual = await pool.query('SELECT ashbal_provisional_enrollment($1, $2) AS id', [
+          courseId,
+          studentId,
+        ])
+        const response = await post('/api/attendance/sync', {
+          accountId: user,
+          records: [
+            {
+              event: {
+                ...event,
+                id: uuid(),
+                payload: { ...event.payload, studentId, enrollmentId: virtual.rows[0].id },
+              },
+              expectedEventId: null,
+            },
+          ],
+        })
+        expect(response.status).toBe(200)
+        expect(await response.json()).toMatchObject({ outcomes: [{ kind: 'forbidden' }] })
+      }
+      expect(await saved()).toEqual([])
+      expect(await mark(null)).toMatchObject({ outcomes: [{ kind: 'saved' }] })
+      expect(await mark(null)).toMatchObject({ outcomes: [{ kind: 'saved' }] })
+      expect((await post('/api/events', { events: [event] })).status).toBe(200)
+      expect(await saved()).toEqual([{ id: attendanceId, level: 'Level 2' }])
+
+      const assessment = {
+        id: uuid(),
+        studentId: points,
+        enrollmentId: pointsId,
+        sabr: 'Synthetic',
+        mark: '',
+        date,
+      }
+      expect((await post('/api/points/cst', { ...assessment, sabr: '' })).status).toBe(400)
+      expect(await saved()).toHaveLength(1)
+      expect((await post('/api/points/cst', assessment)).status).toBe(200)
+      expect((await post('/api/points/cst', assessment)).status).toBe(200)
+      expect(await saved()).toEqual(
+        expect.arrayContaining([
+          { id: attendanceId, level: 'Level 2' },
+          { id: pointsId, level: 'Level 2' },
+        ]),
+      )
+      expect(await saved()).toHaveLength(2)
+      expect(
+        (
+          await pool.query('SELECT id::text FROM events WHERE id = ANY($1::uuid[])', [
+            [event.id, assessment.id],
+          ])
+        ).rowCount,
+      ).toBe(2)
+    } finally {
+      await rust?.close()
+      await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [learners])
+      await pool.query('DELETE FROM course_enrollments WHERE course_id = ANY($1::uuid[])', [
+        courses,
+      ])
+      await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [courses])
+      await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [learners])
+      await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [user])
+      await pool.query('DELETE FROM groups WHERE teacher_id = $1', [teacherId])
+      await pool.query('DELETE FROM teachers WHERE id = $1', [teacherId])
+      await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [user])
       await pool.end()
     }
   },

@@ -14,6 +14,8 @@ For direct management, use the AppSuite CLI login and pass `--project 4976415b-4
 
 ### Historical deployment and upgrades
 
+Apply `neon/031-course-enrollment-mode.sql` before deploying course enrollment modes. Existing courses default to manual enrollment. Selective backup version 17 preserves the mode and rejects a comparison with older backups when the database contains an automatic course. Older backups can still restore to an empty migrated database, where their courses are manual.
+
 Apply `neon/030-course-material-receipts.sql` before deploying dated course materials. It adds two nullable enrollment date columns and keeps existing handbook flags available to legacy clients. Selective backup version 16 preserves both dates. Earlier backups can restore into an empty migrated target. Comparison rejects earlier backups when the target contains receipts.
 
 Before deploying workspace sync, apply `neon/019-workspace-invalidation.sql` and `neon/020-grade-sync-receipts.sql` to the application database using the private Railway connection and a single transaction with psql's ON_ERROR_STOP. The web service needs one additional PostgreSQL connection per instance for LISTEN. Full database backups and selective backup version 14 preserve grade receipts, so a retry after restore retains its identity. Older selective backups can restore into a migrated empty target. Comparison rejects a target with receipts if the backup predates version 14. Check the six enabled domain triggers and verify an authenticated client can reconnect through the public Socket.IO path.

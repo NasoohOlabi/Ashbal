@@ -53,7 +53,11 @@ pub(crate) async fn apply(
                 .map(js_trim)
                 .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 200)
                 .ok_or(Error::Invalid)?;
-            tx.execute("INSERT INTO courses (id, name) VALUES ($1::text::uuid, $2) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name", &[&id, &name]).await?;
+            let requires_enrollment = match body.get("requiresEnrollment") {
+                Some(value) => Some(value.as_bool().ok_or(Error::Invalid)?),
+                None => None,
+            };
+            tx.execute("INSERT INTO courses (id, name, requires_enrollment) VALUES ($1::text::uuid, $2, COALESCE($3, true)) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, requires_enrollment = COALESCE($3, courses.requires_enrollment)", &[&id, &name, &requires_enrollment]).await?;
         }
         "/api/admin/courses/settings" => {
             strict(
@@ -79,7 +83,7 @@ pub(crate) async fn apply(
             if tx.execute("UPDATE course_enrollments SET handbook_received = $2 WHERE id = $1::text::uuid", &[&id, &received]).await? == 0 { return Err(Error::Invalid) }
         }
         "/api/admin/enrollments/materials" => {
-            strict(&body, &["id", "item", "received"])?;
+            strict(&body, &["id", "item", "received", "studentId"])?;
             let received = body
                 .get("received")
                 .and_then(Value::as_bool)
@@ -95,7 +99,16 @@ pub(crate) async fn apply(
                 ),
                 _ => return Err(Error::Invalid),
             };
-            let row = tx.query_opt(select, &[&id]).await?.ok_or(Error::Invalid)?;
+            let mut row = tx.query_opt(select, &[&id]).await?;
+            if row.is_none() && received {
+                let student = body.get("studentId").and_then(Value::as_str).filter(|value| valid_uuid(value)).ok_or(Error::Invalid)?;
+                if tx.query_opt("SELECT id FROM students WHERE id=$1::text::uuid AND active FOR SHARE", &[&student]).await?.is_none() {
+                    return Err(Error::Invalid);
+                }
+                crate::automatic_enrollment::materialize(tx, student, id).await?;
+                row = tx.query_opt(select, &[&id]).await?;
+            }
+            let row = row.ok_or(Error::Invalid)?;
             if row.get::<_, bool>(0) != received {
                 tx.execute(update, &[&id, &received]).await?;
             }

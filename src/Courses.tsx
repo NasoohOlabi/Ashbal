@@ -54,6 +54,10 @@ type GroupMoveMember = {
   enrollmentId: Enrollment['id']
   teacherId: Enrollment['teacherId']
 }
+type CourseGroup = {
+  name: string
+  members: (Omit<GroupMoveMember, 'teacherId'> & { provisional: boolean })[]
+}
 
 function GroupMember({
   name,
@@ -120,7 +124,7 @@ function GroupSection({
 }: {
   teacherId: Enrollment['teacherId']
   eligible: boolean
-  group: { name: string; members: { name: string; enrollmentId: string }[] }
+  group: CourseGroup
   canMove: boolean
   ar: boolean
   disabled: boolean
@@ -143,10 +147,11 @@ function GroupSection({
       </summary>
       {group.members.length ? (
         <ul className="space-y-2 pb-3">
-          {group.members.map(({ name, enrollmentId }) => (
+          {group.members.map(({ name, enrollmentId, provisional }) => (
             <GroupMember
               key={enrollmentId}
-              {...{ name, enrollmentId, teacherId, canMove, ar, disabled, openMove }}
+              {...{ name, enrollmentId, teacherId, ar, disabled, openMove }}
+              canMove={canMove && !provisional}
             />
           ))}
         </ul>
@@ -182,10 +187,7 @@ function CourseGroups({
   }
 
   const unassigned = ar ? 'غير معيّن' : 'Unassigned'
-  const groups = new Map<
-    Enrollment['teacherId'],
-    { name: string; members: { name: string; enrollmentId: string }[] }
-  >()
+  const groups = new Map<Enrollment['teacherId'], CourseGroup>()
   for (const teacher of board.teachers)
     groups.set(teacher.teacherId, { name: teacher.name, members: [] })
   groups.set(null, { name: unassigned, members: [] })
@@ -199,7 +201,11 @@ function CourseGroups({
       name: entry.teacherName ?? (ar ? 'معلم غير متاح' : 'Unavailable teacher'),
       members: [],
     }
-    group.members.push({ name: student.name, enrollmentId: entry.id })
+    group.members.push({
+      name: student.name,
+      enrollmentId: entry.id,
+      provisional: entry.provisional === true,
+    })
     groups.set(entry.teacherId, group)
   }
   const destinations = [
@@ -286,7 +292,7 @@ function CourseForm({
   course?: Course
   ar: boolean
   busy: boolean
-  submit: (id: string, name: string) => Promise<void>
+  submit: (id: string, name: string, requiresEnrollment: boolean) => Promise<void>
 }) {
   const [id] = useState(() => course?.id ?? crypto.randomUUID())
   return (
@@ -294,13 +300,32 @@ function CourseForm({
       className="flex flex-wrap items-end gap-3"
       onSubmit={(event) => {
         event.preventDefault()
-        const name = new FormData(event.currentTarget).get('name')
-        if (typeof name === 'string') void submit(id, name)
+        const form = new FormData(event.currentTarget)
+        const name = form.get('name')
+        if (typeof name === 'string')
+          void submit(id, name, form.get('enrollmentMode') !== 'automatic')
       }}
     >
       <label>
         {ar ? 'اسم الدورة' : 'Course name'}
         <input name="name" required maxLength={200} defaultValue={course?.name ?? ''} />
+      </label>
+      <label>
+        {ar ? 'طريقة التسجيل' : 'Enrollment mode'}
+        <select
+          name="enrollmentMode"
+          defaultValue={course?.requiresEnrollment === false ? 'automatic' : 'manual'}
+        >
+          <option value="manual">{ar ? 'تسجيل يدوي' : 'Manual enrollment'}</option>
+          <option value="automatic">
+            {ar ? 'تلقائي عند أول سجل' : 'Automatic on first record'}
+          </option>
+        </select>
+        <span className="muted block text-sm">
+          {ar
+            ? 'في الوضع التلقائي، يُسجّل الطالب عند حفظ أول سجل له في الدورة.'
+            : 'Automatically enroll a student when their first course record is saved.'}
+        </span>
       </label>
       <button className="primary" disabled={busy}>
         {ar ? 'حفظ الدورة' : 'Save course'}
@@ -596,7 +621,8 @@ export function Courses({
       label: ar ? 'مستوى الدورة' : 'Course level',
       value: (s) =>
         formatLevel(
-          courseEntries.find((entry) => entry.studentId === s.studentId)?.level ?? s.group,
+          courseEntries.find((entry) => entry.studentId === s.studentId && !entry.provisional)
+            ?.level ?? s.group,
         ),
     },
     {
@@ -645,7 +671,9 @@ export function Courses({
   )
   const selectedIds = selected[course?.id ?? ''] ?? []
   const visibleIds = membershipTable.rows.flatMap((student) => {
-    const entry = courseEntries.find((item) => item.studentId === student.studentId && item.active)
+    const entry = courseEntries.find(
+      (item) => item.studentId === student.studentId && item.active && !item.provisional,
+    )
     return entry ? [entry.id] : []
   })
   const retries = Object.values(failedSaves)
@@ -822,8 +850,8 @@ export function Courses({
             course={query.courseView === 'edit' ? course : undefined}
             ar={ar}
             busy={busy || offline}
-            submit={async (id, name) => {
-              if (await submit('/api/admin/courses', { id, name })) go('', '')
+            submit={async (id, name, requiresEnrollment) => {
+              if (await submit('/api/admin/courses', { id, name, requiresEnrollment })) go('', '')
             }}
           />
         </>
@@ -1106,10 +1134,10 @@ export function Courses({
                             [draftKey]: { ...current[draftKey], id },
                           }))
                         void submit(
-                          entry
+                          entry && !entry.provisional
                             ? '/api/admin/enrollments/assignment'
                             : '/api/admin/enrollments/membership',
-                          entry
+                          entry && !entry.provisional
                             ? { kind: 'edit', courseId: course.id, id, active }
                             : {
                                 id,
@@ -1118,7 +1146,9 @@ export function Courses({
                                 teacherId: draft.teacherId || null,
                                 active,
                               },
-                          entry ? undefined : () => clearTeacherDraft(draft.teacherId),
+                          entry && !entry.provisional
+                            ? undefined
+                            : () => clearTeacherDraft(draft.teacherId),
                           `membership:${draftKey}`,
                           { membership: { key: draftKey, active } },
                         )
@@ -1126,7 +1156,9 @@ export function Courses({
                       return (
                         <tr key={student.studentId}>
                           <td data-label={ar ? 'الاسم الأول' : 'First name'}>
-                            {query.studentMode === 'groups' && entry?.active ? (
+                            {query.studentMode === 'groups' &&
+                            entry?.active &&
+                            !entry.provisional ? (
                               <div className="course-student-check course-student-name">
                                 <input
                                   type="checkbox"
@@ -1174,7 +1206,11 @@ export function Courses({
                           </td>
                           {query.studentMode !== 'books' && (
                             <td data-label={ar ? 'مستوى الدورة' : 'Course level'}>
-                              <bdi>{formatLevel(entry ? entry.level : student.group) || '—'}</bdi>
+                              <bdi>
+                                {formatLevel(
+                                  entry && !entry.provisional ? entry.level : student.group,
+                                ) || '—'}
+                              </bdi>
                             </td>
                           )}
                           {query.studentMode !== 'books' && (
@@ -1185,14 +1221,14 @@ export function Courses({
                               <select
                                 aria-label={`${ar ? 'المعلم' : 'Teacher'}: ${student.firstName} ${student.lastName}`}
                                 value={draft.teacherId}
-                                disabled={offline || (busy && !entry)}
+                                disabled={offline || entry?.provisional || (busy && !entry)}
                                 onChange={(event) => {
                                   const teacherId = event.target.value
                                   setDrafts((current) => ({
                                     ...current,
                                     [draftKey]: { ...current[draftKey], teacherId },
                                   }))
-                                  if (entry)
+                                  if (entry && !entry.provisional)
                                     void submit(
                                       '/api/admin/enrollments/assignment',
                                       {
@@ -1224,6 +1260,13 @@ export function Courses({
                               disabled={busy || offline}
                               onChange={(event) => saveMembership(event.target.checked)}
                             />
+                            {entry?.provisional && (
+                              <span className="muted block text-sm">
+                                {ar
+                                  ? 'متاح تلقائيًا وبانتظار حفظ أول سجل'
+                                  : 'Available automatically; not yet enrolled'}
+                              </span>
+                            )}
                           </td>
                           {query.studentMode !== 'groups' &&
                             materials.map(({ item, label, date }) => {
@@ -1239,7 +1282,14 @@ export function Courses({
                                         entry &&
                                         void submit(
                                           '/api/admin/enrollments/materials',
-                                          { id: entry.id, item, received: event.target.checked },
+                                          {
+                                            id: entry.id,
+                                            ...(entry.provisional
+                                              ? { studentId: student.studentId }
+                                              : {}),
+                                            item,
+                                            received: event.target.checked,
+                                          },
                                           undefined,
                                           `${item}:${draftKey}`,
                                         )

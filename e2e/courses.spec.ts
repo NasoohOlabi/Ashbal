@@ -2272,3 +2272,69 @@ test('membership switch shows pending changes and retries safely', async ({ page
   expect(assignmentEdits[1].id).not.toBe(assignmentEdits[0].id)
   expect(assignmentEdits[2]).toEqual(assignmentEdits[1])
 })
+
+test('automatic enrollment settings and provisional membership', async ({ page }, testInfo) => {
+  const { enrollments } = await setupCourses(page)
+  const provisionalId = '40000000-0000-4000-8000-000000000099'
+  enrollments.push({
+    ...enrollments[0],
+    id: provisionalId,
+    studentId: secondStudentId,
+    provisional: true,
+  })
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=edit`)
+  const mode = page.getByLabel('Enrollment mode')
+  await expect(mode).toHaveValue('manual')
+  await mode.selectOption('automatic')
+  await page.getByRole('button', { name: 'Save course' }).click()
+  // The fixture drops the first response to exercise safe retry.
+  await expect(page.getByText(/Save failed|Failed to fetch/i).first()).toBeVisible()
+  const courseWrite = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === '/api/admin/courses',
+  )
+  await page.getByRole('button', { name: 'Save course' }).click()
+  expect((await courseWrite).postDataJSON()).toMatchObject({ requiresEnrollment: false })
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
+  await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
+  const membership = page.getByRole('switch', { name: 'Enrolled: New Student' })
+  await expect(membership).toBeChecked()
+  const request = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === '/api/admin/enrollments/membership',
+  )
+  await membership.uncheck()
+  expect((await request).postDataJSON()).toMatchObject({
+    id: provisionalId,
+    active: false,
+    studentId: secondStudentId,
+  })
+})
+
+test('a provisional material receipt creates membership', async ({ page }, testInfo) => {
+  const { enrollments } = await setupCourses(page)
+  const provisionalId = '40000000-0000-4000-8000-000000000099'
+  const entry = {
+    ...enrollments[0],
+    id: provisionalId,
+    studentId: secondStudentId,
+    provisional: true,
+  }
+  enrollments.push(entry)
+  await page.route('**/api/admin/enrollments/materials', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      id: provisionalId,
+      studentId: secondStudentId,
+      item: 'folder',
+      received: true,
+    })
+    entry.provisional = false
+    entry.folderReceivedOn = '2026-11-28'
+    await route.fulfill({ json: { saved: true } })
+  })
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
+  await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Folder received: New Student' }).click()
+  await expect(page.getByText('Available automatically; not yet enrolled')).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: 'Folder received: New Student' })).toBeChecked()
+})

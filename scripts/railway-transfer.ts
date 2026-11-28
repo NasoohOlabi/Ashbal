@@ -87,6 +87,7 @@ function columnsFor(
       'open',
       ...(version >= 7 ? ['attendance_minimum', 'practical_minimum', 'theory_minimum'] : []),
       ...editColumns,
+      ...(version >= 17 ? ['requires_enrollment'] : []),
     ]
   if (table.name === 'public.course_enrollments' && version >= 4)
     return [
@@ -122,6 +123,7 @@ const backupSchema = z.strictObject({
     z.literal(14),
     z.literal(15),
     z.literal(16),
+    z.literal(17),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -268,6 +270,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'active') AS membership_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'open' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'true') AS course_open,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'open') AS course_open_column,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'requires_enrollment' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'true') AS enrollment_mode,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'requires_enrollment') AS enrollment_mode_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'students' AND ((column_name IN ('whatsapp', 'location') AND data_type = 'text' AND is_nullable = 'YES') OR (column_name = 'birth_year' AND data_type = 'integer' AND is_nullable = 'YES'))) AS profile,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'students' AND column_name IN ('whatsapp', 'location', 'birth_year')) AS profile_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'handbook_received' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'false') AS handbook,
@@ -300,6 +304,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     membership_column,
     course_open,
     course_open_column,
+    enrollment_mode,
+    enrollment_mode_column,
     profile,
     profile_columns,
     handbook,
@@ -331,6 +337,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       membership_column: z.number(),
       course_open: z.number(),
       course_open_column: z.number(),
+      enrollment_mode: z.number(),
+      enrollment_mode_column: z.number(),
       profile: z.number(),
       profile_columns: z.number(),
       handbook: z.number(),
@@ -381,9 +389,12 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     (material_dates !== materialReceiptColumns.length || !grade_receipts || !editColumnCount)
   )
     throw new Error('Incomplete material receipt migration')
+  if (enrollment_mode !== enrollment_mode_column || (enrollment_mode && !material_dates))
+    throw new Error('Incomplete course enrollment mode migration')
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
+    if (enrollment_mode) return 17
     if (material_dates) return 16
     return grade_receipts ? (editColumnCount ? 15 : 14) : verified_phone ? 13 : 12
   }
@@ -564,6 +575,13 @@ async function main() {
           'SELECT 1 FROM course_enrollments WHERE folder_received_on IS NOT NULL OR quran_juz_received_on IS NOT NULL LIMIT 1',
         )
         if (materials.rowCount) throw new Error('Legacy backup cannot represent material receipts')
+      }
+      if (backup.version < 17 && targetVersion >= 17) {
+        const automaticCourses = await db.query(
+          'SELECT 1 FROM courses WHERE NOT requires_enrollment LIMIT 1',
+        )
+        if (automaticCourses.rowCount)
+          throw new Error('Legacy backup cannot represent automatic course enrollment')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {
