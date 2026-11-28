@@ -15,10 +15,12 @@ export async function mockSyntheticNotebook(
     names = ['أحمد', 'Omar'],
     role = 'administrator',
     includeLevels = true,
+    courses = [course],
   }: {
     names?: string[]
     role?: 'administrator' | 'teacher'
     includeLevels?: boolean
+    courses?: (typeof course)[]
   } = {},
 ) {
   const teacher = {
@@ -47,7 +49,7 @@ export async function mockSyntheticNotebook(
   const snapshot = neonSnapshotSchema.parse({
     teacher,
     students,
-    courses: [course],
+    courses,
     enrollments,
     events: [
       makeEvent(teacher.name, {

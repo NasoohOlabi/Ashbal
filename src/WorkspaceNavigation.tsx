@@ -48,19 +48,27 @@ export function WorkspaceNavigation({
 }) {
   const { t, language } = useLanguage()
   const query = useQueryState()
+  const ar = language === 'ar'
+  const points = query.view === 'points'
+  const roster = query.view === 'notebook' && query.tab === 'roster'
+  const generalCourse = points
+    ? { id: 'all', name: ar ? 'كل النقاط' : 'All points' }
+    : roster
+      ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
+      : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
   const notebookCourse =
     query.view === 'notebook' ||
     query.view === 'history' ||
     query.view === 'student' ||
     query.view === 'memorization' ||
     query.view === 'record-pages' ||
+    points ||
     (query.view === 'courses' && !!query.course) ||
     query.view === 'changes'
       ? query.courseScope === 'all'
         ? ''
         : query.courseScope || defaultCourse
       : defaultCourse
-  const roster = query.view === 'notebook' && query.tab === 'roster'
   const studentSubview = ['student', 'add-student', 'edit-student'].includes(query.view)
   const memorization = query.view === 'memorization' || query.view === 'record-pages'
   const courseMemorization = memorization && query.courseView === 'memorization'
@@ -139,31 +147,20 @@ export function WorkspaceNavigation({
                 <span dir="auto">
                   {courseNumber ??
                     courseName ??
-                    (roster
-                      ? language === 'ar'
-                        ? 'جميع الطلاب'
-                        : 'All students'
+                    (generalCourse.id === 'all'
+                      ? generalCourse.name
                       : query.view === 'history'
-                        ? language === 'ar'
+                        ? ar
                           ? 'السجل السابق'
                           : 'Previous'
-                        : language === 'ar'
+                        : ar
                           ? 'اختر دورة'
                           : 'Choose course')}
                 </span>
               </summary>
               <div className="workspace-course-menu">
                 {[
-                  roster
-                    ? {
-                        id: 'all',
-                        name: language === 'ar' ? 'جميع الطلاب' : 'All students',
-                      }
-                    : {
-                        id: 'none',
-                        name:
-                          language === 'ar' ? 'السجل السابق / بلا دورة' : 'Previous / no course',
-                      },
+                  generalCourse,
                   ...courses.filter(
                     (course) =>
                       query.view === 'history' ||
@@ -176,9 +173,9 @@ export function WorkspaceNavigation({
                     key={course.id}
                     type="button"
                     aria-pressed={
-                      (roster && (!currentCourse || currentCourse === 'none')
-                        ? 'all'
-                        : currentCourse || 'none') === course.id
+                      (!currentCourse || currentCourse === 'none'
+                        ? generalCourse.id
+                        : currentCourse) === course.id
                     }
                     onClick={(event) => {
                       setQuery(
@@ -195,7 +192,7 @@ export function WorkspaceNavigation({
                   </button>
                 ))}
                 {currentCourse !== 'all' &&
-                  (!roster || !!query.course) &&
+                  (generalCourse.id === 'none' || !!query.course) &&
                   !courses.find((course) => course.id === currentCourse)?.closed &&
                   query.course !== (defaultCourse || '') && (
                     <button
@@ -276,11 +273,18 @@ export function WorkspaceNavigation({
               </span>
             </button>
             <button
-              className={query.view === 'points' ? 'active' : ''}
-              aria-current={query.view === 'points' ? 'page' : undefined}
+              className={points ? 'active' : ''}
+              aria-current={points ? 'page' : undefined}
               onClick={() =>
                 setQuery(
-                  { view: 'points', pointsView: '', courseView: '', student: '', account: '' },
+                  {
+                    view: 'points',
+                    pointsView: '',
+                    courseView: '',
+                    course: points ? query.courseScope : query.course,
+                    student: '',
+                    account: '',
+                  },
                   true,
                 )
               }
