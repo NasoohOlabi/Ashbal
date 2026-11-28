@@ -2790,3 +2790,11 @@ On disposable Postgres 17, the same synthetic teacher read one event before migr
 Published web and Telegram Cargo suites passed (28 and 4 tests). The candidate web, worker and shared search suites passed (47, 15 and 1). Eleven release-binary integration and parity tests passed across nine files. Three integration tests had exceeded their time limits with a debug binary. Testing used disposable databases and a complete archive of the candidate with frozen dependencies. The private LM Studio integration and live account or worker operations were outside this audit.
 
 The published branch passed `bun run verify:release` with the Rust parity and hybrid browser binaries enabled: 170 tests passed and one optional integration skipped. Chromium desktop and mobile passed 264 cases with six skips. All 27 relative Markdown links in the indexed audit documents resolved. Railway deployment verification for this documentation change follows the PR merge.
+
+## 2026-11-28 12:54 Asia/Damascus (UTC+03:00) - Rebrand and provision Ashbal
+
+The owner requested **أشبال** branding across the app and a separate Railway deployment from `NasoohOlabi/Ashbal`. Updated the website, PWA icons, invitation and MCP copy, Telegram worker, package and executable names, and the associated docs and test fixtures. Existing numbered course names still display their compact labels. Established attendance, grade and course workflows remain available. Database and cryptographic identifiers retain their existing values for compatibility.
+
+Provisioned a fresh AppSuite Railway project with private Postgres, applied all ordered migrations and bootstrapped the first administrator through the private CLI. The new database began with an empty roster, course catalog and ledger. Reserved the public web origin, configured Telegram's separate bot and persistent volume, and required GitHub's Verify check for main. The web service's protected GitHub trigger was read back with Wait for CI enabled.
+
+Local `npm run verify` passed. The native Telegram suite passed all 15 tests using Rust's Windows GNU toolchain. Release verification also covers the exact merged Railway deployment, public branding, sign-in and Telegram polling. Physical PWA installation and a Telegram conversation from a personal client are outside the automated checks.

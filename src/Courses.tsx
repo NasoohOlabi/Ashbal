@@ -497,7 +497,7 @@ export function Courses({
     pendingSaves.current += 1
     setBusy(true)
     const write = writeQueue.current.then(async () => {
-      if (offlineRef.current) throw new Error('Connect to Wartaq to save course changes.')
+      if (offlineRef.current) throw new Error('Connect to Ashbal to save course changes.')
       if (!refreshOnly) await request(path, userId, body, true, edit)
     })
     writeQueue.current = write.catch(() => undefined)
@@ -647,11 +647,11 @@ export function Courses({
         <p role="status">
           {query.courseView === 'grades'
             ? ar
-              ? 'اتصل بوارتق لتغيير الحدود أو تعديل النتائج أو إغلاق الدورة.'
-              : 'Connect to Wartaq to change thresholds, override results, or close the course.'
+              ? 'اتصل بأشبال لتغيير الحدود أو تعديل النتائج أو إغلاق الدورة.'
+              : 'Connect to Ashbal to change thresholds, override results, or close the course.'
             : ar
-              ? 'اتصل بوارتق لحفظ تغييرات الدورة.'
-              : 'Connect to Wartaq to save course changes.'}
+              ? 'اتصل بأشبال لحفظ تغييرات الدورة.'
+              : 'Connect to Ashbal to save course changes.'}
         </p>
       )}
       {(error || boardError) && <p role="alert">{error || boardError}</p>}

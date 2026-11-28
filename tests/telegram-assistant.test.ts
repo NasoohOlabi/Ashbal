@@ -95,7 +95,7 @@ test('private questions reach inference while protected flows stay separate', as
   }
   const worker = createWorker({
     TELEGRAM_BOT_TOKEN: 'token',
-    WARTAQI_ORIGIN: 'https://wartaq.example',
+    ASHBAL_ORIGIN: 'https://ashbal.example',
     TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
     TELEGRAM_DB_PATH: ':memory:',
     TELEGRAM_STORAGE_KEY: Buffer.alloc(32).toString('base64'),
@@ -181,7 +181,7 @@ test('transcripts follow delivery and exclude chat IDs and obvious secrets', asy
         choices: [{ finish_reason: 'stop', message: { content: 'Contact 1234567.' } }],
       })
     }
-    expect(url.origin).toBe('https://wartaq.example')
+    expect(url.origin).toBe('https://ashbal.example')
     expect(url.pathname).toBe('/api/telegram/conversations')
     expect(init?.redirect).toBe('error')
     expect(init?.signal).toBeDefined()
@@ -196,7 +196,7 @@ test('transcripts follow delivery and exclude chat IDs and obvious secrets', asy
       LM_STUDIO_MODEL: 'model',
       LM_STUDIO_API_KEY: 'key',
     }),
-    { origin: 'https://wartaq.example', secret: 's'.repeat(32) },
+    { origin: 'https://ashbal.example', secret: 's'.repeat(32) },
   )
   const say = async (_chat: string, reply: string) => {
     order.push('delivery')

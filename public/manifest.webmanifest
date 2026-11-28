@@ -1,6 +1,6 @@
 {
-  "name": "وارتق",
-  "short_name": "وارتق",
+  "name": "أشبال",
+  "short_name": "أشبال",
   "lang": "ar",
   "dir": "rtl",
   "id": "./",
@@ -11,7 +11,7 @@
     {
       "platform": "webapp",
       "url": "./manifest.webmanifest",
-      "id": "https://wartaqi.up.railway.app/"
+      "id": "https://ashbal.up.railway.app/"
     }
   ],
   "theme_color": "#f5fafc",

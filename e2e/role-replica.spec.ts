@@ -41,9 +41,9 @@ async function mockSession(
 function storedReplicas(page: Page) {
   return page.evaluate(async () => {
     const databases = await indexedDB.databases()
-    if (!databases.some(({ name }) => name === 'wartaq-role-replicas')) return ''
+    if (!databases.some(({ name }) => name === 'ashbal-role-replicas')) return ''
     const stored = await new Promise<unknown>((resolve, reject) => {
-      const opening = indexedDB.open('wartaq-role-replicas', 1)
+      const opening = indexedDB.open('ashbal-role-replicas', 1)
       opening.onerror = () => reject(opening.error)
       opening.onsuccess = () => {
         const db = opening.result

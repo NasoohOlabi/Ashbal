@@ -1,5 +1,5 @@
 ﻿import { useState } from 'react'
-import { WartaqIcon, WartaqLogo } from '../brand/components'
+import { AshbalIcon, AshbalLogo } from '../brand/components'
 import { brandAsset } from '../brand/assets'
 import { matchesText } from '../studentSearch'
 import { draftStudents, draftStatuses, type DraftProps } from './shared'
@@ -164,7 +164,7 @@ export function DeskDraft({ language }: DraftProps) {
           <p>{t.notebookDesc}</p>
         </div>
         <span className="wb-icon-box">
-          <WartaqIcon name="notes" size={20} />
+          <AshbalIcon name="notes" size={20} />
         </span>
       </div>
       <label className="wb-label" htmlFor="wb-note">
@@ -216,10 +216,10 @@ export function DeskDraft({ language }: DraftProps) {
   )
 
   return (
-    <div className="wartaq-b" dir={language === 'ar' ? 'rtl' : 'ltr'} lang={language}>
+    <div className="ashbal-b" dir={language === 'ar' ? 'rtl' : 'ltr'} lang={language}>
       <aside className="wb-rail">
         <div className="wb-brand">
-          <WartaqLogo />
+          <AshbalLogo />
           <span className="wb-brand-subtitle">{t.workspace}</span>
         </div>
         <nav aria-label={t.workspace}>
@@ -231,7 +231,7 @@ export function DeskDraft({ language }: DraftProps) {
               aria-current={tab === item ? 'page' : undefined}
               onClick={() => setTab(item)}
             >
-              <WartaqIcon name={item} size={20} />
+              <AshbalIcon name={item} size={20} />
               <span>{t[item]}</span>
             </button>
           ))}
@@ -299,7 +299,7 @@ export function DeskDraft({ language }: DraftProps) {
                   {t.markAll}
                 </button>
                 <div className="wb-search">
-                  <WartaqIcon name="search" size={19} />
+                  <AshbalIcon name="search" size={19} />
                   <input
                     type="search"
                     aria-label={t.search}
@@ -344,7 +344,7 @@ export function DeskDraft({ language }: DraftProps) {
                 </div>
                 <div className="wb-save">
                   <button className="wb-button" type="button" onClick={() => setSaved(true)}>
-                    <WartaqIcon name="check" size={18} />
+                    <AshbalIcon name="check" size={18} />
                     {t.save}
                   </button>
                   <span role="status">{saved ? t.saved : ''}</span>
@@ -392,7 +392,7 @@ export function DeskDraft({ language }: DraftProps) {
             <div className="wb-next">
               <img className="wb-next-arch" src={brandAsset('arch.svg')} alt="" />
               <div className="wb-next-icon">
-                <WartaqIcon name="book" size={24} />
+                <AshbalIcon name="book" size={24} />
               </div>
               <div>
                 <small>{t.session}</small>

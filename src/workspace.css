@@ -30,7 +30,7 @@
 .workspace-brand:where(:has(.workspace-course-controls[data-numbered='true'])) {
   margin-inline: 4px;
 }
-.wartaq-site .workspace-brand .wartaq-logo {
+.ashbal-site .workspace-brand .ashbal-logo {
   color: white;
 }
 .workspace-brand > .profile-menu {
@@ -188,7 +188,7 @@
   background: transparent;
   color: white;
 }
-.wartaq-site .workspace-loading .loading-brand .wartaq-logo {
+.ashbal-site .workspace-loading .loading-brand .ashbal-logo {
   color: white;
 }
 .loading-mobile-brand,

@@ -12,7 +12,7 @@ const Workspace = lazy(() => import('./Workspace'))
 export function App() {
   return (
     <LanguageProvider>
-      <div className="wartaq-site">
+      <div className="ashbal-site">
         <a className="skip-link" href="#main-content">
           <SkipText />
         </a>
@@ -31,11 +31,11 @@ function AppContent() {
     document.title =
       query.page === 'home'
         ? language === 'ar'
-          ? 'وارتق · دورة تلاوة القرآن'
-          : 'Wartaq · Quran recitation course'
+          ? 'أشبال · دورة تلاوة القرآن'
+          : 'Ashbal · Quran recitation course'
         : language === 'ar'
-          ? 'وارتق'
-          : 'Wartaq'
+          ? 'أشبال'
+          : 'Ashbal'
   }, [language, query.page])
   if (query.page === 'home') return <HomePage onOpenApp={() => navigatePage('app')} />
   return (

@@ -7,8 +7,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<&'static str> {
         &question,
     ) {
         return Some(lang.text(
-            r#"Hello! Ask me about using Wartaq, or open /menu to get started."#,
-            r#"أهلاً! اسألني عن استخدام وارتق، أو افتح /menu لنبدأ."#,
+            r#"Hello! Ask me about using Ashbal, or open /menu to get started."#,
+            r#"أهلاً! اسألني عن استخدام أشبال، أو افتح /menu لنبدأ."#,
         ));
     }
     if matches(
@@ -25,8 +25,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<&'static str> {
         &question,
     ) {
         return Some(lang.text(
-            r#"Ask how to sign in or use Wartaq. If you’re a student, try “Show my attendance”. Staff can list courses or search for a student. Open /menu for more options."#,
-            r#"اسأل كيف تسجّل الدخول أو تستخدم وارتق. إذا كنت طالباً، جرّب «أرني سجل حضوري». يمكن للمعلمين والمسؤولين عرض الدورات أو البحث عن طالب. افتح /menu للمزيد."#,
+            r#"Ask how to sign in or use Ashbal. If you’re a student, try “Show my attendance”. Staff can list courses or search for a student. Open /menu for more options."#,
+            r#"اسأل كيف تسجّل الدخول أو تستخدم أشبال. إذا كنت طالباً، جرّب «أرني سجل حضوري». يمكن للمعلمين والمسؤولين عرض الدورات أو البحث عن طالب. افتح /menu للمزيد."#,
         ));
     }
     if matches(r#"\bcancel\b|الغي الخطوه|الغي العمليه|كيف بلغي"#, &question)
@@ -64,8 +64,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<&'static str> {
         &question,
     ) {
         return Some(lang.text(
-            r#"Excused means the teacher marked the absence as excused. Wartaq counts it separately from Present and Absent."#,
-            r#"معذور يعني أن المعلم سجّل غيابك بعذر. وارتق يحسبه بشكل منفصل عن حاضر وغائب."#,
+            r#"Excused means the teacher marked the absence as excused. Ashbal counts it separately from Present and Absent."#,
+            r#"معذور يعني أن المعلم سجّل غيابك بعذر. أشبال يحسبه بشكل منفصل عن حاضر وغائب."#,
         ));
     }
     if !matches(
@@ -82,8 +82,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<&'static str> {
         &question,
     ) {
         return Some(lang.text(
-            r#"Open /menu → My account → Profile to change your password on the Wartaq website. If you forgot it, ask an administrator for a reset. Never send your password here."#,
-            r#"افتح /menu ثم حسابي ثم الملف الشخصي لتغيير كلمة المرور على موقع وارتق. إذا نسيتها، اطلب من المسؤول إعادة تعيينها. لا ترسل كلمة المرور هنا."#,
+            r#"Open /menu → My account → Profile to change your password on the Ashbal website. If you forgot it, ask an administrator for a reset. Never send your password here."#,
+            r#"افتح /menu ثم حسابي ثم الملف الشخصي لتغيير كلمة المرور على موقع أشبال. إذا نسيتها، اطلب من المسؤول إعادة تعيينها. لا ترسل كلمة المرور هنا."#,
         ));
     }
     if matches(
@@ -91,8 +91,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<&'static str> {
         &question,
     ) {
         return Some(lang.text(
-            r#"Send /unlink to disconnect this chat from Wartaq. Messages already delivered to Telegram may remain visible."#,
-            r#"أرسل /unlink لإلغاء ربط هذه المحادثة بوارتق. قد تبقى الرسائل التي وصلت إلى تيليغرام ظاهرة."#,
+            r#"Send /unlink to disconnect this chat from Ashbal. Messages already delivered to Telegram may remain visible."#,
+            r#"أرسل /unlink لإلغاء ربط هذه المحادثة بأشبال. قد تبقى الرسائل التي وصلت إلى تيليغرام ظاهرة."#,
         ));
     }
     if matches(
@@ -106,8 +106,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<&'static str> {
     }
     if matches(r#"\b(link|connect|linking)\b|ربط|اربط"#, &question) {
         return Some(lang.text(
-            r#"Send /linkaccount, open Wartaq, sign in and approve the connection. Copy the eight-digit code and send it in this same private chat within five minutes. Administrators use this browser route."#,
-            r#"أرسل /linkaccount وافتح وارتق، ثم سجّل الدخول ووافق على الربط. انسخ الرمز المؤلف من ثمانية أرقام وأرسله في نفس المحادثة الخاصة خلال خمس دقائق. المسؤول يستخدم الربط عبر المتصفح."#,
+            r#"Send /linkaccount, open Ashbal, sign in and approve the connection. Copy the eight-digit code and send it in this same private chat within five minutes. Administrators use this browser route."#,
+            r#"أرسل /linkaccount وافتح أشبال، ثم سجّل الدخول ووافق على الربط. انسخ الرمز المؤلف من ثمانية أرقام وأرسله في نفس المحادثة الخاصة خلال خمس دقائق. المسؤول يستخدم الربط عبر المتصفح."#,
         ));
     }
     if matches(
@@ -133,8 +133,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<&'static str> {
         &question,
     ) {
         return Some(lang.text(
-            r#"Offline attendance and device settings are available on the Wartaq website in your browser. Reconnect to sync pending changes."#,
-            r#"الحضور دون إنترنت وإعدادات الجهاز متاحة على موقع وارتق في المتصفح. أعد الاتصال لمزامنة التغييرات المعلّقة."#,
+            r#"Offline attendance and device settings are available on the Ashbal website in your browser. Reconnect to sync pending changes."#,
+            r#"الحضور دون إنترنت وإعدادات الجهاز متاحة على موقع أشبال في المتصفح. أعد الاتصال لمزامنة التغييرات المعلّقة."#,
         ));
     }
     if matches(
@@ -183,7 +183,7 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<&'static str> {
         ));
     }
     if matches(
-        r#"\b(menu|help|wartaq)\b|القائم[ةه]|وارتق|مساعده"#,
+        r#"\b(menu|help|ashbal)\b|القائم[ةه]|أشبال|مساعده"#,
         &question,
     ) {
         return Some(lang.text(

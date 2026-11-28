@@ -2241,14 +2241,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "wartaq-common"
+name = "ashbal-common"
 version = "0.1.0"
 dependencies = [
  "unicode-normalization",
 ]
 
 [[package]]
-name = "wartaq-workspace-relay"
+name = "ashbal-workspace-relay"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -2273,7 +2273,7 @@ dependencies = [
  "tower-http",
  "unicode-normalization",
  "url",
- "wartaq-common",
+ "ashbal-common",
 ]
 
 [[package]]

@@ -41,7 +41,7 @@ function pwa(): Plugin {
       const version = hash.digest('hex').slice(0, 16)
       const source = `
 const scope = new URL(self.registration.scope)
-const prefix = 'wartaq-' + encodeURIComponent(scope.pathname) + '-'
+const prefix = 'ashbal-' + encodeURIComponent(scope.pathname) + '-'
 const cacheName = prefix + ${JSON.stringify(version)}
 const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
 const index = new URL('index.html', scope).href

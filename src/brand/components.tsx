@@ -1,7 +1,7 @@
-export function WartaqLogo() {
+export function AshbalLogo() {
   return (
-    <span className="wartaq-logo" lang="ar" dir="rtl">
-      وارتق
+    <span className="ashbal-logo" lang="ar" dir="rtl">
+      أشبال
     </span>
   )
 }
@@ -33,7 +33,7 @@ const paths: Record<IconName, string> = {
   close: 'M5 5l14 14 M19 5 5 19',
 }
 
-export function WartaqIcon({ name, size = 20 }: { name: IconName; size?: number }) {
+export function AshbalIcon({ name, size = 20 }: { name: IconName; size?: number }) {
   return (
     <svg
       aria-hidden="true"

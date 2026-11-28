@@ -56,8 +56,8 @@ export function AdminConsole({
   const hasChanges = ledger.offlinePendingCount > 0
   const offline = Boolean(cached)
   const connectionRequired = ar
-    ? 'اتصل بوارتق لحفظ تغييرات الإدارة.'
-    : 'Connect to Wartaq to save administration changes.'
+    ? 'اتصل بأشبال لحفظ تغييرات الإدارة.'
+    : 'Connect to Ashbal to save administration changes.'
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -766,7 +766,7 @@ function PasswordResetMessage({
         : 'Phone unavailable'
   const text = ar
     ? `مرحباً ${name}?\nتمت إعادة تعيين كلمة المرور.\n${url}\nرقم الهاتف: ${phone}\nكلمة المرور المؤقتة: ${credentials.temporaryPassword}`
-    : `Hello ${name},\nYour Wartaq password has been reset.\n${url}\nPhone: ${phone}\nTemporary password: ${credentials.temporaryPassword}`
+    : `Hello ${name},\nYour Ashbal password has been reset.\n${url}\nPhone: ${phone}\nTemporary password: ${credentials.temporaryPassword}`
   async function copy() {
     try {
       await navigator.clipboard.writeText(text)

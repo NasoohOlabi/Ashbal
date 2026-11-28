@@ -1,4 +1,4 @@
-﻿.wartaq-home {
+﻿.ashbal-home {
   background: #f5fafc;
   color: #174e55;
 }
@@ -18,8 +18,8 @@
   justify-content: space-between;
   gap: 24px;
 }
-.wartaq-home .home-header .wartaq-logo,
-.wartaq-home .home-footer .wartaq-logo {
+.ashbal-home .home-header .ashbal-logo,
+.ashbal-home .home-footer .ashbal-logo {
   color: white;
 }
 .home-header nav,
@@ -130,7 +130,7 @@
 .home-section {
   padding-block: 85px;
 }
-.wartaq-home h2 {
+.ashbal-home h2 {
   color: #004d57;
   line-height: 1.3;
 }
@@ -160,7 +160,7 @@
   border-top: 3px solid #80bfc6;
   padding-top: 20px;
 }
-.wartaq-home h3 {
+.ashbal-home h3 {
   color: #07545d;
   margin: 0 0 8px;
 }
@@ -278,7 +278,7 @@
   .home-header-inner {
     width: min(100% - 2rem, 1120px);
   }
-  .home-header .wartaq-logo {
+  .home-header .ashbal-logo {
     font-size: 1.2rem;
   }
   .home-header-actions {

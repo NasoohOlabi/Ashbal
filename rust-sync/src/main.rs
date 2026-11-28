@@ -131,7 +131,7 @@ async fn listen(database_url: String, io: SocketIo) {
             let mut config: tokio_postgres::Config = database_url.parse()?;
             let url = url::Url::parse(&database_url)?;
             if !url.query_pairs().any(|(key, _)| key == "application_name") {
-                config.application_name("wartaq-rust-workspace-listener");
+                config.application_name("ashbal-rust-workspace-listener");
             }
             let (client, mut connection) =
                 tokio::time::timeout(Duration::from_secs(10), config.connect(NoTls)).await??;

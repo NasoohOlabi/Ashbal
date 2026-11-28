@@ -452,7 +452,7 @@ export function useLedger(
           setMessage(
             language === 'ar'
               ? '\u0642\u0628\u0644\u062a \u0648\u0627\u0631\u062a\u0642\u0650 \u0627\u0644\u062a\u063a\u064a\u064a\u0631\u0627\u062a.'
-              : 'Changes accepted by Wartaq.',
+              : 'Changes accepted by Ashbal.',
           )
       }
       const denied = outcomes.some(
@@ -865,7 +865,7 @@ export function useLedger(
         !(await getOfflineSnapshot(neonUserId, cacheKey))?.notebook
       )
         throw new Error(
-          'Connect to Wartaq once to prepare this student profile for offline editing.',
+          'Connect to Ashbal once to prepare this student profile for offline editing.',
         )
       await withPendingLocks(key, async () => {
         if (!isCurrent() || (!localGrant(neonUserId) && offlineAccess()?.userId !== neonUserId))

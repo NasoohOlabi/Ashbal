@@ -1,22 +1,26 @@
-# Railway setup and migration
+# Ashbal on Railway
 
 Railway replaces Neon hosting, managed Auth and Postgres. The web container serves React, Better Auth at `/api/auth`, the notebook API and Socket.IO on one HTTPS origin. The six application tables retain all role/assignment restrictions and store courses and student enrollments. See [courses](courses.md) for enrollment fields and attendance scope. Better Auth uses separate tables in the retained `neon_auth` schema; the name preserves queries without contacting Neon. Source filenames containing `neon` remain for compatibility.
 
 ## Deployment
 
+Use the [Ashbal project](https://railway.com/project/4976415b-44bb-4fe4-a0c3-2c20d8046c01) in the AppSuite workspace. The `ashbal` service in `production` deploys `main` from [NasoohOlabi/Ashbal](https://github.com/NasoohOlabi/Ashbal) with **Wait for CI**. The [public origin](https://ashbal.up.railway.app/) serves the site, Better Auth and MCP OAuth. Ashbal has its own Postgres service and Auth signing secret. Bootstrap its first administrator using the private CLI below.
+
+For a fresh database, apply the ordered `railway/*.sql` Auth migrations followed by the ordered `neon/*.sql` application migrations through Railway SSH. Keep PostgreSQL on the private network. Use the server-only reference `DATABASE_URL=${{Postgres.DATABASE_URL}}`, a random `BETTER_AUTH_SECRET` of at least 32 characters, `BETTER_AUTH_URL=https://ashbal.up.railway.app` and `PORT=3000` on `ashbal`. Build from the root `Dockerfile` and configure `/health` on port 3000. Browser sessions, installed apps and MCP OAuth connections belong to their original origin. SQL object names, verification record prefixes and Telegram diagnostic identifiers keep their existing values for backup compatibility.
+
+To verify a release, match the successful Railway deployment's source commit to GitHub `main` and check `/health` and the affected behavior. GitHub deployment records are available with `gh api "repos/NasoohOlabi/Ashbal/deployments?sha=$sha"` when the Railway GitHub App reports them. Query `gh api "repos/NasoohOlabi/Ashbal/deployments/$deploymentId/statuses"` for the latest status. Run `npm run verify:release` before stable promotion. Nightly deployments remain disabled.
+
+For direct management, use the AppSuite CLI login and pass `--project 4976415b-44bb-4fe4-a0c3-2c20d8046c01 --environment production` where supported. Confirm the project and workspace with `railway status --json`. The earlier Wartaq deployment, its data and the historical release notes below belong to the source project.
+
+### Historical deployment and upgrades
+
 Before deploying workspace sync, apply `neon/019-workspace-invalidation.sql` and `neon/020-grade-sync-receipts.sql` to the application database using the private Railway connection and a single transaction with psql's ON_ERROR_STOP. The web service needs one additional PostgreSQL connection per instance for LISTEN. Full database backups and selective backup version 14 preserve grade receipts, so a retry after restore retains its identity. Older selective backups can restore into a migrated empty target. Comparison rejects a target with receipts if the backup predates version 14. Check the six enabled domain triggers and verify an authenticated client can reconnect through the public Socket.IO path.
 
 Before deploying stale-write rejection, apply `neon/021-edit-versions.sql` using the same private connection and transaction. It adds nullable edit versions without rewriting existing values. Verify that all three version triggers are enabled and `/health` passes after deployment. Selective backup version 15 preserves edit times and operation IDs. Older backups can restore into a migrated empty target, and comparison rejects a target with edit versions that the backup cannot represent. Preserve these versions on rollback and restore. See [stale edits](stale-writes.md).
 
-Use the `wartaqi` project in the AppSuite Hobby workspace, the `production` environment, and the service linked to `NasoohOlabi/wartaqi`. The [production origin](https://wartaqi.up.railway.app/) also serves Auth and MCP OAuth.
-
-For direct CLI management, reuse the verified AppSuite login or a token from private credential storage. Run `railway list --json` with the AppSuite CLI login and confirm `workspace.name` is `AppSuite` and the project ID is `c6fef2bc-da82-436b-b359-7a6bff9ff753`. The personal workspace project (`6755aed9-cc26-43d1-b9bf-fe544d3eb8c8`) is retired. Pass the AppSuite project ID and `production` environment explicitly to Railway commands. `railway logout` clears the shared CLI login across local checkouts. Temporary secure handoffs expire and do not establish a shared login.
-
-For read-only release verification, GitHub also records Railway deployments for each commit. Query `gh api "repos/NasoohOlabi/wartaqi/deployments?sha=$sha"` with the merged commit SHA. Find the `wartaqi / production` deployment from `railway-app[bot]`, then check its latest status with `gh api "repos/NasoohOlabi/wartaqi/deployments/$deploymentId/statuses"`. Verify success for the AppSuite project and check `/health` and the affected feature at the production origin.
-
 Standard releases use the existing GitHub connection and deployment records. This path works across checkouts with GitHub access. If post-merge CI fails, rerun the failed check for that SHA and check Railway's deployment status separately. Railway can leave a skipped deployment inactive after CI passes on retry. When the failure has a repository fix, merge it through a new PR so the resulting `main` commit triggers a new guarded deployment. With existing AppSuite access, Railway can also deploy the already verified commit directly.
 
-During the v0.1.0 development release, all changes deploy from `main`. Nightly builds and deployments remain disabled until the owner explicitly requests them. The production project contains the web application, Postgres and the independently deployed [Telegram worker](telegram.md).
+During the v0.1.0 development release, all changes deploy from `main`. The [Telegram worker](telegram.md) deploys separately from the web service.
 
 `Dockerfile` builds the React assets, and the Rust web executable. The final image contains the executable and web assets. Its allowlisted context excludes private inputs and Git history. Configure Docker builds, health path `/health`, and port 3000 on the Railway service. Health verifies database tables. Set server-only `DATABASE_URL` to the private Railway Postgres connection, `BETTER_AUTH_SECRET` to a random value of at least 32 characters, `BETTER_AUTH_URL` to the public HTTPS origin, and `PORT=3000`. No browser endpoint variables are needed. Deploy verified `main` only. Legacy Pages publishing is retired.
 

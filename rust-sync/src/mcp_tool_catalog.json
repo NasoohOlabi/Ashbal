@@ -872,7 +872,7 @@
       "additionalProperties": false
     },
     "execution": { "taskSupport": "forbidden" },
-    "_meta": { "ui": { "resourceUri": "ui://wartaq/invitation.html" } }
+    "_meta": { "ui": { "resourceUri": "ui://ashbal/invitation.html" } }
   },
   "grant_account": {
     "name": "grant_account",

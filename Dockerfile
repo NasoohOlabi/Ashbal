@@ -22,6 +22,6 @@ FROM debian:bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production ASSET_DIR=/app/dist PORT=3000
 COPY --from=build /app/dist ./dist
-COPY --from=rust-build /app/rust-sync/target/release/wartaq-workspace-relay /usr/local/bin/wartaq-web
+COPY --from=rust-build /app/rust-sync/target/release/ashbal-workspace-relay /usr/local/bin/ashbal-web
 USER 65532:65532
-CMD ["wartaq-web"]
+CMD ["ashbal-web"]

@@ -630,7 +630,7 @@ test('student profiles explain missing enrollment and open general information',
   const missingCourseId = '30000000-0000-4000-8000-000000000003'
   const missingCourseName = 'A long course name for a student without an enrollment'
   const numberedCourseId = '30000000-0000-4000-8000-000000000004'
-  const numberedCourseName = 'وارتق 6'
+  const numberedCourseName = 'أشبال 6'
   courses.push(
     { id: missingCourseId, name: missingCourseName, open: true },
     { id: numberedCourseId, name: numberedCourseName, open: true },
@@ -693,7 +693,7 @@ test('student profiles explain missing enrollment and open general information',
     await page.goto(`${profileUrl}&course=${numberedCourseId}`)
     await expect(profile.getByText(missingEnrollment)).toContainText(numberedCourseName)
     await expect(clear).toBeInViewport({ ratio: 1 })
-    const logo = await header.locator('.wartaq-logo').boundingBox()
+    const logo = await header.locator('.ashbal-logo').boundingBox()
     const badge = await header.locator('.workspace-course-name span').boundingBox()
     if (!logo || !badge) throw new Error('Missing wordmark or course badge')
     expect(Math.abs(logo.y + logo.height / 2 - badge.y - badge.height / 2)).toBeLessThanOrEqual(1)

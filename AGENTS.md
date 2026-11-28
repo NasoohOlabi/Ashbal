@@ -1,6 +1,6 @@
-# wartaqi
+# ashbal
 
-Implementation and public publication were authorized on 2026-11-13. Preserve historical prototype `2d8fbe5`. Railway replacement of Neon was requested on 2026-11-15: read `docs/railway-setup.md` for current deployment, data transfer and access management; preserve `backup/neon-current-2026-11-15` at `77cedae`; `docs/implementation-plan.md` tracks delivery. Local and synthetic tests never prove live provider behavior.
+Ashbal deploys from `NasoohOlabi/Ashbal` to `https://ashbal.up.railway.app`. Read `docs/railway-setup.md` for deployment, data transfer and access management. Preserve the source prototype `2d8fbe5` and the source repository's recovery branch `backup/neon-current-2026-11-15` at `77cedae`. `docs/implementation-plan.md` tracks delivery. Local and synthetic tests never prove live provider behavior.
 
 Independent attendance and tagged-note app. React/TypeScript + Vite frontend, Rust web server with Better Auth-compatible sessions, OAuth and Railway Postgres. Auth tables retain the `neon_auth` schema name for compatibility. Six application tables serve roles, roster and courses: `app_accounts` maps Auth identities to Administrator, Teacher or Student, alongside `teachers`, `students`, `courses`, `course_enrollments` and append-only `events`. Read `docs/courses.md` before changing enrollment or course attendance semantics. Add no further tables without a concrete requirement. Students receive only their own projected attendance, never notes or raw events. Role approval is server-owned; signup grants no application access. Database credentials and signing secrets stay server-side and private local environment. Read `docs/architecture.md` before changing event semantics or retries.
 

@@ -1,8 +1,8 @@
-# Wartaq · وارتق
+# Ashbal · أشبال
 
-Wartaq is a bilingual website for Qur’an recitation courses. The public homepage introduces the course and its learning path. The private notebook gives staff a place to record attendance, keep tagged notes, and manage course progress. Students can check their own attendance by course and date.
+Ashbal is a bilingual website for Qur’an recitation courses. The public homepage introduces the course and its learning path. The private notebook gives staff a place to record attendance, keep tagged notes, and manage course progress. Students can check their own attendance by course and date.
 
-[Visit the course homepage](https://wartaqi.up.railway.app/) · [Open the notebook](https://wartaqi.up.railway.app/?page=app)
+[Visit the course homepage](https://ashbal.up.railway.app/) · [Open the notebook](https://ashbal.up.railway.app/?page=app)
 
 The site works on phones and desktops, with English and right-to-left Arabic layouts. You can install the web app on supported devices. [Installation guide](docs/pwa.md)
 
@@ -55,8 +55,8 @@ Open the notebook online once to save the authorized roster on your device. Atte
 
 ## Telegram and MCP
 
-- **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @WartaqBot](https://t.me/WartaqBot) · [Telegram guide](docs/telegram.md)
-- **MCP** lets a compatible client connect over Streamable HTTP with OAuth. The tools available depend on your Wartaq role and the scopes you grant. [MCP setup and tools](docs/mcp.md)
+- **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @AshbalBot](https://t.me/AshbalBot) · [Telegram guide](docs/telegram.md)
+- **MCP** lets a compatible client connect over Streamable HTTP with OAuth. The tools available depend on your Ashbal role and the scopes you grant. [MCP setup and tools](docs/mcp.md)
 
 ## Run it locally
 

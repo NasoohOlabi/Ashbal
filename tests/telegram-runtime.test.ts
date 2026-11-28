@@ -32,19 +32,19 @@ test('a code arriving during authorization discovery is not replaced', async () 
     if (String(input).includes('oauth-protected-resource')) {
       await waiting
       return Response.json({
-        resource: 'https://wartaq.example/mcp',
-        authorization_servers: ['https://wartaq.example/api/auth'],
+        resource: 'https://ashbal.example/mcp',
+        authorization_servers: ['https://ashbal.example/api/auth'],
       })
     }
     return Response.json({
-      issuer: 'https://wartaq.example/api/auth',
-      authorization_endpoint: 'https://wartaq.example/authorize',
-      token_endpoint: 'https://wartaq.example/token',
-      registration_endpoint: 'https://wartaq.example/register',
+      issuer: 'https://ashbal.example/api/auth',
+      authorization_endpoint: 'https://ashbal.example/authorize',
+      token_endpoint: 'https://ashbal.example/token',
+      registration_endpoint: 'https://ashbal.example/register',
     })
   }
   try {
-    const auth = new Auth(store, 'https://wartaq.example', 'https://bot.example')
+    const auth = new Auth(store, 'https://ashbal.example', 'https://bot.example')
     const beginning = auth.begin('123')
     store.set('link:123', { challenge: 'synthetic pending' })
     release?.()
@@ -58,7 +58,7 @@ test('a code arriving during authorization discovery is not replaced', async () 
 
 test('repeated navigation preserves browser authorization and the pending private code', async () => {
   const { createWorker } = await import('../telegram/runtime')
-  const directory = mkdtempSync(join(tmpdir(), 'wartaq-link-'))
+  const directory = mkdtempSync(join(tmpdir(), 'ashbal-link-'))
   const messages: Record<string, unknown>[] = []
   let tokenFails = false
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -66,15 +66,15 @@ test('repeated navigation preserves browser authorization and the pending privat
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
     if (url.endsWith('/.well-known/oauth-protected-resource/mcp'))
       return Response.json({
-        resource: 'https://wartaq.example/mcp',
-        authorization_servers: ['https://wartaq.example/api/auth'],
+        resource: 'https://ashbal.example/mcp',
+        authorization_servers: ['https://ashbal.example/api/auth'],
       })
     if (url.includes('/.well-known/oauth-authorization-server'))
       return Response.json({
-        issuer: 'https://wartaq.example/api/auth',
-        authorization_endpoint: 'https://wartaq.example/authorize',
-        token_endpoint: 'https://wartaq.example/token',
-        registration_endpoint: 'https://wartaq.example/register',
+        issuer: 'https://ashbal.example/api/auth',
+        authorization_endpoint: 'https://ashbal.example/authorize',
+        token_endpoint: 'https://ashbal.example/token',
+        registration_endpoint: 'https://ashbal.example/register',
       })
     if (url.endsWith('/register')) return Response.json({ client_id: 'synthetic-client' })
     if (url.endsWith('/token') && tokenFails) return new Response(null, { status: 503 })
@@ -117,7 +117,7 @@ test('repeated navigation preserves browser authorization and the pending privat
   }
   const worker = createWorker({
     TELEGRAM_BOT_TOKEN: 'synthetic',
-    WARTAQI_ORIGIN: 'https://wartaq.example',
+    ASHBAL_ORIGIN: 'https://ashbal.example',
     TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
     TELEGRAM_DB_PATH: join(directory, 'bot.sqlite'),
     TELEGRAM_STORAGE_KEY: Buffer.alloc(32, 7).toString('base64'),
@@ -139,7 +139,7 @@ test('repeated navigation preserves browser authorization and the pending privat
       .parse(messages.at(-1)?.reply_markup)
     const authorize = new URL(z.string().parse(keyboard.inline_keyboard[0][0].url))
     await send(2, '/language')
-    expect(String(messages.at(-1)?.text)).toContain('وارتق')
+    expect(String(messages.at(-1)?.text)).toContain('أشبال')
     await send(3, '/start')
     const callback = new URL('https://bot.example/callback')
     callback.searchParams.set('state', authorize.searchParams.get('state') ?? '')
@@ -187,11 +187,11 @@ test('repeated navigation preserves browser authorization and the pending privat
 })
 
 test('OAuth link requires a browser code in the original chat and persists encrypted credentials', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'wartaq-telegram-'))
+  const directory = mkdtempSync(join(tmpdir(), 'ashbal-telegram-'))
   const path = join(directory, 'bot.sqlite')
   const key = Buffer.alloc(32, 7).toString('base64')
   const store = new Storage(path, key)
-  const origin = 'https://wartaq.example'
+  const origin = 'https://ashbal.example'
   let registrations = 0
   const revoked: string[] = []
   let revokeFails = false
@@ -240,7 +240,7 @@ test('OAuth link requires a browser code in the original chat and persists encry
     const { createWorker } = await import('../telegram/runtime')
     const worker = createWorker({
       TELEGRAM_BOT_TOKEN: 'synthetic',
-      WARTAQI_ORIGIN: origin,
+      ASHBAL_ORIGIN: origin,
       TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
       TELEGRAM_DB_PATH: path,
       TELEGRAM_STORAGE_KEY: key,
@@ -296,7 +296,7 @@ test('OAuth link requires a browser code in the original chat and persists encry
 
 test('private updates use bound, single-use choices and never replay a duplicate', async () => {
   const { createWorker } = await import('../telegram/runtime')
-  const directory = mkdtempSync(join(tmpdir(), 'wartaq-updates-'))
+  const directory = mkdtempSync(join(tmpdir(), 'ashbal-updates-'))
   const deliveries: Record<string, unknown>[] = []
   let mcpCalls = 0
   let failMcp = false
@@ -305,15 +305,15 @@ test('private updates use bound, single-use choices and never replay a duplicate
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
     if (url.endsWith('/.well-known/oauth-protected-resource/mcp'))
       return Response.json({
-        resource: 'https://wartaq.example/mcp',
-        authorization_servers: ['https://wartaq.example/api/auth'],
+        resource: 'https://ashbal.example/mcp',
+        authorization_servers: ['https://ashbal.example/api/auth'],
       })
     if (url.includes('/.well-known/oauth-authorization-server'))
       return Response.json({
-        issuer: 'https://wartaq.example/api/auth',
-        authorization_endpoint: 'https://wartaq.example/authorize',
-        token_endpoint: 'https://wartaq.example/token',
-        registration_endpoint: 'https://wartaq.example/register',
+        issuer: 'https://ashbal.example/api/auth',
+        authorization_endpoint: 'https://ashbal.example/authorize',
+        token_endpoint: 'https://ashbal.example/token',
+        registration_endpoint: 'https://ashbal.example/register',
       })
     if (url.endsWith('/register')) return Response.json({ client_id: 'synthetic-client' })
     if (new URL(url).origin === 'https://api.telegram.org') {
@@ -349,7 +349,7 @@ test('private updates use bound, single-use choices and never replay a duplicate
   }
   const worker = createWorker({
     TELEGRAM_BOT_TOKEN: 'synthetic',
-    WARTAQI_ORIGIN: 'https://wartaq.example',
+    ASHBAL_ORIGIN: 'https://ashbal.example',
     TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
     TELEGRAM_DB_PATH: join(directory, 'bot.sqlite'),
     TELEGRAM_STORAGE_KEY: Buffer.alloc(32, 7).toString('base64'),
@@ -364,7 +364,7 @@ test('private updates use bound, single-use choices and never replay a duplicate
     expect(mcpCalls).toBe(0)
     expect(deliveries.at(-1)?.protect_content).toBe(true)
     expect(JSON.stringify(deliveries.at(-1)?.reply_markup)).toContain(
-      'https://wartaq.example/authorize',
+      'https://ashbal.example/authorize',
     )
     worker.store.set('credentials:123', {
       access_token: 'synthetic',
@@ -461,7 +461,7 @@ test('private updates use bound, single-use choices and never replay a duplicate
 
 test.each(['en', 'ar'])('phone button accepts its own native contact in %s', async (lang) => {
   const { createWorker } = await import('../telegram/runtime')
-  const directory = mkdtempSync(join(tmpdir(), 'wartaq-phone-'))
+  const directory = mkdtempSync(join(tmpdir(), 'ashbal-phone-'))
   const messages: Record<string, unknown>[] = []
   const requests: Record<string, unknown>[] = []
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -469,15 +469,15 @@ test.each(['en', 'ar'])('phone button accepts its own native contact in %s', asy
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
     if (url.endsWith('/.well-known/oauth-protected-resource/mcp'))
       return Response.json({
-        resource: 'https://wartaq.example/mcp',
-        authorization_servers: ['https://wartaq.example/api/auth'],
+        resource: 'https://ashbal.example/mcp',
+        authorization_servers: ['https://ashbal.example/api/auth'],
       })
     if (url.includes('/.well-known/oauth-authorization-server'))
       return Response.json({
-        issuer: 'https://wartaq.example/api/auth',
-        authorization_endpoint: 'https://wartaq.example/authorize',
-        token_endpoint: 'https://wartaq.example/token',
-        registration_endpoint: 'https://wartaq.example/register',
+        issuer: 'https://ashbal.example/api/auth',
+        authorization_endpoint: 'https://ashbal.example/authorize',
+        token_endpoint: 'https://ashbal.example/token',
+        registration_endpoint: 'https://ashbal.example/register',
       })
     if (url.endsWith('/register')) return Response.json({ client_id: 'client' })
     if (url.endsWith('/api/telegram/student')) {
@@ -503,7 +503,7 @@ test.each(['en', 'ar'])('phone button accepts its own native contact in %s', asy
   }
   const worker = createWorker({
     TELEGRAM_BOT_TOKEN: 'synthetic',
-    WARTAQI_ORIGIN: 'https://wartaq.example',
+    ASHBAL_ORIGIN: 'https://ashbal.example',
     TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
     TELEGRAM_DB_PATH: join(directory, 'bot.sqlite'),
     TELEGRAM_STORAGE_KEY: Buffer.alloc(32, 7).toString('base64'),
@@ -579,7 +579,7 @@ test.each(['en', 'ar'])('phone button accepts its own native contact in %s', asy
     expect(worker.store.get('phone:123')).toBeNull()
     await send(13, '/unlink')
     expect(requests.at(-1)?.action).toBe('unlink')
-    await send(14, '/sharephone@WartaqBot')
+    await send(14, '/sharephone@AshbalBot')
     expect(messages.at(-1)?.reply_markup).toMatchObject({ keyboard: [[{ request_contact: true }]] })
     await share(15, { phone_number: '963991234567', user_id: 123 })
     expect(requests.filter((request) => request.action === 'login-phone')).toHaveLength(2)
@@ -591,7 +591,7 @@ test.each(['en', 'ar'])('phone button accepts its own native contact in %s', asy
 
 test.each(['en', 'ar'])('phone denial and browser recovery in %s', async (lang) => {
   const { createWorker } = await import('../telegram/runtime')
-  const directory = mkdtempSync(join(tmpdir(), 'wartaq-recovery-'))
+  const directory = mkdtempSync(join(tmpdir(), 'ashbal-recovery-'))
   const messages: Record<string, unknown>[] = []
   let discoveryFails = true
   let discoveryCalls = 0
@@ -603,16 +603,16 @@ test.each(['en', 'ar'])('phone denial and browser recovery in %s', async (lang) 
       discoveryCalls++
       if (discoveryFails) return new Response(null, { status: 503 })
       return Response.json({
-        resource: 'https://wartaq.example/mcp',
-        authorization_servers: ['https://wartaq.example/api/auth'],
+        resource: 'https://ashbal.example/mcp',
+        authorization_servers: ['https://ashbal.example/api/auth'],
       })
     }
     if (url.includes('/.well-known/oauth-authorization-server'))
       return Response.json({
-        issuer: 'https://wartaq.example/api/auth',
-        authorization_endpoint: 'https://wartaq.example/authorize',
-        token_endpoint: 'https://wartaq.example/token',
-        registration_endpoint: 'https://wartaq.example/register',
+        issuer: 'https://ashbal.example/api/auth',
+        authorization_endpoint: 'https://ashbal.example/authorize',
+        token_endpoint: 'https://ashbal.example/token',
+        registration_endpoint: 'https://ashbal.example/register',
       })
     if (url.endsWith('/register')) return Response.json({ client_id: 'client' })
     if (url.endsWith('/token'))
@@ -630,7 +630,7 @@ test.each(['en', 'ar'])('phone denial and browser recovery in %s', async (lang) 
   }
   const worker = createWorker({
     TELEGRAM_BOT_TOKEN: 'synthetic',
-    WARTAQI_ORIGIN: 'https://wartaq.example',
+    ASHBAL_ORIGIN: 'https://ashbal.example',
     TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
     TELEGRAM_DB_PATH: join(directory, 'bot.sqlite'),
     TELEGRAM_STORAGE_KEY: Buffer.alloc(32, 7).toString('base64'),

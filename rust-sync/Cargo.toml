@@ -1,5 +1,5 @@
 [package]
-name = "wartaq-workspace-relay"
+name = "ashbal-workspace-relay"
 version = "0.1.0"
 edition = "2024"
 
@@ -26,4 +26,4 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["compression-gzip"] }
 unicode-normalization = "0.1"
 url = "2"
-wartaq-common = { path = "../rust-common" }
+ashbal-common = { path = "../rust-common" }

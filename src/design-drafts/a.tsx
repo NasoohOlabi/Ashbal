@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { WartaqLogo } from '../brand/components'
+import { AshbalLogo } from '../brand/components'
 import { brandAsset } from '../brand/assets'
 import { draftStudents, draftStatuses, type DraftProps } from './shared'
 import './a.css'
@@ -50,14 +50,14 @@ export function CourtyardDraft({ language }: DraftProps) {
   }
 
   return (
-    <div className="wartaq-a" dir={ar ? 'rtl' : 'ltr'}>
+    <div className="ashbal-a" dir={ar ? 'rtl' : 'ltr'}>
       <header className="a-header">
         <button
           className="a-logo"
           onClick={() => chooseStage('welcome')}
           aria-label={t('العودة للبداية', 'Back to welcome')}
         >
-          <WartaqLogo />
+          <AshbalLogo />
         </button>
         <nav aria-label={t('أقسام التصميم', 'Design sections')}>
           {stages.map((item) => (
@@ -109,7 +109,7 @@ export function CourtyardDraft({ language }: DraftProps) {
               <img src={brandAsset('hero-illustration.svg')} alt="" />
             </div>
             <div className="a-entrance-caption">
-              <span>{t('وَارْتَق', 'WARTAQ')}</span>
+              <span>{t('وَارْتَق', 'ASHBAL')}</span>
               <span>{t('للحلقات وأهلها', 'For the halaqa community')}</span>
             </div>
           </div>
@@ -362,7 +362,7 @@ export function CourtyardDraft({ language }: DraftProps) {
         </main>
       )}
       <footer className="a-footer">
-        <span>{t('وَارْتَق', 'Wartaq')}</span>
+        <span>{t('وَارْتَق', 'Ashbal')}</span>
         <span>{t('تصميم تجريبي ببيانات غير حقيقية', 'Design preview with sample data')}</span>
       </footer>
     </div>

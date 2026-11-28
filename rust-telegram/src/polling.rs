@@ -159,7 +159,7 @@ mod tests {
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let telegram = Telegram::new("test", format!("http://{address}/").parse()?)?;
         let path = std::env::temp_dir().join(format!(
-            "wartaq-poll-{}-{}.sqlite",
+            "ashbal-poll-{}-{}.sqlite",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
         ));

@@ -10,7 +10,7 @@ import {
   useQueryState,
   type Tab,
 } from './queryState'
-import { WartaqIcon, WartaqLogo } from './brand/components'
+import { AshbalIcon, AshbalLogo } from './brand/components'
 
 const tabs: { id: Exclude<Tab, 'dashboard'>; label: TranslationKey }[] = [
   { id: 'attendance', label: 'Attendance' },
@@ -69,7 +69,9 @@ export function WorkspaceNavigation({
     'invitation-message',
   ].includes(query.view)
   const notebookActive = query.view === 'notebook' || (studentSubview && !query.courseView)
-  const courseNumber = courseName?.match(/^وارتق\s+([0-9\u0660-\u0669\u06f0-\u06f9]+)$/u)?.[1]
+  const courseNumber = courseName?.match(
+    /^(?:أشبال|وارتق)\s+([0-9\u0660-\u0669\u06f0-\u06f9]+)$/u,
+  )?.[1]
   const switcher = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     function dismiss(event: MouseEvent | KeyboardEvent) {
@@ -108,7 +110,7 @@ export function WorkspaceNavigation({
               <ArrowLeft className="icon-directional" size={24} aria-hidden="true" />
             </button>
           )}
-          <WartaqLogo />
+          <AshbalLogo />
         </div>
         <ProfileMenu
           profile={profile}
@@ -234,7 +236,7 @@ export function WorkspaceNavigation({
               aria-current={query.view !== 'profile' ? 'page' : undefined}
               onClick={() => returnToParent({ view: 'notebook' })}
             >
-              <WartaqIcon name="attendance" />
+              <AshbalIcon name="attendance" />
               <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
             </button>
             <button
@@ -313,7 +315,7 @@ export function WorkspaceNavigation({
                     )
                   }
                 >
-                  <WartaqIcon name={tab.id === 'roster' ? 'students' : tab.id} />
+                  <AshbalIcon name={tab.id === 'roster' ? 'students' : tab.id} />
                   <span className={tab.id === 'attendance' ? 'workspace-tab-long' : undefined}>
                     {t(tab.label)}
                   </span>

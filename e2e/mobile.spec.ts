@@ -133,7 +133,7 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
   } finally {
     delivery.resolve()
   }
-  await expect(status.filter({ hasText: 'قبلت وارتقِ التغييرات.' })).toBeVisible()
+  await expect(status.filter({ hasText: 'قبلت أشبال التغييرات.' })).toBeVisible()
   await page
     .getByRole('row')
     .filter({ hasText: longName })

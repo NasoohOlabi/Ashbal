@@ -1,16 +1,16 @@
 param(
-    [string]$ControlImage = 'wartaq-perf:candidate',
-    [string]$CandidateImage = 'wartaq-perf:candidate',
+    [string]$ControlImage = 'ashbal-perf:candidate',
+    [string]$CandidateImage = 'ashbal-perf:candidate',
     [ValidatePattern('^[a-z0-9-]+$')][string]$Label = 'runtime-aa',
     [switch]$KeepRunning
 )
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot/../..").Path
-$database = 'wartaq-perf-db'
+$database = 'ashbal-perf-db'
 $targets = @(
-    @{ name = 'wartaq-pair-control'; db = 'wartaq_pair_control'; port = 48717; image = $ControlImage },
-    @{ name = 'wartaq-pair-candidate'; db = 'wartaq_pair_candidate'; port = 48727; image = $CandidateImage }
+    @{ name = 'ashbal-pair-control'; db = 'ashbal_pair_control'; port = 48717; image = $ControlImage },
+    @{ name = 'ashbal-pair-candidate'; db = 'ashbal_pair_candidate'; port = 48727; image = $CandidateImage }
 )
 $created = @()
 $started = @()
@@ -29,12 +29,12 @@ foreach ($target in $targets) {
 try {
     foreach ($target in $targets) {
         $origin = "http://127.0.0.1:$($target.port)"
-        Invoke-PairDocker exec $database createdb -U postgres -T wartaq_perf_small $target.db
+        Invoke-PairDocker exec $database createdb -U postgres -T ashbal_perf_small $target.db
         $created += $target
         $secret = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
-        Invoke-PairDocker run --detach --rm --name $target.name --network wartaq-perf-lab --cpus 1.0 --memory 512m `
+        Invoke-PairDocker run --detach --rm --name $target.name --network ashbal-perf-lab --cpus 1.0 --memory 512m `
             -p "127.0.0.1:$($target.port):3000" -e "BETTER_AUTH_URL=$origin" -e "WORKSPACE_ORIGIN=$origin" `
-            -e "DATABASE_URL=postgres://postgres@wartaq-perf-db:5432/$($target.db)" -e "BETTER_AUTH_SECRET=$secret" $target.image
+            -e "DATABASE_URL=postgres://postgres@ashbal-perf-db:5432/$($target.db)" -e "BETTER_AUTH_SECRET=$secret" $target.image
         $started += $target
         curl.exe --retry 12 --retry-delay 1 --retry-all-errors -fsS "$origin/health"
         if ($LASTEXITCODE) { throw "Health check failed for $($target.name)." }

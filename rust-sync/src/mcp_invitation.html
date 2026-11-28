@@ -27,7 +27,7 @@
     <button id="open" disabled>Open private invitation</button>
     <p id="status" role="status" hidden></p>
     <script>
-      const origin = WARTAQ_ORIGIN
+      const origin = ASHBAL_ORIGIN
       const openButton = document.getElementById('open')
       const status = document.getElementById('status')
       let url = ''
@@ -49,7 +49,7 @@
           send({ method: 'ui/notifications/initialized' })
           resize()
         }
-        if (message.id === 2 && message.error) showStatus('Open the Wartaq link in the chat.')
+        if (message.id === 2 && message.error) showStatus('Open the Ashbal link in the chat.')
         if (message.method === 'ui/resource-teardown') send({ id: message.id, result: {} })
         if (message.method !== 'ui/notifications/tool-result') return
         url = ''
@@ -81,7 +81,7 @@
         id: 1,
         method: 'ui/initialize',
         params: {
-          appInfo: { name: 'Wartaq invitation', version: '1.0.0' },
+          appInfo: { name: 'Ashbal invitation', version: '1.0.0' },
           appCapabilities: {},
           protocolVersion: '2026-01-26',
         },

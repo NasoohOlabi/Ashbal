@@ -53,26 +53,26 @@ export function linkPage(code: string) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Connect Wartaq</title>
+  <title>Connect Ashbal</title>
   <style>${styles}</style>
 </head>
 <body>
   <main>
     <div class="mark" aria-hidden="true"></div>
     <section>
-      <h1>Connect Wartaq</h1>
-      <p>Copy the code, then paste and send it in your private WartaqBot chat. Keep it private.</p>
+      <h1>Connect Ashbal</h1>
+      <p>Copy the code, then paste and send it in your private AshbalBot chat. Keep it private.</p>
     </section>
     <section class="arabic" lang="ar" dir="rtl">
-      <h2>ربط وارتق</h2>
-      <p>انسخ الرمز، ثم الصقه وأرسله في محادثتك الخاصة مع بوت وارتق. لا تشاركه مع أحد.</p>
+      <h2>ربط أشبال</h2>
+      <p>انسخ الرمز، ثم الصقه وأرسله في محادثتك الخاصة مع بوت أشبال. لا تشاركه مع أحد.</p>
     </section>
     <div class="code" dir="ltr">
       <span id="link-code"><strong>${code}</strong></span>
       <button id="copy-code" type="button" hidden>Copy code · <span lang="ar" dir="rtl">نسخ الرمز</span></button>
       <p id="copy-status" role="status"></p>
     </div>
-    <a href="https://t.me/WartaqBot?start=link">Open Telegram · <span lang="ar" dir="rtl">فتح تيليغرام</span></a>
+    <a href="https://t.me/AshbalBot?start=link">Open Telegram · <span lang="ar" dir="rtl">فتح تيليغرام</span></a>
   </main>
   <script>${script}</script>
 </body>

@@ -16,14 +16,14 @@
   --dark-excused: #efc17e;
 }
 :root[data-theme='dark'] body,
-:root[data-theme='dark'] .wartaq-home,
+:root[data-theme='dark'] .ashbal-home,
 :root[data-theme='dark'] .workspace,
 :root[data-theme='dark'] .workspace-loading {
   background: var(--dark-page);
   color: var(--dark-text);
 }
-:root[data-theme='dark'] .wartaq-site {
-  --wartaq-deep: var(--dark-text);
+:root[data-theme='dark'] .ashbal-site {
+  --ashbal-deep: var(--dark-text);
 }
 :root[data-theme='dark'] .workspace-rail,
 :root[data-theme='dark'] .workspace-loading aside,
@@ -103,9 +103,9 @@
 :root[data-theme='dark'] .home-faq p {
   color: var(--dark-muted);
 }
-:root[data-theme='dark'] .wartaq-home h1,
-:root[data-theme='dark'] .wartaq-home h2,
-:root[data-theme='dark'] .wartaq-home h3,
+:root[data-theme='dark'] .ashbal-home h1,
+:root[data-theme='dark'] .ashbal-home h2,
+:root[data-theme='dark'] .ashbal-home h3,
 :root[data-theme='dark'] .workspace-welcome h1,
 :root[data-theme='dark'] .workspace-count strong,
 :root[data-theme='dark'] .workspace-context h2,

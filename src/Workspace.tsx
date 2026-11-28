@@ -125,8 +125,8 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
               <main id="main-content" tabIndex={-1} className="workspace-main">
                 <p role="status">
                   {language === 'ar'
-                    ? 'اتصل بوارتق لفتح هذه الصفحة.'
-                    : 'Connect to Wartaq to open this page.'}
+                    ? 'اتصل بأشبال لفتح هذه الصفحة.'
+                    : 'Connect to Ashbal to open this page.'}
                 </p>
                 <button className="secondary" onClick={cached.reconnect}>
                   {t('Try again')}
@@ -473,8 +473,8 @@ function Notebook({
           {offlineNotice}
           <p>
             {language === 'ar'
-              ? 'اتصل بوارتق لفتح هذه الصفحة.'
-              : 'Connect to Wartaq to open this page.'}
+              ? 'اتصل بأشبال لفتح هذه الصفحة.'
+              : 'Connect to Ashbal to open this page.'}
           </p>
         </main>
       </div>

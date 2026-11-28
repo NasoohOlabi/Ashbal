@@ -122,7 +122,7 @@ live(
       }
       worker = createWorker({
         TELEGRAM_BOT_TOKEN: 'synthetic',
-        WARTAQI_ORIGIN: 'https://app.example',
+        ASHBAL_ORIGIN: 'https://app.example',
         TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
         TELEGRAM_DB_PATH: ':memory:',
         TELEGRAM_STORAGE_KEY: randomBytes(32).toString('base64'),

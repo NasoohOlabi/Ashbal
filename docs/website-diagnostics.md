@@ -1,6 +1,6 @@
 # Website telemetry retirement
 
-Wartaq no longer collects website journeys, click or write outcomes, Core Web Vitals, browser errors, or session recordings. Old Diagnostics bookmarks open Settings.
+Ashbal no longer collects website journeys, click or write outcomes, Core Web Vitals, browser errors, or session recordings. Old Diagnostics bookmarks open Settings.
 
 Both backend implementations return HTTP 400 for same-origin uploads from older tabs so those clients discard their queued telemetry. The obsolete read routes return 404. Rust serves those responses directly in production, keeping the compatibility process asleep. Telegram conversation troubleshooting remains available in Administrator Settings.
 

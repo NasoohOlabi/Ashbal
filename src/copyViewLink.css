@@ -100,7 +100,7 @@
 }
 
 @media (max-width: 700px) {
-  .wartaq-site:has(.workspace-rail) .copy-view-link {
+  .ashbal-site:has(.workspace-rail) .copy-view-link {
     inset-block-end: calc(72px + env(safe-area-inset-bottom));
   }
 }

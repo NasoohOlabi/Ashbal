@@ -18,7 +18,7 @@ if ('prism-ml/bonsai-27b' -notin @($models.data.id)) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$containerName = 'wartaq-agent-test-' + [guid]::NewGuid().ToString('N')
+$containerName = 'ashbal-agent-test-' + [guid]::NewGuid().ToString('N')
 $reportPath = Join-Path ([IO.Path]::GetTempPath()) "$containerName.json"
 $containerId = $null
 $variables = @('DATABASE_URL_UNPOOLED', 'TEST_RAILWAY_DATABASE_URL', 'TEST_LM_STUDIO_ORIGIN', 'TEST_TELEGRAM_AGENT_QUESTION')

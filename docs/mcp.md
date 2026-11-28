@@ -1,8 +1,8 @@
-# Wartaq MCP
+# Ashbal MCP
 
-1. Add **Wartaq** as a remote **Streamable HTTP** server in your MCP client. Use `https://wartaqi.up.railway.app/mcp` and choose **OAuth**.
-2. In the Wartaq browser window, choose the intended account or sign in with its verified phone number and password. For a new invitation, follow **Finish account setup in Wartaq**, choose your password privately, then return to the connection window.
-3. Approve the requested scopes. Ask “Which Wartaq account am I using?” to check the connection with `get_account`. Students can then ask for their attendance. Staff can ask “Which courses can I open?”
+1. Add **Ashbal** as a remote **Streamable HTTP** server in your MCP client. Use `https://ashbal.up.railway.app/mcp` and choose **OAuth**.
+2. In the Ashbal browser window, choose the intended account or sign in with its verified phone number and password. For a new invitation, follow **Finish account setup in Ashbal**, choose your password privately, then return to the connection window.
+3. Approve the requested scopes. Ask “Which Ashbal account am I using?” to check the connection with `get_account`. Students can then ask for their attendance. Staff can ask “Which courses can I open?”
 
 The client lists tools for the current role and scopes. If a tool is missing, check the account, finish any pending invitation setup, and refresh the client’s tool list. Reconnect to grant a different set of scopes or use a different account.
 
@@ -12,9 +12,9 @@ The client lists tools for the current role and scopes. If a tool is missing, ch
 | ---------------- | ----------------------------------------------------------------------------------------------------- |
 | `mcp:read`       | View your account and the records and reports available to your role.                                 |
 | `mcp:write`      | Make the changes available to your role. Admin mutations and offline conflict checks use both scopes. |
-| `offline_access` | Refresh access while the originating Wartaq session remains valid.                                    |
+| `offline_access` | Refresh access while the originating Ashbal session remains valid.                                    |
 
-Teachers can read and edit attendance, notebook notes and profile fields for active assigned students. Students see their own effective attendance and can manage their own profile. Administrators manage accounts, the full student register, courses, enrollment, scores, thresholds, handbook receipt and final grade decisions. Only grant write access to a client you trust. Use Wartaq's Accounts screen to generate a password reset message privately.
+Teachers can read and edit attendance, notebook notes and profile fields for active assigned students. Students see their own effective attendance and can manage their own profile. Administrators manage accounts, the full student register, courses, enrollment, scores, thresholds, handbook receipt and final grade decisions. Only grant write access to a client you trust. Use Ashbal's Accounts screen to generate a password reset message privately.
 
 ## Website workflows
 
@@ -40,12 +40,12 @@ Use the browser for device account switching, password entry, appearance, instal
 
 ## Private invitation messages
 
-Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Wartaq link returned by the tool. On your phone or desktop browser, sign in as the same Wartaq administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only a link and its reference. Wartaq delivers the message directly to your signed-in browser.
+Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Ashbal link returned by the tool. On your phone or desktop browser, sign in as the same Ashbal administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only a link and its reference. Ashbal delivers the message directly to your signed-in browser.
 
 The link can reveal the message once within 15 minutes. Copy it before leaving the page. If the link is unavailable or the account was created before this feature, use **Settings → Accounts → Manage → Reset password** for the existing account to generate a fresh copyable message. This replaces the old password and revokes the recipient's sessions.
 
 ## Protocol and local verification
 
-The server supports OAuth authorization-code flow with S256 PKCE, HTTPS client ID metadata documents and dynamic client registration. It advertises the issuer through protected-resource metadata, binds access tokens to `/mcp`, supports DPoP and rotating refresh tokens, and accepts token revocation. Signing out of the originating Wartaq session ends the connection. Role and roster changes apply on the next call.
+The server supports OAuth authorization-code flow with S256 PKCE, HTTPS client ID metadata documents and dynamic client registration. It advertises the issuer through protected-resource metadata, binds access tokens to `/mcp`, supports DPoP and rotating refresh tokens, and accepts token revocation. Signing out of the originating Ashbal session ends the connection. Role and roster changes apply on the next call.
 
 For a local client, use the configured web origin followed by `/mcp`. Apply the Railway Auth and application migrations to a disposable database, set `TEST_RAILWAY_DATABASE_URL`, and run `npm test -- tests/mcp-integration.test.ts`. This exercises OAuth, the tools exposed to each role, pending setup, phone replacement, reports and private invitation redemption. The focused `tests/mcp-*.test.ts` suites also exercise the SDK with synthetic notebook records. `e2e/mcp-consent.spec.ts` checks the setup handoff and `e2e/invitations.spec.ts` checks the private viewer and clipboard in English and Arabic. Use synthetic accounts and keep traces off for live authentication.

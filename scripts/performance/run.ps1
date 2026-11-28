@@ -12,12 +12,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot/../..").Path
-$templateDatabase = 'wartaq-perf-db'
-$labDatabase = if ($IsolateDatabase) { 'wartaq-perf-run-db' } else { $templateDatabase }
-$labWeb = 'wartaq-perf-web'
+$templateDatabase = 'ashbal-perf-db'
+$labDatabase = if ($IsolateDatabase) { 'ashbal-perf-run-db' } else { $templateDatabase }
+$labWeb = 'ashbal-perf-web'
 $shortLabel = $Label.Replace('-', '_')
-$copy = "wartaq_run_$shortLabel"
-$template = if ($Fixture -eq 'small') { 'wartaq_perf_small' } else { 'wartaq_perf' }
+$copy = "ashbal_run_$shortLabel"
+$template = if ($Fixture -eq 'small') { 'ashbal_perf_small' } else { 'ashbal_perf' }
 
 function Invoke-LabDocker {
     & docker @args
@@ -37,7 +37,7 @@ $ownsDatabase = $false
 $dumpPath = ".artifacts/performance/$Label-fixture.dump"
 try {
     if ($IsolateDatabase) {
-        Invoke-LabDocker run --detach --rm --name $labDatabase --network wartaq-perf-lab --cpus 1.0 --memory 512m `
+        Invoke-LabDocker run --detach --rm --name $labDatabase --network ashbal-perf-lab --cpus 1.0 --memory 512m `
             -e 'POSTGRES_HOST_AUTH_METHOD=trust' -e "POSTGRES_DB=$copy" postgres:17
         $ownsDatabase = $true
         for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -46,23 +46,23 @@ try {
             Start-Sleep -Seconds 1
         }
         if ($LASTEXITCODE) { throw 'The isolated database did not start.' }
-        Invoke-LabDocker exec $templateDatabase pg_dump -U postgres -Fc -f /tmp/wartaq-fixture.dump $template
-        Invoke-LabDocker cp "$($templateDatabase):/tmp/wartaq-fixture.dump" $dumpPath
-        Invoke-LabDocker cp $dumpPath "$($labDatabase):/tmp/wartaq-fixture.dump"
-        Invoke-LabDocker exec $labDatabase pg_restore -U postgres -d $copy --exit-on-error /tmp/wartaq-fixture.dump
+        Invoke-LabDocker exec $templateDatabase pg_dump -U postgres -Fc -f /tmp/ashbal-fixture.dump $template
+        Invoke-LabDocker cp "$($templateDatabase):/tmp/ashbal-fixture.dump" $dumpPath
+        Invoke-LabDocker cp $dumpPath "$($labDatabase):/tmp/ashbal-fixture.dump"
+        Invoke-LabDocker exec $labDatabase pg_restore -U postgres -d $copy --exit-on-error /tmp/ashbal-fixture.dump
     } else {
         Invoke-LabDocker exec $labDatabase createdb -U postgres -T $template $copy
         $ownsDatabase = $true
     }
     foreach ($migration in $Migrations) {
-        Invoke-LabDocker cp (Resolve-Path -LiteralPath $migration).Path "$($labDatabase):/tmp/wartaq-run-migration.sql"
-        Invoke-LabDocker exec $labDatabase psql -U postgres -d $copy -v ON_ERROR_STOP=1 -q -f /tmp/wartaq-run-migration.sql
+        Invoke-LabDocker cp (Resolve-Path -LiteralPath $migration).Path "$($labDatabase):/tmp/ashbal-run-migration.sql"
+        Invoke-LabDocker exec $labDatabase psql -U postgres -d $copy -v ON_ERROR_STOP=1 -q -f /tmp/ashbal-run-migration.sql
     }
     if ($ReclaimEvents) {
         Invoke-LabDocker exec $labDatabase psql -U postgres -d $copy -v ON_ERROR_STOP=1 -q -c 'VACUUM (FULL, ANALYZE) public.events'
     }
     $runArgs = @(
-        'run', '--detach', '--rm', '--name', $labWeb, '--network', 'wartaq-perf-lab',
+        'run', '--detach', '--rm', '--name', $labWeb, '--network', 'ashbal-perf-lab',
         '--cpus', '1.0', '--memory', '512m', '-p', "127.0.0.1:$($AppPort):3000",
         '-e', "DATABASE_URL=postgres://postgres@$($labDatabase):5432/$copy",
         '-e', "BETTER_AUTH_URL=http://127.0.0.1:$ProxyPort",
@@ -71,8 +71,8 @@ try {
     Invoke-LabDocker @runArgs
     curl.exe --retry 10 --retry-delay 1 --retry-all-errors -fsS "http://127.0.0.1:$AppPort/health"
     if ($LASTEXITCODE) { throw 'The application failed its local Docker health check.' }
-    $env:WARTAQ_PERF_WEB = $labWeb
-    $env:WARTAQ_PERF_DB = $labDatabase
+    $env:ASHBAL_PERF_WEB = $labWeb
+    $env:ASHBAL_PERF_DB = $labDatabase
     if ($Mode -eq 'stress') {
         node scripts/performance/stress.mjs $Label $ProxyPort $AppPort
     } else {

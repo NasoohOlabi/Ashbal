@@ -96,7 +96,7 @@ jobs:
           --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -t wartaq-web .
+      - run: docker build -t ashbal-web .
       - name: Serve React, notebook APIs and OAuth from the Rust executable
         env:
           DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
@@ -105,8 +105,8 @@ jobs:
         run: |
           for migration in railway/*.sql neon/*.sql; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$migration"; done
           export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
-          docker run -d --name wartaq-web --network host -e DATABASE_URL -e BETTER_AUTH_SECRET -e BETTER_AUTH_URL -e PORT wartaq-web
-          docker exec wartaq-web sh -ec '! command -v node && ! command -v bun'
+          docker run -d --name ashbal-web --network host -e DATABASE_URL -e BETTER_AUTH_SECRET -e BETTER_AUTH_URL -e PORT ashbal-web
+          docker exec ashbal-web sh -ec '! command -v node && ! command -v bun'
           curl --retry 12 --retry-delay 1 --retry-all-errors -fsS "$BETTER_AUTH_URL/health" | jq -e '.ok == true'
           shell=$(curl -fsS "$BETTER_AUTH_URL/")
           asset=$(printf '%s\n' "$shell" | sed -n 's/.*src="\.\/\(assets\/[^"]*\.js\)".*/\1/p')
@@ -129,12 +129,12 @@ jobs:
         env:
           TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
         run: |
-          docker cp wartaq-web:/usr/local/bin/wartaq-web "$RUNNER_TEMP/wartaq-web"
-          docker cp wartaq-web:/app/dist ./dist
-          docker stop wartaq-web
-          export TEST_RUST_SYNC_BINARY="$RUNNER_TEMP/wartaq-web" TEST_RUST_BROWSER_BINARY="$RUNNER_TEMP/wartaq-web"
+          docker cp ashbal-web:/usr/local/bin/ashbal-web "$RUNNER_TEMP/ashbal-web"
+          docker cp ashbal-web:/app/dist ./dist
+          docker stop ashbal-web
+          export TEST_RUST_SYNC_BINARY="$RUNNER_TEMP/ashbal-web" TEST_RUST_BROWSER_BINARY="$RUNNER_TEMP/ashbal-web"
           npm test -- tests/rust-backend-parity.test.ts tests/sync-transport.test.ts
-          TEST_RUST_WEB_BINARY="$RUNNER_TEMP/wartaq-web" npm test -- tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
+          TEST_RUST_WEB_BINARY="$RUNNER_TEMP/ashbal-web" npm test -- tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           npx playwright install --with-deps chromium
           npx playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off

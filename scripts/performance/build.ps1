@@ -28,10 +28,10 @@ $buildContainerArgs = @(
     'run', '--rm', '--network', 'none',
     '--mount', "type=bind,source=$repoRoot,target=/source",
     '--mount', "type=bind,source=$cargoRegistry,target=/usr/local/cargo/registry",
-    '--mount', 'type=volume,source=wartaq-perf-rust-target,target=/target',
-    '-e', 'CARGO_TARGET_DIR=/target', '-e', "WARTAQ_STAGE=/source/.artifacts/performance/$stageName",
+    '--mount', 'type=volume,source=ashbal-perf-rust-target,target=/target',
+    '-e', 'CARGO_TARGET_DIR=/target', '-e', "ASHBAL_STAGE=/source/.artifacts/performance/$stageName",
     'rust:1.93-bookworm', 'sh', '-ec',
-    'cargo build --release --locked --offline --manifest-path /source/rust-sync/Cargo.toml; cp /target/release/wartaq-workspace-relay "$WARTAQ_STAGE/wartaq-web"'
+    'cargo build --release --locked --offline --manifest-path /source/rust-sync/Cargo.toml; cp /target/release/ashbal-workspace-relay "$ASHBAL_STAGE/ashbal-web"'
 )
 docker @buildContainerArgs
 if ($LASTEXITCODE) { throw 'The offline Rust release build failed.' }
@@ -41,9 +41,9 @@ FROM debian:bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production ASSET_DIR=/app/dist PORT=3000
 COPY dist ./dist
-COPY --chmod=755 wartaq-web /usr/local/bin/wartaq-web
+COPY --chmod=755 ashbal-web /usr/local/bin/ashbal-web
 USER 65532:65532
-CMD ["wartaq-web"]
+CMD ["ashbal-web"]
 '@ | Set-Content -Encoding Ascii -LiteralPath "$stagePath/Dockerfile"
 docker build --network none -t $Tag $stagePath
 if ($LASTEXITCODE) { throw 'The benchmark Docker image did not build.' }

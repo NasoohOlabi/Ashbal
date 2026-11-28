@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @import './brand/index.css';
 @theme {
-  --font-sans: 'Wartaq Plex Arabic', 'Wartaq Plex', sans-serif;
+  --font-sans: 'Ashbal Plex Arabic', 'Ashbal Plex', sans-serif;
 }
 @layer base {
   body {

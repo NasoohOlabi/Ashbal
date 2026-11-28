@@ -511,7 +511,7 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile')
-  const courseName = 'وارتق 5'
+  const courseName = 'أشبال 5'
   const { writes, snapshot } = await syntheticTables(page, 'administrator', courseName)
   const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
   if (!profileStudent) throw new Error('Synthetic profile student is missing')
@@ -597,7 +597,7 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
     const backName = ar ? 'العودة إلى الطلاب' : 'Back to students'
     const back = page.getByRole('button', { name: backName, exact: true })
     const appBar = page.locator('.workspace-brand')
-    const logo = appBar.locator('.wartaq-logo')
+    const logo = appBar.locator('.ashbal-logo')
     await expect(appBar.getByRole('button', { name: backName, exact: true })).toBeVisible()
     await expect(back).toHaveCount(1)
     await expect(back).toHaveAttribute('title', backName)

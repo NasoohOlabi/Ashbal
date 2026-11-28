@@ -7,5 +7,5 @@ RUN cargo build --release --locked
 
 FROM debian:bookworm-slim
 WORKDIR /app
-COPY --from=build /app/rust-telegram/target/release/wartaq-telegram /usr/local/bin/wartaq-telegram
-CMD ["wartaq-telegram"]
+COPY --from=build /app/rust-telegram/target/release/ashbal-telegram /usr/local/bin/ashbal-telegram
+CMD ["ashbal-telegram"]

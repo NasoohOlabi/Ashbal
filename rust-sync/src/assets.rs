@@ -245,7 +245,7 @@ mod tests {
     }
     #[test]
     fn negotiates_precompressed_assets() {
-        let root = std::env::temp_dir().join(format!("wartaq-compressed-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("ashbal-compressed-{}", std::process::id()));
         std::fs::create_dir_all(root.join("assets")).unwrap();
         std::fs::write(root.join("assets/app-abcdef12.js"), "original").unwrap();
         std::fs::write(root.join("assets/app-abcdef12.js.br"), "brotli").unwrap();
@@ -295,7 +295,7 @@ mod tests {
     }
     #[test]
     fn responses_have_expected_status_and_headers() {
-        let root = std::env::temp_dir().join(format!("wartaq-assets-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("ashbal-assets-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("index.html"), "hello").unwrap();
         let mut headers = HeaderMap::new();
