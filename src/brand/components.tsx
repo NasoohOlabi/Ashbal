@@ -1,19 +1,20 @@
 import { brandAsset } from './assets'
 
-export function AshbalLogo() {
+export function AshbalLogo({ markOnly = false }: { markOnly?: boolean }) {
+  const alt = markOnly ? 'أشبال' : ''
   return (
     <span className="ashbal-logo" lang="ar" dir="rtl">
-      <span>أشبال</span>
+      {!markOnly && <span>أشبال</span>}
       <img
         className="ashbal-mark ashbal-mark-light"
         src={brandAsset('mark-light.png')}
-        alt=""
+        alt={alt}
         loading="lazy"
       />
       <img
         className="ashbal-mark ashbal-mark-dark"
         src={brandAsset('mark-dark.png')}
-        alt=""
+        alt={alt}
         loading="lazy"
       />
     </span>

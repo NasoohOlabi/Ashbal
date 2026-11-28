@@ -3010,3 +3010,9 @@ The owner asked to open a PR and deploy the light and Arabic defaults. Productio
 The owner reported that Student information still showed a level. The website now uses the assigned group name in student profiles, registers, attendance, course management, points, downloads and the student portal. Staff manage membership through Settings → Groups. Course closure saves the course status, and new enrollment leaves the historic field blank. Existing records stay readable by older integrations and backups.
 
 Synthetic English and Arabic browser fixtures separate named assignments from historical values. Disposable PostgreSQL verified course closure, enrollment retries and the export filter. The PR records hosted checks and exact-main Railway verification.
+
+## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Update the workspace logo
+
+The owner asked for separate light and dark logos, a larger mark and removal of the extra «أشبال» label in the workspace header. The header now uses the existing artwork for each theme. A cream background gives the light mark contrast against the olive navigation, and the mark retains its accessible name. The sidebar navigation scrolls vertically when a short viewport would clip its destinations.
+
+The focused browser checks passed in English and Arabic on desktop, at 320px and 390px, and in short landscape with synthetic sessions. The regression check reproduced the extra label against the previous production bundle. The PR tracks the exact-main Railway deployment.

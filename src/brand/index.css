@@ -76,11 +76,11 @@
 }
 .ashbal-mark-dark,
 :root[data-theme='dark'] .ashbal-mark-light,
-:is(.home-header, .home-footer, .workspace-rail, .workspace-loading aside) .ashbal-mark-light {
+:is(.home-header, .home-footer, .workspace-loading aside) .ashbal-mark-light {
   display: none;
 }
 :root[data-theme='dark'] .ashbal-mark-dark,
-:is(.home-header, .home-footer, .workspace-rail, .workspace-loading aside) .ashbal-mark-dark {
+:is(.home-header, .home-footer, .workspace-loading aside) .ashbal-mark-dark {
   display: block;
 }
 @media (max-width: 700px) {
