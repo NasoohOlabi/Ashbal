@@ -5,7 +5,18 @@ import { formatLevel } from './levelFormat'
 import { PhoneNumber } from './PhoneNumber'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { ChevronDown, Copy, Pencil, RefreshCw, UserRoundPlus } from 'lucide-react'
+import { AlertDialog } from '@base-ui/react/alert-dialog'
+import {
+  ChevronDown,
+  Copy,
+  KeyRound,
+  Pencil,
+  RefreshCw,
+  Save,
+  Trash2,
+  UserRoundPlus,
+  UserRoundX,
+} from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { z } from 'zod'
 import {
@@ -396,10 +407,11 @@ export function AdminConsole({
                           account={account}
                           userId={userId}
                           students={board.students}
-                          busy={busy || offline}
+                          busy={busy}
                           offline={offline}
                           save={save}
                           ar={ar}
+                          onDeleted={() => setQuery({ account: '' })}
                           expanded
                         />
                       )
@@ -427,7 +439,7 @@ export function AdminConsole({
                           account={account}
                           userId={userId}
                           students={board.students}
-                          busy={busy || offline}
+                          busy={busy}
                           offline={offline}
                           save={save}
                           ar={ar}
@@ -608,6 +620,7 @@ function AccountForm({
   offline,
   save,
   ar,
+  onDeleted,
   expanded = false,
 }: {
   account: Account
@@ -618,6 +631,7 @@ function AccountForm({
   offline: boolean
   save: (path: string, body: unknown) => Promise<boolean>
   ar: boolean
+  onDeleted?: () => void
 }) {
   const [grantDraft, setGrantDraft] = useState<{
     role?: NonNullable<Account['role']>
@@ -625,8 +639,6 @@ function AccountForm({
     studentId?: string
     expires?: string
   }>({})
-  const [phoneDraft, setPhoneDraft] = useState<string | null>(null)
-  const verifiedPhone = phoneDraft ?? account.verifiedPhone ?? ''
   const role = grantDraft.role ?? account.role ?? 'teacher'
   const name = grantDraft.name ?? account.name
   const studentId = grantDraft.studentId ?? account.studentId ?? ''
@@ -634,7 +646,9 @@ function AccountForm({
     | { kind: 'idle' | 'pending' | 'failed' }
     | { kind: 'done'; credentials: z.infer<typeof neonAdminGeneratedPasswordResetResponseSchema> }
   >({ kind: 'idle' })
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const resetButton = useRef<HTMLButtonElement>(null)
+  const cancelDelete = useRef<HTMLButtonElement>(null)
   const phoneId = useId()
   const expires =
     grantDraft.expires ??
@@ -643,7 +657,18 @@ function AccountForm({
       const date = new Date(account.expiresAt)
       return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
     })()
-  const saving = busy || reset.kind === 'pending'
+  const saving = busy || offline || reset.kind === 'pending'
+  const saveLabel =
+    role === 'teacher'
+      ? ar
+        ? 'حفظ بيانات المعلم'
+        : 'Save teacher'
+      : ar
+        ? 'حفظ الحساب'
+        : 'Save account'
+  const resetLabel = ar ? 'إعادة تعيين كلمة المرور' : 'Reset password'
+  const disableLabel = ar ? 'تعطيل الوصول' : 'Disable access'
+  const deleteLabel = ar ? 'حذف الحساب' : 'Delete account'
   async function resetPassword() {
     if (offline) return
     setReset({ kind: 'pending' })
@@ -765,64 +790,38 @@ function AccountForm({
               />
             </label>
           )}
-          <button type="submit" className="primary" disabled={saving}>
-            {role === 'teacher'
-              ? ar
-                ? 'حفظ بيانات المعلم'
-                : 'Save teacher'
-              : ar
-                ? 'حفظ الحساب'
-                : 'Save account'}
+          <button
+            type="submit"
+            className="primary icon-button"
+            aria-label={saveLabel}
+            title={saveLabel}
+            disabled={saving}
+          >
+            <Save size={18} aria-hidden="true" />
           </button>
         </form>
         <div className="account-access">
           <div className="account-phone">
             <label htmlFor={phoneId}>{ar ? 'رقم هاتف الدخول' : 'Sign-in phone number'}</label>
-            <p className="muted" id={`${phoneId}-help`}>
-              {ar
-                ? 'تحقق من الرقم مع صاحب الحساب قبل تأكيده.'
-                : 'Check the number with the account holder before confirming.'}
-            </p>
-            <div className="account-phone-controls">
-              <input
-                id={phoneId}
-                type="tel"
-                dir="ltr"
-                value={verifiedPhone}
-                onChange={(event) => setPhoneDraft(event.target.value)}
-              />
-              <button
-                type="button"
-                className="secondary"
-                aria-describedby={`${phoneId}-help`}
-                disabled={saving || !account.active || !verifiedPhone.trim()}
-                onClick={() =>
-                  void save('/api/admin/accounts/verify-phone', {
-                    authUserId: account.authUserId,
-                    phone: verifiedPhone,
-                    phoneConfirmed: true,
-                  }).then((saved) => {
-                    if (saved) setPhoneDraft((draft) => (draft === phoneDraft ? null : draft))
-                  })
-                }
-              >
-                {ar ? 'تأكيد الرقم' : 'Confirm phone'}
-              </button>
-            </div>
+            <input id={phoneId} type="tel" dir="ltr" value={account.verifiedPhone ?? ''} readOnly />
           </div>
           <div className="account-access-actions">
             <button
               ref={resetButton}
               type="button"
-              className="secondary"
+              className="icon-button"
+              aria-label={resetLabel}
+              title={resetLabel}
               disabled={saving || !account.verifiedPhone}
               onClick={() => void resetPassword()}
             >
-              {ar ? 'إعادة تعيين كلمة المرور' : 'Reset password'}
+              <KeyRound size={18} aria-hidden="true" />
             </button>
             <button
               type="button"
-              className="secondary"
+              className="icon-button"
+              aria-label={disableLabel}
+              title={disableLabel}
               disabled={saving || !account.active}
               onClick={() =>
                 void save(
@@ -831,8 +830,67 @@ function AccountForm({
                 )
               }
             >
-              {ar ? 'تعطيل الوصول' : 'Disable access'}
+              <UserRoundX size={18} aria-hidden="true" />
             </button>
+            <AlertDialog.Root
+              open={deleteOpen}
+              onOpenChange={(open) => {
+                if (!busy) setDeleteOpen(open)
+              }}
+            >
+              <AlertDialog.Trigger
+                className="icon-button"
+                aria-label={deleteLabel}
+                title={deleteLabel}
+                disabled={saving}
+              >
+                <Trash2 size={18} aria-hidden="true" />
+              </AlertDialog.Trigger>
+              <AlertDialog.Portal>
+                <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/55" />
+                <AlertDialog.Popup
+                  className="grade-dialog fixed inset-0 z-50 h-fit rounded-xl"
+                  initialFocus={cancelDelete}
+                >
+                  <AlertDialog.Title className="text-lg font-semibold">
+                    {deleteLabel}
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="mt-2 break-words">
+                    {ar ? 'سيُحذف حساب' : 'This will delete the sign-in account for'}{' '}
+                    <bdi>{account.name}</bdi>.{' '}
+                    {ar
+                      ? 'ستبقى سجلات الحضور والملاحظات محفوظة.'
+                      : 'Attendance and notes will be kept.'}
+                  </AlertDialog.Description>
+                  <div className="role-actions mt-4">
+                    <AlertDialog.Close
+                      ref={cancelDelete}
+                      className="secondary min-h-11"
+                      disabled={busy}
+                    >
+                      {ar ? 'إلغاء' : 'Cancel'}
+                    </AlertDialog.Close>
+                    <button
+                      type="button"
+                      className="primary min-h-11"
+                      disabled={saving}
+                      onClick={() => {
+                        void save('/api/admin/accounts/delete', {
+                          authUserId: account.authUserId,
+                        }).then((saved) => {
+                          if (saved) {
+                            setDeleteOpen(false)
+                            onDeleted?.()
+                          }
+                        })
+                      }}
+                    >
+                      {deleteLabel}
+                    </button>
+                  </div>
+                </AlertDialog.Popup>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
           </div>
         </div>
         {reset.kind === 'failed' && (

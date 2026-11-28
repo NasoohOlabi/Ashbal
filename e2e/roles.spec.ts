@@ -307,6 +307,7 @@ test('Settings Teachers lists imported instructors and distinguishes approved ac
 test('administrator assigns roles and creates an assigned student', async ({ page }, testInfo) => {
   await mockAuth(page, adminId)
   const posts: { path: string; body: unknown }[] = []
+  const verifiedPhone = '+12025550150'
   let notebookReads = 0
   const board = {
     accounts: [
@@ -324,6 +325,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
         authUserId: teacherId,
         email: 'teacher@example.test',
         name: 'Synthetic Teacher',
+        verifiedPhone,
         role: 'teacher',
         active: true,
         expiresAt: null,
@@ -525,7 +527,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await navigation.getByRole('button', { name: 'Students' }).click()
   await expect(page.getByRole('heading', { name: 'Your students', exact: true })).toBeVisible()
   await page.goto(`${origin}/?page=app&view=settings&account=${teacherId}`)
-  await expect(page.getByText('Phone unavailable')).toBeVisible()
+  await expect(page.getByLabel('Sign-in phone number')).toHaveValue(verifiedPhone)
   await expect(page.getByLabel('Role')).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('Role')).toBeVisible()
@@ -684,28 +686,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   const teacher = page.locator('details').filter({ hasText: 'Synthetic Teacher' })
   await teacher.locator('summary').click()
   await expect(teacher.locator('summary')).toHaveCSS('outline-style', 'none')
-  const verifiedPhone = '+12025550150'
-  let verification: unknown
-  await page.route('**/api/admin/accounts/verify-phone', async (route) => {
-    verification = route.request().postDataJSON()
-    const savedTeacher = board.accounts.find((account) => account.authUserId === teacherId)
-    Object.assign(savedTeacher ?? {}, { verifiedPhone })
-    return route.fulfill({ json: board })
-  })
-  const verifyPhone = teacher.getByRole('button', { name: 'Confirm phone' })
-  await expect(verifyPhone).toBeDisabled()
-  const phoneInput = teacher.getByLabel('Sign-in phone number')
-  await phoneInput.fill(verifiedPhone)
-  await phoneInput.press('Enter')
-  expect(posts).toHaveLength(1)
-  expect(verification).toBeUndefined()
-  await verifyPhone.click()
-  await expect(teacher.locator('summary')).toContainText(verifiedPhone)
-  expect(verification).toEqual({
-    authUserId: teacherId,
-    phone: verifiedPhone,
-    phoneConfirmed: true,
-  })
+  await expect(teacher.getByRole('button', { name: 'Confirm phone' })).toHaveCount(0)
+  await expect(teacher.getByLabel('Sign-in phone number')).toHaveAttribute('readonly')
   const resetRequests: unknown[] = []
   const temporaryPassword = randomBytes(12).toString('base64url')
   await page.route('**/api/admin/accounts/reset-password-generated', async (route) => {
@@ -726,13 +708,26 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     const saveTeacher = teacher.getByRole('button', {
       name: arabic ? 'حفظ بيانات المعلم' : 'Save teacher',
     })
+    const deleteLabel = arabic ? 'حذف الحساب' : 'Delete account'
+    const deleteAccount = teacher.getByRole('button', { name: deleteLabel })
     for (const width of testInfo.project.name === 'mobile' ? [320, 390] : [1440]) {
       await page.setViewportSize({ width, height: 900 })
       await expect(saveTeacher).toBeVisible()
+      await expect(deleteAccount).toHaveAttribute('title', deleteLabel)
+      const box = await deleteAccount.boundingBox()
+      expect(box?.width).toBeGreaterThanOrEqual(44)
+      expect(box?.height).toBeGreaterThanOrEqual(44)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )
     }
+    await deleteAccount.click()
+    const confirmDelete = page.getByRole('alertdialog', { name: deleteLabel })
+    await expect(confirmDelete).toContainText('Synthetic Teacher')
+    await confirmDelete.getByRole('button', { name: arabic ? 'إلغاء' : 'Cancel' }).click()
+    await expect(confirmDelete).toHaveCount(0)
+    await expect(deleteAccount).toBeFocused()
+    expect(posts).toHaveLength(1)
     await teacher.screenshot({
       path: `.artifacts/verification/settings-teacher-${testInfo.project.name}-${arabic ? 'ar' : 'en'}.png`,
     })
@@ -801,7 +796,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   expect(resetRequests).toEqual([{ authUserId: teacherId }, { authUserId: teacherId }])
   await clickAccountAction(page, 'English')
   await clickAccountAction(page, 'Light')
-  await expect(teacher.getByLabel('Access')).toHaveCount(0)
+  await expect(teacher.getByLabel('Access', { exact: true })).toHaveCount(0)
   const expires = '2099-05-18T16:00'
   await teacher.getByLabel('Name', { exact: true }).fill('Updated Synthetic Teacher')
   await teacher.getByLabel('Expires (optional)').fill(expires)
@@ -1098,6 +1093,18 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
   await clickAccountAction(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  const deleteRequests: unknown[] = []
+  await page.route('**/api/admin/accounts/delete', async (route) => {
+    deleteRequests.push(route.request().postDataJSON())
+    board.accounts = board.accounts.filter((entry) => entry.authUserId !== teacherId)
+    return route.fulfill({ json: board })
+  })
+  await page.goto(`${origin}/?page=app&view=settings&account=${teacherId}`)
+  await page.getByRole('button', { name: 'Delete account' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete account' }).click()
+  await expect(page).not.toHaveURL(/account=/)
+  await expect(teacher).toHaveCount(0)
+  expect(deleteRequests).toEqual([{ authUserId: teacherId }])
   board.accounts.splice(1)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect(page.getByText('No other accounts.')).toBeVisible()
