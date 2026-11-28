@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@base-ui/react/button'
 import { ChevronsDown, RotateCw } from 'lucide-react'
 import { z } from 'zod'
+import { adjacentPageGroups, pageRange } from './pageRanges'
 import { accountFetch } from './accountRequest'
 import { useWorkspaceToast } from './useWorkspaceToast'
 
@@ -89,6 +90,17 @@ export function PointsRecords({ kind, userId, ar }: { kind: Kind; userId: string
       setLoading(false)
     }
   }
+  const groups = adjacentPageGroups(
+    records,
+    (record) => ('pageNumber' in record ? record.pageNumber : 0),
+    (a, b) =>
+      'pageNumber' in a &&
+      'pageNumber' in b &&
+      a.studentId === b.studentId &&
+      a.studentName === b.studentName &&
+      a.date === b.date &&
+      a.teacherName === b.teacherName,
+  )
   return (
     <div className="panel points-records">
       {loading && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
@@ -128,28 +140,39 @@ export function PointsRecords({ kind, userId, ar }: { kind: Kind; userId: string
             </tr>
           </thead>
           <tbody>
-            {records.map((record) => (
-              <tr key={record.id}>
-                <td data-label={tr('Student', 'الطالب')}>{record.studentName}</td>
-                <td data-label={tr('Date', 'التاريخ')}>{record.date}</td>
-                {kind !== 'cst' && (
-                  <td data-label={tr('Teacher', 'المعلم')}>{record.teacherName ?? '—'}</td>
-                )}
-                {'pageNumber' in record ? (
-                  <td data-label={tr('Page', 'الصفحة')}>{record.pageNumber}</td>
-                ) : 'points' in record ? (
-                  <>
-                    <td data-label={tr('Points', 'النقاط')}>{record.points}</td>
-                    <td data-label={tr('Reason', 'السبب')}>{record.reason}</td>
-                  </>
-                ) : (
-                  <>
-                    <td data-label={tr('Assessment', 'السبر')}>{record.sabr}</td>
-                    <td data-label={tr('Mark', 'العلامة')}>{record.mark ?? '—'}</td>
-                  </>
-                )}
-              </tr>
-            ))}
+            {groups.map((group) => {
+              const record = group[0]
+              const last = group[group.length - 1]
+              return (
+                <tr key={record.id}>
+                  <td data-label={tr('Student', 'الطالب')}>{record.studentName}</td>
+                  <td data-label={tr('Date', 'التاريخ')}>{record.date}</td>
+                  {kind !== 'cst' && (
+                    <td data-label={tr('Teacher', 'المعلم')}>{record.teacherName ?? '—'}</td>
+                  )}
+                  {'pageNumber' in record ? (
+                    <td data-label={tr('Page', 'الصفحة')}>
+                      <bdi dir="ltr">
+                        {pageRange(
+                          record.pageNumber,
+                          'pageNumber' in last ? last.pageNumber : record.pageNumber,
+                        )}
+                      </bdi>
+                    </td>
+                  ) : 'points' in record ? (
+                    <>
+                      <td data-label={tr('Points', 'النقاط')}>{record.points}</td>
+                      <td data-label={tr('Reason', 'السبب')}>{record.reason}</td>
+                    </>
+                  ) : (
+                    <>
+                      <td data-label={tr('Assessment', 'السبر')}>{record.sabr}</td>
+                      <td data-label={tr('Mark', 'العلامة')}>{record.mark ?? '—'}</td>
+                    </>
+                  )}
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       )}

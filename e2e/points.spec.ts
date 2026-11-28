@@ -15,7 +15,7 @@ const sheet = {
 async function pointsFixtures(page: Page, retryManual = false) {
   await mockSyntheticNotebook(page)
   const writes: unknown[] = []
-  const pages = [{ ...sheet, id: crypto.randomUUID(), pageNumber: 12 }]
+  const pages = [12, 11].map((pageNumber) => ({ ...sheet, id: crypto.randomUUID(), pageNumber }))
   await page.route('**/api/points/records?*', (route) => {
     const params = new URL(route.request().url()).searchParams
     switch (params.get('kind')) {
@@ -81,6 +81,9 @@ for (const ar of [false, true]) {
     await page.goto('/?page=app')
     await page.getByRole('button', { name: t('Points', 'نقاط'), exact: true }).click()
     await expect(page.getByText(student.name, { exact: true })).toBeVisible()
+    await expect(page.getByText('11 → 12', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: t('Load more', 'تحميل المزيد') }).click()
+    await expect(page.getByText('10 → 12', { exact: true })).toBeVisible()
     const studentField = page.getByRole('combobox', { name: t('Student', 'الطالب') })
     const teacherField = page.getByRole('combobox', { name: t('Teacher', 'المعلم') })
     const from = page.getByLabel(t('From page or surah', 'من صفحة أو سورة'))
@@ -212,11 +215,10 @@ test('lists saved pages with pagination and back refreshes the records after sav
 }) => {
   await pointsFixtures(page)
   await page.goto('/?page=app&view=points')
-  await expect(page.getByText('12', { exact: true })).toBeVisible()
+  await expect(page.getByText('11 → 12', { exact: true })).toBeVisible()
   await expect(page.getByText('10', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Load more' }).click()
-  await expect(page.getByText('12', { exact: true })).toBeVisible()
-  await expect(page.getByText('10', { exact: true })).toBeVisible()
+  await expect(page.getByText('10 → 12', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Add pages' }).click()
@@ -232,9 +234,9 @@ test('lists saved pages with pagination and back refreshes the records after sav
   await expect(page.getByText('Saved.')).toBeVisible()
   await page.getByRole('button', { name: 'Back to points records' }).click()
   await expect(page).not.toHaveURL(/pointsAction=add/)
-  await expect(page.getByText('6', { exact: true })).toBeVisible()
+  await expect(page.getByText('5 → 6', { exact: true })).toBeVisible()
   await page.reload()
-  await expect(page.getByText('6', { exact: true })).toBeVisible()
+  await expect(page.getByText('5 → 6', { exact: true })).toBeVisible()
 })
 
 test('workspace sections share the same line style', async ({ page }, testInfo) => {
