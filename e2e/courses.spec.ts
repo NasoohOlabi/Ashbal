@@ -1267,6 +1267,7 @@ test('course group move modal cancels and retries one enrollment assignment', as
   page,
 }, testInfo) => {
   const { assignments, board, enrollments, failNextAssignment, students } = await setupCourses(page)
+  await page.route('**/api/groups?*', (route) => route.fulfill({ json: { groups: [] } }))
   const destinationId = '10000000-0000-4000-8000-000000000004'
   board.teachers.push({ teacherId: destinationId, name: 'Destination Teacher', active: false })
   students[0].active = false
@@ -1302,6 +1303,10 @@ test('course group move modal cancels and retries one enrollment assignment', as
   await recordActions(course).click()
   await course.getByRole('button', { name: ar ? 'إدارة المجموعات' : 'Manage groups' }).click()
   await expect(page).toHaveURL(/courseView=groups/)
+  await page
+    .getByRole('link', { name: ar ? 'تعيينات معلمي الدورة' : 'Course teacher assignments' })
+    .click()
+  await expect(page).toHaveURL(/courseView=group-assignments/)
   const sections = page.getByRole('navigation', { name: ar ? 'أقسام الدورة' : 'Course sections' })
   await expect(
     sections.getByRole('link', { name: ar ? 'إدارة المجموعات' : 'Manage groups' }),
@@ -1408,7 +1413,7 @@ test('course groups accept a student drag onto a collapsed group', async ({ page
     await page.setViewportSize({ width: 320, height: 844 })
     await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
   }
-  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=groups`)
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=group-assignments`)
   const source = page.locator(`[data-course-group="${teacherId}"]`)
   const destination = page.locator(`[data-course-group="${destinationId}"]`)
   const destinationGroup = destination.locator('..')
@@ -1516,7 +1521,7 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
     })
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=groups`)
+  await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=group-assignments`)
   await page.locator(`[data-course-group="${teacherId}"]`).click()
   const grip = page.getByRole('button', { name: 'Drag student: Synthetic Student' })
   await grip.scrollIntoViewIfNeeded()

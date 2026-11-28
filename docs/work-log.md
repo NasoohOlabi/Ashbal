@@ -3010,3 +3010,11 @@ The owner asked to open a PR and deploy the light and Arabic defaults. Productio
 The owner reported that Student information still showed a level. The website now uses the assigned group name in student profiles, registers, attendance, course management, points, downloads and the student portal. Staff manage membership through Settings → Groups. Course closure saves the course status, and new enrollment leaves the historic field blank. Existing records stay readable by older integrations and backups.
 
 Synthetic English and Arabic browser fixtures separate named assignments from historical values. Disposable PostgreSQL verified course closure, enrollment retries and the export filter. The PR records hosted checks and exact-main Railway verification.
+
+## 2026-11-28 22:38 Asia/Damascus (UTC+03:00) - Put groups inside courses
+
+The owner asked for groups to appear under the courses that own them. Settings now opens them through **Courses → Groups**. The selected course supplies the group’s owner when creating or saving it. Existing course enrollment teacher assignments are available inside Groups, and students can still move between named groups in different courses.
+
+Synthetic browser checks passed for the course-scoped list, legacy Settings links, creation, editing, moving students, removal and direct group links in both languages on desktop and a 320px emulated phone. These tests exercised the browser flows with synthetic API responses. The PR tracks the production release and deployment verification.
+
+The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.

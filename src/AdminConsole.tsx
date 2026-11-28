@@ -43,10 +43,8 @@ import {
   setQuery,
   useQueryState,
   studentStatusSchema,
-  type RosterGroupView,
   type RosterTeacherView,
 } from './queryState'
-import { RosterGroups } from './RosterGroups'
 import { TeacherProfiles } from './TeacherProfiles'
 
 type Board = z.infer<typeof neonAdminBoardSchema>
@@ -136,37 +134,6 @@ export function AdminConsole({
                 ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645\u064a\u0646'
                 : 'Back to teachers',
           onClick: () => navigateTeachers(teacherView === 'remove' ? 'edit' : 'list'),
-        }
-      : undefined
-  const groupSettings = selectedSection === 'groups'
-  const groupView = query.rosterGroupView
-  function navigateGroups(mode: RosterGroupView, id = query.rosterGroup) {
-    const values = {
-      settingsSection: 'groups',
-      rosterGroupView: mode === 'list' ? '' : mode,
-      rosterGroup: mode === 'list' || mode === 'new' ? '' : id,
-    }
-    if (mode === 'list' && groupView === 'remove') setQuery(values, true)
-    else if (mode === 'list') returnToParent(values)
-    else if (mode === 'group' && ['teacher', 'transfer', 'remove'].includes(groupView))
-      returnToParent(values)
-    else if (mode === 'group' && groupView === 'new') setQuery(values)
-    else openChildView(values)
-  }
-  const groupBack =
-    groupSettings && groupView !== 'list'
-      ? {
-          label: ['teacher', 'transfer', 'remove'].includes(groupView)
-            ? ar
-              ? 'العودة إلى المجموعة'
-              : 'Back to group'
-            : ar
-              ? 'العودة إلى المجموعات'
-              : 'Back to groups',
-          onClick: () =>
-            navigateGroups(
-              ['teacher', 'transfer', 'remove'].includes(groupView) ? 'group' : 'list',
-            ),
         }
       : undefined
   const activeEditing = editingStudentId ? linkedStudent : editing
@@ -288,54 +255,53 @@ export function AdminConsole({
         administrator
         offline={offline}
         profile={hasChanges ? { ...profile, openChanges: openStaffChanges } : profile}
-        back={teacherBack ?? groupBack ?? back}
+        back={teacherBack ?? back}
         leave={signOut}
       />
       <main id="main-content" className="workspace-main" tabIndex={-1}>
-        {(!groupSettings || groupView === 'list') &&
-          (!teacherSettings || teacherView === 'list') && (
-            <WorkspacePageHeader
-              title={
-                initialCreateStudent || creating
+        {(!teacherSettings || teacherView === 'list') && (
+          <WorkspacePageHeader
+            title={
+              initialCreateStudent || creating
+                ? ar
+                  ? '\u0625\u0636\u0627\u0641\u0629 \u0637\u0627\u0644\u0628'
+                  : 'Add student'
+                : editingStudentId || editing
                   ? ar
-                    ? '\u0625\u0636\u0627\u0641\u0629 \u0637\u0627\u0644\u0628'
-                    : 'Add student'
-                  : editingStudentId || editing
+                    ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
+                    : 'Edit student'
+                  : inviting
                     ? ar
-                      ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
-                      : 'Edit student'
-                    : inviting
+                      ? '\u0625\u0646\u0634\u0627\u0621 \u062d\u0633\u0627\u0628\u0627\u062a'
+                      : 'Create accounts'
+                    : query.account
                       ? ar
-                        ? '\u0625\u0646\u0634\u0627\u0621 \u062d\u0633\u0627\u0628\u0627\u062a'
-                        : 'Create accounts'
-                      : query.account
-                        ? ar
-                          ? '\u0627\u0644\u062d\u0633\u0627\u0628'
-                          : 'Account'
-                        : ar
-                          ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
-                          : 'Settings'
-              }
-              parent={back && !inviting ? <WorkspaceBackButton {...back} /> : undefined}
-              actions={
-                <button
-                  className="icon-button"
-                  aria-label={t('Refresh')}
-                  title={t('Refresh')}
-                  onClick={() => {
-                    cached?.reconnect()
-                    void refresh()
-                  }}
-                >
-                  <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-                </button>
-              }
-            >
-              {!studentFormOpen && !inviting && !query.account && (
-                <SettingsNavigation current={selectedSection} />
-              )}
-            </WorkspacePageHeader>
-          )}
+                        ? '\u0627\u0644\u062d\u0633\u0627\u0628'
+                        : 'Account'
+                      : ar
+                        ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
+                        : 'Settings'
+            }
+            parent={back && !inviting ? <WorkspaceBackButton {...back} /> : undefined}
+            actions={
+              <button
+                className="icon-button"
+                aria-label={t('Refresh')}
+                title={t('Refresh')}
+                onClick={() => {
+                  cached?.reconnect()
+                  void refresh()
+                }}
+              >
+                <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+              </button>
+            }
+          >
+            {!studentFormOpen && !inviting && !query.account && (
+              <SettingsNavigation current={selectedSection} />
+            )}
+          </WorkspacePageHeader>
+        )}
         {hasChanges && <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />}
         {!board && !boardError && !cached?.offline && (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
@@ -352,26 +318,6 @@ export function AdminConsole({
                 busy={busy}
                 offline={offline}
                 ar={ar}
-              />
-            )}
-            {groupSettings && !offline && (
-              <RosterGroups
-                userId={userId}
-                groupId={query.rosterGroup}
-                mode={groupView}
-                onNavigate={navigateGroups}
-                onChanged={() => {
-                  void refresh()
-                  void ledger.refresh()
-                }}
-                teachers={board.teacherDirectory.map(
-                  ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
-                    id,
-                    name,
-                    eligible: rosterOnly || approvedAccess,
-                  }),
-                )}
-                students={board.students.map(({ studentId: id, name }) => ({ id, name }))}
               />
             )}
             {selectedSection === 'accounts' && !initialCreateStudent && (
