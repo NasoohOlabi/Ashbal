@@ -305,7 +305,14 @@ function CourseForm({
     >
       <label>
         {ar ? 'اسم الدورة' : 'Course name'}
-        <input name="name" required maxLength={200} defaultValue={course?.name ?? ''} />
+        <input
+          name="name"
+          autoComplete="off"
+          data-protonpass-ignore="true"
+          required
+          maxLength={200}
+          defaultValue={course?.name ?? ''}
+        />
       </label>
       <button className="primary" disabled={busy}>
         {ar ? 'حفظ الدورة' : 'Save course'}
