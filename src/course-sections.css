@@ -5,7 +5,7 @@
   margin-block-start: 0.5rem;
   border-block-end: 1px solid var(--dark-border, #d9d5c0);
 }
-.workspace-sections a {
+.workspace-sections :is(a, button) {
   display: inline-flex;
   min-height: 44px;
   min-width: 44px;
@@ -17,11 +17,11 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.workspace-sections a[aria-current='page'] {
+.workspace-sections :is(a, button):is([aria-current='page'], [data-active]) {
   border-block-end-color: var(--dark-accent, #625d30);
   font-weight: 700;
 }
-.workspace-sections a:focus-visible,
+.workspace-sections :is(a, button):focus-visible,
 .course-name-link:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
@@ -59,11 +59,7 @@
   .workspace-sections {
     gap: 0;
   }
-  .workspace-sections a {
-    padding-inline: 0.25rem;
-    font-size: 0.875rem;
-  }
-  .course-sections a {
+  .workspace-sections :is(a, button) {
     padding-inline: 0.125rem;
     font-size: clamp(0.75rem, 3.25vw, 0.875rem);
   }

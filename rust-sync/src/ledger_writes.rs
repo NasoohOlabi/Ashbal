@@ -212,6 +212,10 @@ pub(crate) async fn correct(
     let rows = tx.query("SELECT e.id::text AS id, e.actor::text AS actor, to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS client_time, to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS received_at, wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id) AS payload, (s.active AND EXISTS (SELECT 1 FROM students assigned WHERE assigned.id::text=wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id)->>'studentId' AND assigned.active)) AS student_active FROM events e JOIN students s ON s.id=e.student_id WHERE e.id::text=ANY($1)", &[&targets]).await?;
     let mut targets_by_id = std::collections::HashMap::new();
     for row in &rows {
+        let payload: Value = row.get("payload");
+        if !matches!(payload["kind"].as_str(), Some("attendance" | "note")) {
+            continue;
+        }
         let event = crate::ledger::decode_event(row).map_err(Error::Other)?;
         targets_by_id.insert(
             event["id"].as_str().unwrap().to_owned(),

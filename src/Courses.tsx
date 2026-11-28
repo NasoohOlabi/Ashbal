@@ -1,3 +1,4 @@
+import { WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import './course-sections.css'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -357,25 +358,26 @@ function CourseSections({
     },
   ] as const
   return (
-    <nav
-      aria-label={ar ? 'أقسام الدورة' : 'Course sections'}
-      className="workspace-sections course-sections"
-    >
-      {sections.map(({ id, label, accessible }) => (
-        <a
-          key={id}
-          aria-label={accessible}
-          onClick={(event) => {
-            if (
-              event.button !== 0 ||
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey ||
-              event.altKey
-            )
-              return
-            event.preventDefault()
-            if (current === id) return
+    <WorkspaceSectionLinks
+      ar={ar}
+      label={ar ? 'أقسام الدورة' : 'Course sections'}
+      className="course-sections"
+      current={current}
+      sections={sections.map(({ id, label, accessible }) => ({
+        id,
+        accessible,
+        label:
+          id === 'memorization' && !ar ? (
+            <>
+              <span className="course-sections-full-label">{label}</span>
+              <span className="course-sections-short-label">Pages</span>
+            </>
+          ) : (
+            label
+          ),
+        href: `?${new URLSearchParams({ page: 'app', view: 'courses', course: courseId, courseView: id })}`,
+        navigate: () => {
+          if (current !== id)
             setQuery(
               {
                 view: 'courses',
@@ -388,21 +390,9 @@ function CourseSections({
               },
               true,
             )
-          }}
-          aria-current={current === id ? 'page' : undefined}
-          href={`?${new URLSearchParams({ page: 'app', view: 'courses', course: courseId, courseView: id })}`}
-        >
-          {id === 'memorization' && !ar ? (
-            <>
-              <span className="course-sections-full-label">{label}</span>
-              <span className="course-sections-short-label">Pages</span>
-            </>
-          ) : (
-            label
-          )}
-        </a>
-      ))}
-    </nav>
+        },
+      }))}
+    />
   )
 }
 

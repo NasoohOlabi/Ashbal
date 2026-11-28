@@ -1,3 +1,4 @@
+import { openCourseSettings } from './courseSettings'
 import { expect, test } from '@playwright/test'
 import { compactHeader } from './headerLayout'
 
@@ -115,7 +116,7 @@ test('remembers a validated course per account and keeps the header compact', as
   await expect(label).toHaveText('Choose course')
   await page.goto('/?page=app')
   await expect(label).toHaveText(brandedNumber)
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await expect(label).toHaveText(brandedNumber)
   for (const language of ['en', 'ar']) {

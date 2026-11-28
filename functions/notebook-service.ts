@@ -83,7 +83,7 @@ const eventRow = z.object({
 const visibleLedgerEvent = `(e.payload->>'kind' = 'contact_receipt'
   AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint')
   AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE
-  AND (e.payload->>'kind' IN ('memorization', 'memorization_receipt', 'memorization_correction')) IS NOT TRUE`
+  AND (e.payload->>'kind' IN ('memorization', 'memorization_receipt', 'memorization_correction', 'manual_points', 'cst')) IS NOT TRUE`
 
 function numericLevel(value: string) {
   const normalized = value

@@ -1,3 +1,4 @@
+import { openCourseSettings } from './courseSettings'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { makeEvent } from '../shared/ledger'
@@ -1042,7 +1043,7 @@ test('grade title and sort fit long course names and navigation returns to cours
     }
   }
   await clickAccountAction(page, 'English')
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   await expect(page.getByRole('heading', { name: 'Courses', exact: true })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Course sections' })).toHaveCount(0)
 })

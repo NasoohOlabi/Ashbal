@@ -21,6 +21,8 @@ use crate::{
 };
 
 const WRITE_PATHS: &[&str] = &[
+    "/api/points/manual",
+    "/api/points/cst",
     "/api/groups/save",
     "/api/groups/transfer",
     "/api/memorization/record",
@@ -96,6 +98,7 @@ impl Api {
         let mut router = Router::new()
             .route("/api/me", any(handle))
             .route("/api/groups", any(handle))
+            .route("/api/points/options", any(handle))
             .route("/api/memorization", any(handle))
             .route("/api/notebook", any(handle))
             .route("/api/student/attendance", any(handle))
@@ -185,6 +188,7 @@ async fn subject(
 enum Route {
     Me,
     Memorization,
+    PointsOptions,
     Groups,
     Notebook,
     StudentAttendance,
@@ -249,6 +253,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/me" => Route::Me,
             "/api/groups" => Route::Groups,
             "/api/memorization" => Route::Memorization,
+            "/api/points/options" => Route::PointsOptions,
             "/api/notebook" => Route::Notebook,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/admin" => Route::Admin,
@@ -627,6 +632,9 @@ async fn authorized(
         Route::Groups if grant.is_admin() && grant.can_read() && grant.can_write() => {
             memorization::groups(&tx).await?
         }
+        Route::PointsOptions if !grant.is_student() && grant.can_read() => {
+            memorization::points_options(&tx, &grant).await?
+        }
         Route::Memorization if !grant.is_student() && grant.can_read() => {
             memorization::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
         }
@@ -722,6 +730,9 @@ async fn authorized(
                     if grant.is_admin() && grant.can_read() =>
                 {
                     memorization::group_write(&tx, path, &input).await?
+                }
+                "/api/points/manual" | "/api/points/cst" if grant.can_read() => {
+                    memorization::points_write(&tx, path, &subject, &grant, &input).await?
                 }
                 "/api/memorization/record" | "/api/memorization/correct" if grant.can_read() => {
                     memorization::write(&tx, path, &subject, &grant, &input).await?

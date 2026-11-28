@@ -1,3 +1,4 @@
+import { openCourseSettings } from './courseSettings'
 import { expect, test } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { unzipSync, strFromU8 } from 'fflate'
@@ -132,7 +133,7 @@ for (const width of [320, 390, 1280]) {
       if (ar)
         await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
       await page.goto('/?page=app')
-      await page.getByRole('button', { name: ar ? 'الدورات' : 'Courses', exact: true }).click()
+      await openCourseSettings(page, ar)
       await clickRecordAction(
         page.getByRole('row').filter({ hasText: 'Course A' }),
         ar ? 'الدرجات' : 'Grades',

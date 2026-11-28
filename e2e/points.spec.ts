@@ -1,0 +1,173 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+
+const student = { id: '40000000-0000-4000-8000-000000000010', name: 'أحمد الحموي' }
+const other = { id: '40000000-0000-4000-8000-000000000011', name: 'أستاذ آخر' }
+const teacher = { id: '40000000-0000-4000-8000-000000000012', name: 'أستاذ المجموعة' }
+
+async function pointsFixtures(page: Page, retryManual = false) {
+  await mockSyntheticNotebook(page)
+  const writes: unknown[] = []
+  await page.route('**/api/points/options', (route) =>
+    route.fulfill({
+      json: { students: [{ ...student, teacherId: teacher.id }], teachers: [other, teacher] },
+    }),
+  )
+  let shouldRetry = retryManual
+  await page.route(/\/api\/(memorization\/record|points\/(manual|cst))$/, (route) => {
+    const body: unknown = route.request().postDataJSON()
+    writes.push(body)
+    const status = shouldRetry ? 503 : 200
+    shouldRetry = false
+    return route.fulfill({ status, json: { ok: status === 200 } })
+  })
+  return writes
+}
+
+for (const ar of [false, true]) {
+  test(`records pages through the keyboard in ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, testInfo) => {
+    const writes = await pointsFixtures(page)
+    const t = (en: string, arabic: string) => (ar ? arabic : en)
+    if (ar) await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+    await page.setViewportSize({
+      width: testInfo.project.name === 'mobile' ? 320 : 1280,
+      height: 844,
+    })
+    await page.goto('/?page=app')
+    await page.getByRole('button', { name: t('Points', 'نقاط'), exact: true }).click()
+    const studentField = page.getByRole('combobox', { name: t('Student', 'الطالب') })
+    const teacherField = page.getByRole('combobox', { name: t('Teacher', 'المعلم') })
+    const from = page.getByLabel(t('From page or surah', 'من صفحة أو سورة'))
+    const to = page.getByLabel(t('To page or surah', 'إلى صفحة أو سورة'))
+    const date = page.getByLabel(t('Date', 'التاريخ'), { exact: true })
+    const save = page.getByRole('button', { name: t('Save', 'حفظ'), exact: true })
+
+    await studentField.fill('احمد الحموي')
+    await expect(page.getByRole('option', { name: student.name })).toBeVisible()
+    await studentField.press('Tab')
+    await expect(teacherField).toBeFocused()
+    await expect(teacherField).toHaveValue(teacher.name)
+    await teacherField.press('ArrowUp')
+    await teacherField.press('Enter')
+    await expect(teacherField).toHaveValue(other.name)
+    await expect(from).toBeFocused()
+    await from.fill('٥')
+    await from.press('Tab')
+    await expect(to).toBeFocused()
+    await expect(to).toHaveValue('5')
+    await expect.poll(() => to.evaluate((input) => Reflect.get(input, 'selectionEnd'))).toBe(1)
+    await expect.poll(() => to.evaluate((input) => Reflect.get(input, 'selectionStart'))).toBe(0)
+    await to.press('6')
+    await to.press('Enter')
+    await expect(date).toBeFocused()
+    await date.fill('2026-11-29')
+    await date.press('Tab')
+    await expect(save).toBeFocused()
+    expect(writes).toHaveLength(0)
+    await save.press('Enter')
+    await expect(page.getByText(t('Saved.', 'تم الحفظ.'))).toBeVisible()
+    expect(writes).toEqual([
+      expect.objectContaining({
+        studentId: student.id,
+        teacherId: other.id,
+        fromPage: 5,
+        toPage: 6,
+        memorizedOn: '2026-11-29',
+        enrollmentId: null,
+      }),
+    ])
+    await expect(studentField).toBeFocused()
+
+    await studentField.fill('احمد الحموي')
+    await studentField.press('Enter')
+    await teacherField.press('Tab')
+    await from.fill('سورة الكهف')
+    await from.press('Enter')
+    await expect(to).toHaveValue('304')
+    await save.click()
+    await expect.poll(() => writes.length).toBe(2)
+    expect(writes[1]).toEqual(
+      expect.objectContaining({ teacherId: teacher.id, fromPage: 293, toPage: 304 }),
+    )
+    await expect(page.locator('input[type=number]')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
+
+test('records manual points with exact retry and an Awqaf assessment with a blank mark', async ({
+  page,
+}) => {
+  const writes = await pointsFixtures(page, true)
+  await page.goto('/?page=app&view=points&pointsView=manual')
+  const studentField = page.getByRole('combobox', { name: 'Student' })
+  const teacherField = page.getByRole('combobox', { name: 'Teacher' })
+  await studentField.fill('احمد')
+  await studentField.press('Enter')
+  await teacherField.press('Tab')
+  await page.getByLabel('Points', { exact: true }).fill('٧')
+  await page.getByLabel('Reason').fill('Helped a classmate')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Retry the same request')
+  await page.getByRole('button', { name: 'Retry save', exact: true }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  expect(writes[0]).toEqual(
+    expect.objectContaining({ points: 7, teacherId: teacher.id, reason: 'Helped a classmate' }),
+  )
+  expect(writes[1]).toEqual(writes[0])
+
+  await page.getByRole('tab', { name: 'Awqaf assessment' }).click()
+  await studentField.fill('احمد')
+  await studentField.press('Tab')
+  await expect(page.getByLabel('Assessment', { exact: true })).toBeFocused()
+  await page.getByLabel('Assessment', { exact: true }).fill('Revision assessment')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => writes.length).toBe(3)
+  expect(writes[2]).toEqual(
+    expect.objectContaining({ studentId: student.id, sabr: 'Revision assessment', mark: '' }),
+  )
+})
+
+test('workspace sections share the same line style', async ({ page }, testInfo) => {
+  await pointsFixtures(page)
+  await page.setViewportSize({
+    width: testInfo.project.name === 'mobile' ? 320 : 1280,
+    height: 844,
+  })
+  const style = async (trigger: Locator) => {
+    await expect(trigger).toBeVisible()
+    return trigger.evaluate((element) => {
+      const {
+        borderBlockEndColor,
+        borderBlockEndWidth,
+        fontSize,
+        fontWeight,
+        minHeight,
+        paddingInline,
+      } = getComputedStyle(element)
+      return {
+        borderBlockEndColor,
+        borderBlockEndWidth,
+        fontSize,
+        fontWeight,
+        minHeight,
+        paddingInline,
+      }
+    })
+  }
+  await page.goto('/?page=app&view=points')
+  await expect(page.getByRole('tablist', { name: 'Points forms' })).toHaveAttribute(
+    'data-variant',
+    'line',
+  )
+  const line = await style(page.getByRole('tab', { name: 'Pages', selected: true }))
+  expect(line.borderBlockEndWidth).toBe('3px')
+  expect(line.minHeight).toBe('44px')
+  await page.getByRole('button', { name: 'Attendance', exact: true }).click()
+  expect(await style(page.getByRole('button', { name: 'Session', exact: true }))).toEqual(line)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  expect(await style(page.getByRole('link', { name: 'Accounts', exact: true }))).toEqual(line)
+  await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
+  expect(await style(page.getByRole('link', { name: 'Manage course students' }))).toEqual(line)
+})

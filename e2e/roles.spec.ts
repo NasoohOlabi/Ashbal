@@ -27,7 +27,7 @@ async function expectSettingsLayout(navigation: Locator, rtl: boolean) {
       return { top, width, height, right, left, viewport: innerWidth }
     }),
   )
-  expect(boxes).toHaveLength(5)
+  expect(boxes).toHaveLength(6)
   for (const [index, box] of boxes.entries()) {
     expect(box.width).toBeGreaterThanOrEqual(44)
     expect(box.height).toBeGreaterThanOrEqual(44)
@@ -460,7 +460,10 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await navigation.getByRole('button', { name: 'Attendance' }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
   await page.goBack()
-  await navigation.getByRole('button', { name: 'Courses' }).click()
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Courses' })
+    .click()
   await expect(page).toHaveURL(/view=courses/)
   await page.goBack()
   await navigation.getByRole('button', { name: 'Students' }).click()
@@ -486,6 +489,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     'Accounts',
     'Students',
     'Groups',
+    'Courses',
     'History & corrections',
     'Telegram',
   ])

@@ -199,17 +199,26 @@ pub(crate) async fn write(
         return Err(Error::Conflict);
     }
     if path.ends_with("/record") {
-        strict(
-            v,
-            &[
-                "id",
-                "studentId",
-                "fromPage",
-                "toPage",
-                "memorizedOn",
-                "enrollmentId",
-            ],
-        )?;
+        let has_teacher = v.get("teacherId").is_some();
+        let mut keys = vec![
+            "id",
+            "studentId",
+            "fromPage",
+            "toPage",
+            "memorizedOn",
+            "enrollmentId",
+        ];
+        if has_teacher {
+            keys.push("teacherId");
+        }
+        strict(v, &keys)?;
+        let teacher = if has_teacher {
+            let teacher = uuid(v, "teacherId")?;
+            approved_teacher(tx, teacher).await?;
+            Some(teacher)
+        } else {
+            None
+        };
         let from = v["fromPage"]
             .as_i64()
             .filter(|n| (1..=604).contains(n))
@@ -233,12 +242,13 @@ pub(crate) async fn write(
         }
         let receipt = json!({"kind":"memorization_receipt","request":v});
         tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5)", &[&id,&grant.id(),&student,&actor,&receipt]).await?;
+        let instructor = teacher.unwrap_or(grant.id());
         tx.execute(
             "INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
              SELECT gen_random_uuid(),$1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),
                     jsonb_build_object('kind','memorization','page',page,'memorizedOn',$5::text)
              FROM generate_series($6::bigint,$7::bigint) AS pages(page)",
-            &[&grant.id(), &student, &en, &actor, &day, &from, &to],
+            &[&instructor, &student, &en, &actor, &day, &from, &to],
         )
         .await?;
     } else {
@@ -264,6 +274,116 @@ pub(crate) async fn write(
         enrollment(tx, student, en).await?;
         let payload = json!({"kind":"memorization_correction","page":row.get::<_,i32>(1),"memorizedOn":row.get::<_,String>(2),"enrollmentId":en,"removed":kind=="remove","targetId":target,"request":v});
         tx.execute("INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,now(),$6)", &[&id,&grant.id(),&student,&en,&actor,&payload]).await?;
+    }
+    Ok(json!({"ok":true}))
+}
+
+async fn approved_teacher(tx: &Transaction<'_>, teacher: &str) -> Result<(), Error> {
+    if tx.query_opt("SELECT t.id FROM teachers t JOIN app_accounts a ON a.teacher_id=t.id WHERE t.id=$1::text::uuid AND t.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND a.role='teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at>now()) FOR SHARE OF t,a", &[&teacher]).await?.is_none() {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Result<Value, Error> {
+    let rows = tx.query("SELECT s.id::text,s.name,COALESCE(g.teacher_id,s.teacher_id)::text FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.active AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid) ORDER BY s.name,s.id", &[&grant.is_admin(), &grant.id()]).await?;
+    let students: Vec<_> = rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"teacherId":r.get::<_,Option<String>>(2)})).collect();
+    let rows = tx.query("SELECT DISTINCT t.id::text,t.name FROM teachers t JOIN app_accounts a ON a.teacher_id=t.id WHERE t.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND a.role='teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at>now()) ORDER BY t.name,t.id::text", &[]).await?;
+    let teachers: Vec<_> = rows
+        .iter()
+        .map(|r| json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1)}))
+        .collect();
+    Ok(json!({"students":students,"teachers":teachers}))
+}
+
+pub(crate) async fn points_write(
+    tx: &Transaction<'_>,
+    path: &str,
+    actor: &str,
+    grant: &Grant,
+    v: &Value,
+) -> Result<Value, Error> {
+    let id = uuid(v, "id")?;
+    let student = uuid(v, "studentId")?;
+    let manual = path.ends_with("/manual");
+    if manual {
+        strict(
+            v,
+            &["id", "studentId", "teacherId", "points", "reason", "date"],
+        )?;
+    } else {
+        strict(v, &["id", "studentId", "sabr", "mark", "date"])?;
+    }
+    let day = v["date"]
+        .as_str()
+        .filter(|s| date(s))
+        .ok_or(Error::Invalid)?;
+    let clean = |key: &str, required: bool| -> Result<&str, Error> {
+        let value = v[key]
+            .as_str()
+            .map(crate::ledger::js_trim)
+            .ok_or(Error::Invalid)?;
+        if (required && value.is_empty()) || value.encode_utf16().count() > 1000 {
+            return Err(Error::Invalid);
+        }
+        Ok(value)
+    };
+    let (teacher, payload) = if manual {
+        let teacher = uuid(v, "teacherId")?;
+        let points = v["points"]
+            .as_i64()
+            .filter(|n| (1..=i64::from(i32::MAX)).contains(n))
+            .ok_or(Error::Invalid)?;
+        (
+            Some(teacher),
+            json!({"kind":"manual_points","teacherId":teacher,"points":points,"reason":clean("reason",true)?,"date":day,"request":v}),
+        )
+    } else {
+        (
+            None,
+            json!({"kind":"cst","sabr":clean("sabr",true)?,"mark":clean("mark",false)?,"date":day,"request":v}),
+        )
+    };
+    let row = tx.query_opt("SELECT s.active,COALESCE(g.teacher_id,s.teacher_id)::text FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.id=$1::text::uuid FOR UPDATE OF s", &[&student]).await?.ok_or(Error::NotFound)?;
+    if !row.get::<_, bool>(0)
+        || (!grant.is_admin() && row.get::<_, Option<String>>(1).as_deref() != Some(grant.id()))
+    {
+        return Err(Error::Forbidden);
+    }
+    if let Some(row) = tx
+        .query_opt(
+            "SELECT actor,student_id::text,payload FROM events WHERE id=$1::text::uuid",
+            &[&id],
+        )
+        .await?
+    {
+        let existing: Value = row.get(2);
+        if row.get::<_, String>(0) == actor
+            && row.get::<_, String>(1) == student
+            && existing == payload
+        {
+            return Ok(json!({"ok":true}));
+        }
+        return Err(Error::Conflict);
+    }
+    if let Some(teacher) = teacher {
+        approved_teacher(tx, teacher).await?;
+    }
+    let instructor = teacher.unwrap_or(grant.id());
+    let inserted = tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5) ON CONFLICT (id) DO NOTHING", &[&id,&instructor,&student,&actor,&payload]).await?;
+    if inserted == 0 {
+        let row = tx
+            .query_one(
+                "SELECT actor,student_id::text,payload FROM events WHERE id=$1::text::uuid",
+                &[&id],
+            )
+            .await?;
+        if row.get::<_, String>(0) != actor
+            || row.get::<_, String>(1) != student
+            || row.get::<_, Value>(2) != payload
+        {
+            return Err(Error::Conflict);
+        }
     }
     Ok(json!({"ok":true}))
 }

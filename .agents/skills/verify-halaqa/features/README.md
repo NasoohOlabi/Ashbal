@@ -18,6 +18,7 @@ Run the affected scenarios and the full UI suite as directed by the [verificatio
 | [Courses](courses.md)                               | Course enrollment and independent attendance.                         |
 | [Assignments](assigned.md)                          | Teacher scope and reassignment.                                       |
 | [Memorization and roster groups](memorization.md)   | Saved pages, course credit, and teacher changes.                      |
+| [Points](points.md)                                 | Keyboard entry for pages, manual points, and Awqaf assessments.       |
 | [Website telemetry retirement](diagnostics.md)      | Legacy Settings link and zero website telemetry requests.             |
 | [Telegram conversations](telegram-conversations.md) | Administrator transcript and delivery diagnostics.                    |
 

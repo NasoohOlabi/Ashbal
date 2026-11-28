@@ -22,6 +22,8 @@ Use available horizontal space for related controls and panels. Share a row when
 
 Use familiar icon-only buttons by default, including Back and Export. Give each icon button a localized accessible name, a localized tooltip, and a touch target of at least 44 by 44 pixels. Mirror directional icons in right-to-left layouts. Show text inside a button when the owner explicitly asks for it. Keep names visible on links and controls that identify a record or destination.
 
+Use Base UI and the existing workspace components for interaction. Reuse `src/WorkspaceSections.tsx` for the shared line style on section navigation and tabs. Reuse `WorkspacePageHeader`, panels, and existing action styles for workspace screens. Use text-style inputs with a numeric input mode and explicit validation for numeric entry.
+
 ## Validation and safety
 
 - Run `bun run verify` before completing any repository change. For UI changes use `.agents/skills/verify-halaqa/SKILL.md` and the affected feature map. Run `bun run verify:release` before stable promotion/publication. Fix failed checks; document provider checks that cannot run locally.

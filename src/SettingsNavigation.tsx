@@ -1,13 +1,11 @@
-import './course-sections.css'
-import { DirectionProvider } from '@base-ui/react/direction-provider'
-import { NavigationMenu } from '@base-ui/react/navigation-menu'
+import { WorkspaceSectionLinks } from './WorkspaceSections'
 import { queryHref, setQuery } from './queryState'
 import { useLanguage } from './useLanguage'
 
 export function SettingsNavigation({
   current,
 }: {
-  current: 'accounts' | 'students' | 'groups' | 'history' | 'telegram'
+  current: 'accounts' | 'students' | 'groups' | 'courses' | 'history' | 'telegram'
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
@@ -15,54 +13,52 @@ export function SettingsNavigation({
     { id: 'accounts', label: ar ? 'الحسابات' : 'Accounts' },
     { id: 'students', label: t('Students') },
     { id: 'groups', label: ar ? 'المجموعات' : 'Groups' },
+    { id: 'courses', label: ar ? 'الدورات' : 'Courses' },
     { id: 'history', label: t('History & corrections') },
     { id: 'telegram', label: ar ? 'تيليغرام' : 'Telegram' },
   ]
+  const links = sections.map(({ id, label }) => {
+    const values: Record<string, string> =
+      id === 'history' && current === 'history'
+        ? {}
+        : {
+            view: id === 'history' || id === 'telegram' || id === 'courses' ? id : 'settings',
+            settingsSection: id === 'students' || id === 'groups' ? id : '',
+            rosterGroup: '',
+            rosterGroupView: '',
+            student: '',
+            account: '',
+            ...(id === 'courses'
+              ? {
+                  course: '',
+                  courseView: '',
+                  q: '',
+                  group: '',
+                  studentMode: '',
+                  missing: '',
+                  unmarked: '',
+                  before: '',
+                }
+              : {}),
+            ...(id === 'history' ? { tab: '', q: '', group: '' } : {}),
+          }
+    const href = queryHref(values)
+    return {
+      id,
+      label,
+      href,
+      navigate: () => {
+        if (href !== window.location.pathname + window.location.search) setQuery(values, true)
+      },
+    }
+  })
   return (
-    <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
-      <NavigationMenu.Root aria-label={ar ? 'أقسام الإعدادات' : 'Settings sections'}>
-        <NavigationMenu.List className="workspace-sections">
-          {sections.map(({ id, label }) => {
-            const values: Record<string, string> =
-              id === 'history' && current === 'history'
-                ? {}
-                : {
-                    view: id === 'history' || id === 'telegram' ? id : 'settings',
-                    settingsSection: id === 'students' || id === 'groups' ? id : '',
-                    rosterGroup: '',
-                    rosterGroupView: '',
-                    student: '',
-                    account: '',
-                    ...(id === 'history' ? { tab: '', q: '', group: '' } : {}),
-                  }
-            const href = queryHref(values)
-            return (
-              <NavigationMenu.Item key={id}>
-                <NavigationMenu.Link
-                  active={current === id}
-                  aria-current={current === id ? 'page' : undefined}
-                  href={href}
-                  onClick={(event) => {
-                    if (
-                      event.button !== 0 ||
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey
-                    )
-                      return
-                    event.preventDefault()
-                    if (href !== window.location.pathname + window.location.search)
-                      setQuery(values, true)
-                  }}
-                >
-                  {label}
-                </NavigationMenu.Link>
-              </NavigationMenu.Item>
-            )
-          })}
-        </NavigationMenu.List>
-      </NavigationMenu.Root>
-    </DirectionProvider>
+    <WorkspaceSectionLinks
+      sections={links}
+      current={current}
+      label={ar ? 'أقسام الإعدادات' : 'Settings sections'}
+      ar={ar}
+      menu
+    />
   )
 }

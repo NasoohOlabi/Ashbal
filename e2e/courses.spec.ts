@@ -1,3 +1,4 @@
+import { openCourseSettings } from './courseSettings'
 import { clickRecordAction, recordActions } from './recordActions'
 import { clickAccountAction } from './profileActions'
 import { expectMobileBack } from './headerLayout'
@@ -572,7 +573,10 @@ test('course sections and Settings keep their place in the workspace', async ({
   const studentLink = page.getByRole('link', { name: 'Synthetic', exact: true })
   await expect(studentLink).toHaveCSS('text-decoration-line', 'underline')
   await studentLink.click()
-  await expect(nav.getByRole('button', { name: 'Courses' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('button', { name: 'Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await page.getByRole('button', { name: 'General info', exact: true }).click()
   await expect(page).toHaveURL(/course=none/)
   await page.getByRole('button', { name: 'Back to students' }).click()
@@ -584,7 +588,10 @@ test('course sections and Settings keep their place in the workspace', async ({
   await expect(page).toHaveURL(/courseView=history/)
   await expect(history).toHaveAttribute('aria-current', 'page')
   await expect(main.getByRole('heading', { name: /Course A.*History/, level: 1 })).toBeVisible()
-  await expect(nav.getByRole('button', { name: 'Courses' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('button', { name: 'Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toHaveCount(0)
   await mkdir('.artifacts/verification', { recursive: true })
   await page.screenshot({
@@ -1013,7 +1020,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     }
   }
   await clickAccountAction(page, 'English')
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   const courseList = page.getByRole('region', { name: 'Course list' })
   const wide = testInfo.project.name === 'chromium'
   const firstCourseRow = page.getByRole('row').filter({ hasText: 'Course A' })
@@ -1302,8 +1309,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     location: 'Area',
     birthYear: 2000,
   })
-  const coursesNavigation = page.getByRole('button', { name: 'Courses', exact: true })
-  await coursesNavigation.click()
+  await openCourseSettings(page)
   await expect(page.getByRole('heading', { name: 'Courses', exact: true })).toBeVisible()
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
   if (testInfo.project.name === 'mobile') {
@@ -1350,11 +1356,11 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('\u2014')
   await page.getByLabel('Teacher: Synthetic Student').selectOption(teacherId)
   await expect.poll(() => enrollments[0].teacherId).toBe(teacherId)
-  await coursesNavigation.click()
+  await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course B' }), 'Manage students')
   await expect(page.getByLabel('Handbook received: Synthetic Student')).not.toBeChecked()
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('Advanced')
-  await coursesNavigation.click()
+  await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('\u2014')
   await expect(page.getByLabel('Teacher: Synthetic Student')).toHaveValue(teacherId)
@@ -2268,7 +2274,7 @@ test('grades, attendance, and withdrawal preserve course history', async ({ page
   await expect(
     page.getByLabel('Attendance for Synthetic Student').getByRole('button', { pressed: true }),
   ).toHaveAccessibleName('present')
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   const courseRow = page.getByRole('row').filter({ hasText: 'Course A' })
   await clickRecordAction(courseRow, 'Close course')
   await expect(courseRow).toContainText('Closed')
@@ -2301,7 +2307,7 @@ test('grades, attendance, and withdrawal preserve course history', async ({ page
   ).toBeVisible()
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   await clickRecordAction(courseRow, 'Reopen course')
   await expect(courseRow).toContainText('Open')
   await clickRecordAction(courseRow, 'Grades')
@@ -2492,14 +2498,14 @@ test('grades, attendance, and withdrawal preserve course history', async ({ page
   ).toBeVisible()
   await page.reload()
   await expect(page.getByText('Course closed', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   await expect(courseRow).toContainText('Closed')
   await clickRecordAction(courseRow, 'Reopen course')
   await expect(courseRow).toContainText('Open')
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await makeCurrent(page, 'Course A')
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   await clickRecordAction(courseRow, 'Manage students')
   await page.getByRole('switch', { name: 'Enrolled: Synthetic Student' }).click()
   await expect.poll(() => enrollments[0].active).toBe(false)

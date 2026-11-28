@@ -1,3 +1,4 @@
+import { WorkspaceSections } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { RowActions } from './RowActions'
@@ -73,6 +74,7 @@ import { CoursePageHeader, Courses } from './Courses'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { Profile } from './ProfileMenu'
 import { ProfileSettings } from './ProfileSettings'
+import { Points } from './Points'
 import { teacherStudentUpdateSchema, type NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
@@ -472,7 +474,7 @@ function Notebook({
     />
   )
   const needsConnection =
-    memorizationView || ['profile', 'invitation-message', 'telegram'].includes(query.view)
+    memorizationView || ['points', 'profile', 'invitation-message', 'telegram'].includes(query.view)
   const offlineNotice = ledger.offline && (
     <div
       role="status"
@@ -523,6 +525,15 @@ function Notebook({
         </main>
       </div>
     )
+  if (query.view === 'points')
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          <Points userId={userId} canWrite={access.canWrite} />
+        </main>
+      </div>
+    )
   if (memorizationView) {
     const student = ledger.roster.find((entry) => entry.studentId === query.student)
     return (
@@ -559,7 +570,7 @@ function Notebook({
           (!showingUnmarkedAttendance || ledger.offlineNeedsReview) && (
             <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />
           )}
-        {settingsHistory && (
+        {(settingsHistory || (administrator && query.view === 'courses' && !query.courseView)) && (
           <WorkspacePageHeader
             title={
               language === 'ar'
@@ -567,7 +578,7 @@ function Notebook({
                 : 'Settings'
             }
           >
-            <SettingsNavigation current="history" />
+            <SettingsNavigation current={settingsHistory ? 'history' : 'courses'} />
           </WorkspacePageHeader>
         )}
         {courseHistory && selectedCourse && (
@@ -796,9 +807,9 @@ function Notebook({
               </NotebookDashboard>
             )}
             {(tab === 'attendance' || tab === 'summary') && (
-              <nav
-                className="attendance-siblings"
-                aria-label={
+              <WorkspaceSections
+                className="mb-3"
+                label={
                   language === 'ar'
                     ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
                     : 'Attendance pages'
@@ -821,7 +832,7 @@ function Notebook({
                     ? '\u0645\u0644\u062e\u0635 \u0627\u0644\u062f\u0648\u0631\u0629'
                     : 'Course summary'}
                 </button>
-              </nav>
+              </WorkspaceSections>
             )}
             {tab === 'attendance' && (!query.course || closedCourse) && (
               <section className="panel">

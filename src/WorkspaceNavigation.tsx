@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ProfileMenu, type Profile } from './ProfileMenu'
-import { ArrowLeft, BookOpen, House, Settings, UserRound } from 'lucide-react'
+import { ArrowLeft, House, Settings, Star, UserRound } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
 import {
   navigateNotebook,
@@ -66,13 +66,9 @@ export function WorkspaceNavigation({
   const courseMemorization = memorization && query.courseView === 'memorization'
   const coursesActive =
     query.view === 'courses' || (studentSubview && !!query.courseView) || courseMemorization
-  const settingsActive = [
-    'settings',
-    'administration',
-    'history',
-    'telegram',
-    'invitation-message',
-  ].includes(query.view)
+  const settingsActive =
+    coursesActive ||
+    ['settings', 'administration', 'history', 'telegram', 'invitation-message'].includes(query.view)
   const notebookActive =
     query.view === 'notebook' ||
     (studentSubview && !query.courseView) ||
@@ -279,28 +275,19 @@ export function WorkspaceNavigation({
                 {language === 'ar' ? 'الرئيسية' : 'Home'}
               </span>
             </button>
-            {administrator && (
-              <button
-                className={coursesActive ? 'active' : ''}
-                aria-current={coursesActive ? 'page' : undefined}
-                onClick={() =>
-                  setQuery(
-                    {
-                      view: 'courses',
-                      courseView: '',
-                      course: '',
-                      q: '',
-                      student: '',
-                      account: '',
-                    },
-                    true,
-                  )
-                }
-              >
-                <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-                <span>{language === 'ar' ? 'الدورات' : 'Courses'}</span>
-              </button>
-            )}
+            <button
+              className={query.view === 'points' ? 'active' : ''}
+              aria-current={query.view === 'points' ? 'page' : undefined}
+              onClick={() =>
+                setQuery(
+                  { view: 'points', pointsView: '', courseView: '', student: '', account: '' },
+                  true,
+                )
+              }
+            >
+              <Star size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+              <span>{language === 'ar' ? 'نقاط' : 'Points'}</span>
+            </button>
             {tabs.map((tab) => {
               const active =
                 notebookActive &&
