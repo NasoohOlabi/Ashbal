@@ -429,6 +429,91 @@ async function setupCourses(page: Page) {
   }
 }
 
+for (const language of ['en', 'ar']) {
+  test(`Dawn course artwork keeps course controls usable in ${language}`, async ({
+    page,
+  }, info) => {
+    const ar = language === 'ar'
+    const courseName = 'رجال الفجر'
+    const { courses } = await setupCourses(page)
+    courses[0].name = courseName
+    await page.addInitScript((value) => {
+      localStorage.setItem('halaqa-language-preference', value)
+      localStorage.setItem('halaqa-theme', value === 'ar' ? 'dark' : 'light')
+    }, language)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    if (info.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+
+    await page.goto('/?page=app&view=courses&tab=roster')
+    const lantern = page.locator('.course-dawn-lantern')
+    const dawnCourse = page.getByRole('link', { name: courseName, exact: true })
+    await expect(dawnCourse).toBeVisible()
+    await expect(lantern).toHaveCount(0)
+    await dawnCourse.click()
+    await expect(lantern).toBeVisible()
+    await expect(lantern).toHaveAttribute('aria-hidden', 'true')
+    await expect(lantern).toHaveAttribute('alt', '')
+    await expect(lantern).toHaveJSProperty('naturalWidth', 140)
+    await expect(lantern).toHaveCSS('pointer-events', 'none')
+    await expect(lantern).toHaveCSS('animation-duration', '4s')
+    await expect(lantern).toHaveCSS('animation-iteration-count', '1')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(lantern).toHaveCSS('animation-name', 'none')
+    const main = page.getByRole('main')
+    await expect(main).toHaveCSS('background-image', /linear-gradient/)
+    const header = main.locator(':scope > .course-dawn-header')
+    const heading = header.getByRole('heading', { name: new RegExp(courseName) })
+    const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
+    const exportButton = header.getByRole('button', { name: exportLabel })
+    if (info.project.name === 'mobile') {
+      const titleBox = await heading.boundingBox()
+      const exportBox = await exportButton.boundingBox()
+      if (!titleBox || !exportBox) throw new Error('Course title and export button must be visible')
+      expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(exportBox.y)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      (await page.viewportSize())?.width ?? 0,
+    )
+    await page.screenshot({
+      path: `.artifacts/verification/course-dawn-${info.project.name}-${language}.png`,
+    })
+
+    for (const name of ar
+      ? ['خيارات الفرز', 'خيارات التصفية']
+      : ['Sort options', 'Filter options']) {
+      await header.getByRole('button', { name }).click()
+      const popup = page.getByRole('dialog', { name })
+      await expect(popup).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(popup).toBeHidden()
+    }
+    await exportButton.click()
+    const dialog = page.getByRole('dialog', { name: exportLabel })
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+
+    for (const name of ar
+      ? ['إدارة المجموعات', 'نقاط الدورة', 'حفظ الدورة', 'سجل الدورة']
+      : ['Manage groups', 'Course points', 'Course memorization', 'Course history']) {
+      const section = page.getByRole('link', { name, exact: true })
+      await section.click()
+      await expect(section).toHaveAttribute('aria-current', 'page')
+      await expect(lantern).toBeVisible()
+    }
+    await page.screenshot({
+      path: `.artifacts/verification/course-dawn-history-${info.project.name}-${language}.png`,
+    })
+    await page.getByRole('button', { name: ar ? 'كل الدورات' : 'All courses' }).click()
+    await expect(dawnCourse).toBeVisible()
+    await expect(lantern).toHaveCount(0)
+    await page.getByRole('link', { name: 'Course B', exact: true }).click()
+    await expect(page.getByRole('heading', { name: /Course B/ })).toBeVisible()
+    await expect(lantern).toHaveCount(0)
+    await expect(main).toHaveCSS('background-image', 'none')
+  })
+}
+
 test('course sections and Settings keep their place in the workspace', async ({
   page,
 }, testInfo) => {
