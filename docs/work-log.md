@@ -2980,3 +2980,9 @@ The owner asked to deploy attendance search after the production delivery policy
 The owner requested shorter CI and a measurement. Core checks now compare the tested tree with the PR base or the previous main commit. Worker and shared crate changes run both Telegram steps. Changes limited to the MCP catalog, storage compatibility fixture or test tooling run the Rust tests. Manual validation runs both steps.
 
 Actionlint passed. Nineteen local Git comparisons exercised the actual workflow shell, including renames, multi-commit pushes, an unavailable base and manual dispatch. Before this change a [documentation-only PR](https://github.com/NasoohOlabi/Ashbal/actions/runs/46172373731) took 6m 57s. Telegram tests took 1m 16s and the image took 2m 47s. The workflow change itself requires both checks. Measuring the skip path requires a subsequent unrelated change.
+
+## 2026-11-28 21:21 Asia/Damascus (UTC+03:00) - Measure Telegram CI selection
+
+The [workflow PR](https://github.com/NasoohOlabi/Ashbal/pull/11) merged as `722916e`. Its [GitHub Validation run](https://github.com/NasoohOlabi/Ashbal/actions/runs/46174584792) passed in 6m 42s. The changed workflow triggered the native Telegram tests (1m 12s) and the worker image build (2m 38s). The local release gate on the integrated head passed 159 unit tests and 279 browser tests, with 18 unit and 9 browser skips.
+
+The [documentation-only benchmark](https://github.com/NasoohOlabi/Ashbal/actions/runs/46175552294) passed in 4m 19s from workflow creation to completion, saving 2m 38s (38%) against the 6m 57s baseline. Core checks fell from 6m 48s to 2m 37s. GitHub marked both Telegram steps skipped. All three browser shards and the production web image passed, with browser shard 1 finishing last before Verify. These are two hosted runs and include runner scheduling time. Railway deployed the implementation at `722916e` and the production health check passed.
