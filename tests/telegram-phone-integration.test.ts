@@ -43,6 +43,7 @@ afterAll(async () => {
     `%:roster:${studentId}`,
   ])
   await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [[studentId, otherStudentId]])
+  await pool.query('DELETE FROM groups WHERE teacher_id = $1', [teacherId])
   await pool.query('DELETE FROM teachers WHERE id = $1', [teacherId])
   for (const id of ids) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [id])
   await pool.end()

@@ -71,6 +71,7 @@ integration(title, { timeout: 30_000 }, async () => {
       'neon/020-grade-sync-receipts.sql',
       'neon/021-edit-versions.sql',
       'neon/023-compact-attendance.sql',
+      'neon/030-course-material-receipts.sql',
     ])
       await pool.query(await readFile(file, 'utf8'))
     const handler = createHandler(pool, async () => admin, ['https://app.example'])
@@ -165,7 +166,7 @@ integration(title, { timeout: 30_000 }, async () => {
     ).toBe(0)
     const backup = z
       .object({
-        version: z.literal(15),
+        version: z.literal(16),
         tables: z.array(
           z.object({
             name: z.string(),

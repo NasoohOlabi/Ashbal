@@ -233,6 +233,7 @@ live(
       await pool.query('DELETE FROM course_enrollments WHERE id = $1', [enrollment])
       await pool.query('DELETE FROM courses WHERE id = $1', [course])
       await pool.query('DELETE FROM students WHERE id = $1', [student])
+      await pool.query('DELETE FROM groups WHERE teacher_id = $1', [teacher])
       await pool.query('DELETE FROM teachers WHERE id = $1', [teacher])
       if (user) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [user])
       await pool.end()

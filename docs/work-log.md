@@ -2916,3 +2916,9 @@ The owner requested arrow ranges across the site. Course memorization, student m
 The owner requested a short coordination note after concurrent changes overlapped in the shared checkout. AGENTS.md assigns file ownership across threads, queues overlapping edits, gives data-writing checks separate test databases, and assigns Git operations to one orchestrator.
 
 The Bun verification gate passed in an isolated clone. The change stays local under the rebrand publication pause.
+
+## 2026-11-28 18:09 Asia/Damascus (UTC+03:00) - Update release fixtures for groups and course settings
+
+The combined release made student inserts create a roster group, added its workspace notification, and returned the new course enrollment mode. The database suites now remove their synthetic groups before deleting teachers and check the current course and notification contracts. The legacy student-name migration test applies the receipt columns read by the reference handler and verifies backup version 16.
+
+Disposable PostgreSQL reproduced the original failures. The affected course and notification tests passed after the fixture changes, and the student-name and session tests passed with their updated schema and cleanup.
