@@ -3111,6 +3111,14 @@ The owner asked to move Edit to the right and stop the attendance buttons shifti
 
 The desktop and 320px phone browser regression checks the change with synthetic records in both languages. The local release gate passed with 158 core tests and 295 browser tests before updating to current `main`. The PR records checks on the updated branch and Railway verification.
 
+## 2026-11-28 23:42 Asia/Damascus (UTC+03:00) - Filter attendance by record state
+
+The owner asked for three student views in the space beside the session date. The picker offers All students, With records and Without records in English and Arabic. It uses the selected course and date, honors pending marks and clears, and keeps existing unmarked links and Continue attendance working. The cached app shell accepts the new filter link offline.
+
+The local release gate passed with 158 core tests and 297 browser cases before the final narrow-screen and offline-link adjustments. Ten focused browser cases passed after those adjustments, 14 passed after integrating the attendance updates, and 16 passed after integrating the homepage update. Synthetic Chromium checks covered all three choices, the 44px trigger beside the date at 320px and 1280px, no horizontal overflow, and offline reload with the selection restored. Browser regressions also cover search, date changes, clearing records, dashboard navigation, and old filter links. The picker uses the existing content security policy. Physical devices and live sign-in were outside the synthetic checks.
+
+On 2026-11-29 at 00:02 Asia/Damascus, all nine hosted checks had passed on `ea8a5d3` and `05b1912`. The new save-toast change reached `main` during the second merge attempt. The integration keeps the new feedback behavior for all three views. PR #28 tracks fresh checks and the exact-main Railway deployment.
+
 ## 2026-11-28 23:47 Asia/Damascus (UTC+03:00) - Integrate attendance updates
 
 All nine hosted checks passed on `6f03759`. Two attendance updates then landed on `main`. This merge retains both work log entries and incorporates the Arabic search alignment and stable marking controls. The updated branch receives fresh release checks before deployment.

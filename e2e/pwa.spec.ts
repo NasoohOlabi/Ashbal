@@ -262,7 +262,9 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
   await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()
   await expect(page.locator('.workspace')).toHaveCount(0)
-  await page.goto(origin + prefix + '?page=app&tab=attendance&date=2026-11-18')
+  await page.goto(
+    origin + prefix + '?page=app&tab=attendance&date=2026-11-18&attendanceRecords=with',
+  )
   await expect(page.locator('.workspace-loading, .workspace-auth, .workspace')).toBeVisible()
   await page.goto(origin + prefix + '?page=app&view=settings&settingsSection=students')
   await expect(page.locator('.workspace-loading, .workspace-auth, .workspace')).toBeVisible()
