@@ -4,6 +4,7 @@ import { z } from 'zod'
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
 const settingsSectionSchema = z.enum(['accounts', 'students', 'groups']).catch('accounts')
 const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer'])
+export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
 export type RosterGroupView = z.infer<typeof rosterGroupViewSchema>
 export type Tab = z.infer<typeof tabSchema>
 export function today() {
@@ -42,10 +43,13 @@ export function useQueryState() {
     page: z.enum(['home', 'app']).safeParse(query.get('page')).data ?? 'home',
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
+    pointsAction: z.literal('add').safeParse(query.get('pointsAction')).data ?? '',
     pointsView:
       z.enum(['pages', 'manual', 'cst']).safeParse(query.get('pointsView')).data ?? 'pages',
     rosterGroup: z.uuid().safeParse(query.get('rosterGroup')).data ?? '',
     rosterGroupView: rosterGroupViewSchema.safeParse(query.get('rosterGroupView')).data ?? 'list',
+    rosterStudentStatus:
+      studentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
     tab: explicitTab ?? 'dashboard',
     explicitTab,
     date: z.iso.date().safeParse(query.get('date')).data ?? today(),
@@ -54,6 +58,7 @@ export function useQueryState() {
     q: query.get('q') ?? '',
     group: query.get('group') ?? '',
     student: query.get('student') ?? '',
+    studentStatus: studentStatusSchema.safeParse(query.get('studentStatus')).data ?? 'active',
     inviteMessage: z.uuid().safeParse(query.get('inviteMessage')).data ?? '',
     account: z.string().min(1).max(256).safeParse(query.get('account')).data ?? '',
     course: z.uuid().safeParse(query.get('course')).data ?? '',
@@ -85,16 +90,19 @@ const allowedKeys = new Set([
   'settingsSection',
   'rosterGroup',
   'rosterGroupView',
+  'rosterStudentStatus',
   'date',
   'from',
   'to',
   'q',
   'group',
   'student',
+  'studentStatus',
   'account',
   'course',
   'courseView',
   'pointsView',
+  'pointsAction',
   'studentMode',
   'all',
   'missing',

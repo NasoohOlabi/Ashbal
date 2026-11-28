@@ -17,6 +17,7 @@ import {
   neonAdminStudentSchema,
 } from '../shared/neon'
 import { useLanguage } from './useLanguage'
+import { useWorkspaceToast } from './useWorkspaceToast'
 import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -31,6 +32,7 @@ import {
   returnToParent,
   setQuery,
   useQueryState,
+  studentStatusSchema,
   type RosterGroupView,
 } from './queryState'
 import { RosterGroups } from './RosterGroups'
@@ -55,6 +57,7 @@ export function AdminConsole({
   courseId?: string
 }) {
   const { language, t, errorMessage } = useLanguage()
+  const notify = useWorkspaceToast()
   const ar = language === 'ar'
   const addStudentLabel = ar ? 'إضافة طالب' : 'Add student'
   const editLabel = ar ? 'تعديل' : 'Edit'
@@ -66,8 +69,6 @@ export function AdminConsole({
   const connectionRequired = ar
     ? 'اتصل بأشبال لحفظ تغييرات الإدارة.'
     : 'Connect to Ashbal to save administration changes.'
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [inviteSending, setInviteSending] = useState(false)
@@ -75,6 +76,16 @@ export function AdminConsole({
   const [creating, setCreating] = useState(initialCreateStudent)
   const courseName = ledger.courses.find((course) => course.id === courseId)?.name ?? ''
   const courseError = courseId && !courseName ? ledger.error : ''
+  const loadError = boardError || courseError
+  const loadMessage = loadError ? errorMessage(loadError) : ''
+  const disconnected = cached?.offline === true
+  useEffect(() => {
+    if (disconnected)
+      notify({ id: 'settings-offline', kind: 'warning', message: connectionRequired })
+  }, [disconnected, connectionRequired, notify])
+  useEffect(() => {
+    if (loadMessage) notify({ kind: 'error', message: loadMessage })
+  }, [loadMessage, notify])
   const [enrollmentId] = useState(() => crypto.randomUUID())
   const editingStudentId = initialCreateStudent || query.account ? '' : query.student
   const linkedStudent = editingStudentId
@@ -168,49 +179,57 @@ export function AdminConsole({
           : query.account
             ? { label: accountsBackLabel, onClick: () => setQuery({ account: '' }, true) }
             : undefined
-  const studentTable = useDataTable('admin-students', board?.students ?? [], [
-    { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
-    { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
-    { id: 'level', label: ar ? 'المستوى' : 'Level', value: (s) => formatLevel(s.group) },
-    {
-      id: 'phone',
-      filterMode: 'literal',
-      label: ar ? 'واتساب' : 'WhatsApp',
-      value: (s) => s.whatsapp,
-    },
-    { id: 'location', label: ar ? 'المنطقة' : 'Location', value: (s) => s.location },
-    {
-      id: 'year',
-      filterMode: 'literal',
-      label: ar ? 'سنة الميلاد' : 'Birth year',
-      value: (s) => s.birthYear,
-    },
-    {
-      id: 'teacher',
-      label: ar ? 'المعلم' : 'Teacher',
-      value: (s) =>
-        board?.teachers.find((teacher) => teacher.teacherId === s.teacherId)?.name ??
-        (ar ? 'غير معين' : 'Unassigned'),
-    },
-    {
-      id: 'active',
-      choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
-      label: ar ? 'الحالة' : 'Active',
-      value: (s) => (s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'),
-    },
-  ])
+  const studentTable = useDataTable(
+    'admin-students',
+    (board?.students ?? []).filter(
+      (student) =>
+        query.studentStatus === 'all' || student.active === (query.studentStatus === 'active'),
+    ),
+    [
+      { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
+      { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
+      { id: 'level', label: ar ? 'حلقة' : 'Group', value: (s) => formatLevel(s.group) },
+      {
+        id: 'phone',
+        filterMode: 'literal',
+        label: ar ? 'واتساب' : 'WhatsApp',
+        value: (s) => s.whatsapp,
+      },
+      {
+        id: 'teacher',
+        label: ar ? 'المعلم' : 'Teacher',
+        value: (s) =>
+          board?.teachers.find((teacher) => teacher.teacherId === s.teacherId)?.name ??
+          (ar ? 'غير معين' : 'Unassigned'),
+      },
+      ...(query.studentStatus === 'all'
+        ? [
+            {
+              id: 'status',
+              choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
+              label: ar ? 'الحالة' : 'Status',
+              value: (s: Student) =>
+                s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive',
+            },
+          ]
+        : []),
+    ],
+  )
   async function save(path: string, body: unknown) {
     if (offline) return false
     setBusy(true)
-    setError('')
-    setMessage('')
     try {
       await request(path, userId, body)
       await refresh()
-      setMessage(ar ? 'تم الحفظ.' : 'Saved.')
+      notify({ kind: 'success', message: ar ? 'تم الحفظ.' : 'Saved.' })
       return true
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The request failed. Please try again.')
+      notify({
+        kind: 'error',
+        message: errorMessage(
+          cause instanceof Error ? cause.message : 'The request failed. Please try again.',
+        ),
+      })
       return false
     } finally {
       setBusy(false)
@@ -269,12 +288,7 @@ export function AdminConsole({
             )}
           </WorkspacePageHeader>
         )}
-        {cached?.offline && <p role="status">{connectionRequired}</p>}
         {hasChanges && <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />}
-        {(error || boardError || courseError) && (
-          <p role="alert">{errorMessage(error || boardError || courseError)}</p>
-        )}
-        {message && <p role="status">{message}</p>}
         {!board && !boardError && !cached?.offline && (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
         )}
@@ -380,27 +394,42 @@ export function AdminConsole({
             {selectedSection === 'students' && (
               <section className="panel role-section">
                 {showStudentTable && (
-                  <TableToolbar
-                    model={studentTable}
-                    className="role-students-toolbar mb-4"
-                    actions={
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={addStudentLabel}
-                        title={addStudentLabel}
-                        onClick={() => {
-                          setEditing(null)
-                          setCreating(true)
-                          window.scrollTo(0, 0)
-                        }}
-                      >
-                        <UserRoundPlus size={22} aria-hidden="true" />
-                      </button>
-                    }
-                  >
-                    <h2 className="title">{ar ? 'الطلاب' : 'Students'}</h2>
-                  </TableToolbar>
+                  <div className="role-students-list-tools mb-4">
+                    <TableToolbar
+                      model={studentTable}
+                      actions={
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={addStudentLabel}
+                          title={addStudentLabel}
+                          onClick={() => {
+                            setEditing(null)
+                            setCreating(true)
+                            window.scrollTo(0, 0)
+                          }}
+                        >
+                          <UserRoundPlus size={22} aria-hidden="true" />
+                        </button>
+                      }
+                    >
+                      <h2 className="title">{ar ? 'الطلاب' : 'Students'}</h2>
+                    </TableToolbar>
+                    <select
+                      aria-label={ar ? 'حالة الطلاب' : 'Student status'}
+                      value={query.studentStatus}
+                      onChange={(event) => {
+                        const status = studentStatusSchema.parse(event.target.value)
+                        setQuery({ studentStatus: status === 'active' ? '' : status })
+                      }}
+                    >
+                      <option value="active">{ar ? 'الطلاب النشطون' : 'Active students'}</option>
+                      <option value="inactive">
+                        {ar ? 'الطلاب غير النشطين' : 'Inactive students'}
+                      </option>
+                      <option value="all">{ar ? 'جميع الطلاب' : 'All students'}</option>
+                    </select>
+                  </div>
                 )}
                 {editingStudentId && !linkedStudent && (
                   <p>
@@ -468,7 +497,7 @@ export function AdminConsole({
                             <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
                               {student.lastName || '—'}
                             </td>
-                            <td data-label={ar ? 'المستوى' : 'Level'}>
+                            <td data-label={ar ? 'حلقة' : 'Group'}>
                               <bdi>{formatLevel(student.group)}</bdi>
                             </td>
                             <td
@@ -477,26 +506,22 @@ export function AdminConsole({
                             >
                               {student.whatsapp ? <PhoneNumber value={student.whatsapp} /> : '—'}
                             </td>
-                            <td dir="auto" data-label={ar ? 'المنطقة' : 'Location'}>
-                              {student.location || '—'}
-                            </td>
-                            <td data-label={ar ? 'سنة الميلاد' : 'Birth year'}>
-                              {student.birthYear ?? '—'}
-                            </td>
                             <td dir="auto" data-label={ar ? 'المعلم' : 'Teacher'}>
                               {board.teachers.find(
                                 (teacher) => teacher.teacherId === student.teacherId,
                               )?.name ?? (ar ? 'غير معين' : 'Unassigned')}
                             </td>
-                            <td data-label={ar ? 'الحالة' : 'Active'}>
-                              {student.active
-                                ? ar
-                                  ? 'نشط'
-                                  : 'Active'
-                                : ar
-                                  ? 'غير نشط'
-                                  : 'Inactive'}
-                            </td>
+                            {query.studentStatus === 'all' && (
+                              <td data-label={ar ? 'الحالة' : 'Status'}>
+                                {student.active
+                                  ? ar
+                                    ? 'نشط'
+                                    : 'Active'
+                                  : ar
+                                    ? 'غير نشط'
+                                    : 'Inactive'}
+                              </td>
+                            )}
                             <td
                               className="role-student-edit"
                               data-label={ar ? 'الإجراءات' : 'Actions'}

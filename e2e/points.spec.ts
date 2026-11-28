@@ -4,10 +4,44 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 const student = { id: '40000000-0000-4000-8000-000000000010', name: 'أحمد الحموي' }
 const other = { id: '40000000-0000-4000-8000-000000000011', name: 'أستاذ آخر' }
 const teacher = { id: '40000000-0000-4000-8000-000000000012', name: 'أستاذ المجموعة' }
+const sheet = {
+  studentId: student.id,
+  studentName: student.name,
+  teacherName: teacher.name,
+  date: '2026-11-27',
+}
 
 async function pointsFixtures(page: Page, retryManual = false) {
   await mockSyntheticNotebook(page)
   const writes: unknown[] = []
+  const pages = [{ ...sheet, id: crypto.randomUUID(), pageNumber: 12 }]
+  await page.route('**/api/points/records?*', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    switch (params.get('kind')) {
+      case 'pages':
+        return route.fulfill({
+          json: params.has('before')
+            ? { records: [{ ...sheet, id: crypto.randomUUID(), pageNumber: 10 }], nextBefore: null }
+            : { records: pages, nextBefore: '20' },
+        })
+      case 'manual':
+        return route.fulfill({
+          json: {
+            records: [{ ...sheet, id: crypto.randomUUID(), points: 3, reason: 'Earlier bonus' }],
+            nextBefore: null,
+          },
+        })
+      default:
+        return route.fulfill({
+          json: {
+            records: [
+              { ...sheet, id: crypto.randomUUID(), sabr: 'Earlier assessment', mark: null },
+            ],
+            nextBefore: null,
+          },
+        })
+    }
+  })
   await page.route('**/api/points/options', (route) =>
     route.fulfill({
       json: { students: [{ ...student, teacherId: teacher.id }], teachers: [other, teacher] },
@@ -19,6 +53,10 @@ async function pointsFixtures(page: Page, retryManual = false) {
     writes.push(body)
     const status = shouldRetry ? 503 : 200
     shouldRetry = false
+    if (status === 200 && route.request().url().endsWith('/memorization/record')) {
+      for (const pageNumber of [5, 6])
+        pages.unshift({ ...sheet, id: crypto.randomUUID(), pageNumber })
+    }
     return route.fulfill({ status, json: { ok: status === 200 } })
   })
   return writes
@@ -37,6 +75,7 @@ for (const ar of [false, true]) {
     })
     await page.goto('/?page=app')
     await page.getByRole('button', { name: t('Points', 'نقاط'), exact: true }).click()
+    await expect(page.getByText(student.name, { exact: true })).toBeVisible()
     const studentField = page.getByRole('combobox', { name: t('Student', 'الطالب') })
     const teacherField = page.getByRole('combobox', { name: t('Teacher', 'المعلم') })
     const from = page.getByLabel(t('From page or surah', 'من صفحة أو سورة'))
@@ -44,6 +83,9 @@ for (const ar of [false, true]) {
     const date = page.getByLabel(t('Date', 'التاريخ'), { exact: true })
     const save = page.getByRole('button', { name: t('Save', 'حفظ'), exact: true })
 
+    await expect(studentField).toHaveCount(0)
+    await page.getByRole('button', { name: t('Add pages', 'إضافة صفحات'), exact: true }).click()
+    await expect(page).toHaveURL(/pointsAction=add/)
     await studentField.fill('احمد الحموي')
     await expect(page.getByRole('option', { name: student.name })).toBeVisible()
     await studentField.press('Tab')
@@ -54,6 +96,8 @@ for (const ar of [false, true]) {
     await expect(teacherField).toHaveValue(other.name)
     await expect(from).toBeFocused()
     await from.fill('٥')
+    await page.getByRole('heading', { name: t('Add pages', 'إضافة صفحات') }).click()
+    await expect(from).toHaveValue('٥')
     await from.press('Tab')
     await expect(to).toBeFocused()
     await expect(to).toHaveValue('5')
@@ -100,16 +144,23 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   page,
 }) => {
   const writes = await pointsFixtures(page, true)
-  await page.goto('/?page=app&view=points&pointsView=manual')
+  await page.goto('/?page=app&view=points&pointsView=manual&pointsAction=add')
   const studentField = page.getByRole('combobox', { name: 'Student' })
   const teacherField = page.getByRole('combobox', { name: 'Teacher' })
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  const shownToasts = page.locator('[data-workspace-toast]:visible')
+  await save.click({ clickCount: 2 })
+  await expect(shownToasts).toHaveCount(1)
+  await expect(shownToasts.first()).toHaveAttribute('data-kind', 'warning')
   await studentField.fill('احمد')
   await studentField.press('Enter')
   await teacherField.press('Tab')
   await page.getByLabel('Points', { exact: true }).fill('٧')
   await page.getByLabel('Reason').fill('Helped a classmate')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('Retry the same request')
+  await save.click()
+  await expect(page.locator('[data-workspace-toast][data-kind="error"]:visible')).toContainText(
+    'Retry the same request',
+  )
   await page.getByRole('button', { name: 'Retry save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
   expect(writes[0]).toEqual(
@@ -117,7 +168,17 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   )
   expect(writes[1]).toEqual(writes[0])
 
+  await page.getByRole('button', { name: 'Back to points records' }).click()
+  await expect(page.getByText('Earlier bonus')).toBeVisible()
+  await page.route('**/api/points/records?kind=cst', (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  })
   await page.getByRole('tab', { name: 'Awqaf assessment' }).click()
+  await expect(shownToasts.filter({ hasText: 'Could not load records.' })).toBeVisible()
+  expect(await shownToasts.count()).toBeLessThanOrEqual(3)
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByText('Earlier assessment')).toBeVisible()
+  await page.getByRole('button', { name: 'Add CST' }).click()
   await studentField.fill('احمد')
   await studentField.press('Tab')
   await expect(page.getByLabel('Assessment', { exact: true })).toBeFocused()
@@ -127,6 +188,36 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   expect(writes[2]).toEqual(
     expect.objectContaining({ studentId: student.id, sabr: 'Revision assessment', mark: '' }),
   )
+})
+
+test('lists saved pages with pagination and back refreshes the records after saving', async ({
+  page,
+}) => {
+  await pointsFixtures(page)
+  await page.goto('/?page=app&view=points')
+  await expect(page.getByText('12', { exact: true })).toBeVisible()
+  await expect(page.getByText('10', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Load more' }).click()
+  await expect(page.getByText('12', { exact: true })).toBeVisible()
+  await expect(page.getByText('10', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Add pages' }).click()
+  const studentField = page.getByRole('combobox', { name: 'Student' })
+  await studentField.fill('احمد')
+  await studentField.press('Enter')
+  await page.getByRole('combobox', { name: 'Teacher' }).press('Tab')
+  const from = page.getByLabel('From page or surah')
+  await from.fill('5')
+  await from.press('Enter')
+  await page.getByLabel('To page or surah').fill('6')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to points records' }).click()
+  await expect(page).not.toHaveURL(/pointsAction=add/)
+  await expect(page.getByText('6', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('6', { exact: true })).toBeVisible()
 })
 
 test('workspace sections share the same line style', async ({ page }, testInfo) => {

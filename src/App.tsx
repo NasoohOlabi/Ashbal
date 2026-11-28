@@ -6,6 +6,7 @@ import { HomePage } from './HomePage'
 import { InstallApp } from './InstallApp'
 import { AppUpdate } from './AppUpdate'
 import { WorkspaceLoading } from './WorkspaceLoading'
+import { WorkspaceToastProvider } from './WorkspaceToasts'
 
 const Workspace = lazy(() => import('./Workspace'))
 
@@ -40,7 +41,9 @@ function AppContent() {
   if (query.page === 'home') return <HomePage onOpenApp={() => navigatePage('app')} />
   return (
     <Suspense fallback={<WorkspaceLoading message={t('Loading your session…')} />}>
-      <Workspace goHome={() => navigatePage('home')} />
+      <WorkspaceToastProvider>
+        <Workspace goHome={() => navigatePage('home')} />
+      </WorkspaceToastProvider>
     </Suspense>
   )
 }

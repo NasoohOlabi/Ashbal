@@ -891,24 +891,10 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   const row = list.locator(`[data-student-id="${studentId}"]`)
   await expect(
     list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText([
-    'First name',
-    'Last name',
-    'Phone',
-    'Attendance',
-    'Group',
-    'Birth year',
-    'Courses',
-    'Active',
-    'Actions',
-  ])
+  ).toHaveText(['First name', 'Last name', 'Phone', 'Attendance', 'Group', 'Courses', 'Actions'])
   const level = row.locator('td[data-label="Level"]')
   await expect(row.locator('td[data-label="Group"]')).toHaveText('Roster level')
-  await expect(row.getByRole('img', { name: 'Active', exact: true })).toBeVisible()
-  await expect(row.getByRole('img', { name: 'Active', exact: true })).toHaveAttribute(
-    'title',
-    'Active',
-  )
+  await expect(row.getByRole('img', { name: 'Active', exact: true })).toHaveCount(0)
   await expectCompactLevel(list)
   await selectCourse(page, 'Course A')
   await expect(level).toHaveText('—')
@@ -2696,7 +2682,18 @@ test('administrator no-course Students includes the complete inactive register',
   await page.goto('/?page=app&tab=roster')
   const rows = page.locator('.roster-table tbody tr'),
     count = page.locator('.workspace-count strong')
+  const status = page.getByRole('combobox', { name: 'Student status' })
+  await expect(status).toHaveValue('active')
+  await expect(rows).toHaveCount(1)
+  await expect(count).toHaveText('1')
+  await expect(page.getByRole('columnheader', { name: 'Status' })).toHaveCount(0)
+  await status.selectOption('inactive')
+  await expect(rows).toHaveCount(2)
+  await expect(count).toHaveText('2')
+  await expect(page.locator('td[data-label="Status"]')).toHaveCount(0)
+  await status.selectOption('all')
   await expect(rows).toHaveCount(3)
+  await expect(page.locator('td[data-label="Status"]')).toHaveCount(3)
   await expect(page.locator('.workspace-course-name')).toHaveText('All students')
   await page.locator('.workspace-course-switcher summary').click()
   await expect(
@@ -2826,7 +2823,6 @@ test('administrator no-course Students includes the complete inactive register',
     'رقم الهاتف',
     'الحضور',
     'المجموعة',
-    'سنة الميلاد',
     'الدورات',
     'الحالة',
     'الإجراءات',

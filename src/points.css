@@ -57,3 +57,43 @@
     grid-template-columns: 1fr;
   }
 }
+.points-records {
+  min-width: 0;
+}
+.points-records table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.points-records th,
+.points-records td {
+  text-align: start;
+  padding: 10px;
+  border-bottom: 1px solid var(--dark-border, #e8e4d4);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .points-records table,
+  .points-records tbody,
+  .points-records tr,
+  .points-records td {
+    display: block;
+  }
+  .points-records thead {
+    display: none;
+  }
+  .points-records tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--dark-border, #e8e4d4);
+  }
+  .points-records td {
+    display: grid;
+    grid-template-columns: minmax(90px, 1fr) 2fr;
+    gap: 8px;
+    border: 0;
+    padding: 4px;
+  }
+  .points-records td::before {
+    content: attr(data-label);
+    font-weight: 600;
+  }
+}

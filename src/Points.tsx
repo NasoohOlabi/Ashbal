@@ -1,4 +1,5 @@
-﻿import { Save } from 'lucide-react'
+﻿import { Plus, Save } from 'lucide-react'
+import { Button } from '@base-ui/react/button'
 import {
   useEffect,
   useRef,
@@ -13,9 +14,13 @@ import { Input } from '@base-ui/react/input'
 import { Tabs } from '@base-ui/react/tabs'
 import { accountFetch } from './accountRequest'
 import { pointDigits, resolvePointPage } from './pointPages'
-import { setQuery, today, useQueryState } from './queryState'
+import { openChildView, setQuery, today, useQueryState } from './queryState'
+import { PointsRecords } from './PointsRecords'
+import { WorkspaceBackButton } from './WorkspaceBackButton'
+import type { WorkspaceBack } from './WorkspaceNavigation'
 import { rankStudents } from './studentSearch'
 import { useLanguage } from './useLanguage'
+import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { WorkspaceSectionTabList } from './WorkspaceSections'
 import './points.css'
@@ -29,6 +34,27 @@ type Person = { id: string; name: string }
 const entryId = { id: z.uuid(), studentId: z.uuid() }
 const positivePoints = z.number().int().min(1).max(2147483647)
 const pageNumber = z.number().int().min(1).max(604)
+const formErrors = {
+  validation: [
+    'Check the required fields and page range.',
+    'تحقق من الحقول المطلوبة ونطاق الصفحات.',
+  ],
+  duplicate: ['The range includes pages already recorded.', 'يتضمن النطاق صفحات مسجلة من قبل.'],
+  load: ['Could not load students and teachers.', 'تعذر تحميل الطلاب والمعلمين.'],
+  storage: [
+    'Could not store the pending request. Nothing was sent.',
+    'تعذر حفظ الطلب المعلق. لم يتم إرسال شيء.',
+  ],
+  offline: ['Connect to the internet to save.', 'اتصل بالإنترنت للحفظ.'],
+  rejected: [
+    'The request was rejected. Check the values and access.',
+    'رُفض الطلب. تحقق من القيم والصلاحية.',
+  ],
+  save: [
+    'The save may have reached the server. Retry the same request.',
+    'قد يكون الحفظ وصل إلى الخادم. أعد المحاولة بالطلب نفسه.',
+  ],
+} satisfies Record<string, [string, string]>
 const pendingSchema = z.discriminatedUnion('path', [
   z.object({
     path: z.literal('/api/memorization/record'),
@@ -163,10 +189,19 @@ function Choice({
   )
 }
 
-export function Points({ userId, canWrite }: { userId: string; canWrite: boolean }) {
+export function Points({
+  userId,
+  canWrite,
+  back,
+}: {
+  userId: string
+  canWrite: boolean
+  back?: WorkspaceBack
+}) {
   const { language } = useLanguage()
   const tr = (en: string, ar: string) => (language === 'ar' ? ar : en)
-  const { pointsView } = useQueryState()
+  const notify = useWorkspaceToast()
+  const { pointsView, pointsAction } = useQueryState()
   const [options, setOptions] = useState<Options | null>(null)
   const [student, setStudent] = useState('')
   const [teacher, setTeacher] = useState('')
@@ -177,8 +212,6 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
   const [sabr, setSabr] = useState('')
   const [mark, setMark] = useState('')
   const [date, setDate] = useState(today)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const key = `ashbal-points-pending:${userId}`
   const [pending, setPending] = useState<Pending | null>(() => {
@@ -196,6 +229,7 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
   const dateRef = useRef<HTMLInputElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
+    if (pointsAction !== 'add' || !canWrite) return
     const abort = new AbortController()
     void accountFetch('/api/points/options', userId, undefined, undefined, undefined, abort.signal)
       .then(async (response) => {
@@ -204,10 +238,23 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
         if (!abort.signal.aborted) setOptions(result)
       })
       .catch(() => {
-        if (!abort.signal.aborted) setError('load')
+        if (!abort.signal.aborted) {
+          notify({
+            id: 'points-load-options',
+            kind: 'error',
+            message: formErrors.load[language === 'ar' ? 1 : 0],
+          })
+        }
       })
     return () => abort.abort()
-  }, [userId])
+  }, [userId, canWrite, pointsAction, notify, language])
+  function showError(error: keyof typeof formErrors) {
+    notify({
+      id: `points-${error}`,
+      kind: ['validation', 'offline', 'duplicate'].includes(error) ? 'warning' : 'error',
+      message: tr(...formErrors[error]),
+    })
+  }
   function advance(event: KeyboardEvent<HTMLInputElement>, next: () => void) {
     if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
       event.preventDefault()
@@ -217,7 +264,7 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
   function nextFrom() {
     const range = resolvePointPage(from)
     if (!range) {
-      setError('validation')
+      showError('validation')
       return
     }
     setTo(String(range.lastPage))
@@ -226,7 +273,7 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
   }
   async function send(item: Pending, retry = false) {
     if (busy || !canWrite || !navigator.onLine) {
-      setError('offline')
+      showError('offline')
       return
     }
     if (!retry) {
@@ -234,20 +281,18 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
         sessionStorage.setItem(key, JSON.stringify(item))
         setPending(item)
       } catch {
-        setError('storage')
+        showError('storage')
         return
       }
     }
     setBusy(true)
-    setError('')
-    setMessage('')
     try {
       const response = await accountFetch(item.path, userId, item.body)
       if (!response.ok) {
         if ([400, 401, 403, 404, 409, 422].includes(response.status)) {
           sessionStorage.removeItem(key)
           setPending(null)
-          setError(
+          showError(
             response.status === 409 && item.path === '/api/memorization/record'
               ? 'duplicate'
               : 'rejected',
@@ -266,10 +311,10 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
       setReason('')
       setSabr('')
       setMark('')
-      setMessage('saved')
+      notify({ kind: 'success', message: tr('Saved.', 'تم الحفظ.') })
       requestAnimationFrame(() => studentRef.current?.focus())
     } catch {
-      setError('save')
+      showError('save')
     } finally {
       setBusy(false)
     }
@@ -296,7 +341,7 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
           !reason.trim())) ||
       (pointsView === 'cst' && !sabr.trim())
     ) {
-      setError('validation')
+      showError('validation')
       return
     }
     if (pointsView === 'pages' && rangeFrom && rangeTo)
@@ -335,6 +380,12 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
     { value: 'manual', en: 'Manual points', ar: 'نقاط يدوية' },
     { value: 'cst', en: 'Awqaf assessment', ar: 'سبر أوقاف' },
   ]
+  const addLabel =
+    pointsView === 'pages'
+      ? tr('Add pages', 'إضافة صفحات')
+      : pointsView === 'manual'
+        ? tr('Add manual points', 'إضافة نقاط يدوية')
+        : tr('Add CST', 'إضافة سبر أوقاف')
   return (
     <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
       <Tabs.Root
@@ -342,10 +393,27 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
         value={pointsView}
         onValueChange={(value) => {
           const tab = tabs.find((item) => item.value === value)
-          if (tab && tab.value !== pointsView) setQuery({ pointsView: tab.value }, true)
+          if (tab && tab.value !== pointsView)
+            setQuery({ pointsView: tab.value, pointsAction: '' }, true)
         }}
       >
-        <WorkspacePageHeader title={tr('Points', 'نقاط')}>
+        <WorkspacePageHeader
+          title={pointsAction === 'add' ? addLabel : tr('Points', 'نقاط')}
+          parent={back ? <WorkspaceBackButton {...back} /> : undefined}
+          actions={
+            pointsAction !== 'add' && canWrite ? (
+              <Button
+                type="button"
+                className="primary icon-button"
+                aria-label={addLabel}
+                title={addLabel}
+                onClick={() => openChildView({ pointsAction: 'add' })}
+              >
+                <Plus aria-hidden="true" />
+              </Button>
+            ) : undefined
+          }
+        >
           <WorkspaceSectionTabList label={tr('Points forms', 'نماذج النقاط')}>
             {tabs.map((tab) => (
               <Tabs.Tab key={tab.value} value={tab.value}>
@@ -355,133 +423,113 @@ export function Points({ userId, canWrite }: { userId: string; canWrite: boolean
           </WorkspaceSectionTabList>
         </WorkspacePageHeader>
         <Tabs.Panel value={pointsView}>
-          {error && (
-            <p role="alert">
-              {error === 'validation'
-                ? tr(
-                    'Check the required fields and page range.',
-                    'تحقق من الحقول المطلوبة ونطاق الصفحات.',
-                  )
-                : error === 'duplicate'
-                  ? tr(
-                      'The range includes pages already recorded.',
-                      'يتضمن النطاق صفحات مسجلة من قبل.',
-                    )
-                  : error === 'load'
-                    ? tr('Could not load students and teachers.', 'تعذر تحميل الطلاب والمعلمين.')
-                    : error === 'storage'
-                      ? tr(
-                          'Could not store the pending request. Nothing was sent.',
-                          'تعذر حفظ الطلب المعلق. لم يتم إرسال شيء.',
+          {pointsAction !== 'add' ? (
+            <PointsRecords
+              key={pointsView}
+              kind={pointsView}
+              userId={userId}
+              ar={language === 'ar'}
+            />
+          ) : (
+            <>
+              {!canWrite && <p>{tr('Read-only access.', 'صلاحية للعرض فقط.')}</p>}
+              <form className="panel points-form" onSubmit={submit}>
+                <fieldset disabled={!canWrite || busy || !options || !!pending}>
+                  <Choice
+                    id="points-student"
+                    label={tr('Student', 'الطالب')}
+                    people={options?.students ?? []}
+                    value={student}
+                    onChoose={(id) => {
+                      setStudent(id)
+                      setTeacher(options?.students.find((item) => item.id === id)?.teacherId ?? '')
+                    }}
+                    inputRef={studentRef}
+                    next={() => (pointsView === 'cst' ? firstRef : teacherRef).current?.focus()}
+                  />
+                  {pointsView !== 'cst' && (
+                    <Choice
+                      id="points-teacher"
+                      label={tr('Teacher', 'المعلم')}
+                      people={options?.teachers ?? []}
+                      value={teacher}
+                      onChoose={setTeacher}
+                      inputRef={teacherRef}
+                      next={() => firstRef.current?.focus()}
+                    />
+                  )}
+                  <label>
+                    {pointsView === 'pages'
+                      ? tr('From page or surah', 'من صفحة أو سورة')
+                      : pointsView === 'manual'
+                        ? tr('Points', 'النقاط')
+                        : tr('Assessment', 'السبر')}
+                    <Input
+                      ref={firstRef}
+                      value={
+                        pointsView === 'pages' ? from : pointsView === 'manual' ? points : sabr
+                      }
+                      inputMode={pointsView === 'manual' ? 'numeric' : 'text'}
+                      maxLength={pointsView === 'cst' ? 1000 : 100}
+                      onChange={(event) =>
+                        pointsView === 'pages'
+                          ? setFrom(event.target.value)
+                          : pointsView === 'manual'
+                            ? setPoints(event.target.value)
+                            : setSabr(event.target.value)
+                      }
+                      onKeyDown={(event) =>
+                        advance(
+                          event,
+                          pointsView === 'pages' ? nextFrom : () => secondRef.current?.focus(),
                         )
-                      : error === 'offline'
-                        ? tr('Connect to the internet to save.', 'اتصل بالإنترنت للحفظ.')
-                        : error === 'rejected'
-                          ? tr(
-                              'The request was rejected. Check the values and access.',
-                              'رُفض الطلب. تحقق من القيم والصلاحية.',
-                            )
-                          : tr(
-                              'The save may have reached the server. Retry the same request.',
-                              'قد يكون الحفظ وصل إلى الخادم. أعد المحاولة بالطلب نفسه.',
-                            )}
-            </p>
+                      }
+                    />
+                  </label>
+                  <label>
+                    {pointsView === 'pages'
+                      ? tr('To page or surah', 'إلى صفحة أو سورة')
+                      : pointsView === 'manual'
+                        ? tr('Reason', 'السبب')
+                        : tr('Mark (optional)', 'العلامة (اختياري)')}
+                    <Input
+                      ref={secondRef}
+                      value={pointsView === 'pages' ? to : pointsView === 'manual' ? reason : mark}
+                      maxLength={pointsView === 'pages' ? 100 : 1000}
+                      onChange={(event) =>
+                        pointsView === 'pages'
+                          ? setTo(event.target.value)
+                          : pointsView === 'manual'
+                            ? setReason(event.target.value)
+                            : setMark(event.target.value)
+                      }
+                      onKeyDown={(event) => advance(event, () => dateRef.current?.focus())}
+                    />
+                  </label>
+                  <label>
+                    {tr('Date', 'التاريخ')}
+                    <input
+                      ref={dateRef}
+                      type="date"
+                      value={date}
+                      onChange={(event) => setDate(event.target.value)}
+                      onKeyDown={(event) => advance(event, () => submitRef.current?.focus())}
+                    />
+                  </label>
+                </fieldset>
+                <button
+                  ref={submitRef}
+                  className="primary icon-button"
+                  type="submit"
+                  disabled={!canWrite || busy || !options}
+                  aria-label={pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')}
+                  title={pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')}
+                >
+                  <Save aria-hidden="true" />
+                </button>
+              </form>
+            </>
           )}
-          {message && <p role="status">{tr('Saved.', 'تم الحفظ.')}</p>}
-          {!canWrite && <p>{tr('Read-only access.', 'صلاحية للعرض فقط.')}</p>}
-          <form className="panel points-form" onSubmit={submit}>
-            <fieldset disabled={!canWrite || busy || !options || !!pending}>
-              <Choice
-                id="points-student"
-                label={tr('Student', 'الطالب')}
-                people={options?.students ?? []}
-                value={student}
-                onChoose={(id) => {
-                  setStudent(id)
-                  setTeacher(options?.students.find((item) => item.id === id)?.teacherId ?? '')
-                }}
-                inputRef={studentRef}
-                next={() => (pointsView === 'cst' ? firstRef : teacherRef).current?.focus()}
-              />
-              {pointsView !== 'cst' && (
-                <Choice
-                  id="points-teacher"
-                  label={tr('Teacher', 'المعلم')}
-                  people={options?.teachers ?? []}
-                  value={teacher}
-                  onChoose={setTeacher}
-                  inputRef={teacherRef}
-                  next={() => firstRef.current?.focus()}
-                />
-              )}
-              <label>
-                {pointsView === 'pages'
-                  ? tr('From page or surah', 'من صفحة أو سورة')
-                  : pointsView === 'manual'
-                    ? tr('Points', 'النقاط')
-                    : tr('Assessment', 'السبر')}
-                <Input
-                  ref={firstRef}
-                  value={pointsView === 'pages' ? from : pointsView === 'manual' ? points : sabr}
-                  inputMode={pointsView === 'manual' ? 'numeric' : 'text'}
-                  maxLength={pointsView === 'cst' ? 1000 : 100}
-                  onChange={(event) =>
-                    pointsView === 'pages'
-                      ? setFrom(event.target.value)
-                      : pointsView === 'manual'
-                        ? setPoints(event.target.value)
-                        : setSabr(event.target.value)
-                  }
-                  onKeyDown={(event) =>
-                    advance(
-                      event,
-                      pointsView === 'pages' ? nextFrom : () => secondRef.current?.focus(),
-                    )
-                  }
-                />
-              </label>
-              <label>
-                {pointsView === 'pages'
-                  ? tr('To page or surah', 'إلى صفحة أو سورة')
-                  : pointsView === 'manual'
-                    ? tr('Reason', 'السبب')
-                    : tr('Mark (optional)', 'العلامة (اختياري)')}
-                <Input
-                  ref={secondRef}
-                  value={pointsView === 'pages' ? to : pointsView === 'manual' ? reason : mark}
-                  maxLength={pointsView === 'pages' ? 100 : 1000}
-                  onChange={(event) =>
-                    pointsView === 'pages'
-                      ? setTo(event.target.value)
-                      : pointsView === 'manual'
-                        ? setReason(event.target.value)
-                        : setMark(event.target.value)
-                  }
-                  onKeyDown={(event) => advance(event, () => dateRef.current?.focus())}
-                />
-              </label>
-              <label>
-                {tr('Date', 'التاريخ')}
-                <input
-                  ref={dateRef}
-                  type="date"
-                  value={date}
-                  onChange={(event) => setDate(event.target.value)}
-                  onKeyDown={(event) => advance(event, () => submitRef.current?.focus())}
-                />
-              </label>
-            </fieldset>
-            <button
-              ref={submitRef}
-              className="primary icon-button"
-              type="submit"
-              disabled={!canWrite || busy || !options}
-              aria-label={pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')}
-              title={pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')}
-            >
-              <Save aria-hidden="true" />
-            </button>
-          </form>
         </Tabs.Panel>
       </Tabs.Root>
     </DirectionProvider>

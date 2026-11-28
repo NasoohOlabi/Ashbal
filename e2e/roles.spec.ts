@@ -613,7 +613,9 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   )
   await account.locator('select').nth(1).selectOption(studentId)
   await account.getByRole('button', { name: 'Save account' }).click()
-  await expect(page.getByRole('status')).toHaveText('Saved.')
+  await expect(page.locator('[data-workspace-toast][data-kind="success"]:visible')).toHaveText(
+    'Saved.',
+  )
   expect(posts[0]).toEqual({
     path: '/api/admin/accounts/grant',
     body: { role: 'student', authUserId: studentUserId, studentId, expiresAt: null },
@@ -678,7 +680,9 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     })
     await expect(teacher.locator('input[type=password]')).toHaveCount(0)
     await reset.click()
-    const dialog = page.getByRole('dialog')
+    const dialog = page.getByRole('dialog', {
+      name: arabic ? 'تمت إعادة تعيين كلمة المرور' : 'Password reset',
+    })
     const message = dialog.getByRole('textbox')
     await expect(message).toBeVisible()
     await expect(message).toHaveAttribute('readonly')
@@ -774,27 +778,44 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(list).toBeFocused()
   await expect(list).toHaveCSS('outline-style', 'none')
   await expect(list).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(
-    list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText([
+  const studentStatus = page.getByRole('combobox', { name: 'Student status' })
+  const rows = list.locator('tbody tr')
+  const headers = list.locator(
+    'thead th > button.table-sort, thead th:not(:has(button.table-sort))',
+  )
+  await expect(studentStatus).toHaveValue('active')
+  await expect(headers).toHaveText([
     'First name',
     'Last name',
-    'Level',
+    'Group',
     'WhatsApp',
-    'Location',
-    'Birth year',
     'Teacher',
-    'Active',
     'Actions',
   ])
-  await expect(list.locator('th[scope="col"]')).toHaveCount(9)
-  const rows = list.locator('tbody tr')
+  await expect(rows).toHaveCount(2)
+  await expect(list.getByText('أحمد محمد')).toHaveCount(0)
+  await studentStatus.selectOption('inactive')
+  await expect(page).toHaveURL(/studentStatus=inactive/)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('أحمد محمد')
+  await expect(headers).toHaveText([
+    'First name',
+    'Last name',
+    'Group',
+    'WhatsApp',
+    'Teacher',
+    'Actions',
+  ])
+  await studentStatus.selectOption('all')
+  await expect(rows).toHaveCount(3)
+  await expect(
+    list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
+  ).toHaveText(['First name', 'Last name', 'Group', 'WhatsApp', 'Teacher', 'Status', 'Actions'])
+  await expect(list.locator('th[scope="col"]')).toHaveCount(7)
   await expect(rows.nth(0).locator('td')).toHaveText([
     'Synthetic Student',
     '—',
     'Group A',
-    '—',
-    '—',
     '—',
     'Synthetic Teacher',
     'Active',
@@ -805,8 +826,6 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     'علي',
     'المستوى الثاني',
     '—',
-    '—',
-    '—',
     'Synthetic Teacher',
     'Inactive',
     '',
@@ -815,8 +834,6 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     'Mononym',
     '—',
     'Level C',
-    '—',
-    '—',
     '—',
     'Unassigned',
     'Active',
@@ -892,17 +909,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await clickAccountAction(page, 'العربية')
   await expect(
     page.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText([
-    'الاسم الأول',
-    'اسم العائلة',
-    'المستوى',
-    'واتساب',
-    'المنطقة',
-    'سنة الميلاد',
-    'المعلم',
-    'الحالة',
-    'الإجراءات',
-  ])
+  ).toHaveText(['الاسم الأول', 'اسم العائلة', 'حلقة', 'واتساب', 'المعلم', 'الحالة', 'الإجراءات'])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )

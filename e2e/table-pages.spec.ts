@@ -261,23 +261,20 @@ async function sortFromToolbar(
   await page.keyboard.press('Escape')
 }
 
-test('roster birth years sort numerically and filter literally', async ({ page }) => {
+test('course roster birth years sort numerically and filter literally', async ({ page }) => {
   const { writes } = await syntheticTables(page)
   await page.goto('/?page=app&tab=roster')
   const rows = page.locator('.roster-students-table tbody tr')
+  const years = rows.locator('td[data-label="Birth year"]')
+  await expect(rows.first()).toBeVisible()
+  await expect(years).toHaveCount(0)
+  await page.goto(`/?page=app&tab=roster&course=${courseId}`)
   await sortFromToolbar(page, { column: 'birthYear' })
-  await expect(rows.locator('td:nth-child(6)')).toHaveText([
-    '2000',
-    '2001',
-    '2002',
-    '2003',
-    '—',
-    '—',
-  ])
+  await expect(years).toHaveText(['2000', '2001', '2002', '2003'])
   expect(
-    await rows
+    await years
       .first()
-      .locator('td:nth-child(6) bdi')
+      .locator('bdi')
       .evaluate((year) => year.getClientRects().length),
   ).toBe(1)
   await page.getByRole('button', { name: 'Filter options' }).click()
@@ -322,7 +319,8 @@ test('every staff table column sorts and filters without writes', async ({ page 
     ['view=courses', 2, true],
     [`view=courses&course=${courseId}&courseView=students`, 6, false],
     [`view=courses&course=${courseId}&courseView=grades`, 8, true],
-    ['tab=roster', 8, true],
+    ['tab=roster', 6, true],
+    ['tab=roster&rosterStudentStatus=all', 7, true],
     [`view=student&student=${studentIds[0]}`, 3, false],
     [`tab=attendance&course=${courseId}`, 4, false],
     [`tab=attendance&course=${courseId}&q=Alpha`, 4, false],
@@ -356,11 +354,13 @@ test('every staff table column sorts and filters without writes', async ({ page 
     .getByRole('link', { name: 'Students' })
     .click()
   const table = page.locator('table')
-  await everyColumn(table, 8, true)
+  await everyColumn(table, 5, true)
+  await page.getByRole('combobox', { name: 'Student status' }).selectOption('all')
+  await everyColumn(table, 6, true)
   await page.getByRole('button', { name: 'Filter options' }).click()
   await expect(page.getByRole('dialog', { name: 'Filter options' })).toBeVisible()
-  await page.getByLabel('Add filter').selectOption({ label: 'Active' })
-  await page.getByLabel('Filter Active', { exact: true }).selectOption({ label: 'Active' })
+  await page.getByLabel('Add filter').selectOption({ label: 'Status' })
+  await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'Active' })
   await expect(table.locator('tbody tr')).toHaveCount(5)
   await clickAccountAction(page, 'العربية')
   await expect(table.locator('tbody tr')).toHaveCount(5)
@@ -549,19 +549,14 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
       const name = await open.boundingBox()
       const attendance = await first.locator('td[data-label]').nth(3).boundingBox()
       const phone = await first.locator('td').nth(2).boundingBox()
-      const level = await first.locator('td').nth(4).boundingBox()
-      const year = await first.locator('td').nth(5).boundingBox()
-      const courses = await first.locator('td').nth(6).boundingBox()
-      if (!phone || !level || !year || !courses) throw new Error('Roster fields are hidden')
+      const group = await first.locator('td').nth(4).boundingBox()
+      const courses = await first.locator('td').nth(5).boundingBox()
+      if (!phone || !group || !courses) throw new Error('Roster fields are hidden')
       expect(phone.y).toBe(attendance?.y)
-      expect(level.y).toBe(year.y)
-      expect(year.y).toBe(courses.y)
-      await expect(first.locator('td').nth(5)).toHaveText('2000')
-      await expect(rows.filter({ hasText: 'Echo' }).locator('td').nth(5)).toHaveText('—')
-      await expect(first.locator('td').nth(5)).toHaveAttribute(
-        'data-label',
-        ar ? 'سنة الميلاد' : 'Birth year',
-      )
+      expect(group.y).toBe(courses.y)
+      await expect(
+        first.locator('td[data-label="Birth year"],td[data-label="سنة الميلاد"]'),
+      ).toHaveCount(0)
       if (!heading || !name || !attendance)
         throw new Error('Roster title or student fields are hidden')
       expect(name.height).toBeGreaterThanOrEqual(44)
@@ -706,7 +701,7 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
     await expect(open).toBeFocused()
     await sort.click()
     const columns = page.getByLabel(ar ? 'إضافة عمود' : 'Add column', { exact: true })
-    await expect(columns.locator('option:not([disabled])')).toHaveCount(8)
+    await expect(columns.locator('option:not([disabled])')).toHaveCount(6)
     await columns.selectOption('first')
     await page.keyboard.press('Escape')
     await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Alpha Family')
@@ -714,7 +709,7 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
     await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Alpha Family')
     await filter.click()
     const filters = page.getByLabel(ar ? 'إضافة تصفية' : 'Add filter', { exact: true })
-    await expect(filters.locator('option:not([disabled])')).toHaveCount(8)
+    await expect(filters.locator('option:not([disabled])')).toHaveCount(6)
     await filters.selectOption('first')
     await page
       .getByRole('searchbox', { name: ar ? 'تصفية الاسم الأول' : 'Filter First name' })
@@ -739,7 +734,7 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
       .getByRole('button', { name: ar ? 'مسح الفرز والتصفية' : 'Clear sort and filters' })
       .click()
     await page.keyboard.press('Escape')
-    await expect(rows).toHaveCount(6)
+    await expect(rows).toHaveCount(5)
   }
   await page.setViewportSize({ width: 360, height: 800 })
   await clickAccountAction(page, 'فاتح')

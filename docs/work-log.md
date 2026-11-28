@@ -2842,3 +2842,15 @@ Verified the entry flows and matching tabs on phone and desktop, including Arabi
 The owner identified the roster classification column as Group. The All students roster now uses Group in the desktop header, mobile row labels, and sort and filter menus. The selected-course roster uses Level for the enrollment field. The table keeps its existing URL state key.
 
 The browser regression checks both scopes and the localized labels with synthetic roster data.
+
+## 2026-11-28 15:40 Asia/Damascus (UTC+03:00) - Complete the local workbook history
+
+The owner asked to restore manual points, Awqaf assessments and named roster groups. The private version 1 seed now includes 80 manual point records and 35 assessments from Pages.xlsx. One duplicate was consolidated and 15 unresolved student matches remain in the reconciliation report. The two roster snapshots identified nine groups with 374 memberships. The workbooks did not establish a current teacher for any group. Imported groups allow one teacher to be assigned in Settings.
+
+Applied migration 027 and appended both datasets to local development. Reapplying each append command inserted zero rows and changed zero memberships. The authenticated local APIs returned the imported records and groups. The disposable PostgreSQL check exercised dry run, full apply, append replay and preservation of later group changes. The workbook files and reconciled records remain private.
+
+## 2026-11-28 15:40 Asia/Damascus (UTC+03:00) - Browse Points and simplify the student lists
+
+The owner requested saved lists for Pages, Manual points and Awqaf assessments with a fast Add flow. Each list now opens on saved records in server sequence order. Add opens a dedicated page and keeps the existing keyboard flow. Saving focuses the next student field, and Back returns to the list and reloads saved rows. An authenticated disposable API check verified teacher scope, instructor attribution, page corrections and exact retries.
+
+Settings and the unscoped notebook roster now default to active students. The activity selector exposes inactive and mixed lists, and Status appears in the mixed view. The Settings listing uses Group / حلقة. Birth year is omitted from both lists, and Location is omitted from Settings. The optional fields stay on student forms and profiles. Settings and Points feedback uses a shared nonmodal toast viewport with duplicate suppression and a three-toast limit. Local verification used synthetic browser records and the existing development stack.

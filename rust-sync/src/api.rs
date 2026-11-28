@@ -13,6 +13,9 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_postgres::NoTls;
 
+#[path = "points_records.rs"]
+mod points_records;
+
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
     catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization, notebook_focus,
@@ -99,6 +102,7 @@ impl Api {
             .route("/api/me", any(handle))
             .route("/api/groups", any(handle))
             .route("/api/points/options", any(handle))
+            .route("/api/points/records", any(handle))
             .route("/api/memorization", any(handle))
             .route("/api/notebook", any(handle))
             .route("/api/student/attendance", any(handle))
@@ -189,6 +193,7 @@ enum Route {
     Me,
     Memorization,
     PointsOptions,
+    PointsRecords,
     Groups,
     Notebook,
     StudentAttendance,
@@ -254,6 +259,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/groups" => Route::Groups,
             "/api/memorization" => Route::Memorization,
             "/api/points/options" => Route::PointsOptions,
+            "/api/points/records" => Route::PointsRecords,
             "/api/notebook" => Route::Notebook,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/admin" => Route::Admin,
@@ -634,6 +640,9 @@ async fn authorized(
         }
         Route::PointsOptions if !grant.is_student() && grant.can_read() => {
             memorization::points_options(&tx, &grant).await?
+        }
+        Route::PointsRecords if !grant.is_student() && grant.can_read() => {
+            points_records::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
         }
         Route::Memorization if !grant.is_student() && grant.can_read() => {
             memorization::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?

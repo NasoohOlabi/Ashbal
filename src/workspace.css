@@ -506,6 +506,9 @@
 .roster-actions-column {
   width: 6rem;
 }
+.roster-group-column {
+  width: 7rem;
+}
 .roster-students-table {
   min-width: 48rem;
 }
@@ -1306,4 +1309,10 @@
 .student-course-results table {
   width: 100%;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .roster-students-table tbody td.roster-unscoped-courses {
+    grid-column: 2 / 5;
+  }
 }

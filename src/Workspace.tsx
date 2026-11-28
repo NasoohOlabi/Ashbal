@@ -46,6 +46,7 @@ import {
   openChildView,
   returnToParent,
   setQuery,
+  studentStatusSchema,
   useCoursePreference,
   useQueryState,
 } from './queryState'
@@ -360,6 +361,12 @@ function Notebook({
       : includeInactive || student.active,
   )
   const projected = { ...scopedProjection, students: courseStudents }
+  const rosterStudentCount =
+    tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
+      ? courseStudents.filter(
+          (student) => student.active === (query.rosterStudentStatus === 'active'),
+        ).length
+      : courseStudents.length
   const groups = [
     ...new Set(projected.students.map((student) => student.group).filter(Boolean)),
   ].sort()
@@ -428,6 +435,14 @@ function Notebook({
     label: language === 'ar' ? 'رجوع' : 'Back',
     onClick: () => returnToParent({ view: 'notebook' }),
   }
+  const pointsBack =
+    query.view === 'points' && query.pointsAction === 'add'
+      ? {
+          label: language === 'ar' ? 'العودة إلى سجلات النقاط' : 'Back to points records',
+          onClick: () =>
+            returnToParent({ view: 'points', pointsView: query.pointsView, pointsAction: '' }),
+        }
+      : undefined
   const back = memorizationView
     ? memorizationBack
     : query.view === 'student'
@@ -439,7 +454,7 @@ function Notebook({
               clearStudentFilters:
                 !selectedCourse || query.courseView === 'create' || query.courseView === 'edit',
             })
-          : undefined
+          : pointsBack
   const navigation = (
     <WorkspaceNavigation
       back={back}
@@ -530,7 +545,7 @@ function Notebook({
       <div className="workspace">
         {navigation}
         <main id="main-content" tabIndex={-1} className="workspace-main">
-          <Points userId={userId} canWrite={access.canWrite} />
+          <Points userId={userId} canWrite={access.canWrite} back={pointsBack} />
         </main>
       </div>
     )
@@ -589,7 +604,7 @@ function Notebook({
             title={t('Attendance & notes')}
             actions={
               <div className="workspace-count">
-                <strong>{projected.students.length}</strong>
+                <strong>{rosterStudentCount}</strong>
                 <span>{t('Students')}</span>
               </div>
             }
@@ -638,6 +653,26 @@ function Notebook({
               ))}
             </select>
           </label>
+          {query.view === 'notebook' && tab === 'roster' && !query.course && (
+            <label>
+              {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
+              <select
+                value={query.rosterStudentStatus}
+                onChange={(event) => {
+                  const status = studentStatusSchema.parse(event.target.value)
+                  setQuery({ rosterStudentStatus: status === 'active' ? '' : status })
+                }}
+              >
+                <option value="active">
+                  {language === 'ar' ? 'الطلاب النشطون' : 'Active students'}
+                </option>
+                <option value="inactive">
+                  {language === 'ar' ? 'الطلاب غير النشطين' : 'Inactive students'}
+                </option>
+                <option value="all">{language === 'ar' ? 'جميع الطلاب' : 'All students'}</option>
+              </select>
+            </label>
+          )}
           {query.student && (
             <button className="secondary" onClick={() => setQuery({ student: '' }, true)}>
               {t('All my students')}
@@ -1916,6 +1951,12 @@ function RosterView({
 }) {
   const { t, language } = useLanguage()
   const ar = language === 'ar'
+  const query = useQueryState()
+  const showStatus = courseSelected || query.rosterStudentStatus === 'all'
+  const visibleStudents =
+    courseSelected || query.rosterStudentStatus === 'all'
+      ? students
+      : students.filter((student) => student.active === (query.rosterStudentStatus === 'active'))
   const contacts = selectedCourse ? courseContacts(exportStudents) : []
   const omitted = exportStudents.length - contacts.length
   const exportLabel = ar ? 'تصدير الطلاب' : 'Export students'
@@ -1945,7 +1986,7 @@ function RosterView({
     }
   }
   const rosterLevelLabel = courseSelected ? (ar ? 'المستوى' : 'Level') : ar ? 'المجموعة' : 'Group'
-  const rosterTable = useDataTable('roster', students, [
+  const rosterTable = useDataTable('roster', visibleStudents, [
     {
       id: 'first',
       label: ar ? 'الاسم الأول' : 'First name',
@@ -1979,12 +2020,16 @@ function RosterView({
       label: rosterLevelLabel,
       value: (s) => studentLevel(s, courseSelected, enrollments),
     },
-    {
-      id: 'birthYear',
-      filterMode: 'literal',
-      label: ar ? 'سنة الميلاد' : 'Birth year',
-      value: (s) => s.birthYear,
-    },
+    ...(courseSelected
+      ? [
+          {
+            id: 'birthYear',
+            filterMode: 'literal' as const,
+            label: ar ? 'سنة الميلاد' : 'Birth year',
+            value: (s: (typeof students)[number]) => s.birthYear,
+          },
+        ]
+      : []),
     {
       id: 'courses',
       label: ar ? 'الدورات' : 'Courses',
@@ -1999,12 +2044,17 @@ function RosterView({
           .map((course) => course.name)
           .join(', ') || (ar ? 'لا يوجد' : 'None'),
     },
-    {
-      id: 'active',
-      choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
-      label: ar ? 'الحالة' : 'Active',
-      value: (s) => (s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'),
-    },
+    ...(showStatus
+      ? [
+          {
+            id: 'active',
+            choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
+            label: ar ? 'الحالة' : courseSelected ? 'Active' : 'Status',
+            value: (s: (typeof students)[number]) =>
+              s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive',
+          },
+        ]
+      : []),
   ])
   return (
     <section className="panel">
@@ -2096,10 +2146,10 @@ function RosterView({
             <col className="roster-name-column" />
             <col className="roster-phone-column" />
             <col className="roster-summary-column" />
-            <col className="roster-level-column" />
-            <col className="roster-birth-year-column" />
+            <col className={courseSelected ? 'roster-level-column' : 'roster-group-column'} />
+            {courseSelected && <col className="roster-birth-year-column" />}
             <col className="roster-courses-column" />
-            <col className="roster-active-column" />
+            {showStatus && <col className="roster-active-column" />}
             <col className="roster-actions-column" />
           </colgroup>
           <TableHeader model={rosterTable} actions />
@@ -2114,7 +2164,7 @@ function RosterView({
                   >
                     <bdi>{student.firstName ?? student.name}</bdi>
                   </button>
-                  <RosterStudentStatus active={student.active} ar={ar} compact />
+                  {showStatus && <RosterStudentStatus active={student.active} ar={ar} compact />}
                   <button
                     type="button"
                     className="icon-button roster-mobile-open"
@@ -2163,10 +2213,15 @@ function RosterView({
                 <td data-label={rosterLevelLabel}>
                   <bdi>{studentLevel(student, courseSelected, enrollments) || '—'}</bdi>
                 </td>
-                <td data-label={ar ? 'سنة الميلاد' : 'Birth year'}>
-                  <bdi>{student.birthYear ?? '—'}</bdi>
-                </td>
-                <td data-label={ar ? 'الدورات' : 'Courses'}>
+                {courseSelected && (
+                  <td data-label={ar ? 'سنة الميلاد' : 'Birth year'}>
+                    <bdi>{student.birthYear ?? '—'}</bdi>
+                  </td>
+                )}
+                <td
+                  className={courseSelected ? undefined : 'roster-unscoped-courses'}
+                  data-label={ar ? 'الدورات' : 'Courses'}
+                >
                   {(() => {
                     const names = courses.filter((course) =>
                       allEnrollments.some(
@@ -2209,9 +2264,14 @@ function RosterView({
                     )
                   })()}
                 </td>
-                <td className="roster-student-status" data-label={ar ? 'الحالة' : 'Active'}>
-                  <RosterStudentStatus active={student.active} ar={ar} />
-                </td>
+                {showStatus && (
+                  <td
+                    className="roster-student-status"
+                    data-label={ar ? 'الحالة' : courseSelected ? 'Active' : 'Status'}
+                  >
+                    <RosterStudentStatus active={student.active} ar={ar} />
+                  </td>
+                )}
                 <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
                   <button
                     type="button"
@@ -2228,7 +2288,7 @@ function RosterView({
           </tbody>
         </table>
       </div>
-      {!students.length && <Empty text={t('No assigned students match this view.')} />}
+      {!visibleStudents.length && <Empty text={t('No assigned students match this view.')} />}
     </section>
   )
 }
