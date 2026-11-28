@@ -2,9 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
-const settingsSectionSchema = z
-  .enum(['accounts', 'teachers', 'students', 'groups'])
-  .catch('accounts')
+const settingsSectionSchema = z.enum(['accounts', 'teachers', 'students']).catch('accounts')
 const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
 const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
 export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
@@ -81,6 +79,7 @@ export function useQueryState() {
           'edit',
           'students',
           'groups',
+          'group-assignments',
           'points',
           'grades',
           'history',
@@ -136,6 +135,11 @@ const allowedKeys = new Set([
 export function sanitizedSearch(search: string) {
   const query = new URLSearchParams(search)
   for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)
+  if (query.get('view') === 'settings' && query.get('settingsSection') === 'groups') {
+    query.set('view', 'courses')
+    for (const key of ['settingsSection', 'course', 'courseView', 'rosterGroup', 'rosterGroupView'])
+      query.delete(key)
+  }
   if (query.get('view') === 'diagnostics') {
     query.set('view', 'settings')
     query.delete('account')
@@ -173,6 +177,14 @@ export function queryHref(values: Record<string, string>) {
     )
   )
     query.delete('before')
+  if (
+    ['view', 'course', 'courseView'].some(
+      (key) => key in values && (query.get(key) ?? '') !== values[key],
+    )
+  ) {
+    query.delete('rosterGroup')
+    query.delete('rosterGroupView')
+  }
   for (const [key, value] of Object.entries(values)) {
     if (!allowedKeys.has(key)) continue
     if (value) query.set(key, value)

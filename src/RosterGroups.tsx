@@ -1,5 +1,6 @@
-import { ArrowRightLeft, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
+import { ArrowRightLeft, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import type { Course } from '../shared/neon'
 import { accountFetch } from './accountRequest'
 import type { RosterGroupView } from './queryState'
 import { readRosterGroupCatalog, type RosterGroup } from './rosterGroupCatalog'
@@ -14,6 +15,7 @@ type Person = { id: string; name: string }
 export function RosterGroups({
   userId,
   groupId,
+  course,
   mode,
   onNavigate,
   onChanged,
@@ -22,6 +24,7 @@ export function RosterGroups({
 }: {
   userId: string
   groupId?: string | null
+  course: Pick<Course, 'id' | 'name'>
   mode: RosterGroupView
   onNavigate: (mode: RosterGroupView, groupId?: string) => void
   onChanged: () => void
@@ -29,19 +32,20 @@ export function RosterGroups({
   students: Person[]
 }) {
   const { language } = useLanguage()
+  const courseId = course.id
   const t = (en: string, ar: string) => (language === 'ar' ? ar : en)
   const [groups, setGroups] = useState<RosterGroup[]>([])
-  const [courses, setCourses] = useState<Person[]>([])
+  const [transferGroups, setTransferGroups] = useState<RosterGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
   const [name, setName] = useState<string | null>(null)
   const [teacherId, setTeacherId] = useState<string | null>(null)
-  const [courseId, setCourseId] = useState<string | null>(null)
   const [studentId, setStudentId] = useState('')
   const [destination, setDestination] = useState('')
   const [search, setSearch] = useState('')
   const group = groups.find((item) => item.id === groupId)
+  const showTransfer = mode === 'transfer' && !!group
   const currentForm = `${mode}:${groupId ?? ''}`
   const [form, setForm] = useState(currentForm)
   const [draftId, setDraftId] = useState(() => crypto.randomUUID())
@@ -50,26 +54,21 @@ export function RosterGroups({
     setDraftId(crypto.randomUUID())
     setName(null)
     setTeacherId(null)
-    setCourseId(null)
     setStudentId('')
     setDestination('')
     setSearch('')
     setError(false)
+    setTransferGroups([])
   }
-  const readGroups = useCallback(() => readRosterGroupCatalog(userId), [userId])
-  const load = () =>
-    readGroups().then((result) => {
-      setGroups(result.groups)
-      setCourses(result.courses)
-    })
+  const readGroups = useCallback(async () => {
+    const { groups } = await readRosterGroupCatalog(userId, courseId)
+    return groups.filter((group) => group.courseId === courseId)
+  }, [userId, courseId])
   useEffect(() => {
     let active = true
     void readGroups()
-      .then((result) => {
-        if (active) {
-          setGroups(result.groups)
-          setCourses(result.courses)
-        }
+      .then((groups) => {
+        if (active) setGroups(groups)
       })
       .catch(() => {
         if (active) setError(true)
@@ -81,6 +80,25 @@ export function RosterGroups({
       active = false
     }
   }, [readGroups])
+  useEffect(() => {
+    if (!showTransfer) return
+    let active = true
+    void readRosterGroupCatalog(userId)
+      .then((result) => {
+        if (active) setTransferGroups(result.groups)
+      })
+      .catch(() => {
+        if (active) setError(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [showTransfer, userId])
+  async function reload() {
+    const groups = await readGroups()
+    if (mode === 'transfer') setTransferGroups((await readRosterGroupCatalog(userId)).groups)
+    setGroups(groups)
+  }
   async function save(path: string, body: unknown, next: RosterGroupView, id?: string) {
     setBusy(true)
     setError(false)
@@ -88,7 +106,7 @@ export function RosterGroups({
       const response = await accountFetch(path, userId, body)
       if (!response.ok) throw new Error('Groups request failed')
       onChanged()
-      await load()
+      setGroups(await readGroups())
       onNavigate(next, id)
     } catch {
       setError(true)
@@ -109,7 +127,7 @@ export function RosterGroups({
         type="button"
         className="secondary icon-button"
         onClick={() =>
-          void load()
+          void reload()
             .then(() => setError(false))
             .catch(() => setError(true))
         }
@@ -129,31 +147,17 @@ export function RosterGroups({
         <p>{t('Group not found.', 'المجموعة غير موجودة.')}</p>
       </section>
     )
-  const selectedStudentGroup = groups.find((item) => item.studentIds.includes(studentId))
+  const selectedStudentGroup = transferGroups.find((item) => item.studentIds.includes(studentId))
   return (
     <section className="roster-groups">
       {mode === 'list' && (
         <>
-          <WorkspacePageHeader
-            title={t('Groups', 'المجموعات')}
-            actions={
-              <button
-                className="primary icon-button"
-                onClick={() => onNavigate('new')}
-                aria-label={t('Add group', 'إضافة مجموعة')}
-                title={t('Add group', 'إضافة مجموعة')}
-              >
-                <Plus size={18} aria-hidden="true" />
-              </button>
-            }
-          />
           {errorNotice}
           <div className="panel roster-groups-panel">
             <table>
               <thead>
                 <tr>
                   <th>{t('Group', 'المجموعة')}</th>
-                  <th>{t('Course', 'الدورة')}</th>
                   <th>{t('Teacher', 'المعلم')}</th>
                   <th>{t('Students', 'الطلاب')}</th>
                 </tr>
@@ -169,7 +173,6 @@ export function RosterGroups({
                         {item.name}
                       </button>
                     </td>
-                    <td data-label={t('Course', 'الدورة')}>{item.courseName}</td>
                     <td data-label={t('Teacher', 'المعلم')}>
                       {item.teacherName ?? t('Unassigned', 'غير معين')}
                     </td>
@@ -209,7 +212,11 @@ export function RosterGroups({
                 </>
               )
             }
-          />
+          >
+            <p className="muted">
+              <bdi>{course.name}</bdi>
+            </p>
+          </WorkspacePageHeader>
           {errorNotice}
           <form
             className="panel roster-groups-panel roster-groups-form"
@@ -221,7 +228,7 @@ export function RosterGroups({
                   id: group?.id ?? draftId,
                   name: (name ?? group?.name ?? '').trim(),
                   teacherId: (teacherId ?? group?.teacherId) || null,
-                  courseId: courseId ?? group?.courseId,
+                  courseId,
                 },
                 'group',
                 group?.id ?? draftId,
@@ -253,21 +260,6 @@ export function RosterGroups({
                   ))}
               </select>
             </label>
-            <label>
-              {t('Course', 'الدورة')}
-              <select
-                required
-                value={courseId ?? group?.courseId ?? ''}
-                onChange={(event) => setCourseId(event.target.value)}
-              >
-                <option value="">{t('Choose a course', 'اختر دورة')}</option>
-                {courses.map((course) => (
-                  <option key={course.id} value={course.id}>
-                    {course.name}
-                  </option>
-                ))}
-              </select>
-            </label>
             {group && (
               <p>
                 {t('Students', 'الطلاب')}: {group.studentIds.length}
@@ -276,9 +268,7 @@ export function RosterGroups({
             <div className="roster-groups-actions">
               <button
                 className="primary icon-button"
-                disabled={
-                  busy || !(name ?? group?.name ?? '').trim() || !(courseId ?? group?.courseId)
-                }
+                disabled={busy || !(name ?? group?.name ?? '').trim()}
                 aria-label={t('Save', 'حفظ')}
                 title={t('Save', 'حفظ')}
               >
@@ -390,7 +380,7 @@ export function RosterGroups({
               >
                 <option value="">{t('Choose a destination', 'اختر المجموعة الجديدة')}</option>
                 <option value="unassigned">{t('Unassigned', 'غير معين')}</option>
-                {groups.map((item) => (
+                {transferGroups.map((item) => (
                   <option value={item.id} key={item.id}>
                     {item.name} · {item.courseName}
                   </option>

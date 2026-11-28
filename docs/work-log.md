@@ -3029,13 +3029,21 @@ The owner requested a plus icon at the top left of the Accounts card. Settings s
 
 The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
 
+## 2026-11-28 22:38 Asia/Damascus (UTC+03:00) - Put groups inside courses
+
+The owner asked for groups to appear under the courses that own them. Settings now opens them through **Courses → Groups**. The selected course supplies the group’s owner when creating or saving it. Existing course enrollment teacher assignments are available inside Groups, and students can still move between named groups in different courses.
+
+Synthetic browser checks passed for the course-scoped list, legacy Settings links, creation, editing, moving students, removal and direct group links in both languages on desktop and a 320px emulated phone. These tests exercised the browser flows with synthetic API responses. The PR tracks the production release and deployment verification.
+
+The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
+
 ## 2026-11-28 22:41 Asia/Damascus (UTC+03:00) - Align the attendance search placeholder
 
 The Arabic attendance search placeholder appeared on the left. An empty field now inherits the page direction, including after clearing the search. Entered names still use automatic text direction.
 
 The new browser assertion reproduced the Arabic failure in desktop and emulated-phone Chromium. The search scenarios passed in Arabic and English with a synthetic roster. The release gate passed with 158 unit and 287 browser tests before the branch incorporated the dawn theme from `main`. PR #19 tracks verification of the combined changes and delivery.
 
-The first hosted run after the Accounts update failed a touch-target assertion on Arabic sign-in. The CI screenshot shows the settled layout, and the same test passed 12 consecutive local mobile runs. The next hosted run will recheck the browser shard and Verify on the current base.
+One hosted run failed a touch-target assertion on Arabic sign-in. The CI screenshot shows the settled layout, and the same test passed 12 consecutive local mobile runs. All hosted checks passed on the next head, `2ceecbd`.
 
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
 

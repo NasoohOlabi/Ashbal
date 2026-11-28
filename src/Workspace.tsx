@@ -443,6 +443,12 @@ function Notebook({
             returnToParent({ view: 'points', pointsView: query.pointsView, pointsAction: '' }),
         }
       : undefined
+  const groupChild =
+    query.courseView === 'group-assignments' ||
+    (query.courseView === 'groups' && query.rosterGroupView !== 'list')
+  const groupAction =
+    query.courseView === 'groups' &&
+    ['transfer', 'remove', 'teacher'].includes(query.rosterGroupView)
   const back = memorizationView
     ? memorizationBack
     : query.view === 'student'
@@ -450,10 +456,26 @@ function Notebook({
       : reviewChanges
         ? changesBack
         : administrator && query.view === 'courses' && query.courseView
-          ? courseListBack(language === 'ar', {
-              clearStudentFilters:
-                !selectedCourse || query.courseView === 'create' || query.courseView === 'edit',
-            })
+          ? selectedCourse && groupChild
+            ? {
+                label: groupAction
+                  ? language === 'ar'
+                    ? 'العودة إلى المجموعة'
+                    : 'Back to group'
+                  : language === 'ar'
+                    ? 'العودة إلى المجموعات'
+                    : 'Back to groups',
+                onClick: () =>
+                  returnToParent({
+                    courseView: 'groups',
+                    rosterGroupView: groupAction ? 'group' : '',
+                    rosterGroup: groupAction ? query.rosterGroup : '',
+                  }),
+              }
+            : courseListBack(language === 'ar', {
+                clearStudentFilters:
+                  !selectedCourse || query.courseView === 'create' || query.courseView === 'edit',
+              })
           : pointsBack
   const navigation = (
     <WorkspaceNavigation

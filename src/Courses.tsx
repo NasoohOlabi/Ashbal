@@ -40,10 +40,19 @@ import { projectEvents, type Attendance } from '../shared/ledger'
 import { newEditVersion } from './accountRequest'
 import { getNotebookView, request } from './neon'
 import { useLanguage } from './useLanguage'
-import { courseListBack, openChildView, setQuery, useQueryState } from './queryState'
+import {
+  courseListBack,
+  openChildView,
+  queryHref,
+  returnToParent,
+  setQuery,
+  useQueryState,
+  type RosterGroupView,
+} from './queryState'
 import { CourseMemorization } from './Memorization'
 import { CoursePoints } from './CoursePoints'
 import { rankStudents } from './studentSearch'
+import { RosterGroups } from './RosterGroups'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
 
@@ -342,6 +351,7 @@ function CourseForm({
 }
 
 type CourseSection = 'students' | 'groups' | 'points' | 'history' | 'memorization'
+type CoursePageSection = CourseSection | 'group-assignments'
 const dawnCourseName = 'رجال الفجر'
 
 function CourseSections({
@@ -351,7 +361,7 @@ function CourseSections({
 }: {
   courseId: string
   ar: boolean
-  current: CourseSection
+  current: CoursePageSection
 }) {
   const sections = [
     {
@@ -387,7 +397,7 @@ function CourseSections({
       ar={ar}
       label={ar ? 'أقسام الدورة' : 'Course sections'}
       className="course-sections"
-      current={current}
+      current={current === 'group-assignments' ? 'groups' : current}
       sections={sections.map(({ id, label, accessible }) => ({
         id,
         accessible,
@@ -412,6 +422,8 @@ function CourseSections({
                 q: '',
                 group: '',
                 student: '',
+                rosterGroup: '',
+                rosterGroupView: '',
               },
               true,
             )
@@ -429,7 +441,7 @@ export function CoursePageHeader({
 }: {
   course: Pick<Course, 'id' | 'name'>
   ar: boolean
-  current: CourseSection
+  current: CoursePageSection
   actions?: React.ReactNode
 }) {
   const section = {
@@ -439,11 +451,18 @@ export function CoursePageHeader({
     groups: ar
       ? '\u0625\u062f\u0627\u0631\u0629 \u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0627\u062a'
       : 'Manage groups',
+    'group-assignments': ar ? 'تعيينات معلمي الدورة' : 'Course teacher assignments',
     points: ar ? 'النقاط' : 'Points',
     history: ar ? '\u0627\u0644\u0633\u062c\u0644' : 'History',
     memorization: ar ? 'الحفظ' : 'Memorization',
   }[current]
-  const back = courseListBack(ar)
+  const back =
+    current === 'group-assignments'
+      ? {
+          label: ar ? 'العودة إلى المجموعات' : 'Back to groups',
+          onClick: () => returnToParent({ courseView: 'groups' }),
+        }
+      : courseListBack(ar)
   const header = (
     <WorkspacePageHeader
       parent={<WorkspaceBackButton {...back} />}
@@ -591,6 +610,18 @@ export function Courses({
   }
   const go = (courseView: string, courseId = query.course) =>
     setQuery({ courseView, course: courseId, q: '', group: '', student: '' }, true)
+  function navigateGroups(mode: RosterGroupView, id = query.rosterGroup) {
+    const values = {
+      rosterGroupView: mode === 'list' ? '' : mode,
+      rosterGroup: mode === 'list' || mode === 'new' ? '' : id,
+    }
+    if (mode === 'list' && query.rosterGroupView === 'remove') setQuery(values)
+    else if (mode === 'list') returnToParent(values)
+    else if (mode === 'group' && ['teacher', 'transfer', 'remove'].includes(query.rosterGroupView))
+      returnToParent(values)
+    else if (mode === 'group' && query.rosterGroupView === 'new') setQuery(values)
+    else openChildView(values)
+  }
   const back = courseListBack(ar, { clearStudentFilters: true })
   const courseEntries = enrollments.filter((item) => item.courseId === query.course)
   const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
@@ -689,10 +720,12 @@ export function Courses({
   })
   const retries = Object.values(failedSaves)
   const courseView = query.courseView
+  const groupsList = courseView === 'groups' && query.rosterGroupView === 'list'
   const courseHeader =
     course &&
     (courseView === 'students' ||
-      courseView === 'groups' ||
+      groupsList ||
+      courseView === 'group-assignments' ||
       courseView === 'points' ||
       courseView === 'memorization') ? (
       <CoursePageHeader
@@ -700,7 +733,7 @@ export function Courses({
         ar={ar}
         current={courseView}
         actions={
-          courseView === 'students' && (
+          courseView === 'students' ? (
             <div className="table-toolbar-actions">
               <TableControls model={membershipTable} />
               <button
@@ -715,7 +748,18 @@ export function Courses({
                 <Download size={18} aria-hidden="true" />
               </button>
             </div>
-          )
+          ) : groupsList ? (
+            <button
+              type="button"
+              className="primary icon-button"
+              onClick={() => navigateGroups('new')}
+              disabled={!board || offline}
+              aria-label={ar ? 'إضافة مجموعة' : 'Add group'}
+              title={ar ? 'إضافة مجموعة' : 'Add group'}
+            >
+              <Plus size={18} aria-hidden="true" />
+            </button>
+          ) : undefined
         }
       />
     ) : null
@@ -931,6 +975,51 @@ export function Courses({
         </>
       )}
       {course && query.courseView === 'groups' && (
+        <>
+          {groupsList && (
+            <a
+              className="course-name-link inline-flex min-h-11 items-center"
+              href={queryHref({ courseView: 'group-assignments' })}
+              onClick={(event) => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                event.preventDefault()
+                openChildView({ courseView: 'group-assignments' })
+              }}
+            >
+              {ar ? 'تعيينات معلمي الدورة' : 'Course teacher assignments'}
+            </a>
+          )}
+          {offline ? (
+            <p>
+              {ar ? 'اتصل بأشبال لعرض مجموعات الدورة.' : 'Connect to Ashbal to view course groups.'}
+            </p>
+          ) : (
+            board && (
+              <RosterGroups
+                key={course.id}
+                userId={userId}
+                course={course}
+                groupId={query.rosterGroup}
+                mode={query.rosterGroupView}
+                onNavigate={navigateGroups}
+                onChanged={() => {
+                  void refreshBoard()
+                  void refreshAfterWrite()
+                }}
+                teachers={board.teacherDirectory.map(
+                  ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
+                    id,
+                    name,
+                    eligible: rosterOnly || approvedAccess,
+                  }),
+                )}
+                students={board.students.map(({ studentId: id, name }) => ({ id, name }))}
+              />
+            )
+          )}
+        </>
+      )}
+      {course && query.courseView === 'group-assignments' && (
         <>
           {board && (
             <CourseGroups
