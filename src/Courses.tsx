@@ -21,36 +21,28 @@ import { useAdminBoardReplica } from './useRoleReplica'
 import {
   ArrowRightLeft,
   Check,
-  ClipboardList,
   Download,
   GripVertical,
   History,
+  ListOrdered,
   Lock,
   LockOpen,
   Pencil,
   Plus,
-  Save,
   Star,
   UsersRound,
   UserRoundCog,
 } from 'lucide-react'
-import {
-  accountProfileLabel,
-  neonAdminBoardSchema,
-  type Course,
-  type Enrollment,
-} from '../shared/neon'
-import type { Attendance } from '../shared/ledger'
-import { courseAttendance, missingCourseScores, savedGradeResult } from '../shared/courseGrading'
-import { applyGradeChanges, type GradeValues } from '../shared/gradeSync'
-import { gradeAcceptedEvent, gradeScope, queueGradeEdit, useGradeQueue } from './gradeSync'
+import { neonAdminBoardSchema, type Course, type Enrollment } from '../shared/neon'
 import type { CachedAccess } from './offlineAccess'
 import { CourseExportDialog } from './CourseExportDialog'
+import { projectEvents, type Attendance } from '../shared/ledger'
 import { newEditVersion } from './accountRequest'
-import { request } from './neon'
+import { getNotebookView, request } from './neon'
 import { useLanguage } from './useLanguage'
 import { courseListBack, openChildView, setQuery, useQueryState } from './queryState'
 import { CourseMemorization } from './Memorization'
+import { CoursePoints } from './CoursePoints'
 import { rankStudents } from './studentSearch'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
@@ -317,7 +309,7 @@ function CourseForm({
   )
 }
 
-type CourseSection = 'students' | 'groups' | 'grades' | 'history' | 'memorization'
+type CourseSection = 'students' | 'groups' | 'points' | 'history' | 'memorization'
 
 function CourseSections({
   courseId,
@@ -342,9 +334,9 @@ function CourseSections({
         : 'Manage groups',
     },
     {
-      id: 'grades',
-      label: ar ? 'الدرجات' : 'Grades',
-      accessible: ar ? 'درجات الدورة' : 'Course grades',
+      id: 'points',
+      label: ar ? 'النقاط' : 'Points',
+      accessible: ar ? 'نقاط الدورة' : 'Course points',
     },
     {
       id: 'history',
@@ -414,7 +406,7 @@ export function CoursePageHeader({
     groups: ar
       ? '\u0625\u062f\u0627\u0631\u0629 \u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0627\u062a'
       : 'Manage groups',
-    grades: ar ? '\u0627\u0644\u062f\u0631\u062c\u0627\u062a' : 'Grades',
+    points: ar ? 'النقاط' : 'Points',
     history: ar ? '\u0627\u0644\u0633\u062c\u0644' : 'History',
     memorization: ar ? 'الحفظ' : 'Memorization',
   }[current]
@@ -440,8 +432,6 @@ export function Courses({
   userId,
   courses,
   enrollments,
-  gradeEnrollments,
-  attendance,
   refreshAfterWrite,
   defaultCourse,
   chooseDefault,
@@ -450,8 +440,6 @@ export function Courses({
   userId: string
   courses: Course[]
   enrollments: Enrollment[]
-  gradeEnrollments: Enrollment[]
-  attendance: { value: Attendance }[]
   refreshAfterWrite: () => Promise<boolean>
   defaultCourse: string
   chooseDefault: (course: string) => void
@@ -472,6 +460,12 @@ export function Courses({
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const exportButton = useRef<HTMLButtonElement>(null)
+  const [exportData, setExportData] = useState<{
+    courseId: string
+    attendance: { value: Attendance }[]
+  } | null>(null)
   const [selected, setSelected] = useState<Record<string, string[]>>({})
   const [bulkTeacher, setBulkTeacher] = useState('unchanged')
   const [failedSaves, setFailedSaves] = useState<Record<string, () => void>>({})
@@ -559,6 +553,23 @@ export function Courses({
     setQuery({ courseView, course: courseId, q: '', group: '', student: '' }, true)
   const back = courseListBack(ar, { clearStudentFilters: true })
   const courseEntries = enrollments.filter((item) => item.courseId === query.course)
+  const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
+  async function openExport(courseId: string) {
+    setExporting(true)
+    setError('')
+    try {
+      const snapshot = await getNotebookView(userId, { kind: 'summary', course: courseId })
+      const attendance =
+        snapshot.focus?.kind === 'summary'
+          ? snapshot.focus.summary.attendance
+          : projectEvents(snapshot.events).attendance
+      setExportData({ courseId, attendance })
+    } catch {
+      setError(ar ? 'تعذر تحميل بيانات التصدير.' : 'Could not load export data.')
+    } finally {
+      setExporting(false)
+    }
+  }
   const matching = board ? rankStudents(board.students, query.q) : []
   const courseTable = useDataTable('courses', courses, [
     { id: 'name', label: ar ? 'الدورة' : 'Course', value: (item) => item.name },
@@ -655,13 +666,9 @@ export function Courses({
       )}
       {cached?.offline && (
         <p role="status">
-          {query.courseView === 'grades'
-            ? ar
-              ? 'اتصل بأشبال لتغيير الحدود أو تعديل النتائج أو إغلاق الدورة.'
-              : 'Connect to Ashbal to change thresholds, override results, or close the course.'
-            : ar
-              ? 'اتصل بأشبال لحفظ تغييرات الدورة.'
-              : 'Connect to Ashbal to save course changes.'}
+          {ar
+            ? 'اتصل بأشبال لعرض نقاط الدورة وحفظ التغييرات.'
+            : 'Connect to Ashbal to view course points and save changes.'}
         </p>
       )}
       {(error || boardError) && <p role="alert">{error || boardError}</p>}
@@ -755,9 +762,9 @@ export function Courses({
                               onClick: () => go('groups', item.id),
                             },
                             {
-                              label: ar ? 'الدرجات' : 'Grades',
-                              icon: ClipboardList,
-                              onClick: () => go('grades', item.id),
+                              label: ar ? 'النقاط' : 'Points',
+                              icon: ListOrdered,
+                              onClick: () => go('points', item.id),
                             },
                             {
                               label: ar ? 'السجل' : 'History',
@@ -874,25 +881,58 @@ export function Courses({
           )}
         </>
       )}
-      {course && (query.courseView === 'students' || query.courseView === 'grades') && (
+      {course && (query.courseView === 'students' || query.courseView === 'points') && (
         <>
-          {query.courseView === 'students' && (
-            <CoursePageHeader
-              course={course}
-              ar={ar}
-              current="students"
-              actions={
-                <div className="table-toolbar-actions">
-                  <TableControls model={membershipTable} />
-                </div>
-              }
-            />
-          )}
-          {query.courseView === 'grades' && !board && (
-            <CoursePageHeader course={course} ar={ar} current="grades" />
-          )}
-          {query.courseView === 'students' && (
+          {query.courseView === 'points' ? (
             <>
+              <CoursePageHeader course={course} ar={ar} current="points" />
+              {!offline && (
+                <CoursePoints
+                  key={course.id}
+                  courseId={course.id}
+                  userId={userId}
+                  onStudent={(student) =>
+                    openChildView({ view: 'student', student, courseView: 'points' })
+                  }
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <CoursePageHeader
+                course={course}
+                ar={ar}
+                current="students"
+                actions={
+                  <div className="table-toolbar-actions">
+                    <TableControls model={membershipTable} />
+                    <button
+                      ref={exportButton}
+                      type="button"
+                      className="secondary icon-button"
+                      aria-label={exportLabel}
+                      title={exportLabel}
+                      disabled={!board || offline || exporting}
+                      onClick={() => void openExport(course.id)}
+                    >
+                      <Download size={18} aria-hidden="true" />
+                    </button>
+                  </div>
+                }
+              />
+              {board && exportData?.courseId === course.id && (
+                <CourseExportDialog
+                  course={course}
+                  entries={courseEntries}
+                  students={board.students}
+                  attendance={exportData.attendance}
+                  ar={ar}
+                  onClose={() => {
+                    setExportData(null)
+                    exportButton.current?.focus()
+                  }}
+                />
+              )}
               <div className="course-student-tools flex flex-wrap items-end gap-3">
                 <label>
                   {ar ? 'طريقة العرض' : 'View'}
@@ -1217,689 +1257,8 @@ export function Courses({
               </div>
             </>
           )}
-          {query.courseView === 'grades' && board && (
-            <GradePage
-              key={course.id}
-              userId={userId}
-              refreshAfterWrite={refreshAfterWrite}
-              course={course}
-              entries={gradeEnrollments.filter((item) => item.courseId === course.id)}
-              exportEntries={courseEntries}
-              students={board.students}
-              accounts={board.accounts}
-              attendance={attendance}
-              busy={busy}
-              offline={offline}
-              ar={ar}
-              save={submit}
-            />
-          )}
         </>
       )}
     </section>
-  )
-}
-
-type GradeDraft = {
-  practical?: { original: number | null; value: string }
-  theory?: { original: number | null; value: string }
-  notes?: { original: string; value: string }
-}
-
-function GradePage({
-  userId,
-  refreshAfterWrite,
-  course,
-  entries,
-  exportEntries,
-  students,
-  accounts,
-  attendance,
-  busy,
-  offline,
-  ar,
-  save,
-}: {
-  userId: string
-  refreshAfterWrite: () => Promise<boolean>
-  course: Course
-  entries: Enrollment[]
-  exportEntries: Enrollment[]
-  students: Board['students']
-  accounts: Board['accounts']
-  attendance: { value: Attendance }[]
-  busy: boolean
-  offline: boolean
-  ar: boolean
-  save: (path: string, body: unknown) => Promise<boolean>
-}) {
-  const [drafts, setDrafts] = useState<Record<string, GradeDraft>>({})
-  const [persisting, setPersisting] = useState<Record<string, boolean>>({})
-  const [saveError, setSaveError] = useState(false)
-  const pendingGrades = useGradeQueue(userId)
-  useEffect(() => {
-    function accepted(event: Event) {
-      if (event instanceof CustomEvent && event.detail === gradeScope(userId)?.generation)
-        void refreshAfterWrite()
-    }
-    window.addEventListener(gradeAcceptedEvent, accepted)
-    return () => window.removeEventListener(gradeAcceptedEvent, accepted)
-  }, [refreshAfterWrite, userId])
-  async function saveGrades(entry: Enrollment, label: string) {
-    const scope = gradeScope(userId)
-    if (!scope) {
-      setSaveError(true)
-      return
-    }
-    const raw = drafts[entry.id]
-    if (!raw) return
-    const previous: GradeValues = {
-      practical: raw.practical ? raw.practical.original : entry.practical,
-      theory: raw.theory ? raw.theory.original : entry.theory,
-      notes: raw.notes?.original ?? entry.notes,
-    }
-    const next: GradeValues = {
-      practical: raw.practical
-        ? raw.practical.value === ''
-          ? null
-          : Number(raw.practical.value)
-        : entry.practical,
-      theory: raw.theory
-        ? raw.theory.value === ''
-          ? null
-          : Number(raw.theory.value)
-        : entry.theory,
-      notes: raw.notes?.value ?? entry.notes,
-    }
-    setPersisting((current) => ({ ...current, [entry.id]: true }))
-    setSaveError(false)
-    try {
-      await queueGradeEdit({ scope, id: entry.id, label, previous, next })
-      setDrafts((current) => {
-        const updated = { ...current }
-        delete updated[entry.id]
-        return updated
-      })
-    } catch {
-      setSaveError(true)
-    } finally {
-      setPersisting((current) => ({ ...current, [entry.id]: false }))
-    }
-  }
-  const [decisionEntry, setDecisionEntry] = useState<string | null>(null)
-  const [decisionError, setDecisionError] = useState(false)
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    if (decisionEntry) dialogRef.current?.showModal()
-  }, [decisionEntry])
-  const { missingScores: showMissing } = useQueryState()
-  const missing = missingCourseScores(entries)
-  const [exportOpen, setExportOpen] = useState(false)
-  const [decisions, setDecisions] = useState<
-    Record<string, { requestId: string; result: 'pass' | 'fail' | 'calculated'; note: string }>
-  >({})
-  const [settings, setSettings] = useState({
-    attendanceMinimum: String(course.attendanceMinimum),
-    practicalMinimum: String(course.practicalMinimum),
-    theoryMinimum: String(course.theoryMinimum),
-  })
-  const settingsDirty =
-    Number(settings.attendanceMinimum) !== course.attendanceMinimum ||
-    Number(settings.practicalMinimum) !== course.practicalMinimum ||
-    Number(settings.theoryMinimum) !== course.theoryMinimum ||
-    Object.values(settings).some((value) => value === '')
-  const gradePending = (id: string) => pendingGrades.find((item) => item.operation.id === id)
-  const dirtyGrade = (entry: Enrollment) => {
-    const draft = drafts[entry.id]
-    return (
-      gradePending(entry.id) ||
-      (draft?.practical &&
-        draft.practical.value !== (draft.practical.original?.toString() ?? '')) ||
-      (draft?.theory && draft.theory.value !== (draft.theory.original?.toString() ?? '')) ||
-      (draft?.notes && draft.notes.value !== draft.notes.original)
-    )
-  }
-  const gradeDirty = entries.some(dirtyGrade)
-  const gradeResult = (entry: Enrollment, ratio: number | null) => {
-    if (settingsDirty || dirtyGrade(entry)) return 'pending'
-    return savedGradeResult(course, entry, ratio)
-  }
-  const attendanceRatio = (entry: Enrollment) => courseAttendance(attendance, entry).ratio
-  const resultLabel = (result: string) =>
-    result === 'pending'
-      ? ar
-        ? 'قيد الانتظار'
-        : 'Pending'
-      : result === 'pass'
-        ? ar
-          ? 'ناجح'
-          : 'Pass'
-        : ar
-          ? 'راسب'
-          : 'Fail'
-  const gradeTable = useDataTable(
-    'grades',
-    showMissing ? missing : entries,
-    [
-      {
-        id: 'first',
-        label: ar ? 'الاسم الأول' : 'First name',
-        value: (entry) => students.find((s) => s.studentId === entry.studentId)?.firstName,
-      },
-      {
-        id: 'last',
-        label: ar ? 'اسم العائلة' : 'Last name',
-        value: (entry) => students.find((s) => s.studentId === entry.studentId)?.lastName,
-      },
-      {
-        id: 'level',
-        label: ar ? 'مستوى الدورة' : 'Course level',
-        value: (entry) => formatLevel(entry.level),
-      },
-      {
-        id: 'attendance',
-        label: ar ? 'الحضور' : 'Attendance',
-        value: attendanceRatio,
-        filterText: (entry) => {
-          const ratio = attendanceRatio(entry)
-          return ratio === null ? (ar ? 'غير متاح' : 'Unavailable') : `${ratio.toFixed(1)}%`
-        },
-      },
-      ...(['theory', 'practical'] as const).map((key) => ({
-        id: key,
-        label: key === 'practical' ? (ar ? 'عملي' : 'Practical') : ar ? 'نظري' : 'Theory',
-        value: (entry: Enrollment) => {
-          const pending = gradePending(entry.id)?.operation.fields[key]
-          const value = drafts[entry.id]?.[key]?.value ?? (pending ? pending.next : entry[key])
-          return value == null || value === '' ? null : Number(value)
-        },
-      })),
-      {
-        id: 'notes',
-        label: ar ? 'ملاحظة أداء الدورة' : 'Course performance note',
-        value: (entry) =>
-          drafts[entry.id]?.notes?.value ??
-          gradePending(entry.id)?.operation.fields.notes?.next ??
-          entry.notes,
-      },
-      {
-        id: 'result',
-        choices: ar ? ['قيد الانتظار', 'ناجح', 'راسب'] : ['Pending', 'Pass', 'Fail'],
-        label: ar ? 'النتيجة' : 'Result',
-        value: (entry) => {
-          const last = entry.gradeDecisions.at(-1)
-          const result =
-            last && last.result !== 'calculated'
-              ? last.result
-              : gradeResult(entry, attendanceRatio(entry))
-          const average =
-            entry.practical === null || entry.theory === null
-              ? -1
-              : (entry.practical + entry.theory) / 2
-          // Include the missing-score sentinel (-1) in each separate status band.
-          return (result === 'pass' ? 204 : result === 'fail' ? 102 : 0) + average
-        },
-      },
-    ],
-    false,
-  )
-  return (
-    <>
-      <CoursePageHeader
-        course={course}
-        ar={ar}
-        current="grades"
-        actions={
-          <div className="table-toolbar-actions">
-            <button
-              className="secondary flex items-center gap-2"
-              aria-label={ar ? 'تصدير Excel' : 'Export Excel'}
-              title={ar ? 'تصدير Excel' : 'Export Excel'}
-              disabled={busy || offline || settingsDirty || !!gradeDirty}
-              onClick={() => setExportOpen(true)}
-            >
-              <Download size={20} aria-hidden="true" />
-              <span className="hidden sm:inline">{ar ? 'تصدير Excel' : 'Export Excel'}</span>
-            </button>
-            <TableControls model={gradeTable} />
-          </div>
-        }
-      />
-      {exportOpen && (
-        <CourseExportDialog
-          course={course}
-          entries={exportEntries}
-          students={students}
-          attendance={attendance}
-          ar={ar}
-          onClose={() => setExportOpen(false)}
-        />
-      )}
-      <div className="flex flex-wrap items-end gap-3 ltr:flex-row-reverse">
-        <form
-          className="ml-auto flex flex-wrap items-end justify-end gap-3"
-          dir="ltr"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void save('/api/admin/courses/settings', {
-              id: course.id,
-              attendanceMinimum: Number(settings.attendanceMinimum),
-              practicalMinimum: Number(settings.practicalMinimum),
-              theoryMinimum: Number(settings.theoryMinimum),
-            })
-          }}
-        >
-          {(
-            [
-              ['attendanceMinimum', ar ? 'الحد الأدنى للحضور %' : 'Minimum attendance %'],
-              ['practicalMinimum', ar ? 'درجة النجاح العملي' : 'Practical passing grade'],
-              ['theoryMinimum', ar ? 'درجة النجاح النظري' : 'Theory passing grade'],
-            ] as const
-          ).map(([key, label]) => (
-            <label className="w-full max-w-48" key={key} dir={ar ? 'rtl' : 'ltr'}>
-              {label}
-              <input
-                type="number"
-                disabled={busy}
-                min="0"
-                max="100"
-                step="any"
-                required
-                value={settings[key]}
-                onChange={(event) =>
-                  setSettings((current) => ({ ...current, [key]: event.target.value }))
-                }
-              />
-            </label>
-          ))}
-          <button className="secondary" disabled={busy || offline || !settingsDirty}>
-            {ar ? 'حفظ الحدود' : 'Save thresholds'}
-          </button>
-        </form>
-        {(missing.length > 0 || showMissing) && (
-          <button
-            type="button"
-            className="secondary mr-auto"
-            aria-pressed={showMissing}
-            onClick={() => setQuery({ missing: showMissing ? '' : '1' })}
-          >
-            {ar
-              ? `إظهار الدرجات الناقصة (${missing.length})`
-              : `Show missing scores (${missing.length})`}
-          </button>
-        )}
-      </div>
-      <p>
-        {ar
-          ? 'الحضور = الحاضر / (الحاضر + الغائب + المعذور). الأيام غير المسجلة مستبعدة.'
-          : 'Attendance = Present / (Present + Absent + Excused). Unmarked days are excluded.'}
-      </p>
-      {saveError && (
-        <p className="form-error" role="alert">
-          {ar
-            ? 'تعذر حفظ تغييرات الدرجات على هذا الجهاز.'
-            : 'Unable to save grade changes on this device.'}
-        </p>
-      )}
-      <div
-        className="role-table-scroll grade-table-scroll"
-        role="region"
-        aria-label={ar ? 'درجات الدورة' : 'Course grades'}
-        tabIndex={0}
-      >
-        <table className="mobile-record-table role-table min-w-[68rem] [&_th]:whitespace-nowrap [&_input]:w-24 [&_td]:align-top">
-          <TableHeader model={gradeTable} actions />
-          <tbody>
-            {gradeTable.rows.map((entry) => {
-              const student = students.find((item) => item.studentId === entry.studentId)
-              if (!student) return null
-              const pending = gradePending(entry.id)
-              const displayed = pending ? applyGradeChanges(entry, pending.operation.fields) : entry
-              const raw = drafts[entry.id]
-              const draft = {
-                practical: raw?.practical?.value ?? displayed.practical?.toString() ?? '',
-                theory: raw?.theory?.value ?? displayed.theory?.toString() ?? '',
-                notes: raw?.notes?.value ?? displayed.notes,
-              }
-              const gradeLocked = busy || !!persisting[entry.id] || !!pending
-              const ratio = attendanceRatio(entry)
-              const result = gradeResult(entry, ratio)
-              const lastDecision = entry.gradeDecisions.at(-1)
-              const effective =
-                lastDecision && lastDecision.result !== 'calculated' ? lastDecision.result : result
-              const decisionDraft = decisions[entry.id] ?? {
-                requestId: crypto.randomUUID(),
-                result: 'pass' as const,
-                note: '',
-              }
-              const formId = `grades-${entry.id}`
-              return (
-                <tr key={entry.id} className={`grade-row-${effective}`}>
-                  <td dir="auto" data-label={ar ? 'الاسم الأول' : 'First name'}>
-                    <a
-                      className="course-name-link"
-                      href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'grades' })}`}
-                      onClick={(event) => {
-                        event.preventDefault()
-                        openChildView({ view: 'student', student: student.studentId })
-                      }}
-                    >
-                      {student.firstName}
-                    </a>
-                  </td>
-                  <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                    {student.lastName || '—'}
-                  </td>
-                  <td data-label={ar ? 'مستوى الدورة' : 'Course level'}>
-                    <bdi>{formatLevel(entry.level) || '—'}</bdi>
-                  </td>
-                  <td data-label={ar ? 'الحضور' : 'Attendance'}>
-                    <span
-                      className={
-                        !settingsDirty && ratio !== null
-                          ? ratio >= course.attendanceMinimum
-                            ? 'grade-pass'
-                            : 'grade-fail'
-                          : undefined
-                      }
-                    >
-                      {ratio === null ? (ar ? 'غير متاح' : 'Unavailable') : `${ratio.toFixed(1)}%`}
-                    </span>
-                  </td>
-                  {(['theory', 'practical'] as const).map((key) => (
-                    <td
-                      key={key}
-                      data-label={
-                        key === 'practical' ? (ar ? 'عملي' : 'Practical') : ar ? 'نظري' : 'Theory'
-                      }
-                    >
-                      <input
-                        form={formId}
-                        className={
-                          !settingsDirty &&
-                          entry[key] !== null &&
-                          draft[key] === entry[key].toString()
-                            ? entry[key] >=
-                              (key === 'practical' ? course.practicalMinimum : course.theoryMinimum)
-                              ? 'grade-pass'
-                              : 'grade-fail'
-                            : undefined
-                        }
-                        aria-label={`${key === 'practical' ? (ar ? 'عملي' : 'Practical') : ar ? 'نظري' : 'Theory'}: ${student.firstName} ${student.lastName}`}
-                        type="number"
-                        disabled={gradeLocked}
-                        min="0"
-                        max="100"
-                        step="any"
-                        value={draft[key]}
-                        onChange={(event) => {
-                          const value = event.target.value
-                          setDrafts((current) => {
-                            const existing = current[entry.id]
-                            return {
-                              ...current,
-                              [entry.id]: {
-                                ...existing,
-                                [key]: {
-                                  value,
-                                  original: existing?.[key] ? existing[key].original : entry[key],
-                                },
-                              },
-                            }
-                          })
-                        }}
-                      />
-                    </td>
-                  ))}
-                  <td
-                    className="grade-notes"
-                    data-label={ar ? 'ملاحظة أداء الدورة' : 'Course performance note'}
-                  >
-                    <textarea
-                      form={formId}
-                      className="resize-y min-[1025px]:min-w-48"
-                      aria-label={`${ar ? 'ملاحظة أداء الدورة' : 'Course performance note'}: ${student.firstName} ${student.lastName}`}
-                      disabled={gradeLocked}
-                      value={draft.notes}
-                      onChange={(event) => {
-                        const value = event.target.value
-                        setDrafts((current) => ({
-                          ...current,
-                          [entry.id]: {
-                            ...current[entry.id],
-                            notes: {
-                              value,
-                              original: current[entry.id]?.notes?.original ?? entry.notes,
-                            },
-                          },
-                        }))
-                      }}
-                    />
-                  </td>
-                  <td data-label={ar ? 'النتيجة' : 'Result'}>
-                    <div>
-                      {lastDecision && lastDecision.result !== 'calculated' && (
-                        <>{ar ? 'المحسوبة' : 'Calculated'}: </>
-                      )}
-                      <span className={result === 'pending' ? undefined : `grade-${result}`}>
-                        {resultLabel(result)}
-                      </span>
-                    </div>
-                    {lastDecision && lastDecision.result !== 'calculated' && (
-                      <div>
-                        {ar ? 'النهائية' : 'Effective'}:{' '}
-                        <span className={`grade-${effective}`}>{resultLabel(effective)}</span>
-                      </div>
-                    )}
-                  </td>
-                  <td className="grade-actions" data-label={ar ? 'الإجراءات' : 'Actions'}>
-                    <form
-                      id={formId}
-                      onSubmit={(event) => {
-                        event.preventDefault()
-                        if (!gradeLocked)
-                          void saveGrades(
-                            entry,
-                            `${course.name} · ${student.firstName} ${student.lastName}`,
-                          )
-                      }}
-                    >
-                      <button
-                        className="icon-button gap-2"
-                        disabled={gradeLocked}
-                        aria-label={ar ? 'حفظ الدرجات' : 'Save grades'}
-                        title={ar ? 'حفظ الدرجات' : 'Save grades'}
-                      >
-                        <Save size={20} className="shrink-0" aria-hidden="true" />
-                        <span>{ar ? 'حفظ الدرجات' : 'Save grades'}</span>
-                      </button>
-                    </form>
-                    <RowActions
-                      name={`${student.firstName} ${student.lastName}`}
-                      ar={ar}
-                      actions={[
-                        {
-                          label: ar ? 'تعديل النتيجة' : 'Override result',
-                          disabled: busy,
-                          onClick: () => {
-                            setDecisionError(false)
-                            setDecisionEntry(entry.id)
-                          },
-                        },
-                      ]}
-                    />
-                    {decisionEntry === entry.id && (
-                      <dialog
-                        ref={dialogRef}
-                        className="grade-dialog"
-                        aria-labelledby={`decision-title-${entry.id}`}
-                        onClose={() => setDecisionEntry(null)}
-                        onCancel={(event) => {
-                          if (busy) event.preventDefault()
-                        }}
-                      >
-                        <h2 id={`decision-title-${entry.id}`}>
-                          {ar ? 'تعديل النتيجة' : 'Override result'}: {student.firstName}{' '}
-                          {student.lastName}
-                        </h2>
-                        <form
-                          onSubmit={(event) => {
-                            event.preventDefault()
-                            setDecisions((current) => ({ ...current, [entry.id]: decisionDraft }))
-                            void save('/api/admin/enrollments/decision', {
-                              id: entry.id,
-                              ...decisionDraft,
-                            }).then((ok) => {
-                              if (!ok) {
-                                setDecisionError(true)
-                                return
-                              }
-                              dialogRef.current?.close()
-                              setDecisions((current) => {
-                                const next = { ...current }
-                                delete next[entry.id]
-                                return next
-                              })
-                            })
-                          }}
-                        >
-                          <label>
-                            {ar ? 'القرار' : 'Decision'}
-                            <select
-                              value={decisionDraft.result}
-                              disabled={busy}
-                              onChange={(event) => {
-                                const result = event.target.value
-                                if (
-                                  result === 'pass' ||
-                                  result === 'fail' ||
-                                  result === 'calculated'
-                                )
-                                  setDecisions((current) => ({
-                                    ...current,
-                                    [entry.id]: { ...decisionDraft, result },
-                                  }))
-                              }}
-                            >
-                              <option value="pass">{ar ? 'ناجح' : 'Pass'}</option>
-                              <option value="fail">{ar ? 'راسب' : 'Fail'}</option>
-                              <option value="calculated">
-                                {ar ? 'استعادة النتيجة المحسوبة' : 'Restore calculated result'}
-                              </option>
-                            </select>
-                          </label>
-                          <label>
-                            {ar ? 'سبب القرار (مطلوب)' : 'Decision note (required)'}
-                            <textarea
-                              required
-                              maxLength={2000}
-                              disabled={busy}
-                              value={decisionDraft.note}
-                              onChange={(event) =>
-                                setDecisions((current) => ({
-                                  ...current,
-                                  [entry.id]: { ...decisionDraft, note: event.target.value },
-                                }))
-                              }
-                            />
-                          </label>
-                          {decisionError && (
-                            <p role="alert">
-                              {ar
-                                ? 'تعذر حفظ القرار. حاول مرة أخرى.'
-                                : 'Could not save decision. Try again.'}
-                            </p>
-                          )}
-                          <button
-                            className="secondary"
-                            disabled={busy || offline || !decisionDraft.note.trim()}
-                          >
-                            {ar ? 'حفظ القرار' : 'Save decision'}
-                          </button>
-                        </form>
-                        {entry.gradeDecisions.length > 0 && (
-                          <details className="decision-history">
-                            <summary>
-                              {ar ? 'سجل القرارات' : 'Decision history'} (
-                              {entry.gradeDecisions.length})
-                            </summary>
-                            <ul>
-                              {[...entry.gradeDecisions].reverse().map((item) => {
-                                const actor = accounts.find(
-                                  (account) => account.authUserId === item.actor,
-                                )
-                                return (
-                                  <li key={item.requestId}>
-                                    <div className="decision-history-heading">
-                                      <strong
-                                        className={
-                                          item.result === 'calculated'
-                                            ? undefined
-                                            : `grade-${item.result}`
-                                        }
-                                      >
-                                        {item.result === 'calculated'
-                                          ? ar
-                                            ? 'المحسوبة'
-                                            : 'Calculated'
-                                          : resultLabel(item.result)}
-                                      </strong>
-                                      <time dateTime={item.at}>
-                                        {new Intl.DateTimeFormat(ar ? 'ar' : 'en', {
-                                          dateStyle: 'medium',
-                                          timeStyle: 'short',
-                                        }).format(new Date(item.at))}
-                                      </time>
-                                    </div>
-                                    <p dir="auto">{item.note}</p>
-                                    {actor ? (
-                                      <a
-                                        className="decision-history-actor"
-                                        dir="auto"
-                                        href={`?${new URLSearchParams({ page: 'app', view: 'settings', account: actor.authUserId })}`}
-                                      >
-                                        {accountProfileLabel(actor)}
-                                      </a>
-                                    ) : (
-                                      <span>
-                                        {ar
-                                          ? 'اسم المسؤول غير متاح'
-                                          : 'Administrator name unavailable'}
-                                      </span>
-                                    )}
-                                  </li>
-                                )
-                              })}
-                            </ul>
-                          </details>
-                        )}
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() => dialogRef.current?.close()}
-                        >
-                          {ar ? 'إلغاء' : 'Cancel'}
-                        </button>
-                      </dialog>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-      {!course.open && <p role="status">{ar ? 'الدورة مغلقة' : 'Course closed'}</p>}
-      {course.open && (
-        <button
-          className="primary"
-          disabled={busy || offline || settingsDirty || !!gradeDirty || missing.length > 0}
-          onClick={() => void save('/api/admin/courses/status', { id: course.id, open: false })}
-        >
-          {ar ? 'إغلاق الدورة' : 'Close course'}
-        </button>
-      )}
-    </>
   )
 }

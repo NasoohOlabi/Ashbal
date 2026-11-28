@@ -4,6 +4,7 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 const student = { id: '40000000-0000-4000-8000-000000000010', name: 'أحمد الحموي' }
 const other = { id: '40000000-0000-4000-8000-000000000011', name: 'أستاذ آخر' }
 const teacher = { id: '40000000-0000-4000-8000-000000000012', name: 'أستاذ المجموعة' }
+const courseCredit = '40000000-0000-4000-8000-000000000013'
 const sheet = {
   studentId: student.id,
   studentName: student.name,
@@ -44,7 +45,11 @@ async function pointsFixtures(page: Page, retryManual = false) {
   })
   await page.route('**/api/points/options', (route) =>
     route.fulfill({
-      json: { students: [{ ...student, teacherId: teacher.id }], teachers: [other, teacher] },
+      json: {
+        students: [{ ...student, teacherId: teacher.id }],
+        teachers: [other, teacher],
+        enrollments: [{ id: courseCredit, studentId: student.id, courseName: 'Synthetic course' }],
+      },
     }),
   )
   let shouldRetry = retryManual
@@ -157,6 +162,7 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   await teacherField.press('Tab')
   await page.getByLabel('Points', { exact: true }).fill('٧')
   await page.getByLabel('Reason').fill('Helped a classmate')
+  await page.getByLabel('Course credit').selectOption(courseCredit)
   await save.click()
   await expect(page.locator('[data-workspace-toast][data-kind="error"]:visible')).toContainText(
     'Retry the same request',
@@ -164,7 +170,12 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   await page.getByRole('button', { name: 'Retry save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
   expect(writes[0]).toEqual(
-    expect.objectContaining({ points: 7, teacherId: teacher.id, reason: 'Helped a classmate' }),
+    expect.objectContaining({
+      points: 7,
+      teacherId: teacher.id,
+      reason: 'Helped a classmate',
+      enrollmentId: courseCredit,
+    }),
   )
   expect(writes[1]).toEqual(writes[0])
 
@@ -183,10 +194,16 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   await studentField.press('Tab')
   await expect(page.getByLabel('Assessment', { exact: true })).toBeFocused()
   await page.getByLabel('Assessment', { exact: true }).fill('Revision assessment')
+  await page.getByLabel('Course credit').selectOption(courseCredit)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => writes.length).toBe(3)
   expect(writes[2]).toEqual(
-    expect.objectContaining({ studentId: student.id, sabr: 'Revision assessment', mark: '' }),
+    expect.objectContaining({
+      studentId: student.id,
+      sabr: 'Revision assessment',
+      mark: '',
+      enrollmentId: courseCredit,
+    }),
   )
 })
 

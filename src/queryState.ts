@@ -74,7 +74,17 @@ export function useQueryState() {
         .data ?? '',
     courseView:
       z
-        .enum(['create', 'edit', 'students', 'groups', 'grades', 'history', 'memorization'])
+        .enum([
+          'create',
+          'edit',
+          'students',
+          'groups',
+          'points',
+          'grades',
+          'history',
+          'memorization',
+        ])
+        .transform((view) => (view === 'grades' ? 'points' : view))
         .safeParse(query.get('courseView')).data ?? '',
     studentMode:
       z.enum(['all', 'groups', 'books']).safeParse(query.get('studentMode')).data ?? 'all',

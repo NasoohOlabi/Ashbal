@@ -109,6 +109,7 @@ impl Api {
             .route("/api/groups", any(handle))
             .route("/api/points/options", any(handle))
             .route("/api/points/records", any(handle))
+            .route("/api/admin/courses/points", any(handle))
             .route("/api/memorization", any(handle))
             .route("/api/notebook", any(handle))
             .route("/api/student/attendance", any(handle))
@@ -200,6 +201,7 @@ enum Route {
     Memorization,
     PointsOptions,
     PointsRecords,
+    CoursePoints,
     Groups,
     Notebook,
     StudentAttendance,
@@ -266,6 +268,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/memorization" => Route::Memorization,
             "/api/points/options" => Route::PointsOptions,
             "/api/points/records" => Route::PointsRecords,
+            "/api/admin/courses/points" => Route::CoursePoints,
             "/api/notebook" => Route::Notebook,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/admin" => Route::Admin,
@@ -649,6 +652,15 @@ async fn authorized(
         }
         Route::PointsRecords if !grant.is_student() && grant.can_read() => {
             points_records::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
+        }
+        Route::CoursePoints if grant.is_admin() && grant.can_read() => {
+            let query = parts.uri.query().unwrap_or("");
+            let mut params = url::form_urlencoded::parse(query.as_bytes());
+            let (key, id) = params.next().ok_or(Error::Invalid)?;
+            if key != "courseId" || !ledger::valid_uuid(&id) || params.next().is_some() {
+                return Err(Error::Invalid);
+            }
+            points_records::course_tally(&tx, &id).await?
         }
         Route::Memorization if !grant.is_student() && grant.can_read() => {
             memorization::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?

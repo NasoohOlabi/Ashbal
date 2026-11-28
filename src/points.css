@@ -20,7 +20,8 @@
   gap: 4px;
   min-width: 0;
 }
-.points-form input {
+.points-form input,
+.points-form select {
   width: 100%;
   min-width: 0;
   min-height: 44px;

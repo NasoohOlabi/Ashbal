@@ -1,4 +1,3 @@
-import { openCourseSettings } from './courseSettings'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { makeEvent } from '../shared/ledger'
@@ -145,6 +144,20 @@ async function syntheticTables(
         },
       })
     if (path === '/api/notebook') return route.fulfill({ json: snapshot })
+    if (path === '/api/admin/courses/points')
+      return route.fulfill({
+        json: {
+          students: enrollments.map((entry, index) => ({
+            studentId: entry.studentId,
+            firstName: students[index].firstName,
+            lastName: students[index].lastName,
+            level: entry.level,
+            pages: enrollments.length - index,
+            manualPoints: 0,
+            assessments: 0,
+          })),
+        },
+      })
     if (path === '/api/admin') return route.fulfill({ json: board })
     if (path === '/api/student/attendance')
       return route.fulfill({
@@ -304,7 +317,7 @@ test('whole decimal levels display consistently and retain raw edit values', asy
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
   const row = page.locator('tbody tr').filter({ hasText: 'Zulu' })
   await expect(row.locator('td').nth(2)).toHaveText('2')
-  await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=grades`)
+  await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=points`)
   await expect(
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(2),
   ).toHaveText('2')
@@ -318,7 +331,7 @@ test('every staff table column sorts and filters without writes', async ({ page 
   for (const [query, columns, actions] of [
     ['view=courses', 2, true],
     [`view=courses&course=${courseId}&courseView=students`, 7, false],
-    [`view=courses&course=${courseId}&courseView=grades`, 8, true],
+    [`view=courses&course=${courseId}&courseView=points`, 7, false],
     ['tab=roster', 6, true],
     ['tab=roster&rosterStudentStatus=all', 7, true],
     [`view=student&student=${studentIds[0]}`, 3, false],
@@ -333,7 +346,7 @@ test('every staff table column sorts and filters without writes', async ({ page 
       await history.locator('summary').click()
       table = history.locator('table')
     }
-    await everyColumn(table, columns, actions, !query.includes('courseView=grades'))
+    await everyColumn(table, columns, actions, !query.includes('courseView=points'))
   }
   for (const raw of [
     '{broken',
@@ -420,9 +433,7 @@ test('wide student details align profile fields, attendance and notes', async ({
     const results = details.locator('.student-course-results')
     await expect(
       results.getByRole('heading', {
-        name: ar
-          ? '\u0646\u062a\u0627\u0626\u062c \u0627\u0644\u062f\u0648\u0631\u0627\u062a'
-          : 'Course results',
+        name: ar ? 'الحضور في الدورات' : 'Course attendance',
       }),
     ).toBeVisible()
     await expect(results.locator('th').first()).toHaveText(
@@ -883,167 +894,6 @@ test('course list controls share the heading row at the opposite edge', async ({
   expect(writes).toEqual([])
 })
 
-test('grade sorting is numeric, keeps drafts, and ignores stale filters', async ({
-  page,
-}, testInfo) => {
-  const { writes } = await syntheticTables(page)
-  const stale = encodeURIComponent(
-    JSON.stringify({ grades: { sorting: [], filters: [{ id: 'first', value: 'missing' }] } }),
-  )
-  await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=grades&tables=${stale}`)
-  const table = page.locator('table')
-  await expect(table.locator('.table-filter')).toHaveCount(0)
-  await expect(table.getByRole('button', { name: 'Clear sort and filters' })).toHaveCount(0)
-  const names = table.locator('tbody tr td:first-child')
-  await expect(names).toHaveCount(5)
-  await expect(table.locator('caption')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Back to courses' })).toHaveCount(0)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
-  const header = page.locator('.workspace-page-title')
-  const headingBox = await header.getByRole('heading').boundingBox()
-  const triggerBox = await header.getByRole('button', { name: 'Sort options' }).boundingBox()
-  if (!headingBox || !triggerBox) throw new Error('Missing grade heading or sort control')
-  expect(
-    Math.abs(headingBox.y + headingBox.height / 2 - triggerBox.y - triggerBox.height / 2),
-  ).toBeLessThan(2)
-  expect(triggerBox.width).toBeGreaterThanOrEqual(44)
-  await mkdir('.artifacts/verification', { recursive: true })
-  await page.screenshot({
-    path: `.artifacts/verification/sort-popup-closed-${testInfo.project.name}.png`,
-  })
-  const sortTrigger = page.getByRole('button', { name: 'Sort options' })
-  await sortTrigger.click()
-  await page.screenshot({
-    path: `.artifacts/verification/sort-popup-open-${testInfo.project.name}.png`,
-  })
-  await page.keyboard.press('Escape')
-  await expect(sortTrigger).toBeFocused()
-  await sortTrigger.click()
-  await page
-    .getByRole('dialog', { name: 'Sort options' })
-    .getByRole('button', { name: 'Close' })
-    .click()
-  await expect(sortTrigger).toBeFocused()
-  await sortTrigger.click()
-  await page.mouse.click(2, 2)
-  await expect(page.getByRole('button', { name: 'Sort help' })).toBeHidden()
-  await sortFromToolbar(page, { column: 'practical' })
-  await expect(names).toHaveText(['Delta', 'Zulu', 'Alpha', 'Charlie', 'Echo'])
-  await expect(page.locator('.sort-pill').first()).toBeHidden()
-  await header.scrollIntoViewIfNeeded()
-  await page.screenshot({
-    path: `.artifacts/verification/sort-popup-active-closed-${testInfo.project.name}.png`,
-  })
-  await sortTrigger.click()
-  await expect(page.locator('.sort-pill').first()).toBeVisible()
-  await page.screenshot({
-    path: `.artifacts/verification/sort-popup-active-open-${testInfo.project.name}.png`,
-  })
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.sort-pill').first()).toBeHidden()
-  await sortFromToolbar(page, { column: 'practical', descending: true })
-  await expect(names).toHaveText(['Charlie', 'Alpha', 'Zulu', 'Delta', 'Echo'])
-  await page.getByLabel('Practical: Zulu Family', { exact: true }).fill('90')
-  await expect(names).toHaveText(['Charlie', 'Zulu', 'Alpha', 'Delta', 'Echo'])
-  await expect(page.getByLabel('Practical: Zulu Family', { exact: true })).toHaveValue('90')
-  await page.reload()
-  await expect(names).toHaveText(['Charlie', 'Alpha', 'Zulu', 'Delta', 'Echo'])
-  await page.goto('/?page=app&view=courses')
-  await page.goBack()
-  await expect(names).toHaveCount(5)
-  await mkdir('.artifacts/verification', { recursive: true })
-  await page.screenshot({
-    path: `.artifacts/verification/table-grades-${testInfo.project.name}.png`,
-    fullPage: true,
-  })
-  expect(writes).toEqual([])
-})
-
-test('result sorting ranks status then average without writes', async ({ page }) => {
-  const { writes, snapshot } = await syntheticTables(page, 'administrator', 'Alpha course', true)
-  const grades = `/?page=app&view=courses&course=${courseId}&courseView=grades`
-  await page.goto(grades)
-  const names = page.locator('table tbody tr td:first-child')
-  for (const language of ['en', 'ar']) {
-    await expect(page.locator('.profile-trigger')).toBeVisible()
-    if (language === 'ar')
-      await clickAccountAction(page, '\u0627\u0644\u0639\u0631\u0628\u064a\u0629')
-    await page.goto(grades)
-    await sortFromToolbar(page, { column: 'result', ar: language === 'ar' })
-    await expect(names).toHaveText(['Echo', 'Foxtrot', 'Delta', 'Charlie', 'Alpha', 'Zulu'])
-    await sortFromToolbar(page, { column: 'result', descending: true, ar: language === 'ar' })
-    await expect(names).toHaveText(['Zulu', 'Alpha', 'Charlie', 'Delta', 'Foxtrot', 'Echo'])
-    const shared = page.url()
-    expect(new URL(shared).searchParams.get('tables')).toMatch(/^[A-Za-z0-9_-]+$/)
-    await page.goto(grades)
-    await page.goto(shared)
-    await expect(names).toHaveText(['Zulu', 'Alpha', 'Charlie', 'Delta', 'Foxtrot', 'Echo'])
-    await page
-      .getByLabel(
-        language === 'ar' ? '\u0639\u0645\u0644\u064a: Zulu Family' : 'Practical: Zulu Family',
-        {
-          exact: true,
-        },
-      )
-      .fill('91')
-    await expect(names).toHaveText(['Alpha', 'Charlie', 'Delta', 'Zulu', 'Foxtrot', 'Echo'])
-    await page.reload()
-  }
-  const legacy = encodeURIComponent(
-    JSON.stringify({ grades: { sorting: [{ id: 'result', desc: true }], filters: [] } }),
-  ).replaceAll('%22', '"')
-  await page.goto(`${grades}&tables=${legacy}`)
-  await expect(names).toHaveText(['Zulu', 'Alpha', 'Charlie', 'Delta', 'Foxtrot', 'Echo'])
-  expect(new URL(page.url()).searchParams.get('tables')).toMatch(/^[A-Za-z0-9_-]+$/)
-  for (const entry of snapshot.enrollments) {
-    if (entry.studentId !== studentIds[1] && entry.studentId !== studentIds[4]) continue
-    entry.gradeDecisions.push({
-      requestId: crypto.randomUUID(),
-      result: entry.studentId === studentIds[1] ? 'fail' : 'pass',
-      note: 'Synthetic override sorting check',
-      actor: 'Synthetic administrator',
-      at: '2026-11-17T14:00:00.000Z',
-    })
-  }
-  await page.reload()
-  await expect(names).toHaveText(['Zulu', 'Echo', 'Charlie', 'Alpha', 'Delta', 'Foxtrot'])
-  expect(writes).toEqual([])
-})
-
-test('grade title and sort fit long course names and navigation returns to courses', async ({
-  page,
-}) => {
-  await syntheticTables(
-    page,
-    'administrator',
-    'A very long synthetic course name without unnecessary spaces Supercalifragilisticexpialidocious',
-  )
-  await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=grades`)
-  await expect(page.locator('table tbody tr')).toHaveCount(5)
-  for (const language of ['en', 'ar']) {
-    if (language === 'ar') await clickAccountAction(page, 'العربية')
-    for (const width of [320, 390]) {
-      await page.setViewportSize({ width, height: 844 })
-      const bar = page.locator('.workspace-page-title')
-      const bounds = await bar.evaluate((element) => ({
-        scroll: element.scrollWidth,
-        width: element.clientWidth,
-      }))
-      expect(bounds.scroll).toBeLessThanOrEqual(bounds.width + 1)
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-      ).toBe(true)
-      await expect(
-        bar.getByRole('button', { name: language === 'ar' ? 'خيارات الفرز' : 'Sort options' }),
-      ).toBeVisible()
-    }
-  }
-  await clickAccountAction(page, 'English')
-  await openCourseSettings(page)
-  await expect(page.getByRole('heading', { name: 'Courses', exact: true })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Course sections' })).toHaveCount(0)
-})
-
 test('student portal dates sort chronologically and combine course/status filters', async ({
   page,
 }) => {
@@ -1107,7 +957,7 @@ test('student portal dates sort chronologically and combine course/status filter
 
 test('multi-sort priority, URL state, and reset', async ({ page }, testInfo) => {
   const { writes } = await syntheticTables(page)
-  await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=grades`)
+  await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=points`)
   const table = page.locator('table')
   const names = table.locator('tbody tr td:first-child')
   const last = table.getByRole('button', { name: 'Sort by Last name', exact: true })
@@ -1210,7 +1060,7 @@ test('multi-sort priority, URL state, and reset', async ({ page }, testInfo) => 
   await page.reload()
   await expect(names).toHaveText(['Zulu', 'Alpha', 'Charlie', 'Delta', 'Echo'])
   const state = {
-    grades: {
+    coursePoints: {
       filters: [{ id: 'first', value: 'missing' }],
       sorting: [
         { id: 'first', desc: false },

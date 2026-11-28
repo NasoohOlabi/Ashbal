@@ -136,20 +136,10 @@ for (const width of [320, 390, 1280]) {
       await openCourseSettings(page, ar)
       await clickRecordAction(
         page.getByRole('row').filter({ hasText: 'Course A' }),
-        ar ? 'الدرجات' : 'Grades',
+        ar ? 'إدارة الطلاب' : 'Manage students',
       )
       const button = page.getByRole('button', { name: ar ? 'تصدير Excel' : 'Export Excel' })
       await expect(button).toBeVisible()
-      const grade = page.getByLabel(ar ? 'نظري: Active Student' : 'Theory: Active Student')
-      await grade.fill('20')
-      await expect(button).toBeDisabled()
-      await grade.fill('')
-      await expect(button).toBeEnabled()
-      const threshold = page.getByLabel(ar ? 'الحد الأدنى للحضور %' : 'Minimum attendance %')
-      await threshold.fill('50')
-      await expect(button).toBeDisabled()
-      await threshold.fill('70')
-      await expect(button).toBeEnabled()
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       ).toBe(true)
@@ -157,7 +147,8 @@ for (const width of [320, 390, 1280]) {
       const dialog = page.getByRole('dialog')
       const report = dialog.getByRole('combobox', { name: ar ? 'التقرير' : 'Report', exact: true })
       const save = dialog.getByRole('button', { name: ar ? 'تنزيل Excel' : 'Download Excel' })
-      await expect(report).toHaveValue('full')
+      await expect(report).toHaveValue('students')
+      await expect(report.locator('option')).toHaveCount(2)
       await page.keyboard.press('Escape')
       await expect(dialog).toBeHidden()
       await expect(button).toBeFocused()
@@ -179,24 +170,7 @@ for (const width of [320, 390, 1280]) {
           .map((bytes) => strFromU8(bytes))
           .join('\n')
       }
-      const xml = await downloadXml('full')
-      expect(xml).toContain('Synthetic')
-      expect(xml).toContain('100')
-      expect(xml).not.toContain('private note')
-      await button.click()
-      await report.selectOption('participants')
-      const participants = await downloadXml('participants')
-      expect(participants).toContain('Synthetic')
-      expect(participants).not.toContain('>Active<')
-      expect(participants).not.toContain('private note')
       if (width === 390) {
-        await button.click()
-        await report.selectOption('grades')
-        const grades = await downloadXml('grades')
-        expect(grades).toContain(ar ? 'نظري' : 'Theory')
-        expect(grades).not.toContain(ar ? 'الحضور %' : 'Attendance %')
-        await button.click()
-        await report.selectOption('students')
         await dialog.getByText(ar ? 'خيارات متقدمة' : 'Advanced options', { exact: true }).click()
         const location = dialog.getByRole('checkbox', { name: ar ? 'الموقع' : 'Location' })
         await expect(location).toHaveCSS('width', '20px')
@@ -212,7 +186,6 @@ for (const width of [320, 390, 1280]) {
         expect(details).not.toContain(ar ? 'نظري' : 'Theory')
         return
       }
-      await button.click()
       await report.selectOption('attendance')
       const advanced = dialog.getByText(ar ? 'خيارات متقدمة' : 'Advanced options', { exact: true })
       await advanced.click()

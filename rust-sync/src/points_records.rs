@@ -119,3 +119,44 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
     let next = has_more.then(|| rows[99].get::<_, i64>(4).to_string());
     Ok(json!({"records": records, "nextBefore": next}))
 }
+
+pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Result<Value, Error> {
+    let rows = tx.query(r#"
+        WITH members AS (
+          SELECT e.id, e.student_id, e.level, s.name, s.first_name, s.last_name
+          FROM course_enrollments e JOIN students s ON s.id=e.student_id
+          WHERE e.course_id=$1::text::uuid
+        ), effective AS (
+          SELECT DISTINCT ON (e.student_id, (e.payload->>'page')::int)
+            e.student_id, e.enrollment_id, e.payload
+          FROM events e JOIN members m ON m.student_id=e.student_id
+          WHERE e.payload->>'kind' IN ('memorization','memorization_correction')
+          ORDER BY e.student_id, (e.payload->>'page')::int, e.sequence DESC
+        ), pages AS (
+          SELECT enrollment_id, count(*) AS count FROM effective
+          WHERE payload->>'removed' IS DISTINCT FROM 'true' GROUP BY enrollment_id
+        ), points AS (
+          SELECT e.enrollment_id,
+            sum(CASE WHEN e.payload->>'kind'='manual_points' AND (e.payload->>'points') ~ '^[0-9]+$'
+              THEN (e.payload->>'points')::numeric ELSE 0 END) AS manual,
+            count(*) FILTER (WHERE e.payload->>'kind'='cst') AS assessments
+          FROM events e JOIN members m ON m.id=e.enrollment_id AND m.student_id=e.student_id
+          WHERE e.payload->>'kind' IN ('manual_points','cst') GROUP BY e.enrollment_id
+        )
+        SELECT m.student_id::text, COALESCE(m.first_name,m.name), COALESCE(m.last_name,''),
+          COALESCE(m.level,''), COALESCE(p.count,0), COALESCE(q.manual,0)::float8, COALESCE(q.assessments,0)
+        FROM members m LEFT JOIN pages p ON p.enrollment_id=m.id LEFT JOIN points q ON q.enrollment_id=m.id
+    "#, &[&course_id]).await?;
+    let students: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "studentId": row.get::<_,String>(0), "firstName": row.get::<_,String>(1),
+                "lastName": row.get::<_,String>(2), "level": row.get::<_,String>(3),
+                "pages": row.get::<_,i64>(4), "manualPoints": row.get::<_,f64>(5),
+                "assessments": row.get::<_,i64>(6)
+            })
+        })
+        .collect();
+    Ok(json!({"students": students}))
+}

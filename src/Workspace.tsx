@@ -53,8 +53,7 @@ import {
 import { AttendanceChartExport } from './AttendanceChartExport'
 import { SummaryInsights } from './SummaryInsights'
 import type { NotebookSummary } from './notebookSummary'
-import { CourseReadiness } from './CourseReadiness'
-import { courseAttendance, effectiveGradeResult } from '../shared/courseGrading'
+import { courseAttendance } from '../shared/courseGrading'
 import { NotebookDashboard } from './NotebookDashboard'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { CopyViewLink } from './CopyViewLink'
@@ -95,11 +94,7 @@ function administratorNotebookFocus(
     return { kind: 'student', student: query.student }
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
     return { kind: 'catalog' }
-  if (query.view === 'courses') {
-    return query.courseView === 'grades' && query.course
-      ? { kind: 'summary', course: query.course }
-      : { kind: 'catalog' }
-  }
+  if (query.view === 'courses') return { kind: 'catalog' }
   if (query.view !== 'notebook') return
   if (query.tab === 'summary' || (query.tab === 'roster' && query.course))
     return { kind: 'summary', course: query.course }
@@ -276,13 +271,13 @@ function Notebook({
     listOrigin.current = { trigger, top: window.scrollY, search: window.location.search }
     openChildView({ view: 'student', student: studentId, courseView: '', tab: query.tab })
   }
-  const fromCourse = query.courseView === 'students' || query.courseView === 'grades'
+  const fromCourse = query.courseView === 'students' || query.courseView === 'points'
   const studentParentTab = query.explicitTab ?? 'roster'
   const studentBackLabel = fromCourse
-    ? query.courseView === 'grades'
+    ? query.courseView === 'points'
       ? language === 'ar'
-        ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u062f\u0631\u062c\u0627\u062a'
-        : 'Back to grades'
+        ? 'العودة إلى النقاط'
+        : 'Back to points'
       : language === 'ar'
         ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
         : 'Back to students'
@@ -760,16 +755,6 @@ function Notebook({
             userId={neon.userId}
             courses={ledger.courses}
             enrollments={ledger.enrollments}
-            gradeEnrollments={ledger.enrollments.filter((entry) =>
-              ledger.roster.some(
-                (student) => student.active && student.studentId === entry.studentId,
-              ),
-            )}
-            attendance={
-              ledger.focus?.kind === 'summary'
-                ? ledger.focus.summary.attendance
-                : baseProjection.attendance
-            }
             refreshAfterWrite={ledger.refreshAfterWrite}
             defaultCourse={preference.defaultCourse}
             chooseDefault={preference.chooseDefault}
@@ -824,22 +809,7 @@ function Notebook({
                   })
                 }
                 onAdd={() => openChildView({ view: 'add-student', courseView: '', student: '' })}
-              >
-                {administrator && selectedCourse && (
-                  <CourseReadiness
-                    course={selectedCourse}
-                    enrollments={selectedEnrollments}
-                    students={ledger.roster}
-                    attendance={scopedProjection.attendance}
-                    recordedEnrollmentIds={
-                      ledger.focus?.kind === 'session'
-                        ? ledger.focus.recordedEnrollmentIds
-                        : undefined
-                    }
-                    onGrades={() => setQuery({ view: 'courses', courseView: 'grades' }, true)}
-                  />
-                )}
-              </NotebookDashboard>
+              />
             )}
             {(tab === 'attendance' || tab === 'summary') && (
               <WorkspaceSections
@@ -1314,15 +1284,12 @@ function StudentDetails({
           </header>
           {administrator && memberships.length > 0 && (
             <div className="student-course-results">
-              <h3>{ar ? 'نتائج الدورات' : 'Course results'}</h3>
+              <h3>{ar ? 'الحضور في الدورات' : 'Course attendance'}</h3>
               <table className="mobile-record-table role-table">
                 <thead>
                   <tr>
                     <th>{ar ? 'الدورة' : 'Course'}</th>
-                    <th>{ar ? 'نظري' : 'Theory'}</th>
-                    <th>{ar ? 'عملي' : 'Practical'}</th>
                     <th>{ar ? 'نسبة الحضور' : 'Attendance rate'}</th>
-                    <th>{ar ? 'النتيجة' : 'Result'}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1330,19 +1297,6 @@ function StudentDetails({
                     const course = courses.find((item) => item.id === entry.courseId)
                     if (!course) return null
                     const { ratio } = courseAttendance(allAttendance, entry)
-                    const result = effectiveGradeResult(course, entry, ratio)
-                    const resultLabel =
-                      result === 'pass'
-                        ? ar
-                          ? 'ناجح'
-                          : 'Pass'
-                        : result === 'fail'
-                          ? ar
-                            ? 'راسب'
-                            : 'Fail'
-                          : ar
-                            ? 'قيد الانتظار'
-                            : 'Pending'
                     return (
                       <tr key={entry.id}>
                         <td data-label={ar ? 'الدورة' : 'Course'}>
@@ -1350,14 +1304,9 @@ function StudentDetails({
                           {!course.open && ` (${ar ? 'مغلقة' : 'Closed'})`}
                           {!entry.active && ` (${ar ? 'منسحب' : 'Withdrawn'})`}
                         </td>
-                        <td data-label={ar ? 'نظري' : 'Theory'}>{entry.theory ?? '\u2014'}</td>
-                        <td data-label={ar ? 'عملي' : 'Practical'}>
-                          {entry.practical ?? '\u2014'}
-                        </td>
                         <td data-label={ar ? 'نسبة الحضور' : 'Attendance rate'}>
-                          <bdi>{ratio === null ? '\u2014' : `${ratio.toFixed(1)}%`}</bdi>
+                          <bdi>{ratio === null ? '—' : `${ratio.toFixed(1)}%`}</bdi>
                         </td>
-                        <td data-label={ar ? 'النتيجة' : 'Result'}>{resultLabel}</td>
                       </tr>
                     )
                   })}

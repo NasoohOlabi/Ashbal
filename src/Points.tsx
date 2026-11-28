@@ -28,6 +28,9 @@ import './points.css'
 const optionsSchema = z.object({
   students: z.array(z.object({ id: z.uuid(), name: z.string(), teacherId: z.uuid().nullable() })),
   teachers: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  enrollments: z
+    .array(z.object({ id: z.uuid(), studentId: z.uuid(), courseName: z.string() }))
+    .default([]),
 })
 type Options = z.infer<typeof optionsSchema>
 type Person = { id: string; name: string }
@@ -64,7 +67,7 @@ const pendingSchema = z.discriminatedUnion('path', [
       fromPage: pageNumber,
       toPage: pageNumber,
       memorizedOn: z.iso.date(),
-      enrollmentId: z.null(),
+      enrollmentId: z.uuid().nullable(),
     }),
   }),
   z.object({
@@ -75,6 +78,7 @@ const pendingSchema = z.discriminatedUnion('path', [
       date: z.iso.date(),
       points: positivePoints,
       reason: z.string().min(1).max(1000),
+      enrollmentId: z.uuid().optional(),
     }),
   }),
   z.object({
@@ -84,6 +88,7 @@ const pendingSchema = z.discriminatedUnion('path', [
       date: z.iso.date(),
       sabr: z.string().min(1).max(1000),
       mark: z.string().max(1000),
+      enrollmentId: z.uuid().optional(),
     }),
   }),
 ])
@@ -205,6 +210,7 @@ export function Points({
   const [options, setOptions] = useState<Options | null>(null)
   const [student, setStudent] = useState('')
   const [teacher, setTeacher] = useState('')
+  const [courseCredit, setCourseCredit] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [points, setPoints] = useState('')
@@ -228,6 +234,8 @@ export function Points({
   const secondRef = useRef<HTMLInputElement>(null)
   const dateRef = useRef<HTMLInputElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
+  const eligibleEnrollments = options?.enrollments.filter((entry) => entry.studentId === student)
+  const enrollmentId = eligibleEnrollments?.find((entry) => entry.id === courseCredit)?.id
   useEffect(() => {
     if (pointsAction !== 'add' || !canWrite) return
     const abort = new AbortController()
@@ -305,6 +313,7 @@ export function Points({
       setPending(null)
       setStudent('')
       setTeacher('')
+      setCourseCredit('')
       setFrom('')
       setTo('')
       setPoints('')
@@ -354,7 +363,7 @@ export function Points({
           fromPage: rangeFrom.firstPage,
           toPage: rangeTo.lastPage,
           memorizedOn: date,
-          enrollmentId: null,
+          enrollmentId: enrollmentId ?? null,
         },
       })
     else if (pointsView === 'manual')
@@ -367,12 +376,20 @@ export function Points({
           points: Number(digits),
           reason: reason.trim(),
           date,
+          ...(enrollmentId ? { enrollmentId } : {}),
         },
       })
     else if (pointsView === 'cst')
       void send({
         path: '/api/points/cst',
-        body: { id, studentId: student, sabr: sabr.trim(), mark: mark.trim(), date },
+        body: {
+          id,
+          studentId: student,
+          sabr: sabr.trim(),
+          mark: mark.trim(),
+          date,
+          ...(enrollmentId ? { enrollmentId } : {}),
+        },
       })
   }
   const tabs = [
@@ -442,6 +459,7 @@ export function Points({
                     value={student}
                     onChoose={(id) => {
                       setStudent(id)
+                      setCourseCredit('')
                       setTeacher(options?.students.find((item) => item.id === id)?.teacherId ?? '')
                     }}
                     inputRef={studentRef}
@@ -516,6 +534,22 @@ export function Points({
                       onKeyDown={(event) => advance(event, () => submitRef.current?.focus())}
                     />
                   </label>
+                  {!!eligibleEnrollments?.length && (
+                    <label>
+                      {tr('Course credit', 'احتساب الدورة')}
+                      <select
+                        value={enrollmentId ?? ''}
+                        onChange={(event) => setCourseCredit(event.target.value)}
+                      >
+                        <option value="">{tr('Without a course', 'بلا دورة')}</option>
+                        {eligibleEnrollments.map((entry) => (
+                          <option key={entry.id} value={entry.id}>
+                            {entry.courseName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 </fieldset>
                 <button
                   ref={submitRef}

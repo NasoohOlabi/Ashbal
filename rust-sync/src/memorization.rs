@@ -345,7 +345,28 @@ pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Resul
         .iter()
         .map(|r| json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1)}))
         .collect();
-    Ok(json!({"students":students,"teachers":teachers}))
+    let enrollments = tx
+        .query(
+            "SELECT e.id::text,e.student_id::text,c.name
+         FROM course_enrollments e JOIN courses c ON c.id=e.course_id
+         JOIN students s ON s.id=e.student_id LEFT JOIN groups g ON g.id=s.group_id
+         WHERE c.open AND e.active AND s.active
+           AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid)
+         ORDER BY c.name,c.id",
+            &[&grant.is_admin(), &grant.id()],
+        )
+        .await?;
+    let enrollments: Vec<_> = enrollments
+        .iter()
+        .map(|row| {
+            json!({
+                "id":row.get::<_,String>(0),
+                "studentId":row.get::<_,String>(1),
+                "courseName":row.get::<_,String>(2)
+            })
+        })
+        .collect();
+    Ok(json!({"students":students,"teachers":teachers,"enrollments":enrollments}))
 }
 
 pub(crate) async fn points_write(
@@ -358,14 +379,18 @@ pub(crate) async fn points_write(
     let id = uuid(v, "id")?;
     let student = uuid(v, "studentId")?;
     let manual = path.ends_with("/manual");
-    if manual {
-        strict(
-            v,
-            &["id", "studentId", "teacherId", "points", "reason", "date"],
-        )?;
+    let mut keys = if manual {
+        vec!["id", "studentId", "teacherId", "points", "reason", "date"]
     } else {
-        strict(v, &["id", "studentId", "sabr", "mark", "date"])?;
-    }
+        vec!["id", "studentId", "sabr", "mark", "date"]
+    };
+    let course_credit = if v.get("enrollmentId").is_some() {
+        keys.push("enrollmentId");
+        Some(uuid(v, "enrollmentId")?)
+    } else {
+        None
+    };
+    strict(v, &keys)?;
     let day = v["date"]
         .as_str()
         .filter(|s| date(s))
@@ -421,8 +446,9 @@ pub(crate) async fn points_write(
     if let Some(teacher) = teacher {
         approved_teacher(tx, teacher).await?;
     }
+    enrollment(tx, student, course_credit).await?;
     let instructor = teacher.unwrap_or(grant.id());
-    let inserted = tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5) ON CONFLICT (id) DO NOTHING", &[&id,&instructor,&student,&actor,&payload]).await?;
+    let inserted = tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload,enrollment_id) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5,$6::text::uuid) ON CONFLICT (id) DO NOTHING", &[&id,&instructor,&student,&actor,&payload,&course_credit]).await?;
     if inserted == 0 {
         let row = tx
             .query_one(
