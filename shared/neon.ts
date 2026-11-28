@@ -16,6 +16,7 @@ export const neonStudentSchema = z.object({
   studentId: z.uuid(),
   name: z.string().trim().min(1).max(200),
   group: z.string().trim().max(100),
+  groupName: z.string().optional(),
   active: z.boolean(),
   firstName: z.string().trim().min(1).max(200).optional(),
   lastName: z.string().trim().max(200).optional(),
@@ -110,7 +111,7 @@ export const enrollmentMembershipSchema = z.strictObject({
   id: z.uuid(),
   courseId: z.uuid(),
   studentId: z.uuid(),
-  // Legacy clients may still send a level. The server records it from the student.
+  // Legacy clients can still send this field.
   level: enrollmentSchema.shape.level.optional(),
   active: z.boolean(),
 })
@@ -169,7 +170,12 @@ export const neonStudentAccountSchema = z.object({
 export const neonAccountSchema = z.union([neonTeacherSchema, neonStudentAccountSchema])
 export type NeonAccount = z.infer<typeof neonAccountSchema>
 export const neonStudentAttendanceSchema = z.object({
-  student: z.object({ studentId: z.uuid(), name: z.string(), group: z.string() }),
+  student: z.object({
+    studentId: z.uuid(),
+    name: z.string(),
+    group: z.string(),
+    groupName: z.string().optional(),
+  }),
   attendance: z.array(
     z.object({
       date: z.iso.date(),
@@ -273,6 +279,7 @@ export const neonAdminBoardSchema = z.object({
       firstName: z.string(),
       lastName: z.string(),
       group: z.string(),
+      groupName: z.string().optional(),
       active: z.boolean(),
       teacherId: z.uuid().nullable(),
       whatsapp: z.string().nullable().default(null),

@@ -154,7 +154,7 @@ fn snapshot_queries(
         "s.teacher_id = $1::text::uuid AND s.active"
     };
     let students = format!(
-        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'active',s.active,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
+        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
     let events = format!(
@@ -228,7 +228,7 @@ pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
         .iter()
         .map(object)
         .collect::<Vec<_>>();
-    let mut students = tx.query("SELECT jsonb_build_object('studentId',id::text,'name',name,'firstName',COALESCE(first_name,name),'lastName',COALESCE(last_name,''),'group',group_name,'active',active,'teacherId',teacher_id::text,'whatsapp',whatsapp,'location',location,'birthYear',birth_year) FROM students ORDER BY name,id", &[]).await?.iter().map(object).collect::<Vec<_>>();
+    let mut students = tx.query("SELECT jsonb_build_object('studentId',id::text,'name',name,'firstName',COALESCE(first_name,name),'lastName',COALESCE(last_name,''),'group',group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id),''),'active',active,'teacherId',teacher_id::text,'whatsapp',whatsapp,'location',location,'birthYear',birth_year) FROM students ORDER BY name,id", &[]).await?.iter().map(object).collect::<Vec<_>>();
     admin_shapes(&mut accounts, &mut teachers, &mut students)?;
     Ok(json!({
         "accounts": accounts,

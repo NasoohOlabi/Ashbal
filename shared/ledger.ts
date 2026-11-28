@@ -53,7 +53,7 @@ export const eventSchema = z.object({
 })
 export type LedgerEvent = z.infer<typeof eventSchema>
 export type Payload = z.infer<typeof payloadSchema>
-export type Student = z.infer<typeof studentSchema>
+export type Student = z.infer<typeof studentSchema> & { groupName?: string }
 export type Attendance = z.infer<typeof projectedAttendanceSchema>
 export type Status = z.infer<typeof statusSchema>
 type AttendanceScope = Pick<Attendance, 'studentId' | 'enrollmentId' | 'date'>

@@ -4,6 +4,8 @@ Check the **أشبال** wordmark and calligraphy on desktop and mobile home, si
 
 The public homepage, sign-in and notebook screens have no development-release banner. `e2e/home.spec.ts` checks its absence in English/Arabic across page transitions and mobile overflow.
 
+`e2e/home.spec.ts` verifies that the homepage and sign-in default to light and Arabic in an English browser with a dark system theme. Explicit English and Dark choices survive reload even after the system theme changes.
+
 The signed-out course homepage shows the supplied mosque class photo in its hero. Verify the left doorway is cropped out and the speaker and audience stay in frame. `e2e/home.spec.ts` checks that the image loads, fits the viewport in Arabic and English, and is absent from the sign-in screen.
 
 Run the affected scenarios and the full UI suite as directed by the [verification skill](../SKILL.md). The synthetic same-origin fixtures exercise real browser controls and storage; they do not establish live Railway behavior.
@@ -38,7 +40,7 @@ Open a copied course Points link after sorting by Total. The `tables` value uses
 
 In a signed-in view, use the corner **Copy link** control and reopen the copied address. Check that it keeps the selected course, screen and filters. Deny clipboard access and check that the full address appears in a focused field for manual copying. `e2e/notebook.spec.ts` exercises both clipboard paths with a synthetic attendance view on desktop and an emulated phone.
 
-At 320/390/430px in English and Arabic, verify roster, the attendance roster, summary, administrator register, course list, membership and points, profile history, and student attendance history fit without horizontal table scrolling. Check labelled values and direct controls; retain desktop columns and confirm course levels and student privacy.
+At 320/390/430px in English and Arabic, verify roster, the attendance roster, summary, administrator register, course list, membership and points, profile history, and student attendance history fit without horizontal table scrolling. Check labelled values and direct controls; retain desktop columns and confirm group names and student privacy.
 
 Courses uses inline action icons on wide lists and a three-dot menu on narrow lists. History & corrections uses three-dot menus. Dashboard, Attendance, membership and form submissions keep their primary controls visible. Open a student's profile from Attendance to add a note. On compact screens, tapping a name in Students opens Student information. The wide Students table has a dedicated Open student button, and the Administrator register has a direct Edit action. Account management opens a copyable message after resetting a password. Profile actions, overview filters, student portal refresh and public navigation use their existing controls.
 

@@ -36,7 +36,7 @@ async function selectCourse(page: Page, name: string) {
   await page.locator('.workspace-course-menu').getByRole('button', { name, exact: true }).click()
 }
 
-async function expectCompactLevel(list: Locator) {
+async function expectCompactGroup(list: Locator) {
   if (((await list.page().viewportSize())?.width ?? 0) <= 1024) {
     await expect(list.locator('td[data-label]').first()).toBeVisible()
     return
@@ -58,7 +58,7 @@ async function expectCompactLevel(list: Locator) {
       levelAlignment: Math.abs(textCenter(headers[levelIndex]) - textCenter(level)),
     }
   })
-  expect(geometry.widths[geometry.levelIndex]).toBeLessThanOrEqual(112)
+  expect(geometry.widths[geometry.levelIndex]).toBeLessThanOrEqual(120)
   expect(geometry.widths[0]).toBeGreaterThan(geometry.widths[geometry.levelIndex] * 1.5)
   expect(geometry.levelAlignment).toBeLessThanOrEqual(2)
 }
@@ -90,9 +90,17 @@ async function setupCourses(page: Page) {
       lastName: 'Student',
       whatsapp: '012 345',
       group: 'Roster level',
+      groupName: 'Assigned group',
       active: true,
     },
-    { kind: 'student', studentId: secondStudentId, name: 'New Student', group: 'A', active: true },
+    {
+      kind: 'student',
+      studentId: secondStudentId,
+      name: 'New Student',
+      group: 'A',
+      groupName: 'Second group',
+      active: true,
+    },
   ]
   const courses = [
     { id: courseA, name: 'Course A', open: true },
@@ -284,8 +292,7 @@ async function setupCourses(page: Page) {
       else
         enrollments.push({
           ...body,
-          level:
-            board.students.find((student) => student.studentId === body.studentId)?.group ?? '',
+          level: '',
           practical: null,
           theory: null,
           handbookReceived: false,
@@ -356,7 +363,7 @@ async function setupCourses(page: Page) {
       board.students.push(student)
       enrollments.push({
         ...body.enrollment,
-        level: student.group,
+        level: '',
         studentId: student.studentId,
         active: true,
         practical: null,
@@ -618,7 +625,7 @@ test('student profiles explain missing enrollment and open general information',
   const profileUrl = `/?page=app&view=student&tab=roster&student=${studentId}`
   const profile = page.locator('.student-details')
   const name = profile.locator('.student-detail-name')
-  const level = profile.locator('.student-detail-level')
+  const level = profile.locator('.student-detail-group')
   const history = profile.locator('.student-details-history')
   const header = page.locator('.workspace-brand')
   for (const ar of [false, true]) {
@@ -645,7 +652,7 @@ test('student profiles explain missing enrollment and open general information',
     await expect(materials).toContainText('2026-11-28')
     await expect(materials).not.toContainText('2026-11-27')
     await expect(profile.getByText(missingEnrollment)).toContainText('Course B')
-    await expect(level).toContainText('Advanced')
+    await expect(level).toContainText('Assigned group')
     await expect(history.getByText('Course B', { exact: true })).toBeVisible()
 
     await page.goto(`${profileUrl}&course=${missingCourseId}`)
@@ -679,13 +686,13 @@ test('student profiles explain missing enrollment and open general information',
     await expect(page).toHaveURL(new RegExp(`view=student.*student=${studentId}.*course=none`))
     await expect(header.getByLabel(ar ? 'تغيير الدورة' : 'Change course')).toBeFocused()
     await expect(name).toHaveText('Synthetic Student')
-    await expect(level).toContainText('Roster level')
+    await expect(level).toContainText('Assigned group')
     await history.locator('summary').click()
     await expect(history.getByText('Course B', { exact: true })).toBeVisible()
     await expect(profile.getByText(missingEnrollment)).toHaveCount(0)
     await expect(clear).toHaveCount(0)
     await page.reload()
-    await expect(level).toContainText('Roster level')
+    await expect(level).toContainText('Assigned group')
   }
   await page.goto('/?page=app')
   await expect(page).toHaveURL(new RegExp(`course=${courseA}`))
@@ -829,20 +836,28 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   const row = list.locator(`[data-student-id="${studentId}"]`)
   await expect(
     list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText(['First name', 'Last name', 'Phone', 'Attendance', 'Group', 'Courses', 'Actions'])
-  const level = row.locator('td[data-label="Level"]')
-  await expect(row.locator('td[data-label="Group"]')).toHaveText('Roster level')
+  ).toHaveText([
+    'First name',
+    'Last name',
+    'Phone',
+    'Attendance',
+    'Group name',
+    'Courses',
+    'Actions',
+  ])
+  const level = row.locator('td[data-label="Group name"]')
+  await expect(row.locator('td[data-label="Group name"]')).toHaveText('Assigned group')
   await expect(row.getByRole('img', { name: 'Active', exact: true })).toHaveCount(0)
-  await expectCompactLevel(list)
+  await expectCompactGroup(list)
   await selectCourse(page, 'Course A')
-  await expect(level).toHaveText('—')
+  await expect(level).toHaveText('Assigned group')
   await selectCourse(page, 'Course B')
-  await expect(level).toHaveText('Advanced')
+  await expect(level).toHaveText('Assigned group')
   await page.reload()
-  await expect(level).toHaveText('Advanced')
+  await expect(level).toHaveText('Assigned group')
   await mkdir('.artifacts/verification', { recursive: true })
   if (testInfo.project.name === 'chromium') await page.setViewportSize({ width: 1715, height: 993 })
-  await expectCompactLevel(list)
+  await expectCompactGroup(list)
   if (testInfo.project.name === 'mobile') {
     for (const width of [320, 390, 430, 844]) {
       await page.setViewportSize({ width, height: width === 844 ? 390 : 844 })
@@ -877,7 +892,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await row.getByRole('button', { name: 'Open student' }).click()
   await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
   const profile = page.locator('.student-detail-profile')
-  await expect(profile.locator('.student-detail-level')).toContainText('Advanced')
+  await expect(profile.locator('.student-detail-group')).toContainText('Assigned group')
   await expect(profile.locator('.student-detail-name')).toHaveText('Synthetic Student')
   await expect(
     page.locator('.student-details').getByText('012 345', { exact: true }),
@@ -892,12 +907,12 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     .getByRole('region', { name: 'Attendance list' })
     .getByRole('row')
     .filter({ hasText: 'Synthetic Student' })
-  await expect(attendanceRow.getByRole('cell').nth(1)).toHaveText('Advanced')
+  await expect(attendanceRow.getByRole('cell').nth(1)).toHaveText('Assigned group')
   await expect(attendanceRow.getByRole('cell').first()).toHaveText('Synthetic Student')
-  await expectCompactLevel(page.getByRole('region', { name: 'Attendance list' }))
+  await expectCompactGroup(page.getByRole('region', { name: 'Attendance list' }))
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await makeCurrent(page, 'Course A')
-  await expect(attendanceRow.locator('td[data-label="Level"]')).toHaveCount(0)
+  await expect(attendanceRow.locator('td[data-label="Group name"]')).toHaveText('Assigned group')
   await page.getByRole('button', { name: 'Students', exact: true }).click()
   await clickAccountAction(page, 'العربية')
   const arabicList = page.getByRole('region', { name: 'قائمة الطلاب' })
@@ -909,7 +924,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(
     arabicList.locator('tbody tr').first().locator('td[data-label="الحالة"]'),
   ).toHaveText('')
-  await expectCompactLevel(arabicList)
+  await expectCompactGroup(arabicList)
   await page.screenshot({
     path: `.artifacts/verification/roster-layout-${testInfo.project.name}-ar.png`,
     fullPage: true,
@@ -921,7 +936,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     'اسم العائلة',
     'رقم الهاتف',
     'الحضور',
-    'المستوى',
+    'اسم المجموعة',
     'الدورات',
     'الحالة',
     'الإجراءات',
@@ -1132,10 +1147,10 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(page.getByRole('button', { name: 'All courses' })).toBeVisible()
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Nw Student')
   const newRow = page.getByRole('row').filter({ hasText: 'New' })
-  await expect(newRow.locator('td').nth(2)).toHaveText('A')
+  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Synthetic')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('New')
-  await expect(newRow.locator('td').nth(2)).toHaveText('A')
+  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
   await newRow.getByLabel('Teacher: New Student').selectOption(teacherId)
   const membershipHeading = page.getByRole('heading', { name: /Manage students/ })
   const headingTop = () =>
@@ -1150,7 +1165,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.clock.fastForward(4_000)
   await expect(savedToast).toBeHidden()
   await page.reload()
-  await expect(newRow.locator('td').nth(2)).toHaveText('A')
+  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
   await newRow.getByRole('switch').click()
   await expect.poll(() => enrollments[2].active).toBe(false)
   await clickAccountAction(page, 'العربية')
@@ -1218,7 +1233,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.getByRole('button', { name: 'Add new student to this course' }).click()
   await page.getByLabel('First name').fill('Quick')
   await page.getByLabel('Last name').fill('Student')
-  await page.getByLabel('Level', { exact: true }).fill('Roster')
+  await expect(page.getByLabel('Level', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Course level')).toHaveCount(0)
   await page.getByLabel('WhatsApp number').fill('+963 123')
   await page.getByLabel('Location').fill('Area')
@@ -1281,16 +1296,16 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     fullPage: true,
   })
   const syntheticRow = page.getByRole('row').filter({ hasText: 'Synthetic' })
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('\u2014')
+  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
   await page.getByLabel('Teacher: Synthetic Student').selectOption(teacherId)
   await expect.poll(() => enrollments[0].teacherId).toBe(teacherId)
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course B' }), 'Manage students')
   await expect(page.getByLabel('Folder received: Synthetic Student')).not.toBeChecked()
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Advanced')
+  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('\u2014')
+  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
   await expect(page.getByLabel('Teacher: Synthetic Student')).toHaveValue(teacherId)
 })
 
@@ -1645,13 +1660,13 @@ test('course roster modes focus the table and save a group across searches', asy
   const search = page.getByRole('searchbox', { name: 'Find a student' })
 
   await expect(view).toHaveValue('all')
-  await expect(level).toHaveText('\u2014')
-  await expect(page.locator('th').filter({ hasText: /^Course level$/ })).toHaveCount(1)
+  await expect(level).toHaveText('Assigned group')
+  await expect(page.locator('th').filter({ hasText: /^Group name$/ })).toHaveCount(1)
   await expect(page.locator('th').filter({ hasText: /^Roster level$/ })).toHaveCount(0)
   await expect(page.getByLabel('Course level: Synthetic Student')).toHaveCount(0)
   await expect(page.getByRole('columnheader', { name: 'Actions' })).toHaveCount(0)
   await view.selectOption('books')
-  await expect(page.locator('th').filter({ hasText: /^Course level$/ })).toHaveCount(0)
+  await expect(page.locator('th').filter({ hasText: /^Group name$/ })).toHaveCount(0)
   await receipt.click()
   await expect(savedToast).toHaveText('Saved')
   await page.reload()
@@ -1687,7 +1702,7 @@ test('course roster modes focus the table and save a group across searches', asy
   await search.fill('')
   await page.reload()
   await expect(view).toHaveValue('groups')
-  await expect(level).toHaveText('\u2014')
+  await expect(level).toHaveText('Assigned group')
   expect(enrollments[0]).toMatchObject({
     teacherId,
     practical: 0,
@@ -1718,7 +1733,7 @@ test('course roster modes focus the table and save a group across searches', asy
   await expect(savedToast).toHaveText('Saved')
   await page.reload()
   await expect(teacher).toHaveValue('')
-  await expect(level).toHaveText('\u2014')
+  await expect(level).toHaveText('Assigned group')
 
   Object.assign(board.students[1], {
     firstName: 'LongSyntheticGivenName',
@@ -1961,12 +1976,20 @@ test('administrator no-course Students includes the complete inactive register',
     expiresAt: null,
   }
   const students = [
-    { kind: 'student', studentId, name: 'Current Student', group: 'Current', active: true },
+    {
+      kind: 'student',
+      studentId,
+      name: 'Current Student',
+      group: 'Legacy Current',
+      groupName: 'Current',
+      active: true,
+    },
     {
       kind: 'student',
       studentId: secondStudentId,
       name: 'Historical Student',
-      group: 'History',
+      group: 'Legacy History',
+      groupName: 'History',
       active: false,
     },
     {
@@ -2229,7 +2252,7 @@ test('administrator no-course Students includes the complete inactive register',
     'اسم العائلة',
     'رقم الهاتف',
     'الحضور',
-    'المجموعة',
+    'اسم المجموعة',
     'الدورات',
     'الحالة',
     'الإجراءات',

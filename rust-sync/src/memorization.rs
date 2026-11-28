@@ -181,6 +181,8 @@ pub(crate) async fn group_write(
             return Err(Error::Invalid);
         }
         tx.execute("INSERT INTO groups(id,name,teacher_id,course_id) VALUES($1::text::uuid,$2,$3::text::uuid,$4::text::uuid) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,teacher_id=EXCLUDED.teacher_id,course_id=EXCLUDED.course_id", &[&id,&name,&teacher,&course]).await?;
+        tx.query_one("SELECT pg_notify('wartaq_workspace_changed', '')", &[])
+            .await?;
     } else if path.ends_with("/remove") {
         strict(v, &["id"])?;
         let id = uuid(v, "id")?;
