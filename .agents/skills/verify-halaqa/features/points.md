@@ -4,6 +4,8 @@ Open **Points** as staff on desktop and a 320px phone in English and Arabic. Ver
 
 Check that the saved page list shows `5 → 6`, with single pages and gaps kept separate. Check adjacent records with a different student, date or teacher and confirm each appears on its own row.
 
+Open an old Points link with `course=none`. Verify the header selects the first open course even if a closed course is listed first. Switch courses and check the records, pagination, tab changes, and reload. Choose All points to include uncredited records. With every course closed, verify the general list still opens. On Add pages, confirm Course credit defaults to the selected course for an eligible student and can be changed.
+
 Use **Manual points** to record positive whole points with a reason. Simulate a lost response and retry with the same request ID. Open **سبر أوقاف** and save a record with a blank optional mark. Choose Course credit for an active enrollment in an open course. Verify the credit survives an exact retry and that the enrollment ID cannot refer to a different student. Check that a student account cannot open the staff routes and that the ordinary notebook still loads after these writes. `e2e/points.spec.ts` drives the synthetic browser paths.
 
 Trigger the same validation warning twice in quick succession, then an uncertain save, successful retry, and list load error. Verify duplicate messages coalesce, at most three toasts are visible, and the list retry still works. Verify Settings shows the connection warning in a toast above mobile navigation.

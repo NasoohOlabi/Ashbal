@@ -5,6 +5,7 @@ use tokio_postgres::Transaction;
 pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Result<Value, Error> {
     let mut kind = None;
     let mut before = None;
+    let mut course = None;
     for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
         match key.as_ref() {
             "kind" if kind.is_none() && matches!(value.as_ref(), "pages" | "manual" | "cst") => {
@@ -17,6 +18,9 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                     .filter(|n| *n > 0)
                     .ok_or(Error::Invalid)?;
                 before = Some(sequence);
+            }
+            "course" if course.is_none() && ledger::valid_uuid(&value) => {
+                course = Some(value.into_owned());
             }
             _ => return Err(Error::Invalid),
         }
@@ -51,10 +55,12 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                 ON previous.id=(origin.payload->>'targetId')::uuid AND previous.student_id=e.student_id
               WHERE origin.payload->>'kind'='memorization_correction' AND origin.depth < 1000
             ) SELECT teacher_id FROM origin ORDER BY depth DESC LIMIT 1), e.teacher_id))
-        FROM selected e WHERE ($4::bigint IS NULL OR e.sequence < $4)
+        FROM selected e LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
+        WHERE ($4::bigint IS NULL OR e.sequence < $4)
+          AND ($5::text IS NULL OR ce.course_id=$5::text::uuid)
         ORDER BY e.sequence DESC LIMIT 101
     "#,
-            &[&grant.is_admin(), &grant.id(), &kind, &before],
+            &[&grant.is_admin(), &grant.id(), &kind, &before, &course],
         )
         .await?;
     let has_more = rows.len() > 100;

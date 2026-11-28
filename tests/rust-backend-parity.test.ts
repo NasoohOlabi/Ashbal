@@ -825,6 +825,13 @@ parity(
       const attendanceId = provisional.find((entry) => entry.studentId === attendance)?.id
       const pointsId = provisional.find((entry) => entry.studentId === points)?.id
       if (!attendanceId || !pointsId) throw new Error('Missing automatic enrollment candidates')
+      const options = await fetch(`${origin}/api/points/options`, { headers })
+      expect(options.status).toBe(200)
+      expect(await options.json()).toMatchObject({
+        enrollments: expect.arrayContaining([
+          expect.objectContaining({ id: pointsId, courseId: automatic, studentId: points }),
+        ]),
+      })
       const saved = async () =>
         (
           await pool.query(
@@ -921,6 +928,64 @@ parity(
           ])
         ).rowCount,
       ).toBe(2)
+
+      const manualPoint = {
+        id: uuid(),
+        studentId: points,
+        teacherId,
+        date,
+        points: 5,
+        reason: 'Practice',
+      }
+      expect((await post('/api/points/manual', manualPoint)).status).toBe(200)
+      const creditedPoint = { ...manualPoint, id: uuid(), enrollmentId: pointsId }
+      expect((await post('/api/points/manual', creditedPoint)).status).toBe(200)
+      const readPoints = async (query: string) => {
+        const response = await fetch(`${origin}/api/points/records?${query}`, { headers })
+        expect(response.status).toBe(200)
+        return response.json()
+      }
+      expect(await readPoints(`kind=manual&course=${automatic}`)).toMatchObject({
+        records: [{ id: creditedPoint.id }],
+        nextBefore: null,
+      })
+      expect(await readPoints(`kind=cst&course=${automatic}`)).toMatchObject({
+        records: [{ id: assessment.id }],
+      })
+      expect(await readPoints(`kind=cst&course=${manual}`)).toEqual({
+        records: [],
+        nextBefore: null,
+      })
+      expect(await readPoints('kind=manual')).toMatchObject({
+        records: expect.arrayContaining([expect.objectContaining({ id: manualPoint.id })]),
+      })
+      const page = {
+        id: uuid(),
+        studentId: points,
+        teacherId,
+        fromPage: 123,
+        toPage: 123,
+        memorizedOn: date,
+        enrollmentId: pointsId,
+      }
+      expect((await post('/api/memorization/record', page)).status).toBe(200)
+      const pageQuery = `kind=pages&course=${automatic}`
+      const pages = z
+        .object({ records: z.array(z.object({ id: z.uuid(), pageNumber: z.number() })) })
+        .parse(await readPoints(pageQuery))
+      expect(pages.records.map((record) => record.pageNumber)).toEqual([123])
+      expect(
+        (
+          await post('/api/memorization/correct', {
+            id: uuid(),
+            studentId: points,
+            kind: 'credit',
+            eventId: pages.records[0].id,
+            enrollmentId: null,
+          })
+        ).status,
+      ).toBe(200)
+      expect(await readPoints(pageQuery)).toEqual({ records: [], nextBefore: null })
     } finally {
       await rust?.close()
       await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [learners])

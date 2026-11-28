@@ -2993,6 +2993,14 @@ The owner requested single-row attendance controls for courses without levels an
 
 `bun run verify:release` passed with 159 core tests and 279 browser tests. Synthetic browser checks covered English and Arabic at 320, 390 and 430px and on desktop, including search, marks and profile notes. Phone checks use emulation. The PR tracks the exact-main Railway deployment.
 
+## 2026-11-28 22:09 Asia/Damascus (UTC+03:00) - Restore the course selector on Points
+
+The owner reported that Points had no course selector. Points now opens the first open course when the current link has no selection, and the selector scopes all three record lists and their pagination. All points includes earlier uncredited records. New entries default to the selected course when the student is eligible.
+
+The focused browser checks passed in English and Arabic on desktop and an emulated phone. The production Rust image built and passed its integration suite against a disposable PostgreSQL database, including corrected page credit and course-scoped records. The PR tracks the exact-main Railway deployment.
+
 ## 2026-11-28 22:13 Asia/Damascus (UTC+03:00) - Cover the light and Arabic defaults
 
 The owner asked to open a PR and deploy the light and Arabic defaults. Production at `40aa9ec` already served those defaults. A fresh English browser using a dark system theme opened the homepage and sign-in in light Arabic on desktop and an emulated phone. Explicit English and Dark survived reload. The browser regression now checks those behaviors together. The PR tracks release checks and the resulting Railway deployment.
+
+`bun run verify:release` passed with 159 core tests and 279 browser tests before integrating the Points update from `main`.
