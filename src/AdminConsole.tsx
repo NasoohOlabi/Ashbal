@@ -1,7 +1,5 @@
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { InviteAccounts } from './InviteAccounts'
-import { LevelInput } from './level'
-import { formatLevel } from './levelFormat'
 import { PhoneNumber } from './PhoneNumber'
 import { TableHeader, TableToolbar } from './DataTable'
 import { matchesText } from './studentSearch'
@@ -233,7 +231,11 @@ export function AdminConsole({
     [
       { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
       { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
-      { id: 'level', label: ar ? 'حلقة' : 'Group', value: (s) => formatLevel(s.group) },
+      {
+        id: 'groupName',
+        label: ar ? 'اسم المجموعة' : 'Group name',
+        value: (s) => s.groupName ?? '',
+      },
       {
         id: 'phone',
         filterMode: 'literal',
@@ -568,8 +570,8 @@ export function AdminConsole({
                             <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
                               {student.lastName || '—'}
                             </td>
-                            <td data-label={ar ? 'حلقة' : 'Group'}>
-                              <bdi>{formatLevel(student.group)}</bdi>
+                            <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
+                              <bdi>{student.groupName || '—'}</bdi>
                             </td>
                             <td
                               className="roster-student-phone"
@@ -1037,7 +1039,7 @@ function StudentForm({
   const [firstName, setFirstName] = useState(student?.firstName ?? '')
   const [lastName, setLastName] = useState(student?.lastName ?? '')
   const [nameError, setNameError] = useState<'required' | 'length' | ''>('')
-  const [group, setGroup] = useState(student?.group ?? '')
+  const group = student?.group ?? ''
   const [whatsapp, setWhatsapp] = useState(student?.whatsapp ?? '')
   const [location, setLocation] = useState(student?.location ?? '')
   const [birthYear, setBirthYear] = useState(student?.birthYear?.toString() ?? '')
@@ -1094,16 +1096,6 @@ function StudentForm({
             dir="auto"
             value={lastName}
             onChange={(e) => setLastName(e.target.value)}
-          />
-        </label>
-        <label>
-          {ar ? 'المستوى' : 'Level'}
-          <LevelInput
-            maxLength={100}
-            dir="auto"
-            readOnly={!!student}
-            value={group}
-            onChange={(e) => setGroup(e.target.value)}
           />
         </label>
         <label>

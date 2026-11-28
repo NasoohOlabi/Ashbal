@@ -41,9 +41,9 @@ export function CourseExportDialog({
   const canDownload = rows > 0
   const invalidDates = !!options.from && !!options.to && options.from > options.to
   const courseEntries = entries.filter((entry) => entry.courseId === course.id)
-  const levels = [...new Set(courseEntries.map((entry) => entry.level))].sort()
   const enrolledIds = new Set(courseEntries.map((entry) => entry.studentId))
   const courseStudents = students.filter((student) => enrolledIds.has(student.studentId))
+  const groups = [...new Set(courseStudents.map((student) => student.groupName ?? ''))].sort()
   const update = (change: Partial<CourseExportOptions>) =>
     setOptions((current) => ({ ...current, ...change }))
   return (
@@ -156,20 +156,21 @@ export function CourseExportDialog({
               </select>
             </label>
             <label>
-              {ar ? 'مستوى الدورة' : 'Course level'}
+              {ar ? 'اسم المجموعة' : 'Group name'}
               <select
-                value={options.level === undefined ? 'all' : `level:${options.level}`}
+                value={options.groupName === undefined ? 'all' : `group:${options.groupName}`}
                 disabled={pending}
                 onChange={(event) =>
                   update({
-                    level: event.target.value === 'all' ? undefined : event.target.value.slice(6),
+                    groupName:
+                      event.target.value === 'all' ? undefined : event.target.value.slice(6),
                   })
                 }
               >
-                <option value="all">{ar ? 'كل المستويات' : 'All levels'}</option>
-                {levels.map((level) => (
-                  <option key={level} value={`level:${level}`}>
-                    {level || (ar ? 'فارغ' : 'Blank')}
+                <option value="all">{ar ? 'كل المجموعات' : 'All groups'}</option>
+                {groups.map((group) => (
+                  <option key={group} value={`group:${group}`}>
+                    {group || (ar ? 'فارغ' : 'Blank')}
                   </option>
                 ))}
               </select>

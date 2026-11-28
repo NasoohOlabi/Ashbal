@@ -266,7 +266,7 @@ integration(
             id: otherEnrollmentId,
             courseId: courseIds[0],
             studentId: otherStudentId,
-            level: 'Other student private level',
+            level: '',
             practical: 12,
             theory: 34,
           })
@@ -319,7 +319,7 @@ integration(
         active: true,
       })
       expect(await readEnrollment(otherEnrollmentId)).toMatchObject({
-        level: 'Other student private level',
+        level: '',
         teacherId,
         practical: 12,
         theory: 34,
@@ -331,7 +331,7 @@ integration(
       ).toBe(200)
       expect(await readEnrollment(enrollmentIds[0])).toMatchObject({ level: '', teacherId: null })
       expect(await readEnrollment(otherEnrollmentId)).toMatchObject({
-        level: 'Other student private level',
+        level: '',
         teacherId: null,
       })
       expect(await readEnrollment(enrollmentIds[1])).toMatchObject({
@@ -680,7 +680,7 @@ integration(
             newStudent,
           ])
         ).rows,
-      ).toEqual([{ id: newEnrollment, level: '2' }])
+      ).toEqual([{ id: newEnrollment, level: '' }])
       expect(
         (
           await pool.query(
@@ -1320,14 +1320,14 @@ integration(
             nextEnrollment.id,
           ])
         ).rows[0].level,
-      ).toBe('2')
-      const promoted = await pool.query(
+      ).toBe('')
+      const preserved = await pool.query(
         'SELECT id, group_name FROM students WHERE id = ANY($1::uuid[])',
         [promotionStudents],
       )
       expect(
-        promotionStudents.map((id) => promoted.rows.find((row) => row.id === id)?.group_name),
-      ).toEqual(['2', '2', '1', '3', '5', 'Custom', '1', '1', '1', '1', '1'])
+        promotionStudents.map((id) => preserved.rows.find((row) => row.id === id)?.group_name),
+      ).toEqual(groups)
       expect(
         (await pool.query('SELECT level FROM course_enrollments WHERE id = $1', [previousEntry]))
           .rows[0].level,

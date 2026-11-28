@@ -40,6 +40,7 @@ export const preparedRosterSchema = z.object({
       enrollmentId: z.uuid(),
       name: z.string(),
       group: z.string(),
+      groupName: z.string().optional(),
       level: z.string(),
       revision: revisionSchema,
     }),
@@ -357,6 +358,7 @@ const offlineSnapshotSchema = z.object({
       id: z.uuid(),
       name: z.string(),
       group: z.string(),
+      groupName: z.string().optional(),
       level: z.string(),
       phone: z.string().nullable(),
     }),
@@ -422,6 +424,7 @@ export async function cacheOfflineRoster(
       id: student.studentId,
       name: student.name,
       group: student.group,
+      groupName: student.groupName,
       level:
         enrollments.find((item) => item.active && item.studentId === student.studentId)?.level ??
         '',

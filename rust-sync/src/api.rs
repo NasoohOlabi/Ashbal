@@ -720,9 +720,15 @@ async fn authorized(
             let Some((name, group)) = grant.student_name_and_group() else {
                 return Err(Error::Forbidden);
             };
-            ledger::student_attendance(&tx, grant.id(), name, group)
+            let mut attendance = ledger::student_attendance(&tx, grant.id(), name, group)
                 .await
-                .map_err(Error::Other)?
+                .map_err(Error::Other)?;
+            let row = tx.query_one(
+                "SELECT COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') FROM students s WHERE s.id=$1::text::uuid",
+                &[&grant.id()],
+            ).await?;
+            attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
+            attendance
         }
         Route::Write if path.starts_with("/api/admin/") => {
             if !grant.is_admin() || !grant.can_read() || !grant.can_write() {

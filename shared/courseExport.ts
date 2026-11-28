@@ -9,7 +9,7 @@ type Student = Pick<
   Partial<
     Pick<
       ReturnType<typeof neonAdminBoardSchema.parse>['students'][number],
-      'group' | 'active' | 'whatsapp' | 'location' | 'birthYear'
+      'groupName' | 'active' | 'whatsapp' | 'location' | 'birthYear'
     >
   >
 type AttendanceRows = { value: Attendance }[]
@@ -17,7 +17,7 @@ export type CourseExportReport = 'full' | 'grades' | 'students' | 'attendance' |
 export type CourseExportColumn =
   | 'firstName'
   | 'lastName'
-  | 'level'
+  | 'groupName'
   | 'enrolled'
   | 'theory'
   | 'practical'
@@ -29,7 +29,6 @@ export type CourseExportColumn =
   | 'result'
   | 'date'
   | 'mark'
-  | 'rosterLevel'
   | 'studentActive'
   | 'whatsapp'
   | 'location'
@@ -42,7 +41,7 @@ export type CourseExportOptions = {
   columns?: CourseExportColumn[]
   enrollment?: 'all' | 'active' | 'withdrawn'
   studentId?: string
-  level?: string
+  groupName?: string
   coverage?: 'all' | 'any' | 'both' | 'theory' | 'practical' | 'none'
   result?: 'all' | 'pass' | 'fail' | 'pending'
   from?: string
@@ -62,7 +61,7 @@ type Cell = string | number | null
 export const courseExportColumnLabels: Record<CourseExportColumn, [string, string]> = {
   firstName: ['First name', 'الاسم الأول'],
   lastName: ['Last name', 'اسم العائلة'],
-  level: ['Course level', 'مستوى الدورة'],
+  groupName: ['Group name', 'اسم المجموعة'],
   enrolled: ['Enrolled', 'مسجل'],
   theory: ['Theory', 'نظري'],
   practical: ['Practical', 'عملي'],
@@ -74,7 +73,6 @@ export const courseExportColumnLabels: Record<CourseExportColumn, [string, strin
   result: ['Result', 'النتيجة'],
   date: ['Date', 'التاريخ'],
   mark: ['Attendance', 'الحضور'],
-  rosterLevel: ['Roster level', 'مستوى السجل'],
   studentActive: ['Student active', 'الطالب نشط'],
   whatsapp: ['WhatsApp', 'واتساب'],
   location: ['Location', 'الموقع'],
@@ -83,7 +81,7 @@ export const courseExportColumnLabels: Record<CourseExportColumn, [string, strin
   folderReceivedOn: ['Folder received on', 'تاريخ استلام الملف'],
   quranJuzReceivedOn: ['Qur’an juz’ received on', 'تاريخ استلام جزء القرآن'],
 }
-const identity: CourseExportColumn[] = ['firstName', 'lastName', 'level', 'enrolled']
+const identity: CourseExportColumn[] = ['firstName', 'lastName', 'groupName', 'enrolled']
 const gradeColumns: CourseExportColumn[] = [
   ...identity,
   'theory',
@@ -97,7 +95,6 @@ const gradeColumns: CourseExportColumn[] = [
 ]
 const studentColumns: CourseExportColumn[] = [
   ...identity,
-  'rosterLevel',
   'studentActive',
   'teacher',
   'folderReceivedOn',
@@ -147,7 +144,11 @@ export function courseExportRows(input: CourseExportInput): Record<CourseExportC
       )
         return false
       if (options?.studentId && entry.studentId !== options.studentId) return false
-      if (options?.level !== undefined && entry.level !== options.level) return false
+      if (
+        options?.groupName !== undefined &&
+        (studentById.get(entry.studentId)?.groupName ?? '') !== options.groupName
+      )
+        return false
       if (
         options?.result &&
         options.result !== 'all' &&
@@ -187,7 +188,7 @@ export function courseExportRows(input: CourseExportInput): Record<CourseExportC
       const row: Record<CourseExportColumn, Cell> = {
         firstName: student?.firstName || student?.name || '',
         lastName: student?.lastName ?? '',
-        level: entry.level,
+        groupName: student?.groupName ?? '',
         enrolled: yesNo(entry.active),
         theory: entry.theory,
         practical: entry.practical,
@@ -210,7 +211,6 @@ export function courseExportRows(input: CourseExportInput): Record<CourseExportC
                 : 'Fail',
         date: '',
         mark: '',
-        rosterLevel: student?.group ?? '',
         studentActive: student ? yesNo(student.active ?? false) : '',
         whatsapp: student?.whatsapp ?? '',
         location: student?.location ?? '',

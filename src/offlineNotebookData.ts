@@ -76,6 +76,7 @@ function legacyNotebook(snapshot: OfflineSnapshot, teacher: NeonTeacher) {
       studentId: student.id,
       name: student.name,
       group: student.group,
+      groupName: student.groupName,
       active: true,
       whatsapp: student.phone,
     })),

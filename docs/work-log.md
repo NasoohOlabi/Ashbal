@@ -2992,3 +2992,9 @@ The [documentation-only benchmark](https://github.com/NasoohOlabi/Ashbal/actions
 The owner requested single-row attendance controls for courses without levels and asked to hide the note button. Phone rows put the student's name beside the marks. Attendance omits Level and Teacher when the roster has no values for those fields. Staff add notes from the student's profile.
 
 `bun run verify:release` passed with 159 core tests and 279 browser tests. Synthetic browser checks covered English and Arabic at 320, 390 and 430px and on desktop, including search, marks and profile notes. Phone checks use emulation. The PR tracks the exact-main Railway deployment.
+
+## 2026-11-28 22:18 Asia/Damascus (UTC+03:00) - Replace student levels with assigned group names
+
+The owner reported that Student information still showed a level. The website now uses the assigned group name in student profiles, registers, attendance, course management, points, downloads and the student portal. Staff manage membership through Settings → Groups. Course closure saves the course status, and new enrollment leaves the historic field blank. Existing records stay readable by older integrations and backups.
+
+Synthetic English and Arabic browser fixtures separate named assignments from historical values. Disposable PostgreSQL verified course closure, enrollment retries and the export filter. The PR records hosted checks and exact-main Railway verification.

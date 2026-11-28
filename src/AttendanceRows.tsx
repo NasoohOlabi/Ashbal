@@ -59,7 +59,7 @@ function AttendanceRow({
 export function AttendanceRows({
   rows,
   header,
-  showLevel,
+  showGroupName,
   showTeacher,
   canCorrect,
   disabled,
@@ -71,13 +71,13 @@ export function AttendanceRows({
   rows: {
     id: string
     name: string
-    level: string
+    groupName: string
     teacherName: string
     saved: Status | null
     draft: Status | null
   }[]
   header?: ReactNode
-  showLevel: boolean
+  showGroupName: boolean
   showTeacher: boolean
   canCorrect: boolean
   disabled?: boolean
@@ -98,7 +98,7 @@ export function AttendanceRows({
         <table className="mobile-record-table role-table roster-table attendance-table">
           <colgroup>
             <col />
-            {showLevel && <col className="roster-level-column" />}
+            {showGroupName && <col className="roster-group-column" />}
             {showTeacher && <col />}
             <col
               className={
@@ -123,14 +123,14 @@ export function AttendanceRows({
                     </div>
                   </div>
                 </td>
-                {showLevel && (
+                {showGroupName && (
                   <td
-                    className={row.level ? undefined : 'attendance-metadata-empty'}
-                    data-label={language === 'ar' ? 'المستوى' : 'Level'}
+                    className={row.groupName ? undefined : 'attendance-metadata-empty'}
+                    data-label={language === 'ar' ? 'اسم المجموعة' : 'Group name'}
                   >
                     <div className="attendance-cell">
                       <div>
-                        <bdi>{row.level || '—'}</bdi>
+                        <bdi>{row.groupName || '—'}</bdi>
                       </div>
                     </div>
                   </td>

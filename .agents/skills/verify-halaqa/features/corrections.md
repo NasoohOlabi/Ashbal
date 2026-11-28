@@ -18,6 +18,6 @@ The authenticated notebook test scopes an `li` containing the saved Arabic note,
 
 ## Gotchas
 
-Student snapshot history keeps its student identity separate from labelled level and active-state fields. Assert that a roster change and its correction retain those independent values; raw JSON must remain unchanged. Attendance/note descriptions retain their existing date/status/text semantics.
+Student snapshot history shows the student name and active state. Open Record details and confirm the original event is preserved. Attendance and note descriptions retain their dates, marks and text.
 
 Corrections append; there is no delete. Reversal-of-reversal is unsupported. Restoring intent uses a fresh ordinary event. Original malformed rows remain in database and are counted invalid, not erased.
