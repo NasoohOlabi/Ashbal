@@ -47,17 +47,20 @@ async function mobileLayout(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )
-  const small = await page
-    .locator('button:visible, summary:visible, select:visible, a:visible:not(.skip-link)')
-    .evaluateAll((elements) =>
-      elements
-        .filter((element) => {
-          const box = element.getBoundingClientRect()
-          return box.width < 44 || box.height < 44
-        })
-        .map((element) => element.textContent?.trim()),
+  await expect
+    .poll(() =>
+      page
+        .locator('button:visible, summary:visible, select:visible, a:visible:not(.skip-link)')
+        .evaluateAll((elements) =>
+          elements.flatMap((element) => {
+            const { width, height } = element.getBoundingClientRect()
+            return width < 44 || height < 44
+              ? [{ text: element.textContent?.trim(), width, height }]
+              : []
+          }),
+        ),
     )
-  expect(small).toEqual([])
+    .toEqual([])
   expect(
     await page
       .locator('input:visible:not([type=checkbox]), select:visible, textarea:visible')

@@ -2,6 +2,42 @@ import { mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test } from '@playwright/test'
 
 import { clickAccountAction } from './profileActions'
+import { compactHeader } from './headerLayout'
+
+test('Settings shows the larger logo for the active theme in English and Arabic', async ({
+  page,
+}, testInfo) => {
+  await mockSyntheticNotebook(page)
+  await page.goto('/?page=app&view=settings')
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  const header = page.locator('.workspace-brand')
+  const logo = header.locator('.ashbal-logo')
+  await expect(logo).toHaveText('')
+
+  for (const language of ['en', 'ar']) {
+    if (language === 'ar') await clickAccountAction(page, 'العربية')
+    for (const [theme, label] of [
+      ['light', language === 'ar' ? 'فاتح' : 'Light'],
+      ['dark', language === 'ar' ? 'داكن' : 'Dark'],
+    ]) {
+      await clickAccountAction(page, label)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      const mark = logo.getByRole('img', { name: 'أشبال' })
+      await expect(mark).toHaveAttribute('src', new RegExp(`/mark-${theme}\\.png$`))
+      await expect
+        .poll(() => mark.evaluate((image: HTMLImageElement) => image.naturalWidth))
+        .toBeGreaterThan(0)
+      for (const width of [320, 390, 1440]) {
+        await page.setViewportSize({ width, height: 850 })
+        await expect(mark).toHaveCSS('width', width === 1440 ? '64px' : '56px')
+        await compactHeader(page, '.workspace-brand')
+        await header.screenshot({
+          path: `.artifacts/verification/workspace-logo-${language}-${theme}-${width}-${testInfo.project.name}.png`,
+        })
+      }
+    }
+  }
+})
 
 test('theme follows the device, persists a choice, and works in the notebook on a phone', async ({
   page,

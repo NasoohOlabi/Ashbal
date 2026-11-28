@@ -122,7 +122,7 @@ export function WorkspaceNavigation({
               <ArrowLeft className="icon-directional" size={24} aria-hidden="true" />
             </button>
           )}
-          <AshbalLogo />
+          <AshbalLogo markOnly />
         </div>
         <ProfileMenu
           profile={profile}
