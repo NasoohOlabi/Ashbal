@@ -2904,3 +2904,9 @@ An isolated snapshot passed `bun run verify` with 159 tests and the full `bun ru
 The owner asked for student search on Session and quick marking on phones. Matches use the shared name matcher and show the existing attendance buttons on each row. On phones, the search stays at the top while scrolling and matching rows appear directly below it while typing.
 
 `bun run verify` passed with 159 tests. The full `bun run verify:ui` passed with 269 browser cases and 7 skips. Search and marking passed in English and Arabic on desktop and at 320, 390 and 430px in a shortened phone viewport. Arabic dark mode and mark readback also passed. The local development server serves the updated module. Keyboard coverage used emulation. Railway publication remains paused for the rebrand branch.
+
+## 2026-11-28 20:40 Asia/Damascus (UTC+03:00) - Resume GitHub and Railway delivery
+
+The owner resumed pushes and Railway deployment for completed changes. AGENTS.md reserves the local development environment for testing and fuzzing when needed and directs completed work through a checked PR to main and the Wait for CI Railway deployment.
+
+Host verification passed on an isolated snapshot of this branch. The policy is being published from the deployed main branch in a documentation-only PR.
