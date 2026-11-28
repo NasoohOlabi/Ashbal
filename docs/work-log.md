@@ -3028,3 +3028,9 @@ All four focused Chromium scenarios passed on desktop and an emulated 320px phon
 The owner requested a toast and clearer attendance feedback. Confirmed saves show “Changes saved.” or “تم حفظ التغييرات.” in a dismissible workspace toast. Dismissing it allows the next save to show its own confirmation. Edits still waiting to sync appear in the existing pending indicators.
 
 `bun run verify:release` passed at `c0e4c62` with 158 core tests and 287 browser tests. The synthetic desktop and emulated phone checks cover English and Arabic copy, dismissal, rapid follow-up saves and reconnecting with pending edits. Eighteen core and nine browser cases were skipped. The PR tracks the exact-main Railway deployment.
+
+## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Move the Create accounts action
+
+The owner requested a plus icon at the top left of the Accounts card. Settings shows the icon in that position in English and Arabic, with a localized tooltip and accessible name. It opens the existing invitation form.
+
+The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
