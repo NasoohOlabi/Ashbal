@@ -242,10 +242,24 @@ function saveCoursePreference(accountId: string, course: string) {
 export function useCoursePreference(
   accountId: string | undefined,
   loaded: boolean,
-  courses: { id: string }[],
+  courses: { id: string; open: boolean }[],
+  {
+    view,
+    course,
+    courseScope,
+  }: Pick<ReturnType<typeof useQueryState>, 'view' | 'course' | 'courseScope'>,
 ) {
   const [ready, setReady] = useState(!accountId)
   const [defaultCourse, setDefaultCourse] = useState('')
+  const pointsCourse =
+    view === 'points' && courseScope !== 'all'
+      ? ((courses.find((entry) => entry.id === course) ?? courses.find((entry) => entry.open))
+          ?.id ?? '')
+      : ''
+  useEffect(() => {
+    if (loaded && view === 'points' && courseScope !== 'all' && pointsCourse !== courseScope)
+      setQuery({ course: pointsCourse })
+  }, [loaded, view, courseScope, pointsCourse])
   useEffect(() => {
     if (!accountId || !loaded || ready) return
     let selection = ''
@@ -262,6 +276,7 @@ export function useCoursePreference(
     const explicit = query.get('course')
     if (notebook && explicit === null && selection) setQuery({ course: selection })
     else if (
+      query.get('view') !== 'points' &&
       explicit &&
       explicit !== 'all' &&
       explicit !== 'none' &&
@@ -280,7 +295,7 @@ export function useCoursePreference(
     if (new URLSearchParams(window.location.search).get('course') !== scope)
       setQuery({ course: scope, student: '' }, true)
   }
-  return { ready, defaultCourse, chooseDefault }
+  return { ready, defaultCourse, chooseDefault, pointsCourse }
 }
 
 export function navigateNotebook(

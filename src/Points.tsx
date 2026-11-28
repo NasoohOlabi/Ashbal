@@ -29,7 +29,9 @@ const optionsSchema = z.object({
   students: z.array(z.object({ id: z.uuid(), name: z.string(), teacherId: z.uuid().nullable() })),
   teachers: z.array(z.object({ id: z.uuid(), name: z.string() })),
   enrollments: z
-    .array(z.object({ id: z.uuid(), studentId: z.uuid(), courseName: z.string() }))
+    .array(
+      z.object({ id: z.uuid(), studentId: z.uuid(), courseId: z.uuid(), courseName: z.string() }),
+    )
     .default([]),
 })
 type Options = z.infer<typeof optionsSchema>
@@ -197,10 +199,12 @@ function Choice({
 export function Points({
   userId,
   canWrite,
+  course,
   back,
 }: {
   userId: string
   canWrite: boolean
+  course: string
   back?: WorkspaceBack
 }) {
   const { language } = useLanguage()
@@ -210,7 +214,7 @@ export function Points({
   const [options, setOptions] = useState<Options | null>(null)
   const [student, setStudent] = useState('')
   const [teacher, setTeacher] = useState('')
-  const [courseCredit, setCourseCredit] = useState('')
+  const [courseCredit, setCourseCredit] = useState<string | null>(null)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [points, setPoints] = useState('')
@@ -235,7 +239,9 @@ export function Points({
   const dateRef = useRef<HTMLInputElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
   const eligibleEnrollments = options?.enrollments.filter((entry) => entry.studentId === student)
-  const enrollmentId = eligibleEnrollments?.find((entry) => entry.id === courseCredit)?.id
+  const enrollmentId = eligibleEnrollments?.find((entry) =>
+    courseCredit === null ? entry.courseId === course : entry.id === courseCredit,
+  )?.id
   useEffect(() => {
     if (pointsAction !== 'add' || !canWrite) return
     const abort = new AbortController()
@@ -313,7 +319,7 @@ export function Points({
       setPending(null)
       setStudent('')
       setTeacher('')
-      setCourseCredit('')
+      setCourseCredit(null)
       setFrom('')
       setTo('')
       setPoints('')
@@ -442,8 +448,9 @@ export function Points({
         <Tabs.Panel value={pointsView}>
           {pointsAction !== 'add' ? (
             <PointsRecords
-              key={pointsView}
+              key={`${pointsView}:${course}`}
               kind={pointsView}
+              course={course}
               userId={userId}
               ar={language === 'ar'}
             />
@@ -459,7 +466,7 @@ export function Points({
                     value={student}
                     onChoose={(id) => {
                       setStudent(id)
-                      setCourseCredit('')
+                      setCourseCredit(null)
                       setTeacher(options?.students.find((item) => item.id === id)?.teacherId ?? '')
                     }}
                     inputRef={studentRef}

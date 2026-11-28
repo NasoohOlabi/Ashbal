@@ -395,13 +395,13 @@ pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Resul
         .collect();
     let enrollments = tx
         .query(
-            "SELECT e.id::text,e.student_id::text,c.name
+            "SELECT e.id::text,e.student_id::text,c.name,c.id::text
          FROM course_enrollments e JOIN courses c ON c.id=e.course_id
          JOIN students s ON s.id=e.student_id LEFT JOIN groups g ON g.id=s.group_id
          WHERE c.open AND e.active AND s.active
            AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid)
          UNION ALL
-         SELECT ashbal_provisional_enrollment(c.id,s.id)::text,s.id::text,c.name
+         SELECT ashbal_provisional_enrollment(c.id,s.id)::text,s.id::text,c.name,c.id::text
          FROM students s CROSS JOIN courses c LEFT JOIN groups g ON g.id=s.group_id
          WHERE s.active AND c.open AND NOT c.requires_enrollment
            AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid)
@@ -416,7 +416,8 @@ pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Resul
             json!({
                 "id":row.get::<_,String>(0),
                 "studentId":row.get::<_,String>(1),
-                "courseName":row.get::<_,String>(2)
+                "courseName":row.get::<_,String>(2),
+                "courseId":row.get::<_,String>(3)
             })
         })
         .collect();
