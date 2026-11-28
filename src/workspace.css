@@ -30,21 +30,23 @@
 .workspace-brand:where(:has(.workspace-course-controls[data-numbered='true'])) {
   margin-inline: 4px;
 }
-.ashbal-site .workspace-brand .ashbal-logo {
-  color: white;
+.workspace-brand .ashbal-mark {
+  width: 3.5rem;
+  height: 3.5rem;
+  padding: 6px;
+}
+.workspace-brand .ashbal-mark-light {
+  border-radius: 8px;
+  background: var(--ashbal-cloud);
 }
 @media (width > 700px) {
   .workspace-brand:where(:has(.workspace-course-controls[data-numbered='true'])) {
     margin-inline: 0;
     column-gap: 4px;
   }
-  .ashbal-site .workspace-brand .ashbal-logo {
-    gap: 4px;
-    font-size: 1.5rem;
-  }
   .workspace-brand .ashbal-mark {
-    width: 24px;
-    height: 24px;
+    width: 4rem;
+    height: 4rem;
   }
 }
 .workspace-brand > .profile-menu {
@@ -57,6 +59,14 @@
 .workspace-rail nav {
   display: grid;
   gap: 5px;
+}
+@media (width > 700px) {
+  .workspace-rail nav {
+    overflow-y: auto;
+  }
+  .workspace-rail nav button:focus-visible {
+    outline-offset: -3px;
+  }
 }
 .workspace-rail nav button {
   display: flex;
