@@ -2898,3 +2898,9 @@ The isolated Bun gate and 30 desktop/mobile course browser cases passed. Signed-
 The owner asked to fix the crowded course form shown in the Arabic desktop screenshot. Create and Edit now use a narrower panel with a full-width name field, two labeled enrollment choices with descriptions, and Save below them. The choices share a row on desktop and stack on phones. Dark mode uses the Ashbal gold accent for Save.
 
 An isolated snapshot passed `bun run verify` with 159 tests and the full `bun run verify:ui --workers=4` with 265 synthetic browser tests. Focused checks exercised English light mode and Arabic dark mode at 1440px and 320px, keyboard selection, save retry and Edit readback. The shared checkout's format gate stopped on an existing change in `e2e/grouped-roster.spec.ts`. The local development server serves the updated form. Browser checks use synthetic sessions. Railway publication remains paused for the rebrand branch.
+
+## 2026-11-28 20:14 Asia/Damascus (UTC+03:00) - Add mobile attendance search
+
+The owner asked for student search on Session and quick marking on phones. Matches use the shared name matcher and show the existing attendance buttons on each row. On phones, the search stays at the top while scrolling and matching rows appear directly below it while typing.
+
+`bun run verify` passed with 159 tests. The full `bun run verify:ui` passed with 269 browser cases and 7 skips. Search and marking passed in English and Arabic on desktop and at 320, 390 and 430px in a shortened phone viewport. Arabic dark mode and mark readback also passed. The local development server serves the updated module. Keyboard coverage used emulation. Railway publication remains paused for the rebrand branch.
