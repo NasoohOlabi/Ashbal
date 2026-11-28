@@ -3023,6 +3023,12 @@ The owner requested Grok 4.7 design input, a more detailed lantern and subtle mo
 
 All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
 
+## 2026-11-28 22:32 Asia/Damascus (UTC+03:00) - Show a toast for confirmed notebook saves
+
+The owner requested a toast and clearer attendance feedback. Confirmed saves show “Changes saved.” or “تم حفظ التغييرات.” in a dismissible workspace toast. Dismissing it allows the next save to show its own confirmation. Edits still waiting to sync appear in the existing pending indicators.
+
+`bun run verify:release` passed at `c0e4c62` with 158 core tests and 287 browser tests. The synthetic desktop and emulated phone checks cover English and Arabic copy, dismissal, rapid follow-up saves and reconnecting with pending edits. Eighteen core and nine browser cases were skipped. The PR tracks the exact-main Railway deployment.
+
 ## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Update the workspace logo
 
 The owner asked for separate light and dark logos, a larger mark and removal of the extra «أشبال» label in the workspace header. The header now uses the existing artwork for each theme. A cream background gives the light mark contrast against the olive navigation, and the mark retains its accessible name. The sidebar navigation scrolls vertically when a short viewport would clip its destinations.
@@ -3092,6 +3098,12 @@ Ten focused scenarios passed on desktop and an emulated phone. The mobile layout
 The hosted checks passed on `555efce`. The local release run found a horizontal overflow during a viewport change. A Chromium probe narrowed the race to 218px and reproduced a 390px scroll width while a horse still held its earlier translation. With the decorative artwork clipped to its lane, the same probe held the scroll width at 218px. The race browser test checks that narrowing the board preserves its width.
 
 After the workspace logo and subtab updates landed on `main`, the homepage merge retained both sides’ 44px layout threshold and the race resize regression. The new head receives fresh release checks.
+
+## 2026-11-28 23:08 Asia/Damascus (UTC+03:00) - Debounce notebook sync feedback
+
+The owner reported that the waiting banner flashed during attendance saves and moved the page. Online changes pending for 1.2 seconds show a toast with **My changes**. Changes needing review appear immediately, and settled changes clear the waiting toast. Confirmed saves share one toast after 600 milliseconds without another save.
+
+`bun run verify:release` passed at `30fbd31` with 158 core and 291 browser cases. Synthetic browser checks cover rapid saves, held delivery, stable layout and the route to pending changes. The PR tracks hosted checks and the exact-main Railway deployment.
 
 ## 2026-11-28 23:35 Asia/Damascus (UTC+03:00) - Keep attendance buttons in place
 

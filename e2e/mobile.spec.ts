@@ -92,10 +92,14 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
   const arabicNote = page.getByLabel('الملاحظة', { exact: true })
   await arabicNote.fill('مسودة مشتركة English draft')
   await usableLayout(page)
+  await page.clock.setFixedTime(new Date())
   await page.getByRole('button', { name: 'حفظ الملاحظة', exact: true }).click()
   await expect(
     page.getByRole('list', { name: 'ملاحظات الطالب' }).getByText('مسودة مشتركة English draft'),
   ).toBeVisible()
+  const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
+  await expect(toast).toHaveText('تم حفظ التغييرات.')
+  await toast.getByTitle('إغلاق الإشعار').click()
   await expect(page.getByRole('heading', { name: 'ملاحظات الطالب' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
@@ -112,19 +116,29 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
     await delivery.promise
     await route.fallback()
   })
-  const status = page.getByRole('status')
+  const waiting = page.locator('[data-workspace-toast][data-kind="warning"]:visible')
+  const attendanceList = page.getByRole('region', { name: 'قائمة الحضور' })
+  const initialTop = await attendanceList.evaluate(
+    (element) => element.getBoundingClientRect().top + scrollY,
+  )
   try {
     await page
       .getByLabel(`الحضور للطالب ${longName}`)
       .getByRole('button', { name: 'غائب', exact: true })
       .click()
     await expect(page.getByRole('button', { name: /حفظ الحضور/ })).toHaveCount(0)
-    await expect(status.filter({ hasText: 'حُفظت على هذا الجهاز. بانتظار المزامنة.' })).toBeVisible()
-    await expect(status.getByRole('button', { name: 'تغييراتي', exact: true })).toBeVisible()
+    await expect(waiting).toHaveCount(0)
+    await expect(waiting).toContainText('حُفظت على جهازك. المزامنة قيد الانتظار.')
+    await expect(waiting.getByRole('button', { name: 'تغييراتي', exact: true })).toBeVisible()
+    await expect(toast).toHaveCount(0)
+    expect(
+      await attendanceList.evaluate((element) => element.getBoundingClientRect().top + scrollY),
+    ).toBe(initialTop)
   } finally {
     delivery.resolve()
   }
-  await expect(status.filter({ hasText: 'قبلت أشبال التغييرات.' })).toBeVisible()
+  await expect(toast).toHaveText('تم حفظ التغييرات.')
+  await expect(waiting).toHaveCount(0)
   await page
     .getByRole('row')
     .filter({ hasText: longName })
