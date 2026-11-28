@@ -16,6 +16,8 @@ Use PowerShell and Bun 1.3.0 for dependencies and tooling commands. Keep Node.js
 
 The orchestrator scopes tasks, reviews diffs, runs gates and owns final commits/publication. Delegate every new feature implementation to a `gpt-6.1-terra` sub-agent with bounded acceptance criteria and explicit file ownership. If Terra is unavailable, report it; do not silently substitute. Workers implement and verify their unit without spawning further workers or committing shared state; the orchestrator stages and commits serially. Independent workers use disjoint files in this checkout. Small integration fixes and repository tooling can be completed by the orchestrator. Read only the relevant feature map and source; avoid rereading all docs or launching duplicate reviews.
 
+**Shared-checkout coordination.** Declare file ownership before editing. Queue tasks that touch the same file behind its current owner, including the work log. Give each task its own test database when verification writes data. Assign one orchestrator per checkout across all threads to switch branches, stage, commit and push. Before each commit, inspect the shared index and stage only the task's paths or hunks.
+
 Prefer mobile-first, page-oriented navigation: list pages open on saved records, and add/edit, membership and grading actions lead to separate destinations. Keep each page focused, avoid repeated role labels and generic introductory text, and keep the course list's row actions visible on phones.
 
 Use available horizontal space for related controls and panels. Share a row when they fit naturally, then wrap on narrow screens. During UI verification, check wide desktop and narrow phone widths in English and Arabic for stranded controls, wasted rows, and horizontal overflow.

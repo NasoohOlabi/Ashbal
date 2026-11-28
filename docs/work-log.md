@@ -2910,3 +2910,9 @@ Verified the requested local URL in English desktop and Arabic at 320 px, includ
 The owner requested arrow ranges across the site. Course memorization, student memorization and Points now show consecutive pages as `596 → 604`. Student history expands a range for individual credit changes and removals. Points combines adjacent records with matching display details, including across pagination. The course report keeps distinct page counts.
 
 `bun run verify` passed with 159 tests in an isolated checkout. The full synthetic Chromium suite passed 263 cases with seven skips. The 14 affected browser cases covered desktop and phone in English and Arabic, including a 320px layout, exact per-page correction targeting and range continuity across Points pagination. The local development server served the updated modules. The isolated fix branch keeps concurrent staged work out of this commit. Railway publication remains paused for the rebrand branch, which contains the unpublished memorization and Points prerequisites.
+
+## 2026-11-28 17:52 Asia/Damascus (UTC+03:00) - Coordinate parallel agents
+
+The owner requested a short coordination note after concurrent changes overlapped in the shared checkout. AGENTS.md assigns file ownership across threads, queues overlapping edits, gives data-writing checks separate test databases, and assigns Git operations to one orchestrator.
+
+The Bun verification gate passed in an isolated clone. The change stays local under the rebrand publication pause.
