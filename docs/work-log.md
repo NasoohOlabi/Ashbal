@@ -3064,3 +3064,9 @@ The closing and reopening browser scenario now finds the Teacher cell by its lab
 The owner asked to remove the title and student-count box above the attendance tabs to free vertical space. Session and Course summary now open with their tab navigation and use their own panel titles as page headings.
 
 All 12 focused Chromium checks passed with synthetic accounts and records. They cover both tabs, English and Arabic, desktop and emulated phones, marking and search, and offline restart. `bun run verify:release` passed with 158 core tests and 291 browser cases before integrating the Accounts and group-pill updates. The PR tracks hosted checks and the exact-main Railway deployment.
+
+## 2026-11-28 23:42 Asia/Damascus (UTC+03:00) - Filter attendance by record state
+
+The owner asked for three student views in the space beside the session date. The picker offers All students, With records and Without records in English and Arabic. It uses the selected course and date, honors pending marks and clears, and keeps existing unmarked links and Continue attendance working. The cached app shell accepts the new filter link offline.
+
+Synthetic Chromium checks covered all three choices, the 44px trigger beside the date at 320px and 1280px, no horizontal overflow, and offline reload with the selection restored. Browser regressions also cover search, date changes, clearing records, dashboard navigation, and old filter links. The picker uses the existing content security policy. The PR tracks hosted checks and the exact-main Railway deployment. Physical devices and live sign-in were outside the synthetic checks.

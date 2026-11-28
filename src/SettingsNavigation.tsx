@@ -39,6 +39,7 @@ export function SettingsNavigation({
                   studentMode: '',
                   missing: '',
                   unmarked: '',
+                  attendanceRecords: '',
                   before: '',
                 }
               : {}),

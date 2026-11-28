@@ -64,6 +64,22 @@ for (const language of ['en', 'ar']) {
     )
     await expect(page.locator('.workspace-count')).toHaveCount(0)
     await expect(attendance(names[0])).toBeVisible()
+    const filter = page.getByRole('combobox', { name: ar ? 'سجلات الحضور' : 'Attendance records' })
+    const date = page.getByLabel(ar ? 'تاريخ الجلسة' : 'Session date')
+    const all = ar ? 'كل الطلاب' : 'All students'
+    const withRecords = ar ? 'لديهم سجلات' : 'With records'
+    const withoutRecords = ar ? 'بلا سجلات' : 'Without records'
+    await expect(filter).toHaveText(all)
+    const dateBox = await date.boundingBox()
+    const filterBox = await filter.boundingBox()
+    if (!dateBox || !filterBox) throw new Error('Missing session date or attendance filter')
+    expect(filterBox.height).toBeGreaterThanOrEqual(44)
+    expect(Math.abs(dateBox.y + dateBox.height - filterBox.y - filterBox.height)).toBeLessThan(2)
+    if (ar) expect(filterBox.x + filterBox.width).toBeLessThanOrEqual(dateBox.x)
+    else expect(dateBox.x + dateBox.width).toBeLessThanOrEqual(filterBox.x)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      page.viewportSize()?.width,
+    )
     const initialRow = page.locator('tbody tr').filter({ has: attendance(names[0]) })
     await expect(initialRow.locator('td')).toHaveCount(2)
     await expect(initialRow.getByRole('button')).toHaveCount(4)
@@ -140,10 +156,46 @@ for (const language of ['en', 'ar']) {
       await expect.poll(async () => (await search.boundingBox())?.y).toBeLessThan(48)
     }
 
-    await page.getByRole('button', { name: ar ? 'عرض غير المسجلين' : 'Show unmarked' }).click()
+    await filter.click()
+    await expect(page.getByRole('option')).toHaveCount(3)
+    await expect(page.getByRole('option', { name: all })).toHaveAttribute('aria-selected', 'true')
+    const popup = page.getByRole('listbox')
+    const popupBox = await popup.boundingBox()
+    if (!popupBox) throw new Error('Missing attendance filter choices')
+    expect(popupBox.x).toBeGreaterThanOrEqual(0)
+    expect(popupBox.x + popupBox.width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0)
+    await mkdir('.artifacts/verification', { recursive: true })
+    await page.screenshot({
+      path: `.artifacts/verification/attendance-records-${language}-${testInfo.project.name}.png`,
+      scale: 'css',
+    })
+    await page.getByRole('option', { name: withoutRecords }).click()
     await search.fill(term)
     await expect(attendance(names[1])).toHaveCount(0)
     await expect(attendance(names[3])).toBeVisible()
+
+    await filter.press('Enter')
+    await page.getByRole('option', { name: withRecords }).click()
+    await expect(attendance(names[1])).toBeVisible()
+    await expect(attendance(names[3])).toHaveCount(0)
+    await page.reload()
+    await expect(filter).toHaveText(withRecords)
+    await expect(attendance(names[1])).toBeVisible()
+    await expect(attendance(names[3])).toHaveCount(0)
+
+    const savedDate = await date.inputValue()
+    await date.fill('2000-01-01')
+    await expect(attendance(names[1])).toHaveCount(0)
+    await date.fill(savedDate)
+    await expect(attendance(names[1])).toBeVisible()
+    await present.click()
+    await expect(attendance(names[1])).toHaveCount(0)
+
+    await filter.click()
+    await page.getByRole('option', { name: all }).click()
+    await expect(attendance(names[1])).toBeVisible()
+    await expect(attendance(names[3])).toBeVisible()
+    await expect(present).toHaveAttribute('aria-pressed', 'false')
 
     await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(

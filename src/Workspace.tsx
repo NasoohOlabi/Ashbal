@@ -1,6 +1,8 @@
 import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { CSPProvider } from '@base-ui/react/csp-provider'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
+import { Select } from '@base-ui/react/select'
 import { GroupedRoster } from './GroupedRoster'
 import { RowActions } from './RowActions'
 import { PhoneNumber } from './PhoneNumber'
@@ -14,6 +16,8 @@ import {
   BookOpen,
   Cake,
   ChevronRight,
+  ChevronDown,
+  Check,
   CircleCheck,
   CircleMinus,
   ClipboardCheck,
@@ -245,7 +249,7 @@ function Notebook({
   const tab = history ? 'history' : query.tab
   const attendancePage = tab === 'attendance' || tab === 'summary'
   const showingUnmarkedAttendance =
-    tab === 'attendance' && query.view === 'notebook' && query.unmarked
+    tab === 'attendance' && query.view === 'notebook' && query.attendanceRecords === 'without'
   useEffect(() => {
     if (query.view === 'history') {
       if (!administrator) setQuery({ view: 'notebook', tab: '' })
@@ -838,7 +842,8 @@ function Notebook({
                     student: '',
                     q: '',
                     group: '',
-                    unmarked: unmarked ? '1' : '',
+                    attendanceRecords: unmarked ? 'without' : '',
+                    unmarked: '',
                   })
                 }
                 onAdd={() => openChildView({ view: 'add-student', courseView: '', student: '' })}
@@ -1576,13 +1581,19 @@ function AttendanceView({
 }) {
   const { t, language } = useLanguage()
   const query = useQueryState()
-  const [showUnmarked, setShowUnmarked] = useState(query.unmarked)
+  const [recordFilter, setRecordFilter] = useState(query.attendanceRecords)
+  const showWithoutRecords = query.attendanceRecords === 'without'
+  const recordOptions = [
+    { value: 'all', label: language === 'ar' ? 'كل الطلاب' : 'All students' },
+    { value: 'with', label: language === 'ar' ? 'لديهم سجلات' : 'With records' },
+    { value: 'without', label: language === 'ar' ? 'بلا سجلات' : 'Without records' },
+  ] satisfies { value: typeof query.attendanceRecords; label: string }[]
   const [retainedRows, setRetainedRows] = useState<
     Partial<Record<string, { status: Status; exiting: boolean }>>
   >({})
   const rowHolds = useRef(new Map<string, { timer: number | undefined }>())
-  if (showUnmarked !== query.unmarked) {
-    setShowUnmarked(query.unmarked)
+  if (recordFilter !== query.attendanceRecords) {
+    setRecordFilter(query.attendanceRecords)
     setRetainedRows({})
   }
   const [correction, setCorrection] = useState<{ id: string; name: string } | null>(null)
@@ -1595,6 +1606,10 @@ function AttendanceView({
       .filter(({ value }) => value.date === date)
       .map(({ value }) => [value.studentId, value.status]),
   )
+  function effectiveStatus(id: string) {
+    const pending = pendingMarks[id]
+    return pending ? pending.status : (current.get(id) ?? null)
+  }
   const candidates = [...students].sort((a, b) => a.name.localeCompare(b.name, language))
   const teacherName = (student: Student) =>
     enrollments.find((entry) => entry.studentId === student.studentId)?.teacherName ?? ''
@@ -1619,13 +1634,10 @@ function AttendanceView({
       choices: [t('Not marked'), t('present'), t('absent'), t('excused')],
       label: language === 'ar' ? 'الحضور' : 'Attendance',
       value: (student) => {
-        const pending = pendingMarks[student.studentId]
         const status =
-          query.unmarked && retainedRows[student.studentId]
+          showWithoutRecords && retainedRows[student.studentId]
             ? null
-            : pending
-              ? pending.status
-              : current.get(student.studentId)
+            : effectiveStatus(student.studentId)
         return status === 'present' || status === 'absent' || status === 'excused'
           ? t(status)
           : t('Not marked')
@@ -1644,7 +1656,7 @@ function AttendanceView({
     })
   }
   async function markRow(id: string, status: Status | null) {
-    if (!query.unmarked) {
+    if (!showWithoutRecords) {
       await onMark(id, status)
       return
     }
@@ -1673,16 +1685,15 @@ function AttendanceView({
       for (const { timer } of holds.values()) window.clearTimeout(timer)
       holds.clear()
     }
-  }, [query.unmarked])
+  }, [query.attendanceRecords])
   const exitingRows = new Set(Object.keys(retainedRows).filter((id) => retainedRows[id]?.exiting))
-  const visible = query.unmarked
-    ? attendanceTable.rows.filter(
-        (student) =>
-          !current.has(student.studentId) ||
-          pendingMarks[student.studentId]?.status === null ||
-          retainedRows[student.studentId],
-      )
-    : attendanceTable.rows
+  const visible =
+    query.attendanceRecords === 'all'
+      ? attendanceTable.rows
+      : attendanceTable.rows.filter(({ studentId }) => {
+          const hasRecord = effectiveStatus(studentId) !== null
+          return showWithoutRecords ? !hasRecord || !!retainedRows[studentId] : hasRecord
+        })
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
     name: student.name,
@@ -1798,7 +1809,7 @@ function AttendanceView({
           )}
         </div>
       )}
-      <div className="mb-6 mt-2 flex flex-wrap items-end justify-between gap-4">
+      <div className="attendance-session-controls mb-6 mt-2">
         <label>
           {t('Session date')}
           <input
@@ -1811,15 +1822,46 @@ function AttendanceView({
           />
         </label>
         {candidates.length > 0 && (
-          <button
-            className="secondary unmarked-toggle"
-            aria-pressed={query.unmarked}
-            onClick={() => setQuery({ unmarked: query.unmarked ? '' : '1' }, true)}
+          <Select.Root
+            items={recordOptions}
+            modal={false}
+            value={query.attendanceRecords}
+            onValueChange={(value) => {
+              if (value)
+                setQuery({ attendanceRecords: value === 'all' ? '' : value, unmarked: '' }, true)
+            }}
           >
-            {language === 'ar'
-              ? '\u0639\u0631\u0636 \u063a\u064a\u0631 \u0627\u0644\u0645\u0633\u062c\u0644\u064a\u0646'
-              : 'Show unmarked'}
-          </button>
+            <Select.Trigger
+              className="secondary attendance-record-filter"
+              aria-label={language === 'ar' ? 'سجلات الحضور' : 'Attendance records'}
+            >
+              <Select.Value />
+              <Select.Icon>
+                <ChevronDown size={14} aria-hidden="true" />
+              </Select.Icon>
+            </Select.Trigger>
+            <CSPProvider disableStyleElements>
+              <Select.Portal>
+                <Select.Positioner
+                  align="end"
+                  alignItemWithTrigger={false}
+                  sideOffset={4}
+                  className="attendance-filter-positioner"
+                >
+                  <Select.Popup className="attendance-filter-popup">
+                    {recordOptions.map(({ value, label }) => (
+                      <Select.Item key={value} value={value} className="attendance-filter-item">
+                        <Select.ItemText>{label}</Select.ItemText>
+                        <Select.ItemIndicator>
+                          <Check size={16} aria-hidden="true" />
+                        </Select.ItemIndicator>
+                      </Select.Item>
+                    ))}
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </CSPProvider>
+          </Select.Root>
         )}
       </div>
       {!candidates.length ? (

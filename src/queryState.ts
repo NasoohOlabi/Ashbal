@@ -91,7 +91,9 @@ export function useQueryState() {
       z.enum(['all', 'groups', 'books']).safeParse(query.get('studentMode')).data ?? 'all',
     all: query.get('all') === '1',
     missingScores: query.get('missing') === '1',
-    unmarked: query.get('unmarked') === '1',
+    attendanceRecords:
+      z.enum(['all', 'with', 'without']).safeParse(query.get('attendanceRecords')).data ??
+      (query.get('unmarked') === '1' ? 'without' : 'all'),
     before:
       z
         .string()
@@ -129,6 +131,7 @@ const allowedKeys = new Set([
   'all',
   'missing',
   'unmarked',
+  'attendanceRecords',
   'tables',
   'before',
 ])
