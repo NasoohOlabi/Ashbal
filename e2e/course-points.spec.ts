@@ -23,7 +23,7 @@ test('course Points opens the tally, changes its weights and exports totals', as
           studentId: student.studentId,
           firstName: student.name,
           lastName: '',
-          groupName: 'Blue group',
+          groupName: index ? 'Blue group' : '',
           level: 'Retired enrollment value',
           pages: index ? 12 : 9,
           manualPoints: index ? 25 : 0,
