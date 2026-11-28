@@ -185,7 +185,7 @@ mod tests {
             .fill(&mut random)
             .map_err(|_| "random path failed")?;
         let path = std::env::temp_dir().join(format!(
-            "wartaq-telegram-{}.sqlite",
+            "ashbal-telegram-{}.sqlite",
             STANDARD.encode(random).replace(['/', '+'], "_")
         ));
         let key = STANDARD.encode([42; 32]);

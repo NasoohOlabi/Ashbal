@@ -193,7 +193,7 @@ impl Auth {
             self.http
                 .post(provider.registration_endpoint.clone())
                 .json(&json!({
-                    "client_name": "Wartaq Telegram",
+                    "client_name": "Ashbal Telegram",
                     "redirect_uris": [&self.redirect],
                     "token_endpoint_auth_method": "none",
                     "grant_types": ["authorization_code", "refresh_token"]

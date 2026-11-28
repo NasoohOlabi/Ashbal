@@ -161,7 +161,7 @@ fn snapshot_queries(
         "SELECT e.id::text AS id, e.actor::text AS actor, to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS client_time, to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS received_at, wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload FROM events e JOIN students s ON s.id=e.student_id WHERE {scope} AND {VISIBLE_LEDGER_EVENT} ORDER BY e.sequence"
     );
     let enrollments = format!(
-        "SELECT jsonb_build_object('id',ce.id::text,'courseId',ce.course_id::text,'studentId',ce.student_id::text,'level',ce.level,'practical',{},'theory',{},'notes',{},'active',ce.active,'handbookReceived',ce.handbook_received,'teacherId',ce.teacher_id::text,'teacherName',(SELECT name FROM teachers WHERE id=ce.teacher_id),'gradeDecisions',{}) FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE {scope} ORDER BY ce.id{}",
+        "WITH saved AS (SELECT jsonb_build_object('id',ce.id::text,'courseId',ce.course_id::text,'studentId',ce.student_id::text,'level',ce.level,'practical',{},'theory',{},'notes',{},'active',ce.active,'handbookReceived',ce.handbook_received,'folderReceivedOn',ce.folder_received_on::text,'quranJuzReceivedOn',ce.quran_juz_received_on::text,'teacherId',ce.teacher_id::text,'teacherName',(SELECT name FROM teachers WHERE id=ce.teacher_id),'gradeDecisions',{}) AS object FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE {scope}{}), entries AS (SELECT object FROM saved UNION ALL SELECT jsonb_build_object('id',ashbal_provisional_enrollment(c.id,s.id)::text,'courseId',c.id::text,'studentId',s.id::text,'level','','practical',NULL,'theory',NULL,'notes','','active',true,'handbookReceived',false,'folderReceivedOn',NULL,'quranJuzReceivedOn',NULL,'teacherId',NULL,'teacherName',NULL,'gradeDecisions','[]'::jsonb,'provisional',true) FROM students s CROSS JOIN courses c WHERE {scope} AND s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments existing WHERE existing.student_id=s.id AND existing.course_id=c.id)) SELECT object FROM entries ORDER BY object->>'id'",
         if admin {
             "ce.practical::float8"
         } else {
@@ -178,12 +178,12 @@ fn snapshot_queries(
         } else {
             "'[]'::jsonb"
         },
-        if lock { " FOR SHARE OF ce" } else { "" }
+        if lock { " ORDER BY ce.id FOR SHARE OF ce" } else { "" }
     );
     let course_sql = if admin {
-        "SELECT jsonb_build_object('id',id::text,'name',name,'open',open,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8) FROM courses ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR SHARE"
+        "SELECT jsonb_build_object('id',id::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8) FROM courses ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR SHARE"
     } else {
-        "SELECT jsonb_build_object('id',c.id::text,'name',c.name,'open',c.open,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80) FROM courses c WHERE EXISTS (SELECT 1 FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE ce.course_id=c.id AND s.teacher_id=$1::text::uuid AND s.active) ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
+        "SELECT jsonb_build_object('id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80) FROM courses c WHERE EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=$1::text::uuid AND s.active AND (EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id) OR (c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id)))) ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
     };
     let course_sql = if lock {
         course_sql.to_owned()
@@ -201,11 +201,41 @@ fn snapshot_queries(
 }
 
 pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
+    // The workbook seeder reserves this teacher row for events with no recorded instructor.
+    let workbook_import_author = "f496b5a5-6fd8-4c21-8c1b-7301e27b6f79";
     let mut accounts = tx.query("SELECT jsonb_build_object('authUserId',u.id::text,'profileName',u.name,'name',COALESCE(t.name,s.name,u.name,''),'verifiedPhone',a.verified_phone,'role',a.role,'active',COALESCE(a.active,false),'expiresAt',CASE WHEN a.expires_at IS NULL THEN NULL ELSE to_char(a.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') END,'teacherId',a.teacher_id::text,'studentId',a.student_id::text) FROM neon_auth.\"user\" u LEFT JOIN app_accounts a ON a.auth_user_id=u.id::text LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id ORDER BY u.id LIMIT 1000", &[]).await?.iter().map(object).collect::<Vec<_>>();
     let mut teachers = tx.query("SELECT jsonb_build_object('teacherId',t.id::text,'name',t.name,'active',COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id WHERE a.role='teacher' OR EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=t.id) ORDER BY t.name,t.id", &[]).await?.iter().map(object).collect::<Vec<_>>();
+    let teacher_directory = tx
+        .query(
+            "SELECT jsonb_build_object(
+                'teacherId',t.id::text,'name',t.name,'phone',t.phone,'email',t.email,'notes',t.notes,
+                'groups',COALESCE((SELECT jsonb_agg(g.name ORDER BY g.name,g.id)
+                    FROM groups g WHERE g.teacher_id=t.id),'[]'::jsonb),
+                'rosterOnly',(t.auth_user_id LIKE 'ashbal:workbook-seed:%'
+                    OR t.auth_user_id LIKE 'ashbal:roster-teacher:%'),
+                'approvedAccess',COALESCE((t.active AND a.role='teacher' AND a.active
+                    AND (t.expires_at IS NULL OR t.expires_at>now())
+                    AND (a.expires_at IS NULL OR a.expires_at>now())),false))
+             FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id
+             WHERE (t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%' OR a.role='teacher')
+                AND t.archived_at IS NULL
+                AND a.role IS DISTINCT FROM 'administrator'
+                AND t.id <> $1::text::uuid
+             ORDER BY t.name,t.id",
+            &[&workbook_import_author],
+        )
+        .await?
+        .iter()
+        .map(object)
+        .collect::<Vec<_>>();
     let mut students = tx.query("SELECT jsonb_build_object('studentId',id::text,'name',name,'firstName',COALESCE(first_name,name),'lastName',COALESCE(last_name,''),'group',group_name,'active',active,'teacherId',teacher_id::text,'whatsapp',whatsapp,'location',location,'birthYear',birth_year) FROM students ORDER BY name,id", &[]).await?.iter().map(object).collect::<Vec<_>>();
     admin_shapes(&mut accounts, &mut teachers, &mut students)?;
-    Ok(json!({"accounts":accounts,"teachers":teachers,"students":students}))
+    Ok(json!({
+        "accounts": accounts,
+        "teachers": teachers,
+        "teacherDirectory": teacher_directory,
+        "students": students,
+    }))
 }
 
 fn invalid() -> Error {
@@ -282,6 +312,7 @@ fn snapshot_shapes(
         uuid(c, "id", false)?;
         string(c, "name", 1, 200, true)?;
         boolean(c, "open")?;
+        boolean(c, "requiresEnrollment")?;
         for k in ["attendanceMinimum", "practicalMinimum", "theoryMinimum"] {
             percent(c, k, false)?;
         }
@@ -297,6 +328,8 @@ fn snapshot_shapes(
         percent(e, "theory", true)?;
         boolean(e, "active")?;
         boolean(e, "handbookReceived")?;
+        nullable_string(e, "folderReceivedOn", 10, false)?;
+        nullable_string(e, "quranJuzReceivedOn", 10, false)?;
         string(e, "notes", 0, usize::MAX, false)?;
         let decisions = e
             .get_mut("gradeDecisions")

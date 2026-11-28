@@ -2,8 +2,8 @@ param([ValidatePattern('^[a-z0-9-]+$')][string]$Label = 'storage')
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot/../..").Path
-$database = 'wartaq-perf-db'
-$prefix = 'wartaq_layout_' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+$database = 'ashbal-perf-db'
+$prefix = 'ashbal_layout_' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 $created = @()
 
 function Invoke-LabDocker {
@@ -19,11 +19,11 @@ function Measure-Layout($name, $payload) {
 
 try {
     foreach ($name in @(($prefix + '_baseline'), ($prefix + '_candidate'))) {
-        Invoke-LabDocker exec $database createdb -U postgres -T wartaq_perf $name
+        Invoke-LabDocker exec $database createdb -U postgres -T ashbal_perf $name
         $created += $name
     }
     $baseline = Measure-Layout $created[0] 'payload'
-    $migration = '/tmp/wartaq-compare-storage.sql'
+    $migration = '/tmp/ashbal-compare-storage.sql'
     foreach ($file in @('neon/023-compact-attendance.sql', 'neon/025-enable-attendance-packing.sql')) {
         Invoke-LabDocker cp $file "$($database):$migration"
         Invoke-LabDocker exec $database psql -U postgres -d $created[1] -v ON_ERROR_STOP=1 -1 -q -f $migration

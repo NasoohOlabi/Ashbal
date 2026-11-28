@@ -25,7 +25,7 @@ export function DraftGallery({ initialDesign }: { initialDesign: Design }) {
   useEffect(() => {
     document.documentElement.lang = language
     document.documentElement.dir = arabic ? 'rtl' : 'ltr'
-    document.title = arabic ? 'مسودات تصميم وارتق' : 'Wartaq design drafts'
+    document.title = arabic ? 'مسودات تصميم أشبال' : 'Ashbal design drafts'
   }, [language, arabic])
 
   useEffect(() => {
@@ -43,18 +43,18 @@ export function DraftGallery({ initialDesign }: { initialDesign: Design }) {
   }
 
   return (
-    <div className="wartaq-drafts" lang={language} dir={arabic ? 'rtl' : 'ltr'}>
-      <a className="wartaq-skip-link" href="#draft-content">
+    <div className="ashbal-drafts" lang={language} dir={arabic ? 'rtl' : 'ltr'}>
+      <a className="ashbal-skip-link" href="#draft-content">
         {arabic ? 'انتقل إلى محتوى التصميم' : 'Skip to design content'}
       </a>
-      <header className="wartaq-review-bar">
-        <div className="wartaq-review-heading">
+      <header className="ashbal-review-bar">
+        <div className="ashbal-review-heading">
           <strong>{arabic ? 'مسودتان للتصميم' : 'Two design drafts'}</strong>
           <span>{arabic ? 'بيانات تجريبية للمراجعة' : 'Sample data for review'}</span>
         </div>
-        <div className="wartaq-review-controls">
+        <div className="ashbal-review-controls">
           <div
-            className="wartaq-review-switch"
+            className="ashbal-review-switch"
             role="group"
             aria-label={arabic ? 'التصميم' : 'Design'}
           >
@@ -66,7 +66,7 @@ export function DraftGallery({ initialDesign }: { initialDesign: Design }) {
             </button>
           </div>
           <div
-            className="wartaq-review-switch"
+            className="ashbal-review-switch"
             role="group"
             aria-label={arabic ? 'اللغة' : 'Language'}
           >
@@ -82,7 +82,7 @@ export function DraftGallery({ initialDesign }: { initialDesign: Design }) {
               English
             </button>
           </div>
-          <a href={window.location.pathname}>{arabic ? 'العودة إلى وارتق' : 'Return to Wartaq'}</a>
+          <a href={window.location.pathname}>{arabic ? 'العودة إلى أشبال' : 'Return to Ashbal'}</a>
         </div>
       </header>
       <div id="draft-content" tabIndex={-1}>

@@ -62,7 +62,7 @@ const KEYWORDS: &[&str] = &[
     "type",
 ];
 
-// Wartaq publishes this subset of draft-07. Reject any other schema keyword or
+// Ashbal publishes this subset of draft-07. Reject any other schema keyword or
 // malformed constraint, and reject properties the catalog did not describe.
 pub(super) fn supported(schema: &Value, depth: usize) -> bool {
     let Some(fields) = schema.as_object() else {

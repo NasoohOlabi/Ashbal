@@ -13,14 +13,28 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_postgres::NoTls;
 
+#[path = "points_records.rs"]
+mod points_records;
+#[path = "teacher_profiles.rs"]
+mod teacher_profiles;
+
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
-    catalog, catalog_legacy, grade_sync, ledger, ledger_writes, notebook_focus, notebook_history,
-    notebook_student, notebook_summary, roster_admin, session_identity, staff_reads,
-    student_writes, telegram_conversations, telegram_student, writes::Error,
+    catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization, notebook_focus,
+    notebook_history, notebook_student, notebook_summary, roster_admin, session_identity,
+    staff_reads, student_writes, telegram_conversations, telegram_student, writes::Error,
 };
 
 const WRITE_PATHS: &[&str] = &[
+    "/api/points/manual",
+    "/api/points/cst",
+    "/api/groups/save",
+    "/api/groups/transfer",
+    "/api/groups/remove",
+    "/api/admin/teachers/save",
+    "/api/admin/teachers/remove",
+    "/api/memorization/record",
+    "/api/memorization/correct",
     "/api/events",
     "/api/events/correct",
     "/api/attendance/sync",
@@ -34,6 +48,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/admin/enrollments",
     "/api/admin/enrollments/decision",
     "/api/admin/enrollments/handbook",
+    "/api/admin/enrollments/materials",
     "/api/admin/enrollments/grades",
     "/api/admin/enrollments/membership",
     "/api/admin/enrollments/save",
@@ -67,7 +82,7 @@ pub(crate) fn create(
     }
     let mut db: tokio_postgres::Config = database_url.parse()?;
     db.connect_timeout(Duration::from_secs(10))
-        .application_name("wartaq-rust-api")
+        .application_name("ashbal-rust-api")
         .options("-c statement_timeout=15000");
     let pool = Pool::builder(Manager::new(db, NoTls))
         .max_size(5)
@@ -91,6 +106,11 @@ impl Api {
     pub(crate) fn router(&self) -> Router {
         let mut router = Router::new()
             .route("/api/me", any(handle))
+            .route("/api/groups", any(handle))
+            .route("/api/points/options", any(handle))
+            .route("/api/points/records", any(handle))
+            .route("/api/admin/courses/points", any(handle))
+            .route("/api/memorization", any(handle))
             .route("/api/notebook", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/admin", any(handle))
@@ -178,6 +198,11 @@ async fn subject(
 #[derive(Clone, Copy)]
 enum Route {
     Me,
+    Memorization,
+    PointsOptions,
+    PointsRecords,
+    CoursePoints,
+    Groups,
     Notebook,
     StudentAttendance,
     Admin,
@@ -239,6 +264,11 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
     } else {
         let route = match path {
             "/api/me" => Route::Me,
+            "/api/groups" => Route::Groups,
+            "/api/memorization" => Route::Memorization,
+            "/api/points/options" => Route::PointsOptions,
+            "/api/points/records" => Route::PointsRecords,
+            "/api/admin/courses/points" => Route::CoursePoints,
             "/api/notebook" => Route::Notebook,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/admin" => Route::Admin,
@@ -526,11 +556,11 @@ async fn authorized(
         };
         return Ok(error(StatusCode::UNAUTHORIZED, message));
     };
-    let conditional_read = matches!(
+    let snapshot_read = matches!(
         route,
-        Route::Me | Route::Notebook | Route::Admin | Route::StudentAttendance
+        Route::Me | Route::Notebook | Route::Admin | Route::StudentAttendance | Route::Groups
     );
-    let tx = if conditional_read {
+    let tx = if snapshot_read {
         client
             .build_transaction()
             .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
@@ -573,7 +603,7 @@ async fn authorized(
         }
         tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&time, &id]).await?;
     }
-    let Some(grant) = access::load_with_lock(&tx, &subject, !conditional_read).await? else {
+    let Some(grant) = access::load_with_lock(&tx, &subject, !snapshot_read).await? else {
         return Ok(error(StatusCode::FORBIDDEN, "Forbidden"));
     };
     let allowed = !grant.requires_setup()
@@ -583,13 +613,13 @@ async fn authorized(
             Route::StudentAttendance => grant.student_name_and_group().is_some(),
             _ => false,
         };
-    let validator = if conditional_read && allowed {
+    let validator = if snapshot_read && allowed {
         // Admin's teacher-active projection also changes when a grant expires without a write.
         let target = parts
             .uri
             .path_and_query()
             .map_or(path, |target| target.as_str());
-        let row = tx.query_one("SELECT md5('wartaq-private-read-v2:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
+        let row = tx.query_one("SELECT md5('ashbal-private-read-v2:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
         let tag = format!("W/\"{}\"", row.get::<_, String>(0));
         if headers
             .get(header::IF_NONE_MATCH)
@@ -614,6 +644,39 @@ async fn authorized(
     let response: Value = match route {
         Route::Me => grant.me(),
         _ if grant.requires_setup() => return Err(Error::Forbidden),
+        Route::Groups if !grant.is_student() && grant.can_read() => {
+            let mut params =
+                url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes());
+            let course = match params.next() {
+                None if grant.is_admin() && grant.can_write() => None,
+                None => return Err(Error::Forbidden),
+                Some((key, id))
+                    if key == "courseId" && ledger::valid_uuid(&id) && params.next().is_none() =>
+                {
+                    Some(id)
+                }
+                _ => return Err(Error::Invalid),
+            };
+            memorization::groups(&tx, &grant, course.as_deref()).await?
+        }
+        Route::PointsOptions if !grant.is_student() && grant.can_read() => {
+            memorization::points_options(&tx, &grant).await?
+        }
+        Route::PointsRecords if !grant.is_student() && grant.can_read() => {
+            points_records::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
+        }
+        Route::CoursePoints if grant.is_admin() && grant.can_read() => {
+            let query = parts.uri.query().unwrap_or("");
+            let mut params = url::form_urlencoded::parse(query.as_bytes());
+            let (key, id) = params.next().ok_or(Error::Invalid)?;
+            if key != "courseId" || !ledger::valid_uuid(&id) || params.next().is_some() {
+                return Err(Error::Invalid);
+            }
+            points_records::course_tally(&tx, &id).await?
+        }
+        Route::Memorization if !grant.is_student() && grant.can_read() => {
+            memorization::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
+        }
         Route::Diagnostics => {
             if !grant.is_admin() {
                 return Err(Error::Forbidden);
@@ -675,6 +738,11 @@ async fn authorized(
                     admin_accounts::InvitationDelivery::Browser(&state.secret),
                 )
                 .await?
+            } else if matches!(
+                path,
+                "/api/admin/teachers/save" | "/api/admin/teachers/remove"
+            ) {
+                teacher_profiles::write(&tx, path, &input).await?
             } else if matches!(path, "/api/admin/students" | "/api/admin/students/enroll") {
                 roster_admin::apply(&tx, path, input).await?
             } else if matches!(
@@ -702,6 +770,18 @@ async fn authorized(
         {
             let input = read_body(body).await?;
             match path {
+                "/api/groups/save" | "/api/groups/transfer" | "/api/groups/remove" => {
+                    if !grant.is_admin() || !grant.can_read() {
+                        return Err(Error::Forbidden);
+                    }
+                    memorization::group_write(&tx, path, &input).await?
+                }
+                "/api/points/manual" | "/api/points/cst" if grant.can_read() => {
+                    memorization::points_write(&tx, path, &subject, &grant, &input).await?
+                }
+                "/api/memorization/record" | "/api/memorization/correct" if grant.can_read() => {
+                    memorization::write(&tx, path, &subject, &grant, &input).await?
+                }
                 "/api/events/correct" => ledger_writes::correct(&tx, &grant, input).await?,
                 "/api/student/update" => {
                     student_writes::apply(&tx, path, &subject, &grant, input).await?

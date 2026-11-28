@@ -41,11 +41,11 @@ function pwa(): Plugin {
       const version = hash.digest('hex').slice(0, 16)
       const source = `
 const scope = new URL(self.registration.scope)
-const prefix = 'wartaq-' + encodeURIComponent(scope.pathname) + '-'
+const prefix = 'ashbal-' + encodeURIComponent(scope.pathname) + '-'
 const cacheName = prefix + ${JSON.stringify(version)}
 const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
 const index = new URL('index.html', scope).href
-const appNavigationKeys = new Set(['page', 'view', 'settingsSection', 'tab', 'course', 'date', 'from', 'to', 'courseView', 'all', 'missing', 'unmarked', 'tables', 'q', 'group', 'student', 'account', 'before'])
+const appNavigationKeys = new Set(['page', 'view', 'settingsSection', 'rosterGroup', 'rosterGroupView', 'tab', 'course', 'date', 'from', 'to', 'courseView', 'pointsView', 'all', 'missing', 'unmarked', 'tables', 'q', 'group', 'student', 'account', 'before'])
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(urls)).then(() => self.skipWaiting()))
 })
@@ -99,6 +99,8 @@ self.addEventListener('fetch', (event) => {
   }
 }
 
+const backend = process.env.ASHBAL_DEV_BACKEND
+
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [
@@ -130,5 +132,19 @@ export default defineConfig(({ mode }) => ({
       },
     },
   ],
-  server: { port: 5173, strictPort: true, proxy: { '/api': 'http://127.0.0.1:3000' } },
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/api': backend ?? 'http://127.0.0.1:3000',
+      ...(backend
+        ? {
+            '/health': backend,
+            '/.well-known': backend,
+            '/mcp': backend,
+            '/socket.io': { target: backend, ws: true },
+          }
+        : {}),
+    },
+  },
 }))

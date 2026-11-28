@@ -1,10 +1,10 @@
-# Wartaq on Telegram
+# Ashbal on Telegram
 
-Open [@WartaqBot](https://t.me/WartaqBot) in a private chat and tap **Start**.
+Open [@ashbalsybot](https://t.me/ashbalsybot) in a private chat and tap **Start**.
 
-The private chat asks for your phone number. Enter it, then tap **Share my phone** to confirm it with Telegram. Syrian mobile numbers can use `09` or `+9639`. Send `/sharephone` to open the sharing button directly. Open the bot keyboard beside the message field if the button is hidden. When your Telegram number matches one active student record, **My attendance** opens without a Wartaq account or an additional verification step. If the number is missing or shared across active student records, ask your teacher to check it in the roster. Approved Teachers and Students can also use their verified Wartaq sign-in number. Teachers open the Teacher menu.
+The private chat asks for your phone number. Enter it, then tap **Share my phone** to confirm it with Telegram. Syrian mobile numbers can use `09` or `+9639`. Send `/sharephone` to open the sharing button directly. Open the bot keyboard beside the message field if the button is hidden. When your Telegram number matches one active student record, **My attendance** opens without a Ashbal account or an additional verification step. If the number is missing or shared across active student records, ask your teacher to check it in the roster. Approved Teachers and Students can also use their verified Ashbal sign-in number. Teachers open the Teacher menu.
 
-If you have trouble confirming your number or use an Administrator account, send `/linkaccount`. Tap **Link account** to open Wartaq in your browser, sign in and approve the connection. On the confirmation page, choose **Copy code**, then **Open Telegram**. Paste the eight digits into the same private chat and send them within five minutes. Returning to the bot or changing its language keeps the pending link. To discard it, use `/cancel`.
+If you have trouble confirming your number or use an Administrator account, send `/linkaccount`. Tap **Link account** to open Ashbal in your browser, sign in and approve the connection. On the confirmation page, choose **Copy code**, then **Open Telegram**. Paste the eight digits into the same private chat and send them within five minutes. Returning to the bot or changing its language keeps the pending link. To discard it, use `/cancel`.
 
 Choose a task from the buttons under the message. Type a reply when a screen asks for a name, date, grade or note. The bot follows Telegram's language on first use. The language button switches between Arabic and English. Use the Telegram menu to reopen the notebook, cancel an action or disconnect.
 
@@ -14,22 +14,22 @@ Choose a task from the buttons under the message. Type a reply when a screen ask
 | Take attendance    | Choose a course and date, then tap Present, Absent or Excused. The refreshed roll shows the saved mark and progress. A conflicting mark requires review.                                                                           |
 | Attendance summary | View course totals, six-session follow-up and anonymous attendance charts. Student accounts open their own attendance directly.                                                                                                    |
 | Courses            | Browse courses and memberships. Administrators can create, rename, close or reopen courses, set thresholds, enroll students, assign course teachers, record grades and decisions, track handbooks and download five Excel reports. |
-| Accounts           | Administrators can search accounts, review access and invite someone after confirming their number. The invitation button opens the private one-time message on Wartaq.                                                            |
-| My account         | View or change your display name. The profile button opens the website for photos, phone and password changes. Account access changes and password resets also open Wartaq.                                                        |
+| Accounts           | Administrators can search accounts, review access and invite someone after confirming their number. The invitation button opens the private one-time message on Ashbal.                                                            |
+| My account         | View or change your display name. The profile button opens the website for photos, phone and password changes. Account access changes and password resets also open Ashbal.                                                        |
 
-Teacher phone sign-in uses the same classroom tools and assignment permissions as [browser linking](mcp.md). Password changes open Wartaq in the browser. Student phone sign-in opens the student's own attendance in Telegram. Offline attendance, chart-image exports and device settings are available in the browser. A message already delivered to Telegram may remain visible after unlinking or withdrawal of access.
+Teacher phone sign-in uses the same classroom tools and assignment permissions as [browser linking](mcp.md). Password changes open Ashbal in the browser. Student phone sign-in opens the student's own attendance in Telegram. Offline attendance, chart-image exports and device settings are available in the browser. A message already delivered to Telegram may remain visible after unlinking or withdrawal of access.
 
-## Ask about Wartaq
+## Ask about Ashbal
 
 Type a question directly in the private bot chat, such as **How do I take attendance?** or **كيف أسجّل الحضور؟**. You can get sign-in and menu help before linking your account. Once signed in, ask for a record you can access, then ask a follow-up. For example, ask who was absent from a course on one date and then ask **What about the next day?**
 
 When the bot can make a change, it shows what it will save with **Confirm** and **Cancel**. Review the target, date and values before tapping. If the outcome is uncertain, check the record in `/menu` before trying again. Account security changes and private invitation messages use the existing menus and browser steps. Use `/cancel` to clear the current request or `/menu` to open the notebook.
 
-The agent sends questions and selected record details to the Wartaq operator's local LM Studio host. It keeps short-lived context encrypted, and uses the current account's permissions each time it reads or writes a record. Leave passwords, link codes and phone numbers out of questions. Existing sign-in, menus and written help remain available during an inference outage. See the [production agent specification](telegram-agent.md) for tool access and testing details.
+The agent sends questions and selected record details to the Ashbal operator's local LM Studio host. It keeps short-lived context encrypted, and uses the current account's permissions each time it reads or writes a record. Leave passwords, link codes and phone numbers out of questions. Existing sign-in, menus and written help remain available during an inference outage. See the [production agent specification](telegram-agent.md) for tool access and testing details.
 
 ## Headless assistant lab
 
-The offline lab exercises the original deterministic routes and fallbacks against made-up Wartaq records. It needs no Telegram account, bot token or database. Run the bilingual examples, ask a new question, or test tool selection against LM Studio on this computer.
+The offline lab exercises the original deterministic routes and fallbacks against made-up Ashbal records. It needs no Telegram account, bot token or database. Run the bilingual examples, ask a new question, or test tool selection against LM Studio on this computer.
 
 ```powershell
 npm run agent:lab
@@ -63,7 +63,7 @@ powershell -NoProfile -File scripts/verify-telegram-agent-headless.ps1 -Question
 
 The comparison uses disposable synthetic data and captures replies to Telegram-shaped updates. It needs no Telegram account, bot token or production database access.
 
-Set `TELEGRAM_LANGGRAPH_ENABLED=1` to turn on the production graph. Browser-linked users with an expired token can open `/menu` to refresh it. Set the flag to `0` to return to the original help-only assistant. In that mode, Wartaq Administrators can review retained help exchanges for three days.
+Set `TELEGRAM_LANGGRAPH_ENABLED=1` to turn on the production graph. Browser-linked users with an expired token can open `/menu` to refresh it. Set the flag to `0` to return to the original help-only assistant. In that mode, Ashbal Administrators can review retained help exchanges for three days.
 
 ## Editing a conversation
 
@@ -76,7 +76,7 @@ stateDiagram-v2
     Link --> Share: Type phone or use /sharephone
     Share --> Mine: Match student roster or sign-in phone
     Share --> Home: Confirm verified teacher phone
-    Consent --> Code: Sign in and approve on Wartaq
+    Consent --> Code: Sign in and approve on Ashbal
     Code --> Home: Redeem in original chat
     Home --> Roll: Choose attendance and course
     Roll --> Roll: Save mark and refresh
@@ -114,15 +114,15 @@ Register new destinations in the native screen dispatcher. Check the caller's av
 | ------------------------ | ------------------------------------------------------ |
 | `TELEGRAM_BOT_TOKEN`     | BotFather token, supplied privately                    |
 | `TELEGRAM_STORAGE_KEY`   | Base64-encoded 32 random bytes, supplied privately     |
-| `TELEGRAM_WORKER_SECRET` | A separate random secret shared with the Wartaq server |
+| `TELEGRAM_WORKER_SECRET` | A separate random secret shared with the Ashbal server |
 | `TELEGRAM_DB_PATH`       | `/data/bot.sqlite`                                     |
-| `WARTAQI_ORIGIN`         | `https://wartaqi.up.railway.app`                       |
-| `TELEGRAM_PUBLIC_ORIGIN` | `https://wartaq-telegram-production.up.railway.app`    |
+| `ASHBAL_ORIGIN`          | `https://ashbal.up.railway.app`                        |
+| `TELEGRAM_PUBLIC_ORIGIN` | `https://ashbal-telegram-production.up.railway.app`    |
 | `PORT`                   | `3000`                                                 |
 
 Use canonical HTTPS origins without a trailing slash. The worker needs no application database URL or website signing secret. It registers an OAuth client, uses PKCE, and binds each login to the initiating chat and a browser-issued code. SQLite encrypts stored values with AES-256-GCM. Back up the volume and storage key privately as a pair. Losing either requires users to reconnect.
 
-Set `TELEGRAM_WORKER_SECRET` on the `wartaqi` service and reference it from `wartaq-telegram` to enable phone sign-in. Use at least 32 random bytes encoded as base64url. Telegram phone sessions expire after 30 days.
+Set `TELEGRAM_WORKER_SECRET` on the `ashbal` service and reference it from `ashbal-telegram` to enable phone sign-in. Use at least 32 random bytes encoded as base64url. Telegram phone sessions expire after 30 days.
 
 The worker claims each Telegram update before handling it. After an interruption or uncertain write, reopen the record to check its state. Buttons expire after fifteen minutes and are tied to their user, private chat and message. The bot edits the open message as you navigate. `/unlink` clears local access and requests provider revocation.
 
@@ -130,18 +130,18 @@ To restore the Telegram command menu and both public descriptions, run `node --i
 
 ### Assistant setup and diagnostics
 
-Configure `LM_STUDIO_BASE_URL` with the inference tunnel's HTTPS URL ending in `/v1`, `LM_STUDIO_MODEL` with `prism-ml/bonsai-27b`, and `LM_STUDIO_API_KEY` with the proxy bearer token. Set them on `wartaq-telegram` in `production`. Pass the token through Railway's private variable input. The Windows host must be online with LM Studio and the tunnel running. Removing the three variables disables inference.
+Configure `LM_STUDIO_BASE_URL` with the inference tunnel's HTTPS URL ending in `/v1`, `LM_STUDIO_MODEL` with `prism-ml/bonsai-27b`, and `LM_STUDIO_API_KEY` with the proxy bearer token. Set them on `ashbal-telegram` in `production`. Pass the token through Railway's private variable input. The Windows host must be online with LM Studio and the tunnel running. Removing the three variables disables inference.
 
 Administrators open **Settings → Telegram** on the website to browse recent conversations. Select a conversation to read its questions, replies and delivery status. The worker groups exchanges under an opaque identifier that it derives from the private chat. It stores the assistant exchange with backend trace metadata and masks recognizable contact details, URLs and credential values. Commands, forwarded messages, contact sharing, sign-in replies and notebook prompt replies are excluded. Exchange capture is best effort and the Telegram reply is sent first. The web service hides exchanges after three days and removes expired rows hourly. Selective notebook transfers omit them. Full infrastructure backups follow the provider's retention lifecycle.
 
 The worker records inference and delivery metadata in [Railway deployment logs](https://docs.railway.com/observability/logs). Use a trace value from the logs or an authorized backend diagnostic response to correlate events.
 
 ```powershell
-railway logs --service wartaq-telegram --environment production --since 24h --filter '@trace:REFERENCE'
+railway logs --service ashbal-telegram --environment production --since 24h --filter '@trace:REFERENCE'
 ```
 
 Read the inference outcome and delivery outcome together. The events record the prompt version, configured model, timing, provider status and token usage when available. A transcript write failure is logged under the same trace. Railway logs contain metadata only. To reproduce an issue, use a synthetic question that describes the same workflow.
 
-When inference is configured, the worker logs a synthetic probe at startup. Telegram polling health is available independently at `/health`. To run the same probe on a local candidate, start `wartaq-telegram --assistant-smoke` with the local inference configuration. The probe makes no Telegram calls and exits with a failure status if it cannot get a usable answer.
+When inference is configured, the worker logs a synthetic probe at startup. Telegram polling health is available independently at `/health`. To run the same probe on a local candidate, start `ashbal-telegram --assistant-smoke` with the local inference configuration. The probe makes no Telegram calls and exits with a failure status if it cannot get a usable answer.
 
-To roll back a bot release, redeploy the previous successful worker image or take only the bot service offline. Keep its volume. Changes users already saved through Wartaq follow the website's normal correction and management workflows.
+To roll back a bot release, redeploy the previous successful worker image or take only the bot service offline. Keep its volume. Changes users already saved through Ashbal follow the website's normal correction and management workflows.

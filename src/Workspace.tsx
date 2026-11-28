@@ -1,4 +1,7 @@
+import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
+import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
+import { GroupedRoster } from './GroupedRoster'
 import { RowActions } from './RowActions'
 import { LevelInput } from './level'
 import { formatLevel } from './levelFormat'
@@ -9,7 +12,8 @@ import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { matchesText } from './studentSearch'
 import {
-  ArrowLeft,
+  ArrowRightLeft,
+  BookOpen,
   Cake,
   ChevronRight,
   CircleCheck,
@@ -42,16 +46,17 @@ import {
   courseListBack,
   navigateNotebook,
   openChildView,
+  queryHref,
   returnToParent,
   setQuery,
+  studentStatusSchema,
   useCoursePreference,
   useQueryState,
 } from './queryState'
 import { AttendanceChartExport } from './AttendanceChartExport'
 import { SummaryInsights } from './SummaryInsights'
 import type { NotebookSummary } from './notebookSummary'
-import { CourseReadiness } from './CourseReadiness'
-import { courseAttendance, effectiveGradeResult } from '../shared/courseGrading'
+import { courseAttendance } from '../shared/courseGrading'
 import { NotebookDashboard } from './NotebookDashboard'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { CopyViewLink } from './CopyViewLink'
@@ -72,9 +77,11 @@ import { CoursePageHeader, Courses } from './Courses'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { Profile } from './ProfileMenu'
 import { ProfileSettings } from './ProfileSettings'
+import { Points } from './Points'
 import { teacherStudentUpdateSchema, type NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
+import { StudentMemorization } from './Memorization'
 
 type Projection = ReturnType<typeof projectEvents>
 type Save = (payloads: Payload[]) => Promise<boolean>
@@ -86,14 +93,11 @@ function administratorNotebookFocus(
 ): NotebookFocus | undefined {
   if (query.view === 'history' || (query.view === 'courses' && query.courseView === 'history'))
     return { kind: 'history', course: query.course, student: query.student, before: query.before }
-  if (query.view === 'student' && query.student) return { kind: 'student', student: query.student }
+  if (['student', 'memorization', 'record-pages'].includes(query.view) && query.student)
+    return { kind: 'student', student: query.student }
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
     return { kind: 'catalog' }
-  if (query.view === 'courses') {
-    return query.courseView === 'grades' && query.course
-      ? { kind: 'summary', course: query.course }
-      : { kind: 'catalog' }
-  }
+  if (query.view === 'courses') return { kind: 'catalog' }
   if (query.view !== 'notebook') return
   if (query.tab === 'summary' || (query.tab === 'roster' && query.course))
     return { kind: 'summary', course: query.course }
@@ -125,8 +129,8 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
               <main id="main-content" tabIndex={-1} className="workspace-main">
                 <p role="status">
                   {language === 'ar'
-                    ? 'اتصل بوارتق لفتح هذه الصفحة.'
-                    : 'Connect to Wartaq to open this page.'}
+                    ? 'اتصل بأشبال لفتح هذه الصفحة.'
+                    : 'Connect to Ashbal to open this page.'}
                 </p>
                 <button className="secondary" onClick={cached.reconnect}>
                   {t('Try again')}
@@ -270,13 +274,13 @@ function Notebook({
     listOrigin.current = { trigger, top: window.scrollY, search: window.location.search }
     openChildView({ view: 'student', student: studentId, courseView: '', tab: query.tab })
   }
-  const fromCourse = query.courseView === 'students' || query.courseView === 'grades'
+  const fromCourse = query.courseView === 'students' || query.courseView === 'points'
   const studentParentTab = query.explicitTab ?? 'roster'
   const studentBackLabel = fromCourse
-    ? query.courseView === 'grades'
+    ? query.courseView === 'points'
       ? language === 'ar'
-        ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u062f\u0631\u062c\u0627\u062a'
-        : 'Back to grades'
+        ? 'العودة إلى النقاط'
+        : 'Back to points'
       : language === 'ar'
         ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
         : 'Back to students'
@@ -355,6 +359,12 @@ function Notebook({
       : includeInactive || student.active,
   )
   const projected = { ...scopedProjection, students: courseStudents }
+  const rosterStudentCount =
+    tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
+      ? courseStudents.filter(
+          (student) => student.active === (query.rosterStudentStatus === 'active'),
+        ).length
+      : courseStudents.length
   const groups = [
     ...new Set(projected.students.map((student) => student.group).filter(Boolean)),
   ].sort()
@@ -395,12 +405,45 @@ function Notebook({
     )
   const showCourseSwitcher =
     query.view === 'notebook' || query.view === 'student' || settingsHistory
+  const memorizationView = query.view === 'memorization' || query.view === 'record-pages'
+  const fromCourseMemorization = query.courseView === 'memorization'
+  const memorizationBack = {
+    label:
+      query.view === 'record-pages'
+        ? language === 'ar'
+          ? 'العودة إلى الحفظ'
+          : 'Back to memorization'
+        : fromCourseMemorization
+          ? language === 'ar'
+            ? 'العودة إلى حفظ الدورة'
+            : 'Back to course memorization'
+          : language === 'ar'
+            ? 'العودة إلى معلومات الطالب'
+            : 'Back to student information',
+    onClick: () =>
+      returnToParent(
+        query.view === 'record-pages'
+          ? { view: 'memorization' }
+          : fromCourseMemorization
+            ? { view: 'courses', student: '' }
+            : { view: 'student' },
+      ),
+  }
   const changesBack = {
     label: language === 'ar' ? 'رجوع' : 'Back',
     onClick: () => returnToParent({ view: 'notebook' }),
   }
-  const back =
-    query.view === 'student'
+  const pointsBack =
+    query.view === 'points' && query.pointsAction === 'add'
+      ? {
+          label: language === 'ar' ? 'العودة إلى سجلات النقاط' : 'Back to points records',
+          onClick: () =>
+            returnToParent({ view: 'points', pointsView: query.pointsView, pointsAction: '' }),
+        }
+      : undefined
+  const back = memorizationView
+    ? memorizationBack
+    : query.view === 'student'
       ? { label: studentBackLabel, onClick: returnToList }
       : reviewChanges
         ? changesBack
@@ -409,7 +452,7 @@ function Notebook({
               clearStudentFilters:
                 !selectedCourse || query.courseView === 'create' || query.courseView === 'edit',
             })
-          : undefined
+          : pointsBack
   const navigation = (
     <WorkspaceNavigation
       back={back}
@@ -443,7 +486,8 @@ function Notebook({
       disabled={ledger.busy}
     />
   )
-  const needsConnection = ['profile', 'invitation-message', 'telegram'].includes(query.view)
+  const needsConnection =
+    memorizationView || ['points', 'profile', 'invitation-message', 'telegram'].includes(query.view)
   const offlineNotice = ledger.offline && (
     <div
       role="status"
@@ -473,8 +517,8 @@ function Notebook({
           {offlineNotice}
           <p>
             {language === 'ar'
-              ? 'اتصل بوارتق لفتح هذه الصفحة.'
-              : 'Connect to Wartaq to open this page.'}
+              ? 'اتصل بأشبال لفتح هذه الصفحة.'
+              : 'Connect to Ashbal to open this page.'}
           </p>
         </main>
       </div>
@@ -494,6 +538,41 @@ function Notebook({
         </main>
       </div>
     )
+  if (query.view === 'points')
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          <Points userId={userId} canWrite={access.canWrite} back={pointsBack} />
+        </main>
+      </div>
+    )
+  if (memorizationView) {
+    const student = ledger.roster.find((entry) => entry.studentId === query.student)
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          {student ? (
+            <StudentMemorization
+              key={student.studentId}
+              studentId={student.studentId}
+              studentName={student.name}
+              userId={userId}
+              courseId={query.course}
+              preselectCourse={fromCourseMemorization}
+              canWrite={student.active && access.canWrite}
+              mode={query.view === 'record-pages' ? 'record' : 'list'}
+              onRecord={() => openChildView({ view: 'record-pages' })}
+              onBack={memorizationBack.onClick}
+            />
+          ) : (
+            <p role="status">{language === 'ar' ? 'الطالب غير متاح' : 'Student unavailable'}</p>
+          )}
+        </main>
+      </div>
+    )
+  }
   return (
     <div className="workspace">
       {navigation}
@@ -504,7 +583,7 @@ function Notebook({
           (!showingUnmarkedAttendance || ledger.offlineNeedsReview) && (
             <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />
           )}
-        {settingsHistory && (
+        {(settingsHistory || (administrator && query.view === 'courses' && !query.courseView)) && (
           <WorkspacePageHeader
             title={
               language === 'ar'
@@ -512,7 +591,7 @@ function Notebook({
                 : 'Settings'
             }
           >
-            <SettingsNavigation current="history" />
+            <SettingsNavigation current={settingsHistory ? 'history' : 'courses'} />
           </WorkspacePageHeader>
         )}
         {courseHistory && selectedCourse && (
@@ -523,7 +602,7 @@ function Notebook({
             title={t('Attendance & notes')}
             actions={
               <div className="workspace-count">
-                <strong>{projected.students.length}</strong>
+                <strong>{rosterStudentCount}</strong>
                 <span>{t('Students')}</span>
               </div>
             }
@@ -572,6 +651,26 @@ function Notebook({
               ))}
             </select>
           </label>
+          {query.view === 'notebook' && tab === 'roster' && !query.course && (
+            <label>
+              {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
+              <select
+                value={query.rosterStudentStatus}
+                onChange={(event) => {
+                  const status = studentStatusSchema.parse(event.target.value)
+                  setQuery({ rosterStudentStatus: status === 'active' ? '' : status })
+                }}
+              >
+                <option value="active">
+                  {language === 'ar' ? 'الطلاب النشطون' : 'Active students'}
+                </option>
+                <option value="inactive">
+                  {language === 'ar' ? 'الطلاب غير النشطين' : 'Inactive students'}
+                </option>
+                <option value="all">{language === 'ar' ? 'جميع الطلاب' : 'All students'}</option>
+              </select>
+            </label>
+          )}
           {query.student && (
             <button className="secondary" onClick={() => setQuery({ student: '' }, true)}>
               {t('All my students')}
@@ -659,16 +758,6 @@ function Notebook({
             userId={neon.userId}
             courses={ledger.courses}
             enrollments={ledger.enrollments}
-            gradeEnrollments={ledger.enrollments.filter((entry) =>
-              ledger.roster.some(
-                (student) => student.active && student.studentId === entry.studentId,
-              ),
-            )}
-            attendance={
-              ledger.focus?.kind === 'summary'
-                ? ledger.focus.summary.attendance
-                : baseProjection.attendance
-            }
             refreshAfterWrite={ledger.refreshAfterWrite}
             defaultCourse={preference.defaultCourse}
             chooseDefault={preference.chooseDefault}
@@ -723,27 +812,12 @@ function Notebook({
                   })
                 }
                 onAdd={() => openChildView({ view: 'add-student', courseView: '', student: '' })}
-              >
-                {administrator && selectedCourse && (
-                  <CourseReadiness
-                    course={selectedCourse}
-                    enrollments={selectedEnrollments}
-                    students={ledger.roster}
-                    attendance={scopedProjection.attendance}
-                    recordedEnrollmentIds={
-                      ledger.focus?.kind === 'session'
-                        ? ledger.focus.recordedEnrollmentIds
-                        : undefined
-                    }
-                    onGrades={() => setQuery({ view: 'courses', courseView: 'grades' }, true)}
-                  />
-                )}
-              </NotebookDashboard>
+              />
             )}
             {(tab === 'attendance' || tab === 'summary') && (
-              <nav
-                className="attendance-siblings"
-                aria-label={
+              <WorkspaceSections
+                className="mb-3"
+                label={
                   language === 'ar'
                     ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
                     : 'Attendance pages'
@@ -766,7 +840,7 @@ function Notebook({
                     ? '\u0645\u0644\u062e\u0635 \u0627\u0644\u062f\u0648\u0631\u0629'
                     : 'Course summary'}
                 </button>
-              </nav>
+              </WorkspaceSections>
             )}
             {tab === 'attendance' && (!query.course || closedCourse) && (
               <section className="panel">
@@ -878,6 +952,10 @@ function Notebook({
                     : (query.course ? scopedProjection : baseProjection).attendance
                 }
                 onOpenStudent={openStudent}
+                userId={userId}
+                administrator={administrator}
+                disabled={disabled || ledger.offline}
+                refresh={ledger.refreshAfterWrite}
               />
             )}
             {tab === 'summary' && (
@@ -1001,15 +1079,18 @@ function StudentDetails({
     return (
       <section className="panel">
         <p>{ar ? 'الطالب غير متاح' : 'Student unavailable'}</p>
-        <button className="secondary workspace-page-back" onClick={onBack}>
-          {backLabel}
-        </button>
+        <WorkspaceBackButton label={backLabel} onClick={onBack} />
       </section>
     )
   const counts = { present: 0, absent: 0, excused: 0 }
   for (const { value } of detailRecords) counts[value.status]++
   const notes = projected.notes.filter(({ value }) => value.studentId === student.studentId)
   const memberships = enrollments.filter((entry) => entry.studentId === student.studentId)
+  const materialMemberships = memberships.filter(
+    (entry) =>
+      (!courseId || entry.courseId === courseId) &&
+      (entry.active || entry.folderReceivedOn || entry.quranJuzReceivedOn),
+  )
   const courseMembership = memberships.find((entry) => entry.courseId === courseId)
   const selectedCourse = courses.find((course) => course.id === courseId)
   const activeCourses = courses.filter((course) =>
@@ -1025,15 +1106,7 @@ function StudentDetails({
     <div className="student-details">
       <section className="panel student-details-overview" aria-labelledby="student-details-title">
         <WorkspacePageHeader
-          parent={
-            <button
-              className="secondary workspace-page-back inline-flex min-h-11 items-center gap-2"
-              onClick={onBack}
-            >
-              <ArrowLeft className="icon-directional shrink-0" size={18} aria-hidden="true" />
-              {backLabel}
-            </button>
-          }
+          parent={<WorkspaceBackButton label={backLabel} onClick={onBack} />}
           title={
             <span id="student-details-title">
               {ar
@@ -1176,6 +1249,27 @@ function StudentDetails({
           </div>
         </div>
       </section>
+      {userId && !offline && (
+        <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
+          <button
+            className="icon-button"
+            aria-label={
+              ar
+                ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                : 'Open memorization'
+            }
+            title={
+              ar
+                ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                : 'Open memorization'
+            }
+            onClick={() => openChildView({ view: 'memorization', student: student.studentId })}
+          >
+            <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+          </button>
+        </section>
+      )}
       <div className="student-details-activity">
         <section
           className="panel student-details-attendance"
@@ -1197,15 +1291,12 @@ function StudentDetails({
           </header>
           {administrator && memberships.length > 0 && (
             <div className="student-course-results">
-              <h3>{ar ? 'نتائج الدورات' : 'Course results'}</h3>
+              <h3>{ar ? 'الحضور في الدورات' : 'Course attendance'}</h3>
               <table className="mobile-record-table role-table">
                 <thead>
                   <tr>
                     <th>{ar ? 'الدورة' : 'Course'}</th>
-                    <th>{ar ? 'نظري' : 'Theory'}</th>
-                    <th>{ar ? 'عملي' : 'Practical'}</th>
                     <th>{ar ? 'نسبة الحضور' : 'Attendance rate'}</th>
-                    <th>{ar ? 'النتيجة' : 'Result'}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1213,19 +1304,6 @@ function StudentDetails({
                     const course = courses.find((item) => item.id === entry.courseId)
                     if (!course) return null
                     const { ratio } = courseAttendance(allAttendance, entry)
-                    const result = effectiveGradeResult(course, entry, ratio)
-                    const resultLabel =
-                      result === 'pass'
-                        ? ar
-                          ? 'ناجح'
-                          : 'Pass'
-                        : result === 'fail'
-                          ? ar
-                            ? 'راسب'
-                            : 'Fail'
-                          : ar
-                            ? 'قيد الانتظار'
-                            : 'Pending'
                     return (
                       <tr key={entry.id}>
                         <td data-label={ar ? 'الدورة' : 'Course'}>
@@ -1233,14 +1311,9 @@ function StudentDetails({
                           {!course.open && ` (${ar ? 'مغلقة' : 'Closed'})`}
                           {!entry.active && ` (${ar ? 'منسحب' : 'Withdrawn'})`}
                         </td>
-                        <td data-label={ar ? 'نظري' : 'Theory'}>{entry.theory ?? '\u2014'}</td>
-                        <td data-label={ar ? 'عملي' : 'Practical'}>
-                          {entry.practical ?? '\u2014'}
-                        </td>
                         <td data-label={ar ? 'نسبة الحضور' : 'Attendance rate'}>
-                          <bdi>{ratio === null ? '\u2014' : `${ratio.toFixed(1)}%`}</bdi>
+                          <bdi>{ratio === null ? '—' : `${ratio.toFixed(1)}%`}</bdi>
                         </td>
-                        <td data-label={ar ? 'النتيجة' : 'Result'}>{resultLabel}</td>
                       </tr>
                     )
                   })}
@@ -1402,6 +1475,39 @@ function StudentDetails({
           </details>
         </section>
       </div>
+      <section className="panel mt-4" aria-labelledby="student-materials-title">
+        <header className="student-details-section-heading">
+          <h2 id="student-materials-title">{ar ? 'سجل المستلزمات' : 'Materials record'}</h2>
+        </header>
+        {materialMemberships.length ? (
+          <table className="mobile-record-table role-table">
+            <thead>
+              <tr>
+                <th scope="col">{ar ? 'الدورة' : 'Course'}</th>
+                <th scope="col">{ar ? 'استلم الملف' : 'Folder received'}</th>
+                <th scope="col">{ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {materialMemberships.map((entry) => (
+                <tr key={entry.id}>
+                  <td data-label={ar ? 'الدورة' : 'Course'}>
+                    <bdi>{courses.find((course) => course.id === entry.courseId)?.name ?? '—'}</bdi>
+                  </td>
+                  <td data-label={ar ? 'استلم الملف' : 'Folder received'}>
+                    <bdi>{entry.folderReceivedOn ?? '—'}</bdi>
+                  </td>
+                  <td data-label={ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}>
+                    <bdi>{entry.quranJuzReceivedOn ?? '—'}</bdi>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
+        )}
+      </section>
     </div>
   )
 }
@@ -1826,7 +1932,15 @@ function RosterView({
   allEnrollments,
   attendance,
   onOpenStudent,
+  userId,
+  administrator,
+  disabled,
+  refresh,
 }: {
+  userId: string
+  administrator: boolean
+  disabled: boolean
+  refresh: () => Promise<boolean>
   onOpenStudent: (studentId: string, element: HTMLElement) => void
   students: import('../shared/neon').NeonRosterStudent[]
   exportStudents: import('../shared/neon').NeonRosterStudent[]
@@ -1839,6 +1953,12 @@ function RosterView({
 }) {
   const { t, language } = useLanguage()
   const ar = language === 'ar'
+  const query = useQueryState()
+  const showStatus = courseSelected || query.rosterStudentStatus === 'all'
+  const visibleStudents =
+    courseSelected || query.rosterStudentStatus === 'all'
+      ? students
+      : students.filter((student) => student.active === (query.rosterStudentStatus === 'active'))
   const contacts = selectedCourse ? courseContacts(exportStudents) : []
   const omitted = exportStudents.length - contacts.length
   const exportLabel = ar ? 'تصدير الطلاب' : 'Export students'
@@ -1867,7 +1987,8 @@ function RosterView({
       setExportErrorCourse(selectedCourse.id)
     }
   }
-  const rosterTable = useDataTable('roster', students, [
+  const rosterLevelLabel = courseSelected ? (ar ? 'المستوى' : 'Level') : ar ? 'المجموعة' : 'Group'
+  const rosterTable = useDataTable('roster', visibleStudents, [
     {
       id: 'first',
       label: ar ? 'الاسم الأول' : 'First name',
@@ -1898,14 +2019,8 @@ function RosterView({
     },
     {
       id: 'level',
-      label: ar ? 'المستوى' : 'Level',
+      label: rosterLevelLabel,
       value: (s) => studentLevel(s, courseSelected, enrollments),
-    },
-    {
-      id: 'birthYear',
-      filterMode: 'literal',
-      label: ar ? 'سنة الميلاد' : 'Birth year',
-      value: (s) => s.birthYear,
     },
     {
       id: 'courses',
@@ -1921,15 +2036,41 @@ function RosterView({
           .map((course) => course.name)
           .join(', ') || (ar ? 'لا يوجد' : 'None'),
     },
-    {
-      id: 'active',
-      choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
-      label: ar ? 'الحالة' : 'Active',
-      value: (s) => (s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'),
-    },
+    ...(showStatus
+      ? [
+          {
+            id: 'active',
+            choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
+            label: ar ? 'الحالة' : courseSelected ? 'Active' : 'Status',
+            value: (s: (typeof students)[number]) =>
+              s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive',
+          },
+        ]
+      : []),
   ])
   return (
     <section className="panel">
+      {selectedCourse && (
+        <WorkspaceSectionLinks
+          label={ar ? 'عرض الطلاب' : 'Student view'}
+          ar={ar}
+          current={query.rosterView}
+          sections={[
+            {
+              id: 'list',
+              label: ar ? 'الكل' : 'All',
+              href: queryHref({ rosterView: '' }),
+              navigate: () => setQuery({ rosterView: '' }, true),
+            },
+            {
+              id: 'groups',
+              label: ar ? 'حسب المجموعة' : 'By group',
+              href: queryHref({ rosterView: 'groups' }),
+              navigate: () => setQuery({ rosterView: 'groups' }, true),
+            },
+          ]}
+        />
+      )}
       <TableToolbar
         model={rosterTable}
         className={selectedCourse ? 'mb-3 flex-wrap' : 'mb-3'}
@@ -2006,151 +2147,204 @@ function RosterView({
           {ar ? 'تعذر تصدير الطلاب' : 'Could not export students'}
         </p>
       )}
-      <div
-        className="role-table-scroll"
-        role="region"
-        aria-label={ar ? 'قائمة الطلاب' : 'Student list'}
-        tabIndex={0}
-      >
-        <table className="mobile-record-table role-table roster-table roster-students-table">
-          <colgroup>
-            <col className="roster-name-column" />
-            <col className="roster-name-column" />
-            <col className="roster-phone-column" />
-            <col className="roster-summary-column" />
-            <col className="roster-level-column" />
-            <col className="roster-birth-year-column" />
-            <col className="roster-courses-column" />
-            <col className="roster-active-column" />
-            <col className="roster-actions-column" />
-          </colgroup>
-          <TableHeader model={rosterTable} actions />
-          <tbody>
-            {rosterTable.rows.map((student) => (
-              <tr key={student.studentId} data-student-id={student.studentId}>
-                <td className="roster-student-name" data-label={ar ? 'الاسم الأول' : 'First name'}>
-                  <button
-                    type="button"
-                    className="roster-first-name student-name-link"
-                    onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
-                  >
-                    <bdi>{student.firstName ?? student.name}</bdi>
-                  </button>
-                  <RosterStudentStatus active={student.active} ar={ar} compact />
-                  <button
-                    type="button"
-                    className="icon-button roster-mobile-open"
-                    aria-label={`${t('Open student')}: ${student.name}`}
-                    title={t('Open student')}
-                    onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
-                  >
-                    <bdi>{student.name}</bdi>
-                    <ChevronRight
-                      className="icon-directional shrink-0"
-                      size={20}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </td>
-                <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                  <bdi>{student.lastName || '—'}</bdi>
-                </td>
-                <td className="roster-student-phone" data-label={ar ? 'رقم الهاتف' : 'Phone'}>
-                  {student.whatsapp ? (
-                    <PhoneNumber value={student.whatsapp} />
-                  ) : ar ? (
-                    'غير متوفر'
-                  ) : (
-                    'Not provided'
-                  )}
-                </td>
-                <td data-label={ar ? 'الحضور' : 'Attendance'}>
-                  {(() => {
-                    const records = attendance.filter(
-                      ({ value }) => value.studentId === student.studentId,
-                    )
-                    if (!records.length) return ar ? 'غير مسجل' : 'Not recorded'
-                    const present = records.filter(({ value }) => value.status === 'present').length
-                    return (
-                      <>
-                        <strong>{((present / records.length) * 100).toFixed(1)}%</strong>
-                        <br />
-                        <small>
-                          {ar ? 'الجلسات المسجلة' : 'Recorded sessions'}: {records.length}
-                        </small>
-                      </>
-                    )
-                  })()}
-                </td>
-                <td data-label={ar ? 'المستوى' : 'Level'}>
-                  <bdi>{studentLevel(student, courseSelected, enrollments) || '—'}</bdi>
-                </td>
-                <td data-label={ar ? 'سنة الميلاد' : 'Birth year'}>
-                  <bdi>{student.birthYear ?? '—'}</bdi>
-                </td>
-                <td data-label={ar ? 'الدورات' : 'Courses'}>
-                  {(() => {
-                    const names = courses.filter((course) =>
-                      allEnrollments.some(
-                        (entry) =>
-                          entry.studentId === student.studentId &&
-                          entry.courseId === course.id &&
-                          entry.active,
-                      ),
-                    )
-                    return names.length ? (
-                      <>
-                        <div className="roster-courses-desktop">
-                          {names.map((course) => (
-                            <span key={course.id} className="roster-course-badge" dir="auto">
-                              {course.name}
-                            </span>
-                          ))}
-                        </div>
-                        <details className="roster-courses-mobile">
-                          <summary
-                            aria-label={
-                              ar ? `الدورات (${names.length})` : `Courses (${names.length})`
-                            }
-                          >
-                            {names.length}
-                          </summary>
-                          <div>
-                            {names.map((course) => (
-                              <span key={course.id} className="roster-course-badge" dir="auto">
-                                {course.name}
-                              </span>
-                            ))}
-                          </div>
-                        </details>
-                      </>
-                    ) : ar ? (
-                      'لا يوجد'
-                    ) : (
-                      'None'
-                    )
-                  })()}
-                </td>
-                <td className="roster-student-status" data-label={ar ? 'الحالة' : 'Active'}>
-                  <RosterStudentStatus active={student.active} ar={ar} />
-                </td>
-                <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={t('Open student')}
-                    title={t('Open student')}
-                    onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
-                  >
-                    <UserRound size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!students.length && <Empty text={t('No assigned students match this view.')} />}
+      {(() => {
+        const table = (
+          rows: typeof rosterTable.rows,
+          move?: (student: (typeof rows)[number]) => void,
+          moveDisabled = false,
+        ) => (
+          <div
+            className="role-table-scroll"
+            role="region"
+            aria-label={ar ? 'قائمة الطلاب' : 'Student list'}
+            tabIndex={0}
+          >
+            <table className="mobile-record-table role-table roster-table roster-students-table">
+              <colgroup>
+                <col className="roster-name-column" />
+                <col className="roster-name-column" />
+                <col className="roster-phone-column" />
+                <col className="roster-summary-column" />
+                <col className={courseSelected ? 'roster-level-column' : 'roster-group-column'} />
+                <col className="roster-courses-column" />
+                {showStatus && <col className="roster-active-column" />}
+                <col className="roster-actions-column" />
+              </colgroup>
+              <TableHeader model={rosterTable} actions />
+              <tbody>
+                {rows.map((student) => (
+                  <tr key={student.studentId} data-student-id={student.studentId}>
+                    <td
+                      className="roster-student-name"
+                      data-label={ar ? 'الاسم الأول' : 'First name'}
+                    >
+                      <button
+                        type="button"
+                        className="roster-first-name student-name-link"
+                        onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
+                      >
+                        <bdi>{student.firstName ?? student.name}</bdi>
+                      </button>
+                      {showStatus && (
+                        <RosterStudentStatus active={student.active} ar={ar} compact />
+                      )}
+                      {move && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-haspopup="dialog"
+                          disabled={moveDisabled}
+                          aria-label={
+                            ar ? `نقل ${student.name} إلى مجموعة` : `Move ${student.name} to group`
+                          }
+                          title={
+                            ar ? `نقل ${student.name} إلى مجموعة` : `Move ${student.name} to group`
+                          }
+                          onClick={() => move(student)}
+                        >
+                          <ArrowRightLeft size={20} aria-hidden="true" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="icon-button roster-mobile-open"
+                        aria-label={`${t('Open student')}: ${student.name}`}
+                        title={t('Open student')}
+                        onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
+                      >
+                        <bdi>{student.name}</bdi>
+                        <ChevronRight
+                          className="icon-directional shrink-0"
+                          size={20}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </td>
+                    <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
+                      <bdi>{student.lastName || '—'}</bdi>
+                    </td>
+                    <td className="roster-student-phone" data-label={ar ? 'رقم الهاتف' : 'Phone'}>
+                      {student.whatsapp ? (
+                        <PhoneNumber value={student.whatsapp} />
+                      ) : ar ? (
+                        'غير متوفر'
+                      ) : (
+                        'Not provided'
+                      )}
+                    </td>
+                    <td data-label={ar ? 'الحضور' : 'Attendance'}>
+                      {(() => {
+                        const records = attendance.filter(
+                          ({ value }) => value.studentId === student.studentId,
+                        )
+                        if (!records.length) return ar ? 'غير مسجل' : 'Not recorded'
+                        const present = records.filter(
+                          ({ value }) => value.status === 'present',
+                        ).length
+                        return (
+                          <>
+                            <strong>{((present / records.length) * 100).toFixed(1)}%</strong>
+                            <br />
+                            <small>
+                              {ar ? 'الجلسات المسجلة' : 'Recorded sessions'}: {records.length}
+                            </small>
+                          </>
+                        )
+                      })()}
+                    </td>
+                    <td data-label={rosterLevelLabel}>
+                      <bdi>{studentLevel(student, courseSelected, enrollments) || '—'}</bdi>
+                    </td>
+                    <td data-label={ar ? 'الدورات' : 'Courses'}>
+                      {(() => {
+                        const names = courses.filter((course) =>
+                          allEnrollments.some(
+                            (entry) =>
+                              entry.studentId === student.studentId &&
+                              entry.courseId === course.id &&
+                              entry.active,
+                          ),
+                        )
+                        return names.length ? (
+                          <>
+                            <div className="roster-courses-desktop">
+                              {names.map((course) => (
+                                <span key={course.id} className="roster-course-badge" dir="auto">
+                                  {course.name}
+                                </span>
+                              ))}
+                            </div>
+                            <details className="roster-courses-mobile">
+                              <summary
+                                aria-label={
+                                  ar ? `الدورات (${names.length})` : `Courses (${names.length})`
+                                }
+                              >
+                                {names.length}
+                              </summary>
+                              <div>
+                                {names.map((course) => (
+                                  <span key={course.id} className="roster-course-badge" dir="auto">
+                                    {course.name}
+                                  </span>
+                                ))}
+                              </div>
+                            </details>
+                          </>
+                        ) : ar ? (
+                          'لا يوجد'
+                        ) : (
+                          'None'
+                        )
+                      })()}
+                    </td>
+                    {showStatus && (
+                      <td
+                        className="roster-student-status"
+                        data-label={ar ? 'الحالة' : courseSelected ? 'Active' : 'Status'}
+                      >
+                        <RosterStudentStatus active={student.active} ar={ar} />
+                      </td>
+                    )}
+                    <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={t('Open student')}
+                        title={t('Open student')}
+                        onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
+                      >
+                        <UserRound
+                          size={20}
+                          strokeWidth={1.6}
+                          aria-hidden="true"
+                          focusable="false"
+                        />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+        return selectedCourse && query.rosterView === 'groups' ? (
+          <GroupedRoster
+            key={`${userId}:${selectedCourse.id}`}
+            courseId={selectedCourse.id}
+            userId={userId}
+            administrator={administrator}
+            disabled={disabled}
+            refresh={refresh}
+            rows={rosterTable.rows}
+            renderTable={table}
+            ar={ar}
+          />
+        ) : (
+          table(rosterTable.rows)
+        )
+      })()}
+      {!visibleStudents.length && <Empty text={t('No assigned students match this view.')} />}
     </section>
   )
 }

@@ -2805,8 +2805,154 @@ The Bun verification gate passed with 158 tests. The browser regression exercise
 
 The release gate passed with 263 browser checks, including the Settings search in desktop and mobile. The release branch incorporated the independently merged course autofill fix and preserved both work-log entries.
 
+## 2026-11-28 12:54 Asia/Damascus (UTC+03:00) - Rebrand and provision Ashbal
+
+The owner requested **أشبال** branding across the app and a separate Railway deployment from `NasoohOlabi/Ashbal`. Updated the website, PWA icons, invitation and MCP copy, Telegram worker, package and executable names, and the associated docs and test fixtures. Existing numbered course names still display their compact labels. Established attendance, grade and course workflows remain available. Database and cryptographic identifiers retain their existing values for compatibility.
+
+Provisioned a fresh AppSuite Railway project with private Postgres, applied all ordered migrations and bootstrapped the first administrator through the private CLI. The new database began with an empty roster, course catalog and ledger. Reserved the public web origin, configured Telegram's separate bot and persistent volume, and required GitHub's Verify check for main. The web service's protected GitHub trigger was read back with Wait for CI enabled.
+
+Local `npm run verify` passed. The native Telegram suite passed all 15 tests using Rust's Windows GNU toolchain. Release verification also covers the exact merged Railway deployment, public branding, sign-in and Telegram polling. Physical PWA installation and a Telegram conversation from a personal client are outside the automated checks.
+
+## 2026-11-28 13:12 Asia/Damascus (UTC+03:00) - Start the local Ashbal development stack
+
+The owner requested fast local iteration and paused deployment of the rebrand. Added a PowerShell launcher and a Compose stack with a hot-reloading Vite frontend, the Rust server with cached build output, and a separate PostgreSQL database. The launcher applies the ordered schema migrations and provisions a synthetic local administrator. Database and Auth settings stay in ignored local files.
+
+Docker reported healthy frontend, web and Postgres services. Browser verification confirmed phone sign-in, the administrator role, an HttpOnly session that survived reload, and sign-out. A temporary CSS edit applied to the open browser page without reloading and was removed. Slow container dependency downloads recovered after seeding their isolated caches from existing local package downloads. The stack remains running on port 5173. Railway publication of the rebrand is paused.
+
+## 2026-11-28 13:14 Asia/Damascus (UTC+03:00) - Apply the supplied calligraphy branding
+
+The owner supplied Al Bouty calligraphy artwork and requested the logo, favicon, install assets and a matching palette. Paired the mark with the visible Ashbal name. Used olive, ivory and gold for light surfaces and warm charcoal for dark surfaces. Derived compact transparent logo variants and regenerated SVG, PNG and ICO favicons, the Apple touch icon and standard and maskable PWA icons. The supplied originals remain in the owner's working copy.
+
+Verified the local home and sign-in logo variants at 320, 390 and 1280 pixels in English and Arabic, in both themes. The 320px sign-in controls stay on one row with 44px touch targets. Also verified the signed-in workspace mark, manifest and icon responses. The changes are local while Railway publication is paused.
+
+The browser suite found the desktop course switcher could crowd the profile button after the mark was added. Reduced the logo only in the desktop rail and verified long and numbered course labels on desktop and mobile. Verified the Arabic sign-in geometry, the offline PWA shell, and the Telegram callback link to the confirmed Ashbal bot in targeted browser reruns.
+
+## 2026-11-28 14:10 Asia/Damascus (UTC+03:00) - Run memorization and roster groups locally
+
+The owner asked to try the full student and group journeys on the development server. Added student-owned page records, optional course credit, append-only corrections, a course credit report, and permanent roster groups with replaceable teachers. The trial database has a synthetic student, two teachers and groups, and a course. The owner requested icon-first controls during the trial. Reused a localized directional Back button, applied icon-only actions to the new pages, and added the existing 16 px gap between student information and memorization.
+
+Switched development, build, Git hook and CI commands to Bun. Vite builds the frontend and the Rust web executable serves it and handles the API. The Compose stack remains available on port 5173.
+
+All 47 native Rust tests passed. Local API and browser checks verified range recording, duplicate rejection, retry, course credit and closure, group transfers, teacher replacement, and student portal scope. A disposable PostgreSQL check verified backfill for an inactive assigned student and preserved an unassigned student. The local browser verified icon size, direction, navigation and card spacing at 320, 390 and 1280 px in English and Arabic. Railway and live provider verification are outside this local trial.
+
+## 2026-11-28 14:26 Asia/Damascus (UTC+03:00) - Consolidate and seed the workbook records
+
+The owner requested a reusable seed from three workbooks for repeated development resets and a later production import. Saved a private workbook archive, a versioned seed and a reconciliation report under `.local/ashbal-seed/`. The seed contains 498 students, 127 linked student contacts, 16 historical instructors, 2,615 attendance marks and 2,417 dated memorization records. The registers support unscoped attendance and textual cohort labels. The reconciliation preserves uncertain identities, conflicting marks, guardian contacts and unmatched contact records for review.
+
+Added Bun commands for validation, dry run, initial apply and explicit local reset. Apply to a populated target only recognizes a complete replay. Reset preserves Auth and staff access. Historical instructor placeholders stay disabled and outside role backfill.
+
+`bun run verify` passed. Synthetic PostgreSQL tests proved that replay preserves later edits and sequence values, and that a partial seed cannot merge into an existing roster. On a separate disposable database, the exact private seed passed validate, dry run, first apply and zero-row replay. Two resets reproduced the same student and event data. Reapplying the role migration created zero grants for imported instructors. The active development and production databases retained their existing records.
+
+## 2026-11-28 15:15 Asia/Damascus (UTC+03:00) - Add Points and standardize section tabs
+
+The owner requested a keyboard-first Points workspace with page recording, manual points and the Awqaf assessment from the pages microservice. Moved course management to Settings. Added fuzzy student and teacher selection, group teacher defaults, Tanzil Madani page lookup, numeric text inputs, and explicit keyboard progression through the range and date to Save. Persisted the selected instructor separately from the authenticated actor and retained the existing course and student memorization flows.
+
+The owner requested consistent line tabs after comparing Points, Attendance, and Settings. Shared the line navigation styling across those screens and Courses, with Base UI tab behavior for Points. Documented the workspace component and numeric entry conventions in `AGENTS.md`. In parallel, corrected 124 imported phone numbers beginning with 9 in the private seed and generator. Updated those same verified values in local development without resetting roster or history.
+
+Verified the entry flows and matching tabs on phone and desktop, including Arabic and English, selected end-page text and an exact retry after a failed response. Disposable PostgreSQL and real local HTTP sessions verified instructor override, scoped student lookups, idempotent writes, blank assessment marks and isolation from the attendance ledger. The seeded local server returned the 498-student roster and teacher choices. Railway publication remains outside the local work.
+
+## 2026-11-28 15:22 Asia/Damascus (UTC+03:00) - Label roster groups
+
+The owner identified the roster classification column as Group. The All students roster now uses Group in the desktop header, mobile row labels, and sort and filter menus. The selected-course roster uses Level for the enrollment field. The table keeps its existing URL state key.
+
+The browser regression checks both scopes and the localized labels with synthetic roster data.
+
+## 2026-11-28 15:40 Asia/Damascus (UTC+03:00) - Complete the local workbook history
+
+The owner asked to restore manual points, Awqaf assessments and named roster groups. The private version 1 seed now includes 80 manual point records and 35 assessments from Pages.xlsx. One duplicate was consolidated and 15 unresolved student matches remain in the reconciliation report. The two roster snapshots identified nine groups with 374 memberships. The workbooks did not establish a current teacher for any group. Imported groups allow one teacher to be assigned in Settings.
+
+Applied migration 027 and appended both datasets to local development. Reapplying each append command inserted zero rows and changed zero memberships. The authenticated local APIs returned the imported records and groups. The disposable PostgreSQL check exercised dry run, full apply, append replay and preservation of later group changes. The workbook files and reconciled records remain private.
+
+## 2026-11-28 15:40 Asia/Damascus (UTC+03:00) - Browse Points and simplify the student lists
+
+The owner requested saved lists for Pages, Manual points and Awqaf assessments with a fast Add flow. Each list now opens on saved records in server sequence order. Add opens a dedicated page and keeps the existing keyboard flow. Saving focuses the next student field, and Back returns to the list and reloads saved rows. An authenticated disposable API check verified teacher scope, instructor attribution, page corrections and exact retries.
+
+Settings and the unscoped notebook roster now default to active students. The activity selector exposes inactive and mixed lists, and Status appears in the mixed view. The Settings listing uses Group / حلقة. Birth year is omitted from both lists, and Location is omitted from Settings. The optional fields stay on student forms and profiles. Settings and Points feedback uses a shared nonmodal toast viewport with duplicate suppression and a three-toast limit. Local verification used synthetic browser records and the existing development stack.
+
+## 2026-11-28 16:20 Asia/Damascus (UTC+03:00) - Add a Teachers tab in Settings
+
+The owner requested a tab for the teacher roster after reconciling the workbook seed with development. The read-only directory lists imported instructors and teachers with accounts, including those with no assigned group. It shows assigned groups and whether access is active. The administrator-only directory is separate from teacher selection and account approval. The work is scoped to local development.
+
+The Bun and Rust gates passed. Browser checks covered Settings navigation, reload, and English and Arabic layouts. A signed-in development session showed 20 teachers, seven group assignments, and two teachers with approved access. The internal workbook import author is excluded from the directory.
+
+## 2026-11-28 16:40 Asia/Damascus (UTC+03:00) - Manage teacher profiles and course-owned groups
+
+The owner requested teacher contact profiles and direct group editing. Teachers now support creation, contact edits and confirmed removal. A removed teacher is archived, loses teacher access, and is cleared from current group assignments. Instructor attribution remains in the historical records. Opening a group shows the name, course and teacher editor. Membership changes use a searchable student selector. Group removal detaches memberships in the same transaction and preserves student records.
+
+Every group now has a required course foreign key. Applied migrations 028 and 029 to local development after saving a private checkpoint. The nine workbook groups use the closed Imported roster course because explicit course assignments are unavailable. The migration preserved 499 students, 5,159 events and the existing enrollments. A disposable PostgreSQL instance and signed-in Rust API verified teacher and group changes, mandatory course ownership and historical attribution. The old seed schema can supply the imported course automatically without editing workbook files. The work is scoped to local development.
+
+## 2026-11-28 17:02 Asia/Damascus (UTC+03:00) - Simplify account actions and add deletion
+
+The owner asked for action icons, removal of phone confirmation from the account editor, and account deletion. Save, reset password, disable access and delete now have localized icon labels. The sign-in phone is read-only. Terra implemented the native Rust deletion path and the orchestrator completed the interface and verification. Deletion removes the Auth identity and revokes access while retaining roster and notebook history. An administrator can link a new login to a retained student profile.
+
+`bun run verify` passed in a clean copy of the development branch. The desktop and mobile Roles tests exercised English and Arabic, cancellation and confirmed deletion. The native Rust account tests used disposable PostgreSQL to verify administrator authorization, session and connected access revocation, history retention, retries and student relinking. The restarted local development server passed health and rejected an unauthenticated deletion request. GitHub `main` still contains the Wartaq runtime and the Ashbal branch includes separate unpublished work. Production delivery remains pending.
+
+## 2026-11-28 17:00 Asia/Damascus (UTC+03:00) - Track course material receipts
+
+The owner asked for separate folder and Quran juz receipts and a date for each on Student information. Course administrators can mark or clear each item independently. The server saves the Damascus calendar date, preserves existing dates on repeated checks and scopes receipts to the enrollment. Student information shows each item in its course. The course workbook and selective backup version 16 preserve the new dates. Earlier handbook flags have no dated item mapping, so the new fields start blank.
+
+Applied migration 030 to the local stack and confirmed unchanged student, enrollment and event counts. Signed-in Chromium verified both receipt writes, distinct dates, clearing one item, reload and 320px Arabic readback on the Rust web server with synthetic Postgres records. Targeted Node and Rust requests verified role restrictions, invalid inputs, exact retries and stale edit rejection. The Excel and versioned transfer checks passed. Bun verification passed with 159 tests. The full browser run passed 276 cases, and the three affected checks passed after the receipt layout and browser assertions were corrected. The optional broader SQL suites encountered a groups_teacher_id_fkey fixture cleanup failure.
+
+Railway publication remains paused for the rebrand branch. Receipt changes were verified separately from concurrent course Points edits in the shared checkout.
+
+## 2026-11-28 17:09 Asia/Damascus (UTC+03:00) - Replace the course Grades view with Points
+
+The owner requested the Points tally from pages-micro-service in place of theory and practical grades. Course Points totals credited pages at 10 each, manual points at their saved value and Awqaf assessments at 300 each. The factors can be changed for the current view and its Excel download. Staff choose Course credit when recording new activity. Earlier unassigned events remain in the general Points history. Old Grades links open Points. Student details and daily attendance exports now open from Manage students. Stored grades and pending edit recovery remain available for compatibility.
+
+Bun verification passed in an isolated copy. Twelve focused browser cases passed against the combined development branch, including English and Arabic, mobile navigation, exports, history and retry. A signed-in Rust API with disposable PostgreSQL verified course isolation, page corrections, access, closure and exact retries. The local development server passed health and recognized the restricted tally route. Railway publication remains paused for the rebrand branch.
+
+## 2026-11-28 17:41 Asia/Damascus (UTC+03:00) - Remove Birth year from the Students roster
+
+The owner asked to remove Birth year from the Students roster. Removed the selected-course column and its sort and filter options, kept older roster URLs usable, and gave Courses the freed space on phones. Student information and edit forms retain the birth year.
+
+`bun run verify` passed with 159 tests. Focused Playwright checks passed on desktop and mobile in English and Arabic, including stale roster links, mobile layout, exports and profile readback. The broader desktop table check passed in a single-worker rerun after timing out during concurrent verification. The local development server served the updated roster module. Railway publication of the rebrand remains paused.
+
+## 2026-11-28 17:48 Asia/Damascus (UTC+03:00) - Enroll students on their first course record
+
+The owner requested a course setting for manual enrollment or automatic enrollment on first record. Automatic courses show eligible active students without saving memberships on read. The first valid course record atomically saves the membership and captures the roster level. Explicit withdrawals and closed courses still block new course records.
+
+The isolated Bun gate and 30 desktop/mobile course browser cases passed. Signed-in Rust and disposable PostgreSQL checks covered read-only eligibility, authorization, stale writes, exact retries, attendance, Points and version 17 backup restoration. Applied migration 031 to the local stack with unchanged student, enrollment and event counts. The restarted Rust service passed health and the local frontend served the new control. The bootstrap login did not verify the running local catalog. The owner requested the current local branch and no Railway publication.
+
+## 2026-11-28 17:52 Asia/Damascus (UTC+03:00) - Group the course Students roster
+
+The owner requested a grouped view and a direct move action from the course Students page. Added a linkable By group tab with one expanded group at a time. Reused the course roster table and its search and filters. Administrators can move students to another group in the selected course or make them unassigned. Teachers see groups for their active assigned students. Cross-course transfers remain available in Settings.
+
+Verified the requested local URL in English desktop and Arabic at 320 px, including switching views, opening and cancelling the move dialog, and reload. Synthetic browser checks also exercised failed moves, focus restoration and persistence. Signed-in Rust requests on disposable PostgreSQL proved role scope, same-course enforcement, teacher access after transfer, and preservation of enrollment level, receipts, scores and attendance history. The local roster check made no membership changes. Railway publication remains paused for the rebrand branch.
+
+## 2026-11-28 17:49 Asia/Damascus (UTC+03:00) - Collapse consecutive Quran pages into ranges
+
+The owner requested arrow ranges across the site. Course memorization, student memorization and Points now show consecutive pages as `596 → 604`. Student history expands a range for individual credit changes and removals. Points combines adjacent records with matching display details, including across pagination. The course report keeps distinct page counts.
+
+`bun run verify` passed with 159 tests in an isolated checkout. The full synthetic Chromium suite passed 263 cases with seven skips. The 14 affected browser cases covered desktop and phone in English and Arabic, including a 320px layout, exact per-page correction targeting and range continuity across Points pagination. The local development server served the updated modules. The isolated fix branch keeps concurrent staged work out of this commit. Railway publication remains paused for the rebrand branch, which contains the unpublished memorization and Points prerequisites.
+
+## 2026-11-28 17:52 Asia/Damascus (UTC+03:00) - Coordinate parallel agents
+
+The owner requested a short coordination note after concurrent changes overlapped in the shared checkout. AGENTS.md assigns file ownership across threads, queues overlapping edits, gives data-writing checks separate test databases, and assigns Git operations to one orchestrator.
+
+The Bun verification gate passed in an isolated clone. The change stays local under the rebrand publication pause.
+
+## 2026-11-28 18:09 Asia/Damascus (UTC+03:00) - Update release fixtures for groups and course settings
+
+The combined release made student inserts create a roster group, added its workspace notification, and returned the new course enrollment mode. The database suites now remove their synthetic groups before deleting teachers and check the current course and notification contracts. The legacy student-name migration test applies the receipt columns read by the reference handler and verifies backup version 16.
+
+Disposable PostgreSQL reproduced the original failures. The affected course and notification tests passed after the fixture changes, and the student-name and session tests passed with their updated schema and cleanup.
+
+## 2026-11-28 18:15 Asia/Damascus (UTC+03:00) - Prepare the combined Ashbal release
+
+The owner requested publication of the completed local features and the current workbook and database data after the roster search, group views and course autofill work finished. The release includes the Ashbal interface, student and group management, course materials and enrollment modes, Points and memorization, and both production fixes.
+
+The validated workbook seed IDs matched the current local data. Restored a pre-release Railway backup in isolated PostgreSQL 18 and verified a rollback rehearsal and a committed transfer. The transfer preserves the production administrator, imports the current application records with their stable IDs and ledger sequence, and compares every transferred row before commit. The private workbooks, seed, archives and local identity remain outside Git. Production verification follows the exact main deployment with Wait for CI.
+
+## 2026-11-28 18:41 Asia/Damascus (UTC+03:00) - Fix release CI for sign-in layout and runtime parity
+
+Both failed browser shards showed the phone sign-in controls wrapping below the Ashbal logo at 320 px. Keep the sign-in header and its controls on one row at narrow widths, with room for the native theme selector. The failed image job compared the Rust teacher directory with the legacy Node response. The parity test now compares their shared response exactly and separately checks the Rust directory, including group names and Administrator exclusion.
+
+Linux Chromium passed 12 repeated sign-in checks across both projects and languages. The built Rust web binary passed the 12 API and transport integration tests on disposable PostgreSQL and the signed-in offline browser sync test.
+
 ## 2026-11-28 18:59 Asia/Damascus (UTC+03:00) - Add Ashbal sign-in for Masjid Attendance
 
 The owner requested the Ashbal side of desktop sign-in and an integration guide. The Rust OAuth provider registers a public native client with a fixed loopback callback path and mandatory S256 PKCE. The browser asks for approval on each attempt. Ashbal returns a five-minute identity grant after consent from an approved account with completed setup. The grant is tied to the Ashbal session and can read only the account ID and display name. The [desktop OAuth guide](attendance-app-oauth.md) documents the Electron request, callback validation and identity lookup.
 
 The Chromium integration used the release Rust binary and disposable PostgreSQL. It passed signed-out phone entry, narrow Arabic and wide English layouts, approval and decline through a real loopback callback, invalid redirect and verifier rejection, stale consent rejection, one-time code exchange, token audience isolation and grant withdrawal. The existing MCP integration and Rust/Better Auth OAuth interoperability tests passed against the same disposable database. Railway deployment and live smoke verification follow the main merge. The desktop client implementation is a separate change in its repository.
+
+The branch incorporated the Ashbal release at `a6b99bb` after it landed on main. The Chromium sign-in, MCP and interoperability checks passed again with the merged release binary and a fresh database migrated through 031.

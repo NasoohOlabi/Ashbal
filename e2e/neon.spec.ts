@@ -265,7 +265,7 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
     .getByRole('button', { name: 'present', exact: true })
     .click()
   await expect(page.getByText('Saved on this device. Waiting to sync.')).toBeVisible()
-  await expect(page.getByText('Changes accepted by Wartaq.')).toBeVisible()
+  await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
   expect(events[users[0].id]).toHaveLength(1)
   expect(attempts.get(events[users[0].id][0].id)).toBe(2)
   const sessionDate = '2026-11-18'
@@ -277,7 +277,7 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
   await dialog.getByLabel('Note', { exact: true }).fill('Synthetic attendance note')
   await dialog.getByRole('button', { name: 'Save note' }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByText('Changes accepted by Wartaq.')).toBeVisible()
+  await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
   expect(events[users[0].id]).toHaveLength(2)
   expect(attempts.get(events[users[0].id][1].id)).toBe(2)
   expect(events[users[0].id].map(({ payload }) => payload).slice(1)).toEqual([
@@ -314,7 +314,7 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
   expect(sessionRequests).toBe(sessionsBeforeRefresh)
   await clickAccountAction(page, 'Profile settings')
   await clickAccountAction(page, 'Sign out')
-  await expect(page.locator('.wartaq-home h1')).toBeVisible()
+  await expect(page.locator('.ashbal-home h1')).toBeVisible()
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.getByLabel('Phone number').fill(users[1].phone)
   await page.getByLabel('Password').fill('synthetic-password')
@@ -656,9 +656,9 @@ test('unconfirmed sign-out hides private records and offers a retry', async ({ p
   await clickAccountAction(page, 'Sign out')
   await expect(page.getByRole('alert')).toContainText('Could not confirm sign-out')
   await expect(page.getByText('Alpha Student')).toHaveCount(0)
-  await expect(page.locator('.wartaq-home')).toHaveCount(0)
+  await expect(page.locator('.ashbal-home')).toHaveCount(0)
   await page.getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.locator('.wartaq-home h1')).toBeVisible()
+  await expect(page.locator('.ashbal-home h1')).toBeVisible()
   expect(attempts).toBe(2)
 })
 
@@ -813,7 +813,7 @@ test('successive marks queue individually while the first delivery is held', asy
       records[1].event.id,
       records[2].event.id,
     ])
-    await expect(page.getByText('Changes accepted by Wartaq.')).toBeVisible()
+    await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
     await page.reload()
     await expect(
       page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),

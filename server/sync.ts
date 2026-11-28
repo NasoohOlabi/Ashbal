@@ -18,7 +18,7 @@ function listenForChanges(databaseUrl: string, invalidate: (hint?: 'ledger') => 
     while (!stop.signal.aborted) {
       const client = new Client({
         connectionString: databaseUrl,
-        application_name: 'wartaq-workspace-listener',
+        application_name: 'ashbal-workspace-listener',
         connectionTimeoutMillis: 10000,
         query_timeout: 10000,
         keepAlive: true,

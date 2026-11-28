@@ -29,6 +29,7 @@ import {
   enrollmentAssignmentSchema,
   enrollmentMembershipSchema,
   enrollmentHandbookSchema,
+  enrollmentMaterialsSchema,
   enrollmentGradesSchema,
   gradeDecisionInputSchema,
   studentProfileVersionSchema,
@@ -79,10 +80,11 @@ const eventRow = z.object({
   received_at: z.date(),
   payload: z.unknown(),
 })
-// Contact retry receipts stay in the ledger without entering any attendance or note projection.
+// Memorization has its own projection. Contact retry receipts are also internal.
 const visibleLedgerEvent = `(e.payload->>'kind' = 'contact_receipt'
   AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint')
-  AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE`
+  AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE
+  AND (e.payload->>'kind' IN ('memorization', 'memorization_receipt', 'memorization_correction', 'manual_points', 'cst')) IS NOT TRUE`
 
 function numericLevel(value: string) {
   const normalized = value
@@ -119,6 +121,7 @@ async function courseBoard(
     ${teacher.role === 'administrator' ? 'ce.practical::float8' : 'NULL::float8'} AS practical,
     ${teacher.role === 'administrator' ? 'ce.theory::float8' : 'NULL::float8'} AS theory,
     ${teacher.role === 'administrator' ? 'ce.notes' : "''::text"} AS notes, ce.active, ce.handbook_received AS "handbookReceived",
+    ce.folder_received_on::text AS "folderReceivedOn", ce.quran_juz_received_on::text AS "quranJuzReceivedOn",
     ce.teacher_id AS "teacherId", (SELECT name FROM teachers WHERE id = ce.teacher_id) AS "teacherName",
     ${teacher.role === 'administrator' ? 'ce.grade_decisions' : "'[]'::jsonb"} AS "gradeDecisions"
     FROM course_enrollments ce JOIN students s ON s.id = ce.student_id WHERE ${scope} ORDER BY ce.id FOR SHARE OF ce`,
@@ -492,6 +495,21 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
       status.open,
     ])
     if (!result.rowCount) throw new HttpError(400)
+    return { saved: true }
+  } else if (path === '/api/admin/enrollments/materials') {
+    const value = enrollmentMaterialsSchema.parse(body)
+    const column = value.item === 'folder' ? 'folder_received_on' : 'quran_juz_received_on'
+    const current = await db.query(
+      `SELECT ${column} IS NOT NULL AS received FROM course_enrollments WHERE id = $1 FOR UPDATE`,
+      [value.id],
+    )
+    if (!current.rowCount) throw new HttpError(400)
+    if (z.boolean().parse(current.rows[0].received) !== value.received) {
+      await db.query(
+        `UPDATE course_enrollments SET ${column} = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1`,
+        [value.id, value.received],
+      )
+    }
     return { saved: true }
   } else if (path === '/api/admin/enrollments/handbook') {
     const value = enrollmentHandbookSchema.parse(body)
@@ -868,6 +886,7 @@ export function createHandler(
         '/api/admin/enrollments/grades',
         '/api/admin/enrollments/decision',
         '/api/admin/enrollments/handbook',
+        '/api/admin/enrollments/materials',
         '/api/admin/students/enroll',
       ].includes(path)
     )
@@ -897,6 +916,7 @@ export function createHandler(
         '/api/admin/enrollments/grades',
         '/api/admin/enrollments/decision',
         '/api/admin/enrollments/handbook',
+        '/api/admin/enrollments/materials',
         '/api/admin/students/enroll',
       ].includes(path) &&
         request.method !== 'POST') ||
@@ -925,6 +945,7 @@ export function createHandler(
         '/api/admin/enrollments/grades',
         '/api/admin/enrollments/decision',
         '/api/admin/enrollments/handbook',
+        '/api/admin/enrollments/materials',
         '/api/admin/students/enroll',
       ].includes(path) &&
         request.method !== 'GET')

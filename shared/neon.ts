@@ -48,7 +48,11 @@ export const teacherStudentUpdateSchema = teacherStudentFieldsSchema
     ({ firstName, lastName }) => [firstName, lastName].filter(Boolean).join(' ').length <= 200,
   )
 export type NeonRosterStudent = z.infer<typeof neonStudentSchema>
-export const courseInputSchema = z.object({ id: z.uuid(), name: z.string().trim().min(1).max(200) })
+export const courseInputSchema = z.object({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(200),
+  requiresEnrollment: z.boolean().optional(),
+})
 const percentage = z.number().min(0).max(100)
 export const courseSettingsSchema = z.strictObject({
   id: z.uuid(),
@@ -57,6 +61,7 @@ export const courseSettingsSchema = z.strictObject({
   theoryMinimum: percentage,
 })
 export const courseSchema = courseInputSchema.extend({
+  requiresEnrollment: z.boolean().default(true),
   open: z.boolean().default(true),
   attendanceMinimum: percentage.default(70),
   practicalMinimum: percentage.default(80),
@@ -83,9 +88,18 @@ export const enrollmentSchema = z.object({
   practical: z.number().min(0).max(100).nullable(),
   theory: z.number().min(0).max(100).nullable(),
   active: z.boolean().default(true),
+  provisional: z.boolean().optional(),
   handbookReceived: z.boolean().default(false),
+  folderReceivedOn: z.iso.date().nullable().default(null),
+  quranJuzReceivedOn: z.iso.date().nullable().default(null),
   notes: z.string().default(''),
   gradeDecisions: z.array(gradeDecisionSchema).default([]),
+})
+export const enrollmentMaterialsSchema = z.strictObject({
+  id: z.uuid(),
+  studentId: z.uuid().optional(),
+  item: z.enum(['folder', 'quranJuz']),
+  received: z.boolean(),
 })
 export const enrollmentHandbookSchema = z.strictObject({
   id: z.uuid(),
@@ -238,6 +252,20 @@ export const neonAdminBoardSchema = z.object({
     }),
   ),
   teachers: z.array(z.object({ teacherId: z.uuid(), name: z.string(), active: z.boolean() })),
+  teacherDirectory: z
+    .array(
+      z.object({
+        teacherId: z.uuid(),
+        name: z.string(),
+        phone: z.string().nullable().default(null),
+        email: z.string().nullable().default(null),
+        notes: z.string().nullable().default(null),
+        groups: z.array(z.string()),
+        approvedAccess: z.boolean(),
+        rosterOnly: z.boolean().default(false),
+      }),
+    )
+    .default([]),
   students: z.array(
     z.object({
       studentId: z.uuid(),

@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "workspaces": {
     "": {
-      "name": "wartaqi",
+      "name": "ashbal",
       "dependencies": {
         "@base-ui/react": "1.9.0",
         "@better-auth/cimd": "1.7.25",

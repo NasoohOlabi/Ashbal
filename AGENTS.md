@@ -1,6 +1,6 @@
-# wartaqi
+# ashbal
 
-Implementation and public publication were authorized on 2026-11-13. Preserve historical prototype `2d8fbe5`. Railway replacement of Neon was requested on 2026-11-15: read `docs/railway-setup.md` for current deployment, data transfer and access management; preserve `backup/neon-current-2026-11-15` at `77cedae`; `docs/implementation-plan.md` tracks delivery. Local and synthetic tests never prove live provider behavior.
+Ashbal deploys from `NasoohOlabi/Ashbal` to `https://ashbal.up.railway.app`. Read `docs/railway-setup.md` for deployment, data transfer and access management. Preserve the source prototype `2d8fbe5` and the source repository's recovery branch `backup/neon-current-2026-11-15` at `77cedae`. `docs/implementation-plan.md` tracks delivery. Local and synthetic tests never prove live provider behavior.
 
 Independent attendance and tagged-note app. React/TypeScript + Vite frontend, Rust web server with Better Auth-compatible sessions, OAuth and Railway Postgres. Auth tables retain the `neon_auth` schema name for compatibility. Six application tables serve roles, roster and courses: `app_accounts` maps Auth identities to Administrator, Teacher or Student, alongside `teachers`, `students`, `courses`, `course_enrollments` and append-only `events`. Read `docs/courses.md` before changing enrollment or course attendance semantics. Add no further tables without a concrete requirement. Students receive only their own projected attendance, never notes or raw events. Role approval is server-owned; signup grants no application access. Database credentials and signing secrets stay server-side and private local environment. Read `docs/architecture.md` before changing event semantics or retries.
 
@@ -10,21 +10,25 @@ Teacher access and student profile fields are documented in `docs/assigned-roste
 
 For role approval, roster import or access withdrawal, follow the private-input CLI in `docs/railway-setup.md`.
 
-Use PowerShell, Bun 1.3.0 for dependencies, and Node.js 24 with npm 11 for scripts. No worktrees without asking. Keep responses concise. This file is the canonical instruction source for every agent; host-specific instruction files only point here.
+Use PowerShell and Bun 1.3.0 for dependencies and tooling commands. Keep Node.js 24 available for development tools that require it. No worktrees without asking. Keep responses concise. This file is the canonical instruction source for every agent; host-specific instruction files only point here.
 
 ## Agent routing
 
 The orchestrator scopes tasks, reviews diffs, runs gates and owns final commits/publication. Delegate every new feature implementation to a `gpt-6.1-terra` sub-agent with bounded acceptance criteria and explicit file ownership. If Terra is unavailable, report it; do not silently substitute. Workers implement and verify their unit without spawning further workers or committing shared state; the orchestrator stages and commits serially. Independent workers use disjoint files in this checkout. Small integration fixes and repository tooling can be completed by the orchestrator. Read only the relevant feature map and source; avoid rereading all docs or launching duplicate reviews.
 
+**Shared-checkout coordination.** Declare file ownership before editing. Queue tasks that touch the same file behind its current owner, including the work log. Give each task its own test database when verification writes data. Assign one orchestrator per checkout across all threads to switch branches, stage, commit and push. Before each commit, inspect the shared index and stage only the task's paths or hunks.
+
 Prefer mobile-first, page-oriented navigation: list pages open on saved records, and add/edit, membership and grading actions lead to separate destinations. Keep each page focused, avoid repeated role labels and generic introductory text, and keep the course list's row actions visible on phones.
 
 Use available horizontal space for related controls and panels. Share a row when they fit naturally, then wrap on narrow screens. During UI verification, check wide desktop and narrow phone widths in English and Arabic for stranded controls, wasted rows, and horizontal overflow.
 
-Prefer familiar icons for buttons such as Export. Give icon buttons a localized accessible name, a tooltip, and a 44px touch target. If the icon may be unclear on its own, ask the user whether they prefer an icon or a text label.
+Use familiar icon-only buttons by default, including Back and Export. Give each icon button a localized accessible name, a localized tooltip, and a touch target of at least 44 by 44 pixels. Mirror directional icons in right-to-left layouts. Show text inside a button when the owner explicitly asks for it. Keep names visible on links and controls that identify a record or destination.
+
+Use Base UI and the existing workspace components for interaction. Reuse `src/WorkspaceSections.tsx` for the shared line style on section navigation and tabs. Reuse `WorkspacePageHeader`, panels, and existing action styles for workspace screens. Use text-style inputs with a numeric input mode and explicit validation for numeric entry.
 
 ## Validation and safety
 
-- Run `npm run verify` before completing any repository change. For UI changes use `.agents/skills/verify-halaqa/SKILL.md` and the affected feature map. Run `npm run verify:release` before stable promotion/publication. Fix failed checks; document provider checks that cannot run locally.
+- Run `bun run verify` before completing any repository change. For UI changes use `.agents/skills/verify-halaqa/SKILL.md` and the affected feature map. Run `bun run verify:release` before stable promotion/publication. Fix failed checks; document provider checks that cannot run locally.
 - Append events only. Teacher transport permits GET and POST. Corrections reference existing event IDs. Projection uses database sequence order, never device clocks.
 - Attendance choices and totals are Present, Absent and Excused. Project legacy early/late marks as Present while preserving original event payloads and exact retry identity.
 - Parse external data with Zod. Use named payload variants and derive types from schemas. Single quotes, no semicolons; React functions and hooks; Tailwind for the teacher UI.

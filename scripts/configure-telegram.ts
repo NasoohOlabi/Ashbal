@@ -8,7 +8,7 @@ const commands = [
   ['cancel', 'Cancel the current action', 'إلغاء الإجراء الحالي'],
   ['language', 'Switch between English and Arabic', 'تبديل اللغة بين العربية والإنجليزية'],
   ['help', 'Show help', 'عرض المساعدة'],
-  ['unlink', 'Disconnect my Wartaq account', 'فصل حسابي في وارتق'],
+  ['unlink', 'Disconnect my Ashbal account', 'فصل حسابي في أشبال'],
 ]
 const responseSchema = z.object({ ok: z.literal(true) })
 async function configure(method: string, input: Record<string, unknown>) {
@@ -27,6 +27,9 @@ async function configure(method: string, input: Record<string, unknown>) {
   throw new Error(`Telegram could not apply ${method}.`)
 }
 
+await configure('setMyName', { name: 'أشبال' })
+await configure('setMyName', { language_code: 'en', name: 'Ashbal' })
+
 for (const lang of ['', 'ar']) {
   const ar = lang === 'ar'
   await configure('setMyCommands', {
@@ -37,14 +40,14 @@ for (const lang of ['', 'ar']) {
   await configure('setMyShortDescription', {
     language_code: lang,
     short_description: ar
-      ? 'دفتر وارتق للحضور والطلاب والدورات.'
-      : 'Your Wartaq notebook for attendance, students and courses.',
+      ? 'دفتر أشبال للحضور والطلاب والدورات.'
+      : 'Your Ashbal notebook for attendance, students and courses.',
   })
   await configure('setMyDescription', {
     language_code: lang,
     description: ar
-      ? 'اكتب سؤالك عن استخدام وارتق مباشرةً في المحادثة. يمكن لمسؤولي وارتق مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك. اضغط على بدء لتسجيل الدخول، ثم استخدم الأزرار للحضور والطلاب والدورات. يرى الطالب سجل حضوره فقط.'
-      : 'Type a question about using Wartaq directly in the chat. Administrators may review assistant questions and replies for three days to support the service. Leave personal details out of questions. Tap Start to sign in, then use the buttons for attendance, students or courses. Students can check their own attendance.',
+      ? 'اكتب سؤالك عن استخدام أشبال مباشرةً في المحادثة. يمكن لمسؤولي أشبال مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك. اضغط على بدء لتسجيل الدخول، ثم استخدم الأزرار للحضور والطلاب والدورات. يرى الطالب سجل حضوره فقط.'
+      : 'Type a question about using Ashbal directly in the chat. Administrators may review assistant questions and replies for three days to support the service. Leave personal details out of questions. Tap Start to sign in, then use the buttons for attendance, students or courses. Students can check their own attendance.',
   })
 }
 await configure('setChatMenuButton', { menu_button: { type: 'commands' } })

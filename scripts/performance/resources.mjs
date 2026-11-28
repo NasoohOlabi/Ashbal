@@ -23,8 +23,8 @@ async function containerSnapshot(container) {
 }
 
 export async function sampleResources() {
-  const web = process.env.WARTAQ_PERF_WEB
-  const database = process.env.WARTAQ_PERF_DB
+  const web = process.env.ASHBAL_PERF_WEB
+  const database = process.env.ASHBAL_PERF_DB
   const samples = []
   let stopped = false
   let timer

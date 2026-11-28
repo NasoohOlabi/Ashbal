@@ -35,7 +35,7 @@ export function ApplicationEntry() {
     <Suspense
       fallback={
         <p role="status" lang="ar" dir="rtl">
-          جارٍ تحميل مسودات وارتق…
+          جارٍ تحميل مسودات أشبال…
         </p>
       }
     >

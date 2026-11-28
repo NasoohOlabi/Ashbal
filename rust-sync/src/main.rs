@@ -7,6 +7,7 @@ mod auth_get_session;
 mod auth_invitation_profile;
 mod auth_profile;
 mod auth_sign_in;
+mod automatic_enrollment;
 mod catalog;
 mod catalog_legacy;
 mod credentials;
@@ -22,6 +23,7 @@ mod mcp_notebook;
 mod mcp_operations;
 mod mcp_tools;
 mod mcp_workbook;
+mod memorization;
 mod notebook_focus;
 mod notebook_history;
 mod notebook_student;
@@ -131,7 +133,7 @@ async fn listen(database_url: String, io: SocketIo) {
             let mut config: tokio_postgres::Config = database_url.parse()?;
             let url = url::Url::parse(&database_url)?;
             if !url.query_pairs().any(|(key, _)| key == "application_name") {
-                config.application_name("wartaq-rust-workspace-listener");
+                config.application_name("ashbal-rust-workspace-listener");
             }
             let (client, mut connection) =
                 tokio::time::timeout(Duration::from_secs(10), config.connect(NoTls)).await??;

@@ -57,11 +57,11 @@ afterAll(async () => {
     `wartaq:invite-message:${expiredRequestId}:${userId}`,
   ])
   if (peerUserId) await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [peerUserId])
-  await pool.query('DELETE FROM teachers WHERE id = $1', [peerTeacherId])
   if (peerUserId) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [peerUserId])
   await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [userId])
   await pool.query('DELETE FROM students WHERE id IN ($1, $2)', [studentId, peerId])
-  await pool.query('DELETE FROM teachers WHERE id = $1', [teacherId])
+  await pool.query('DELETE FROM groups WHERE teacher_id IN ($1, $2)', [teacherId, peerTeacherId])
+  await pool.query('DELETE FROM teachers WHERE id IN ($1, $2)', [teacherId, peerTeacherId])
   if (userId) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [userId])
   await pool.end()
 })

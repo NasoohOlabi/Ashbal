@@ -764,7 +764,7 @@ mod tests {
             map_success(
                 &append.response,
                 json!({"private":true}),
-                "https://wartaq.example"
+                "https://ashbal.example"
             )
             .unwrap(),
             json!({"saved":1})
@@ -786,7 +786,7 @@ mod tests {
             {"id":"event-a","payload":{"kind":"attendance","studentId":"student","enrollmentId":"entry","date":"2026-11-27"}},
             {"id":"event-b","payload":{"kind":"reversal","targetId":"event-a"}}
         ]});
-        let result = map_success(&request.response, snapshot, "https://wartaq.example").unwrap();
+        let result = map_success(&request.response, snapshot, "https://ashbal.example").unwrap();
         assert_eq!(result["total"], 2);
         assert_eq!(result["records"][0]["target"]["id"], "event-a");
         assert_eq!(result["records"][1]["undone"], true);

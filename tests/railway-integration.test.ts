@@ -35,6 +35,7 @@ afterAll(async () => {
   await pool.query('DELETE FROM course_enrollments WHERE id = $1', [enrollmentId])
   await pool.query('DELETE FROM courses WHERE id = $1', [courseId])
   await pool.query('DELETE FROM students WHERE id = $1', [studentId])
+  await pool.query('DELETE FROM groups WHERE teacher_id = $1', [teacherId])
   await pool.query('DELETE FROM teachers WHERE id = $1', [teacherId])
   await pool.end()
 })

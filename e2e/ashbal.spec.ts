@@ -6,7 +6,7 @@ async function checkLayout(page: Page) {
     true,
   )
   const small = await page
-    .locator('.wartaq-drafts button:visible, .wartaq-drafts select:visible')
+    .locator('.ashbal-drafts button:visible, .ashbal-drafts select:visible')
     .evaluateAll((elements) =>
       elements
         .filter((element) => {
@@ -19,7 +19,7 @@ async function checkLayout(page: Page) {
   expect(
     await page
       .locator(
-        '.wartaq-drafts input:visible, .wartaq-drafts select:visible, .wartaq-drafts textarea:visible',
+        '.ashbal-drafts input:visible, .ashbal-drafts select:visible, .ashbal-drafts textarea:visible',
       )
       .evaluateAll((elements) =>
         elements.every((element) => parseFloat(getComputedStyle(element).fontSize) >= 16),
@@ -28,7 +28,7 @@ async function checkLayout(page: Page) {
 }
 
 for (const design of ['a', 'b']) {
-  test(`Wartaq ${design} draft supports local bilingual attendance and notes`, async ({
+  test(`Ashbal ${design} draft supports local bilingual attendance and notes`, async ({
     page,
   }, testInfo) => {
     const external: string[] = []
@@ -39,7 +39,7 @@ for (const design of ['a', 'b']) {
     })
     await page.goto(`/?design=${design}`)
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
-    await expect(page.locator('.wartaq-drafts')).toBeVisible()
+    await expect(page.locator('.ashbal-drafts')).toBeVisible()
     await page.evaluate(() => document.fonts.ready)
     await page.getByRole('button', { name: 'English', exact: true }).click()
     if (design === 'a')
@@ -85,14 +85,14 @@ for (const design of ['a', 'b']) {
     }
     await page.getByRole('button', { name: 'العربية', exact: true }).click()
     await page.setViewportSize({ width: 1440, height: 1040 })
-    await mkdir('.artifacts/wartaq', { recursive: true })
+    await mkdir('.artifacts/ashbal', { recursive: true })
     await page.screenshot({
-      path: `.artifacts/wartaq/${design}-notebook-${testInfo.project.name}.png`,
+      path: `.artifacts/ashbal/${design}-notebook-${testInfo.project.name}.png`,
       fullPage: true,
     })
     await page.setViewportSize({ width: 390, height: 844 })
     await page.screenshot({
-      path: `.artifacts/wartaq/${design}-mobile-${testInfo.project.name}.png`,
+      path: `.artifacts/ashbal/${design}-mobile-${testInfo.project.name}.png`,
       fullPage: true,
     })
     if (design === 'a') {
@@ -100,7 +100,7 @@ for (const design of ['a', 'b']) {
       await checkLayout(page)
       await page.setViewportSize({ width: 1440, height: 1040 })
       await page.screenshot({
-        path: `.artifacts/wartaq/a-welcome-${testInfo.project.name}.png`,
+        path: `.artifacts/ashbal/a-welcome-${testInfo.project.name}.png`,
         fullPage: true,
       })
       await page.getByRole('button', { name: 'العناصر', exact: true }).click()
@@ -117,14 +117,14 @@ for (const design of ['a', 'b']) {
   })
 }
 
-test('Wartaq review switch keeps language and isolates the real notebook', async ({ page }) => {
+test('Ashbal review switch keeps language and isolates the real notebook', async ({ page }) => {
   await page.goto('/?design=a')
   await page.getByRole('button', { name: 'English', exact: true }).click()
   await page.getByRole('button', { name: 'B / Midad', exact: true }).click()
   await expect(page).toHaveURL(/design=b/)
-  await expect(page.locator('.wartaq-b')).toBeVisible()
+  await expect(page.locator('.ashbal-b')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await page.getByRole('link', { name: 'Return to Wartaq' }).click()
-  await expect(page.locator('.wartaq-drafts')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Return to Ashbal' }).click()
+  await expect(page.locator('.ashbal-drafts')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
 })

@@ -1,0 +1,268 @@
+import { Save, Trash2, UserRoundPlus, X } from 'lucide-react'
+import { useState } from 'react'
+import type { z } from 'zod'
+import { neonAdminBoardSchema } from '../shared/neon'
+import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { WorkspacePageHeader } from './WorkspacePageHeader'
+import type { RosterTeacherView } from './queryState'
+
+type Teacher = z.infer<typeof neonAdminBoardSchema>['teacherDirectory'][number]
+type Navigate = (mode: RosterTeacherView, id?: string) => void
+type SaveRequest = (path: string, body: unknown) => Promise<boolean>
+
+export function TeacherProfiles({
+  teachers,
+  teacherId,
+  mode,
+  onNavigate,
+  save,
+  busy,
+  offline,
+  ar,
+}: {
+  teachers: Teacher[]
+  teacherId: string
+  mode: RosterTeacherView
+  onNavigate: Navigate
+  save: SaveRequest
+  busy: boolean
+  offline: boolean
+  ar: boolean
+}) {
+  const teacher = teachers.find((item) => item.teacherId === teacherId)
+  const t = (en: string, arabic: string) => (ar ? arabic : en)
+  if (mode === 'list')
+    return (
+      <section className="panel role-section">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="title">{t('Teachers', 'المعلمون')}</h2>
+          <button
+            className="icon-button"
+            disabled={offline}
+            onClick={() => onNavigate('new')}
+            aria-label={t('Add teacher', 'إضافة معلم')}
+            title={t('Add teacher', 'إضافة معلم')}
+          >
+            <UserRoundPlus size={22} aria-hidden="true" />
+          </button>
+        </div>
+        <table className="mobile-record-table role-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('Name', 'الاسم')}</th>
+              <th scope="col">{t('Phone', 'الهاتف')}</th>
+              <th scope="col">{t('Groups', 'المجموعات')}</th>
+              <th scope="col">{t('Access', 'الوصول')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {teachers.map((item) => (
+              <tr key={item.teacherId}>
+                <td dir="auto" data-label={t('Name', 'الاسم')}>
+                  <button
+                    className="roster-groups-link"
+                    onClick={() => onNavigate('edit', item.teacherId)}
+                  >
+                    {item.name}
+                  </button>
+                </td>
+                <td dir="auto" data-label={t('Phone', 'الهاتف')}>
+                  {item.phone || '—'}
+                </td>
+                <td dir="auto" data-label={t('Groups', 'المجموعات')}>
+                  {item.groups.join(ar ? '، ' : ', ') || '—'}
+                </td>
+                <td data-label={t('Access', 'الوصول')}>
+                  {item.approvedAccess
+                    ? t('Approved access', 'وصول معتمد')
+                    : t('No active access', 'لا وصول نشط')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!teachers.length && <p>{t('No teachers.', 'لا يوجد معلمون.')}</p>}
+      </section>
+    )
+  const backLabel =
+    mode === 'remove'
+      ? t('Back to teacher', 'العودة إلى المعلم')
+      : t('Back to teachers', 'العودة إلى المعلمين')
+  const back = () => onNavigate(mode === 'remove' ? 'edit' : 'list', teacherId)
+  if (mode !== 'new' && !teacher)
+    return (
+      <WorkspacePageHeader
+        title={t('Teacher unavailable', 'المعلم غير متاح')}
+        parent={<WorkspaceBackButton label={backLabel} onClick={back} />}
+      />
+    )
+  if (mode === 'remove' && teacher)
+    return (
+      <>
+        <WorkspacePageHeader
+          title={t('Remove teacher', 'إزالة المعلم')}
+          parent={<WorkspaceBackButton label={backLabel} onClick={back} />}
+        />
+        <section className="panel role-section">
+          <p>
+            {t('Remove', 'إزالة')} <strong dir="auto">{teacher.name}</strong>?
+          </p>
+          <p>
+            {t(
+              'Current group links will be cleared. History will be kept.',
+              'ستُزال روابط المجموعات الحالية وسيُحتفظ بالسجل.',
+            )}
+          </p>
+          <button
+            className="primary icon-button"
+            disabled={busy || offline}
+            aria-label={t('Confirm removal', 'تأكيد الإزالة')}
+            title={t('Confirm removal', 'تأكيد الإزالة')}
+            onClick={() => {
+              void save('/api/admin/teachers/remove', { id: teacher.teacherId }).then((ok) => {
+                if (ok) onNavigate('list')
+              })
+            }}
+          >
+            <Trash2 size={18} aria-hidden="true" />
+          </button>
+        </section>
+      </>
+    )
+  return (
+    <TeacherForm
+      key={teacher?.teacherId ?? 'new'}
+      teacher={teacher}
+      save={save}
+      busy={busy}
+      offline={offline}
+      ar={ar}
+      back={back}
+      backLabel={backLabel}
+      onNavigate={onNavigate}
+    />
+  )
+}
+
+function TeacherForm({
+  teacher,
+  save,
+  busy,
+  offline,
+  ar,
+  back,
+  backLabel,
+  onNavigate,
+}: {
+  teacher?: Teacher
+  save: SaveRequest
+  busy: boolean
+  offline: boolean
+  ar: boolean
+  back: () => void
+  backLabel: string
+  onNavigate: Navigate
+}) {
+  const t = (en: string, arabic: string) => (ar ? arabic : en)
+  const [id] = useState(() => teacher?.teacherId ?? crypto.randomUUID())
+  const [name, setName] = useState(teacher?.name ?? '')
+  const [phone, setPhone] = useState(teacher?.phone ?? '')
+  const [email, setEmail] = useState(teacher?.email ?? '')
+  const [notes, setNotes] = useState(teacher?.notes ?? '')
+  return (
+    <>
+      <WorkspacePageHeader
+        title={teacher ? t('Edit teacher', 'تعديل المعلم') : t('Add teacher', 'إضافة معلم')}
+        parent={<WorkspaceBackButton label={backLabel} onClick={back} />}
+        actions={
+          teacher && (
+            <button
+              className="secondary icon-button"
+              disabled={busy || offline}
+              aria-label={t('Remove teacher', 'إزالة المعلم')}
+              title={t('Remove teacher', 'إزالة المعلم')}
+              onClick={() => onNavigate('remove', id)}
+            >
+              <Trash2 size={18} aria-hidden="true" />
+            </button>
+          )
+        }
+      />
+      <form
+        className="panel roster-groups-panel roster-groups-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save('/api/admin/teachers/save', {
+            id,
+            name: name.trim(),
+            phone: phone.trim() || null,
+            email: email.trim() || null,
+            notes: notes.trim() || null,
+          }).then((ok) => {
+            if (ok) onNavigate('list')
+          })
+        }}
+      >
+        <label>
+          {t('Name', 'الاسم')}
+          <input
+            required
+            maxLength={100}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            disabled={offline}
+          />
+        </label>
+        <label>
+          {t('Phone', 'الهاتف')}
+          <input
+            type="tel"
+            maxLength={40}
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            disabled={offline}
+          />
+        </label>
+        <label>
+          {t('Email', 'البريد الإلكتروني')}
+          <input
+            type="email"
+            maxLength={320}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            disabled={offline}
+          />
+        </label>
+        <label>
+          {t('Notes', 'ملاحظات')}
+          <textarea
+            className="w-full"
+            maxLength={2000}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            disabled={offline}
+          />
+        </label>
+        <div className="roster-groups-actions">
+          <button
+            className="primary icon-button"
+            disabled={busy || offline || !name.trim()}
+            aria-label={t('Save', 'حفظ')}
+            title={t('Save', 'حفظ')}
+          >
+            <Save size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="secondary icon-button"
+            onClick={back}
+            aria-label={t('Cancel', 'إلغاء')}
+            title={t('Cancel', 'إلغاء')}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}

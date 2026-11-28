@@ -29,9 +29,9 @@ pub(crate) async fn page(request: Request, secret: &str) -> Response {
     }
     let nonce = STANDARD.encode(nonce);
     let body = include_str!("mcp_consent.html")
-        .replace("__WARTAQ_CSP_NONCE__", &nonce)
+        .replace("__ASHBAL_CSP_NONCE__", &nonce)
         .replace(
-            "__WARTAQ_IS_CONSENT__",
+            "__ASHBAL_IS_CONSENT__",
             if request.uri().path() == "/mcp/consent" {
                 "true"
             } else {

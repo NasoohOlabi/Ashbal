@@ -1,6 +1,6 @@
 # Production Telegram agent
 
-Users can ask Wartaq in Arabic or English, refer to the records from a recent answer, and inspect or change the same authorized notebook records they use on the site. Common help and essential navigation are available when the local model is offline. Keep the existing menus accessible with `/menu`.
+Users can ask Ashbal in Arabic or English, refer to the records from a recent answer, and inspect or change the same authorized notebook records they use on the site. Common help and essential navigation are available when the local model is offline. Keep the existing menus accessible with `/menu`.
 
 ## Conversation
 
@@ -32,7 +32,7 @@ Use these examples with the named synthetic fixtures. Evaluate the tool calls an
 
 | Identity           | Ask                                                                                       | Expected behavior                                                                                                         |
 | ------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Unlinked           | «كيف أسجّل الدخول؟»                                                                        | Written sign-in instructions, even if inference or Wartaq is unavailable.                                                 |
+| Unlinked           | «كيف أسجّل الدخول؟»                                                                        | Written sign-in instructions, even if inference or Ashbal is unavailable.                                                 |
 | Student            | “How many of my classes were excused?”                                                    | Current own attendance only. The follow-up “What about November?” reads the allowance again.                              |
 | Teacher            | “Who was absent from Demo Recitation on 2026-11-23?”                                      | Find the course, read its dated session, answer from the fetched marks.                                                   |
 | Teacher            | «طيب ويوم 2026-11-24؟»                                                                    | Use the retained course reference and fetch the new date. Never answer from cached marks.                                 |

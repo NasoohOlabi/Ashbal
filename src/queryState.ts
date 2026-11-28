@@ -2,7 +2,14 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
-const settingsSectionSchema = z.enum(['accounts', 'students']).catch('accounts')
+const settingsSectionSchema = z
+  .enum(['accounts', 'teachers', 'students', 'groups'])
+  .catch('accounts')
+const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
+const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
+export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
+export type RosterGroupView = z.infer<typeof rosterGroupViewSchema>
+export type RosterTeacherView = z.infer<typeof rosterTeacherViewSchema>
 export type Tab = z.infer<typeof tabSchema>
 export function today() {
   const date = new Date()
@@ -26,7 +33,10 @@ export function useQueryState() {
         'edit-student',
         'notebook',
         'courses',
+        'points',
         'student',
+        'memorization',
+        'record-pages',
         'profile',
         'history',
         'telegram',
@@ -37,6 +47,17 @@ export function useQueryState() {
     page: z.enum(['home', 'app']).safeParse(query.get('page')).data ?? 'home',
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
+    pointsAction: z.literal('add').safeParse(query.get('pointsAction')).data ?? '',
+    pointsView:
+      z.enum(['pages', 'manual', 'cst']).safeParse(query.get('pointsView')).data ?? 'pages',
+    rosterView: z.enum(['list', 'groups']).safeParse(query.get('rosterView')).data ?? 'list',
+    rosterGroup: z.uuid().safeParse(query.get('rosterGroup')).data ?? '',
+    rosterGroupView: rosterGroupViewSchema.safeParse(query.get('rosterGroupView')).data ?? 'list',
+    rosterTeacher: z.uuid().safeParse(query.get('rosterTeacher')).data ?? '',
+    rosterTeacherView:
+      rosterTeacherViewSchema.safeParse(query.get('rosterTeacherView')).data ?? 'list',
+    rosterStudentStatus:
+      studentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
     tab: explicitTab ?? 'dashboard',
     explicitTab,
     date: z.iso.date().safeParse(query.get('date')).data ?? today(),
@@ -46,6 +67,7 @@ export function useQueryState() {
     adminStudentSearch: query.get('adminStudentSearch') ?? '',
     group: query.get('group') ?? '',
     student: query.get('student') ?? '',
+    studentStatus: studentStatusSchema.safeParse(query.get('studentStatus')).data ?? 'active',
     inviteMessage: z.uuid().safeParse(query.get('inviteMessage')).data ?? '',
     account: z.string().min(1).max(256).safeParse(query.get('account')).data ?? '',
     course: z.uuid().safeParse(query.get('course')).data ?? '',
@@ -54,7 +76,17 @@ export function useQueryState() {
         .data ?? '',
     courseView:
       z
-        .enum(['create', 'edit', 'students', 'groups', 'grades', 'history'])
+        .enum([
+          'create',
+          'edit',
+          'students',
+          'groups',
+          'points',
+          'grades',
+          'history',
+          'memorization',
+        ])
+        .transform((view) => (view === 'grades' ? 'points' : view))
         .safeParse(query.get('courseView')).data ?? '',
     studentMode:
       z.enum(['all', 'groups', 'books']).safeParse(query.get('studentMode')).data ?? 'all',
@@ -75,6 +107,12 @@ const allowedKeys = new Set([
   'tab',
   'view',
   'settingsSection',
+  'rosterView',
+  'rosterGroup',
+  'rosterGroupView',
+  'rosterTeacher',
+  'rosterTeacherView',
+  'rosterStudentStatus',
   'date',
   'from',
   'to',
@@ -82,9 +120,12 @@ const allowedKeys = new Set([
   'adminStudentSearch',
   'group',
   'student',
+  'studentStatus',
   'account',
   'course',
   'courseView',
+  'pointsView',
+  'pointsAction',
   'studentMode',
   'all',
   'missing',

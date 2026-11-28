@@ -4,7 +4,7 @@ import { createWorker } from '../telegram/runtime'
 
 const env = {
   TELEGRAM_BOT_TOKEN: 'test',
-  WARTAQI_ORIGIN: 'https://wartaq.example',
+  ASHBAL_ORIGIN: 'https://ashbal.example',
   TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
   TELEGRAM_DB_PATH: ':memory:',
   TELEGRAM_STORAGE_KEY: Buffer.alloc(32).toString('base64'),
@@ -75,7 +75,7 @@ test('worker approves an exact write once and binds it to the originating messag
         ],
       })
     }
-    if (url.origin === 'https://wartaq.example') {
+    if (url.origin === 'https://ashbal.example') {
       if (body.method === 'tools/list') return Response.json({ result: { tools: [tool] } })
       if (body.method === 'tools/call') {
         calls.push(body.params)
@@ -165,7 +165,7 @@ test('attendance conflict is never reported as saved', async () => {
   const store = new Storage(':memory:', env.TELEGRAM_STORAGE_KEY)
   const auth = new Auth(
     store,
-    env.WARTAQI_ORIGIN,
+    env.ASHBAL_ORIGIN,
     env.TELEGRAM_PUBLIC_ORIGIN,
     env.TELEGRAM_WORKER_SECRET,
   )
@@ -207,7 +207,7 @@ test('attendance conflict is never reported as saved', async () => {
     })
   }
   try {
-    const delivery = createAgentDelivery(env.WARTAQI_ORIGIN, auth, null, store, telegramApi('test'))
+    const delivery = createAgentDelivery(env.ASHBAL_ORIGIN, auth, null, store, telegramApi('test'))
     await delivery.callback('1', 1, 7, 'agent:c:handle', 'en', async (_chat, text) => {
       replies.push(text)
     })

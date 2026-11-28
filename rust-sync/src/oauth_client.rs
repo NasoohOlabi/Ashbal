@@ -1102,9 +1102,9 @@ mod tests {
 
     #[test]
     fn metadata_document_owns_its_id_and_jwks_origin_but_allows_registered_native_callbacks() {
-        let origin = "https://wartaq.example.com";
+        let origin = "https://ashbal.example.com";
         let id = "https://client.example.com/mcp.json";
-        let resource = "https://wartaq.example.com/mcp";
+        let resource = "https://ashbal.example.com/mcp";
         let source = Source::Metadata {
             client_id: id,
             origin,
@@ -1133,7 +1133,7 @@ mod tests {
     #[test]
     fn metadata_honors_age_and_disables_cache_for_no_store() {
         let key = (
-            "https://wartaq.example.com".to_owned(),
+            "https://ashbal.example.com".to_owned(),
             "https://cache.example.com/metadata".to_owned(),
         );
         let mut headers = HeaderMap::new();

@@ -1,3 +1,4 @@
+import { openCourseSettings } from './courseSettings'
 import { expect, test } from '@playwright/test'
 import { compactHeader } from './headerLayout'
 
@@ -7,7 +8,7 @@ const first = '30000000-0000-4000-8000-000000000001'
 const second = '30000000-0000-4000-8000-000000000002'
 const third = '30000000-0000-4000-8000-000000000004'
 const arabicCourse = '30000000-0000-4000-8000-000000000006'
-const branded = '\u0648\u0627\u0631\u062a\u0642 \u0665'
+const branded = 'أشبال ٥'
 const brandedNumber = '\u0665'
 const longName = 'A very long course name that should fit safely on a narrow phone screen'
 const arabicName = 'دورة تلاوة القرآن الكريم وحفظه'
@@ -115,7 +116,7 @@ test('remembers a validated course per account and keeps the header compact', as
   await expect(label).toHaveText('Choose course')
   await page.goto('/?page=app')
   await expect(label).toHaveText(brandedNumber)
-  await page.getByRole('button', { name: 'Courses', exact: true }).click()
+  await openCourseSettings(page)
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await expect(label).toHaveText(brandedNumber)
   for (const language of ['en', 'ar']) {
@@ -155,14 +156,14 @@ test('remembers a validated course per account and keeps the header compact', as
         const background = await menu.evaluate(
           (element) => getComputedStyle(element).backgroundColor,
         )
-        expect(background).toBe(theme === 'dark' ? 'rgb(45, 48, 50)' : 'rgb(255, 255, 255)')
+        expect(background).toBe(theme === 'dark' ? 'rgb(58, 56, 46)' : 'rgb(255, 255, 255)')
       }
       await page.keyboard.press('Escape')
 
       await page.goto(`/?page=app&tab=attendance&course=${language === 'ar' ? third : first}`)
       await expect(courseTitle).toHaveText(language === 'ar' ? '5' : brandedNumber)
       await expect(courseTitle).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-      const logo = await page.locator('.workspace-brand .wartaq-logo').boundingBox()
+      const logo = await page.locator('.workspace-brand .ashbal-logo').boundingBox()
       const badge = await courseTitle.boundingBox()
       if (!logo || !badge) throw new Error('Missing wordmark or course number badge')
       expect(Math.abs(badge.y + badge.height / 2 - logo.y - logo.height / 2)).toBeLessThanOrEqual(1)

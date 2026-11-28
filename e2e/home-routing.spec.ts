@@ -8,7 +8,7 @@ test('obsolete capability links are scrubbed and never authenticate', async ({ p
   await page.addInitScript(() => sessionStorage.setItem('halaqa-access-v1', 'old-secret'))
   await page.goto('/?access=old-secret#access=old-secret')
   await expect(page).not.toHaveURL(/old-secret/)
-  await expect(page.locator('.wartaq-home')).toBeVisible()
+  await expect(page.locator('.ashbal-home')).toBeVisible()
   expect(await page.evaluate(() => sessionStorage.getItem('halaqa-access-v1'))).toBeNull()
   await page.evaluate(() => {
     location.hash = 'access=another-secret'

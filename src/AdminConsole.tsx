@@ -1,3 +1,4 @@
+import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { InviteAccounts } from './InviteAccounts'
 import { LevelInput } from './level'
 import { formatLevel } from './levelFormat'
@@ -5,7 +6,18 @@ import { PhoneNumber } from './PhoneNumber'
 import { TableHeader, TableToolbar } from './DataTable'
 import { matchesText } from './studentSearch'
 import { useDataTable } from './useDataTable'
-import { ChevronDown, Copy, Pencil, RefreshCw, UserRoundPlus } from 'lucide-react'
+import { AlertDialog } from '@base-ui/react/alert-dialog'
+import {
+  ChevronDown,
+  Copy,
+  KeyRound,
+  Pencil,
+  RefreshCw,
+  Save,
+  Trash2,
+  UserRoundPlus,
+  UserRoundX,
+} from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { z } from 'zod'
 import {
@@ -17,6 +29,7 @@ import {
   neonAdminStudentSchema,
 } from '../shared/neon'
 import { useLanguage } from './useLanguage'
+import { useWorkspaceToast } from './useWorkspaceToast'
 import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -26,7 +39,17 @@ import type { CachedAccess } from './offlineAccess'
 import { useAdminBoardReplica } from './useRoleReplica'
 import { StaffPendingNotice } from './StaffReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
-import { returnToParent, setQuery, useQueryState } from './queryState'
+import {
+  openChildView,
+  returnToParent,
+  setQuery,
+  useQueryState,
+  studentStatusSchema,
+  type RosterGroupView,
+  type RosterTeacherView,
+} from './queryState'
+import { RosterGroups } from './RosterGroups'
+import { TeacherProfiles } from './TeacherProfiles'
 
 type Board = z.infer<typeof neonAdminBoardSchema>
 type Account = Board['accounts'][number]
@@ -48,20 +71,19 @@ export function AdminConsole({
   courseId?: string
 }) {
   const { language, t, errorMessage } = useLanguage()
+  const notify = useWorkspaceToast()
   const ar = language === 'ar'
   const addStudentLabel = ar ? 'إضافة طالب' : 'Add student'
-  const editLabel = ar ? 'تعديل' : 'Edit'
   const searchLabel = t('Find a student')
+  const editLabel = ar ? 'تعديل' : 'Edit'
   const query = useQueryState()
   const { data: board, error: boardError, refresh } = useAdminBoardReplica()
   const ledger = useStaffReplica()
   const hasChanges = ledger.offlinePendingCount > 0
   const offline = Boolean(cached)
   const connectionRequired = ar
-    ? 'اتصل بوارتق لحفظ تغييرات الإدارة.'
-    : 'Connect to Wartaq to save administration changes.'
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+    ? 'اتصل بأشبال لحفظ تغييرات الإدارة.'
+    : 'Connect to Ashbal to save administration changes.'
   const [busy, setBusy] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [inviteSending, setInviteSending] = useState(false)
@@ -69,6 +91,16 @@ export function AdminConsole({
   const [creating, setCreating] = useState(initialCreateStudent)
   const courseName = ledger.courses.find((course) => course.id === courseId)?.name ?? ''
   const courseError = courseId && !courseName ? ledger.error : ''
+  const loadError = boardError || courseError
+  const loadMessage = loadError ? errorMessage(loadError) : ''
+  const disconnected = cached?.offline === true
+  useEffect(() => {
+    if (disconnected)
+      notify({ id: 'settings-offline', kind: 'warning', message: connectionRequired })
+  }, [disconnected, connectionRequired, notify])
+  useEffect(() => {
+    if (loadMessage) notify({ kind: 'error', message: loadMessage })
+  }, [loadMessage, notify])
   const [enrollmentId] = useState(() => crypto.randomUUID())
   const editingStudentId = initialCreateStudent || query.account ? '' : query.student
   const linkedStudent = editingStudentId
@@ -80,7 +112,65 @@ export function AdminConsole({
       : query.account
         ? 'accounts'
         : query.settingsSection
-  if (selectedSection === 'students' && inviting) setInviting(false)
+  if (selectedSection !== 'accounts' && inviting) setInviting(false)
+  const teacherSettings = selectedSection === 'teachers'
+  const teacherView = query.rosterTeacherView
+  function navigateTeachers(mode: RosterTeacherView, id = query.rosterTeacher) {
+    const values = {
+      settingsSection: 'teachers',
+      rosterTeacherView: mode === 'list' ? '' : mode,
+      rosterTeacher: mode === 'list' || mode === 'new' ? '' : id,
+    }
+    if (mode === 'list' && teacherView === 'remove') setQuery(values, true)
+    else if (mode === 'list' || (mode === 'edit' && teacherView === 'remove'))
+      returnToParent(values)
+    else openChildView(values)
+  }
+  const teacherBack =
+    teacherSettings && teacherView !== 'list'
+      ? {
+          label:
+            teacherView === 'remove'
+              ? ar
+                ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645'
+                : 'Back to teacher'
+              : ar
+                ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645\u064a\u0646'
+                : 'Back to teachers',
+          onClick: () => navigateTeachers(teacherView === 'remove' ? 'edit' : 'list'),
+        }
+      : undefined
+  const groupSettings = selectedSection === 'groups'
+  const groupView = query.rosterGroupView
+  function navigateGroups(mode: RosterGroupView, id = query.rosterGroup) {
+    const values = {
+      settingsSection: 'groups',
+      rosterGroupView: mode === 'list' ? '' : mode,
+      rosterGroup: mode === 'list' || mode === 'new' ? '' : id,
+    }
+    if (mode === 'list' && groupView === 'remove') setQuery(values, true)
+    else if (mode === 'list') returnToParent(values)
+    else if (mode === 'group' && ['teacher', 'transfer', 'remove'].includes(groupView))
+      returnToParent(values)
+    else if (mode === 'group' && groupView === 'new') setQuery(values)
+    else openChildView(values)
+  }
+  const groupBack =
+    groupSettings && groupView !== 'list'
+      ? {
+          label: ['teacher', 'transfer', 'remove'].includes(groupView)
+            ? ar
+              ? 'العودة إلى المجموعة'
+              : 'Back to group'
+            : ar
+              ? 'العودة إلى المجموعات'
+              : 'Back to groups',
+          onClick: () =>
+            navigateGroups(
+              ['teacher', 'transfer', 'remove'].includes(groupView) ? 'group' : 'list',
+            ),
+        }
+      : undefined
   const activeEditing = editingStudentId ? linkedStudent : editing
   const studentFormOpen = creating || !!editingStudentId || !!editing
   const showStudentTable = !studentFormOpen
@@ -133,52 +223,58 @@ export function AdminConsole({
           : query.account
             ? { label: accountsBackLabel, onClick: () => setQuery({ account: '' }, true) }
             : undefined
-  const matchingStudents = (board?.students ?? []).filter((student) =>
-    matchesText(student.name, query.adminStudentSearch),
+  const studentTable = useDataTable(
+    'admin-students',
+    (board?.students ?? []).filter(
+      (student) =>
+        (query.studentStatus === 'all' || student.active === (query.studentStatus === 'active')) &&
+        matchesText(student.name, query.adminStudentSearch),
+    ),
+    [
+      { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
+      { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
+      { id: 'level', label: ar ? 'حلقة' : 'Group', value: (s) => formatLevel(s.group) },
+      {
+        id: 'phone',
+        filterMode: 'literal',
+        label: ar ? 'واتساب' : 'WhatsApp',
+        value: (s) => s.whatsapp,
+      },
+      {
+        id: 'teacher',
+        label: ar ? 'المعلم' : 'Teacher',
+        value: (s) =>
+          board?.teachers.find((teacher) => teacher.teacherId === s.teacherId)?.name ??
+          (ar ? 'غير معين' : 'Unassigned'),
+      },
+      ...(query.studentStatus === 'all'
+        ? [
+            {
+              id: 'status',
+              choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
+              label: ar ? 'الحالة' : 'Status',
+              value: (s: Student) =>
+                s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive',
+            },
+          ]
+        : []),
+    ],
   )
-  const studentTable = useDataTable('admin-students', matchingStudents, [
-    { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
-    { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
-    { id: 'level', label: ar ? 'المستوى' : 'Level', value: (s) => formatLevel(s.group) },
-    {
-      id: 'phone',
-      filterMode: 'literal',
-      label: ar ? 'واتساب' : 'WhatsApp',
-      value: (s) => s.whatsapp,
-    },
-    { id: 'location', label: ar ? 'المنطقة' : 'Location', value: (s) => s.location },
-    {
-      id: 'year',
-      filterMode: 'literal',
-      label: ar ? 'سنة الميلاد' : 'Birth year',
-      value: (s) => s.birthYear,
-    },
-    {
-      id: 'teacher',
-      label: ar ? 'المعلم' : 'Teacher',
-      value: (s) =>
-        board?.teachers.find((teacher) => teacher.teacherId === s.teacherId)?.name ??
-        (ar ? 'غير معين' : 'Unassigned'),
-    },
-    {
-      id: 'active',
-      choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
-      label: ar ? 'الحالة' : 'Active',
-      value: (s) => (s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'),
-    },
-  ])
   async function save(path: string, body: unknown) {
     if (offline) return false
     setBusy(true)
-    setError('')
-    setMessage('')
     try {
       await request(path, userId, body)
       await refresh()
-      setMessage(ar ? 'تم الحفظ.' : 'Saved.')
+      notify({ kind: 'success', message: ar ? 'تم الحفظ.' : 'Saved.' })
       return true
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The request failed. Please try again.')
+      notify({
+        kind: 'error',
+        message: errorMessage(
+          cause instanceof Error ? cause.message : 'The request failed. Please try again.',
+        ),
+      })
       return false
     } finally {
       setBusy(false)
@@ -190,68 +286,92 @@ export function AdminConsole({
         administrator
         offline={offline}
         profile={hasChanges ? { ...profile, openChanges: openStaffChanges } : profile}
-        back={back}
+        back={teacherBack ?? groupBack ?? back}
         leave={signOut}
       />
       <main id="main-content" className="workspace-main" tabIndex={-1}>
-        <WorkspacePageHeader
-          title={
-            initialCreateStudent || creating
-              ? ar
-                ? '\u0625\u0636\u0627\u0641\u0629 \u0637\u0627\u0644\u0628'
-                : 'Add student'
-              : editingStudentId || editing
-                ? ar
-                  ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
-                  : 'Edit student'
-                : inviting
+        {(!groupSettings || groupView === 'list') &&
+          (!teacherSettings || teacherView === 'list') && (
+            <WorkspacePageHeader
+              title={
+                initialCreateStudent || creating
                   ? ar
-                    ? '\u0625\u0646\u0634\u0627\u0621 \u062d\u0633\u0627\u0628\u0627\u062a'
-                    : 'Create accounts'
-                  : query.account
+                    ? '\u0625\u0636\u0627\u0641\u0629 \u0637\u0627\u0644\u0628'
+                    : 'Add student'
+                  : editingStudentId || editing
                     ? ar
-                      ? '\u0627\u0644\u062d\u0633\u0627\u0628'
-                      : 'Account'
-                    : ar
-                      ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
-                      : 'Settings'
-          }
-          parent={
-            back && !inviting ? (
-              <button className="secondary workspace-page-back" onClick={back.onClick}>
-                {back.label}
-              </button>
-            ) : undefined
-          }
-          actions={
-            <button
-              className="icon-button"
-              aria-label={t('Refresh')}
-              title={t('Refresh')}
-              onClick={() => {
-                cached?.reconnect()
-                void refresh()
-              }}
+                      ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
+                      : 'Edit student'
+                    : inviting
+                      ? ar
+                        ? '\u0625\u0646\u0634\u0627\u0621 \u062d\u0633\u0627\u0628\u0627\u062a'
+                        : 'Create accounts'
+                      : query.account
+                        ? ar
+                          ? '\u0627\u0644\u062d\u0633\u0627\u0628'
+                          : 'Account'
+                        : ar
+                          ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
+                          : 'Settings'
+              }
+              parent={back && !inviting ? <WorkspaceBackButton {...back} /> : undefined}
+              actions={
+                <button
+                  className="icon-button"
+                  aria-label={t('Refresh')}
+                  title={t('Refresh')}
+                  onClick={() => {
+                    cached?.reconnect()
+                    void refresh()
+                  }}
+                >
+                  <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                </button>
+              }
             >
-              <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-            </button>
-          }
-        >
-          {!studentFormOpen && !inviting && !query.account && (
-            <SettingsNavigation current={selectedSection} />
+              {!studentFormOpen && !inviting && !query.account && (
+                <SettingsNavigation current={selectedSection} />
+              )}
+            </WorkspacePageHeader>
           )}
-        </WorkspacePageHeader>
-        {cached?.offline && <p role="status">{connectionRequired}</p>}
         {hasChanges && <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />}
-        {(error || boardError || courseError) && (
-          <p role="alert">{errorMessage(error || boardError || courseError)}</p>
-        )}
-        {message && <p role="status">{message}</p>}
         {!board && !boardError && !cached?.offline && (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
         )}
         {board && (
           <>
+            {teacherSettings && (
+              <TeacherProfiles
+                teachers={board.teacherDirectory}
+                teacherId={query.rosterTeacher}
+                mode={teacherView}
+                onNavigate={navigateTeachers}
+                save={save}
+                busy={busy}
+                offline={offline}
+                ar={ar}
+              />
+            )}
+            {groupSettings && !offline && (
+              <RosterGroups
+                userId={userId}
+                groupId={query.rosterGroup}
+                mode={groupView}
+                onNavigate={navigateGroups}
+                onChanged={() => {
+                  void refresh()
+                  void ledger.refresh()
+                }}
+                teachers={board.teacherDirectory.map(
+                  ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
+                    id,
+                    name,
+                    eligible: rosterOnly || approvedAccess,
+                  }),
+                )}
+                students={board.students.map(({ studentId: id, name }) => ({ id, name }))}
+              />
+            )}
             {selectedSection === 'accounts' && !initialCreateStudent && (
               <section className="panel role-section">
                 {!inviting && !query.account && (
@@ -290,10 +410,11 @@ export function AdminConsole({
                           account={account}
                           userId={userId}
                           students={board.students}
-                          busy={busy || offline}
+                          busy={busy}
                           offline={offline}
                           save={save}
                           ar={ar}
+                          onDeleted={() => setQuery({ account: '' })}
                           expanded
                         />
                       )
@@ -321,7 +442,7 @@ export function AdminConsole({
                           account={account}
                           userId={userId}
                           students={board.students}
-                          busy={busy || offline}
+                          busy={busy}
                           offline={offline}
                           save={save}
                           ar={ar}
@@ -334,29 +455,30 @@ export function AdminConsole({
             {selectedSection === 'students' && (
               <section className="panel role-section">
                 {showStudentTable && (
-                  <TableToolbar
-                    model={studentTable}
-                    className="role-students-toolbar mb-4 flex-wrap"
-                    actions={
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={addStudentLabel}
-                        title={addStudentLabel}
-                        onClick={() => {
-                          setEditing(null)
-                          setCreating(true)
-                          window.scrollTo(0, 0)
-                        }}
-                      >
-                        <UserRoundPlus size={22} aria-hidden="true" />
-                      </button>
-                    }
-                  >
-                    <h2 className="title">{ar ? 'الطلاب' : 'Students'}</h2>
+                  <div className="role-students-list-tools mb-4">
+                    <TableToolbar
+                      model={studentTable}
+                      actions={
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={addStudentLabel}
+                          title={addStudentLabel}
+                          onClick={() => {
+                            setEditing(null)
+                            setCreating(true)
+                            window.scrollTo(0, 0)
+                          }}
+                        >
+                          <UserRoundPlus size={22} aria-hidden="true" />
+                        </button>
+                      }
+                    >
+                      <h2 className="title">{ar ? 'الطلاب' : 'Students'}</h2>
+                    </TableToolbar>
                     <input
                       type="search"
-                      className="order-last min-h-11 min-w-0 flex-[1_1_8rem] sm:order-none"
+                      className="min-h-11 min-w-0 flex-[1_1_8rem]"
                       aria-label={searchLabel}
                       placeholder={searchLabel}
                       value={query.adminStudentSearch}
@@ -364,7 +486,21 @@ export function AdminConsole({
                       dir="auto"
                       enterKeyHint="search"
                     />
-                  </TableToolbar>
+                    <select
+                      aria-label={ar ? 'حالة الطلاب' : 'Student status'}
+                      value={query.studentStatus}
+                      onChange={(event) => {
+                        const status = studentStatusSchema.parse(event.target.value)
+                        setQuery({ studentStatus: status === 'active' ? '' : status })
+                      }}
+                    >
+                      <option value="active">{ar ? 'الطلاب النشطون' : 'Active students'}</option>
+                      <option value="inactive">
+                        {ar ? 'الطلاب غير النشطين' : 'Inactive students'}
+                      </option>
+                      <option value="all">{ar ? 'جميع الطلاب' : 'All students'}</option>
+                    </select>
+                  </div>
                 )}
                 {editingStudentId && !linkedStudent && (
                   <p>
@@ -432,7 +568,7 @@ export function AdminConsole({
                             <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
                               {student.lastName || '—'}
                             </td>
-                            <td data-label={ar ? 'المستوى' : 'Level'}>
+                            <td data-label={ar ? 'حلقة' : 'Group'}>
                               <bdi>{formatLevel(student.group)}</bdi>
                             </td>
                             <td
@@ -441,26 +577,22 @@ export function AdminConsole({
                             >
                               {student.whatsapp ? <PhoneNumber value={student.whatsapp} /> : '—'}
                             </td>
-                            <td dir="auto" data-label={ar ? 'المنطقة' : 'Location'}>
-                              {student.location || '—'}
-                            </td>
-                            <td data-label={ar ? 'سنة الميلاد' : 'Birth year'}>
-                              {student.birthYear ?? '—'}
-                            </td>
                             <td dir="auto" data-label={ar ? 'المعلم' : 'Teacher'}>
                               {board.teachers.find(
                                 (teacher) => teacher.teacherId === student.teacherId,
                               )?.name ?? (ar ? 'غير معين' : 'Unassigned')}
                             </td>
-                            <td data-label={ar ? 'الحالة' : 'Active'}>
-                              {student.active
-                                ? ar
-                                  ? 'نشط'
-                                  : 'Active'
-                                : ar
-                                  ? 'غير نشط'
-                                  : 'Inactive'}
-                            </td>
+                            {query.studentStatus === 'all' && (
+                              <td data-label={ar ? 'الحالة' : 'Status'}>
+                                {student.active
+                                  ? ar
+                                    ? 'نشط'
+                                    : 'Active'
+                                  : ar
+                                    ? 'غير نشط'
+                                    : 'Inactive'}
+                              </td>
+                            )}
                             <td
                               className="role-student-edit"
                               data-label={ar ? 'الإجراءات' : 'Actions'}
@@ -506,6 +638,7 @@ function AccountForm({
   offline,
   save,
   ar,
+  onDeleted,
   expanded = false,
 }: {
   account: Account
@@ -516,6 +649,7 @@ function AccountForm({
   offline: boolean
   save: (path: string, body: unknown) => Promise<boolean>
   ar: boolean
+  onDeleted?: () => void
 }) {
   const [grantDraft, setGrantDraft] = useState<{
     role?: NonNullable<Account['role']>
@@ -523,8 +657,6 @@ function AccountForm({
     studentId?: string
     expires?: string
   }>({})
-  const [phoneDraft, setPhoneDraft] = useState<string | null>(null)
-  const verifiedPhone = phoneDraft ?? account.verifiedPhone ?? ''
   const role = grantDraft.role ?? account.role ?? 'teacher'
   const name = grantDraft.name ?? account.name
   const studentId = grantDraft.studentId ?? account.studentId ?? ''
@@ -532,7 +664,9 @@ function AccountForm({
     | { kind: 'idle' | 'pending' | 'failed' }
     | { kind: 'done'; credentials: z.infer<typeof neonAdminGeneratedPasswordResetResponseSchema> }
   >({ kind: 'idle' })
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const resetButton = useRef<HTMLButtonElement>(null)
+  const cancelDelete = useRef<HTMLButtonElement>(null)
   const phoneId = useId()
   const expires =
     grantDraft.expires ??
@@ -541,7 +675,18 @@ function AccountForm({
       const date = new Date(account.expiresAt)
       return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
     })()
-  const saving = busy || reset.kind === 'pending'
+  const saving = busy || offline || reset.kind === 'pending'
+  const saveLabel =
+    role === 'teacher'
+      ? ar
+        ? 'حفظ بيانات المعلم'
+        : 'Save teacher'
+      : ar
+        ? 'حفظ الحساب'
+        : 'Save account'
+  const resetLabel = ar ? 'إعادة تعيين كلمة المرور' : 'Reset password'
+  const disableLabel = ar ? 'تعطيل الوصول' : 'Disable access'
+  const deleteLabel = ar ? 'حذف الحساب' : 'Delete account'
   async function resetPassword() {
     if (offline) return
     setReset({ kind: 'pending' })
@@ -663,64 +808,38 @@ function AccountForm({
               />
             </label>
           )}
-          <button type="submit" className="primary" disabled={saving}>
-            {role === 'teacher'
-              ? ar
-                ? 'حفظ بيانات المعلم'
-                : 'Save teacher'
-              : ar
-                ? 'حفظ الحساب'
-                : 'Save account'}
+          <button
+            type="submit"
+            className="primary icon-button"
+            aria-label={saveLabel}
+            title={saveLabel}
+            disabled={saving}
+          >
+            <Save size={18} aria-hidden="true" />
           </button>
         </form>
         <div className="account-access">
           <div className="account-phone">
             <label htmlFor={phoneId}>{ar ? 'رقم هاتف الدخول' : 'Sign-in phone number'}</label>
-            <p className="muted" id={`${phoneId}-help`}>
-              {ar
-                ? 'تحقق من الرقم مع صاحب الحساب قبل تأكيده.'
-                : 'Check the number with the account holder before confirming.'}
-            </p>
-            <div className="account-phone-controls">
-              <input
-                id={phoneId}
-                type="tel"
-                dir="ltr"
-                value={verifiedPhone}
-                onChange={(event) => setPhoneDraft(event.target.value)}
-              />
-              <button
-                type="button"
-                className="secondary"
-                aria-describedby={`${phoneId}-help`}
-                disabled={saving || !account.active || !verifiedPhone.trim()}
-                onClick={() =>
-                  void save('/api/admin/accounts/verify-phone', {
-                    authUserId: account.authUserId,
-                    phone: verifiedPhone,
-                    phoneConfirmed: true,
-                  }).then((saved) => {
-                    if (saved) setPhoneDraft((draft) => (draft === phoneDraft ? null : draft))
-                  })
-                }
-              >
-                {ar ? 'تأكيد الرقم' : 'Confirm phone'}
-              </button>
-            </div>
+            <input id={phoneId} type="tel" dir="ltr" value={account.verifiedPhone ?? ''} readOnly />
           </div>
           <div className="account-access-actions">
             <button
               ref={resetButton}
               type="button"
-              className="secondary"
+              className="icon-button"
+              aria-label={resetLabel}
+              title={resetLabel}
               disabled={saving || !account.verifiedPhone}
               onClick={() => void resetPassword()}
             >
-              {ar ? 'إعادة تعيين كلمة المرور' : 'Reset password'}
+              <KeyRound size={18} aria-hidden="true" />
             </button>
             <button
               type="button"
-              className="secondary"
+              className="icon-button"
+              aria-label={disableLabel}
+              title={disableLabel}
               disabled={saving || !account.active}
               onClick={() =>
                 void save(
@@ -729,8 +848,67 @@ function AccountForm({
                 )
               }
             >
-              {ar ? 'تعطيل الوصول' : 'Disable access'}
+              <UserRoundX size={18} aria-hidden="true" />
             </button>
+            <AlertDialog.Root
+              open={deleteOpen}
+              onOpenChange={(open) => {
+                if (!busy) setDeleteOpen(open)
+              }}
+            >
+              <AlertDialog.Trigger
+                className="icon-button"
+                aria-label={deleteLabel}
+                title={deleteLabel}
+                disabled={saving}
+              >
+                <Trash2 size={18} aria-hidden="true" />
+              </AlertDialog.Trigger>
+              <AlertDialog.Portal>
+                <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/55" />
+                <AlertDialog.Popup
+                  className="grade-dialog fixed inset-0 z-50 h-fit rounded-xl"
+                  initialFocus={cancelDelete}
+                >
+                  <AlertDialog.Title className="text-lg font-semibold">
+                    {deleteLabel}
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="mt-2 break-words">
+                    {ar ? 'سيُحذف حساب' : 'This will delete the sign-in account for'}{' '}
+                    <bdi>{account.name}</bdi>.{' '}
+                    {ar
+                      ? 'ستبقى سجلات الحضور والملاحظات محفوظة.'
+                      : 'Attendance and notes will be kept.'}
+                  </AlertDialog.Description>
+                  <div className="role-actions mt-4">
+                    <AlertDialog.Close
+                      ref={cancelDelete}
+                      className="secondary min-h-11"
+                      disabled={busy}
+                    >
+                      {ar ? 'إلغاء' : 'Cancel'}
+                    </AlertDialog.Close>
+                    <button
+                      type="button"
+                      className="primary min-h-11"
+                      disabled={saving}
+                      onClick={() => {
+                        void save('/api/admin/accounts/delete', {
+                          authUserId: account.authUserId,
+                        }).then((saved) => {
+                          if (saved) {
+                            setDeleteOpen(false)
+                            onDeleted?.()
+                          }
+                        })
+                      }}
+                    >
+                      {deleteLabel}
+                    </button>
+                  </div>
+                </AlertDialog.Popup>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
           </div>
         </div>
         {reset.kind === 'failed' && (
@@ -786,7 +964,7 @@ function PasswordResetMessage({
         : 'Phone unavailable'
   const text = ar
     ? `مرحباً ${name}?\nتمت إعادة تعيين كلمة المرور.\n${url}\nرقم الهاتف: ${phone}\nكلمة المرور المؤقتة: ${credentials.temporaryPassword}`
-    : `Hello ${name},\nYour Wartaq password has been reset.\n${url}\nPhone: ${phone}\nTemporary password: ${credentials.temporaryPassword}`
+    : `Hello ${name},\nYour Ashbal password has been reset.\n${url}\nPhone: ${phone}\nTemporary password: ${credentials.temporaryPassword}`
   async function copy() {
     try {
       await navigator.clipboard.writeText(text)

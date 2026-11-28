@@ -1924,14 +1924,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "wartaq-common"
+name = "ashbal-common"
 version = "0.1.0"
 dependencies = [
  "unicode-normalization",
 ]
 
 [[package]]
-name = "wartaq-telegram"
+name = "ashbal-telegram"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -1947,7 +1947,7 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "url",
- "wartaq-common",
+ "ashbal-common",
 ]
 
 [[package]]

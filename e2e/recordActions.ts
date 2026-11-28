@@ -9,7 +9,7 @@ export async function clickRecordAction(record: Locator, name: string) {
   if (await direct.isVisible()) return direct.click()
   const courseLink = record.locator('a[href*="courseView=students"]')
   if (
-    ['Manage students', 'Grades', 'History', 'إدارة الطلاب', 'الدرجات', 'السجل'].includes(name) &&
+    ['Manage students', 'Points', 'History', 'إدارة الطلاب', 'النقاط', 'السجل'].includes(name) &&
     (await courseLink.count())
   ) {
     await courseLink.click()
@@ -19,12 +19,12 @@ export async function clickRecordAction(record: Locator, name: string) {
         .getByRole('navigation', { name: /Course sections|أقسام الدورة/ })
         .getByRole('link', {
           name:
-            name === 'Grades'
-              ? 'Course grades'
+            name === 'Points'
+              ? 'Course points'
               : name === 'History'
                 ? 'Course history'
-                : name === 'الدرجات'
-                  ? 'درجات الدورة'
+                : name === 'النقاط'
+                  ? 'نقاط الدورة'
                   : 'سجل الدورة',
           exact: true,
         })

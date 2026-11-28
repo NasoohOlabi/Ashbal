@@ -44,6 +44,7 @@ afterAll(async () => {
     studentId,
     createdStudentId || studentId,
   ])
+  await pool.query('DELETE FROM groups WHERE teacher_id = $1', [teacherId])
   await pool.query('DELETE FROM teachers WHERE id = $1', [teacherId])
   if (userId) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [userId])
   await pool.end()

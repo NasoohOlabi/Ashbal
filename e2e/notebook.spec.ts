@@ -198,7 +198,7 @@ test('individual marks persist across student navigation and can be corrected', 
     page.getByLabel('Attendance for أحمد').getByRole('button', { pressed: true }),
   ).toHaveAccessibleName('present')
   await expect(page.getByRole('button', { name: /Save attendance/ })).toHaveCount(0)
-  await expect(page.getByText('Changes accepted by Wartaq.')).toBeVisible()
+  await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
   await lina.getByRole('button', { name: 'Correct this mark: Lina', exact: true }).click()
   await page.getByLabel('Reason', { exact: true }).fill('Wrong student selected')
   await page.getByRole('button', { name: 'Append correction' }).click()

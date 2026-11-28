@@ -6,7 +6,7 @@ import { createWorker } from '../telegram/runtime'
 import { createAgentModel } from '../telegram/runtime/agent-model'
 
 for (const fixture of labCases) {
-  test(`headless Wartaq agent: ${fixture.id}`, async () => {
+  test(`headless Ashbal agent: ${fixture.id}`, async () => {
     const result = await runLabCase(fixture)
     expect(result.source).toBe(fixture.expected)
     if (fixture.includes) expect(result.text).toContain(fixture.includes)
@@ -61,7 +61,7 @@ test('private updates use a fresh phone grant and suppress a result if the grant
   const calls: string[] = []
   const worker = createWorker({
     TELEGRAM_BOT_TOKEN: 'test',
-    WARTAQI_ORIGIN: 'https://wartaq.example',
+    ASHBAL_ORIGIN: 'https://ashbal.example',
     TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
     TELEGRAM_DB_PATH: ':memory:',
     TELEGRAM_STORAGE_KEY: Buffer.alloc(32).toString('base64'),
@@ -78,7 +78,7 @@ test('private updates use a fresh phone grant and suppress a result if the grant
       messages.push(z.object({ text: z.string() }).parse(body).text)
       return Response.json({ ok: true, result: { message_id: 1 } })
     }
-    if (url.href === 'https://wartaq.example/api/telegram/student') {
+    if (url.href === 'https://ashbal.example/api/telegram/student') {
       expect(body).toEqual({ action: 'attendance', token: 'synthetic-grant' })
       if (withdraw) worker.store.delete('student:1')
       return Response.json(await synthetic.call('get_my_attendance', {}))

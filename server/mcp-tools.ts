@@ -360,7 +360,7 @@ export function registerMcpTools(
           {
             type: 'resource',
             resource: {
-              uri: `wartaq://courses/${courseId}/${options.report}.xlsx`,
+              uri: `ashbal://courses/${courseId}/${options.report}.xlsx`,
               mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
               blob: Buffer.from(await workbook.arrayBuffer()).toString('base64'),
             },
@@ -370,7 +370,7 @@ export function registerMcpTools(
     },
   )
   if (!write) return
-  const invitationUri = 'ui://wartaq/invitation.html'
+  const invitationUri = 'ui://ashbal/invitation.html'
   const mimeType = 'text/html;profile=mcp-app'
   server.registerResource('Private invitation', invitationUri, { mimeType }, async () => ({
     contents: [
@@ -528,7 +528,7 @@ addEventListener('message', (event) => {
     send({ method: 'ui/notifications/initialized' });
     resize();
   }
-  if (message.id === 2 && message.error) showStatus('Open the Wartaq link in the chat.');
+  if (message.id === 2 && message.error) showStatus('Open the Ashbal link in the chat.');
   if (message.method === 'ui/resource-teardown') send({ id: message.id, result: {} });
   if (message.method !== 'ui/notifications/tool-result') return;
   url = '';
@@ -552,7 +552,7 @@ send({
   id: 1,
   method: 'ui/initialize',
   params: {
-    appInfo: { name: 'Wartaq invitation', version: '1.0.0' },
+    appInfo: { name: 'Ashbal invitation', version: '1.0.0' },
     appCapabilities: {},
     protocolVersion: '2026-01-26',
   },

@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>وارتق · ربط تطبيق</title>
-    <style nonce="__WARTAQ_CSP_NONCE__">
+    <title>أشبال · ربط تطبيق</title>
+    <style nonce="__ASHBAL_CSP_NONCE__">
       :root {
         font-family: system-ui, sans-serif;
         color: #183529;
@@ -114,7 +114,7 @@
   <body>
     <main>
       <header>
-        <strong id="brand">وارتق · Wartaq</strong
+        <strong>أشبال · Ashbal</strong
         ><button class="secondary" id="language" type="button" lang="en">English</button>
       </header>
       <h1 id="heading" data-en="Connect an application" data-ar="ربط تطبيق">ربط تطبيق</h1>
@@ -150,9 +150,9 @@
           href="/?page=app"
           target="_blank"
           rel="noopener noreferrer"
-          data-en="Finish account setup in Wartaq"
-          data-ar="أكمل إعداد الحساب في وارتق"
-          >أكمل إعداد الحساب في وارتق</a
+          data-en="Finish account setup in Ashbal"
+          data-ar="أكمل إعداد الحساب في أشبال"
+          >أكمل إعداد الحساب في أشبال</a
         >
       </p>
       <section id="switch" hidden>
@@ -219,8 +219,8 @@
         >وافق فقط على التطبيقات التي تثق بها.</small
       >
     </main>
-    <script nonce="__WARTAQ_CSP_NONCE__">
-      const isConsent = __WARTAQ_IS_CONSENT__
+    <script nonce="__ASHBAL_CSP_NONCE__">
+      const isConsent = __ASHBAL_IS_CONSENT__
       const query = location.search.slice(1)
       const params = new URLSearchParams(query)
       const client = params.get('client_id') || ''
@@ -238,19 +238,14 @@
         document.querySelectorAll('[data-en]').forEach((el) => {
           el.textContent = arabic ? el.dataset.ar : el.dataset.en
         })
-        document.title = tr('Wartaq · Connect an application', 'وارتق · ربط تطبيق')
+        document.title = tr('Ashbal · Connect an application', 'أشبال · ربط تطبيق')
         if (isAttendance) {
           const heading = isConsent
             ? tr('Approve sign-in', 'الموافقة على تسجيل الدخول')
             : tr('Sign in with Ashbal', 'تسجيل الدخول باستخدام أشبال')
-          byId('brand').textContent = 'أشبال · Ashbal'
           byId('heading').textContent = heading
           document.title = heading
           byId('accept').textContent = tr('Allow sign-in', 'السماح بتسجيل الدخول')
-          byId('setup').firstElementChild.textContent = tr(
-            'Finish account setup in Ashbal',
-            'أكمل إعداد حسابك في أشبال',
-          )
         }
         byId('language').lang = arabic ? 'en' : 'ar'
         byId('language').textContent = arabic ? 'English' : 'العربية'

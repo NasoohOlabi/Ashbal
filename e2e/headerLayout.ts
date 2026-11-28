@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 export async function expectMobileBack(page: Page, label: string) {
   const back = page.getByRole('button', { name: label, exact: true })
-  const logo = page.locator('.workspace-brand .wartaq-logo')
+  const logo = page.locator('.workspace-brand .ashbal-logo')
 
   await expect(back).toHaveCount(1)
   await expect(back).toHaveClass(/\bworkspace-up\b/)
@@ -38,7 +38,7 @@ export async function compactHeader(page: Page, selector: string) {
     await expect(container).toBeVisible()
     const bounds = await container.boundingBox()
     const avatar = await profile.boundingBox()
-    const brand = await container.locator('.wartaq-logo').boundingBox()
+    const brand = await container.locator('.ashbal-logo').boundingBox()
     if (!bounds || !avatar || !brand) throw new Error('Missing profile header geometry')
     expect(avatar.width).toBeGreaterThanOrEqual(44)
     expect(avatar.height).toBeGreaterThanOrEqual(44)
@@ -85,7 +85,7 @@ export async function compactHeader(page: Page, selector: string) {
       expect(button.left - previous.right).toBeLessThanOrEqual(8)
     }
   }
-  const logo = header.locator('.wartaq-logo')
+  const logo = header.locator('.ashbal-logo')
   if (await logo.count()) {
     const brand = await logo.boundingBox()
     const last = buttons.at(-1)

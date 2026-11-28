@@ -1,5 +1,5 @@
 ﻿[package]
-name = "wartaq-telegram"
+name = "ashbal-telegram"
 version = "0.1.0"
 edition = "2024"
 
@@ -17,4 +17,4 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 unicode-normalization = "0.1"
 url = "2"
-wartaq-common = { path = "../rust-common" }
+ashbal-common = { path = "../rust-common" }

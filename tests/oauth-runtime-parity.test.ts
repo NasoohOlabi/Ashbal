@@ -36,7 +36,7 @@ async function verifyRefreshDuringSessionDeletion(
           const result = await pool.query<{ waiting: boolean }>(
             `SELECT EXISTS (
                SELECT 1 FROM pg_stat_activity
-               WHERE application_name='wartaq-rust-api' AND $1 = ANY(pg_blocking_pids(pid))
+               WHERE application_name='ashbal-rust-api' AND $1 = ANY(pg_blocking_pids(pid))
              ) AS waiting`,
             [pid],
           )

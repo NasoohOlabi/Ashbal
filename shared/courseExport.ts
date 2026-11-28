@@ -35,7 +35,8 @@ export type CourseExportColumn =
   | 'location'
   | 'birthYear'
   | 'teacher'
-  | 'handbook'
+  | 'folderReceivedOn'
+  | 'quranJuzReceivedOn'
 export type CourseExportOptions = {
   report: CourseExportReport
   columns?: CourseExportColumn[]
@@ -79,7 +80,8 @@ export const courseExportColumnLabels: Record<CourseExportColumn, [string, strin
   location: ['Location', 'الموقع'],
   birthYear: ['Birth year', 'سنة الميلاد'],
   teacher: ['Teacher', 'المعلم'],
-  handbook: ['Handbook received', 'استلم الدليل'],
+  folderReceivedOn: ['Folder received on', 'تاريخ استلام الملف'],
+  quranJuzReceivedOn: ['Qur’an juz’ received on', 'تاريخ استلام جزء القرآن'],
 }
 const identity: CourseExportColumn[] = ['firstName', 'lastName', 'level', 'enrolled']
 const gradeColumns: CourseExportColumn[] = [
@@ -98,7 +100,8 @@ const studentColumns: CourseExportColumn[] = [
   'rosterLevel',
   'studentActive',
   'teacher',
-  'handbook',
+  'folderReceivedOn',
+  'quranJuzReceivedOn',
   'whatsapp',
   'location',
   'birthYear',
@@ -213,7 +216,8 @@ export function courseExportRows(input: CourseExportInput): Record<CourseExportC
         location: student?.location ?? '',
         birthYear: student?.birthYear ?? null,
         teacher: entry.teacherName ?? '',
-        handbook: yesNo(entry.handbookReceived),
+        folderReceivedOn: entry.folderReceivedOn,
+        quranJuzReceivedOn: entry.quranJuzReceivedOn,
       }
       if (options?.report !== 'attendance') return [row]
       return (attendanceByEnrollment.get(entry.id) ?? [])

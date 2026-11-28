@@ -22,7 +22,7 @@ To rerun the contracts with the current npm fixtures, use a disposable local Pos
 ```powershell
 cargo build --locked --release --manifest-path rust-sync/Cargo.toml
 $env:TEST_RAILWAY_DATABASE_URL = 'postgres://postgres@127.0.0.1:5432/notebook_test'
-$env:TEST_RUST_SYNC_BINARY = (Resolve-Path rust-sync/target/release/wartaq-workspace-relay.exe).Path
+$env:TEST_RUST_SYNC_BINARY = (Resolve-Path rust-sync/target/release/ashbal-workspace-relay.exe).Path
 npm test -- tests/sync-transport.test.ts tests/rust-backend-parity.test.ts
 ```
 
@@ -34,7 +34,7 @@ Raw malformed Engine.IO requests can differ. For example, Rust checks for a cook
 
 The HTTP comparison uses the same sessions and fixtures for both backends. It checks statuses, response headers and JSON for all three roles. The suite includes rejected requests, enrollment visibility, legacy marks, malformed ledger data, transactional rollback, and retries across runtimes for grades, attendance, notes, phone numbers, and profiles. Staff course sorting uses Postgres's `en-US-x-icu` collation. Canonically equivalent names and differences between Postgres and Bun's ICU versions need additional parity coverage.
 
-For a local launch, set `PORT` (defaults to `3001`), `WORKSPACE_ORIGIN` to the browser-facing origin, `DATABASE_URL` to the disposable database, and `BETTER_AUTH_SECRET` to the shared private key. Set `ASSET_DIR` to the built React `dist/` directory for same-origin asset serving. For a container build use `docker build -t wartaq-rust-sync rust-sync`. The Postgres connection uses plaintext, so use loopback or an isolated private network. An eventual trial can route individual proven paths to Rust through the same public origin and restore their Bun routes for rollback.
+For a local launch, set `PORT` (defaults to `3001`), `WORKSPACE_ORIGIN` to the browser-facing origin, `DATABASE_URL` to the disposable database, and `BETTER_AUTH_SECRET` to the shared private key. Set `ASSET_DIR` to the built React `dist/` directory for same-origin asset serving. For a container build use `docker build -t ashbal-rust-sync rust-sync`. The Postgres connection uses plaintext, so use loopback or an isolated private network. An eventual trial can route individual proven paths to Rust through the same public origin and restore their Bun routes for rollback.
 
 ## Early local container comparison
 

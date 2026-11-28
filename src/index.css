@@ -1,13 +1,13 @@
 @import 'tailwindcss';
 @import './brand/index.css';
 @theme {
-  --font-sans: 'Wartaq Plex Arabic', 'Wartaq Plex', sans-serif;
+  --font-sans: 'Ashbal Plex Arabic', 'Ashbal Plex', sans-serif;
 }
 @layer base {
   body {
     @apply m-0 antialiased;
-    background: #f5fafc;
-    color: #164e56;
+    background: #faf8ef;
+    color: #343a28;
     overflow-wrap: anywhere;
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
@@ -34,7 +34,7 @@
   }
   input[type='checkbox']:not([role='switch']) {
     @apply size-5 shrink-0;
-    accent-color: #007d8d;
+    accent-color: #625d30;
   }
   input[type='checkbox']:enabled,
   label:has(> input[type='checkbox']:enabled) {
@@ -55,7 +55,7 @@
     cursor: pointer;
   }
   :focus-visible {
-    outline: 3px solid #007d8d;
+    outline: 3px solid #625d30;
     outline-offset: 3px;
   }
   label {
@@ -87,7 +87,7 @@ div[role='region'][tabindex]:focus-visible {
     z-index: 50;
     padding: 0.75rem;
     background: white;
-    color: #004d57;
+    color: #393d28;
   }
   .skip-link:focus {
     transform: none;
@@ -108,10 +108,10 @@ div[role='region'][tabindex]:focus-visible {
     @apply inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2;
     border: 0;
     background: transparent;
-    color: #175761;
+    color: #4c5135;
   }
   .icon-button:hover:not(:disabled) {
-    background: #e2f4f4;
+    background: #efeedf;
   }
   [dir='rtl'] .icon-directional {
     transform: scaleX(-1);
@@ -130,28 +130,28 @@ div[role='region'][tabindex]:focus-visible {
 @layer components {
   .primary {
     @apply rounded-lg px-4 py-2.5 font-semibold text-white;
-    background: #007d8d;
+    background: #625d30;
   }
   .primary:hover {
-    background: #005f6c;
+    background: #484728;
   }
   .secondary {
     @apply rounded-lg border bg-white px-4 py-2.5 font-medium;
-    border-color: #bfd8db;
-    color: #07545d;
+    border-color: #d5d0b8;
+    color: #43472d;
   }
   .secondary:hover {
-    background: #e7f5f6;
+    background: #f1efdf;
   }
   .panel {
     @apply min-w-0 rounded-xl border bg-white p-5 sm:p-7;
-    border-color: #d6e8ea;
+    border-color: #e6e2d2;
   }
   .title {
     @apply text-2xl font-semibold tracking-tight;
   }
   .muted {
     @apply text-sm leading-relaxed;
-    color: #58777c;
+    color: #696d59;
   }
 }

@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { compactHeader } from './headerLayout'
+import { mockSyntheticNotebook } from './syntheticNotebook'
 
 test.use({ trace: 'off' })
 let auth = ''
@@ -27,7 +28,7 @@ async function expectSettingsLayout(navigation: Locator, rtl: boolean) {
       return { top, width, height, right, left, viewport: innerWidth }
     }),
   )
-  expect(boxes).toHaveLength(4)
+  expect(boxes).toHaveLength(7)
   for (const [index, box] of boxes.entries()) {
     expect(box.width).toBeGreaterThanOrEqual(44)
     expect(box.height).toBeGreaterThanOrEqual(44)
@@ -248,10 +249,66 @@ test('student sees only their attendance and loses it after access is denied', a
   )
 })
 
+test('Settings Teachers lists imported instructors and distinguishes approved access', async ({
+  page,
+}, testInfo) => {
+  await mockSyntheticNotebook(page)
+  await page.route('**/api/admin', (route) =>
+    route.fulfill({
+      json: {
+        accounts: [],
+        teachers: [],
+        students: [],
+        teacherDirectory: [
+          {
+            teacherId,
+            name: 'Synthetic approved teacher',
+            groups: ['Group A'],
+            approvedAccess: true,
+          },
+          {
+            teacherId: '10000000-0000-4000-8000-000000000009',
+            name: 'Synthetic imported instructor',
+            groups: [],
+            approvedAccess: false,
+          },
+        ],
+      },
+    }),
+  )
+  await page.setViewportSize({
+    width: testInfo.project.name === 'mobile' ? 320 : 1280,
+    height: 844,
+  })
+  await page.goto('/?page=app&view=settings')
+  const settings = page.getByRole('navigation', { name: 'Settings sections' })
+  const teachers = settings.getByRole('link', { name: 'Teachers', exact: true })
+  await teachers.click()
+  await expect(teachers).toHaveAttribute('aria-current', 'page')
+  await expect(page).toHaveURL(/settingsSection=teachers/)
+  const rows = page.locator('main tbody tr')
+  await expect(rows).toHaveCount(2)
+  const approved = rows.filter({ hasText: 'Synthetic approved teacher' })
+  const imported = rows.filter({ hasText: 'Synthetic imported instructor' })
+  await expect(approved).toContainText('Group A')
+  await expect(approved).toContainText('Approved')
+  await expect(imported).toContainText('No active access')
+  await page.reload()
+  await expect(rows).toHaveCount(2)
+  await clickAccountAction(page, 'العربية')
+  await expect(page.getByRole('link', { name: 'المعلمون', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(rows).toHaveCount(2)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('administrator assigns roles and creates an assigned student', async ({ page }, testInfo) => {
   test.setTimeout(45_000)
   await mockAuth(page, adminId)
   const posts: { path: string; body: unknown }[] = []
+  const verifiedPhone = '+12025550150'
   let notebookReads = 0
   const board = {
     accounts: [
@@ -269,6 +326,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
         authUserId: teacherId,
         email: 'teacher@example.test',
         name: 'Synthetic Teacher',
+        verifiedPhone,
         role: 'teacher',
         active: true,
         expiresAt: null,
@@ -461,13 +519,16 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await navigation.getByRole('button', { name: 'Attendance' }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
   await page.goBack()
-  await navigation.getByRole('button', { name: 'Courses' }).click()
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Courses' })
+    .click()
   await expect(page).toHaveURL(/view=courses/)
   await page.goBack()
   await navigation.getByRole('button', { name: 'Students' }).click()
   await expect(page.getByRole('heading', { name: 'Your students', exact: true })).toBeVisible()
   await page.goto(`${origin}/?page=app&view=settings&account=${teacherId}`)
-  await expect(page.getByText('Phone unavailable')).toBeVisible()
+  await expect(page.getByLabel('Sign-in phone number')).toHaveValue(verifiedPhone)
   await expect(page.getByLabel('Role')).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('Role')).toBeVisible()
@@ -485,7 +546,10 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   const settingsSections = page.getByRole('navigation', { name: 'Settings sections' })
   await expect(settingsSections.getByRole('link')).toHaveText([
     'Accounts',
+    'Teachers',
     'Students',
+    'Groups',
+    'Courses',
     'History & corrections',
     'Telegram',
   ])
@@ -493,6 +557,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   const studentsSection = settingsSections.getByRole('link', { name: 'Students' })
   await expect(accountsSection).toHaveAttribute('aria-current', 'page')
   await accountsSection.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(settingsSections.getByRole('link', { name: 'Teachers' })).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(studentsSection).toBeFocused()
   await page.keyboard.press('Enter')
@@ -502,7 +568,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(studentsSection).toHaveAttribute('aria-current', 'page')
   await page.goBack()
   await expect(accountsSection).toHaveAttribute('aria-current', 'page')
-  await expect(accountsSection).toHaveCSS('border-block-end-color', 'rgb(0, 125, 141)')
+  await expect(accountsSection).toHaveCSS('border-block-end-color', 'rgb(98, 93, 48)')
   await expectSettingsLayout(settingsSections, false)
   await expect(page.getByText('admin@example.test')).toHaveCount(0)
   await expect(page.getByLabel('Role').filter({ visible: true })).toHaveCount(0)
@@ -557,13 +623,15 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   const arabicAccounts = arabicSettings.getByRole('link', { name: 'الحسابات' })
   await arabicAccounts.focus()
   await page.keyboard.press('ArrowLeft')
+  await expect(arabicSettings.getByRole('link', { name: 'المعلمون' })).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
   await expect(arabicSettings.getByRole('link', { name: 'الطلاب' })).toBeFocused()
   await expect(
     account.getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }),
   ).toBeVisible()
   await clickAccountAction(page, 'داكن')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(arabicAccounts).toHaveCSS('border-block-end-color', 'rgb(131, 185, 225)')
+  await expect(arabicAccounts).toHaveCSS('border-block-end-color', 'rgb(224, 200, 121)')
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await accountSummary.focus()
@@ -609,7 +677,9 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   )
   await account.locator('select').nth(1).selectOption(studentId)
   await account.getByRole('button', { name: 'Save account' }).click()
-  await expect(page.getByRole('status')).toHaveText('Saved.')
+  await expect(page.locator('[data-workspace-toast][data-kind="success"]:visible')).toHaveText(
+    'Saved.',
+  )
   expect(posts[0]).toEqual({
     path: '/api/admin/accounts/grant',
     body: { role: 'student', authUserId: studentUserId, studentId, expiresAt: null },
@@ -617,28 +687,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   const teacher = page.locator('details').filter({ hasText: 'Synthetic Teacher' })
   await teacher.locator('summary').click()
   await expect(teacher.locator('summary')).toHaveCSS('outline-style', 'none')
-  const verifiedPhone = '+12025550150'
-  let verification: unknown
-  await page.route('**/api/admin/accounts/verify-phone', async (route) => {
-    verification = route.request().postDataJSON()
-    const savedTeacher = board.accounts.find((account) => account.authUserId === teacherId)
-    Object.assign(savedTeacher ?? {}, { verifiedPhone })
-    return route.fulfill({ json: board })
-  })
-  const verifyPhone = teacher.getByRole('button', { name: 'Confirm phone' })
-  await expect(verifyPhone).toBeDisabled()
-  const phoneInput = teacher.getByLabel('Sign-in phone number')
-  await phoneInput.fill(verifiedPhone)
-  await phoneInput.press('Enter')
-  expect(posts).toHaveLength(1)
-  expect(verification).toBeUndefined()
-  await verifyPhone.click()
-  await expect(teacher.locator('summary')).toContainText(verifiedPhone)
-  expect(verification).toEqual({
-    authUserId: teacherId,
-    phone: verifiedPhone,
-    phoneConfirmed: true,
-  })
+  await expect(teacher.getByRole('button', { name: 'Confirm phone' })).toHaveCount(0)
+  await expect(teacher.getByLabel('Sign-in phone number')).toHaveAttribute('readonly')
   const resetRequests: unknown[] = []
   const temporaryPassword = randomBytes(12).toString('base64url')
   await page.route('**/api/admin/accounts/reset-password-generated', async (route) => {
@@ -659,13 +709,26 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     const saveTeacher = teacher.getByRole('button', {
       name: arabic ? 'حفظ بيانات المعلم' : 'Save teacher',
     })
+    const deleteLabel = arabic ? 'حذف الحساب' : 'Delete account'
+    const deleteAccount = teacher.getByRole('button', { name: deleteLabel })
     for (const width of testInfo.project.name === 'mobile' ? [320, 390] : [1440]) {
       await page.setViewportSize({ width, height: 900 })
       await expect(saveTeacher).toBeVisible()
+      await expect(deleteAccount).toHaveAttribute('title', deleteLabel)
+      const box = await deleteAccount.boundingBox()
+      expect(box?.width).toBeGreaterThanOrEqual(44)
+      expect(box?.height).toBeGreaterThanOrEqual(44)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )
     }
+    await deleteAccount.click()
+    const confirmDelete = page.getByRole('alertdialog', { name: deleteLabel })
+    await expect(confirmDelete).toContainText('Synthetic Teacher')
+    await confirmDelete.getByRole('button', { name: arabic ? 'إلغاء' : 'Cancel' }).click()
+    await expect(confirmDelete).toHaveCount(0)
+    await expect(deleteAccount).toBeFocused()
+    expect(posts).toHaveLength(1)
     await teacher.screenshot({
       path: `.artifacts/verification/settings-teacher-${testInfo.project.name}-${arabic ? 'ar' : 'en'}.png`,
     })
@@ -674,7 +737,9 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     })
     await expect(teacher.locator('input[type=password]')).toHaveCount(0)
     await reset.click()
-    const dialog = page.getByRole('dialog')
+    const dialog = page.getByRole('dialog', {
+      name: arabic ? 'تمت إعادة تعيين كلمة المرور' : 'Password reset',
+    })
     const message = dialog.getByRole('textbox')
     await expect(message).toBeVisible()
     await expect(message).toHaveAttribute('readonly')
@@ -732,7 +797,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   expect(resetRequests).toEqual([{ authUserId: teacherId }, { authUserId: teacherId }])
   await clickAccountAction(page, 'English')
   await clickAccountAction(page, 'Light')
-  await expect(teacher.getByLabel('Access')).toHaveCount(0)
+  await expect(teacher.getByLabel('Access', { exact: true })).toHaveCount(0)
   const expires = '2099-05-18T16:00'
   await teacher.getByLabel('Name', { exact: true }).fill('Updated Synthetic Teacher')
   await teacher.getByLabel('Expires (optional)').fill(expires)
@@ -770,21 +835,22 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(list).toBeFocused()
   await expect(list).toHaveCSS('outline-style', 'none')
   await expect(list).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(
-    list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText([
+  const studentStatus = page.getByRole('combobox', { name: 'Student status' })
+  const rows = list.locator('tbody tr')
+  const headers = list.locator(
+    'thead th > button.table-sort, thead th:not(:has(button.table-sort))',
+  )
+  await expect(studentStatus).toHaveValue('active')
+  await expect(headers).toHaveText([
     'First name',
     'Last name',
-    'Level',
+    'Group',
     'WhatsApp',
-    'Location',
-    'Birth year',
     'Teacher',
-    'Active',
     'Actions',
   ])
-  await expect(list.locator('th[scope="col"]')).toHaveCount(9)
-  const rows = list.locator('tbody tr')
+  await expect(rows).toHaveCount(2)
+  await expect(list.getByText('أحمد محمد')).toHaveCount(0)
   const search = page.getByRole('searchbox', { name: 'Find a student' })
   await expect(search).toBeVisible()
   await search.fill('synthetic stu')
@@ -794,19 +860,31 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(search).toHaveValue('synthetic stu')
   await expect(rows).toHaveCount(1)
   await search.fill('احمد محمد')
-  await expect(rows).toHaveCount(1)
-  await expect(rows.first()).toContainText('أحمد محمد')
-  await search.fill('zzzzzzzz')
   await expect(rows).toHaveCount(0)
   await expect(list.getByRole('status')).toHaveText('No students match your search.')
+  await studentStatus.selectOption('inactive')
+  await expect(page).toHaveURL(/studentStatus=inactive/)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('أحمد محمد')
   await search.clear()
+  await expect(headers).toHaveText([
+    'First name',
+    'Last name',
+    'Group',
+    'WhatsApp',
+    'Teacher',
+    'Actions',
+  ])
+  await studentStatus.selectOption('all')
   await expect(rows).toHaveCount(3)
+  await expect(
+    list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
+  ).toHaveText(['First name', 'Last name', 'Group', 'WhatsApp', 'Teacher', 'Status', 'Actions'])
+  await expect(list.locator('th[scope="col"]')).toHaveCount(7)
   await expect(rows.nth(0).locator('td')).toHaveText([
     'Synthetic Student',
     '—',
     'Group A',
-    '—',
-    '—',
     '—',
     'Synthetic Teacher',
     'Active',
@@ -817,8 +895,6 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     'علي',
     'المستوى الثاني',
     '—',
-    '—',
-    '—',
     'Synthetic Teacher',
     'Inactive',
     '',
@@ -827,8 +903,6 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     'Mononym',
     '—',
     'Level C',
-    '—',
-    '—',
     '—',
     'Unassigned',
     'Active',
@@ -904,20 +978,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await clickAccountAction(page, 'العربية')
   await expect(
     page.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText([
-    'الاسم الأول',
-    'اسم العائلة',
-    'المستوى',
-    'واتساب',
-    'المنطقة',
-    'سنة الميلاد',
-    'المعلم',
-    'الحالة',
-    'الإجراءات',
-  ])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
-    true,
-  )
+  ).toHaveText(['الاسم الأول', 'اسم العائلة', 'حلقة', 'واتساب', 'المعلم', 'الحالة', 'الإجراءات'])
   await page.setViewportSize({ width: 320, height: 844 })
   const arabicSearch = page.getByRole('searchbox', { name: 'ابحث عن طالب' })
   await expect(arabicSearch).toBeVisible()
@@ -1054,6 +1115,18 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
   await clickAccountAction(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  const deleteRequests: unknown[] = []
+  await page.route('**/api/admin/accounts/delete', async (route) => {
+    deleteRequests.push(route.request().postDataJSON())
+    board.accounts = board.accounts.filter((entry) => entry.authUserId !== teacherId)
+    return route.fulfill({ json: board })
+  })
+  await page.goto(`${origin}/?page=app&view=settings&account=${teacherId}`)
+  await page.getByRole('button', { name: 'Delete account' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete account' }).click()
+  await expect(page).not.toHaveURL(/account=/)
+  await expect(teacher).toHaveCount(0)
+  expect(deleteRequests).toEqual([{ authUserId: teacherId }])
   board.accounts.splice(1)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect(page.getByText('No other accounts.')).toBeVisible()

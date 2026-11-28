@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
-use wartaq_common::{normalize_name, rank_by_name};
+use ashbal_common::{normalize_name, rank_by_name};
 
 use crate::ledger;
 
@@ -557,7 +557,7 @@ mod tests {
         ]});
         let filter =
             json!({"courseId":"course","date":"2026-11-27","view":"overview","language":"en"});
-        let result = attendance_view(&snapshot, &filter, "https://wartaq.example").unwrap();
+        let result = attendance_view(&snapshot, &filter, "https://ashbal.example").unwrap();
         assert_eq!(result["session"][0]["status"], "unmarked");
         assert_eq!(result["session"][0]["eventId"], "cleared");
         assert_eq!(result["session"][0]["level"], "");
