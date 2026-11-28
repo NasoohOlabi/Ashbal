@@ -11,9 +11,18 @@ bun run db:seed reset-dev .local/ashbal-seed/seed.json
 
 `validate` checks the file and relationships without connecting to Postgres. `reset-dev` replaces the local Compose roster, groups, courses, enrollments, student grants, grade receipts and event history in one transaction. It keeps Auth identities and staff access, including the dev administrator. It connects to `127.0.0.1:55432/ashbal` using the ignored local Compose settings. Reload the app after the command completes. Repeated resets restore the same seed IDs and facts.
 
+To add the workbook assessments, manual points, or groups to a previously seeded local database, first apply migration 027 and run the relevant append commands.
+
+```powershell
+bun run db:seed append-points .local/ashbal-seed/seed.json
+bun run db:seed append-groups .local/ashbal-seed/seed.json
+```
+
+Both commands are local-only and can be replayed. Points checks existing records for exact matches. Groups uses confirmed roster labels, preserves existing teacher assignments and memberships, and leaves imported groups available for teacher assignment in Settings. The reconciliation report records unresolved student matches and original archive flags. Workbook archive flags are retained as source metadata for historical points and assessments.
+
 ## Seed an empty migrated target
 
-Apply the database migrations through `neon/026-groups-and-memorization.sql`. Set `DATABASE_URL_UNPOOLED` privately using the intended target connection. For Railway, use the private access procedure in [Railway setup](railway-setup.md). Back up the target before applying a seed.
+Apply the database migrations through `neon/027-unassigned-roster-group-teachers.sql`. Set `DATABASE_URL_UNPOOLED` privately using the intended target connection. For Railway, use the private access procedure in [Railway setup](railway-setup.md). Back up the target before applying a seed.
 
 ```powershell
 bun run db:seed dry-run .local/ashbal-seed/seed.json

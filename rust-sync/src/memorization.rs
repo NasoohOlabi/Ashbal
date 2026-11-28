@@ -67,7 +67,7 @@ pub(crate) async fn groups(tx: &Transaction<'_>) -> Result<Value, Error> {
             "SELECT g.id::text, g.name, g.teacher_id::text, t.name,
                 COALESCE(array_agg(s.id::text ORDER BY s.name, s.id)
                     FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[])
-         FROM groups g JOIN teachers t ON t.id = g.teacher_id
+         FROM groups g LEFT JOIN teachers t ON t.id = g.teacher_id
          LEFT JOIN students s ON s.group_id = g.id
          GROUP BY g.id, t.name ORDER BY g.name, g.id",
             &[],
@@ -79,8 +79,8 @@ pub(crate) async fn groups(tx: &Transaction<'_>) -> Result<Value, Error> {
             json!({
                 "id": row.get::<_, String>(0),
                 "name": row.get::<_, String>(1),
-                "teacherId": row.get::<_, String>(2),
-                "teacherName": row.get::<_, String>(3),
+                "teacherId": row.get::<_, Option<String>>(2),
+                "teacherName": row.get::<_, Option<String>>(3),
                 "studentIds": row.get::<_, Vec<String>>(4),
             })
         })

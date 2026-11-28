@@ -8,7 +8,7 @@ const date = z.iso.date()
 const text = (max: number) => z.string().trim().max(max)
 const required = (max: number) => text(max).min(1)
 const teacher = z.strictObject({ id, name: required(100) })
-const group = z.strictObject({ id, name: required(100), teacherId: id })
+const group = z.strictObject({ id, name: required(100), teacherId: id.nullable() })
 const student = z.strictObject({
   id,
   firstName: required(200),
@@ -58,6 +58,23 @@ const memorization = z.strictObject({
   memorizedOn: date,
   page: z.number().int().min(1).max(604),
 })
+const cst = z.strictObject({
+  id,
+  kind: z.literal('cst'),
+  studentId: id,
+  date,
+  sabr: z.string(),
+  mark: z.string().nullable(),
+})
+const manualPoints = z.strictObject({
+  id,
+  kind: z.literal('manual_points'),
+  studentId: id,
+  teacherId: id.nullable(),
+  date,
+  points: z.number().int().positive().safe(),
+  reason: z.string(),
+})
 const schema = z.strictObject({
   version: z.literal(1),
   teachers: z.array(teacher),
@@ -65,7 +82,9 @@ const schema = z.strictObject({
   students: z.array(student).min(1),
   courses: z.array(course),
   enrollments: z.array(enrollment),
-  events: z.array(z.discriminatedUnion('kind', [attendance, note, memorization])),
+  events: z.array(
+    z.discriminatedUnion('kind', [attendance, note, memorization, cst, manualPoints]),
+  ),
 })
 export type SeedPlan = z.infer<typeof schema>
 
@@ -103,7 +122,7 @@ export function validateSeed(raw: unknown): SeedPlan {
   const courses = new Set(plan.courses.map((x) => x.id))
   const enrollments = new Map(plan.enrollments.map((x) => [x.id, x]))
   if (
-    plan.groups.some((x) => !teachers.has(x.teacherId)) ||
+    plan.groups.some((x) => x.teacherId !== null && !teachers.has(x.teacherId)) ||
     plan.students.some((x) => x.groupId !== null && !groups.has(x.groupId)) ||
     plan.enrollments.some(
       (x) =>
@@ -114,7 +133,9 @@ export function validateSeed(raw: unknown): SeedPlan {
     plan.events.some(
       (x) =>
         !students.has(x.studentId) ||
-        (x.kind === 'memorization' && x.teacherId !== null && !teachers.has(x.teacherId)) ||
+        ((x.kind === 'memorization' || x.kind === 'manual_points') &&
+          x.teacherId !== null &&
+          !teachers.has(x.teacherId)) ||
         ('enrollmentId' in x &&
           x.enrollmentId !== null &&
           enrollments.get(x.enrollmentId)?.studentId !== x.studentId),
@@ -146,7 +167,7 @@ const authorId = 'f496b5a5-6fd8-4c21-8c1b-7301e27b6f79'
 export async function saveSeed(
   client: Client,
   plan: SeedPlan,
-  mode: 'dry-run' | 'apply' | 'reset-dev',
+  mode: 'dry-run' | 'apply' | 'reset-dev' | 'append-points' | 'append-groups',
 ) {
   if (plan.teachers.some((teacher) => teacher.id === authorId))
     throw new SeedError('Reserved teacher identifier')
@@ -156,6 +177,91 @@ export async function saveSeed(
     await client.query(
       'LOCK TABLE app_accounts, grade_sync_receipts, events, course_enrollments, students, groups, courses, teachers IN SHARE ROW EXCLUSIVE MODE',
     )
+    const teacherNames = new Map(teachers.map((teacher) => [teacher.id, teacher.name]))
+    const events = plan.events.map((e) => {
+      const day = e.kind === 'memorization' ? e.memorizedOn : e.date
+      const payload =
+        e.kind === 'attendance'
+          ? {
+              kind: e.kind,
+              studentId: e.studentId,
+              ...(e.enrollmentId === null ? {} : { enrollmentId: e.enrollmentId }),
+              date: e.date,
+              status: e.status,
+            }
+          : e.kind === 'note'
+            ? { kind: e.kind, studentId: e.studentId, date: e.date, text: e.text, tags: e.tags }
+            : e.kind === 'memorization'
+              ? { kind: e.kind, page: e.page, memorizedOn: e.memorizedOn }
+              : e.kind === 'cst'
+                ? { kind: e.kind, date: e.date, sabr: e.sabr, mark: e.mark }
+                : { kind: e.kind, date: e.date, points: e.points, reason: e.reason }
+      const teacherId =
+        e.kind === 'memorization' || e.kind === 'manual_points'
+          ? (e.teacherId ?? authorId)
+          : authorId
+      return {
+        id: e.id,
+        studentId: e.studentId,
+        enrollmentId: 'enrollmentId' in e ? e.enrollmentId : null,
+        teacherId,
+        actor: teacherNames.get(teacherId) ?? 'Historical import',
+        day,
+        payload,
+      }
+    })
+    if (mode === 'append-groups') {
+      // Only unassigned historical groups may be appended; a later assignment stays authoritative.
+      const groups = plan.groups.filter((group) => group.teacherId === null)
+      const members = plan.students.filter((student) =>
+        groups.some((group) => group.id === student.groupId && group.name === student.group),
+      )
+      const inserted = await client.query(
+        `INSERT INTO groups(id,name,teacher_id)
+         SELECT id,name,NULL FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,name text)
+         ON CONFLICT(id) DO NOTHING`,
+        [JSON.stringify(groups)],
+      )
+      const assigned = await client.query(
+        `UPDATE students s SET group_id=x."groupId"
+         FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"groupId" uuid,"group" text)
+         JOIN groups g ON g.id=x."groupId" AND g.name=x."group" AND g.teacher_id IS NULL
+         WHERE s.id=x.id AND s.group_name=x."group" AND s.group_id IS NULL AND s.teacher_id IS NULL`,
+        [JSON.stringify(members)],
+      )
+      await client.query('COMMIT')
+      return { inserted: inserted.rowCount ?? 0, assigned: assigned.rowCount ?? 0 }
+    }
+    if (mode === 'append-points') {
+      const points = events.filter(
+        (event) => event.payload.kind === 'cst' || event.payload.kind === 'manual_points',
+      )
+      const conflicts = await client.query<{ invalid: boolean }>(
+        `SELECT EXISTS (
+          SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"studentId" uuid,"teacherId" uuid,"enrollmentId" uuid,actor text,day text,payload jsonb)
+          LEFT JOIN students s ON s.id=x."studentId"
+          LEFT JOIN teachers t ON t.id=x."teacherId"
+          LEFT JOIN events e ON e.id=x.id
+          WHERE s.id IS NULL OR t.id IS NULL OR (e.id IS NOT NULL AND (
+            e.student_id IS DISTINCT FROM x."studentId" OR e.teacher_id IS DISTINCT FROM x."teacherId"
+            OR e.enrollment_id IS DISTINCT FROM x."enrollmentId" OR e.actor IS DISTINCT FROM x.actor
+            OR e.client_time IS DISTINCT FROM (x.day || 'T00:00:00Z')::timestamptz
+            OR e.payload IS DISTINCT FROM x.payload))
+        ) AS invalid`,
+        [JSON.stringify(points)],
+      )
+      if (conflicts.rows[0].invalid)
+        throw new SeedError('Points seed has missing relationships or conflicting events')
+      const result = await client.query(
+        `INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
+         SELECT id,"teacherId","studentId","enrollmentId",actor,(day || 'T00:00:00Z')::timestamptz,payload
+         FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"teacherId" uuid,"studentId" uuid,"enrollmentId" uuid,actor text,day text,payload jsonb)
+         WHERE NOT EXISTS (SELECT 1 FROM events e WHERE e.id=x.id) ORDER BY day,id`,
+        [JSON.stringify(points)],
+      )
+      await client.query('COMMIT')
+      return { inserted: result.rowCount ?? 0 }
+    }
     if (mode === 'reset-dev') {
       await client.query("DELETE FROM app_accounts WHERE role = 'student'")
       for (const table of [
@@ -233,32 +339,6 @@ export async function saveSeed(
       `INSERT INTO course_enrollments(id,student_id,course_id,teacher_id,level,active,handbook_received,practical,theory,notes) SELECT id,"studentId","courseId","teacherId",level,active,"handbookReceived",practical,theory,notes FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"studentId" uuid,"courseId" uuid,"teacherId" uuid,level text,active boolean,"handbookReceived" boolean,practical numeric,theory numeric,notes text) ON CONFLICT(id) DO NOTHING`,
       plan.enrollments,
     )
-    const teacherNames = new Map(teachers.map((teacher) => [teacher.id, teacher.name]))
-    const events = plan.events.map((e) => {
-      const day = e.kind === 'memorization' ? e.memorizedOn : e.date
-      const payload =
-        e.kind === 'attendance'
-          ? {
-              kind: e.kind,
-              studentId: e.studentId,
-              ...(e.enrollmentId === null ? {} : { enrollmentId: e.enrollmentId }),
-              date: e.date,
-              status: e.status,
-            }
-          : e.kind === 'note'
-            ? { kind: e.kind, studentId: e.studentId, date: e.date, text: e.text, tags: e.tags }
-            : { kind: e.kind, page: e.page, memorizedOn: e.memorizedOn }
-      const teacherId = e.kind === 'memorization' ? (e.teacherId ?? authorId) : authorId
-      return {
-        id: e.id,
-        studentId: e.studentId,
-        enrollmentId: 'enrollmentId' in e ? e.enrollmentId : null,
-        teacherId,
-        actor: teacherNames.get(teacherId) ?? 'Historical import',
-        day,
-        payload,
-      }
-    })
     if (events.length) {
       const result = await client.query(
         `INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload) SELECT id,"teacherId","studentId","enrollmentId",actor,(day || 'T00:00:00Z')::timestamptz,payload FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"teacherId" uuid,"studentId" uuid,"enrollmentId" uuid,actor text,day text,payload jsonb) ORDER BY day,id ON CONFLICT(id) DO NOTHING`,
@@ -278,18 +358,22 @@ async function main() {
   const [mode, path, ...extra] = process.argv.slice(2)
   if (
     !mode ||
-    !['validate', 'dry-run', 'apply', 'reset-dev'].includes(mode) ||
+    !['validate', 'dry-run', 'apply', 'reset-dev', 'append-points', 'append-groups'].includes(
+      mode,
+    ) ||
     !path ||
     extra.length
   )
-    throw new SeedError('Usage: seed-workbooks <validate|dry-run|apply|reset-dev> <file>')
+    throw new SeedError(
+      'Usage: seed-workbooks <validate|dry-run|apply|reset-dev|append-points|append-groups> <file>',
+    )
   const plan = validateSeed(JSON.parse(await readFile(path, 'utf8')))
   if (mode === 'validate') {
     console.log('Seed plan valid')
     return
   }
   let connectionString = process.env.DATABASE_URL_UNPOOLED
-  if (mode === 'reset-dev') {
+  if (mode === 'reset-dev' || mode === 'append-points' || mode === 'append-groups') {
     const settings = await readFile('.local/ashbal-dev.env', 'utf8')
     const password = /^ASHBAL_DEV_DB_PASSWORD=([a-f0-9]{64})\r?$/m.exec(settings)?.[1]
     if (!password) throw new SeedError('Local development database settings unavailable')
@@ -299,10 +383,18 @@ async function main() {
   const client = new Client({ connectionString })
   try {
     await client.connect()
-    if (mode !== 'dry-run' && mode !== 'apply' && mode !== 'reset-dev')
+    if (
+      mode !== 'dry-run' &&
+      mode !== 'apply' &&
+      mode !== 'reset-dev' &&
+      mode !== 'append-points' &&
+      mode !== 'append-groups'
+    )
       throw new SeedError('Invalid mode')
     const result = await saveSeed(client, plan, mode)
-    console.log(`${mode} complete: ${result.inserted} rows inserted`)
+    console.log(
+      `${mode} complete: ${result.inserted} rows inserted${result.assigned === undefined ? '' : `, ${result.assigned} students assigned`}`,
+    )
   } finally {
     await client.end()
   }

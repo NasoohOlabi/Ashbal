@@ -53,12 +53,26 @@ const seed = {
       memorizedOn: '2026-01-03',
       page: 604,
     },
+    { id: id(12), kind: 'cst', studentId, date: '2026-01-04', sabr: 'Synthetic', mark: null },
+    {
+      id: id(13),
+      kind: 'manual_points',
+      studentId,
+      teacherId,
+      date: '2026-01-05',
+      points: 2,
+      reason: 'Synthetic',
+    },
   ],
 }
 
 test('seed validation rejects duplicates, dangling credit, and an empty roster', () => {
-  expect(validateSeed(seed).events).toHaveLength(3)
+  expect(validateSeed(seed).events).toHaveLength(5)
+  expect(
+    validateSeed({ ...seed, groups: [{ ...seed.groups[0], teacherId: null }] }).groups[0].teacherId,
+  ).toBeNull()
   expect(() => validateSeed({ ...seed, students: [] })).toThrow()
+  expect(() => validateSeed({ ...seed, events: [{ ...seed.events[4], points: -1 }] })).toThrow()
   const [attendance, note, memorization] = seed.events
   expect(() =>
     validateSeed({ ...seed, events: [...seed.events, { ...attendance, id: id(10) }] }),
@@ -96,7 +110,9 @@ test.skipIf(!testDatabase)(
       )
       expect((await saveSeed(client, plan, 'dry-run')).inserted).toBeGreaterThan(0)
       expect(await count('SELECT count(*)::int AS count FROM students')).toBe(0)
-      await saveSeed(client, plan, 'apply')
+      const originalPlan = validateSeed({ ...seed, events: seed.events.slice(0, 3) })
+      await saveSeed(client, originalPlan, 'apply')
+      expect(await saveSeed(client, plan, 'append-points')).toEqual({ inserted: 2 })
       expect(await count('SELECT count(*)::int AS count FROM events WHERE payload_packed')).toBe(1)
       expect(
         await count(
@@ -120,11 +136,62 @@ test.skipIf(!testDatabase)(
       await expect(saveSeed(client, incomplete, 'apply')).rejects.toThrow('Populated target')
       expect(await count('SELECT count(*)::int AS count FROM students')).toBe(1)
 
+      expect(await saveSeed(client, plan, 'append-points')).toEqual({ inserted: 0 })
+      await client.query(
+        "UPDATE events SET payload = jsonb_set(payload, '{points}', '3') WHERE id = $1",
+        [id(13)],
+      )
+      await expect(saveSeed(client, plan, 'append-points')).rejects.toThrow('conflicting events')
       await saveSeed(client, plan, 'reset-dev')
-      expect(await count('SELECT count(*)::int AS count FROM events')).toBe(3)
+      expect(await count('SELECT count(*)::int AS count FROM events')).toBe(5)
       expect(await count('SELECT count(*)::int AS count FROM app_accounts')).toBe(1)
       const resetGroup = await client.query<{ teacher_id: string }>('SELECT teacher_id FROM groups')
       expect(resetGroup.rows[0].teacher_id).toBe(teacherId)
+
+      const groupPlan = validateSeed({
+        ...seed,
+        groups: [{ id: id(20), name: 'Imported Group', teacherId: null }],
+        students: [{ ...seed.students[0], group: 'Imported Group', groupId: id(20) }],
+      })
+      await client.query(
+        "UPDATE students SET group_id = NULL, teacher_id = NULL, group_name = 'Imported Group' WHERE id = $1",
+        [studentId],
+      )
+      expect(await saveSeed(client, groupPlan, 'append-groups')).toEqual({
+        inserted: 1,
+        assigned: 1,
+      })
+      expect(await saveSeed(client, groupPlan, 'append-groups')).toEqual({
+        inserted: 0,
+        assigned: 0,
+      })
+      await client.query('UPDATE students SET group_id = NULL, teacher_id = $1 WHERE id = $2', [
+        staffId,
+        studentId,
+      ])
+      expect(await saveSeed(client, groupPlan, 'append-groups')).toEqual({
+        inserted: 0,
+        assigned: 0,
+      })
+      await client.query('UPDATE students SET teacher_id = NULL WHERE id = $1', [studentId])
+      await client.query("UPDATE groups SET name = 'Renamed' WHERE id = $1", [id(20)])
+      expect(await saveSeed(client, groupPlan, 'append-groups')).toEqual({
+        inserted: 0,
+        assigned: 0,
+      })
+      await client.query(
+        "UPDATE groups SET name = 'Imported Group', teacher_id = $1 WHERE id = $2",
+        [staffId, id(20)],
+      )
+      expect(await saveSeed(client, groupPlan, 'append-groups')).toEqual({
+        inserted: 0,
+        assigned: 0,
+      })
+      const preserved = await client.query<{ group_id: string | null; teacher_id: string | null }>(
+        'SELECT group_id, teacher_id FROM students WHERE id=$1',
+        [studentId],
+      )
+      expect(preserved.rows[0]).toEqual({ group_id: null, teacher_id: null })
     } finally {
       await client.end()
     }

@@ -14,8 +14,8 @@ const groupsSchema = z.object({
     z.object({
       id: z.uuid(),
       name: z.string(),
-      teacherId: z.uuid(),
-      teacherName: z.string(),
+      teacherId: z.uuid().nullable(),
+      teacherName: z.string().nullable(),
       studentIds: z.array(z.uuid()),
     }),
   ),
@@ -177,7 +177,9 @@ export function RosterGroups({
                         {item.name}
                       </button>
                     </td>
-                    <td data-label={t('Teacher', 'المعلم')}>{item.teacherName}</td>
+                    <td data-label={t('Teacher', 'المعلم')}>
+                      {item.teacherName ?? t('Unassigned', 'غير معين')}
+                    </td>
                     <td data-label={t('Students', 'الطلاب')}>{item.studentIds.length}</td>
                   </tr>
                 ))}
@@ -293,7 +295,7 @@ export function RosterGroups({
             }
           >
             <p>
-              {t('Teacher', 'المعلم')} {group.teacherName}
+              {t('Teacher', 'المعلم')} {group.teacherName ?? t('Unassigned', 'غير معين')}
             </p>
           </WorkspacePageHeader>
           {errorNotice}
@@ -334,7 +336,7 @@ export function RosterGroups({
               {t('New teacher', 'المعلم الجديد')}
               <select
                 required
-                value={teacherId || group.teacherId}
+                value={teacherId || group.teacherId || ''}
                 onChange={(event) => setTeacherId(event.target.value)}
               >
                 <option value="">{t('Choose a teacher', 'اختر معلماً')}</option>
