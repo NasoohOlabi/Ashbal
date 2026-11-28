@@ -264,8 +264,7 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
     .getByLabel('Attendance for Alpha Student')
     .getByRole('button', { name: 'present', exact: true })
     .click()
-  await expect(page.getByText('Saved on this device. Waiting to sync.')).toBeVisible()
-  await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
+  await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
   expect(events[users[0].id]).toHaveLength(1)
   expect(attempts.get(events[users[0].id][0].id)).toBe(2)
   const sessionDate = '2026-11-18'
@@ -275,7 +274,7 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
   await page.getByRole('button', { name: 'Add note', exact: true }).click()
   await page.getByLabel('Note', { exact: true }).fill('Synthetic attendance note')
   await page.getByRole('button', { name: 'Save note' }).click()
-  await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
+  await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
   expect(events[users[0].id]).toHaveLength(2)
   expect(attempts.get(events[users[0].id][1].id)).toBe(2)
   expect(events[users[0].id].map(({ payload }) => payload).slice(1)).toEqual([
@@ -794,6 +793,8 @@ test('successive marks queue individually while the first delivery is held', asy
       page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
     ).toHaveAccessibleName('excused')
     await expect(page.getByRole('button', { name: 'My changes', exact: true })).toBeVisible()
+    const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
+    await expect(toast).toHaveCount(0)
     expect(requests).toHaveLength(1)
     release()
     await expect.poll(() => requests.length).toBe(4)
@@ -811,7 +812,7 @@ test('successive marks queue individually while the first delivery is held', asy
       records[1].event.id,
       records[2].event.id,
     ])
-    await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
+    await expect(toast).toHaveText('Changes saved.')
     await page.reload()
     await expect(
       page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),

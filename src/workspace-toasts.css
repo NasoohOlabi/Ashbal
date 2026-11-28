@@ -47,17 +47,26 @@
   padding-block: 0.75rem;
 }
 
+.workspace-toast-action,
 .workspace-toast-close {
-  display: grid;
-  place-items: center;
   flex: none;
-  width: 44px;
-  height: 44px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
   pointer-events: auto;
+}
+
+.workspace-toast-action {
+  padding-inline: 0.25rem;
+  text-decoration: underline;
+}
+
+.workspace-toast-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
 }
 
 .workspace-toast-sr-only {

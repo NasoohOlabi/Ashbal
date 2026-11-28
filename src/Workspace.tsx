@@ -65,7 +65,7 @@ import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { CopyViewLink } from './CopyViewLink'
 import { SettingsNavigation } from './SettingsNavigation'
 import type { SaveStudentProfile } from './useLedger'
-import { StaffPendingNotice, StaffReplicaProvider } from './StaffReplica'
+import { StaffReplicaProvider } from './StaffReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
 import type { CachedAccess } from './offlineAccess'
 import { AdminReplicaProvider } from './useRoleReplica'
@@ -248,8 +248,6 @@ function Notebook({
   const history = settingsHistory || courseHistory
   const tab = history ? 'history' : query.tab
   const attendancePage = tab === 'attendance' || tab === 'summary'
-  const showingUnmarkedAttendance =
-    tab === 'attendance' && query.view === 'notebook' && query.attendanceRecords === 'without'
   useEffect(() => {
     if (query.view === 'history') {
       if (!administrator) setQuery({ view: 'notebook', tab: '' })
@@ -612,11 +610,6 @@ function Notebook({
       {navigation}
       <main id="main-content" tabIndex={-1} className="workspace-main">
         {offlineNotice}
-        {!ledger.offline &&
-          ledger.offlinePendingCount > 0 &&
-          (!showingUnmarkedAttendance || ledger.offlineNeedsReview) && (
-            <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />
-          )}
         {(settingsHistory || (administrator && query.view === 'courses' && !query.courseView)) && (
           <WorkspacePageHeader
             title={
@@ -729,17 +722,6 @@ function Notebook({
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.error)}
           </p>
-        )}
-        {showingUnmarkedAttendance ? (
-          <p role="status" className="sr-only">
-            {ledger.message}
-          </p>
-        ) : (
-          ledger.message && (
-            <p role="status" className="mb-4 rounded-lg bg-emerald-50 p-4 text-emerald-800">
-              {ledger.message}
-            </p>
-          )
         )}
         {projected.conflicts > 0 && (
           <p role="alert" className="mb-4 text-red-800">

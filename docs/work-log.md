@@ -3023,6 +3023,12 @@ The owner requested Grok 4.7 design input, a more detailed lantern and subtle mo
 
 All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
 
+## 2026-11-28 22:32 Asia/Damascus (UTC+03:00) - Show a toast for confirmed notebook saves
+
+The owner requested a toast and clearer attendance feedback. Confirmed saves show “Changes saved.” or “تم حفظ التغييرات.” in a dismissible workspace toast. Dismissing it allows the next save to show its own confirmation. Edits still waiting to sync appear in the existing pending indicators.
+
+`bun run verify:release` passed at `c0e4c62` with 158 core tests and 287 browser tests. The synthetic desktop and emulated phone checks cover English and Arabic copy, dismissal, rapid follow-up saves and reconnecting with pending edits. Eighteen core and nine browser cases were skipped. The PR tracks the exact-main Railway deployment.
+
 ## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Update the workspace logo
 
 The owner asked for separate light and dark logos, a larger mark and removal of the extra «أشبال» label in the workspace header. The header now uses the existing artwork for each theme. A cream background gives the light mark contrast against the olive navigation, and the mark retains its accessible name. The sidebar navigation scrolls vertically when a short viewport would clip its destinations.
@@ -3093,6 +3099,12 @@ The hosted checks passed on `555efce`. The local release run found a horizontal 
 
 After the workspace logo and subtab updates landed on `main`, the homepage merge retained both sides’ 44px layout threshold and the race resize regression. The new head receives fresh release checks.
 
+## 2026-11-28 23:08 Asia/Damascus (UTC+03:00) - Debounce notebook sync feedback
+
+The owner reported that the waiting banner flashed during attendance saves and moved the page. Online changes pending for 1.2 seconds show a toast with **My changes**. Changes needing review appear immediately, and settled changes clear the waiting toast. Confirmed saves share one toast after 600 milliseconds without another save.
+
+`bun run verify:release` passed at `30fbd31` with 158 core and 291 browser cases. Synthetic browser checks cover rapid saves, held delivery, stable layout and the route to pending changes. The PR tracks hosted checks and the exact-main Railway deployment.
+
 ## 2026-11-28 23:35 Asia/Damascus (UTC+03:00) - Keep attendance buttons in place
 
 The owner asked to move Edit to the right and stop the attendance buttons shifting after a tap. Rows that support corrections reserve space on the right for the pencil in English and Arabic. Saving or clearing a mark keeps the segments in the same horizontal position.
@@ -3103,7 +3115,9 @@ The desktop and 320px phone browser regression checks the change with synthetic 
 
 The owner asked for three student views in the space beside the session date. The picker offers All students, With records and Without records in English and Arabic. It uses the selected course and date, honors pending marks and clears, and keeps existing unmarked links and Continue attendance working. The cached app shell accepts the new filter link offline.
 
-The local release gate passed with 158 core tests and 297 browser cases before the final narrow-screen and offline-link adjustments. Ten focused browser cases passed after those adjustments, and 14 passed after integrating the attendance updates from `main`. Synthetic Chromium checks covered all three choices, the 44px trigger beside the date at 320px and 1280px, no horizontal overflow, and offline reload with the selection restored. Browser regressions also cover search, date changes, clearing records, dashboard navigation, and old filter links. The picker uses the existing content security policy. Physical devices and live sign-in were outside the synthetic checks. All nine hosted checks passed on `ea8a5d3`. PR #28 tracks the renewed checks after the homepage update and the exact-main Railway deployment.
+The local release gate passed with 158 core tests and 297 browser cases before the final narrow-screen and offline-link adjustments. Ten focused browser cases passed after those adjustments, 14 passed after integrating the attendance updates, and 16 passed after integrating the homepage update. Synthetic Chromium checks covered all three choices, the 44px trigger beside the date at 320px and 1280px, no horizontal overflow, and offline reload with the selection restored. Browser regressions also cover search, date changes, clearing records, dashboard navigation, and old filter links. The picker uses the existing content security policy. Physical devices and live sign-in were outside the synthetic checks.
+
+On 2026-11-29 at 00:02 Asia/Damascus, all nine hosted checks had passed on `ea8a5d3` and `05b1912`. The new save-toast change reached `main` during the second merge attempt. The integration keeps the new feedback behavior for all three views. PR #28 tracks fresh checks and the exact-main Railway deployment.
 
 ## 2026-11-28 23:47 Asia/Damascus (UTC+03:00) - Integrate attendance updates
 
