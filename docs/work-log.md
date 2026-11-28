@@ -3029,11 +3029,19 @@ The owner requested a plus icon at the top left of the Accounts card. Settings s
 
 The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
 
+## 2026-11-28 22:38 Asia/Damascus (UTC+03:00) - Put groups inside courses
+
+The owner asked for groups to appear under the courses that own them. Settings now opens them through **Courses → Groups**. The selected course supplies the group’s owner when creating or saving it. Existing course enrollment teacher assignments are available inside Groups, and students can still move between named groups in different courses.
+
+Synthetic browser checks passed for the course-scoped list, legacy Settings links, creation, editing, moving students, removal and direct group links in both languages on desktop and a 320px emulated phone. These tests exercised the browser flows with synthetic API responses. The PR tracks the production release and deployment verification.
+
+The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
+
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Space workspace subtabs
 
 The owner reported that the Points subtabs read like one sentence on a phone. The shared line-style navigation now keeps 4px of inline padding on each side and 4px between controls at narrow widths. This also separates labels in Attendance, Settings, course sections and the student view switcher. The public header, main workspace navigation, and standalone history and memorization controls already have separately spaced controls.
 
-The Chromium regression check reproduced a 4px gap between Arabic Points labels at 320px. The initial 6px padding wrapped course links on the 320px membership and groups pages. The final padding is 4px, and the course links use more of the header width at 360px and below. All 12 final focused tests passed with synthetic records, including 12px label spacing, 44px targets, and single-row Points and course navigation. Hosted checks and deployment readback are tracked by the PR.
+The Chromium regression check reproduced a 4px gap between Arabic Points labels at 320px. The initial 6px padding wrapped course links on the 320px membership and groups pages. The final padding is 4px, and the course links use more of the header width at 360px and below. All 12 focused tests passed with synthetic records, including 12px label spacing, 44px targets, and single-row Points and course navigation. The Settings spacing check follows the six destinations after Groups moved under Courses. Hosted checks and deployment readback are tracked by the PR.
 
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
 
@@ -3042,3 +3050,9 @@ The owner asked to keep the group beside the student and attendance buttons on p
 Synthetic Chromium checks cover Arabic search, unassigned students, and long mixed-direction names beside the marks and correction button at 320, 390 and 430px. The PR records hosted checks and Railway verification.
 
 The closing and reopening browser scenario now finds the Teacher cell by its label. Phone rows move the group pill beside the student, shifting the accessible cell positions.
+
+## 2026-11-28 22:56 Asia/Damascus (UTC+03:00) - Remove the redundant attendance header
+
+The owner asked to remove the title and student-count box above the attendance tabs to free vertical space. Session and Course summary now open with their tab navigation and use their own panel titles as page headings.
+
+All 12 focused Chromium checks passed with synthetic accounts and records. They cover both tabs, English and Arabic, desktop and emulated phones, marking and search, and offline restart. `bun run verify:release` passed with 158 core tests and 291 browser cases before integrating the Accounts and group-pill updates. The PR tracks hosted checks and the exact-main Railway deployment.

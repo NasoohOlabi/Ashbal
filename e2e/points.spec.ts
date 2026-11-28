@@ -395,7 +395,7 @@ for (const ar of [false, true]) {
     expect(await style(settings.getByRole('link', { name: ar ? 'الحسابات' : 'Accounts' }))).toEqual(
       line,
     )
-    await checkSpacing(settings.getByRole('link'), 7, true)
+    await checkSpacing(settings.getByRole('link'), 6, true)
 
     await page.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true }).click()
     const roster = page.getByRole('navigation', { name: ar ? 'عرض الطلاب' : 'Student view' })
