@@ -59,6 +59,10 @@ for (const language of ['en', 'ar']) {
 
     const search = page.getByRole('searchbox', { name: searchLabel })
     await expect(search).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      `${ar ? 'الحضور' : 'Attendance'} · Synthetic course`,
+    )
+    await expect(page.locator('.workspace-count')).toHaveCount(0)
     await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()
     const initialRow = page.locator('tbody tr').filter({ has: attendance(names[0]) })
@@ -144,5 +148,11 @@ for (const language of ['en', 'ar']) {
     await search.fill(term)
     await expect(attendance(names[1])).toHaveCount(0)
     await expect(attendance(names[3])).toBeVisible()
+
+    await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      ar ? 'نظرة عامة على الحضور' : 'Attendance overview',
+    )
+    await expect(page.locator('.workspace-count')).toHaveCount(0)
   })
 }
