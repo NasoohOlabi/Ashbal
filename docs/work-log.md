@@ -2968,3 +2968,9 @@ The focused desktop and emulated-phone checks passed with the built service work
 The owner resumed pushes and Railway deployment for completed changes. AGENTS.md reserves the local development environment for testing and fuzzing when needed and directs completed work through a checked PR to main and the Wait for CI Railway deployment.
 
 Host `bun run verify` passed with 159 tests. The policy changes agent instructions. The release PR records full gate results and tracks the Railway rollout.
+
+## 2026-11-28 20:57 Asia/Damascus (UTC+03:00) - Release mobile attendance search
+
+The owner asked to deploy attendance search after the production delivery policy rollout. Ported the search from development commit `b17d220` onto the production branch. The Session page ranks name matches and keeps their attendance buttons directly below sticky search on phones.
+
+`bun run verify:release` passed with 159 core tests, 279 browser tests, and 9 browser skips. The desktop and phone checks used synthetic sessions in English and Arabic. The production rollout will verify the main commit and health and exercise the deployed interface with synthetic API responses.
