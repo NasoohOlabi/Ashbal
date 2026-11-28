@@ -1180,9 +1180,11 @@ function StudentDetails({
                   : student.name}
               </bdi>
             </strong>
-            <span className="student-detail-group">
-              {ar ? 'اسم المجموعة' : 'Group name'} <bdi>{student.groupName || '—'}</bdi>
-            </span>
+            {student.groupName && (
+              <bdi className="student-detail-group" title={student.groupName}>
+                {student.groupName}
+              </bdi>
+            )}
             {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
           </div>
           <div className="student-detail-meta">
@@ -1582,7 +1584,7 @@ function AttendanceView({
       ? [
           {
             id: 'groupName',
-            label: language === 'ar' ? 'اسم المجموعة' : 'Group name',
+            label: 'Group',
             value: studentGroup,
           },
         ]

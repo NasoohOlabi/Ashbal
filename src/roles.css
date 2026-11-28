@@ -505,6 +505,24 @@
     font-size: 1rem;
     line-height: 1.25;
   }
+  .attendance-table .record-title .attendance-cell > div {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .attendance-table .student-name-link {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .attendance-table .attendance-group-mobile {
+    display: inline-block;
+    max-width: 40%;
+  }
+  .role-table.attendance-table tbody td.attendance-group-desktop {
+    display: none;
+  }
   .attendance-table td:not(.record-title, .attendance-actions) {
     order: 1;
   }
