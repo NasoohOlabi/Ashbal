@@ -1,29 +1,14 @@
 import { ArrowRightLeft, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { z } from 'zod'
 import { accountFetch } from './accountRequest'
 import type { RosterGroupView } from './queryState'
+import { readRosterGroupCatalog, type RosterGroup } from './rosterGroupCatalog'
 import { rankStudents } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import './roster-groups.css'
 
-const groupsSchema = z.object({
-  courses: z.array(z.object({ id: z.uuid(), name: z.string() })).default([]),
-  groups: z.array(
-    z.object({
-      id: z.uuid(),
-      name: z.string(),
-      teacherId: z.uuid().nullable(),
-      teacherName: z.string().nullable(),
-      studentIds: z.array(z.uuid()),
-      courseId: z.uuid(),
-      courseName: z.string(),
-    }),
-  ),
-})
-type Group = z.infer<typeof groupsSchema>['groups'][number]
 type Person = { id: string; name: string }
 
 export function RosterGroups({
@@ -45,7 +30,7 @@ export function RosterGroups({
 }) {
   const { language } = useLanguage()
   const t = (en: string, ar: string) => (language === 'ar' ? ar : en)
-  const [groups, setGroups] = useState<Group[]>([])
+  const [groups, setGroups] = useState<RosterGroup[]>([])
   const [courses, setCourses] = useState<Person[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -71,11 +56,7 @@ export function RosterGroups({
     setSearch('')
     setError(false)
   }
-  const readGroups = useCallback(async () => {
-    const response = await accountFetch('/api/groups', userId)
-    if (!response.ok) throw new Error('Groups request failed')
-    return groupsSchema.parse(await response.json())
-  }, [userId])
+  const readGroups = useCallback(() => readRosterGroupCatalog(userId), [userId])
   const load = () =>
     readGroups().then((result) => {
       setGroups(result.groups)

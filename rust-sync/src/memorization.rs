@@ -64,7 +64,12 @@ const EFFECTIVE: &str = r#"
     WHERE student_id=$1::text::uuid AND payload->>'kind' IN ('memorization','memorization_correction')
     ORDER BY (payload->>'page')::int, sequence DESC"#;
 
-pub(crate) async fn groups(tx: &Transaction<'_>) -> Result<Value, Error> {
+pub(crate) async fn groups(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    course: Option<&str>,
+) -> Result<Value, Error> {
+    let teacher = (!grant.is_admin()).then_some(grant.id());
     let rows = tx
         .query(
             "SELECT g.id::text, g.name, g.teacher_id::text, t.name,
@@ -72,8 +77,12 @@ pub(crate) async fn groups(tx: &Transaction<'_>) -> Result<Value, Error> {
                     FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[]), g.course_id::text, c.name
          FROM groups g JOIN courses c ON c.id=g.course_id LEFT JOIN teachers t ON t.id = g.teacher_id
          LEFT JOIN students s ON s.group_id = g.id
-         GROUP BY g.id, t.name, c.name ORDER BY c.name, g.name, g.id",
-            &[],
+           AND ($2::text IS NULL OR (s.active AND s.teacher_id = $2::text::uuid))
+         WHERE ($1::text IS NULL OR g.course_id = $1::text::uuid)
+         GROUP BY g.id, t.name, c.name
+         HAVING $2::text IS NULL OR count(s.id) > 0
+         ORDER BY c.name, g.name, g.id",
+            &[&course, &teacher],
         )
         .await?;
     let groups: Vec<_> = rows
@@ -90,14 +99,38 @@ pub(crate) async fn groups(tx: &Transaction<'_>) -> Result<Value, Error> {
             })
         })
         .collect();
-    let rows = tx
-        .query("SELECT id::text,name FROM courses ORDER BY name,id", &[])
-        .await?;
-    let courses: Vec<_> = rows
+    let courses: Vec<_> = if grant.is_admin() {
+        tx.query(
+            "SELECT id::text,name FROM courses WHERE ($1::text IS NULL OR id = $1::text::uuid) ORDER BY name,id",
+            &[&course],
+        )
+        .await?
         .iter()
         .map(|row| json!({"id":row.get::<_,String>(0),"name":row.get::<_,String>(1)}))
-        .collect();
-    Ok(json!({ "groups": groups, "courses": courses }))
+        .collect()
+    } else {
+        groups
+            .first()
+            .map(|group| json!({"id":group["courseId"],"name":group["courseName"]}))
+            .into_iter()
+            .collect()
+    };
+    let mut result = json!({ "groups": groups, "courses": courses });
+    if let Some(course) = course {
+        let other_course_students: Vec<_> = tx
+            .query(
+                "SELECT s.id::text FROM students s JOIN groups g ON g.id=s.group_id
+                 WHERE g.course_id <> $1::text::uuid
+                   AND ($2::text IS NULL OR (s.active AND s.teacher_id=$2::text::uuid))",
+                &[&course, &teacher],
+            )
+            .await?
+            .iter()
+            .map(|row| row.get::<_, String>(0))
+            .collect();
+        result["otherCourseStudentIds"] = json!(other_course_students);
+    }
+    Ok(result)
 }
 pub(crate) async fn group_write(
     tx: &Transaction<'_>,
@@ -159,14 +192,21 @@ pub(crate) async fn group_write(
         tx.execute("DELETE FROM groups WHERE id=$1::text::uuid", &[&id])
             .await?;
     } else {
-        strict(v, &["studentId", "groupId"])?;
+        let course = if v.get("courseId").is_some() {
+            strict(v, &["studentId", "groupId", "courseId"])?;
+            Some(uuid(v, "courseId")?)
+        } else {
+            strict(v, &["studentId", "groupId"])?;
+            None
+        };
         let student = uuid(v, "studentId")?;
         let group = optional_uuid(v, "groupId")?;
         if let Some(g) = group {
             if tx
                 .query_opt(
-                    "SELECT id FROM groups WHERE id=$1::text::uuid FOR SHARE",
-                    &[&g],
+                    "SELECT id FROM groups WHERE id=$1::text::uuid
+                     AND ($2::text IS NULL OR course_id=$2::text::uuid) FOR SHARE",
+                    &[&g, &course],
                 )
                 .await?
                 .is_none()
@@ -176,8 +216,11 @@ pub(crate) async fn group_write(
         }
         if tx
             .execute(
-                "UPDATE students SET group_id=$2::text::uuid WHERE id=$1::text::uuid",
-                &[&student, &group],
+                "UPDATE students SET group_id=$2::text::uuid WHERE id=$1::text::uuid
+                 AND ($3::text IS NULL OR group_id IS NULL OR group_id IN (
+                     SELECT id FROM groups WHERE course_id=$3::text::uuid
+                 ))",
+                &[&student, &group, &course],
             )
             .await?
             == 0

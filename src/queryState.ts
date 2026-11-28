@@ -50,6 +50,7 @@ export function useQueryState() {
     pointsAction: z.literal('add').safeParse(query.get('pointsAction')).data ?? '',
     pointsView:
       z.enum(['pages', 'manual', 'cst']).safeParse(query.get('pointsView')).data ?? 'pages',
+    rosterView: z.enum(['list', 'groups']).safeParse(query.get('rosterView')).data ?? 'list',
     rosterGroup: z.uuid().safeParse(query.get('rosterGroup')).data ?? '',
     rosterGroupView: rosterGroupViewSchema.safeParse(query.get('rosterGroupView')).data ?? 'list',
     rosterTeacher: z.uuid().safeParse(query.get('rosterTeacher')).data ?? '',
@@ -105,6 +106,7 @@ const allowedKeys = new Set([
   'tab',
   'view',
   'settingsSection',
+  'rosterView',
   'rosterGroup',
   'rosterGroupView',
   'rosterTeacher',

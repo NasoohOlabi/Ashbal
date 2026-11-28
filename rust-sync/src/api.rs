@@ -556,11 +556,11 @@ async fn authorized(
         };
         return Ok(error(StatusCode::UNAUTHORIZED, message));
     };
-    let conditional_read = matches!(
+    let snapshot_read = matches!(
         route,
-        Route::Me | Route::Notebook | Route::Admin | Route::StudentAttendance
+        Route::Me | Route::Notebook | Route::Admin | Route::StudentAttendance | Route::Groups
     );
-    let tx = if conditional_read {
+    let tx = if snapshot_read {
         client
             .build_transaction()
             .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
@@ -603,7 +603,7 @@ async fn authorized(
         }
         tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&time, &id]).await?;
     }
-    let Some(grant) = access::load_with_lock(&tx, &subject, !conditional_read).await? else {
+    let Some(grant) = access::load_with_lock(&tx, &subject, !snapshot_read).await? else {
         return Ok(error(StatusCode::FORBIDDEN, "Forbidden"));
     };
     let allowed = !grant.requires_setup()
@@ -613,7 +613,7 @@ async fn authorized(
             Route::StudentAttendance => grant.student_name_and_group().is_some(),
             _ => false,
         };
-    let validator = if conditional_read && allowed {
+    let validator = if snapshot_read && allowed {
         // Admin's teacher-active projection also changes when a grant expires without a write.
         let target = parts
             .uri
@@ -644,8 +644,20 @@ async fn authorized(
     let response: Value = match route {
         Route::Me => grant.me(),
         _ if grant.requires_setup() => return Err(Error::Forbidden),
-        Route::Groups if grant.is_admin() && grant.can_read() && grant.can_write() => {
-            memorization::groups(&tx).await?
+        Route::Groups if !grant.is_student() && grant.can_read() => {
+            let mut params =
+                url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes());
+            let course = match params.next() {
+                None if grant.is_admin() && grant.can_write() => None,
+                None => return Err(Error::Forbidden),
+                Some((key, id))
+                    if key == "courseId" && ledger::valid_uuid(&id) && params.next().is_none() =>
+                {
+                    Some(id)
+                }
+                _ => return Err(Error::Invalid),
+            };
+            memorization::groups(&tx, &grant, course.as_deref()).await?
         }
         Route::PointsOptions if !grant.is_student() && grant.can_read() => {
             memorization::points_options(&tx, &grant).await?
@@ -758,9 +770,10 @@ async fn authorized(
         {
             let input = read_body(body).await?;
             match path {
-                "/api/groups/save" | "/api/groups/transfer" | "/api/groups/remove"
-                    if grant.is_admin() && grant.can_read() =>
-                {
+                "/api/groups/save" | "/api/groups/transfer" | "/api/groups/remove" => {
+                    if !grant.is_admin() || !grant.can_read() {
+                        return Err(Error::Forbidden);
+                    }
                     memorization::group_write(&tx, path, &input).await?
                 }
                 "/api/points/manual" | "/api/points/cst" if grant.can_read() => {
