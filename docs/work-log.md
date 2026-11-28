@@ -3023,6 +3023,12 @@ The owner requested Grok 4.7 design input, a more detailed lantern and subtle mo
 
 All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
 
+## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Move the Create accounts action
+
+The owner requested a plus icon at the top left of the Accounts card. Settings shows the icon in that position in English and Arabic, with a localized tooltip and accessible name. It opens the existing invitation form.
+
+The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
+
 ## 2026-11-28 23:01 Asia/Damascus (UTC+03:00) - Highlight dawn attendance on the homepage
 
 The owner asked to replace the homepage photo with a top-ten attendance race for **رجال الفجر**, consulted Grok 4.7, and asked for earlier check-ins to break tied totals. Animated horses run once into the anonymous standings when the board comes into view. Replay uses the same scores. Reduced motion shows the standings at rest. The read-only endpoint publishes only rank and present-day total. It compares the earliest surviving Present mark saved on the latest session date in Asia/Damascus to order equal totals.
