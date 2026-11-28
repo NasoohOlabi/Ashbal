@@ -818,6 +818,26 @@ test('mobile course subpages put All courses in the app bar', async ({ page }, t
   }
 })
 
+test('course name opts out of autofill in both languages', async ({ page }) => {
+  await setupCourses(page)
+  const list = '/?page=app&view=courses'
+  await page.goto(list)
+
+  for (const ar of [false, true]) {
+    if (ar) await clickAccountAction(page, 'العربية')
+    const name = page.getByRole('textbox', { name: ar ? 'اسم الدورة' : 'Course name' })
+    for (const [destination, savedName] of [
+      ['courseView=create', ''],
+      [`course=${courseA}&courseView=edit`, 'Course A'],
+    ]) {
+      await page.goto(`${list}&${destination}`)
+      await expect(name).toHaveValue(savedName)
+      await expect(name).toHaveAttribute('autocomplete', 'off')
+      await expect(name).toHaveAttribute('data-protonpass-ignore', 'true')
+    }
+  }
+})
+
 test('course creation keeps retry and navigation identities separate', async ({ page }) => {
   const { courses, attemptedCourseIds, savedToast } = await setupCourses(page)
   await page.goto('/?page=app&view=courses')

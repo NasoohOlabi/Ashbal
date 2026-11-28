@@ -2790,3 +2790,9 @@ On disposable Postgres 17, the same synthetic teacher read one event before migr
 Published web and Telegram Cargo suites passed (28 and 4 tests). The candidate web, worker and shared search suites passed (47, 15 and 1). Eleven release-binary integration and parity tests passed across nine files. Three integration tests had exceeded their time limits with a debug binary. Testing used disposable databases and a complete archive of the candidate with frozen dependencies. The private LM Studio integration and live account or worker operations were outside this audit.
 
 The published branch passed `bun run verify:release` with the Rust parity and hybrid browser binaries enabled: 170 tests passed and one optional integration skipped. Chromium desktop and mobile passed 264 cases with six skips. All 27 relative Markdown links in the indexed audit documents resolved. Railway deployment verification for this documentation change follows the PR merge.
+
+## 2026-11-28 17:34 Asia/Damascus (UTC+03:00) - Keep password autofill out of course names
+
+The owner reported Proton Pass covering the course name in the Arabic editor. The shared course form now opts out of browser autofill and Proton Pass on both Create course and Edit course.
+
+The browser regression failed on the original field and passed on desktop and phone layouts in English and Arabic after the change. Existing create, retry and edit-navigation checks passed. The installed Proton Pass 1.44.0 detector filters out fields marked with this opt-out. The synthetic browser run did not exercise a live extension vault.
