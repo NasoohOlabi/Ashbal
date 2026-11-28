@@ -1944,6 +1944,7 @@ function RosterView({
       setExportErrorCourse(selectedCourse.id)
     }
   }
+  const rosterLevelLabel = courseSelected ? (ar ? 'المستوى' : 'Level') : ar ? 'المجموعة' : 'Group'
   const rosterTable = useDataTable('roster', students, [
     {
       id: 'first',
@@ -1975,7 +1976,7 @@ function RosterView({
     },
     {
       id: 'level',
-      label: ar ? 'المستوى' : 'Level',
+      label: rosterLevelLabel,
       value: (s) => studentLevel(s, courseSelected, enrollments),
     },
     {
@@ -2159,7 +2160,7 @@ function RosterView({
                     )
                   })()}
                 </td>
-                <td data-label={ar ? 'المستوى' : 'Level'}>
+                <td data-label={rosterLevelLabel}>
                   <bdi>{studentLevel(student, courseSelected, enrollments) || '—'}</bdi>
                 </td>
                 <td data-label={ar ? 'سنة الميلاد' : 'Birth year'}>

@@ -896,14 +896,14 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     'Last name',
     'Phone',
     'Attendance',
-    'Level',
+    'Group',
     'Birth year',
     'Courses',
     'Active',
     'Actions',
   ])
   const level = row.locator('td[data-label="Level"]')
-  await expect(level).toHaveText('Roster level')
+  await expect(row.locator('td[data-label="Group"]')).toHaveText('Roster level')
   await expect(row.getByRole('img', { name: 'Active', exact: true })).toBeVisible()
   await expect(row.getByRole('img', { name: 'Active', exact: true })).toHaveAttribute(
     'title',
@@ -2825,7 +2825,7 @@ test('administrator no-course Students includes the complete inactive register',
     'اسم العائلة',
     'رقم الهاتف',
     'الحضور',
-    'المستوى',
+    'المجموعة',
     'سنة الميلاد',
     'الدورات',
     'الحالة',

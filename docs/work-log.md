@@ -2836,3 +2836,9 @@ The owner requested a keyboard-first Points workspace with page recording, manua
 The owner requested consistent line tabs after comparing Points, Attendance, and Settings. Shared the line navigation styling across those screens and Courses, with Base UI tab behavior for Points. Documented the workspace component and numeric entry conventions in `AGENTS.md`. In parallel, corrected 124 imported phone numbers beginning with 9 in the private seed and generator. Updated those same verified values in local development without resetting roster or history.
 
 Verified the entry flows and matching tabs on phone and desktop, including Arabic and English, selected end-page text and an exact retry after a failed response. Disposable PostgreSQL and real local HTTP sessions verified instructor override, scoped student lookups, idempotent writes, blank assessment marks and isolation from the attendance ledger. The seeded local server returned the 498-student roster and teacher choices. Railway publication remains outside the local work.
+
+## 2026-11-28 15:22 Asia/Damascus (UTC+03:00) - Label roster groups
+
+The owner identified the roster classification column as Group. The All students roster now uses Group in the desktop header, mobile row labels, and sort and filter menus. The selected-course roster uses Level for the enrollment field. The table keeps its existing URL state key.
+
+The browser regression checks both scopes and the localized labels with synthetic roster data.
