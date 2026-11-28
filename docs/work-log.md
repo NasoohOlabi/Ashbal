@@ -2969,6 +2969,12 @@ The owner resumed pushes and Railway deployment for completed changes. AGENTS.md
 
 Host `bun run verify` passed with 159 tests. The policy changes agent instructions. The release PR records full gate results and tracks the Railway rollout.
 
+## 2026-11-28 20:57 Asia/Damascus (UTC+03:00) - Release mobile attendance search
+
+The owner asked to deploy attendance search after the production delivery policy rollout. Ported the search from development commit `b17d220` onto the production branch. The Session page ranks name matches and keeps their attendance buttons directly below sticky search on phones.
+
+`bun run verify:release` passed with 159 core tests, 279 browser tests, and 9 browser skips. The desktop and phone checks used synthetic sessions in English and Arabic. The production rollout will verify the main commit and health and exercise the deployed interface with synthetic API responses.
+
 ## 2026-11-28 21:03 Asia/Damascus (UTC+03:00) - Skip unrelated Telegram checks
 
 The owner requested shorter CI and a measurement. Core checks now compare the tested tree with the PR base or the previous main commit. Worker and shared crate changes run both Telegram steps. Changes limited to the MCP catalog, storage compatibility fixture or test tooling run the Rust tests. Manual validation runs both steps.

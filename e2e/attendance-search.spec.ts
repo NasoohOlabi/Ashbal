@@ -1,0 +1,93 @@
+import { expect, test } from '@playwright/test'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+
+for (const language of ['en', 'ar']) {
+  test(`search and mark attendance directly in ${language}`, async ({ page }, testInfo) => {
+    const ar = language === 'ar'
+    const mobile = testInfo.project.name === 'mobile'
+    const names = ar
+      ? ['طالب تجريبي', 'أَيْمَن علي', 'هدى سالم', 'أيمن العلي']
+      : ['Sample Student', 'Mira Haddad', 'Zayd Salem', 'Mira Hadad']
+    const term = ar ? 'ايمن علي' : 'Mira Haddad'
+    const groupLabel = ar ? 'الحضور للطالب' : 'Attendance for'
+    const searchLabel = ar ? 'ابحث عن طالب' : 'Find a student'
+    const attendance = (name: string) =>
+      page.getByRole('group', {
+        name: `${groupLabel} ${name}`,
+        exact: true,
+      })
+
+    await page.addInitScript((locale) => {
+      localStorage.setItem('halaqa-language-preference', locale)
+    }, language)
+    const roster = [...names, ...Array.from({ length: 12 }, (_, index) => `Participant ${index}`)]
+    await mockSyntheticNotebook(page, { names: roster, role: 'teacher' })
+    if (mobile) await page.setViewportSize({ width: 320, height: 720 })
+    await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+
+    const search = page.getByRole('searchbox', { name: searchLabel })
+    await expect(search).toBeVisible()
+    await expect(attendance(names[0])).toBeVisible()
+    if (mobile) {
+      await search.tap()
+      await page.setViewportSize({ width: 320, height: 450 })
+    }
+    await search.pressSequentially(term)
+    await expect(search).toBeFocused()
+    await expect(attendance(names[0])).toHaveCount(0)
+    await expect(attendance(names[2])).toHaveCount(0)
+    const matches = page.getByRole('group', { name: groupLabel })
+    await expect(matches).toHaveCount(2)
+    await expect(matches.first()).toHaveAttribute('aria-label', `${groupLabel} ${names[1]}`)
+
+    const present = attendance(names[1]).getByRole('button', {
+      name: ar ? 'حاضر' : 'present',
+      exact: true,
+    })
+    if (mobile) {
+      for (const width of [320, 390, 430]) {
+        await page.setViewportSize({ width, height: 450 })
+        const searchBox = await search.boundingBox()
+        const markBox = await present.boundingBox()
+        if (!searchBox || !markBox) throw new Error('Missing search input or attendance mark')
+        expect(searchBox.y).toBeGreaterThanOrEqual(0)
+        expect(searchBox.y).toBeLessThan(180)
+        expect(markBox.y).toBeGreaterThan(searchBox.y + searchBox.height)
+        expect(markBox.y + markBox.height).toBeLessThanOrEqual(380)
+        expect(markBox.height).toBeGreaterThanOrEqual(44)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      }
+      await present.tap()
+    } else {
+      await present.click()
+    }
+    await expect(present).toHaveAttribute('aria-pressed', 'true')
+
+    await search.fill('zzzzzz')
+    await expect(
+      page.getByText(ar ? 'لا يوجد طلاب مطابقون.' : 'No matching students.', { exact: true }),
+    ).toBeVisible()
+    await expect(attendance(names[1])).toHaveCount(0)
+
+    await search.fill(term)
+    await page.reload()
+    await expect(search).toHaveValue(term)
+    await expect(present).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByRole('button', { name: ar ? 'مسح البحث' : 'Clear search', exact: true }).click()
+    await expect(search).toBeFocused()
+    await expect(search).toBeEmpty()
+    await expect(attendance(names[0])).toBeVisible()
+    await expect(attendance(names[2])).toBeVisible()
+    if (mobile) {
+      await search.blur()
+      await page.evaluate(() => window.scrollTo(0, 480))
+      await expect.poll(async () => (await search.boundingBox())?.y).toBeLessThan(48)
+    }
+
+    await page.getByRole('button', { name: ar ? 'عرض غير المسجلين' : 'Show unmarked' }).click()
+    await search.fill(term)
+    await expect(attendance(names[1])).toHaveCount(0)
+    await expect(attendance(names[3])).toBeVisible()
+  })
+}

@@ -10,7 +10,7 @@ import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { matchesText } from './studentSearch'
+import { matchesText, rankStudents } from './studentSearch'
 import {
   ArrowRightLeft,
   BookOpen,
@@ -25,6 +25,7 @@ import {
   RefreshCw,
   StickyNote,
   UserRound,
+  X,
 } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -1573,6 +1574,8 @@ function AttendanceView({
   const [noteSaveFailed, setNoteSaveFailed] = useState(false)
   const correctionDialog = useRef<HTMLDialogElement>(null)
   const noteDialog = useRef<HTMLDialogElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const clearSearch = language === 'ar' ? 'مسح البحث' : 'Clear search'
   const current = new Map(
     projected.attendance
       .filter(({ value }) => value.date === date)
@@ -1580,7 +1583,7 @@ function AttendanceView({
   )
   const candidates = [...students].sort((a, b) => a.name.localeCompare(b.name, language))
   const level = (student: Student) => studentLevel(student, courseSelected, enrollments)
-  const attendanceTable = useDataTable('attendance', candidates, [
+  const attendanceTable = useDataTable('attendance', rankStudents(candidates, query.q), [
     { id: 'student', label: t('Student'), value: (student) => student.name },
     { id: 'level', label: language === 'ar' ? 'المستوى' : 'Level', value: level },
     {
@@ -1672,7 +1675,7 @@ function AttendanceView({
       retainedRows[student.studentId]?.status ?? pendingMarks[student.studentId]?.status ?? null,
   }))
   return (
-    <section className="panel attendance-session">
+    <section className={`panel attendance-session${query.q ? ' attendance-searching' : ''}`}>
       <dialog
         ref={correctionDialog}
         className="grade-dialog attendance-note-dialog rounded-xl"
@@ -1828,6 +1831,42 @@ function AttendanceView({
           )}
         </h2>
       </TableToolbar>
+      {candidates.length > 0 && (
+        <div className="attendance-search">
+          <label>
+            <span className="sr-only">{t('Find a student')}</span>
+            <input
+              ref={searchInput}
+              type="search"
+              value={query.q}
+              placeholder={t('Find a student')}
+              onChange={(event) => setQuery({ q: event.target.value })}
+              onFocus={(event) => {
+                if (window.matchMedia('(max-width: 700px)').matches)
+                  event.currentTarget
+                    .closest('.attendance-session')
+                    ?.scrollIntoView({ block: 'start', behavior: 'instant' })
+              }}
+              dir="auto"
+              enterKeyHint="search"
+            />
+          </label>
+          {query.q && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={clearSearch}
+              title={clearSearch}
+              onClick={() => {
+                setQuery({ q: '' })
+                searchInput.current?.focus()
+              }}
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
       <div className="mb-6 mt-2 flex flex-wrap items-end justify-between gap-4">
         <label>
           {t('Session date')}
@@ -1861,7 +1900,12 @@ function AttendanceView({
           }
         />
       ) : (
-        <>
+        <div className="attendance-results">
+          {query.q && !visible.length && (
+            <p role="status">
+              {language === 'ar' ? 'لا يوجد طلاب مطابقون.' : 'No matching students.'}
+            </p>
+          )}
           <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
             <AttendanceRows
               rows={attendanceRows}
@@ -1893,7 +1937,7 @@ function AttendanceView({
               }}
             />
           </DirectionProvider>
-        </>
+        </div>
       )}
     </section>
   )
