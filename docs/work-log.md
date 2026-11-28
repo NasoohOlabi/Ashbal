@@ -3023,6 +3023,14 @@ The owner requested Grok 4.7 design input, a more detailed lantern and subtle mo
 
 All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
 
+## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Update the workspace logo
+
+The owner asked for separate light and dark logos, a larger mark and removal of the extra «أشبال» label in the workspace header. The header now uses the existing artwork for each theme. A cream background gives the light mark contrast against the olive navigation, and the mark retains its accessible name. The sidebar navigation scrolls vertically when a short viewport would clip its destinations.
+
+The local release gate passed with 158 core tests and 289 browser tests before integrating the dawn course change. Synthetic browser checks covered desktop, 320px and 390px phones, and short landscape in English and Arabic. The regression check reproduced the extra label against the previous production bundle. The PR tracks the exact-main Railway deployment.
+
+The first hosted browser run measured the Arabic sign-in controls before the sign-in frame painted. The failure screenshot showed the rendered controls at their intended size, and eight repetitions passed on local Linux Chromium. The layout assertion now waits for the same 44px minimum and reports measured dimensions on failure.
+
 ## 2026-11-28 22:33 Asia/Damascus (UTC+03:00) - Move the Create accounts action
 
 The owner requested a plus icon at the top left of the Accounts card. Settings shows the icon in that position in English and Arabic, with a localized tooltip and accessible name. It opens the existing invitation form.
@@ -3036,6 +3044,12 @@ The owner asked for groups to appear under the courses that own them. Settings n
 Synthetic browser checks passed for the course-scoped list, legacy Settings links, creation, editing, moving students, removal and direct group links in both languages on desktop and a 320px emulated phone. These tests exercised the browser flows with synthetic API responses. The PR tracks the production release and deployment verification.
 
 The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
+
+## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Space workspace subtabs
+
+The owner reported that the Points subtabs read like one sentence on a phone. The shared line-style navigation now keeps 4px of inline padding on each side and 4px between controls at narrow widths. This also separates labels in Attendance, Settings, course sections and the student view switcher. The public header, main workspace navigation, and standalone history and memorization controls already have separately spaced controls.
+
+The Chromium regression check reproduced a 4px gap between Arabic Points labels at 320px. The initial 6px padding wrapped course links on the 320px membership and groups pages. The final padding is 4px, and the course links use more of the header width at 360px and below. All 12 focused tests passed with synthetic records, including 12px label spacing, 44px targets, and single-row Points and course navigation. The Settings spacing check follows the six destinations after Groups moved under Courses. Hosted checks and deployment readback are tracked by the PR.
 
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
 
