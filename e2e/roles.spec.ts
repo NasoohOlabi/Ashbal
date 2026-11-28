@@ -249,6 +249,7 @@ test('student sees only their attendance and loses it after access is denied', a
 })
 
 test('administrator assigns roles and creates an assigned student', async ({ page }, testInfo) => {
+  test.setTimeout(45_000)
   await mockAuth(page, adminId)
   const posts: { path: string; body: unknown }[] = []
   let notebookReads = 0
@@ -784,6 +785,22 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   ])
   await expect(list.locator('th[scope="col"]')).toHaveCount(9)
   const rows = list.locator('tbody tr')
+  const search = page.getByRole('searchbox', { name: 'Find a student' })
+  await expect(search).toBeVisible()
+  await search.fill('synthetic stu')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('Synthetic Student')
+  await page.reload()
+  await expect(search).toHaveValue('synthetic stu')
+  await expect(rows).toHaveCount(1)
+  await search.fill('احمد محمد')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('أحمد محمد')
+  await search.fill('zzzzzzzz')
+  await expect(rows).toHaveCount(0)
+  await expect(list.getByRole('status')).toHaveText('No students match your search.')
+  await search.clear()
+  await expect(rows).toHaveCount(3)
   await expect(rows.nth(0).locator('td')).toHaveText([
     'Synthetic Student',
     '—',
@@ -898,6 +915,18 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     'الحالة',
     'الإجراءات',
   ])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  )
+  await page.setViewportSize({ width: 320, height: 844 })
+  const arabicSearch = page.getByRole('searchbox', { name: 'ابحث عن طالب' })
+  await expect(arabicSearch).toBeVisible()
+  await arabicSearch.fill('محمد خالد')
+  const arabicRows = page.getByRole('region', { name: 'قائمة الطلاب' }).locator('tbody tr')
+  await expect(arabicRows).toHaveCount(1)
+  await expect(arabicRows.first()).toContainText('خالد')
+  await arabicSearch.clear()
+  await expect(arabicRows).toHaveCount(3)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )

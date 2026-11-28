@@ -2796,3 +2796,11 @@ The published branch passed `bun run verify:release` with the Rust parity and hy
 The owner reported Proton Pass covering the course name in the Arabic editor. The shared course form now opts out of browser autofill and Proton Pass on both Create course and Edit course.
 
 The browser regression failed on the original field and passed on desktop and phone layouts in English and Arabic after the change. Existing create, retry and edit-navigation checks passed. The installed Proton Pass 1.44.0 detector filters out fields marked with this opt-out. The synthetic browser run did not exercise a live extension vault.
+
+## 2026-11-28 17:42 Asia/Damascus (UTC+03:00) - Make student search visible in Settings
+
+The owner reported that the Settings student register offered no visible search. The register now has a localized name search above the table. The shared matcher supports partial names and Arabic variants. The search combines with the existing table filters and keeps its own URL state. An empty result shows a localized message.
+
+The Bun verification gate passed with 158 tests. The browser regression exercises the register with synthetic records in English and Arabic, including reload, clearing and 320px layout. Railway and authenticated production verification were pending at commit time.
+
+The release gate passed with 263 browser checks, including the Settings search in desktop and mobile. The release branch incorporated the independently merged course autofill fix and preserved both work-log entries.

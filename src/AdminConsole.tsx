@@ -3,6 +3,7 @@ import { LevelInput } from './level'
 import { formatLevel } from './levelFormat'
 import { PhoneNumber } from './PhoneNumber'
 import { TableHeader, TableToolbar } from './DataTable'
+import { matchesText } from './studentSearch'
 import { useDataTable } from './useDataTable'
 import { ChevronDown, Copy, Pencil, RefreshCw, UserRoundPlus } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -50,6 +51,7 @@ export function AdminConsole({
   const ar = language === 'ar'
   const addStudentLabel = ar ? 'إضافة طالب' : 'Add student'
   const editLabel = ar ? 'تعديل' : 'Edit'
+  const searchLabel = t('Find a student')
   const query = useQueryState()
   const { data: board, error: boardError, refresh } = useAdminBoardReplica()
   const ledger = useStaffReplica()
@@ -131,7 +133,10 @@ export function AdminConsole({
           : query.account
             ? { label: accountsBackLabel, onClick: () => setQuery({ account: '' }, true) }
             : undefined
-  const studentTable = useDataTable('admin-students', board?.students ?? [], [
+  const matchingStudents = (board?.students ?? []).filter((student) =>
+    matchesText(student.name, query.adminStudentSearch),
+  )
+  const studentTable = useDataTable('admin-students', matchingStudents, [
     { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
     { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
     { id: 'level', label: ar ? 'المستوى' : 'Level', value: (s) => formatLevel(s.group) },
@@ -331,7 +336,7 @@ export function AdminConsole({
                 {showStudentTable && (
                   <TableToolbar
                     model={studentTable}
-                    className="role-students-toolbar mb-4"
+                    className="role-students-toolbar mb-4 flex-wrap"
                     actions={
                       <button
                         type="button"
@@ -349,6 +354,16 @@ export function AdminConsole({
                     }
                   >
                     <h2 className="title">{ar ? 'الطلاب' : 'Students'}</h2>
+                    <input
+                      type="search"
+                      className="order-last min-h-11 min-w-0 flex-[1_1_8rem] sm:order-none"
+                      aria-label={searchLabel}
+                      placeholder={searchLabel}
+                      value={query.adminStudentSearch}
+                      onChange={(event) => setQuery({ adminStudentSearch: event.target.value })}
+                      dir="auto"
+                      enterKeyHint="search"
+                    />
                   </TableToolbar>
                 )}
                 {editingStudentId && !linkedStudent && (
@@ -468,6 +483,11 @@ export function AdminConsole({
                         ))}
                       </tbody>
                     </table>
+                    {query.adminStudentSearch.trim() && studentTable.rows.length === 0 && (
+                      <p className="muted py-3" role="status">
+                        {ar ? 'لا يوجد طلاب مطابقون للبحث.' : 'No students match your search.'}
+                      </p>
+                    )}
                   </div>
                 )}
               </section>
