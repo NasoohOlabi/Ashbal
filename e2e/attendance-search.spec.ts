@@ -34,6 +34,42 @@ test('linked Arabic attendance search shows only the assigned group name in a pi
 })
 
 for (const language of ['en', 'ar']) {
+  test(`attendance buttons stay in place when Edit appears and disappears in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const ar = language === 'ar'
+    const name = ar ? 'كريم تجريبي' : 'Mira Haddad'
+    await page.addInitScript((locale) => {
+      localStorage.setItem('halaqa-language-preference', locale)
+    }, language)
+    await mockSyntheticNotebook(page, { names: ['Sample Student', name] })
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
+    await page.goto(`/?page=app&tab=attendance&course=${courseId}&q=${encodeURIComponent(name)}`)
+
+    const row = page.locator('.attendance-table tbody tr')
+    const marks = row.getByRole('group')
+    const present = marks.getByRole('button', { name: ar ? 'حاضر' : 'present', exact: true })
+    const edit = row.getByRole('button', { name: ar ? /تصحيح العلامة/ : /Correct this mark/ })
+    await expect(present).toHaveAttribute('aria-pressed', 'false')
+    await expect(edit).toBeHidden()
+    const original = await marks.boundingBox()
+    if (!original) throw new Error('Attendance buttons are hidden')
+
+    await present.click()
+    await expect(edit).toBeVisible()
+    expect((await marks.boundingBox())?.x).toBe(original.x)
+    const pencil = await edit.boundingBox()
+    if (!pencil) throw new Error('Attendance correction is hidden')
+    expect(pencil.x).toBeGreaterThanOrEqual(original.x + original.width)
+    expect(pencil.width).toBeGreaterThanOrEqual(44)
+    expect(pencil.height).toBeGreaterThanOrEqual(44)
+
+    await present.click()
+    await expect(present).toHaveAttribute('aria-pressed', 'false')
+    await expect(edit).toBeHidden()
+    expect((await marks.boundingBox())?.x).toBe(original.x)
+  })
+
   test(`search and mark attendance directly in ${language}`, async ({ page }, testInfo) => {
     const ar = language === 'ar'
     const mobile = testInfo.project.name === 'mobile'

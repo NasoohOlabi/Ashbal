@@ -3050,3 +3050,9 @@ The closing and reopening browser scenario now finds the Teacher cell by its lab
 The owner asked to remove the title and student-count box above the attendance tabs to free vertical space. Session and Course summary now open with their tab navigation and use their own panel titles as page headings.
 
 All 12 focused Chromium checks passed with synthetic accounts and records. They cover both tabs, English and Arabic, desktop and emulated phones, marking and search, and offline restart. `bun run verify:release` passed with 158 core tests and 291 browser cases before integrating the Accounts and group-pill updates. The PR tracks hosted checks and the exact-main Railway deployment.
+
+## 2026-11-28 23:35 Asia/Damascus (UTC+03:00) - Keep attendance buttons in place
+
+The owner asked to move Edit to the right and stop the attendance buttons shifting after a tap. Rows that support corrections reserve space on the right for the pencil in English and Arabic. Saving or clearing a mark keeps the segments in the same horizontal position.
+
+The desktop and 320px phone browser regression checks the change with synthetic records in both languages. The local release gate passed with 158 core tests and 295 browser tests before updating to current `main`. The PR records checks on the updated branch and Railway verification.

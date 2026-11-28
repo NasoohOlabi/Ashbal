@@ -558,7 +558,10 @@
 .attendance-row-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
+}
+.attendance-row-controls-correctable {
+  position: relative;
+  padding-right: 48px;
 }
 .attendance-segments {
   --attendance-track: #fbfbfb;
@@ -598,6 +601,10 @@
   width: 1px;
   background: var(--attendance-divider);
   content: '';
+}
+.attendance-correct-button {
+  position: absolute;
+  right: 0;
 }
 .attendance-correct-button:hover:not(:disabled) {
   background: #0000000d;
