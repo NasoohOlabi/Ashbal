@@ -274,32 +274,40 @@ async function sortFromToolbar(
   await page.keyboard.press('Escape')
 }
 
-test('course roster birth years sort numerically and filter literally', async ({ page }) => {
+test('course roster ignores old birth-year sorting and filters', async ({ page }) => {
   const { writes } = await syntheticTables(page)
-  await page.goto('/?page=app&tab=roster')
-  const rows = page.locator('.roster-students-table tbody tr')
-  const years = rows.locator('td[data-label="Birth year"]')
-  await expect(rows.first()).toBeVisible()
-  await expect(years).toHaveCount(0)
-  await page.goto(`/?page=app&tab=roster&course=${courseId}`)
-  await sortFromToolbar(page, { column: 'birthYear' })
-  await expect(years).toHaveText(['2000', '2001', '2002', '2003'])
-  expect(
-    await years
-      .first()
-      .locator('bdi')
-      .evaluate((year) => year.getClientRects().length),
-  ).toBe(1)
-  await page.getByRole('button', { name: 'Filter options' }).click()
-  await page.getByLabel('Add filter', { exact: true }).selectOption('birthYear')
-  await page.getByRole('searchbox', { name: 'Filter Birth year' }).fill('2001')
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(rows).toHaveCount(1)
-  await expect(rows.first()).toContainText('Alpha')
-  await page.getByRole('button', { name: 'Filter options' }).click()
-  await page.getByRole('searchbox', { name: 'Filter Birth year' }).fill('2010')
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(rows).toHaveCount(0)
+  const query = new URLSearchParams({
+    page: 'app',
+    tab: 'roster',
+    course: courseId,
+    tables: JSON.stringify({
+      roster: {
+        sorting: [{ id: 'birthYear', desc: true }],
+        filters: [{ id: 'birthYear', value: '2010' }],
+      },
+    }),
+  })
+  await page.goto(`/?${query}`)
+  const table = page.locator('.roster-students-table')
+  const rows = table.locator('tbody tr')
+  for (const ar of [false, true]) {
+    if (ar) await clickAccountAction(page, 'العربية')
+    const yearLabel = ar ? 'سنة الميلاد' : 'Birth year'
+    await expect(rows).toHaveCount(4)
+    await expect(rows.first()).toContainText('Zulu')
+    await expect(table.locator('th').getByText(yearLabel, { exact: true })).toHaveCount(0)
+    await expect(rows.locator(`td[data-label="${yearLabel}"]`)).toHaveCount(0)
+    for (const [button, select] of [
+      [ar ? 'خيارات الفرز' : 'Sort options', ar ? 'إضافة عمود' : 'Add column'],
+      [ar ? 'خيارات التصفية' : 'Filter options', ar ? 'إضافة تصفية' : 'Add filter'],
+    ]) {
+      await page.getByRole('button', { name: button, exact: true }).click()
+      const options = page.getByLabel(select, { exact: true })
+      await expect(options).toBeVisible()
+      await expect(options.locator('option[value="birthYear"]')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+    }
+  }
   expect(writes).toEqual([])
 })
 

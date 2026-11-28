@@ -2887,6 +2887,12 @@ The owner requested the Points tally from pages-micro-service in place of theory
 
 Bun verification passed in an isolated copy. Twelve focused browser cases passed against the combined development branch, including English and Arabic, mobile navigation, exports, history and retry. A signed-in Rust API with disposable PostgreSQL verified course isolation, page corrections, access, closure and exact retries. The local development server passed health and recognized the restricted tally route. Railway publication remains paused for the rebrand branch.
 
+## 2026-11-28 17:41 Asia/Damascus (UTC+03:00) - Remove Birth year from the Students roster
+
+The owner asked to remove Birth year from the Students roster. Removed the selected-course column and its sort and filter options, kept older roster URLs usable, and gave Courses the freed space on phones. Student information and edit forms retain the birth year.
+
+`bun run verify` passed with 159 tests. Focused Playwright checks passed on desktop and mobile in English and Arabic, including stale roster links, mobile layout, exports and profile readback. The broader desktop table check passed in a single-worker rerun after timing out during concurrent verification. The local development server served the updated roster module. Railway publication of the rebrand remains paused.
+
 ## 2026-11-28 17:48 Asia/Damascus (UTC+03:00) - Enroll students on their first course record
 
 The owner requested a course setting for manual enrollment or automatic enrollment on first record. Automatic courses show eligible active students without saving memberships on read. The first valid course record atomically saves the membership and captures the roster level. Explicit withdrawals and closed courses still block new course records.

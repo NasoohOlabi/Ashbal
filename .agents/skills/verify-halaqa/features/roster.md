@@ -68,4 +68,4 @@ Open a student profile while viewing a course where the student never enrolled o
 
 Whole-number decimal levels display without the zero-only fraction in roster, filters, profile, history and student portal. Editing a different field preserves the original stored level. Fractional and named levels remain unchanged.
 
-In notebook Students, verify the localized Birth year column shows the saved numeric year or an em dash when blank. Sort numerically and filter by literal digits; check the level, year and expandable courses share the bottom row at 320/390/430px in English and Arabic without overflow.
+In notebook Students, verify Birth year is absent from the table and its sort and filter options. Check that a saved URL with a birth-year filter still shows the roster and that Student information displays the saved year. Verify the level and expandable courses share the bottom row at 320/390/430px in English and Arabic without overflow.

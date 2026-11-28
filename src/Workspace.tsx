@@ -2022,16 +2022,6 @@ function RosterView({
       label: rosterLevelLabel,
       value: (s) => studentLevel(s, courseSelected, enrollments),
     },
-    ...(courseSelected
-      ? [
-          {
-            id: 'birthYear',
-            filterMode: 'literal' as const,
-            label: ar ? 'سنة الميلاد' : 'Birth year',
-            value: (s: (typeof students)[number]) => s.birthYear,
-          },
-        ]
-      : []),
     {
       id: 'courses',
       label: ar ? 'الدورات' : 'Courses',
@@ -2176,7 +2166,6 @@ function RosterView({
                 <col className="roster-phone-column" />
                 <col className="roster-summary-column" />
                 <col className={courseSelected ? 'roster-level-column' : 'roster-group-column'} />
-                {courseSelected && <col className="roster-birth-year-column" />}
                 <col className="roster-courses-column" />
                 {showStatus && <col className="roster-active-column" />}
                 <col className="roster-actions-column" />
@@ -2266,11 +2255,6 @@ function RosterView({
                     <td data-label={rosterLevelLabel}>
                       <bdi>{studentLevel(student, courseSelected, enrollments) || '—'}</bdi>
                     </td>
-                    {courseSelected && (
-                      <td data-label={ar ? 'سنة الميلاد' : 'Birth year'}>
-                        <bdi>{student.birthYear ?? '—'}</bdi>
-                      </td>
-                    )}
                     <td
                       className={courseSelected ? undefined : 'roster-unscoped-courses'}
                       data-label={ar ? 'الدورات' : 'Courses'}

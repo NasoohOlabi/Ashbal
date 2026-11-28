@@ -354,10 +354,6 @@
   text-align: center;
 }
 
-.roster-birth-year-column {
-  width: 7rem;
-}
-
 .roster-students-table .roster-mobile-open,
 .roster-mobile-status {
   display: none;
@@ -516,10 +512,7 @@
     grid-column: 1;
   }
   .roster-students-table tbody td:nth-child(6) {
-    grid-column: 2 / 4;
-  }
-  .roster-students-table tbody td:nth-child(7) {
-    grid-column: 4;
+    grid-column: 2 / -1;
   }
   .roster-students-table .roster-mobile-open {
     display: flex;
