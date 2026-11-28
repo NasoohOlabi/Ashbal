@@ -3034,3 +3034,9 @@ The owner requested a toast and clearer attendance feedback. Confirmed saves sho
 The owner requested a plus icon at the top left of the Accounts card. Settings shows the icon in that position in English and Arabic, with a localized tooltip and accessible name. It opens the existing invitation form.
 
 The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
+
+## 2026-11-28 23:08 Asia/Damascus (UTC+03:00) - Debounce notebook sync feedback
+
+The owner reported that the waiting banner flashed during attendance saves and moved the page. Online changes pending for 1.2 seconds show a toast with **My changes**. Changes needing review appear immediately, and settled changes clear the waiting toast. Confirmed saves share one toast after 600 milliseconds without another save.
+
+All 16 focused browser cases passed on desktop and emulated phones with synthetic records. They cover rapid saves, held delivery, unchanged heading position and the route to pending changes. The PR tracks the full release checks and exact-main Railway deployment.

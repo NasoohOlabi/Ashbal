@@ -15,11 +15,12 @@ export function WorkspaceToastProvider({ children }: { children: ReactNode }) {
 
 function WorkspaceToastContent({ children }: { children: ReactNode }) {
   const { language } = useLanguage()
-  const { toasts, add } = Toast.useToastManager()
+  const { toasts, add, close } = Toast.useToastManager()
   const recent = useRef(new Map<string, number>())
   const showToast = useCallback<ShowToast>(
-    ({ message, kind, id }) => {
+    ({ message, kind, id, action }) => {
       const key = JSON.stringify([id, kind, message])
+      const toastId = id ?? key
       const now = Date.now()
       for (const [entry, emittedAt] of recent.current) {
         if (now - emittedAt >= 800) recent.current.delete(entry)
@@ -27,22 +28,29 @@ function WorkspaceToastContent({ children }: { children: ReactNode }) {
       if (recent.current.has(key)) return
       recent.current.set(key, now)
       add({
-        id: id ?? key,
+        id: toastId,
         description: message,
         type: kind,
         priority: 'low',
+        actionProps: action && {
+          children: action.label,
+          onClick() {
+            close(toastId)
+            action.onClick()
+          },
+        },
         onClose() {
           recent.current.delete(key)
         },
       })
     },
-    [add],
+    [add, close],
   )
   const closeLabel = language === 'ar' ? 'إغلاق الإشعار' : 'Close notification'
   const errorLabel = language === 'ar' ? 'خطأ: ' : 'Error: '
 
   return (
-    <WorkspaceToastContext.Provider value={showToast}>
+    <WorkspaceToastContext.Provider value={{ show: showToast, dismiss: close }}>
       {children}
       <Toast.Portal>
         <Toast.Viewport className="workspace-toasts" dir={language === 'ar' ? 'rtl' : 'ltr'}>
@@ -62,6 +70,7 @@ function WorkspaceToastContent({ children }: { children: ReactNode }) {
                   )}
                   {toast.description}
                 </Toast.Description>
+                <Toast.Action className="workspace-toast-action" />
                 <Toast.Close
                   className="workspace-toast-close"
                   aria-label={closeLabel}

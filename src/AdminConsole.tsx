@@ -36,7 +36,6 @@ import { SettingsNavigation } from './SettingsNavigation'
 import { request } from './neon'
 import type { CachedAccess } from './offlineAccess'
 import { useAdminBoardReplica } from './useRoleReplica'
-import { StaffPendingNotice } from './StaffReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
 import {
   openChildView,
@@ -336,7 +335,6 @@ export function AdminConsole({
               )}
             </WorkspacePageHeader>
           )}
-        {hasChanges && <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />}
         {!board && !boardError && !cached?.offline && (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
         )}

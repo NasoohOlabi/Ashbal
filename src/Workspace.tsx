@@ -61,7 +61,7 @@ import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { CopyViewLink } from './CopyViewLink'
 import { SettingsNavigation } from './SettingsNavigation'
 import type { SaveStudentProfile } from './useLedger'
-import { StaffPendingNotice, StaffReplicaProvider } from './StaffReplica'
+import { StaffReplicaProvider } from './StaffReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
 import type { CachedAccess } from './offlineAccess'
 import { AdminReplicaProvider } from './useRoleReplica'
@@ -243,8 +243,6 @@ function Notebook({
   const courseHistory = query.view === 'courses' && query.courseView === 'history' && administrator
   const history = settingsHistory || courseHistory
   const tab = history ? 'history' : query.tab
-  const showingUnmarkedAttendance =
-    tab === 'attendance' && query.view === 'notebook' && query.unmarked
   useEffect(() => {
     if (query.view === 'history') {
       if (!administrator) setQuery({ view: 'notebook', tab: '' })
@@ -585,11 +583,6 @@ function Notebook({
       {navigation}
       <main id="main-content" tabIndex={-1} className="workspace-main">
         {offlineNotice}
-        {!ledger.offline &&
-          ledger.offlinePendingCount > 0 &&
-          (!showingUnmarkedAttendance || ledger.offlineNeedsReview) && (
-            <StaffPendingNotice needsReview={ledger.offlineNeedsReview} />
-          )}
         {(settingsHistory || (administrator && query.view === 'courses' && !query.courseView)) && (
           <WorkspacePageHeader
             title={

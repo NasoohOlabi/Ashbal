@@ -26,10 +26,13 @@ test('attendance sync sends another edit while a post-save read is slow', async 
   try {
     await first.getByRole('button', { name: 'absent' }).click()
     await read.promise
+    const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
+    await expect(toast).toHaveCount(0)
     const secondSave = page.waitForResponse('**/api/attendance/sync', { timeout: 3_000 })
     await second.getByRole('button', { name: 'excused' }).click()
     expect((await secondSave).ok()).toBe(true)
     expect(writes).toBe(2)
+    await expect(toast).toHaveText('Changes saved.')
   } finally {
     release.resolve()
   }
@@ -84,20 +87,33 @@ test('administrator reconnects and syncs attendance from Settings', async ({ con
   await expect(
     page.locator('main').getByText('Connect to Ashbal to save administration changes.'),
   ).toHaveCount(0)
-  const waiting = page.getByText('Changes saved on this device are waiting to sync.')
-  await expect(waiting).toBeVisible()
+  await page.getByRole('button', { name: 'Profile', exact: true }).click()
   await page.getByRole('button', { name: 'My changes', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'My changes', exact: true })).toBeVisible()
   await expect(page.getByText('Omar', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(settings).toBeVisible()
-  await expect(waiting).toBeVisible()
 
+  const delivery = Promise.withResolvers<void>()
+  await page.route('**/api/attendance/sync', async (route) => {
+    await delivery.promise
+    return route.fallback()
+  })
   const synced = page.waitForResponse(
     (response) => response.url().endsWith('/api/attendance/sync') && response.ok(),
   )
-  connected = true
-  await context.setOffline(false)
+  const waiting = warning.filter({ hasText: 'Saved on this device. Waiting to sync.' })
+  try {
+    connected = true
+    await context.setOffline(false)
+    await expect(waiting).toBeVisible()
+    await expect(settings).toBeVisible()
+    await waiting.getByRole('button', { name: 'My changes', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'My changes', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+  } finally {
+    delivery.resolve()
+  }
   await synced
   await expect(waiting).toHaveCount(0)
   await expect(page.locator('[data-workspace-toast][data-kind="success"]:visible')).toHaveText(

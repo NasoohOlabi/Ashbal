@@ -116,22 +116,29 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
     await delivery.promise
     await route.fallback()
   })
-  const status = page.getByRole('status')
+  const waiting = page.locator('[data-workspace-toast][data-kind="warning"]:visible')
+  const heading = page.getByRole('heading', { name: 'الحضور والملاحظات', exact: true })
+  const initialTop = await heading.evaluate(
+    (element) => element.getBoundingClientRect().top + scrollY,
+  )
   try {
     await page
       .getByLabel(`الحضور للطالب ${longName}`)
       .getByRole('button', { name: 'غائب', exact: true })
       .click()
     await expect(page.getByRole('button', { name: /حفظ الحضور/ })).toHaveCount(0)
-    await expect(
-      status.filter({ hasText: 'تغييرات محفوظة على الجهاز بانتظار المزامنة.' }),
-    ).toBeVisible()
-    await expect(status.getByRole('button', { name: 'تغييراتي', exact: true })).toBeVisible()
+    await expect(waiting).toHaveCount(0)
+    await expect(waiting).toContainText('حُفظت على جهازك. المزامنة قيد الانتظار.')
+    await expect(waiting.getByRole('button', { name: 'تغييراتي', exact: true })).toBeVisible()
     await expect(toast).toHaveCount(0)
+    expect(await heading.evaluate((element) => element.getBoundingClientRect().top + scrollY)).toBe(
+      initialTop,
+    )
   } finally {
     delivery.resolve()
   }
   await expect(toast).toHaveText('تم حفظ التغييرات.')
+  await expect(waiting).toHaveCount(0)
   await page
     .getByRole('row')
     .filter({ hasText: longName })

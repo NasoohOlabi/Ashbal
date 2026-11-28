@@ -103,12 +103,17 @@ export function useLedger(
 ) {
   const { t, language } = useLanguage()
   const notify = useWorkspaceToast()
-  const announceSaved = () =>
-    notify({
-      id: 'notebook-save',
-      kind: 'success',
-      message: language === 'ar' ? 'تم حفظ التغييرات.' : 'Changes saved.',
-    })
+  const savedToastTimer = useRef<number | undefined>(undefined)
+  function announceSaved() {
+    window.clearTimeout(savedToastTimer.current)
+    savedToastTimer.current = window.setTimeout(() => {
+      notify({
+        id: 'notebook-save',
+        kind: 'success',
+        message: language === 'ar' ? 'تم حفظ التغييرات.' : 'Changes saved.',
+      })
+    }, 600)
+  }
   const neonUserId = neon.userId
   const [snapshotTeacher, setSnapshotTeacher] = useState<NeonTeacher>()
   const key = `halaqa-pending-neon:${apiUrl}:${snapshotTeacher?.id ?? neon.teacher.id}`
@@ -593,6 +598,7 @@ export function useLedger(
       window.removeEventListener('offline', onDisconnect)
       window.removeEventListener('storage', checkOfflineAccess)
       window.clearInterval(accessTimer)
+      window.clearTimeout(savedToastTimer.current)
     }
   }, [neonUserId])
   useEffect(() => {
@@ -611,6 +617,7 @@ export function useLedger(
     const cacheKey = snapshotKey(neonUserId)
     const isCurrent = () => active.current === session && snapshotKey(neonUserId) === cacheKey
     if (!session) return false
+    window.clearTimeout(savedToastTimer.current)
     locked.current = true
     readEpoch.current += 1
     setBusy(true)
@@ -735,6 +742,7 @@ export function useLedger(
     const access = snapshotTeacher ?? neon.teacher
     const isCurrent = () => active.current === session && snapshotKey(neonUserId) === cacheKey
     if (!session || !access.canWrite || visibleScope.current !== cacheKey) return false
+    window.clearTimeout(savedToastTimer.current)
     const queueable = payloads.every(
       (payload) =>
         payload.kind === 'note' || (payload.kind === 'attendance' && !!payload.enrollmentId),
@@ -846,6 +854,7 @@ export function useLedger(
       return false
     const changed = profileFields.filter((field) => input[field] !== input.expected[field])
     if (!changed.length) return true
+    window.clearTimeout(savedToastTimer.current)
     const operation = offlineProfileOperationSchema.parse({
       kind: 'profile-v1',
       editTime: new Date().toISOString(),

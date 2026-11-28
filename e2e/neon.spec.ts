@@ -264,7 +264,6 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
     .getByLabel('Attendance for Alpha Student')
     .getByRole('button', { name: 'present', exact: true })
     .click()
-  await expect(page.getByText('Changes saved on this device are waiting to sync.')).toBeVisible()
   await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
   expect(events[users[0].id]).toHaveLength(1)
   expect(attempts.get(events[users[0].id][0].id)).toBe(2)
@@ -843,9 +842,7 @@ test('a second tab can queue locally while the first tab holds network delivery'
     await saveAttendance(page)
     await expect.poll(() => posts).toBe(1)
     await saveAttendance(second, 'absent')
-    await expect(
-      second.getByText('Changes saved on this device are waiting to sync.'),
-    ).toBeVisible()
+    await expect(second.getByText('Saved on this device. Waiting to sync.')).toBeVisible()
     expect(posts).toBe(1)
     release()
     await expect.poll(() => posts).toBe(2)

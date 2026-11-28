@@ -4,6 +4,7 @@ import type { CachedAccess } from './offlineAccess'
 import type { NotebookFocus } from './neon'
 import { useLanguage } from './useLanguage'
 import { useLedger } from './useLedger'
+import { useWorkspaceToastManager } from './useWorkspaceToast'
 
 import { openStaffChanges, StaffLedgerContext } from './staffReplicaContext'
 
@@ -22,38 +23,47 @@ export function StaffReplicaProvider({
 }) {
   const [started, setStarted] = useState(notebookView)
   const ledger = useLedger(neon, cached?.offline ?? false, started || notebookView, focus)
+  const { language } = useLanguage()
+  const { show, dismiss } = useWorkspaceToastManager()
+  const hasOnlinePending = !ledger.offline && ledger.offlinePendingCount > 0
+  const needsReview = ledger.offlineNeedsReview
+  useEffect(() => {
+    if (!hasOnlinePending) return
+    const id = 'staff-pending'
+    const ar = language === 'ar'
+    const showPending = () =>
+      show({
+        id,
+        kind: 'warning',
+        message: needsReview
+          ? ar
+            ? 'توجد تغييرات تحتاج إلى مراجعتك.'
+            : 'Some changes need your review.'
+          : ar
+            ? 'حُفظت على جهازك. المزامنة قيد الانتظار.'
+            : 'Saved on this device. Waiting to sync.',
+        action: {
+          label: needsReview
+            ? ar
+              ? 'مراجعة التغييرات'
+              : 'Review changes'
+            : ar
+              ? 'تغييراتي'
+              : 'My changes',
+          onClick: openStaffChanges,
+        },
+      })
+    if (needsReview) showPending()
+    const timer = needsReview ? undefined : window.setTimeout(showPending, 1200)
+    return () => {
+      window.clearTimeout(timer)
+      dismiss(id)
+    }
+  }, [hasOnlinePending, needsReview, language, show, dismiss])
   if (!started && (notebookView || ledger.offlinePendingCount > 0 || ledger.pending.length > 0))
     setStarted(true)
   useEffect(() => {
     if (cached?.offline && ledger.loaded && !ledger.offline) cached.reconnect()
   }, [cached, ledger.loaded, ledger.offline])
   return <StaffLedgerContext.Provider value={ledger}>{children}</StaffLedgerContext.Provider>
-}
-
-export function StaffPendingNotice({ needsReview }: { needsReview: boolean }) {
-  const { language } = useLanguage()
-  const ar = language === 'ar'
-  return (
-    <div
-      role="status"
-      className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-3 text-amber-900"
-    >
-      {needsReview
-        ? ar
-          ? 'توجد تغييرات تحتاج إلى مراجعتك.'
-          : 'Some changes need your review.'
-        : ar
-          ? 'تغييرات محفوظة على الجهاز بانتظار المزامنة.'
-          : 'Changes saved on this device are waiting to sync.'}
-      <button className="secondary" onClick={openStaffChanges}>
-        {needsReview
-          ? ar
-            ? 'مراجعة التغييرات'
-            : 'Review changes'
-          : ar
-            ? 'تغييراتي'
-            : 'My changes'}
-      </button>
-    </div>
-  )
 }

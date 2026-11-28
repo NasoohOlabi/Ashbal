@@ -10,7 +10,7 @@ Sign in to open the dashboard. Use **Take attendance** and choose an open course
 
 ## Driving it with Playwright
 
-Hold delivery of an attendance mark and check that it remains pending without a success toast. Release delivery and check the localized, dismissible “Changes saved.” toast in English and Arabic on desktop and mobile. Hold the notebook read after one online mark is accepted. Mark another student and check that the second request succeeds while the read remains stalled. Reload and verify both marks.
+Hold delivery of an attendance mark. After 1.2 seconds, the waiting toast should offer **My changes** without moving the page heading or attendance rows. Release delivery to clear the waiting toast. Complete two quick saves and check that the dismissible “Changes saved.” toast appears once, after 600 milliseconds without another save. Check English and Arabic on desktop and mobile. Hold the notebook read after one online mark is accepted. Mark another student and check that the second request succeeds while the read remains stalled. Reload and verify both marks.
 
 Open Attendance without a course and follow the course selection action. In Courses, choose an open course as current, then open Attendance and read the alphabetical roster without typing or expanding a group. Check the enrollment Teacher and assigned Group name cells and mark a student by name. Check both Arabic and English on desktop and at 320/390/430px. A closed course permits historical inspection only.
 
