@@ -115,9 +115,16 @@ export default defineConfig(({ mode }) => ({
               server.middlewares.use('/api', (request, response) => {
                 const path = request.url?.split('?')[0]
                 const chooser = request.method === 'GET' && path === '/device-accounts'
-                response.statusCode = chooser || path === '/auth/get-session' ? 200 : 401
+                const publicAttendance =
+                  request.method === 'GET' && path === '/public/dawn-attendance'
+                response.statusCode =
+                  chooser || publicAttendance || path === '/auth/get-session' ? 200 : 401
                 response.setHeader('Content-Type', 'application/json')
-                response.end(chooser ? JSON.stringify({ accounts: [] }) : 'null')
+                response.end(
+                  JSON.stringify(
+                    chooser ? { accounts: [] } : publicAttendance ? { attendance: [] } : null,
+                  ),
+                )
               })
             },
           } satisfies Plugin,

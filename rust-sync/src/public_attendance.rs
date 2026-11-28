@@ -1,0 +1,197 @@
+use std::time::{Duration, Instant};
+
+use axum::{
+    Json,
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use deadpool_postgres::Pool;
+use serde::Serialize;
+use serde_json::json;
+use tokio::sync::Mutex;
+
+// The selected course and eligible roster are fixed on the server. Reversals
+// have no enrollment ID, so match them to candidate marks by target ID.
+const QUERY: &str = r#"
+WITH course AS MATERIALIZED (
+    SELECT id FROM courses WHERE name = 'رجال الفجر'
+      AND (SELECT count(*) FROM courses WHERE name = 'رجال الفجر') = 1
+), marks AS MATERIALIZED (
+    SELECT e.id, e.sequence, e.student_id, e.enrollment_id, e.received_at, e.payload->>'date' AS day,
+           e.payload->>'status' AS status
+    FROM course c
+    JOIN course_enrollments ce ON ce.course_id = c.id AND ce.active
+    JOIN students s ON s.id = ce.student_id AND s.active
+    JOIN events e ON e.enrollment_id = ce.id AND e.student_id = s.id
+    WHERE e.payload->>'kind' = 'attendance'
+), surviving AS (
+    SELECT m.* FROM marks m WHERE NOT EXISTS (
+        SELECT 1 FROM events r
+        WHERE r.student_id = m.student_id
+          AND r.payload->>'kind' = 'reversal'
+          AND r.payload->>'targetId' = m.id::text AND r.sequence > m.sequence
+    )
+), latest AS (
+    SELECT DISTINCT ON (enrollment_id, day) enrollment_id, day, status
+    FROM surviving ORDER BY enrollment_id, day, sequence DESC
+), totals AS (
+    SELECT enrollment_id, count(*)::bigint AS present_days
+    FROM latest WHERE status IN ('present', 'early', 'late') GROUP BY enrollment_id
+), latest_day AS (
+    SELECT max(day) AS day FROM latest WHERE status IN ('present', 'early', 'late')
+), timing AS (
+    SELECT t.present_days, min(s.received_at) AS arrived_at
+    FROM totals t CROSS JOIN latest_day d
+    LEFT JOIN latest l ON l.enrollment_id = t.enrollment_id AND l.day = d.day
+      AND l.status IN ('present', 'early', 'late')
+    LEFT JOIN surviving s ON s.enrollment_id = l.enrollment_id
+      AND s.day = l.day AND s.status IN ('present', 'early', 'late')
+      AND (s.received_at AT TIME ZONE 'Asia/Damascus')::date::text = s.day
+    GROUP BY t.enrollment_id, t.present_days
+)
+SELECT rank() OVER (ORDER BY present_days DESC, arrived_at ASC NULLS LAST) AS rank, present_days
+FROM timing ORDER BY present_days DESC, arrived_at ASC NULLS LAST LIMIT 10
+"#;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Score {
+    rank: i64,
+    present_days: i64,
+}
+
+#[derive(Default)]
+pub(crate) struct Cache(Option<(Instant, Option<Vec<Score>>)>);
+
+pub(crate) async fn response(pool: &Pool, cache: &Mutex<Cache>) -> Response {
+    // ponytail: one process-wide refresh lock; use a dedicated refresh worker if contention matters.
+    let mut cache = cache.lock().await;
+    if cache
+        .0
+        .as_ref()
+        .is_none_or(|(until, _)| *until <= Instant::now())
+    {
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut client = pool.get().await.map_err(|_| ())?;
+            let tx = client.transaction().await.map_err(|_| ())?;
+            tx.batch_execute("SET LOCAL statement_timeout = '4s'")
+                .await
+                .map_err(|_| ())?;
+            let rows = tx.query(QUERY, &[]).await.map_err(|_| ())?;
+            tx.commit().await.map_err(|_| ())?;
+            Ok::<_, ()>(
+                rows.iter()
+                    .map(|row| Score {
+                        rank: row.get(0),
+                        present_days: row.get(1),
+                    })
+                    .collect(),
+            )
+        })
+        .await
+        .ok()
+        .and_then(Result::ok);
+        let ttl = if result.is_some() { 30 } else { 3 };
+        cache.0 = Some((Instant::now() + Duration::from_secs(ttl), result));
+    }
+    match &cache.0.as_ref().unwrap().1 {
+        Some(attendance) => (
+            [(header::CACHE_CONTROL, "public, max-age=30")],
+            Json(json!({"attendance": attendance})),
+        )
+            .into_response(),
+        None => (StatusCode::SERVICE_UNAVAILABLE, "Service unavailable").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn projects_only_effective_active_course_counts() {
+        let Ok(url) = std::env::var("TEST_PUBLIC_ATTENDANCE_DATABASE_URL") else {
+            return;
+        };
+        let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        client.batch_execute(r#"
+            CREATE TEMP TABLE courses (id int, name text);
+            CREATE TEMP TABLE students (id int, active boolean);
+            CREATE TEMP TABLE course_enrollments (id int, course_id int, student_id int, active boolean);
+            CREATE TEMP TABLE events (id text, sequence bigint GENERATED ALWAYS AS IDENTITY,
+              enrollment_id int, student_id int, payload jsonb, payload_packed boolean,
+              received_at timestamptz DEFAULT '2026-01-05 00:00:00+00');
+            INSERT INTO courses VALUES (1, 'رجال الفجر'), (2, 'other');
+            INSERT INTO students SELECT n, n <> 17 FROM generate_series(1,18) n;
+            INSERT INTO course_enrollments SELECT n, 1, n, n <> 18 FROM generate_series(1,18) n;
+            INSERT INTO course_enrollments VALUES (100, 2, 1, true);
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
+              SELECT 'base' || n, n, n, '{"kind":"attendance","date":"2026-01-01","status":"present"}', true
+              FROM generate_series(1,18) n;
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed) VALUES
+              ('other',100,1,'{"kind":"attendance","date":"2026-01-02","status":"present"}',true),
+              ('inactive-student',17,17,'{"kind":"attendance","date":"2026-01-02","status":"present"}',true),
+              ('inactive-enrollment',18,18,'{"kind":"attendance","date":"2026-01-02","status":"present"}',true),
+              ('early',1,1,'{"kind":"attendance","date":"2026-01-02","status":"early"}',true),
+              ('late',1,1,'{"kind":"attendance","date":"2026-01-03","status":"late"}',true),
+              ('clear',1,1,'{"kind":"attendance","date":"2026-01-03","status":null}',true),
+              ('undo',null,1,'{"kind":"reversal","targetId":"clear"}',false),
+              ('absent',2,2,'{"kind":"attendance","date":"2026-01-01","status":"absent"}',true),
+              ('excused',3,3,'{"kind":"attendance","date":"2026-01-01","status":"excused"}',true),
+              ('cleared',4,4,'{"kind":"attendance","date":"2026-01-01","status":null}',true);
+            UPDATE events SET payload = jsonb_set(payload, '{date}', '"2026-01-03"')
+              WHERE id IN ('base5','base6','base7','base9','base10','base11','base12','base13','base14','base15','base16');
+            UPDATE events SET received_at = '2026-01-02 22:30:00+00' WHERE id = 'base5';
+            UPDATE events SET received_at = '2026-01-02 23:30:00+00' WHERE id IN ('base6', 'base7');
+            UPDATE events SET received_at = '2025-12-31 21:01:00+00' WHERE id = 'base8';
+        "#).await.unwrap();
+        let scores: Vec<(i64, i64)> = client
+            .query(QUERY, &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect();
+        assert_eq!(
+            scores,
+            vec![
+                (1, 3),
+                (2, 1),
+                (3, 1),
+                (3, 1),
+                (5, 1),
+                (5, 1),
+                (5, 1),
+                (5, 1),
+                (5, 1),
+                (5, 1)
+            ]
+        );
+        client.batch_execute(r#"
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at) VALUES
+              ('replacement',5,5,'{"kind":"attendance","date":"2026-01-03","status":"late"}',true,'2026-01-02 23:45:00+00'),
+              ('reverse-earliest',null,5,'{"kind":"reversal","targetId":"base5"}',false,'2026-01-05 00:00:00+00');
+        "#).await.unwrap();
+        let scores: Vec<(i64, i64)> = client
+            .query(QUERY, &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect();
+        assert_eq!(&scores[..5], &[(1, 3), (2, 1), (2, 1), (4, 1), (5, 1)]);
+        client
+            .batch_execute("INSERT INTO courses VALUES (3, 'رجال الفجر')")
+            .await
+            .unwrap();
+        assert!(client.query(QUERY, &[]).await.unwrap().is_empty());
+        client
+            .batch_execute("DELETE FROM courses WHERE name = 'رجال الفجر'")
+            .await
+            .unwrap();
+        assert!(client.query(QUERY, &[]).await.unwrap().is_empty());
+    }
+}

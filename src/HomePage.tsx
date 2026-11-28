@@ -1,4 +1,7 @@
-﻿import { AshbalLogo } from './brand/components'
+import { useEffect, useRef, useState } from 'react'
+import { RotateCcw } from 'lucide-react'
+import { z } from 'zod'
+import { AshbalLogo } from './brand/components'
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import './home.css'
@@ -9,7 +12,15 @@ const copy = {
     outline: 'Course outline',
     details: 'Course details',
     signIn: 'Sign in',
-    photoAlt: 'A teacher speaking to students in a mosque',
+    raceCourse: 'Men of Dawn',
+    raceTitle: 'Top 10 by attendance',
+    raceReplay: 'Replay race',
+    raceCount: 'present days',
+    raceTie:
+      'Equal totals are ordered by the earliest recorded Present mark on the latest session.',
+    raceLoading: 'Loading attendance…',
+    raceEmpty: 'No attendance recorded yet.',
+    raceUnavailable: 'Attendance is unavailable right now.',
     eyebrow: 'A journey with the Quran',
     title: 'Recite with care. Grow with every verse.',
     intro:
@@ -60,7 +71,14 @@ const copy = {
     outline: 'محاور الدورة',
     details: 'تفاصيل الدورة',
     signIn: 'تسجيل الدخول',
-    photoAlt: 'معلم يتحدث إلى طلاب في مسجد',
+    raceCourse: 'رجال الفجر',
+    raceTitle: 'أفضل ١٠ حسب الحضور',
+    raceReplay: 'إعادة السباق',
+    raceCount: 'أيام الحضور',
+    raceTie: 'عند تساوي المجموع، يُرتّب الحضور حسب أسبق تسجيل للحضور في آخر جلسة.',
+    raceLoading: 'جارٍ تحميل الحضور…',
+    raceEmpty: 'لم يُسجّل حضور بعد.',
+    raceUnavailable: 'بيانات الحضور غير متاحة الآن.',
     eyebrow: 'رحلة مع القرآن',
     title: 'تلاوة بعناية، ونمو مع كل آية.',
     intro: 'دورة في تلاوة القرآن الكريم، تقوم على الممارسة المتأنية والصلة المستمرة بكلمات الله.',
@@ -105,6 +123,194 @@ const copy = {
   },
 }
 
+const attendanceSchema = z
+  .object({
+    attendance: z
+      .array(
+        z
+          .object({
+            rank: z.number().int().positive().max(10),
+            presentDays: z.number().int().positive().safe(),
+          })
+          .strict(),
+      )
+      .max(10),
+  })
+  .strict()
+  .refine(({ attendance }) =>
+    attendance.every(
+      (entry, index) =>
+        index === 0 ||
+        (entry.presentDays <= attendance[index - 1].presentDays &&
+          entry.rank >= attendance[index - 1].rank),
+    ),
+  )
+
+type RaceState =
+  | { kind: 'loading' | 'unavailable' }
+  | { kind: 'ready'; attendance: z.infer<typeof attendanceSchema>['attendance'] }
+
+function AttendanceRace({ language }: { language: 'en' | 'ar' }) {
+  const [state, setState] = useState<RaceState>({ kind: 'loading' })
+  const [replay, setReplay] = useState(0)
+  const [motionAllowed, setMotionAllowed] = useState(false)
+  const playedRef = useRef(false)
+  const raceRef = useRef<HTMLElement>(null)
+  const horsesRef = useRef<(HTMLSpanElement | null)[]>([])
+  const c = copy[language]
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const response = await fetch('/api/public/dawn-attendance', {
+          credentials: 'omit',
+          signal: controller.signal,
+        })
+        if (!response.ok) throw new Error('Attendance unavailable')
+        const parsed = attendanceSchema.parse(await response.json())
+        setState({ kind: 'ready', attendance: parsed.attendance })
+      } catch {
+        if (!controller.signal.aborted) setState({ kind: 'unavailable' })
+      }
+    }
+    void load()
+    return () => controller.abort()
+  }, [])
+  useEffect(() => {
+    if (state.kind !== 'ready' || state.attendance.length === 0) return
+    const race = raceRef.current
+    if (!race) return
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    setMotionAllowed(!media.matches)
+    let timer = 0
+    let animations: Animation[] = []
+    const position = (run: boolean) => {
+      animations.forEach((animation) => animation.cancel())
+      const direction = getComputedStyle(race).direction === 'rtl' ? -1 : 1
+      animations = state.attendance
+        .map((entry, index) => {
+          const horse = horsesRef.current[index]
+          if (!horse || !horse.parentElement) return null
+          const width = Math.max(0, horse.parentElement.clientWidth - horse.offsetWidth)
+          const end = (direction * width * entry.presentDays) / state.attendance[0].presentDays
+          return horse.animate(
+            [
+              { transform: `translateX(${run ? 0 : end}px)` },
+              { transform: `translateX(${end}px)` },
+            ],
+            {
+              duration: run ? 2000 : 0,
+              delay: run ? index * 50 : 0,
+              fill: 'forwards',
+              easing: 'ease-out',
+            },
+          )
+        })
+        .filter((animation): animation is Animation => animation !== null)
+      race.classList.toggle('home-race-running', run)
+      window.clearTimeout(timer)
+      if (run) timer = window.setTimeout(() => race.classList.remove('home-race-running'), 2500)
+    }
+    position(false)
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.intersectionRatio < 0.35) return
+        observer.disconnect()
+        playedRef.current = true
+        if (!media.matches) position(true)
+      },
+      { threshold: 0.35 },
+    )
+    if (!playedRef.current) observer.observe(race)
+    const onResize = () => position(false)
+    const onMotionChange = () => {
+      setMotionAllowed(!media.matches)
+      if (media.matches) position(false)
+    }
+    window.addEventListener('resize', onResize)
+    media.addEventListener('change', onMotionChange)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', onResize)
+      media.removeEventListener('change', onMotionChange)
+      window.clearTimeout(timer)
+      animations.forEach((animation) => animation.cancel())
+      race.classList.remove('home-race-running')
+    }
+  }, [state, replay, language])
+  return (
+    <section ref={raceRef} className="home-race" aria-labelledby="race-title">
+      <div className="home-race-heading">
+        <p>{c.raceCourse}</p>
+        <h2 id="race-title">{c.raceTitle}</h2>
+        {motionAllowed && state.kind === 'ready' && state.attendance.length > 0 && (
+          <button
+            className="home-race-replay"
+            type="button"
+            title={c.raceReplay}
+            aria-label={c.raceReplay}
+            onClick={() => {
+              playedRef.current = false
+              setReplay((value) => value + 1)
+            }}
+          >
+            <RotateCcw aria-hidden="true" size={20} />
+          </button>
+        )}
+      </div>
+      {state.kind === 'loading' && (
+        <p className="home-race-status" role="status">
+          {c.raceLoading}
+        </p>
+      )}
+      {state.kind === 'unavailable' && (
+        <p className="home-race-status" role="status">
+          {c.raceUnavailable}
+        </p>
+      )}
+      {state.kind === 'ready' &&
+        (state.attendance.length === 0 ? (
+          <p className="home-race-status" role="status">
+            {c.raceEmpty}
+          </p>
+        ) : (
+          <ol className="home-race-lanes">
+            {state.attendance.map((entry, index) => (
+              <li key={index}>
+                <span className="home-race-rank">{entry.rank}</span>
+                <span className="home-race-track">
+                  <span
+                    className="home-race-horse-position"
+                    ref={(element) => {
+                      horsesRef.current[index] = element
+                    }}
+                    aria-hidden="true"
+                  >
+                    <span className="home-race-horse">
+                      <span className="home-race-horse-head" />
+                      <span className="home-race-horse-leg" />
+                    </span>
+                  </span>
+                  <progress
+                    value={entry.presentDays}
+                    max={state.attendance[0].presentDays}
+                    aria-label={`${entry.rank}: ${entry.presentDays} ${c.raceCount}`}
+                  />
+                </span>
+                <span className="home-race-total">{entry.presentDays}</span>
+              </li>
+            ))}
+          </ol>
+        ))}
+      {state.kind === 'ready' && state.attendance.length > 0 && (
+        <p className="home-race-caption">
+          {c.raceCount}. {c.raceTie}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: string }) {
   const { language } = useLanguage()
   const c = copy[language]
@@ -146,13 +352,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
               <a href="#enrollment">{c.enrollment}</a>
             </div>
           </div>
-          <img
-            className="home-photo"
-            src={`${import.meta.env.BASE_URL}brand/ashbal/quran-class.jpg`}
-            alt={c.photoAlt}
-            width="1660"
-            height="924"
-          />
+          <AttendanceRace language={language} />
         </section>
         <div className="home-wrap">
           <p className="home-notice">{c.notice}</p>

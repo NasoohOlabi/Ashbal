@@ -27,6 +27,8 @@ parity(
     const historicalId = uuid()
     const courseIds = Array.from({ length: 3 }, uuid)
     const enrollmentIds = Array.from({ length: 3 }, uuid)
+    const publicCourseId = uuid()
+    const publicEnrollmentId = uuid()
     const users: string[] = []
     const receipts: string[] = []
     const telegramGrants: string[] = []
@@ -114,6 +116,23 @@ parity(
           [id, teacherId, studentId, payload, enrollment],
         )
       }
+
+      await pool.query("INSERT INTO courses (id,name) VALUES ($1,'رجال الفجر')", [publicCourseId])
+      await pool.query(
+        'INSERT INTO course_enrollments (id,course_id,student_id) VALUES ($1,$2,$3)',
+        [publicEnrollmentId, publicCourseId, studentId],
+      )
+      await pool.query(
+        "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id) VALUES ($1,$2,$3,'Synthetic teacher',now(),$4,$5)",
+        [uuid(), teacherId, studentId, mark('late', publicEnrollmentId), publicEnrollmentId],
+      )
+      const publicResponse = await fetch(`${rust.origin}/api/public/dawn-attendance`)
+      expect(publicResponse.status).toBe(200)
+      expect(publicResponse.headers.get('cache-control')).toBe('public, max-age=30')
+      expect(await publicResponse.json()).toEqual({ attendance: [{ rank: 1, presentDays: 1 }] })
+      await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
+      await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])
+      await pool.query('DELETE FROM courses WHERE id = $1', [publicCourseId])
 
       const signIn = async (phone: string, userId: string, endpoint = origin) => {
         const response = await fetch(`${endpoint}/api/auth/sign-in/phone`, {
@@ -740,8 +759,12 @@ parity(
         receipts,
       ])
       await pool.query('DELETE FROM app_accounts WHERE auth_user_id = ANY($1::text[])', [users])
-      await pool.query('DELETE FROM course_enrollments WHERE id = ANY($1::uuid[])', [enrollmentIds])
-      await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [courseIds])
+      await pool.query('DELETE FROM course_enrollments WHERE id = ANY($1::uuid[])', [
+        [...enrollmentIds, publicEnrollmentId],
+      ])
+      await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
+        [...courseIds, publicCourseId],
+      ])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
         [studentId, historicalId],
       ])

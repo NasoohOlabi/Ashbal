@@ -47,18 +47,25 @@ async function mobileLayout(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )
+  const controls = page.locator(
+    'button:visible, summary:visible, select:visible, a:visible:not(.skip-link)',
+  )
   await expect
     .poll(() =>
-      page
-        .locator('button:visible, summary:visible, select:visible, a:visible:not(.skip-link)')
-        .evaluateAll((elements) =>
-          elements.flatMap((element) => {
-            const { width, height } = element.getBoundingClientRect()
-            return width < 44 || height < 44
-              ? [{ text: element.textContent?.trim(), width, height }]
-              : []
-          }),
-        ),
+      controls.evaluateAll((elements) =>
+        elements.flatMap((element) => {
+          const { width, height } = element.getBoundingClientRect()
+          return width < 44 || height < 44
+            ? [
+                {
+                  label: element.getAttribute('aria-label') || element.textContent?.trim(),
+                  width,
+                  height,
+                },
+              ]
+            : []
+        }),
+      ),
     )
     .toEqual([])
   expect(
@@ -70,7 +77,7 @@ async function mobileLayout(page: Page) {
   ).toBe(true)
 }
 
-test('public Midad homepage is bilingual, phone friendly and separate from the app', async ({
+test('public Ashbal homepage is bilingual, phone friendly and separate from the app', async ({
   page,
 }, testInfo) => {
   const external: string[] = []
@@ -79,6 +86,14 @@ test('public Midad homepage is bilingual, phone friendly and separate from the a
     if (new URL(request.url()).hostname !== '127.0.0.1') external.push(request.url())
   })
   page.on('pageerror', (error) => failures.push(error.message))
+  const attendance = [12, 10, 10, 10, 8, 7, 6, 5, 4, 3].map((presentDays, index) => ({
+    rank: [1, 2, 3, 3, 5, 6, 7, 8, 9, 10][index],
+    presentDays,
+  }))
+  await page.route('**/api/public/dawn-attendance', (route) =>
+    route.fulfill({ json: { attendance } }),
+  )
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await expect(page.getByText('v0.1.0 · In development')).toHaveCount(0)
   await expect(page.locator('.ashbal-home')).toBeVisible()
@@ -97,14 +112,32 @@ test('public Midad homepage is bilingual, phone friendly and separate from the a
     ),
   ).toBeVisible()
   await expect(page.getByRole('group', { name: 'Language / اللغة' })).toHaveCount(1)
-  const heroPhoto = page.locator('.home-hero img')
-  await expect(heroPhoto).toHaveAttribute('src', /\/quran-class\.jpg$/)
-  await expect(heroPhoto).toBeVisible()
+  const race = page.locator('.home-race')
+  await expect(race).toBeVisible()
+  await expect(race.locator('progress')).toHaveCount(10)
+  await expect(race.locator('.home-race-rank')).toHaveText([
+    '1',
+    '2',
+    '3',
+    '3',
+    '5',
+    '6',
+    '7',
+    '8',
+    '9',
+    '10',
+  ])
+  await expect(race.locator('.home-race-total')).toHaveText(
+    attendance.map(({ presentDays }) => String(presentDays)),
+  )
+  await expect(race.locator('progress').first()).toHaveAttribute('max', '12')
+  const horse = race.locator('.home-race-horse-position').first()
+  const settled = await horse.evaluate((element) => getComputedStyle(element).transform)
+  await page.waitForTimeout(300)
   await expect
-    .poll(() =>
-      heroPhoto.evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth > 0),
-    )
-    .toBe(true)
+    .poll(() => horse.evaluate((element) => getComputedStyle(element).transform))
+    .toBe(settled)
+  await expect(race.getByRole('button', { name: 'Replay race' })).toHaveCount(0)
   const languageSwitch = page.getByRole('group', { name: 'Language / اللغة' })
   await expect(languageSwitch.getByRole('button')).toHaveCount(1)
   await expect(languageSwitch.getByRole('button').locator('svg[aria-hidden="true"]')).toHaveCount(1)
@@ -116,11 +149,8 @@ test('public Midad homepage is bilingual, phone friendly and separate from the a
     await button.focus()
     await expect(button).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(heroPhoto).toHaveAttribute(
-      'alt',
-      language === 'العربية'
-        ? 'معلم يتحدث إلى طلاب في مسجد'
-        : 'A teacher speaking to students in a mosque',
+    await expect(race.getByRole('heading')).toHaveText(
+      language === 'العربية' ? 'أفضل ١٠ حسب الحضور' : 'Top 10 by attendance',
     )
     if (language === 'العربية') {
       await expect(page.getByText('v0.1.0 · قيد التطوير')).toHaveCount(0)
@@ -139,11 +169,18 @@ test('public Midad homepage is bilingual, phone friendly and separate from the a
       await page.setViewportSize(viewport)
       await mobileLayout(page)
       expect(
-        await heroPhoto.evaluate((image) => {
-          const photo = image.getBoundingClientRect()
-          return photo.left >= 0 && photo.right <= innerWidth && photo.height > 0
+        await race.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          return box.left >= 0 && box.right <= innerWidth && box.height > 0
         }),
       ).toBe(true)
+      if (viewport.width === 320 || viewport.width === 1440) {
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await page.screenshot({
+          path: `.artifacts/verification/home-race-${language === 'العربية' ? 'ar' : 'en'}-${viewport.width}.png`,
+          fullPage: viewport.width === 320,
+        })
+      }
     }
   }
   await page.getByRole('link', { name: 'Course outline', exact: true }).click()
@@ -169,7 +206,7 @@ test('public Midad homepage is bilingual, phone friendly and separate from the a
   await expect(page.locator('.workspace')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0)
-  await expect(heroPhoto).toHaveCount(0)
+  await expect(race).toHaveCount(0)
   await expect(page.locator('main')).not.toContainText(/notebook/i)
   await expect(page.getByText('v0.1.0 · In development')).toHaveCount(0)
   await mobileLayout(page)
@@ -249,4 +286,71 @@ test('phone sign-in fits both languages and themes', async ({ page }, testInfo) 
       }
     }
   }
+})
+
+test('attendance race handles empty and malformed public responses', async ({ page }) => {
+  let response: unknown = { attendance: [] }
+  await page.route('**/api/public/dawn-attendance', (route) => route.fulfill({ json: response }))
+  await page.goto('/')
+  const race = page.locator('.home-race')
+  await expect(race.getByRole('status')).toHaveText('No attendance recorded yet.')
+  response = { attendance: [{ rank: 1, presentDays: 12, name: 'Private name' }] }
+  await page.reload()
+  await expect(race.getByRole('status')).toHaveText('Attendance is unavailable right now.')
+  await expect(race).not.toContainText('Private name')
+  await expect(race.locator('progress')).toHaveCount(0)
+  response = {
+    attendance: [
+      { rank: 1, presentDays: 4 },
+      { rank: 2, presentDays: 10 },
+    ],
+  }
+  await page.reload()
+  await expect(race.getByRole('status')).toHaveText('Attendance is unavailable right now.')
+})
+
+test('attendance race moves once and replay does not fetch again', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('halaqa-theme', 'dark'))
+  let requests = 0
+  await page.route('**/api/public/dawn-attendance', (route) => {
+    requests += 1
+    return route.fulfill({
+      json: {
+        attendance: [
+          { rank: 1, presentDays: 12 },
+          { rank: 2, presentDays: 6 },
+        ],
+      },
+    })
+  })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  const race = page.locator('.home-race')
+  const horse = race.locator('.home-race-horse-position').first()
+  const replay = race.getByRole('button', { name: 'Replay race' })
+  await expect(race.getByRole('heading')).toHaveCSS('color', 'rgb(62, 69, 42)')
+  await expect(replay).toBeVisible()
+  await race.scrollIntoViewIfNeeded()
+  await expect(race).toHaveClass(/home-race-running/)
+  await expect(race).not.toHaveClass(/home-race-running/, { timeout: 5000 })
+  const settled = await horse.evaluate((element) => element.getBoundingClientRect().x)
+  const fitsDuringResize = await race.evaluate((board) => {
+    board.style.width = '220px'
+    const fits = board.scrollWidth <= board.clientWidth + 1
+    board.style.removeProperty('width')
+    return fits
+  })
+  expect(fitsDuringResize).toBe(true)
+  await replay.click()
+  await expect(race).toHaveClass(/home-race-running/)
+  const start = await horse.evaluate((element) => element.getBoundingClientRect().x)
+  await expect
+    .poll(() => horse.evaluate((element) => element.getBoundingClientRect().x))
+    .toBeGreaterThan(start + 1)
+  await expect(race).not.toHaveClass(/home-race-running/, { timeout: 5000 })
+  expect(await horse.evaluate((element) => element.getBoundingClientRect().x)).toBeCloseTo(
+    settled,
+    0,
+  )
+  expect(requests).toBe(1)
 })
