@@ -1310,7 +1310,8 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     await page.setViewportSize({ width: 320, height: 844 })
     const tabs = page.getByRole('navigation', { name: 'Course sections' })
     const links = tabs.getByRole('link')
-    await expect(links).toHaveCount(4)
+    await expect(links).toHaveCount(5)
+    await expect(tabs.getByRole('link', { name: 'Course memorization' })).toBeVisible()
     const boxes = await links.evaluateAll((items) =>
       items.map((item) => {
         const r = item.getBoundingClientRect()

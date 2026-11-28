@@ -7,13 +7,14 @@ import { useLanguage } from './useLanguage'
 export function SettingsNavigation({
   current,
 }: {
-  current: 'accounts' | 'students' | 'history' | 'telegram'
+  current: 'accounts' | 'students' | 'groups' | 'history' | 'telegram'
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
   const sections = [
     { id: 'accounts', label: ar ? 'الحسابات' : 'Accounts' },
     { id: 'students', label: t('Students') },
+    { id: 'groups', label: ar ? 'المجموعات' : 'Groups' },
     { id: 'history', label: t('History & corrections') },
     { id: 'telegram', label: ar ? 'تيليغرام' : 'Telegram' },
   ]
@@ -27,7 +28,9 @@ export function SettingsNavigation({
                 ? {}
                 : {
                     view: id === 'history' || id === 'telegram' ? id : 'settings',
-                    settingsSection: id === 'students' ? id : '',
+                    settingsSection: id === 'students' || id === 'groups' ? id : '',
+                    rosterGroup: '',
+                    rosterGroupView: '',
                     student: '',
                     account: '',
                     ...(id === 'history' ? { tab: '', q: '', group: '' } : {}),

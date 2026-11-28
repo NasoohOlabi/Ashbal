@@ -1,3 +1,4 @@
+import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { useEffect, useRef, useState } from 'react'
 import { UserRound } from 'lucide-react'
 import { useLanguage } from './useLanguage'
@@ -180,11 +181,7 @@ export function ProfileSettings({
       <main id="main-content" tabIndex={-1} className="workspace-main">
         <WorkspacePageHeader
           title={ar ? 'إعدادات الملف الشخصي' : 'Profile settings'}
-          parent={
-            <button type="button" className="secondary workspace-page-back" onClick={back.onClick}>
-              {back.label}
-            </button>
-          }
+          parent={<WorkspaceBackButton label={back.label} onClick={back.onClick} />}
         />
         {form}
       </main>

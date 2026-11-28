@@ -1,0 +1,97 @@
+﻿.memorization {
+  min-width: 0;
+}
+.memorization .panel + .panel {
+  margin-block-start: 12px;
+}
+.memorization-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block-end: 12px;
+}
+.memorization-metrics .panel {
+  margin: 0;
+}
+.memorization-metrics strong,
+.memorization-metrics span {
+  display: block;
+}
+.memorization-metrics strong {
+  font-size: 24px;
+}
+.memorization-form {
+  display: grid;
+  gap: 14px;
+}
+.memorization-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.memorization label {
+  display: grid;
+  gap: 4px;
+}
+.memorization input,
+.memorization select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.memorization-actions,
+.memorization-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+}
+.memorization table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.memorization th,
+.memorization td {
+  text-align: start;
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--dark-border, #e8e4d4);
+  overflow-wrap: anywhere;
+}
+.memorization-link {
+  background: none;
+  border: 0;
+  color: inherit;
+  text-decoration: underline;
+  min-height: 44px;
+  padding: 0;
+  text-align: start;
+}
+@media (max-width: 700px) {
+  .memorization table,
+  .memorization tbody,
+  .memorization tr,
+  .memorization td {
+    display: block;
+  }
+  .memorization thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .memorization tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--dark-border, #e8e4d4);
+  }
+  .memorization td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    border: 0;
+    padding: 3px 0;
+  }
+  .memorization td::before {
+    content: attr(data-label);
+  }
+}

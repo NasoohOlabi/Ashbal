@@ -1,3 +1,4 @@
+import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { RowActions } from './RowActions'
 import { LevelInput } from './level'
@@ -9,7 +10,7 @@ import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { matchesText } from './studentSearch'
 import {
-  ArrowLeft,
+  BookOpen,
   Cake,
   ChevronRight,
   CircleCheck,
@@ -75,6 +76,7 @@ import { ProfileSettings } from './ProfileSettings'
 import { teacherStudentUpdateSchema, type NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
+import { StudentMemorization } from './Memorization'
 
 type Projection = ReturnType<typeof projectEvents>
 type Save = (payloads: Payload[]) => Promise<boolean>
@@ -86,7 +88,8 @@ function administratorNotebookFocus(
 ): NotebookFocus | undefined {
   if (query.view === 'history' || (query.view === 'courses' && query.courseView === 'history'))
     return { kind: 'history', course: query.course, student: query.student, before: query.before }
-  if (query.view === 'student' && query.student) return { kind: 'student', student: query.student }
+  if (['student', 'memorization', 'record-pages'].includes(query.view) && query.student)
+    return { kind: 'student', student: query.student }
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
     return { kind: 'catalog' }
   if (query.view === 'courses') {
@@ -395,12 +398,37 @@ function Notebook({
     )
   const showCourseSwitcher =
     query.view === 'notebook' || query.view === 'student' || settingsHistory
+  const memorizationView = query.view === 'memorization' || query.view === 'record-pages'
+  const fromCourseMemorization = query.courseView === 'memorization'
+  const memorizationBack = {
+    label:
+      query.view === 'record-pages'
+        ? language === 'ar'
+          ? 'العودة إلى الحفظ'
+          : 'Back to memorization'
+        : fromCourseMemorization
+          ? language === 'ar'
+            ? 'العودة إلى حفظ الدورة'
+            : 'Back to course memorization'
+          : language === 'ar'
+            ? 'العودة إلى معلومات الطالب'
+            : 'Back to student information',
+    onClick: () =>
+      returnToParent(
+        query.view === 'record-pages'
+          ? { view: 'memorization' }
+          : fromCourseMemorization
+            ? { view: 'courses', student: '' }
+            : { view: 'student' },
+      ),
+  }
   const changesBack = {
     label: language === 'ar' ? 'رجوع' : 'Back',
     onClick: () => returnToParent({ view: 'notebook' }),
   }
-  const back =
-    query.view === 'student'
+  const back = memorizationView
+    ? memorizationBack
+    : query.view === 'student'
       ? { label: studentBackLabel, onClick: returnToList }
       : reviewChanges
         ? changesBack
@@ -443,7 +471,8 @@ function Notebook({
       disabled={ledger.busy}
     />
   )
-  const needsConnection = ['profile', 'invitation-message', 'telegram'].includes(query.view)
+  const needsConnection =
+    memorizationView || ['profile', 'invitation-message', 'telegram'].includes(query.view)
   const offlineNotice = ledger.offline && (
     <div
       role="status"
@@ -494,6 +523,32 @@ function Notebook({
         </main>
       </div>
     )
+  if (memorizationView) {
+    const student = ledger.roster.find((entry) => entry.studentId === query.student)
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          {student ? (
+            <StudentMemorization
+              key={student.studentId}
+              studentId={student.studentId}
+              studentName={student.name}
+              userId={userId}
+              courseId={query.course}
+              preselectCourse={fromCourseMemorization}
+              canWrite={student.active && access.canWrite}
+              mode={query.view === 'record-pages' ? 'record' : 'list'}
+              onRecord={() => openChildView({ view: 'record-pages' })}
+              onBack={memorizationBack.onClick}
+            />
+          ) : (
+            <p role="status">{language === 'ar' ? 'الطالب غير متاح' : 'Student unavailable'}</p>
+          )}
+        </main>
+      </div>
+    )
+  }
   return (
     <div className="workspace">
       {navigation}
@@ -1001,9 +1056,7 @@ function StudentDetails({
     return (
       <section className="panel">
         <p>{ar ? 'الطالب غير متاح' : 'Student unavailable'}</p>
-        <button className="secondary workspace-page-back" onClick={onBack}>
-          {backLabel}
-        </button>
+        <WorkspaceBackButton label={backLabel} onClick={onBack} />
       </section>
     )
   const counts = { present: 0, absent: 0, excused: 0 }
@@ -1025,15 +1078,7 @@ function StudentDetails({
     <div className="student-details">
       <section className="panel student-details-overview" aria-labelledby="student-details-title">
         <WorkspacePageHeader
-          parent={
-            <button
-              className="secondary workspace-page-back inline-flex min-h-11 items-center gap-2"
-              onClick={onBack}
-            >
-              <ArrowLeft className="icon-directional shrink-0" size={18} aria-hidden="true" />
-              {backLabel}
-            </button>
-          }
+          parent={<WorkspaceBackButton label={backLabel} onClick={onBack} />}
           title={
             <span id="student-details-title">
               {ar
@@ -1176,6 +1221,27 @@ function StudentDetails({
           </div>
         </div>
       </section>
+      {userId && !offline && (
+        <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
+          <button
+            className="icon-button"
+            aria-label={
+              ar
+                ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                : 'Open memorization'
+            }
+            title={
+              ar
+                ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                : 'Open memorization'
+            }
+            onClick={() => openChildView({ view: 'memorization', student: student.studentId })}
+          >
+            <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+          </button>
+        </section>
+      )}
       <div className="student-details-activity">
         <section
           className="panel student-details-attendance"

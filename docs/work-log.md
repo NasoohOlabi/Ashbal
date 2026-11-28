@@ -2812,3 +2812,11 @@ The owner supplied Al Bouty calligraphy artwork and requested the logo, favicon,
 Verified the local home and sign-in logo variants at 320, 390 and 1280 pixels in English and Arabic, in both themes. The 320px sign-in controls stay on one row with 44px touch targets. Also verified the signed-in workspace mark, manifest and icon responses. The changes are local while Railway publication is paused.
 
 The browser suite found the desktop course switcher could crowd the profile button after the mark was added. Reduced the logo only in the desktop rail and verified long and numbered course labels on desktop and mobile. Verified the Arabic sign-in geometry, the offline PWA shell, and the Telegram callback link to the confirmed Ashbal bot in targeted browser reruns.
+
+## 2026-11-28 14:10 Asia/Damascus (UTC+03:00) - Run memorization and roster groups locally
+
+The owner asked to try the full student and group journeys on the development server. Added student-owned page records, optional course credit, append-only corrections, a course credit report, and permanent roster groups with replaceable teachers. The trial database has a synthetic student, two teachers and groups, and a course. The owner requested icon-first controls during the trial. Reused a localized directional Back button, applied icon-only actions to the new pages, and added the existing 16 px gap between student information and memorization.
+
+Switched development, build, Git hook and CI commands to Bun. Vite builds the frontend and the Rust web executable serves it and handles the API. The Compose stack remains available on port 5173.
+
+All 47 native Rust tests passed. Local API and browser checks verified range recording, duplicate rejection, retry, course credit and closure, group transfers, teacher replacement, and student portal scope. A disposable PostgreSQL check verified backfill for an inactive assigned student and preserved an unassigned student. The local browser verified icon size, direction, navigation and card spacing at 320, 390 and 1280 px in English and Arabic. Railway and live provider verification are outside this local trial.

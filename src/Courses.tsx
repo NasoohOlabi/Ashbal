@@ -1,3 +1,4 @@
+import { WorkspaceBackButton } from './WorkspaceBackButton'
 import './course-sections.css'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { RowActions } from './RowActions'
@@ -48,6 +49,7 @@ import { newEditVersion } from './accountRequest'
 import { request } from './neon'
 import { useLanguage } from './useLanguage'
 import { courseListBack, openChildView, setQuery, useQueryState } from './queryState'
+import { CourseMemorization } from './Memorization'
 import { rankStudents } from './studentSearch'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
@@ -314,6 +316,8 @@ function CourseForm({
   )
 }
 
+type CourseSection = 'students' | 'groups' | 'grades' | 'history' | 'memorization'
+
 function CourseSections({
   courseId,
   ar,
@@ -321,7 +325,7 @@ function CourseSections({
 }: {
   courseId: string
   ar: boolean
-  current: 'students' | 'groups' | 'grades' | 'history'
+  current: CourseSection
 }) {
   const sections = [
     {
@@ -346,9 +350,17 @@ function CourseSections({
       label: ar ? 'السجل' : 'History',
       accessible: ar ? 'سجل الدورة' : 'Course history',
     },
+    {
+      id: 'memorization',
+      label: ar ? 'الحفظ' : 'Memorization',
+      accessible: ar ? 'حفظ الدورة' : 'Course memorization',
+    },
   ] as const
   return (
-    <nav aria-label={ar ? 'أقسام الدورة' : 'Course sections'} className="workspace-sections">
+    <nav
+      aria-label={ar ? 'أقسام الدورة' : 'Course sections'}
+      className="workspace-sections course-sections"
+    >
       {sections.map(({ id, label, accessible }) => (
         <a
           key={id}
@@ -380,7 +392,14 @@ function CourseSections({
           aria-current={current === id ? 'page' : undefined}
           href={`?${new URLSearchParams({ page: 'app', view: 'courses', course: courseId, courseView: id })}`}
         >
-          {label}
+          {id === 'memorization' && !ar ? (
+            <>
+              <span className="course-sections-full-label">{label}</span>
+              <span className="course-sections-short-label">Pages</span>
+            </>
+          ) : (
+            label
+          )}
         </a>
       ))}
     </nav>
@@ -395,7 +414,7 @@ export function CoursePageHeader({
 }: {
   course: Pick<Course, 'id' | 'name'>
   ar: boolean
-  current: 'students' | 'groups' | 'grades' | 'history'
+  current: CourseSection
   actions?: React.ReactNode
 }) {
   const section = {
@@ -407,15 +426,12 @@ export function CoursePageHeader({
       : 'Manage groups',
     grades: ar ? '\u0627\u0644\u062f\u0631\u062c\u0627\u062a' : 'Grades',
     history: ar ? '\u0627\u0644\u0633\u062c\u0644' : 'History',
+    memorization: ar ? 'الحفظ' : 'Memorization',
   }[current]
   const back = courseListBack(ar)
   return (
     <WorkspacePageHeader
-      parent={
-        <button className="secondary workspace-page-back" onClick={back.onClick}>
-          {back.label}
-        </button>
-      }
+      parent={<WorkspaceBackButton {...back} />}
       title={
         <>
           <bdi>{course.name}</bdi>
@@ -789,11 +805,7 @@ export function Courses({
       {(query.courseView === 'create' || (query.courseView === 'edit' && course)) && (
         <>
           <WorkspacePageHeader
-            parent={
-              <button className="secondary workspace-page-back" onClick={back.onClick}>
-                {back.label}
-              </button>
-            }
+            parent={<WorkspaceBackButton {...back} />}
             title={
               query.courseView === 'create'
                 ? ar
@@ -822,12 +834,29 @@ export function Courses({
               ? '\u0627\u0644\u062f\u0648\u0631\u0629 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d\u0629'
               : 'Course unavailable'
           }
-          parent={
-            <button className="secondary workspace-page-back" onClick={back.onClick}>
-              {back.label}
-            </button>
-          }
+          parent={<WorkspaceBackButton {...back} />}
         />
+      )}
+      {course && query.courseView === 'memorization' && (
+        <>
+          <CoursePageHeader course={course} ar={ar} current="memorization" />
+          {offline ? (
+            <p role="status">
+              {ar
+                ? 'اتصل بأشبال لعرض حفظ الدورة.'
+                : 'Connect to Ashbal to view course memorization.'}
+            </p>
+          ) : (
+            <CourseMemorization
+              key={course.id}
+              courseId={course.id}
+              userId={userId}
+              onStudent={(student) =>
+                openChildView({ view: 'memorization', student, courseView: 'memorization' })
+              }
+            />
+          )}
+        </>
       )}
       {course && query.courseView === 'groups' && (
         <>

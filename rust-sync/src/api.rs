@@ -15,12 +15,16 @@ use tokio_postgres::NoTls;
 
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
-    catalog, catalog_legacy, grade_sync, ledger, ledger_writes, notebook_focus, notebook_history,
-    notebook_student, notebook_summary, roster_admin, session_identity, staff_reads,
-    student_writes, telegram_conversations, telegram_student, writes::Error,
+    catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization, notebook_focus,
+    notebook_history, notebook_student, notebook_summary, roster_admin, session_identity,
+    staff_reads, student_writes, telegram_conversations, telegram_student, writes::Error,
 };
 
 const WRITE_PATHS: &[&str] = &[
+    "/api/groups/save",
+    "/api/groups/transfer",
+    "/api/memorization/record",
+    "/api/memorization/correct",
     "/api/events",
     "/api/events/correct",
     "/api/attendance/sync",
@@ -91,6 +95,8 @@ impl Api {
     pub(crate) fn router(&self) -> Router {
         let mut router = Router::new()
             .route("/api/me", any(handle))
+            .route("/api/groups", any(handle))
+            .route("/api/memorization", any(handle))
             .route("/api/notebook", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/admin", any(handle))
@@ -178,6 +184,8 @@ async fn subject(
 #[derive(Clone, Copy)]
 enum Route {
     Me,
+    Memorization,
+    Groups,
     Notebook,
     StudentAttendance,
     Admin,
@@ -239,6 +247,8 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
     } else {
         let route = match path {
             "/api/me" => Route::Me,
+            "/api/groups" => Route::Groups,
+            "/api/memorization" => Route::Memorization,
             "/api/notebook" => Route::Notebook,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/admin" => Route::Admin,
@@ -614,6 +624,12 @@ async fn authorized(
     let response: Value = match route {
         Route::Me => grant.me(),
         _ if grant.requires_setup() => return Err(Error::Forbidden),
+        Route::Groups if grant.is_admin() && grant.can_read() && grant.can_write() => {
+            memorization::groups(&tx).await?
+        }
+        Route::Memorization if !grant.is_student() && grant.can_read() => {
+            memorization::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
+        }
         Route::Diagnostics => {
             if !grant.is_admin() {
                 return Err(Error::Forbidden);
@@ -702,6 +718,14 @@ async fn authorized(
         {
             let input = read_body(body).await?;
             match path {
+                "/api/groups/save" | "/api/groups/transfer"
+                    if grant.is_admin() && grant.can_read() =>
+                {
+                    memorization::group_write(&tx, path, &input).await?
+                }
+                "/api/memorization/record" | "/api/memorization/correct" if grant.can_read() => {
+                    memorization::write(&tx, path, &subject, &grant, &input).await?
+                }
                 "/api/events/correct" => ledger_writes::correct(&tx, &grant, input).await?,
                 "/api/student/update" => {
                     student_writes::apply(&tx, path, &subject, &grant, input).await?

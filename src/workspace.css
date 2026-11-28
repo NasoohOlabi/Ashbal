@@ -966,6 +966,9 @@
   align-items: center;
   min-height: 44px;
 }
+.student-details-memorization {
+  margin-block-start: 1rem;
+}
 .student-details-activity {
   display: grid;
   gap: 1rem;

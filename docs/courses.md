@@ -1,5 +1,7 @@
 # Courses and enrollment
 
+See [Memorization and roster groups](memorization.md) for course page credit and permanent roster assignments.
+
 Administrators open **Courses** to see every saved course, including courses with no students. The default is the list; **Create course** opens a separate page and returns to the list after saving. Each visit to Create course starts a fresh record, including from a bookmark or Back. A failed save keeps the same course ID for retry. Create/edit a course, **Manage students**, and **Grades** are separate destinations with individual page headings and the notebook navigation retained. Course pages omit the generic notebook introduction and unrelated student count. The localized account role appears once in the header. Choose a course from its row rather than combining course/student selectors and scores in one form.
 
 **Manage students** searches the existing roster by name. **All columns** and **Groups** display one **Course level** field. Before a student first joins, it shows the current student level that enrollment will record. The server copies that value at first enrollment. The recorded course level stays fixed, including when it is blank. **Books** focuses on enrollment and handbook receipt. The current view is saved in the page link.

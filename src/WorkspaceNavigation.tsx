@@ -52,6 +52,8 @@ export function WorkspaceNavigation({
     query.view === 'notebook' ||
     query.view === 'history' ||
     query.view === 'student' ||
+    query.view === 'memorization' ||
+    query.view === 'record-pages' ||
     (query.view === 'courses' && !!query.course) ||
     query.view === 'changes'
       ? query.courseScope === 'all'
@@ -60,7 +62,10 @@ export function WorkspaceNavigation({
       : defaultCourse
   const roster = query.view === 'notebook' && query.tab === 'roster'
   const studentSubview = ['student', 'add-student', 'edit-student'].includes(query.view)
-  const coursesActive = query.view === 'courses' || (studentSubview && !!query.courseView)
+  const memorization = query.view === 'memorization' || query.view === 'record-pages'
+  const courseMemorization = memorization && query.courseView === 'memorization'
+  const coursesActive =
+    query.view === 'courses' || (studentSubview && !!query.courseView) || courseMemorization
   const settingsActive = [
     'settings',
     'administration',
@@ -68,7 +73,10 @@ export function WorkspaceNavigation({
     'telegram',
     'invitation-message',
   ].includes(query.view)
-  const notebookActive = query.view === 'notebook' || (studentSubview && !query.courseView)
+  const notebookActive =
+    query.view === 'notebook' ||
+    (studentSubview && !query.courseView) ||
+    (memorization && !courseMemorization)
   const courseNumber = courseName?.match(
     /^(?:أشبال|وارتق)\s+([0-9\u0660-\u0669\u06f0-\u06f9]+)$/u,
   )?.[1]
@@ -296,7 +304,9 @@ export function WorkspaceNavigation({
             {tabs.map((tab) => {
               const active =
                 notebookActive &&
-                (query.tab === tab.id || (tab.id === 'attendance' && query.tab === 'summary'))
+                (memorization
+                  ? tab.id === 'roster'
+                  : query.tab === tab.id || (tab.id === 'attendance' && query.tab === 'summary'))
               return (
                 <button
                   key={tab.id}
@@ -337,6 +347,8 @@ export function WorkspaceNavigation({
                       view: 'settings',
                       student: '',
                       settingsSection: '',
+                      rosterGroup: '',
+                      rosterGroupView: '',
                       courseView: '',
                       account: '',
                     },

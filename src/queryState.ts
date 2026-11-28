@@ -2,7 +2,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
-const settingsSectionSchema = z.enum(['accounts', 'students']).catch('accounts')
+const settingsSectionSchema = z.enum(['accounts', 'students', 'groups']).catch('accounts')
+const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer'])
+export type RosterGroupView = z.infer<typeof rosterGroupViewSchema>
 export type Tab = z.infer<typeof tabSchema>
 export function today() {
   const date = new Date()
@@ -27,6 +29,8 @@ export function useQueryState() {
         'notebook',
         'courses',
         'student',
+        'memorization',
+        'record-pages',
         'profile',
         'history',
         'telegram',
@@ -37,6 +41,8 @@ export function useQueryState() {
     page: z.enum(['home', 'app']).safeParse(query.get('page')).data ?? 'home',
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
+    rosterGroup: z.uuid().safeParse(query.get('rosterGroup')).data ?? '',
+    rosterGroupView: rosterGroupViewSchema.safeParse(query.get('rosterGroupView')).data ?? 'list',
     tab: explicitTab ?? 'dashboard',
     explicitTab,
     date: z.iso.date().safeParse(query.get('date')).data ?? today(),
@@ -53,7 +59,7 @@ export function useQueryState() {
         .data ?? '',
     courseView:
       z
-        .enum(['create', 'edit', 'students', 'groups', 'grades', 'history'])
+        .enum(['create', 'edit', 'students', 'groups', 'grades', 'history', 'memorization'])
         .safeParse(query.get('courseView')).data ?? '',
     studentMode:
       z.enum(['all', 'groups', 'books']).safeParse(query.get('studentMode')).data ?? 'all',
@@ -74,6 +80,8 @@ const allowedKeys = new Set([
   'tab',
   'view',
   'settingsSection',
+  'rosterGroup',
+  'rosterGroupView',
   'date',
   'from',
   'to',

@@ -404,12 +404,10 @@ test('wide student details align profile fields, attendance and notes', async ({
       name: ar ? 'معلومات الطالب' : 'Student information',
     })
     const edit = details.getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student' })
-    const back = details.getByRole('button', {
-      name: ar
-        ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
-        : 'Back to students',
-      exact: true,
-    })
+    const backLabel = ar ? 'العودة إلى الطلاب' : 'Back to students'
+    const back = details.getByRole('button', { name: backLabel, exact: true })
+    await expect(back).toHaveText('')
+    await expect(back).toHaveAttribute('title', backLabel)
     const attendance = details.getByRole('button', {
       name: ar ? 'تسجيل الحضور' : 'Take attendance',
     })
@@ -440,11 +438,23 @@ test('wide student details align profile fields, attendance and notes', async ({
       await page.setViewportSize({ width, height: 560 })
       await expect(results.locator('tbody tr').first()).toBeInViewport({ ratio: 1 })
       const profileBounds = await details.locator('.student-details-overview').boundingBox()
+      const memorizationBounds = await details
+        .locator('.student-details-memorization')
+        .boundingBox()
       const historyBounds = await history.boundingBox()
       const notesBounds = await notes.boundingBox()
       const attendanceBounds = await details.locator('.student-details-attendance').boundingBox()
-      if (!profileBounds || !historyBounds || !notesBounds || !attendanceBounds)
+      if (
+        !profileBounds ||
+        !memorizationBounds ||
+        !historyBounds ||
+        !notesBounds ||
+        !attendanceBounds
+      )
         throw new Error('Student detail sections are hidden')
+      expect(memorizationBounds.y - profileBounds.y - profileBounds.height).toBeGreaterThanOrEqual(
+        16,
+      )
       expect(attendanceBounds.y).toBeGreaterThan(profileBounds.y + profileBounds.height)
       expect(notesBounds.y).toBe(attendanceBounds.y)
       expect(historyBounds.width).toBeGreaterThan(notesBounds.width)

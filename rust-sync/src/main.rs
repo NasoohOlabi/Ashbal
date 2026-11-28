@@ -22,6 +22,7 @@ mod mcp_notebook;
 mod mcp_operations;
 mod mcp_tools;
 mod mcp_workbook;
+mod memorization;
 mod notebook_focus;
 mod notebook_history;
 mod notebook_student;

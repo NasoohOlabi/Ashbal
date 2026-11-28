@@ -26,6 +26,9 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+.course-sections-short-label {
+  display: none;
+}
 .course-name-link {
   color: inherit;
   text-decoration: underline;
@@ -59,6 +62,16 @@
   .workspace-sections a {
     padding-inline: 0.25rem;
     font-size: 0.875rem;
+  }
+  .course-sections a {
+    padding-inline: 0.125rem;
+    font-size: clamp(0.75rem, 3.25vw, 0.875rem);
+  }
+  .course-sections-full-label {
+    display: none;
+  }
+  .course-sections-short-label {
+    display: inline;
   }
   .course-page-heading {
     font-size: 1.25rem;

@@ -20,7 +20,7 @@ Prefer mobile-first, page-oriented navigation: list pages open on saved records,
 
 Use available horizontal space for related controls and panels. Share a row when they fit naturally, then wrap on narrow screens. During UI verification, check wide desktop and narrow phone widths in English and Arabic for stranded controls, wasted rows, and horizontal overflow.
 
-Prefer familiar icons for buttons such as Export. Give icon buttons a localized accessible name, a tooltip, and a 44px touch target. If the icon may be unclear on its own, ask the user whether they prefer an icon or a text label.
+Use familiar icon-only buttons by default, including Back and Export. Give each icon button a localized accessible name, a localized tooltip, and a touch target of at least 44 by 44 pixels. Mirror directional icons in right-to-left layouts. Show text inside a button when the owner explicitly asks for it. Keep names visible on links and controls that identify a record or destination.
 
 ## Validation and safety
 

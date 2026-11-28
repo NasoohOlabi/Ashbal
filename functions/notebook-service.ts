@@ -79,10 +79,11 @@ const eventRow = z.object({
   received_at: z.date(),
   payload: z.unknown(),
 })
-// Contact retry receipts stay in the ledger without entering any attendance or note projection.
+// Memorization has its own projection. Contact retry receipts are also internal.
 const visibleLedgerEvent = `(e.payload->>'kind' = 'contact_receipt'
   AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint')
-  AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE`
+  AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE
+  AND (e.payload->>'kind' IN ('memorization', 'memorization_receipt', 'memorization_correction')) IS NOT TRUE`
 
 function numericLevel(value: string) {
   const normalized = value
