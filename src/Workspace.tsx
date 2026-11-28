@@ -616,7 +616,7 @@ function Notebook({
           />
         )}
         {(query.view !== 'courses' || courseHistory) && query.course && closedCourse && (
-          <p role="status">
+          <p className="workspace-course-closed" role="status">
             <strong dir="auto">{closedCourse.name}</strong>{' '}
             {language === 'ar'
               ? 'الدورة مغلقة. لا يمكن تسجيل حضور جديد.'
@@ -624,7 +624,7 @@ function Notebook({
           </p>
         )}
         <div
-          className="mb-6 flex flex-wrap items-end gap-3"
+          className="workspace-course-filters mb-6 flex flex-wrap items-end gap-3"
           hidden={
             tab === 'dashboard' ||
             tab === 'attendance' ||
