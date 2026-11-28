@@ -3022,3 +3022,9 @@ Synthetic English and Arabic browser fixtures separate named assignments from hi
 The owner requested Grok 4.7 design input, a more detailed lantern and subtle movement. The redesign uses the recommended workspace-wide indigo sky and dawn horizon, with an illustrated brass lantern beside the title and solid surfaces for section links, actions and records. The lantern sways once over four seconds and stays still with reduced motion. The lantern uses transparent PNG so the existing artifact checks and offline cache include it.
 
 All four focused Chromium scenarios passed on desktop and an emulated 320px phone in English and Arabic. They opened Sort, Filter and Export, moved across the five course sections, and returned to the standard course list and a second course. The built service worker lists the hashed lantern asset. The production deployment is tracked by the PR.
+
+## 2026-11-28 22:56 Asia/Damascus (UTC+03:00) - Remove the redundant attendance header
+
+The owner asked to remove the title and student-count box above the attendance tabs to free vertical space. Session and Course summary now open with their tab navigation and use their own panel titles as page headings.
+
+All 12 focused Chromium checks passed with synthetic accounts and records. They cover both tabs, English and Arabic, desktop and emulated phones, marking and search, and offline restart. The PR tracks hosted checks and the exact-main Railway deployment.
