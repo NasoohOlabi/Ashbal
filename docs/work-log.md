@@ -2992,3 +2992,9 @@ The [documentation-only benchmark](https://github.com/NasoohOlabi/Ashbal/actions
 The owner requested single-row attendance controls for courses without levels and asked to hide the note button. Phone rows put the student's name beside the marks. Attendance omits Level and Teacher when the roster has no values for those fields. Staff add notes from the student's profile.
 
 `bun run verify:release` passed with 159 core tests and 279 browser tests. Synthetic browser checks covered English and Arabic at 320, 390 and 430px and on desktop, including search, marks and profile notes. Phone checks use emulation. The PR tracks the exact-main Railway deployment.
+
+## 2026-11-28 22:15 Asia/Damascus (UTC+03:00) - Draft a night theme for رجال الفجر
+
+The owner asked for a floating lantern and night background for this course, with course controls still usable. The first draft decorates the shared course header using the exact title supplied in the request. It keeps the lantern outside the interactive layout and respects reduced motion.
+
+`bun run verify` and the four focused Chromium scenarios passed. Synthetic desktop and 320px phone checks covered the English and Arabic course sections, export, return navigation and theme scoping. The first draft remains local while Grok 4.7 reviews the design at the owner's request. Full release verification and deployment remain pending.

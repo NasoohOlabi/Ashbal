@@ -443,7 +443,7 @@ export function CoursePageHeader({
     memorization: ar ? 'الحفظ' : 'Memorization',
   }[current]
   const back = courseListBack(ar)
-  return (
+  const header = (
     <WorkspacePageHeader
       parent={<WorkspaceBackButton {...back} />}
       title={
@@ -457,6 +457,15 @@ export function CoursePageHeader({
     >
       <CourseSections courseId={course.id} ar={ar} current={current} />
     </WorkspacePageHeader>
+  )
+  if (course.name !== 'رجال الفجر') return header
+  return (
+    <div className="course-dawn-header">
+      <div className="course-dawn-lantern" aria-hidden="true">
+        <span />
+      </div>
+      {header}
+    </div>
   )
 }
 

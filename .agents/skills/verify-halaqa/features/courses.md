@@ -1,5 +1,7 @@
 # Courses and enrollment
 
+Open a synthetic course named **رجال الفجر** from Settings → Courses. Verify the night-sky header and floating lantern on Students, Groups, Points, Memorization, and History. Check the title, section navigation, Export dialog and return action on desktop and at 320px in English and Arabic. With reduced motion enabled, verify the lantern stays still. The settings list and a second course use the regular appearance. `e2e/courses.spec.ts` exercises these paths.
+
 Focus **Course name** on Create course and Edit course in English and Arabic. Check that Proton Pass leaves the field clear, a saved name still appears in Edit, and the field accepts typing. `e2e/courses.spec.ts` checks the rendered autofill opt-outs on desktop and mobile.
 
 Create a course and check **Manual enrollment** is selected. Switch to **Automatic on first record**, save, and reopen Edit to verify the setting. Open Attendance, Students and Points for that course with an active student who has no enrollment, a withdrawn student and another student outside the viewer's access. Verify the eligible student appears immediately and no membership is created by reading. Save a course record, reload and check the saved enrollment and level. Repeat the save with the same operation ID and verify one enrollment and one record. Switch back to Manual and verify the saved enrollment stays while any other automatic availability disappears. Check an English desktop and an Arabic phone.
