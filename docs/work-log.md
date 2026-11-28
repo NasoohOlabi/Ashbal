@@ -3052,3 +3052,9 @@ The owner asked to keep the group beside the student and attendance buttons on p
 Synthetic Chromium checks cover Arabic search, unassigned students, and long mixed-direction names beside the marks and correction button at 320, 390 and 430px. The PR records hosted checks and Railway verification.
 
 The closing and reopening browser scenario now finds the Teacher cell by its label. Phone rows move the group pill beside the student, shifting the accessible cell positions.
+
+## 2026-11-28 22:56 Asia/Damascus (UTC+03:00) - Remove the redundant attendance header
+
+The owner asked to remove the title and student-count box above the attendance tabs to free vertical space. Session and Course summary now open with their tab navigation and use their own panel titles as page headings.
+
+All 12 focused Chromium checks passed with synthetic accounts and records. They cover both tabs, English and Arabic, desktop and emulated phones, marking and search, and offline restart. `bun run verify:release` passed with 158 core tests and 291 browser cases before integrating the Accounts and group-pill updates. The PR tracks hosted checks and the exact-main Railway deployment.
