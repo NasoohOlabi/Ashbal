@@ -109,7 +109,7 @@ export function CourtyardDraft({ language }: DraftProps) {
               <img src={brandAsset('hero-illustration.svg')} alt="" />
             </div>
             <div className="a-entrance-caption">
-              <span>{t('وَارْتَق', 'ASHBAL')}</span>
+              <span>{t('أشبال', 'ASHBAL')}</span>
               <span>{t('للحلقات وأهلها', 'For the halaqa community')}</span>
             </div>
           </div>
@@ -362,7 +362,7 @@ export function CourtyardDraft({ language }: DraftProps) {
         </main>
       )}
       <footer className="a-footer">
-        <span>{t('وَارْتَق', 'Ashbal')}</span>
+        <span>{t('أشبال', 'Ashbal')}</span>
         <span>{t('تصميم تجريبي ببيانات غير حقيقية', 'Design preview with sample data')}</span>
       </footer>
     </div>
