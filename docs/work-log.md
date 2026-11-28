@@ -3037,6 +3037,12 @@ Synthetic browser checks passed for the course-scoped list, legacy Settings link
 
 The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
 
+## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Space workspace subtabs
+
+The owner reported that the Points subtabs read like one sentence on a phone. The shared line-style navigation now keeps 4px of inline padding on each side and 4px between controls at narrow widths. This also separates labels in Attendance, Settings, course sections and the student view switcher. The public header, main workspace navigation, and standalone history and memorization controls already have separately spaced controls.
+
+The Chromium regression check reproduced a 4px gap between Arabic Points labels at 320px. The initial 6px padding wrapped course links on the 320px membership and groups pages. The final padding is 4px, and the course links use more of the header width at 360px and below. All 12 focused tests passed with synthetic records, including 12px label spacing, 44px targets, and single-row Points and course navigation. The Settings spacing check follows the six destinations after Groups moved under Courses. Hosted checks and deployment readback are tracked by the PR.
+
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
 
 The owner asked to keep the group beside the student and attendance buttons on phones. Attendance and Student information show the saved name alone in a light pill. Unassigned students have no pill. On Attendance, the desktop column and table controls say Group.
