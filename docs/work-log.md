@@ -2968,3 +2968,9 @@ The focused desktop and emulated-phone checks passed with the built service work
 The owner resumed pushes and Railway deployment for completed changes. AGENTS.md reserves the local development environment for testing and fuzzing when needed and directs completed work through a checked PR to main and the Wait for CI Railway deployment.
 
 Host `bun run verify` passed with 159 tests. The policy changes agent instructions. The release PR records full gate results and tracks the Railway rollout.
+
+## 2026-11-28 21:03 Asia/Damascus (UTC+03:00) - Skip unrelated Telegram checks
+
+The owner requested shorter CI and a measurement. Core checks now compare the tested tree with the PR base or the previous main commit. Worker and shared crate changes run both Telegram steps. Changes limited to the MCP catalog, storage compatibility fixture or test tooling run the Rust tests. Manual validation runs both steps.
+
+Actionlint passed. Nineteen local Git comparisons exercised the actual workflow shell, including renames, multi-commit pushes, an unavailable base and manual dispatch. Before this change a [documentation-only PR](https://github.com/NasoohOlabi/Ashbal/actions/runs/46172373731) took 6m 57s. Telegram tests took 1m 16s and the image took 2m 47s. The workflow change itself requires both checks. Measuring the skip path requires a subsequent unrelated change.
