@@ -2980,3 +2980,9 @@ The owner asked to deploy attendance search after the production delivery policy
 The owner requested shorter CI and a measurement. Core checks now compare the tested tree with the PR base or the previous main commit. Worker and shared crate changes run both Telegram steps. Changes limited to the MCP catalog, storage compatibility fixture or test tooling run the Rust tests. Manual validation runs both steps.
 
 Actionlint passed. Nineteen local Git comparisons exercised the actual workflow shell, including renames, multi-commit pushes, an unavailable base and manual dispatch. Before this change a [documentation-only PR](https://github.com/NasoohOlabi/Ashbal/actions/runs/46172373731) took 6m 57s. Telegram tests took 1m 16s and the image took 2m 47s. The workflow change itself requires both checks. Measuring the skip path requires a subsequent unrelated change.
+
+## 2026-11-28 21:35 Asia/Damascus (UTC+03:00) - Compact attendance rows
+
+The owner requested single-row attendance controls for courses without levels and asked to hide the note button. Phone rows put the student's name beside the marks. Attendance omits Level and Teacher when the roster has no values for those fields. Staff add notes from the student's profile.
+
+Synthetic browser checks cover English and Arabic at 320, 390 and 430px and on desktop, including search, marks and profile notes. The PR records the full release gate and exact-main Railway deployment evidence. Phone checks use emulation.

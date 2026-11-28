@@ -35,7 +35,6 @@ const arabic = {
   absent: 'غائب',
   excused: 'معذور',
   'Add note': 'إضافة ملاحظة',
-  'Add note for': 'إضافة ملاحظة للطالب',
   'Note for': 'ملاحظة للطالب',
   'Attendance for': 'الحضور للطالب',
   Student: 'الطالب',

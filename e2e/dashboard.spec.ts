@@ -79,7 +79,7 @@ test('dashboard charts and alphabetic attendance reflect immediate marks', async
     page
       .getByRole('region', { name: 'Attendance list' })
       .locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText(['Student', 'Level', 'Teacher', 'Attendance'])
+  ).toHaveText(['Student', 'Level', 'Attendance'])
   const mark = page.getByRole('group', { name: 'Attendance for Omar' })
   const absent = mark.getByRole('button', { name: 'absent', exact: true })
   await expect(mark.getByRole('button')).toHaveCount(3)

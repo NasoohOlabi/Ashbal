@@ -551,10 +551,10 @@
   width: 7rem;
 }
 .roster-attendance-column {
-  width: calc(186px + 1.6rem);
+  width: calc(138px + 1.6rem);
 }
 .roster-attendance-correction-column {
-  width: calc(234px + 1.6rem);
+  width: calc(186px + 1.6rem);
 }
 .attendance-row-controls {
   display: flex;
@@ -620,14 +620,6 @@
   background: color-mix(in srgb, currentColor 12%, white);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, var(--attendance-track));
 }
-.attendance-note-button {
-  border: 0;
-  background: transparent;
-  color: #a16207;
-}
-.attendance-note-button:hover {
-  color: #854d0e;
-}
 .attendance-row-controls button:focus-visible {
   outline: 2px solid #475569;
   outline-offset: -4px;
@@ -657,13 +649,7 @@
 :root[data-theme='dark'] .attendance-correct-button:hover:not(:disabled) {
   background: var(--dark-active);
 }
-:root[data-theme='dark'] .attendance-note-button {
-  color: #f5c351;
-}
-:root[data-theme='dark'] .attendance-note-button:hover {
-  color: #fde68a;
-}
-.attendance-note-dialog {
+.attendance-correction-dialog {
   overflow-wrap: anywhere;
 }
 .roster-table th:not(:first-child),
