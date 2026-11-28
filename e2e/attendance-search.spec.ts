@@ -41,6 +41,7 @@ for (const language of ['en', 'ar']) {
 
     const search = page.getByRole('searchbox', { name: searchLabel })
     await expect(search).toBeVisible()
+    await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()
     const initialRow = page.locator('tbody tr').filter({ has: attendance(names[0]) })
     await expect(initialRow.locator('td')).toHaveCount(2)
@@ -52,6 +53,7 @@ for (const language of ['en', 'ar']) {
     }
     await search.pressSequentially(term)
     await expect(search).toBeFocused()
+    await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toHaveCount(0)
     await expect(attendance(names[2])).toHaveCount(0)
     const matches = page.getByRole('group', { name: groupLabel })
@@ -97,6 +99,7 @@ for (const language of ['en', 'ar']) {
     await expect(present).toHaveAttribute('aria-pressed', 'true')
 
     await search.fill('zzzzzz')
+    await expect(search).toHaveCSS('direction', 'ltr')
     await expect(
       page.getByText(ar ? 'لا يوجد طلاب مطابقون.' : 'No matching students.', { exact: true }),
     ).toBeVisible()
@@ -110,6 +113,7 @@ for (const language of ['en', 'ar']) {
     await page.getByRole('button', { name: ar ? 'مسح البحث' : 'Clear search', exact: true }).click()
     await expect(search).toBeFocused()
     await expect(search).toBeEmpty()
+    await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()
     await expect(attendance(names[2])).toBeVisible()
     if (mobile) {

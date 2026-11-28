@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-11-28 22:41 Asia/Damascus (UTC+03:00) - Align the attendance search placeholder
+
+The Arabic attendance search placeholder appeared on the left. An empty field now inherits the page direction, including after clearing the search. Entered names still use automatic text direction.
+
+The new browser assertion reproduced the Arabic failure in desktop and emulated-phone Chromium. The focused search scenario passed in Arabic and English after the change. Browser verification uses a synthetic roster.
+
 ## 2026-11-28 07:24 Asia/Damascus (UTC+03:00) - Drain Socket.IO polling before shutdown
 
 The production-image job timed out in the Rust transport test. A disposable Linux container reproduced a shutdown hang with active long polls. Canceling those polls before Socket.IO closes can prevent Engine.IO from delivering its close packet. Rust now gives Socket.IO two seconds to close before releasing pending HTTP polls. The integration test keeps a polling client connected for the Linux shutdown assertion and bounds fixture cleanup.
