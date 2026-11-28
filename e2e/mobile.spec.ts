@@ -117,8 +117,8 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
     await route.fallback()
   })
   const waiting = page.locator('[data-workspace-toast][data-kind="warning"]:visible')
-  const heading = page.getByRole('heading', { name: 'الحضور والملاحظات', exact: true })
-  const initialTop = await heading.evaluate(
+  const attendanceList = page.getByRole('region', { name: 'قائمة الحضور' })
+  const initialTop = await attendanceList.evaluate(
     (element) => element.getBoundingClientRect().top + scrollY,
   )
   try {
@@ -131,9 +131,9 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
     await expect(waiting).toContainText('حُفظت على جهازك. المزامنة قيد الانتظار.')
     await expect(waiting.getByRole('button', { name: 'تغييراتي', exact: true })).toBeVisible()
     await expect(toast).toHaveCount(0)
-    expect(await heading.evaluate((element) => element.getBoundingClientRect().top + scrollY)).toBe(
-      initialTop,
-    )
+    expect(
+      await attendanceList.evaluate((element) => element.getBoundingClientRect().top + scrollY),
+    ).toBe(initialTop)
   } finally {
     delivery.resolve()
   }
