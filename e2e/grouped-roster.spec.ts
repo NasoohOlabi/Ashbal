@@ -14,6 +14,7 @@ for (const role of ['administrator', 'teacher'] as const) {
     let selected = first
     let writes = 0
     let failMove = true
+    let noGroups = false
     await page.route('**/api/groups**', async (route) => {
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON()
@@ -24,6 +25,7 @@ for (const role of ['administrator', 'teacher'] as const) {
         return route.fulfill({ json: { ok: true } })
       }
       expect(new URL(route.request().url()).searchParams.get('courseId')).toBe(courseId)
+      if (noGroups) return route.fulfill({ json: { groups: [], otherCourseStudentIds: [] } })
       return route.fulfill({
         json: {
           courses: [],
@@ -90,6 +92,13 @@ for (const role of ['administrator', 'teacher'] as const) {
       await page.reload()
       await beta.locator(':scope > summary').click()
       await expect(beta.locator('bdi:visible').filter({ hasText: /^Ali$/ }).first()).toBeVisible()
+
+      noGroups = true
+      await page.reload()
+      await page.getByText(mobile ? 'غير معين' : 'Unassigned', { exact: true }).click()
+      await expect(
+        page.getByRole('button', { name: /Move Ali to group|نقل Ali إلى مجموعة/ }),
+      ).toHaveCount(0)
     }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),

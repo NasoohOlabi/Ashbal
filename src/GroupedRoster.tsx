@@ -171,7 +171,9 @@ export function GroupedRoster({
               </summary>
               {renderTable(
                 section.rows,
-                administrator && section.id !== 'other' ? setStudent : undefined,
+                administrator && section.id !== 'other' && groups.length > 0
+                  ? setStudent
+                  : undefined,
                 disabled || busy,
               )}
             </details>
