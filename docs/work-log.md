@@ -2820,3 +2820,11 @@ The owner asked to try the full student and group journeys on the development se
 Switched development, build, Git hook and CI commands to Bun. Vite builds the frontend and the Rust web executable serves it and handles the API. The Compose stack remains available on port 5173.
 
 All 47 native Rust tests passed. Local API and browser checks verified range recording, duplicate rejection, retry, course credit and closure, group transfers, teacher replacement, and student portal scope. A disposable PostgreSQL check verified backfill for an inactive assigned student and preserved an unassigned student. The local browser verified icon size, direction, navigation and card spacing at 320, 390 and 1280 px in English and Arabic. Railway and live provider verification are outside this local trial.
+
+## 2026-11-28 14:26 Asia/Damascus (UTC+03:00) - Consolidate and seed the workbook records
+
+The owner requested a reusable seed from three workbooks for repeated development resets and a later production import. Saved a private workbook archive, a versioned seed and a reconciliation report under `.local/ashbal-seed/`. The seed contains 498 students, 127 linked student contacts, 16 historical instructors, 2,615 attendance marks and 2,417 dated memorization records. The registers support unscoped attendance and textual cohort labels. The reconciliation preserves uncertain identities, conflicting marks, guardian contacts and unmatched contact records for review.
+
+Added Bun commands for validation, dry run, initial apply and explicit local reset. Apply to a populated target only recognizes a complete replay. Reset preserves Auth and staff access. Historical instructor placeholders stay disabled and outside role backfill.
+
+`bun run verify` passed. Synthetic PostgreSQL tests proved that replay preserves later edits and sequence values, and that a partial seed cannot merge into an existing roster. On a separate disposable database, the exact private seed passed validate, dry run, first apply and zero-row replay. Two resets reproduced the same student and event data. Reapplying the role migration created zero grants for imported instructors. The active development and production databases retained their existing records.

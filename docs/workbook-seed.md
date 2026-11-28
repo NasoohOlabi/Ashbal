@@ -1,0 +1,25 @@
+# Seed Ashbal from the consolidated workbooks
+
+Use the private `.local/ashbal-seed/seed.json` as the reusable input. It contains versioned application records with stable IDs. The workbook archive retains source cells, formulas, cached values and their locations. Keep it with the reconciliation report so a disputed match or value can be traced without Excel. Store all of these files privately and outside Git.
+
+## Validate and reset development
+
+```powershell
+bun run db:seed validate .local/ashbal-seed/seed.json
+bun run db:seed reset-dev .local/ashbal-seed/seed.json
+```
+
+`validate` checks the file and relationships without connecting to Postgres. `reset-dev` replaces the local Compose roster, groups, courses, enrollments, student grants, grade receipts and event history in one transaction. It keeps Auth identities and staff access, including the dev administrator. It connects to `127.0.0.1:55432/ashbal` using the ignored local Compose settings. Reload the app after the command completes. Repeated resets restore the same seed IDs and facts.
+
+## Seed an empty migrated target
+
+Apply the database migrations through `neon/026-groups-and-memorization.sql`. Set `DATABASE_URL_UNPOOLED` privately using the intended target connection. For Railway, use the private access procedure in [Railway setup](railway-setup.md). Back up the target before applying a seed.
+
+```powershell
+bun run db:seed dry-run .local/ashbal-seed/seed.json
+bun run db:seed apply .local/ashbal-seed/seed.json
+```
+
+The dry run exercises the writes and rolls back application rows. PostgreSQL sequence numbers may have gaps. Apply inserts the seed in one transaction. A target with roster, group, course or event data accepts a retry only when every seed record already exists. Replaying the same file preserves later edits and corrections. Historical teacher records preserve assignments and have no sign-in credentials. Grant access separately after verifying identity.
+
+The version 1 file contains `teachers`, `groups`, `students`, `courses`, `enrollments` and `events`. Attendance and memorization store explicit dated records, with course credit when supported by the source. Memorization can reference a historical instructor independently of current roster access. Keep unsupported data and disputed matches in the private archive and reconciliation report. For a future copy of production, restore a private PostgreSQL snapshot into a separate development database. The workbook seed represents the original import.

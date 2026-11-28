@@ -26,6 +26,7 @@
     "security:audit": "node scripts/check-picomatch.cjs && tsx scripts/audit.ts",
     "preview": "vite preview --host 127.0.0.1",
     "db:migrate": "tsx scripts/neon-admin.ts migrate",
+    "db:seed": "bun scripts/seed-workbooks.ts",
     "neon:admin": "tsx scripts/neon-admin.ts",
     "verify:neon:live": "tsx scripts/verify-neon-live.ts",
     "prepare": "husky",
