@@ -3045,6 +3045,14 @@ Synthetic browser checks passed for the course-scoped list, legacy Settings link
 
 The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
 
+## 2026-11-28 22:41 Asia/Damascus (UTC+03:00) - Align the attendance search placeholder
+
+The Arabic attendance search placeholder appeared on the left. An empty field now inherits the page direction, including after clearing the search. Entered names still use automatic text direction.
+
+The new browser assertion reproduced the Arabic failure in desktop and emulated-phone Chromium. The search scenarios passed in Arabic and English with a synthetic roster. The release gate passed with 158 unit and 287 browser tests before the branch incorporated the dawn theme from `main`. PR #19 tracks verification of the combined changes and delivery.
+
+One hosted run failed a touch-target assertion on Arabic sign-in. The CI screenshot shows the settled layout, and the same test passed 12 consecutive local mobile runs. All hosted checks passed on `2ceecbd` and `5e8b05a`. PR #21 later updated the sign-in assertion to wait for the rendered controls.
+
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Space workspace subtabs
 
 The owner reported that the Points subtabs read like one sentence on a phone. The shared line-style navigation now keeps 4px of inline padding on each side and 4px between controls at narrow widths. This also separates labels in Attendance, Settings, course sections and the student view switcher. The public header, main workspace navigation, and standalone history and memorization controls already have separately spaced controls.
