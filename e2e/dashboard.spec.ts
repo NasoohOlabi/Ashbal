@@ -72,14 +72,14 @@ test('dashboard charts and alphabetic attendance reflect immediate marks', async
   await expect(page.locator('details.attendance-group')).toHaveCount(0)
   const names = await page
     .getByRole('region', { name: 'Attendance list' })
-    .locator('tbody tr td:first-child')
+    .locator('.student-name-link')
     .allTextContents()
   expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'en')))
   await expect(
     page
       .getByRole('region', { name: 'Attendance list' })
       .locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText(['Student', 'Group name', 'Attendance'])
+  ).toHaveText(['Student', 'Group', 'Attendance'])
   const mark = page.getByRole('group', { name: 'Attendance for Omar' })
   const absent = mark.getByRole('button', { name: 'absent', exact: true })
   await expect(mark.getByRole('button')).toHaveCount(3)

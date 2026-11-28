@@ -3029,6 +3029,14 @@ The owner requested a plus icon at the top left of the Accounts card. Settings s
 
 The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
 
+## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
+
+The owner asked to keep the group beside the student and attendance buttons on phones. Attendance and Student information show the saved name alone in a light pill. Unassigned students have no pill. On Attendance, the desktop column and table controls say Group.
+
+Synthetic Chromium checks cover Arabic search, unassigned students, and long mixed-direction names beside the marks and correction button at 320, 390 and 430px. The PR records hosted checks and Railway verification.
+
+The closing and reopening browser scenario now finds the Teacher cell by its label. Phone rows move the group pill beside the student, shifting the accessible cell positions.
+
 ## 2026-11-28 23:01 Asia/Damascus (UTC+03:00) - Highlight dawn attendance on the homepage
 
 The owner asked to replace the homepage photo with a top-ten attendance race for **رجال الفجر**, consulted Grok 4.7, and asked for earlier check-ins to break tied totals. Animated horses run once into the anonymous standings when the board comes into view. Replay uses the same scores. Reduced motion shows the standings at rest. The read-only endpoint publishes only rank and present-day total. It compares the earliest surviving Present mark saved on the latest session date in Asia/Damascus to order equal totals.
@@ -3041,4 +3049,4 @@ The preceding lantern change merged in [PR #17](https://github.com/NasoohOlabi/A
 
 Two browser shards in [PR #25](https://github.com/NasoohOlabi/Ashbal/pull/25) failed after the homepage change. The verification preview now answers the public race request with an empty board. The PWA fixture checks synthetic online scores and the offline status, and install assertions target the install feedback. The mobile layout assertion waits for the final geometry at the existing 44px minimum and reports measured sizes on failure.
 
-Ten focused scenarios passed on desktop and an emulated phone. The production image job passed on the previous head. Verify reruns on the updated branch before deployment.
+Ten focused scenarios passed on desktop and an emulated phone. The mobile layout scenario passed eight repeated runs in Linux Chromium. The production image job passed on the previous head. Verify reruns on the updated branch before deployment.
