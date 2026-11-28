@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { mkdir } from 'node:fs/promises'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 for (const language of ['en', 'ar']) {
@@ -21,13 +22,17 @@ for (const language of ['en', 'ar']) {
       localStorage.setItem('halaqa-language-preference', locale)
     }, language)
     const roster = [...names, ...Array.from({ length: 12 }, (_, index) => `Participant ${index}`)]
-    await mockSyntheticNotebook(page, { names: roster, role: 'teacher' })
+    await mockSyntheticNotebook(page, { names: roster, role: 'teacher', includeLevels: false })
     if (mobile) await page.setViewportSize({ width: 320, height: 720 })
     await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
 
     const search = page.getByRole('searchbox', { name: searchLabel })
     await expect(search).toBeVisible()
     await expect(attendance(names[0])).toBeVisible()
+    const initialRow = page.locator('tbody tr').filter({ has: attendance(names[0]) })
+    await expect(initialRow.locator('td')).toHaveCount(2)
+    await expect(initialRow.getByRole('button')).toHaveCount(4)
+    if (!mobile) await expect(page.getByRole('columnheader')).toHaveCount(2)
     if (mobile) {
       await search.tap()
       await page.setViewportSize({ width: 320, height: 450 })
@@ -45,6 +50,8 @@ for (const language of ['en', 'ar']) {
       exact: true,
     })
     if (mobile) {
+      const row = page.locator('tbody tr').filter({ has: attendance(names[1]) })
+      const studentName = row.getByRole('button', { name: names[1], exact: true })
       for (const width of [320, 390, 430]) {
         await page.setViewportSize({ width, height: 450 })
         const searchBox = await search.boundingBox()
@@ -55,7 +62,20 @@ for (const language of ['en', 'ar']) {
         expect(markBox.y).toBeGreaterThan(searchBox.y + searchBox.height)
         expect(markBox.y + markBox.height).toBeLessThanOrEqual(380)
         expect(markBox.height).toBeGreaterThanOrEqual(44)
+        const nameBox = await studentName.boundingBox()
+        if (!nameBox) throw new Error('Missing student name')
+        expect(
+          Math.abs(nameBox.y + nameBox.height / 2 - markBox.y - markBox.height / 2),
+        ).toBeLessThan(2)
+        expect(await row.evaluate((element) => element.clientHeight)).toBeLessThan(80)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+        if (width === 390) {
+          await mkdir('.artifacts/verification', { recursive: true })
+          await page.screenshot({
+            path: `.artifacts/verification/compact-attendance-${language}.png`,
+            scale: 'css',
+          })
+        }
       }
       await present.tap()
     } else {

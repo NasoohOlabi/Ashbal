@@ -14,9 +14,11 @@ export async function mockSyntheticNotebook(
   {
     names = ['أحمد', 'Omar'],
     role = 'administrator',
+    includeLevels = true,
   }: {
     names?: string[]
     role?: 'administrator' | 'teacher'
+    includeLevels?: boolean
   } = {},
 ) {
   const teacher = {
@@ -38,7 +40,7 @@ export async function mockSyntheticNotebook(
     id: crypto.randomUUID(),
     courseId,
     studentId: student.studentId,
-    level: student.group,
+    level: includeLevels ? student.group : '',
     practical: null,
     theory: null,
   }))

@@ -492,6 +492,30 @@
     font-size: 1.125rem;
     font-weight: 600;
   }
+  .attendance-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.5rem;
+    padding-block: 0.25rem;
+  }
+  .attendance-table.roster-table .record-title {
+    flex: 1 1 44px;
+    min-width: 44px;
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+  .attendance-table td:not(.record-title, .attendance-actions) {
+    order: 1;
+  }
+  .attendance-table.roster-table.mobile-record-table .attendance-actions {
+    width: auto;
+    margin-inline-start: auto;
+  }
+  .attendance-table .attendance-actions::before,
+  .role-table.attendance-table tbody td.attendance-metadata-empty {
+    display: none;
+  }
   .role-table.roster-students-table tbody .roster-student-name {
     grid-column: 1 / -1;
     display: flex;

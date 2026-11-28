@@ -38,6 +38,8 @@ async function syntheticTables(
     courseId,
     studentId: student.studentId,
     level: index === 4 ? '' : index === 0 ? '2.00' : String(index + 1),
+    teacherId: index === 0 ? actorId : null,
+    teacherName: index === 0 ? 'Synthetic teacher' : '',
     practical: resultScenario
       ? ([90.5, 85, 100, 0, null, 0][index] ?? null)
       : (scores[index] ?? null),
@@ -802,7 +804,6 @@ test('attendance shares the table toolbar and leads with student names on phones
     const title = row.locator('.record-title')
     const level = row.locator('td').nth(1)
     const segments = row.getByRole('group').getByRole('button')
-    const note = row.getByRole('button', { name: /Add note for|إضافة ملاحظة للطالب/ })
     await expect(title).toHaveText('Alpha Family')
     await expect(table.locator('thead')).toBeHidden()
     for (const width of [320, 390, 430]) {
@@ -825,15 +826,13 @@ test('attendance shares the table toolbar and leads with student names on phones
         else expect(bounds.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width)
       }
       await expect(segments).toHaveCount(3)
-      const noteBox = await note.boundingBox()
-      if (!noteBox) throw new Error('Attendance note button is hidden')
-      for (const control of [...(await segments.all()), note]) {
+      for (const control of await segments.all()) {
         const bounds = await control.boundingBox()
         if (!bounds) throw new Error('Attendance row control is hidden')
         expect(bounds.width).toBeGreaterThanOrEqual(44)
         expect(bounds.height).toBeGreaterThanOrEqual(44)
         expect(
-          Math.abs(bounds.y + bounds.height / 2 - noteBox.y - noteBox.height / 2),
+          Math.abs(bounds.y + bounds.height / 2 - nameBox.y - nameBox.height / 2),
         ).toBeLessThan(2)
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(

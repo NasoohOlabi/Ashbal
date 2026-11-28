@@ -311,8 +311,10 @@ test('replacement workers update the public page while preserving a notebook dra
     await secondPage.goto(origin + prefix)
     await secondPage.getByRole('button', { name: 'Sign in', exact: true }).click()
     await secondPage.getByRole('button', { name: 'Attendance', exact: true }).click()
-    await secondPage.getByRole('button', { name: 'Add note for Omar', exact: true }).click()
-    await secondPage.getByLabel('Note', { exact: true }).fill('Unsaved synthetic note')
+    await secondPage.getByRole('button', { name: 'Omar', exact: true }).click()
+    await secondPage.getByRole('button', { name: 'Add note', exact: true }).click()
+    const draft = secondPage.getByRole('textbox', { name: 'Note', exact: true })
+    await draft.fill('Unsaved synthetic note')
     await page.evaluate(async () => {
       await caches.open('other-project-sentinel')
       const legacy = await caches.open('ashbal-' + encodeURIComponent('/notebook/') + '-legacy')
@@ -329,9 +331,7 @@ test('replacement workers update the public page while preserving a notebook dra
     await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two', {
       timeout: 10000,
     })
-    await expect(secondPage.getByLabel('Note', { exact: true })).toHaveValue(
-      'Unsaved synthetic note',
-    )
+    await expect(draft).toHaveValue('Unsaved synthetic note')
     expect(await page.evaluate(() => caches.has('other-project-sentinel'))).toBe(true)
     expect(
       await page.evaluate(() => fetch('./assets/old-lazy.js').then((response) => response.text())),
@@ -350,9 +350,7 @@ test('replacement workers update the public page while preserving a notebook dra
     await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'three', {
       timeout: 10000,
     })
-    await expect(secondPage.getByLabel('Note', { exact: true })).toHaveValue(
-      'Unsaved synthetic note',
-    )
+    await expect(draft).toHaveValue('Unsaved synthetic note')
     await secondPage.bringToFront()
     while (new URL(secondPage.url()).searchParams.get('page') === 'app') {
       await secondPage.goBack()

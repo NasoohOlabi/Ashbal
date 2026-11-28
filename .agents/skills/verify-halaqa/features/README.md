@@ -11,7 +11,7 @@ Run the affected scenarios and the full UI suite as directed by the [verificatio
 | Area                                                | Proof                                                                 |
 | --------------------------------------------------- | --------------------------------------------------------------------- |
 | [Attendance and summary](attendance.md)             | Mark, filter, course-wide totals and correction projection.           |
-| [Notes](notes.md)                                   | Student and date from attendance rows, optional tags and corrections. |
+| [Notes](notes.md)                                   | Student profile notes, dates, optional tags, and history corrections. |
 | [Roster](roster.md)                                 | Assigned students and sample roster editing.                          |
 | [Corrections](corrections.md)                       | Append reversal and retain original history.                          |
 | [Access and delivery](access.md)                    | Session, role scope, retries, storage and tabs.                       |
@@ -40,7 +40,7 @@ In a signed-in view, use the corner **Copy link** control and reopen the copied 
 
 At 320/390/430px in English and Arabic, verify roster, the attendance roster, summary, administrator register, course list, membership and points, profile history, and student attendance history fit without horizontal table scrolling. Check labelled values and direct controls; retain desktop columns and confirm course levels and student privacy.
 
-Courses uses inline action icons on wide lists and a three-dot menu on narrow lists. History & corrections uses three-dot menus. Dashboard, Attendance, membership and form submissions keep their primary controls visible. Attendance rows show Add note next to the attendance control. On compact screens, tapping a name in Students opens Student information. The wide Students table has a dedicated Open student button, and the Administrator register has a direct Edit action. Account management opens a copyable message after resetting a password. Profile actions, overview filters, student portal refresh and public navigation use their existing controls.
+Courses uses inline action icons on wide lists and a three-dot menu on narrow lists. History & corrections uses three-dot menus. Dashboard, Attendance, membership and form submissions keep their primary controls visible. Open a student's profile from Attendance to add a note. On compact screens, tapping a name in Students opens Student information. The wide Students table has a dedicated Open student button, and the Administrator register has a direct Edit action. Account management opens a copyable message after resetting a password. Profile actions, overview filters, student portal refresh and public navigation use their existing controls.
 
 Unsorted headings show Lucide chevrons on pointer hover or keyboard focus, with an 8px label gap and no size change on reveal. Active sort direction and priority remain visible; on devices without hover, all chevrons remain visible. `e2e/table-controls.spec.ts` checks idle/hover/focus, pointer cursor, ascending/descending/reset icons and spacing in English/Arabic; course geometry checks measure the label independently of its decorative icon.
 

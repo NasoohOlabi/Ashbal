@@ -271,12 +271,10 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
   const sessionDate = '2026-11-18'
   await page.goto(`${origin}/?page=app&tab=notes&course=${courseId}&date=${sessionDate}&tag=legacy`)
   await expect(page.getByLabel('Session date')).toHaveValue(sessionDate)
-  const addNote = page.getByRole('button', { name: 'Add note for Alpha Student' })
-  await addNote.click()
-  const dialog = page.getByRole('dialog', { name: 'Student note for Alpha Student' })
-  await dialog.getByLabel('Note', { exact: true }).fill('Synthetic attendance note')
-  await dialog.getByRole('button', { name: 'Save note' }).click()
-  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: 'Alpha Student', exact: true }).click()
+  await page.getByRole('button', { name: 'Add note', exact: true }).click()
+  await page.getByLabel('Note', { exact: true }).fill('Synthetic attendance note')
+  await page.getByRole('button', { name: 'Save note' }).click()
   await expect(page.getByText('Changes accepted by Ashbal.')).toBeVisible()
   expect(events[users[0].id]).toHaveLength(2)
   expect(attempts.get(events[users[0].id][1].id)).toBe(2)
@@ -289,6 +287,7 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
       text: 'Synthetic attendance note',
     },
   ])
+  await page.goBack()
   await page.reload()
   await page.getByRole('button', { name: 'Alpha Student', exact: true }).click()
   await expect(
@@ -334,11 +333,10 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
       .getByLabel('Attendance for Beta Student')
       .getByRole('button', { name: 'present', exact: true }),
   ).toBeDisabled()
-  await page.getByRole('button', { name: 'Add note for Beta Student' }).click()
-  const betaNote = page.getByRole('dialog', { name: 'Student note for Beta Student' })
-  await expect(betaNote.getByLabel('Note', { exact: true })).toBeDisabled()
-  await expect(betaNote.getByRole('button', { name: 'Save note' })).toBeDisabled()
-  await expect(betaNote.getByText('Synthetic attendance note')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Beta Student', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Student notes' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add note', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Synthetic attendance note')).toHaveCount(0)
   expect(events[users[0].id]).toHaveLength(2)
   for (const route of ['view=history', 'tab=history']) {
     await page.goto(`${origin}/?page=app&${route}`)

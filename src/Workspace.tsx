@@ -1565,15 +1565,9 @@ function AttendanceView({
     setShowUnmarked(query.unmarked)
     setRetainedRows({})
   }
-  const [noteStudent, setNoteStudent] = useState<Student | null>(null)
-  const [noteText, setNoteText] = useState('')
-  const [noteTags, setNoteTags] = useState('')
   const [correction, setCorrection] = useState<{ id: string; name: string } | null>(null)
   const [reason, setReason] = useState('')
-  const [savingNote, setSavingNote] = useState(false)
-  const [noteSaveFailed, setNoteSaveFailed] = useState(false)
   const correctionDialog = useRef<HTMLDialogElement>(null)
-  const noteDialog = useRef<HTMLDialogElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const clearSearch = language === 'ar' ? 'مسح البحث' : 'Clear search'
   const current = new Map(
@@ -1583,15 +1577,18 @@ function AttendanceView({
   )
   const candidates = [...students].sort((a, b) => a.name.localeCompare(b.name, language))
   const level = (student: Student) => studentLevel(student, courseSelected, enrollments)
+  const teacherName = (student: Student) =>
+    enrollments.find((entry) => entry.studentId === student.studentId)?.teacherName ?? ''
+  const showLevel = candidates.some(level)
+  const showTeacher = candidates.some(teacherName)
   const attendanceTable = useDataTable('attendance', rankStudents(candidates, query.q), [
     { id: 'student', label: t('Student'), value: (student) => student.name },
-    { id: 'level', label: language === 'ar' ? 'المستوى' : 'Level', value: level },
-    {
-      id: 'teacher',
-      label: language === 'ar' ? '\u0627\u0644\u0645\u0639\u0644\u0645' : 'Teacher',
-      value: (student) =>
-        enrollments.find((entry) => entry.studentId === student.studentId)?.teacherName ?? '',
-    },
+    ...(showLevel
+      ? [{ id: 'level', label: language === 'ar' ? 'المستوى' : 'Level', value: level }]
+      : []),
+    ...(showTeacher
+      ? [{ id: 'teacher', label: language === 'ar' ? 'المعلم' : 'Teacher', value: teacherName }]
+      : []),
     {
       id: 'attendance',
       choices: [t('Not marked'), t('present'), t('absent'), t('excused')],
@@ -1665,8 +1662,7 @@ function AttendanceView({
     id: student.studentId,
     name: student.name,
     level: level(student),
-    teacherName:
-      enrollments.find((entry) => entry.studentId === student.studentId)?.teacherName ?? '',
+    teacherName: teacherName(student),
     saved:
       pendingMarks[student.studentId]?.status === null
         ? null
@@ -1678,7 +1674,7 @@ function AttendanceView({
     <section className={`panel attendance-session${query.q ? ' attendance-searching' : ''}`}>
       <dialog
         ref={correctionDialog}
-        className="grade-dialog attendance-note-dialog rounded-xl"
+        className="grade-dialog attendance-correction-dialog rounded-xl"
         aria-labelledby="correct-attendance-title"
         onClose={() => {
           setCorrection(null)
@@ -1729,96 +1725,6 @@ function AttendanceView({
             </div>
           </form>
         )}
-      </dialog>
-      <dialog
-        ref={noteDialog}
-        className="grade-dialog attendance-note-dialog rounded-xl"
-        aria-labelledby="attendance-note-title"
-        aria-describedby="attendance-note-date"
-        onCancel={(event) => {
-          if (savingNote) event.preventDefault()
-        }}
-        onClose={() => {
-          setNoteStudent(null)
-          setNoteText('')
-          setNoteTags('')
-          setNoteSaveFailed(false)
-        }}
-      >
-        <form
-          onSubmit={async (event) => {
-            event.preventDefault()
-            if (!noteStudent || disabled || savingNote) return
-            setSavingNote(true)
-            const saved = await save([
-              {
-                kind: 'note',
-                studentId: noteStudent.studentId,
-                date,
-                tags: normalizedNoteTags(noteTags),
-                text: noteText,
-              },
-            ])
-            setSavingNote(false)
-            if (saved) noteDialog.current?.close()
-            else setNoteSaveFailed(true)
-          }}
-        >
-          <h2 id="attendance-note-title" className="title">
-            {language === 'ar' ? 'ملاحظة الطالب' : 'Student note for'}{' '}
-            <bdi>{noteStudent?.name}</bdi>
-          </h2>
-          <p id="attendance-note-date" className="muted">
-            {t('Session date')}{' '}
-            <time dateTime={date} dir="ltr">
-              {date}
-            </time>
-          </p>
-          <label>
-            <span id="attendance-note-label">{t('Note')}</span>
-            <textarea
-              aria-labelledby="attendance-note-label"
-              dir="auto"
-              rows={4}
-              disabled={disabled || savingNote}
-              required
-              maxLength={10000}
-              value={noteText}
-              onChange={(event) => setNoteText(event.target.value)}
-            />
-          </label>
-          <label>
-            <span className="flex flex-wrap items-baseline gap-x-2">
-              <span id="attendance-note-tags">{t('Tags, separated by commas')}</span>
-              <small id="attendance-note-tags-optional" className="muted">
-                {t('Optional')}
-              </small>
-            </span>
-            <input
-              aria-labelledby="attendance-note-tags"
-              aria-describedby="attendance-note-tags-optional"
-              maxLength={500}
-              dir="auto"
-              disabled={disabled || savingNote}
-              value={noteTags}
-              onChange={(event) => setNoteTags(event.target.value)}
-            />
-          </label>
-          {noteSaveFailed && saveError && <p role="alert">{saveError}</p>}
-          <div className="flex flex-wrap gap-2">
-            <button className="primary" disabled={disabled || savingNote || !noteText.trim()}>
-              {t('Save note')}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={savingNote}
-              onClick={() => noteDialog.current?.close()}
-            >
-              {t('Cancel')}
-            </button>
-          </div>
-        </form>
       </dialog>
       <TableToolbar model={candidates.length ? attendanceTable : undefined}>
         <h2 className="title">
@@ -1911,16 +1817,11 @@ function AttendanceView({
               rows={attendanceRows}
               exitingRows={exitingRows}
               header={<TableHeader model={attendanceTable} />}
+              showLevel={showLevel}
+              showTeacher={showTeacher}
               canCorrect={canCorrect}
               disabled={disabled}
               onOpenStudent={onOpenStudent}
-              onNote={(id) => {
-                const student = visible.find((item) => item.studentId === id)
-                if (student) {
-                  setNoteStudent(student)
-                  noteDialog.current?.showModal()
-                }
-              }}
               onMark={(id, value) => {
                 const status = statusSchema.safeParse(value[0]).data
                 if (status || value.length === 0) void markRow(id, status ?? null)

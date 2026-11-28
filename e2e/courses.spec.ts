@@ -812,7 +812,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expectCompactLevel(page.getByRole('region', { name: 'Attendance list' }))
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await makeCurrent(page, 'Course A')
-  await expect(attendanceRow.getByRole('cell').nth(1)).toHaveText('—')
+  await expect(attendanceRow.locator('td[data-label="Level"]')).toHaveCount(0)
   await page.getByRole('button', { name: 'Students', exact: true }).click()
   await clickAccountAction(page, 'العربية')
   const arabicList = page.getByRole('region', { name: 'قائمة الطلاب' })
