@@ -2255,10 +2255,7 @@ function RosterView({
                     <td data-label={rosterLevelLabel}>
                       <bdi>{studentLevel(student, courseSelected, enrollments) || '—'}</bdi>
                     </td>
-                    <td
-                      className={courseSelected ? undefined : 'roster-unscoped-courses'}
-                      data-label={ar ? 'الدورات' : 'Courses'}
-                    >
+                    <td data-label={ar ? 'الدورات' : 'Courses'}>
                       {(() => {
                         const names = courses.filter((course) =>
                           allEnrollments.some(
