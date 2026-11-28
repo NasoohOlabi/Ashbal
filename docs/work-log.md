@@ -3036,3 +3036,11 @@ The owner asked for groups to appear under the courses that own them. Settings n
 Synthetic browser checks passed for the course-scoped list, legacy Settings links, creation, editing, moving students, removal and direct group links in both languages on desktop and a 320px emulated phone. These tests exercised the browser flows with synthetic API responses. The PR tracks the production release and deployment verification.
 
 The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
+
+## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
+
+The owner asked to keep the group beside the student and attendance buttons on phones. Attendance and Student information show the saved name alone in a light pill. Unassigned students have no pill. On Attendance, the desktop column and table controls say Group.
+
+Synthetic Chromium checks cover Arabic search, unassigned students, and long mixed-direction names beside the marks and correction button at 320, 390 and 430px. The PR records hosted checks and Railway verification.
+
+The closing and reopening browser scenario now finds the Teacher cell by its label. Phone rows move the group pill beside the student, shifting the accessible cell positions.

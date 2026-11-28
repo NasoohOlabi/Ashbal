@@ -328,10 +328,13 @@ test('assigned group displays consistently across student and course views', asy
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(4),
   ).toHaveText('Assigned A')
   await page.goto(`/?page=app&view=student&student=${studentIds[0]}`)
-  const levelBadge = page.locator('.student-detail-profile .student-detail-group')
-  await expect(levelBadge).toHaveText('Group name Assigned A')
+  const groupBadge = page.locator('.student-detail-profile .student-detail-group')
+  await expect(groupBadge).toHaveText('Assigned A')
   await page.goto(`/?page=app&view=student&student=${studentIds[0]}&course=${courseId}`)
-  await expect(levelBadge).toHaveText('Group name Assigned A')
+  await expect(groupBadge).toHaveText('Assigned A')
+  await page.goto(`/?page=app&view=student&student=${studentIds[4]}&course=none`)
+  await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
+  await expect(groupBadge).toHaveCount(0)
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
   const row = page.locator('tbody tr').filter({ hasText: 'Zulu' })
   await expect(row.locator('td').nth(2)).toHaveText('Assigned A')
@@ -644,7 +647,7 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
     const history = details.getByRole('region', { name: ar ? 'سجل الحضور' : 'Attendance history' })
     const addNote = details.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note' })
     await expect(name).toHaveText('Zulu Family')
-    await expect(level).toHaveText(ar ? 'اسم المجموعة Assigned A' : 'Group name Assigned A')
+    await expect(level).toHaveText('Assigned A')
     await expect(chat).toHaveAttribute('href', 'https://wa.me/963912345678')
     await expect(dial).toHaveAttribute('href', 'tel:0912345678')
     await expect(dial).toHaveAttribute('dir', 'ltr')
@@ -797,31 +800,44 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
   expect(writes).toEqual([])
 })
 
-test('attendance shares the table toolbar and leads with student names on phones', async ({
+test('attendance keeps the student, group pill and marks on the same line on phones', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile')
-  const { writes } = await syntheticTables(page)
-  await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+  const { writes, snapshot } = await syntheticTables(page)
+  const longName = 'Alpha Family with a particularly long student name'
+  const longGroup = 'حلقة القرآن الكريم في موعد الصباح الباكر'
+  snapshot.students[1].name = longName
+  snapshot.students[1].groupName = longGroup
+  await page.goto(`/?page=app&tab=attendance&course=${courseId}&date=2026-11-12`)
   const table = page.getByRole('region', { name: /Attendance list|قائمة الحضور/ })
   const row = table.locator('tbody tr').first()
   const toolbar = page.locator('.table-toolbar')
   for (const ar of [false, true]) {
     if (ar) await clickAccountAction(page, 'العربية')
     const heading = toolbar.getByRole('heading')
-    const title = row.locator('.record-title')
-    const level = row.locator('td').nth(1)
+    const name = row.getByRole('button', { name: longName, exact: true })
+    const badge = row.locator('.attendance-group-mobile')
     const segments = row.getByRole('group').getByRole('button')
-    await expect(title).toHaveText('Alpha Family')
+    const correct = row.getByRole('button', { name: ar ? /تصحيح العلامة/ : /Correct this mark/ })
+    await expect(name).toBeVisible()
+    await expect(badge).toHaveText(longGroup)
+    await expect(name).toHaveCSS('direction', 'ltr')
+    await expect(badge).toHaveCSS('direction', 'rtl')
+    await expect(row.locator('.attendance-group-desktop')).toBeHidden()
     await expect(table.locator('thead')).toBeHidden()
     for (const width of [320, 390, 430]) {
       await page.setViewportSize({ width, height: 844 })
       const titleBox = await heading.boundingBox()
-      const nameBox = await title.boundingBox()
-      const levelBox = await level.boundingBox()
-      if (!titleBox || !nameBox || !levelBox)
-        throw new Error('Attendance heading or name is hidden')
-      expect(nameBox.y + nameBox.height).toBeLessThanOrEqual(levelBox.y)
+      const nameBox = await name.boundingBox()
+      const badgeBox = await badge.boundingBox()
+      if (!titleBox || !nameBox || !badgeBox)
+        throw new Error('Attendance heading, student or group is hidden')
+      expect(
+        Math.abs(nameBox.y + nameBox.height / 2 - badgeBox.y - badgeBox.height / 2),
+      ).toBeLessThan(2)
+      if (ar) expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(nameBox.x)
+      else expect(badgeBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width)
       for (const trigger of await toolbar.locator('.table-control-trigger').all()) {
         const bounds = await trigger.boundingBox()
         if (!bounds) throw new Error('Attendance table control is hidden')
@@ -834,7 +850,7 @@ test('attendance shares the table toolbar and leads with student names on phones
         else expect(bounds.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width)
       }
       await expect(segments).toHaveCount(3)
-      for (const control of await segments.all()) {
+      for (const control of [...(await segments.all()), correct]) {
         const bounds = await control.boundingBox()
         if (!bounds) throw new Error('Attendance row control is hidden')
         expect(bounds.width).toBeGreaterThanOrEqual(44)

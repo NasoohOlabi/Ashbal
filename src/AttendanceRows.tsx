@@ -116,21 +116,31 @@ export function AttendanceRows({
                       <button
                         type="button"
                         className="student-name-link"
+                        dir="auto"
                         onClick={(event) => onOpenStudent(row.id, event.currentTarget)}
                       >
-                        <bdi>{row.name}</bdi>
+                        {row.name}
                       </button>
+                      {row.groupName && (
+                        <bdi
+                          className="attendance-group-pill attendance-group-mobile"
+                          title={row.groupName}
+                        >
+                          {row.groupName}
+                        </bdi>
+                      )}
                     </div>
                   </div>
                 </td>
                 {showGroupName && (
-                  <td
-                    className={row.groupName ? undefined : 'attendance-metadata-empty'}
-                    data-label={language === 'ar' ? 'اسم المجموعة' : 'Group name'}
-                  >
+                  <td className="attendance-group-desktop" data-label="Group">
                     <div className="attendance-cell">
                       <div>
-                        <bdi>{row.groupName || '—'}</bdi>
+                        {row.groupName && (
+                          <bdi className="attendance-group-pill" title={row.groupName}>
+                            {row.groupName}
+                          </bdi>
+                        )}
                       </div>
                     </div>
                   </td>

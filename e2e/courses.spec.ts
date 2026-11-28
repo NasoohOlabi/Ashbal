@@ -908,12 +908,12 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     .getByRole('region', { name: 'Attendance list' })
     .getByRole('row')
     .filter({ hasText: 'Synthetic Student' })
-  await expect(attendanceRow.getByRole('cell').nth(1)).toHaveText('Assigned group')
-  await expect(attendanceRow.getByRole('cell').first()).toHaveText('Synthetic Student')
+  await expect(attendanceRow.locator('.attendance-group-pill:visible')).toHaveText('Assigned group')
+  await expect(attendanceRow.getByRole('button', { name: 'Synthetic Student' })).toBeVisible()
   await expectCompactGroup(page.getByRole('region', { name: 'Attendance list' }))
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await makeCurrent(page, 'Course A')
-  await expect(attendanceRow.locator('td[data-label="Group name"]')).toHaveText('Assigned group')
+  await expect(attendanceRow.locator('.attendance-group-pill:visible')).toHaveText('Assigned group')
   await page.getByRole('button', { name: 'Students', exact: true }).click()
   await clickAccountAction(page, 'العربية')
   const arabicList = page.getByRole('region', { name: 'قائمة الطلاب' })
@@ -1875,8 +1875,7 @@ test('attendance and withdrawal preserve course history through closing and reop
       .getByRole('region', { name: 'Attendance list' })
       .getByRole('row')
       .filter({ hasText: 'Synthetic Student' })
-      .getByRole('cell')
-      .nth(2),
+      .locator('td[data-label="Teacher"]'),
   ).toHaveText('Admin')
   await page
     .getByLabel('Attendance for Synthetic Student')
