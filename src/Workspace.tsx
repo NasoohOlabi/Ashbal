@@ -243,6 +243,7 @@ function Notebook({
   const courseHistory = query.view === 'courses' && query.courseView === 'history' && administrator
   const history = settingsHistory || courseHistory
   const tab = history ? 'history' : query.tab
+  const attendancePage = tab === 'attendance' || tab === 'summary'
   const showingUnmarkedAttendance =
     tab === 'attendance' && query.view === 'notebook' && query.unmarked
   useEffect(() => {
@@ -443,6 +444,12 @@ function Notebook({
             returnToParent({ view: 'points', pointsView: query.pointsView, pointsAction: '' }),
         }
       : undefined
+  const groupChild =
+    query.courseView === 'group-assignments' ||
+    (query.courseView === 'groups' && query.rosterGroupView !== 'list')
+  const groupAction =
+    query.courseView === 'groups' &&
+    ['transfer', 'remove', 'teacher'].includes(query.rosterGroupView)
   const back = memorizationView
     ? memorizationBack
     : query.view === 'student'
@@ -450,10 +457,26 @@ function Notebook({
       : reviewChanges
         ? changesBack
         : administrator && query.view === 'courses' && query.courseView
-          ? courseListBack(language === 'ar', {
-              clearStudentFilters:
-                !selectedCourse || query.courseView === 'create' || query.courseView === 'edit',
-            })
+          ? selectedCourse && groupChild
+            ? {
+                label: groupAction
+                  ? language === 'ar'
+                    ? 'العودة إلى المجموعة'
+                    : 'Back to group'
+                  : language === 'ar'
+                    ? 'العودة إلى المجموعات'
+                    : 'Back to groups',
+                onClick: () =>
+                  returnToParent({
+                    courseView: 'groups',
+                    rosterGroupView: groupAction ? 'group' : '',
+                    rosterGroup: groupAction ? query.rosterGroup : '',
+                  }),
+              }
+            : courseListBack(language === 'ar', {
+                clearStudentFilters:
+                  !selectedCourse || query.courseView === 'create' || query.courseView === 'edit',
+              })
           : pointsBack
   const navigation = (
     <WorkspaceNavigation
@@ -604,7 +627,7 @@ function Notebook({
         {courseHistory && selectedCourse && (
           <CoursePageHeader course={selectedCourse} ar={language === 'ar'} current="history" />
         )}
-        {!history && query.view !== 'courses' && query.view !== 'student' && (
+        {!attendancePage && !history && query.view !== 'courses' && query.view !== 'student' && (
           <WorkspacePageHeader
             title={t('Attendance & notes')}
             actions={
@@ -821,7 +844,7 @@ function Notebook({
                 onAdd={() => openChildView({ view: 'add-student', courseView: '', student: '' })}
               />
             )}
-            {(tab === 'attendance' || tab === 'summary') && (
+            {attendancePage && (
               <WorkspaceSections
                 className="mb-3"
                 label={
@@ -851,6 +874,7 @@ function Notebook({
             )}
             {tab === 'attendance' && (!query.course || closedCourse) && (
               <section className="panel">
+                <h1 className="sr-only">{t('Attendance')}</h1>
                 <p>
                   {language === 'ar'
                     ? '\u0627\u062e\u062a\u0631 \u062f\u0648\u0631\u0629 \u0645\u0641\u062a\u0648\u062d\u0629 \u0644\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062d\u0636\u0648\u0631.'
@@ -1728,7 +1752,7 @@ function AttendanceView({
         )}
       </dialog>
       <TableToolbar model={candidates.length ? attendanceTable : undefined}>
-        <h2 className="title">
+        <h1 className="title">
           {courseName ? (
             <>
               {t('Attendance')} · <bdi>{courseName}</bdi>
@@ -1736,7 +1760,7 @@ function AttendanceView({
           ) : (
             t('Who is here today?')
           )}
-        </h2>
+        </h1>
       </TableToolbar>
       {candidates.length > 0 && (
         <div className="attendance-search">
@@ -2478,7 +2502,7 @@ function Summary({
   return (
     <section className="panel @container/overview">
       <TableToolbar model={summaryTable} className="mb-6 @min-[72rem]/overview:mb-4">
-        <h2 className="title">{t('Attendance overview')}</h2>
+        <h1 className="title">{t('Attendance overview')}</h1>
       </TableToolbar>
 
       <div className="@min-[72rem]/overview:grid @min-[72rem]/overview:grid-cols-[28rem_minmax(0,1fr)] @min-[72rem]/overview:items-start @min-[72rem]/overview:gap-6">

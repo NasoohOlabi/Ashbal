@@ -3029,6 +3029,14 @@ The owner requested a plus icon at the top left of the Accounts card. Settings s
 
 The invitation browser suite checked the icon, placement, 44px target and invitation flow with synthetic accounts in desktop Chromium and phone emulation. The release gate passed with 159 core tests and 285 browser tests on the initial commit. The PR tracks checks on the updated branch and the exact-main Railway deployment.
 
+## 2026-11-28 22:38 Asia/Damascus (UTC+03:00) - Put groups inside courses
+
+The owner asked for groups to appear under the courses that own them. Settings now opens them through **Courses → Groups**. The selected course supplies the group’s owner when creating or saving it. Existing course enrollment teacher assignments are available inside Groups, and students can still move between named groups in different courses.
+
+Synthetic browser checks passed for the course-scoped list, legacy Settings links, creation, editing, moving students, removal and direct group links in both languages on desktop and a 320px emulated phone. These tests exercised the browser flows with synthetic API responses. The PR tracks the production release and deployment verification.
+
+The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
+
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
 
 The owner asked to keep the group beside the student and attendance buttons on phones. Attendance and Student information show the saved name alone in a light pill. Unassigned students have no pill. On Attendance, the desktop column and table controls say Group.
@@ -3036,6 +3044,12 @@ The owner asked to keep the group beside the student and attendance buttons on p
 Synthetic Chromium checks cover Arabic search, unassigned students, and long mixed-direction names beside the marks and correction button at 320, 390 and 430px. The PR records hosted checks and Railway verification.
 
 The closing and reopening browser scenario now finds the Teacher cell by its label. Phone rows move the group pill beside the student, shifting the accessible cell positions.
+
+## 2026-11-28 22:56 Asia/Damascus (UTC+03:00) - Remove the redundant attendance header
+
+The owner asked to remove the title and student-count box above the attendance tabs to free vertical space. Session and Course summary now open with their tab navigation and use their own panel titles as page headings.
+
+All 12 focused Chromium checks passed with synthetic accounts and records. They cover both tabs, English and Arabic, desktop and emulated phones, marking and search, and offline restart. `bun run verify:release` passed with 158 core tests and 291 browser cases before integrating the Accounts and group-pill updates. The PR tracks hosted checks and the exact-main Railway deployment.
 
 ## 2026-11-28 23:01 Asia/Damascus (UTC+03:00) - Highlight dawn attendance on the homepage
 
@@ -3050,3 +3064,7 @@ The preceding lantern change merged in [PR #17](https://github.com/NasoohOlabi/A
 Two browser shards in [PR #25](https://github.com/NasoohOlabi/Ashbal/pull/25) failed after the homepage change. The verification preview now answers the public race request with an empty board. The PWA fixture checks synthetic online scores and the offline status, and install assertions target the install feedback. The mobile layout assertion waits for the final geometry at the existing 44px minimum and reports measured sizes on failure.
 
 Ten focused scenarios passed on desktop and an emulated phone. The mobile layout scenario passed eight repeated runs in Linux Chromium. The production image job passed on the previous head. Verify reruns on the updated branch before deployment.
+
+## 2026-11-28 23:30 Asia/Damascus (UTC+03:00) - Keep race artwork inside its lane
+
+The hosted checks passed on `555efce`. The local release run found a horizontal overflow during a viewport change. A Chromium probe narrowed the race to 218px and reproduced a 390px scroll width while a horse still held its earlier translation. With the decorative artwork clipped to its lane, the same probe held the scroll width at 218px. The race browser test checks that narrowing the board preserves its width.

@@ -334,6 +334,13 @@ test('attendance race moves once and replay does not fetch again', async ({ page
   await expect(race).toHaveClass(/home-race-running/)
   await expect(race).not.toHaveClass(/home-race-running/, { timeout: 5000 })
   const settled = await horse.evaluate((element) => element.getBoundingClientRect().x)
+  const fitsDuringResize = await race.evaluate((board) => {
+    board.style.width = '220px'
+    const fits = board.scrollWidth <= board.clientWidth + 1
+    board.style.removeProperty('width')
+    return fits
+  })
+  expect(fitsDuringResize).toBe(true)
   await replay.click()
   await expect(race).toHaveClass(/home-race-running/)
   const start = await horse.evaluate((element) => element.getBoundingClientRect().x)
