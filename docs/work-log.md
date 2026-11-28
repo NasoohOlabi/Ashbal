@@ -2974,3 +2974,9 @@ Host `bun run verify` passed with 159 tests. The policy changes agent instructio
 The owner asked to deploy attendance search after the production delivery policy rollout. Ported the search from development commit `b17d220` onto the production branch. The Session page ranks name matches and keeps their attendance buttons directly below sticky search on phones.
 
 `bun run verify:release` passed with 159 core tests, 279 browser tests, and 9 browser skips. The desktop and phone checks used synthetic sessions in English and Arabic. The production rollout will verify the main commit and health and exercise the deployed interface with synthetic API responses.
+
+## 2026-11-28 21:03 Asia/Damascus (UTC+03:00) - Skip unrelated Telegram checks
+
+The owner requested shorter CI and a measurement. Core checks now compare the tested tree with the PR base or the previous main commit. Worker and shared crate changes run both Telegram steps. Changes limited to the MCP catalog, storage compatibility fixture or test tooling run the Rust tests. Manual validation runs both steps.
+
+Actionlint passed. Nineteen local Git comparisons exercised the actual workflow shell, including renames, multi-commit pushes, an unavailable base and manual dispatch. Before this change a [documentation-only PR](https://github.com/NasoohOlabi/Ashbal/actions/runs/46172373731) took 6m 57s. Telegram tests took 1m 16s and the image took 2m 47s. The workflow change itself requires both checks. Measuring the skip path requires a subsequent unrelated change.

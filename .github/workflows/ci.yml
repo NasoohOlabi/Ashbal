@@ -33,6 +33,26 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check Telegram inputs
+        id: telegram
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # On PRs, HEAD is the tested merge commit. On pushes, compare the whole push.
+          # Manual runs and unavailable comparisons keep the full checks enabled.
+          image=true
+          tests=true
+          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
+            rust-telegram rust-common telegram/Dockerfile telegram/Dockerfile.dockerignore \
+            .dockerignore .github/workflows/ci.yml; then
+            image=false
+            if git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
+              rust-sync/src/mcp_tool_catalog.json telegram/storage.ts package.json bun.lock patches \
+              'tsconfig*.json' bunfig.toml .npmrc .cargo Cargo.toml Cargo.lock 'rust-toolchain*'; then
+              tests=false
+            fi
+          fi
+          printf 'image=%s\ntests=%s\n' "$image" "$tests" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
@@ -65,8 +85,10 @@ jobs:
           "$RUNNER_TEMP/workbook-tests/bin/python" -m unittest discover -s tests -p 'test_*.py'
       - run: bun run security:files
       - name: Verify native Telegram polling, encrypted state and assistant
+        if: steps.telegram.outputs.tests == 'true'
         run: cargo test --locked --manifest-path rust-telegram/Cargo.toml
       - name: Build standalone Telegram worker
+        if: steps.telegram.outputs.image == 'true'
         run: docker build -f telegram/Dockerfile .
 
       - name: Install Chromium for the real-server test
