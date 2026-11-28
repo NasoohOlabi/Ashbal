@@ -3034,3 +3034,13 @@ The invitation browser suite checked the icon, placement, 44px target and invita
 The Arabic attendance search placeholder appeared on the left. An empty field now inherits the page direction, including after clearing the search. Entered names still use automatic text direction.
 
 The new browser assertion reproduced the Arabic failure in desktop and emulated-phone Chromium. The search scenarios passed in Arabic and English with a synthetic roster. The release gate passed with 158 unit and 287 browser tests before the branch incorporated the dawn theme from `main`. PR #19 tracks verification of the combined changes and delivery.
+
+The first hosted run after the Accounts update failed a touch-target assertion on Arabic sign-in. The CI screenshot shows the settled layout, and the same test passed 12 consecutive local mobile runs. The next hosted run will recheck the browser shard and Verify on the current base.
+
+## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Put group names in one-line pills
+
+The owner asked to keep the group beside the student and attendance buttons on phones. Attendance and Student information show the saved name alone in a light pill. Unassigned students have no pill. On Attendance, the desktop column and table controls say Group.
+
+Synthetic Chromium checks cover Arabic search, unassigned students, and long mixed-direction names beside the marks and correction button at 320, 390 and 430px. The PR records hosted checks and Railway verification.
+
+The closing and reopening browser scenario now finds the Teacher cell by its label. Phone rows move the group pill beside the student, shifting the accessible cell positions.

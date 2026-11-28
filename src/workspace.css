@@ -850,7 +850,7 @@
 .student-details .student-details-overview {
   padding-block: 0.625rem;
 }
-:root[data-theme='dark'] .student-details {
+:root[data-theme='dark'] :is(.student-details, .attendance-table) {
   --student-divider: var(--dark-border);
 }
 .student-course-warning {
@@ -917,13 +917,25 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
+.attendance-group-pill,
 .student-detail-group {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
   border-radius: 999px;
-  background: var(--student-divider);
+  background: var(--student-divider, #e8e4d4);
   padding: 0.125rem 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.student-detail-group {
+  max-width: 40%;
+}
+.attendance-group-mobile {
+  display: none;
 }
 .student-detail-whatsapp {
   margin-inline-start: auto;
