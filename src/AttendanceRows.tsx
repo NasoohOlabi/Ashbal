@@ -163,7 +163,9 @@ export function AttendanceRows({
                 >
                   <div className="attendance-cell">
                     <div>
-                      <div className="attendance-row-controls">
+                      <div
+                        className={`attendance-row-controls${canCorrect ? ' attendance-row-controls-correctable' : ''}`}
+                      >
                         <ToggleGroup
                           className="attendance-segments"
                           aria-label={`${t('Attendance for')} ${row.name}`}

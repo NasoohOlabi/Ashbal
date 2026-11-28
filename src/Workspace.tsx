@@ -1789,7 +1789,7 @@ function AttendanceView({
                     .closest('.attendance-session')
                     ?.scrollIntoView({ block: 'start', behavior: 'instant' })
               }}
-              dir="auto"
+              dir={query.q ? 'auto' : undefined}
               enterKeyHint="search"
             />
           </label>

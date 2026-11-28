@@ -3045,6 +3045,14 @@ Synthetic browser checks passed for the course-scoped list, legacy Settings link
 
 The integrated formatting, 158 core tests, lint, production build and artifact checks passed after the group-name update from `main`. Database-backed checks require the provider or a disposable database.
 
+## 2026-11-28 22:41 Asia/Damascus (UTC+03:00) - Align the attendance search placeholder
+
+The Arabic attendance search placeholder appeared on the left. An empty field now inherits the page direction, including after clearing the search. Entered names still use automatic text direction.
+
+The new browser assertion reproduced the Arabic failure in desktop and emulated-phone Chromium. The search scenarios passed in Arabic and English with a synthetic roster. The release gate passed with 158 unit and 287 browser tests before the branch incorporated the dawn theme from `main`. PR #19 tracks verification of the combined changes and delivery.
+
+One hosted run failed a touch-target assertion on Arabic sign-in. The CI screenshot shows the settled layout, and the same test passed 12 consecutive local mobile runs. All hosted checks passed on `2ceecbd` and `5e8b05a`. PR #21 later updated the sign-in assertion to wait for the rendered controls.
+
 ## 2026-11-28 22:53 Asia/Damascus (UTC+03:00) - Space workspace subtabs
 
 The owner reported that the Points subtabs read like one sentence on a phone. The shared line-style navigation now keeps 4px of inline padding on each side and 4px between controls at narrow widths. This also separates labels in Attendance, Settings, course sections and the student view switcher. The public header, main workspace navigation, and standalone history and memorization controls already have separately spaced controls.
@@ -3065,8 +3073,14 @@ The owner asked to remove the title and student-count box above the attendance t
 
 All 12 focused Chromium checks passed with synthetic accounts and records. They cover both tabs, English and Arabic, desktop and emulated phones, marking and search, and offline restart. `bun run verify:release` passed with 158 core tests and 291 browser cases before integrating the Accounts and group-pill updates. The PR tracks hosted checks and the exact-main Railway deployment.
 
+## 2026-11-28 23:35 Asia/Damascus (UTC+03:00) - Keep attendance buttons in place
+
+The owner asked to move Edit to the right and stop the attendance buttons shifting after a tap. Rows that support corrections reserve space on the right for the pencil in English and Arabic. Saving or clearing a mark keeps the segments in the same horizontal position.
+
+The desktop and 320px phone browser regression checks the change with synthetic records in both languages. The local release gate passed with 158 core tests and 295 browser tests before updating to current `main`. The PR records checks on the updated branch and Railway verification.
+
 ## 2026-11-28 23:42 Asia/Damascus (UTC+03:00) - Filter attendance by record state
 
 The owner asked for three student views in the space beside the session date. The picker offers All students, With records and Without records in English and Arabic. It uses the selected course and date, honors pending marks and clears, and keeps existing unmarked links and Continue attendance working. The cached app shell accepts the new filter link offline.
 
-Synthetic Chromium checks covered all three choices, the 44px trigger beside the date at 320px and 1280px, no horizontal overflow, and offline reload with the selection restored. Browser regressions also cover search, date changes, clearing records, dashboard navigation, and old filter links. The picker uses the existing content security policy. The PR tracks hosted checks and the exact-main Railway deployment. Physical devices and live sign-in were outside the synthetic checks.
+The local release gate passed with 158 core tests and 297 browser cases before the final narrow-screen and offline-link adjustments. Ten focused browser cases passed after those adjustments. Synthetic Chromium checks covered all three choices, the 44px trigger beside the date at 320px and 1280px, no horizontal overflow, and offline reload with the selection restored. Browser regressions also cover search, date changes, clearing records, dashboard navigation, and old filter links. The picker uses the existing content security policy. The PR tracks hosted checks and the exact-main Railway deployment. Physical devices and live sign-in were outside the synthetic checks.
