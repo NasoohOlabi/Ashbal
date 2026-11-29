@@ -3122,3 +3122,9 @@ On 2026-11-29 at 00:02 Asia/Damascus, all nine hosted checks had passed on `ea8a
 ## 2026-11-28 23:47 Asia/Damascus (UTC+03:00) - Integrate attendance updates
 
 All nine hosted checks passed on `6f03759`. Two attendance updates then landed on `main`. This merge retains both work log entries and incorporates the Arabic search alignment and stable marking controls. The updated branch receives fresh release checks before deployment.
+
+## 2026-11-29 05:09 Asia/Damascus (UTC+03:00) - Show the dawn lantern while taking attendance
+
+The owner asked to see the course lantern on the Attendance Session screen for **رجال الفجر**. Teachers and administrators see the existing illustration beside the heading for that course. It sways once and stays still with reduced motion. The illustration stays in the heading flow so it leaves the marking controls clear.
+
+Twelve focused Chromium cases passed with synthetic records in Arabic and English on desktop and 320px emulated phones. They covered the illustrated Session, marking and search, reduced motion, course switching and the existing course management artwork. Live rollout is tracked by the PR.
