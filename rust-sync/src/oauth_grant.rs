@@ -24,6 +24,8 @@ pub(crate) fn allows_attendance_scopes(grant: &crate::access::Grant, scopes: &[S
     !grant.requires_setup()
         && (!scopes.iter().any(|scope| scope == "attendance:courses")
             || (!grant.is_student() && grant.can_read()))
+        && (!scopes.iter().any(|scope| scope == "attendance:students")
+            || (grant.is_admin() && grant.can_read() && grant.can_write()))
         && (!scopes.iter().any(|scope| scope == "attendance:fingerprints")
             || grant.can_upload_fingerprints())
 }
@@ -166,7 +168,7 @@ pub(crate) async fn policy(
         }
         result.access_ttl = 300;
     } else if scopes.iter().any(|scope| scope == "identity")
-        || scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints")
+        || scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints" || scope == "attendance:students")
         || resources.iter().any(|resource| resource == &identity)
     {
         return Err(invalid());
@@ -1064,7 +1066,10 @@ pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Va
     let Some(grant) = crate::access::load(&tx, &user).await? else {
         return Ok(None);
     };
-    if grant.requires_setup() {
+    if grant.requires_setup()
+        || (scopes.iter().any(|scope| scope == "attendance:students")
+            && !(grant.is_admin() && grant.can_read() && grant.can_write()))
+    {
         return Ok(None);
     }
     let name: String = tx

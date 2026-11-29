@@ -54,6 +54,7 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/oauth2/token", post(machine))
         .route("/api/auth/oauth2/userinfo", get(userinfo))
         .route("/api/auth/oauth2/attendance-courses", get(attendance_courses))
+        .route("/api/auth/oauth2/attendance-students", post(attendance_students))
         .route("/api/auth/oauth2/revoke", post(machine))
         .route("/api/auth/oauth2/introspect", post(machine))
         .route("/api/auth/oauth2/authorize", get(browser).post(browser))
@@ -1087,4 +1088,100 @@ async fn attendance_courses(State(app): State<App>, request: Request) -> Respons
         Ok(None) => Error::denied().response(),
         Err(error) => error.response(),
     }
+}
+
+async fn attendance_students(State(app): State<App>, request: Request) -> Response {
+    let mut response = attendance_students_inner(&app, request).await;
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
+async fn attendance_students_inner(app: &App, request: Request) -> Response {
+    let Ok(Some(value)) = crate::oauth_dpop::one_header(request.headers(), "authorization", 4096) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let Some((scheme, token)) = crate::oauth_dpop::authorization(value) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let hash = hash(token.as_bytes());
+    let Ok(body) = to_bytes(request.into_body(), 4096).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let Ok(input) = serde_json::from_slice::<Value>(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(object) = input.as_object() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if object.len() != 2 {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let Some(id) = input.get("studentId").and_then(Value::as_str).filter(|id| crate::ledger::valid_uuid(id)) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(name) = input.get("name").and_then(Value::as_str).filter(|name| {
+        *name == crate::ledger::js_trim(name) && (1..=200).contains(&name.encode_utf16().count())
+    }) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(mut db) = app.pool.get().await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Ok(tx) = db.transaction().await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let resource = format!("{}/oauth2/userinfo", app.issuer);
+    let row = match oauth_grant::access_row(&*tx, &hash, Some(&resource)).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let scopes = serde_json::from_value::<Vec<String>>(row.get("scopes"));
+    let resources = serde_json::from_value::<Vec<String>>(row.get("resources"));
+    if row.get::<_, String>("client") != oauth_client::ATTENDANCE
+        || !matches!(scopes, Ok(ref s) if s == &["identity", "attendance:students"])
+        || !matches!(resources, Ok(ref r) if r == &[resource.as_str()])
+        || row.get::<_, Option<Value>>("confirmation").is_some()
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let available = tx.query_one(
+        r#"SELECT EXISTS (SELECT 1 FROM neon_auth."oauthResource" r JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false))"#,
+        &[&resource, &oauth_client::ATTENDANCE],
+    ).await;
+    match available {
+        Ok(row) if row.get::<_, bool>(0) => (),
+        Ok(_) => return StatusCode::FORBIDDEN.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+    let user: String = row.get("user");
+    let grant = match crate::access::load(&tx, &user).await {
+        Ok(Some(grant)) => grant,
+        Ok(None) => return StatusCode::FORBIDDEN.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    if grant.requires_setup() || !grant.is_admin() || !grant.can_read() || !grant.can_write() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if tx.execute(
+        "INSERT INTO students (id, name, group_name, active) VALUES ($1::text::uuid, $2, '', true) ON CONFLICT (id) DO NOTHING",
+        &[&id, &name],
+    ).await.is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    match tx.query_one("SELECT name FROM students WHERE id=$1::text::uuid", &[&id]).await {
+        Ok(row) if row.get::<_, String>(0) == name => (),
+        Ok(_) => return StatusCode::CONFLICT.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+    if tx.commit().await.is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    json_response(StatusCode::OK, json!({"studentId": id, "name": name}))
 }
