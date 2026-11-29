@@ -114,6 +114,7 @@ impl Api {
             .route("/api/admin/courses/points", any(handle))
             .route("/api/memorization", any(handle))
             .route("/api/notebook", any(handle))
+            .route("/api/dawn-attendance", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/public/dawn-attendance", get(public_dawn_attendance))
             .route("/api/admin", any(handle))
@@ -211,6 +212,7 @@ enum Route {
     CoursePoints,
     Groups,
     Notebook,
+    DawnAttendance,
     StudentAttendance,
     Admin,
     Write,
@@ -277,6 +279,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/points/records" => Route::PointsRecords,
             "/api/admin/courses/points" => Route::CoursePoints,
             "/api/notebook" => Route::Notebook,
+            "/api/dawn-attendance" => Route::DawnAttendance,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/admin" => Route::Admin,
             path if WRITE_PATHS.contains(&path) || admin_accounts::PATHS.contains(&path) => {
@@ -565,7 +568,12 @@ async fn authorized(
     };
     let snapshot_read = matches!(
         route,
-        Route::Me | Route::Notebook | Route::Admin | Route::StudentAttendance | Route::Groups
+        Route::Me
+            | Route::Notebook
+            | Route::DawnAttendance
+            | Route::Admin
+            | Route::StudentAttendance
+            | Route::Groups
     );
     let tx = if snapshot_read {
         client
@@ -690,6 +698,9 @@ async fn authorized(
             }
             tx.commit().await?;
             return Ok(telegram_conversations::read(&**client, &parts.method, &parts.uri).await?);
+        }
+        Route::DawnAttendance if !grant.is_student() && grant.can_read() => {
+            crate::public_attendance::private(&tx, &grant).await?
         }
         Route::Notebook if !grant.is_student() && grant.can_read() => {
             let gzip = accepts_gzip(headers);

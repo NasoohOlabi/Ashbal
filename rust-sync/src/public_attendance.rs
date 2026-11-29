@@ -40,7 +40,7 @@ WITH course AS MATERIALIZED (
 ), latest_day AS (
     SELECT max(day) AS day FROM latest WHERE status IN ('present', 'early', 'late')
 ), timing AS (
-    SELECT t.present_days, min(s.received_at) AS arrived_at
+    SELECT t.enrollment_id, t.present_days, min(s.received_at) AS arrived_at
     FROM totals t CROSS JOIN latest_day d
     LEFT JOIN latest l ON l.enrollment_id = t.enrollment_id AND l.day = d.day
       AND l.status IN ('present', 'early', 'late')
@@ -49,15 +49,44 @@ WITH course AS MATERIALIZED (
       AND (s.received_at AT TIME ZONE 'Asia/Damascus')::date::text = s.day
     GROUP BY t.enrollment_id, t.present_days
 )
-SELECT rank() OVER (ORDER BY present_days DESC, arrived_at ASC NULLS LAST) AS rank, present_days
-FROM timing ORDER BY present_days DESC, arrived_at ASC NULLS LAST LIMIT 10
+SELECT rank() OVER (ORDER BY t.present_days DESC, t.arrived_at ASC NULLS LAST) AS rank, t.present_days, ce.student_id::text
+FROM timing t JOIN course_enrollments ce ON ce.id = t.enrollment_id
+ORDER BY t.present_days DESC, t.arrived_at ASC NULLS LAST, ce.student_id LIMIT 10
 "#;
+
+const NAMES_QUERY: &str = "SELECT id::text, name FROM students WHERE id::text = ANY($1) AND active AND ($2 OR teacher_id::text = $3)";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Score {
     rank: i64,
     present_days: i64,
+}
+
+pub(crate) async fn private(
+    tx: &tokio_postgres::Transaction<'_>,
+    grant: &crate::access::Grant,
+) -> Result<serde_json::Value, tokio_postgres::Error> {
+    let rows = tx.query(QUERY, &[]).await?;
+    let ids: Vec<String> = rows.iter().map(|row| row.get(2)).collect();
+    let names = tx
+        .query(NAMES_QUERY, &[&ids, &grant.is_admin(), &grant.id()])
+        .await?;
+    let names: std::collections::HashMap<String, String> =
+        names.iter().map(|row| (row.get(0), row.get(1))).collect();
+    let attendance: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let id: String = row.get(2);
+            let mut score =
+                json!({"rank": row.get::<_, i64>(0), "presentDays": row.get::<_, i64>(1)});
+            if let Some(name) = names.get(&id) {
+                score["displayName"] = json!(name);
+            }
+            score
+        })
+        .collect();
+    Ok(json!({"attendance": attendance}))
 }
 
 #[derive(Default)]
@@ -119,13 +148,13 @@ mod tests {
         tokio::spawn(connection);
         client.batch_execute(r#"
             CREATE TEMP TABLE courses (id int, name text);
-            CREATE TEMP TABLE students (id int, active boolean);
+            CREATE TEMP TABLE students (id int, active boolean, name text, teacher_id int);
             CREATE TEMP TABLE course_enrollments (id int, course_id int, student_id int, active boolean);
             CREATE TEMP TABLE events (id text, sequence bigint GENERATED ALWAYS AS IDENTITY,
               enrollment_id int, student_id int, payload jsonb, payload_packed boolean,
               received_at timestamptz DEFAULT '2026-01-05 00:00:00+00');
             INSERT INTO courses VALUES (1, 'رجال الفجر'), (2, 'other');
-            INSERT INTO students SELECT n, n <> 17 FROM generate_series(1,18) n;
+            INSERT INTO students SELECT n, n <> 17, 'Student ' || n, CASE WHEN n = 1 THEN 7 ELSE 8 END FROM generate_series(1,18) n;
             INSERT INTO course_enrollments SELECT n, 1, n, n <> 18 FROM generate_series(1,18) n;
             INSERT INTO course_enrollments VALUES (100, 2, 1, true);
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
@@ -170,6 +199,37 @@ mod tests {
                 (5, 1)
             ]
         );
+        let ids: Vec<String> = client
+            .query(QUERY, &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.get(2))
+            .collect();
+        let admin_names = client
+            .query(NAMES_QUERY, &[&ids, &true, &"7"])
+            .await
+            .unwrap();
+        let teacher_names = client
+            .query(NAMES_QUERY, &[&ids, &false, &"7"])
+            .await
+            .unwrap();
+        assert_eq!(admin_names.len(), 10);
+        assert_eq!(teacher_names.len(), 1);
+        assert_eq!(teacher_names[0].get::<_, String>(1), "Student 1");
+        assert!(
+            client
+                .query(NAMES_QUERY, &[&ids, &false, &"9"])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let public = serde_json::to_value(Score {
+            rank: 1,
+            present_days: 3,
+        })
+        .unwrap();
+        assert_eq!(public, json!({"rank": 1, "presentDays": 3}));
         client.batch_execute(r#"
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at) VALUES
               ('replacement',5,5,'{"kind":"attendance","date":"2026-01-03","status":"late"}',true,'2026-01-02 23:45:00+00'),

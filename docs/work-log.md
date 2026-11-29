@@ -3156,3 +3156,13 @@ All nine hosted checks passed on `bca536c`. After the roster search update lande
 The owner asked to move the course switcher beside the logo and make the header thinner. The mobile attendance header now fits the logo, course and profile button into 72px. Long labels can truncate on one line, with the full name available in the menu and to assistive technology.
 
 Sixteen focused Chromium checks passed on desktop and emulated phones. They covered both languages, 320px and 390px header geometry, long labels, menu selection, touch targets and light and dark themes. These checks use synthetic records. The PR tracks hosted checks and deployment.
+
+## 2026-11-29 06:10 Asia/Damascus (UTC+03:00) - Show scoped racer names and animate the gallop
+
+The owner reported that the dawn race showed no names and the horses looked static on a phone. Signed-in administrators see racer names, and teachers see names for their active assigned students. The public response continues to contain ranks and totals. The four-pose gallop runs when a lane enters view or replay is pressed. Reduced motion holds the final positions.
+
+The two new Chromium regressions reproduced the static race and missing staff names on the previous build. The browser checks use synthetic students. The PR tracks Rust authorization, hosted verification and the exact Railway deployment.
+
+All 49 Rust tests passed. Against disposable PostgreSQL, the local Rust server and browser verified anonymous ranks, staff name scope, and denial for unsigned, forged, student, unapproved and revoked requests.
+
+`bun run verify:release` passed with 158 core and 319 browser tests. The synthetic Arabic phone recording shows the horse changing poses while moving left and settling at the finish.

@@ -340,7 +340,7 @@ test('attendance race handles empty and malformed public responses', async ({ pa
   await page.goto('/')
   const race = page.locator('.home-race')
   await expect(race.getByRole('status')).toHaveText('No attendance recorded yet.')
-  response = { attendance: [{ rank: 1, presentDays: 12, name: 'Private name' }] }
+  response = { attendance: [{ rank: 1, presentDays: 12, displayName: 'Private name' }] }
   await page.reload()
   await expect(race.getByRole('status')).toHaveText('Attendance is unavailable right now.')
   await expect(race).not.toContainText('Private name')
@@ -355,17 +355,18 @@ test('attendance race handles empty and malformed public responses', async ({ pa
   await expect(race.getByRole('status')).toHaveText('Attendance is unavailable right now.')
 })
 
-test('attendance race moves once and replay does not fetch again', async ({ page }) => {
+test('attendance racers gallop into view and replay without fetching again', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 180 })
   await page.addInitScript(() => localStorage.setItem('halaqa-theme', 'dark'))
   let requests = 0
   await page.route('**/api/public/dawn-attendance', (route) => {
     requests += 1
     return route.fulfill({
       json: {
-        attendance: [
-          { rank: 1, presentDays: 12 },
-          { rank: 2, presentDays: 6 },
-        ],
+        attendance: Array.from({ length: 10 }, (_, index) => ({
+          rank: index + 1,
+          presentDays: 12 - index,
+        })),
       },
     })
   })
@@ -373,12 +374,24 @@ test('attendance race moves once and replay does not fetch again', async ({ page
   await page.goto('/')
   const race = page.locator('.home-race')
   const horse = race.locator('.home-race-horse-position').first()
+  const sprite = horse.locator('.home-race-horse-sprite')
   const replay = race.getByRole('button', { name: 'Replay race' })
   await expect(race.getByRole('heading')).toHaveCSS('color', 'rgb(62, 69, 42)')
   await expect(replay).toBeVisible()
-  await race.scrollIntoViewIfNeeded()
+  await race.locator('.home-race-track').nth(4).scrollIntoViewIfNeeded()
   await expect(race).toHaveClass(/home-race-running/)
+  await expect(sprite).toBeVisible()
+  await sprite.evaluate((image: HTMLImageElement) => image.decode())
+  const readPose = () =>
+    sprite.evaluate((image) => {
+      const artwork = image.parentElement
+      if (!artwork) throw new Error('Missing horse artwork window')
+      return Math.round(image.getBoundingClientRect().left - artwork.getBoundingClientRect().left)
+    })
+  const pose = await readPose()
+  await expect.poll(readPose).not.toBe(pose)
   await expect(race).not.toHaveClass(/home-race-running/, { timeout: 5000 })
+  await expect(sprite).toBeHidden()
   const settled = await horse.evaluate((element) => element.getBoundingClientRect().x)
   const fitsDuringResize = await race.evaluate((board) => {
     board.style.width = '220px'
@@ -399,6 +412,45 @@ test('attendance race moves once and replay does not fetch again', async ({ page
     0,
   )
   expect(requests).toBe(1)
+})
+
+test('race shows scoped names for staff and anonymous scores on denied access', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const userId = '10000000-0000-4000-8000-000000000001'
+  const displayName = 'طالب الاختبار ذو الاسم الطويل للتحقق من التفاف النص'
+  const attendance = [
+    { rank: 1, presentDays: 12 },
+    { rank: 2, presentDays: 8 },
+  ]
+  let allowed = true
+  let privateRequests = 0
+  await mockSyntheticNotebook(page, { role: 'teacher' })
+  await page.route('**/api/public/dawn-attendance', (route) =>
+    route.fulfill({ json: { attendance } }),
+  )
+  await page.route('**/api/dawn-attendance', (route) => {
+    privateRequests += 1
+    expect(route.request().headers()['x-user-id']).toBe(userId)
+    return allowed
+      ? route.fulfill({ json: { attendance: [{ ...attendance[0], displayName }, attendance[1]] } })
+      : route.fulfill({ status: 403, json: { error: 'Forbidden' } })
+  })
+  await page.goto('/')
+  const race = page.locator('.home-race')
+  await expect(race.locator('.home-race-name')).toHaveText([displayName])
+  await expect(race.getByRole('progressbar')).toHaveCount(2)
+  await expect(race.locator('.home-race-horse-sprite:visible')).toHaveCount(0)
+  await mobileLayout(page)
+
+  allowed = false
+  await page.reload()
+  await expect.poll(() => privateRequests).toBeGreaterThanOrEqual(2)
+  await expect(race.getByRole('progressbar')).toHaveCount(2)
+  await expect(race).not.toContainText(displayName)
 })
 
 for (const { language, width, home, app } of [

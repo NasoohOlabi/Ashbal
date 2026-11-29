@@ -130,10 +130,6 @@ parity(
       expect(publicResponse.status).toBe(200)
       expect(publicResponse.headers.get('cache-control')).toBe('public, max-age=30')
       expect(await publicResponse.json()).toEqual({ attendance: [{ rank: 1, presentDays: 1 }] })
-      await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
-      await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])
-      await pool.query('DELETE FROM courses WHERE id = $1', [publicCourseId])
-
       const signIn = async (phone: string, userId: string, endpoint = origin) => {
         const response = await fetch(`${endpoint}/api/auth/sign-in/phone`, {
           method: 'POST',
@@ -150,6 +146,28 @@ parity(
       const teacher = await signIn('+12025550181', users[0])
       const admin = await signIn('+12025550182', users[1])
       const student = await signIn('+12025550183', users[2])
+      const namedRace = `${rust.origin}/api/dawn-attendance`
+      expect((await fetch(namedRace)).status).toBe(401)
+      expect((await fetch(namedRace, { headers: student })).status).toBe(403)
+      expect(
+        (await fetch(namedRace, { headers: { ...teacher, 'x-user-id': users[1] } })).status,
+      ).toBe(401)
+      for (const headers of [admin, teacher]) {
+        const response = await fetch(namedRace, { headers })
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toContain('no-store')
+        expect(await response.json()).toEqual({
+          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic learner' }],
+        })
+      }
+      await pool.query('UPDATE students SET teacher_id = NULL WHERE id = $1', [studentId])
+      const unassigned = await fetch(namedRace, { headers: teacher })
+      expect(unassigned.status).toBe(200)
+      expect(await unassigned.json()).toEqual({ attendance: [{ rank: 1, presentDays: 1 }] })
+      await pool.query('UPDATE students SET teacher_id = $1 WHERE id = $2', [teacherId, studentId])
+      await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
+      await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])
+      await pool.query('DELETE FROM courses WHERE id = $1', [publicCourseId])
       // Conditional reads still check the current session, role and snapshot before 304.
       for (const [path, principal] of [
         ['/api/notebook', teacher],
