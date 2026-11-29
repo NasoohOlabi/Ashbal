@@ -3270,3 +3270,9 @@ The focused browser run passed 28 checks across desktop and emulated phones. Syn
 Two CI shards flagged the 14px attendance date against the workspace's 16px mobile input minimum. Kept the date at 16px and reduced the native date segments' horizontal padding. The full date and calendar icon fit at 320px and 390px in English and Arabic, and the search remains wider at both widths.
 
 The focused attendance and mobile layout scenarios passed on desktop and emulated phones. The separate course drag check failed once in hosted CI, then passed six focused local repetitions and the next hosted run. The local release gate passed with 330 browser tests before integrating the homepage change. Hosted validation reruns on the combined commit.
+
+## 2026-11-29 17:37 Asia/Damascus (UTC+03:00) - Add profile photo capture and icons
+
+The owner asked for a camera option and icons on the profile settings screen. The camera icon requests the phone's front camera, and the image and trash icons choose and remove a photo. The three controls have localized accessible names and tooltips. Captured images use the existing resize, preview and save flow.
+
+The eight focused Playwright cases passed on desktop and emulated phones. They verified the camera picker and a distinct synthetic capture, cancel behavior, save and reload for each role, removal, and English and Arabic layout. Physical camera capture and live Auth persistence remain unverified. The delivery PR records the release gate and Railway verification.

@@ -1,6 +1,7 @@
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { useEffect, useRef, useState } from 'react'
-import { UserRound } from 'lucide-react'
+import { Camera, ImagePlus, Trash2, UserRound } from 'lucide-react'
+import type { ChangeEvent } from 'react'
 import { useLanguage } from './useLanguage'
 import { returnToParent } from './queryState'
 import type { Profile } from './ProfileMenu'
@@ -53,6 +54,28 @@ export function ProfileSettings({
     },
     [],
   )
+  async function selectImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    const generation = ++imageGeneration.current
+    setError('')
+    setSaved(false)
+    setPreparing(true)
+    try {
+      const result = await prepareImage(file)
+      if (imageGeneration.current === generation) setImage(result)
+    } catch {
+      if (imageGeneration.current === generation)
+        setError(
+          ar
+            ? 'اختر صورة PNG أو JPEG أو WebP بحجم لا يتجاوز ٨ ميغابايت.'
+            : 'Choose a PNG, JPEG or WebP image up to 8 MB.',
+        )
+    } finally {
+      if (imageGeneration.current === generation) setPreparing(false)
+    }
+  }
   const form = (
     <section className="profile-settings panel">
       <form
@@ -85,40 +108,33 @@ export function ProfileSettings({
             )}
           </div>
           <div>
-            <label className="secondary profile-upload">
-              {ar ? 'اختيار صورة' : 'Choose photo'}
+            <label className="secondary profile-upload" title={ar ? 'اختيار صورة' : 'Choose photo'}>
+              <ImagePlus size={20} aria-hidden="true" />
               <input
+                aria-label={ar ? 'اختيار صورة' : 'Choose photo'}
                 disabled={busy}
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
-                onChange={async (event) => {
-                  const file = event.target.files?.[0]
-                  event.target.value = ''
-                  if (!file) return
-                  const generation = ++imageGeneration.current
-                  setError('')
-                  setSaved(false)
-                  setPreparing(true)
-                  try {
-                    const result = await prepareImage(file)
-                    if (imageGeneration.current === generation) setImage(result)
-                  } catch {
-                    if (imageGeneration.current === generation)
-                      setError(
-                        ar
-                          ? 'اختر صورة PNG أو JPEG أو WebP بحجم لا يتجاوز ٨ ميغابايت.'
-                          : 'Choose a PNG, JPEG or WebP image up to 8 MB.',
-                      )
-                  } finally {
-                    if (imageGeneration.current === generation) setPreparing(false)
-                  }
-                }}
+                onChange={selectImage}
+              />
+            </label>
+            <label className="secondary profile-upload" title={ar ? 'التقاط صورة' : 'Take photo'}>
+              <Camera size={20} aria-hidden="true" />
+              <input
+                aria-label={ar ? 'التقاط صورة' : 'Take photo'}
+                disabled={busy}
+                type="file"
+                accept="image/*"
+                capture="user"
+                onChange={selectImage}
               />
             </label>
             {(image || preparing) && (
               <button
                 type="button"
-                className="secondary"
+                className="secondary profile-photo-action"
+                aria-label={ar ? 'إزالة الصورة' : 'Remove photo'}
+                title={ar ? 'إزالة الصورة' : 'Remove photo'}
                 disabled={busy}
                 onClick={() => {
                   imageGeneration.current++
@@ -127,7 +143,7 @@ export function ProfileSettings({
                   setSaved(false)
                 }}
               >
-                {ar ? 'إزالة الصورة' : 'Remove photo'}
+                <Trash2 size={20} aria-hidden="true" />
               </button>
             )}
           </div>

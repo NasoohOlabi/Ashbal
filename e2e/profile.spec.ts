@@ -92,32 +92,56 @@ for (const role of ['administrator', 'teacher', 'student']) {
     await expect(page.getByRole('heading', { name: 'Profile settings' })).toBeVisible()
     await expectMobileBack(page, role === 'student' ? 'Back to my attendance' : 'Back to workspace')
     await page.getByLabel('Name', { exact: true }).fill('Updated User')
-    await page.locator('input[type=file]').setInputFiles({
+    await page.getByLabel('Choose photo').setInputFiles({
       name: 'invalid.txt',
       mimeType: 'text/plain',
       buffer: Buffer.from('not an image'),
     })
     await expect(page.getByRole('alert')).toContainText('Choose a PNG')
-    const png = await page.evaluate(() => {
+    const photos = await page.evaluate(() => {
       const canvas = document.createElement('canvas')
       canvas.width = 2
       canvas.height = 2
-      return canvas.toDataURL('image/png').split(',')[1]
+      const upload = canvas.toDataURL('image/png').split(',')[1]
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Could not create a synthetic photo')
+      context.fillStyle = '#66714d'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      return { upload, capture: canvas.toDataURL('image/png').split(',')[1] }
     })
-    await page.locator('input[type=file]').setInputFiles({
+    await page.getByLabel('Choose photo').setInputFiles({
       name: 'portrait.png',
       mimeType: 'image/png',
-      buffer: Buffer.from(png, 'base64'),
+      buffer: Buffer.from(photos.upload, 'base64'),
     })
-    await expect(page.locator('.profile-photo img')).toBeVisible()
+    const preview = page.locator('.profile-photo img')
+    await expect(preview).toBeVisible()
+    const uploadedImage = await preview.getAttribute('src')
+    if (!uploadedImage) throw new Error('Missing uploaded photo')
+    const camera = page.getByLabel('Take photo')
+    await expect(camera).toHaveAttribute('accept', 'image/*')
+    await expect(camera).toHaveAttribute('capture', 'user')
+    await camera.dispatchEvent('cancel')
+    await expect(preview).toHaveAttribute('src', uploadedImage)
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), camera.click()])
+    await chooser.setFiles({
+      name: 'capture.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(photos.capture, 'base64'),
+    })
+    await expect(preview).not.toHaveAttribute('src', uploadedImage)
+    const capturedImage = await preview.getAttribute('src')
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByRole('status')).toContainText('Profile saved')
     expect(name).toBe('Updated User')
     expect(image).toMatch(/^data:image\/jpeg;base64,/)
+    expect(image).toBe(capturedImage)
     await page.reload()
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Updated User')
-    await expect(page.locator('.profile-photo img')).toBeVisible()
-    await page.getByRole('button', { name: 'Remove photo' }).click()
+    await expect(preview).toHaveAttribute('src', image ?? '')
+    const remove = page.getByRole('button', { name: 'Remove photo' })
+    await expect(remove.locator('svg')).toBeVisible()
+    await remove.click()
     failNext = true
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByRole('alert')).toContainText('Could not save')
@@ -129,6 +153,11 @@ for (const role of ['administrator', 'teacher', 'student']) {
     if (role === 'administrator') {
       await mkdir('.artifacts/verification', { recursive: true })
       await page.setViewportSize({ width: 1280, height: 900 })
+      for (const label of ['Choose photo', 'Take photo']) {
+        const box = await page.getByTitle(label, { exact: true }).boundingBox()
+        expect(box?.width).toBeGreaterThanOrEqual(44)
+        expect(box?.height).toBeGreaterThanOrEqual(44)
+      }
       await page.screenshot({ path: '.artifacts/verification/profile-settings-desktop.png' })
       await page.getByRole('button', { name: 'Profile', exact: true }).click()
       await page.screenshot({ path: '.artifacts/verification/profile-menu-desktop.png' })
@@ -142,6 +171,12 @@ for (const role of ['administrator', 'teacher', 'student']) {
       await page.setViewportSize({ width: 320, height: 800 })
       await page.screenshot({ path: '.artifacts/verification/profile-menu-arabic-dark-phone.png' })
       await page.keyboard.press('Escape')
+      for (const label of ['اختيار صورة', 'التقاط صورة']) {
+        await expect(page.getByLabel(label)).toBeVisible()
+        const box = await page.getByTitle(label, { exact: true }).boundingBox()
+        expect(box?.width).toBeGreaterThanOrEqual(44)
+        expect(box?.height).toBeGreaterThanOrEqual(44)
+      }
       await page.screenshot({
         path: '.artifacts/verification/profile-settings-arabic-dark-phone.png',
       })

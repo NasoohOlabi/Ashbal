@@ -803,9 +803,15 @@
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+.profile-upload,
+.profile-photo-action {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
 .profile-upload {
-  display: inline-flex;
-  align-items: center;
   cursor: pointer;
   position: relative;
   overflow: hidden;
