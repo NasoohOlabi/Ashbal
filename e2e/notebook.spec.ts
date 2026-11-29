@@ -156,11 +156,18 @@ test('individual marks persist across student navigation and can be corrected', 
   await page.goto('/?page=app')
   await page.getByRole('button', { name: /Continue attendance.*2/i }).click()
   const roster = page.getByRole('region', { name: 'Attendance list' })
-  const filter = page.getByRole('combobox', { name: 'Attendance records' })
-  await expect(filter).toHaveText('Without records')
-  await expect(roster.getByLabel('Attendance for أحمد')).toHaveCount(0)
+  const filter = page.getByRole('button', { name: 'Filter options' })
   await filter.click()
-  await page.getByRole('option', { name: 'All students' }).click()
+  await expect(page.getByRole('button', { name: 'Unmarked' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(roster.getByLabel('Attendance for أحمد')).toHaveCount(0)
+  await page.getByRole('button', { name: 'All', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Filter options' })
+    .getByRole('button', { name: 'Close' })
+    .click()
   const omar = roster.getByRole('button', { name: 'Omar', exact: true })
   await page
     .getByLabel('Attendance for Omar')

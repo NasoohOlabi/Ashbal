@@ -161,19 +161,12 @@ for (const language of ['en', 'ar']) {
     await expect(page.locator('.workspace-count')).toHaveCount(0)
     await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()
-    const filter = page.getByRole('combobox', { name: ar ? 'سجلات الحضور' : 'Attendance records' })
+    const filter = page.getByRole('button', { name: ar ? 'خيارات التصفية' : 'Filter options' })
     const date = page.getByLabel(ar ? 'تاريخ الجلسة' : 'Session date')
-    const all = ar ? 'كل الطلاب' : 'All students'
-    const withRecords = ar ? 'لديهم سجلات' : 'With records'
-    const withoutRecords = ar ? 'بلا سجلات' : 'Without records'
-    await expect(filter).toHaveText(all)
-    const dateBox = await date.boundingBox()
-    const filterBox = await filter.boundingBox()
-    if (!dateBox || !filterBox) throw new Error('Missing session date or attendance filter')
-    expect(filterBox.height).toBeGreaterThanOrEqual(44)
-    expect(Math.abs(dateBox.y + dateBox.height - filterBox.y - filterBox.height)).toBeLessThan(2)
-    if (ar) expect(filterBox.x + filterBox.width).toBeLessThanOrEqual(dateBox.x)
-    else expect(dateBox.x + dateBox.width).toBeLessThanOrEqual(filterBox.x)
+    const all = ar ? 'الكل' : 'All'
+    const withRecords = ar ? 'تم التسجيل' : 'Marked'
+    const withoutRecords = ar ? 'لم يُسجَّل' : 'Unmarked'
+    await expect(filter).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
       page.viewportSize()?.width,
     )
@@ -261,32 +254,77 @@ for (const language of ['en', 'ar']) {
       await search.blur()
       await page.evaluate(() => window.scrollTo(0, 480))
       await expect.poll(async () => (await search.boundingBox())?.y).toBeLessThan(48)
+      await page.setViewportSize({ width: 320, height: 450 })
     }
 
     await filter.click()
-    await expect(page.getByRole('option')).toHaveCount(3)
-    await expect(page.getByRole('option', { name: all })).toHaveAttribute('aria-selected', 'true')
-    const popup = page.getByRole('listbox')
+    const popup = page.getByRole('dialog', { name: ar ? 'خيارات التصفية' : 'Filter options' })
+    const clearFilters = popup.getByRole('button', { name: ar ? 'مسح التصفية' : 'Clear filters' })
+    const choices = popup.getByRole('group', {
+      name: ar ? 'حالة التسجيل' : 'Recording status',
+    })
+    await expect(choices.getByRole('button')).toHaveCount(3)
+    await expect(choices.getByRole('button', { name: all, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    if (mobile && ar) {
+      await mkdir('.artifacts/verification', { recursive: true })
+      await page.screenshot({
+        path: '.artifacts/verification/attendance-filters-ar-320.png',
+        scale: 'css',
+      })
+    }
     const popupBox = await popup.boundingBox()
     if (!popupBox) throw new Error('Missing attendance filter choices')
     expect(popupBox.x).toBeGreaterThanOrEqual(0)
     expect(popupBox.x + popupBox.width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0)
-    await mkdir('.artifacts/verification', { recursive: true })
-    await page.screenshot({
-      path: `.artifacts/verification/attendance-records-${language}-${testInfo.project.name}.png`,
-      scale: 'css',
-    })
-    await page.getByRole('option', { name: withoutRecords }).click()
+    const addBox = await popup.locator('.sort-add').boundingBox()
+    const clearBox = await clearFilters.boundingBox()
+    if (!addBox || !clearBox) throw new Error('Missing attendance filter actions')
+    expect(Math.abs(addBox.y + addBox.height / 2 - clearBox.y - clearBox.height / 2)).toBeLessThan(
+      2,
+    )
+    for (const choice of await choices.getByRole('button').all()) {
+      expect((await choice.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    }
+    await choices.getByRole('button', { name: withoutRecords }).click()
+    await expect(popup).toBeVisible()
+    await expect(filter.locator('.table-control-count')).toHaveText('1')
+    await popup
+      .getByLabel(ar ? 'إضافة تصفية' : 'Add filter')
+      .selectOption({ label: ar ? 'الطالب' : 'Student' })
+    await popup
+      .getByRole('searchbox', { name: ar ? 'تصفية الطالب' : 'Filter Student' })
+      .fill(names[3])
+    await expect(filter.locator('.table-control-count')).toHaveText('2')
+    await expect(attendance(names[3])).toBeVisible()
+    await expect(page.getByRole('group', { name: groupLabel })).toHaveCount(1)
+    await clearFilters.click()
+    await expect(filter.locator('.table-control-count')).toHaveCount(0)
+    await expect(choices.getByRole('button', { name: all, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await choices.getByRole('button', { name: withoutRecords }).click()
+    await popup.getByRole('button', { name: ar ? 'إغلاق' : 'Close' }).click()
     await search.fill(term)
     await expect(attendance(names[1])).toHaveCount(0)
     await expect(attendance(names[3])).toBeVisible()
 
-    await filter.press('Enter')
-    await page.getByRole('option', { name: withRecords }).click()
+    await filter.click()
+    await choices.getByRole('button', { name: withRecords, exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(popup).toBeHidden()
     await expect(attendance(names[1])).toBeVisible()
     await expect(attendance(names[3])).toHaveCount(0)
     await page.reload()
-    await expect(filter).toHaveText(withRecords)
+    await filter.click()
+    await expect(choices.getByRole('button', { name: withRecords, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await popup.getByRole('button', { name: ar ? 'إغلاق' : 'Close' }).click()
     await expect(attendance(names[1])).toBeVisible()
     await expect(attendance(names[3])).toHaveCount(0)
 
@@ -299,10 +337,24 @@ for (const language of ['en', 'ar']) {
     await expect(attendance(names[1])).toHaveCount(0)
 
     await filter.click()
-    await page.getByRole('option', { name: all }).click()
+    await choices.getByRole('button', { name: all, exact: true }).click()
+    await popup.getByRole('button', { name: ar ? 'إغلاق' : 'Close' }).click()
     await expect(attendance(names[1])).toBeVisible()
     await expect(attendance(names[3])).toBeVisible()
     await expect(present).toHaveAttribute('aria-pressed', 'false')
+
+    await search.fill(names[2])
+    await filter.click()
+    await choices.getByRole('button', { name: withoutRecords }).click()
+    await page.keyboard.press('Escape')
+    const lastMark = attendance(names[2]).getByRole('button', {
+      name: ar ? 'حاضر' : 'present',
+      exact: true,
+    })
+    await expect(page.getByRole('group', { name: groupLabel })).toHaveCount(1)
+    await lastMark.press('Space')
+    await expect(lastMark).toHaveCount(0)
+    await expect(filter).toBeFocused()
 
     await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(

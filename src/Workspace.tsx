@@ -1,9 +1,7 @@
 import { DawnReport } from './DawnReport'
 import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
-import { CSPProvider } from '@base-ui/react/csp-provider'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
-import { Select } from '@base-ui/react/select'
 import { GroupedRoster } from './GroupedRoster'
 import { RowActions } from './RowActions'
 import { PhoneNumber } from './PhoneNumber'
@@ -17,8 +15,6 @@ import {
   BookOpen,
   Cake,
   ChevronRight,
-  ChevronDown,
-  Check,
   CircleCheck,
   CircleMinus,
   ClipboardCheck,
@@ -1571,11 +1567,6 @@ function AttendanceView({
   const query = useQueryState()
   const [recordFilter, setRecordFilter] = useState(query.attendanceRecords)
   const showWithoutRecords = query.attendanceRecords === 'without'
-  const recordOptions = [
-    { value: 'all', label: language === 'ar' ? 'كل الطلاب' : 'All students' },
-    { value: 'with', label: language === 'ar' ? 'لديهم سجلات' : 'With records' },
-    { value: 'without', label: language === 'ar' ? 'بلا سجلات' : 'Without records' },
-  ] satisfies { value: typeof query.attendanceRecords; label: string }[]
   const [retainedRows, setRetainedRows] = useState<
     Partial<Record<string, { status: Status; exiting: boolean }>>
   >({})
@@ -1750,7 +1741,14 @@ function AttendanceView({
           </form>
         )}
       </dialog>
-      <TableToolbar model={candidates.length ? attendanceTable : undefined}>
+      <TableToolbar
+        model={candidates.length ? attendanceTable : undefined}
+        recording={{
+          value: query.attendanceRecords,
+          onChange: (value) =>
+            setQuery({ attendanceRecords: value === 'all' ? '' : value, unmarked: '' }, true),
+        }}
+      >
         <h1 className="title">
           {courseName === dawnCourseName && (
             <img className="attendance-dawn-lantern" src={dawnLantern} alt="" aria-hidden="true" />
@@ -1812,48 +1810,6 @@ function AttendanceView({
             }}
           />
         </label>
-        {candidates.length > 0 && (
-          <Select.Root
-            items={recordOptions}
-            modal={false}
-            value={query.attendanceRecords}
-            onValueChange={(value) => {
-              if (value)
-                setQuery({ attendanceRecords: value === 'all' ? '' : value, unmarked: '' }, true)
-            }}
-          >
-            <Select.Trigger
-              className="secondary attendance-record-filter"
-              aria-label={language === 'ar' ? 'سجلات الحضور' : 'Attendance records'}
-            >
-              <Select.Value />
-              <Select.Icon>
-                <ChevronDown size={14} aria-hidden="true" />
-              </Select.Icon>
-            </Select.Trigger>
-            <CSPProvider disableStyleElements>
-              <Select.Portal>
-                <Select.Positioner
-                  align="end"
-                  alignItemWithTrigger={false}
-                  sideOffset={4}
-                  className="attendance-filter-positioner"
-                >
-                  <Select.Popup className="attendance-filter-popup">
-                    {recordOptions.map(({ value, label }) => (
-                      <Select.Item key={value} value={value} className="attendance-filter-item">
-                        <Select.ItemText>{label}</Select.ItemText>
-                        <Select.ItemIndicator>
-                          <Check size={16} aria-hidden="true" />
-                        </Select.ItemIndicator>
-                      </Select.Item>
-                    ))}
-                  </Select.Popup>
-                </Select.Positioner>
-              </Select.Portal>
-            </CSPProvider>
-          </Select.Root>
-        )}
       </div>
       {!candidates.length ? (
         <Empty
