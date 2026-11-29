@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { Pool } from 'pg'
+import { io } from 'socket.io-client'
 import { expect, test } from 'vitest-runner'
 import { z } from 'zod'
 import { createIdentity } from './integration-identity'
@@ -141,6 +142,126 @@ integration(
         .find((value) => value.startsWith('better-auth.session_token='))
         ?.split(';')[0]
       if (!cookie) throw new Error('The Better Auth session cookie was missing')
+      // A native desktop grant is restricted to open course names and rotates on refresh.
+      const course = crypto.randomUUID()
+      await pool.query(
+        "INSERT INTO courses (id, name, open) VALUES ($1, 'Synthetic desktop course', true)",
+        [course],
+      )
+      try {
+        const verifier = randomBytes(32).toString('base64url')
+        const resource = legacy.origin + '/api/auth/oauth2/userinfo'
+        const redirect = 'http://127.0.0.1:39386/oauth/ashbal/callback'
+        const authorize = new URL('/api/auth/oauth2/authorize', native.origin)
+        authorize.search = new URLSearchParams({
+          client_id: 'ashbal-attendance-app',
+          response_type: 'code',
+          redirect_uri: redirect,
+          scope: 'identity attendance:courses',
+          resource,
+          state: 'synthetic-state',
+          code_challenge_method: 'S256',
+          code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        }).toString()
+        const prompt = await fetch(authorize, { headers: { accept: 'application/json', cookie } })
+        const consent = new URL(redirectSchema.parse(await prompt.json()).url, native.origin)
+        const approved = await json(
+          native.origin,
+          '/api/auth/oauth2/consent',
+          { accept: true, oauth_query: consent.search.slice(1) },
+          { origin: legacy.origin, cookie, 'x-user-id': user },
+        )
+        const code = new URL(redirectSchema.parse(await approved.json()).url).searchParams.get(
+          'code',
+        )
+        if (!code) throw new Error('Missing desktop authorization code')
+        const issued = await form(native.origin, 'token', {
+          client_id: 'ashbal-attendance-app',
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirect,
+          resource,
+          code_verifier: verifier,
+        })
+        expect(issued.status).toBe(200)
+        const grant = tokenSchema.parse(await issued.json())
+        const headers = { authorization: `Bearer ${grant.access_token}` }
+        const socket = io(native.origin, {
+          auth: { token: grant.access_token },
+          extraHeaders: { authorization: `Bearer ${grant.access_token}` },
+          transports: ['websocket'],
+          reconnection: false,
+        })
+        try {
+          await new Promise<void>((resolve, reject) => {
+            socket.once('connect', () => resolve())
+            socket.once('connect_error', reject)
+          })
+          expect(socket.connected).toBe(true)
+        } finally {
+          socket.disconnect()
+        }
+        const invalidSocket = io(native.origin, {
+          auth: { token: 'invalid' },
+          extraHeaders: { authorization: 'Bearer invalid' },
+          transports: ['websocket'],
+          reconnection: false,
+        })
+        try {
+          await new Promise<void>((resolve, reject) => {
+            invalidSocket.once('connect', () =>
+              reject(new Error('Invalid desktop token connected')),
+            )
+            invalidSocket.once('connect_error', () => resolve())
+          })
+        } finally {
+          invalidSocket.disconnect()
+        }
+        const identity = await fetch(native.origin + '/api/auth/oauth2/userinfo', { headers })
+        expect(await identity.json()).toMatchObject({
+          sub: user,
+          courses: expect.arrayContaining([{ id: course, name: 'Synthetic desktop course' }]),
+        })
+        const courses = await fetch(native.origin + '/api/auth/oauth2/attendance-courses', {
+          headers,
+        })
+        expect(await courses.json()).toMatchObject({
+          courses: expect.arrayContaining([{ id: course, name: 'Synthetic desktop course' }]),
+        })
+        await pool.query('UPDATE courses SET open=false WHERE id=$1', [course])
+        const closed = await fetch(native.origin + '/api/auth/oauth2/attendance-courses', {
+          headers,
+        })
+        expect((await closed.json()).courses).not.toContainEqual({
+          id: course,
+          name: 'Synthetic desktop course',
+        })
+        const refreshFields = {
+          client_id: 'ashbal-attendance-app',
+          grant_type: 'refresh_token',
+          refresh_token: grant.refresh_token,
+          resource,
+        }
+        const renewed = await form(native.origin, 'token', refreshFields)
+        expect(renewed.status).toBe(200)
+        const rotated = tokenSchema.parse(await renewed.json())
+        expect(rotated.refresh_token).not.toBe(grant.refresh_token)
+        await pool.query('UPDATE app_accounts SET active=false WHERE auth_user_id=$1', [user])
+        expect(
+          (
+            await form(native.origin, 'token', {
+              ...refreshFields,
+              refresh_token: rotated.refresh_token,
+            })
+          ).status,
+        ).toBe(400)
+        expect(
+          (await fetch(native.origin + '/api/auth/oauth2/attendance-courses', { headers })).status,
+        ).toBe(401)
+      } finally {
+        await pool.query('UPDATE app_accounts SET active=true WHERE auth_user_id=$1', [user])
+        await pool.query('DELETE FROM courses WHERE id=$1', [course])
+      }
       for (const [issuerOrigin, redeemOrigin] of [
         [legacy.origin, native.origin],
         [native.origin, legacy.origin],
@@ -274,6 +395,12 @@ integration(
           await pool.query(`DELETE FROM neon_auth."${table}" WHERE "clientId" = ANY($1)`, [clients])
         }
         if (user) {
+          for (const table of ['oauthAccessToken', 'oauthRefreshToken', 'oauthConsent']) {
+            await pool.query(
+              `DELETE FROM neon_auth."${table}" WHERE "userId"=$1 AND "clientId"=$2`,
+              [user, 'ashbal-attendance-app'],
+            )
+          }
           await pool.query('DELETE FROM app_accounts WHERE auth_user_id=$1', [user])
           await pool.query('DELETE FROM teachers WHERE id=$1', [teacher])
           await pool.query('DELETE FROM neon_auth."user" WHERE id=$1', [user])

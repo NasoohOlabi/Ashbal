@@ -153,11 +153,12 @@ pub(crate) async fn policy(
     };
     let identity = format!("{}/oauth2/userinfo", app.issuer);
     if client_id == oauth_client::ATTENDANCE {
-        if resources != [identity.as_str()] || scopes != ["identity"] {
+        if resources != [identity.as_str()] || !oauth_client::attendance_scopes(scopes) {
             return Err(invalid());
         }
         result.access_ttl = 300;
     } else if scopes.iter().any(|scope| scope == "identity")
+        || scopes.iter().any(|scope| scope == "attendance:courses")
         || resources.iter().any(|resource| resource == &identity)
     {
         return Err(invalid());
@@ -195,6 +196,9 @@ pub(crate) async fn policy(
             result.refresh_ttl = result.refresh_ttl.min(ttl);
         }
         result.dpop |= row.get::<_, bool>(3);
+    }
+    if client_id == oauth_client::ATTENDANCE && result.scopes != scopes {
+        return Err(Error::bad("invalid_scope", "Requested scope is unavailable"));
     }
     Ok(result)
 }
@@ -693,7 +697,7 @@ async fn from_code(
     if client.client_id == oauth_client::ATTENDANCE
         && !crate::access::load(&tx, &verification.user_id)
             .await?
-            .is_some_and(|grant| !grant.requires_setup())
+            .is_some_and(|grant| !grant.requires_setup() && (!scopes.iter().any(|scope| scope == "attendance:courses") || (!grant.is_student() && grant.can_read())))
     {
         return Err(invalid_grant());
     }
@@ -714,7 +718,7 @@ async fn from_code(
         refresh_resources: original.unwrap_or(resources),
         confirmation,
         refresh: client.allows_grant("refresh_token")
-            && scopes.iter().any(|scope| scope == "offline_access"),
+            && (scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && scopes.iter().any(|scope| scope == "attendance:courses"))),
         policy,
     }
     .save(&*tx)
@@ -825,7 +829,10 @@ async fn from_refresh(
         confirmation.as_ref().and_then(oauth_dpop::jkt),
     )?;
     let confirmation = reserve_proof(&*tx, proof).await?;
-    let refresh = prior_scopes.iter().any(|scope| scope == "offline_access");
+    if client.client_id == oauth_client::ATTENDANCE && !crate::access::load(&tx, &user).await?.is_some_and(|grant| !grant.requires_setup() && !grant.is_student() && grant.can_read()) {
+        return Err(invalid_grant());
+    }
+    let refresh = prior_scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && prior_scopes.iter().any(|scope| scope == "attendance:courses"));
     if refresh {
         tx.execute(r#"UPDATE neon_auth."oauthRefreshToken" SET revoked=now(), "rotatedAt"=now() WHERE id=$1::text::uuid"#, &[&refresh_id]).await?;
     }
@@ -1021,7 +1028,7 @@ pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Va
         serde_json::from_value(row.get("resources")).map_err(|_| Error::Internal)?;
     let confirmation: Option<Value> = row.get("confirmation");
     if client != oauth_client::ATTENDANCE
-        || scopes != ["identity"]
+        || !oauth_client::attendance_scopes(&scopes)
         || resources != [resource.as_str()]
         || confirmation.is_some()
     {
@@ -1055,7 +1062,43 @@ pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Va
         )
         .await?
         .get(0);
-    let result = json!({"sub": user, "name": name});
+    let mut result = json!({"sub": user, "name": name});
+    if scopes.iter().any(|scope| scope == "attendance:courses") {
+        if grant.is_student() || !grant.can_read() { return Ok(None); }
+        result["courses"] = desktop_course_list(&tx, &grant).await?;
+    }
     tx.commit().await?;
     Ok(Some(result))
+}
+
+// The desktop stream and HTTP read share the same current authorization check.
+pub(crate) async fn attendance_courses(pool: &deadpool_postgres::Pool, issuer: &str, headers: &HeaderMap, include_courses: bool) -> Result<Option<(Value, i64)>, Error> {
+    let Ok(Some(value)) = oauth_dpop::one_header(headers, "authorization", 4096) else { return Ok(None) };
+    let Some((scheme, token)) = oauth_dpop::authorization(value) else { return Ok(None) };
+    if !scheme.eq_ignore_ascii_case("Bearer") { return Ok(None) }
+    let mut db = pool.get().await.map_err(|_| Error::Internal)?;
+    let tx = db.transaction().await?;
+    let resource = format!("{issuer}/oauth2/userinfo");
+    let Some(row) = access_row(&*tx, &oauth::hash(token.as_bytes()), Some(&resource)).await? else { return Ok(None) };
+    let scopes: Vec<String> = serde_json::from_value(row.get("scopes")).map_err(|_| Error::Internal)?;
+    let resources: Vec<String> = serde_json::from_value(row.get("resources")).map_err(|_| Error::Internal)?;
+    if row.get::<_, String>("client") != oauth_client::ATTENDANCE || scopes != ["identity", "attendance:courses"] || resources != [resource.as_str()] || row.get::<_, Option<Value>>("confirmation").is_some() { return Ok(None) }
+    let available: bool = tx.query_one(r#"SELECT EXISTS (SELECT 1 FROM neon_auth."oauthResource" r JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false))"#, &[&resource, &oauth_client::ATTENDANCE]).await?.get(0);
+    if !available { return Ok(None) }
+    let user: String = row.get("user");
+    let Some(grant) = crate::access::load(&tx, &user).await? else { return Ok(None) };
+    if grant.requires_setup() || grant.is_student() || !grant.can_read() { return Ok(None) }
+    let courses = if include_courses { desktop_course_list(&tx, &grant).await? } else { Value::Null };
+    let expires = row.get("expires");
+    tx.commit().await?;
+    Ok(Some((courses, expires)))
+}
+
+async fn desktop_course_list(tx: &tokio_postgres::Transaction<'_>, grant: &crate::access::Grant) -> Result<Value, Error> {
+    let rows = if grant.is_admin() {
+        tx.query("SELECT id::text, name FROM courses WHERE open ORDER BY name,id", &[]).await?
+    } else {
+        tx.query("SELECT c.id::text, c.name FROM courses c WHERE c.open AND EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=$1::text::uuid AND s.active AND (EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id) OR (NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id)))) ORDER BY c.name,c.id", &[&grant.id()]).await?
+    };
+    Ok(json!(rows.iter().map(|row| json!({"id":row.get::<_, String>(0),"name":row.get::<_, String>(1)})).collect::<Vec<_>>()))
 }
