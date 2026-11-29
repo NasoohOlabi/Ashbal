@@ -28,7 +28,7 @@ pub(crate) async fn events(
     {
         return Err(InvalidData.into());
     }
-    let scope = if grant.is_admin() {
+    let scope = if grant.all_students() {
         "true"
     } else {
         "s.active AND s.teacher_id = $1::text::uuid"

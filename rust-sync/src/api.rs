@@ -495,7 +495,10 @@ async fn notebook_slice(
         ("history", None, course, student, before) => Scope::History(course, student, before),
         _ => return Err(Error::Invalid),
     };
-    if !grant.is_admin()
+    if matches!(scope, Scope::History(..)) && !grant.is_admin() {
+        return Err(Error::Forbidden);
+    }
+    if !grant.all_students()
         || !tx
             .query_one(
                 "SELECT EXISTS (SELECT 1 FROM events OFFSET 8000 LIMIT 1)",
@@ -622,9 +625,10 @@ async fn authorized(
         }
         tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&time, &id]).await?;
     }
-    let Some(grant) = access::load_with_lock(&tx, &subject, !snapshot_read).await? else {
+    let Some(mut grant) = access::load_with_lock(&tx, &subject, !snapshot_read).await? else {
         return Ok(error(StatusCode::FORBIDDEN, "Forbidden"));
     };
+    grant.enable_browser_scope();
     let allowed = !grant.requires_setup()
         && match route {
             Route::Notebook | Route::DawnReport => !grant.is_student() && grant.can_read(),
@@ -638,7 +642,7 @@ async fn authorized(
             .uri
             .path_and_query()
             .map_or(path, |target| target.as_str());
-        let row = tx.query_one("SELECT md5('ashbal-private-read-v2:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
+        let row = tx.query_one("SELECT md5('ashbal-private-read-v3:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
         let tag = format!("W/\"{}\"", row.get::<_, String>(0));
         if headers
             .get(header::IF_NONE_MATCH)

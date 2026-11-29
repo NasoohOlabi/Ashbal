@@ -83,17 +83,21 @@ import { teacherStudentUpdateSchema, type NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
 import { StudentMemorization } from './Memorization'
+import { TeacherStudentScope } from './TeacherStudentScope'
 
 type Projection = ReturnType<typeof projectEvents>
 type Save = (payloads: Payload[]) => Promise<boolean>
 
 const maximumBirthYear = new Date().getFullYear()
 
-function administratorNotebookFocus(
+function notebookFocus(
   query: ReturnType<typeof useQueryState>,
+  administrator: boolean,
 ): NotebookFocus | undefined {
   if (query.view === 'history' || (query.view === 'courses' && query.courseView === 'history'))
-    return { kind: 'history', course: query.course, student: query.student, before: query.before }
+    return administrator
+      ? { kind: 'history', course: query.course, student: query.student, before: query.before }
+      : undefined
   if (['student', 'memorization', 'record-pages'].includes(query.view) && query.student)
     return { kind: 'student', student: query.student }
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
@@ -209,7 +213,7 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
             neon={{ userId, teacher: account }}
             cached={cached}
             notebookView={!administratorSettings || Boolean(newStudentCourse)}
-            focus={administrator ? administratorNotebookFocus(query) : undefined}
+            focus={notebookFocus(query, administrator)}
           >
             {content}
           </StaffReplicaProvider>
@@ -322,7 +326,8 @@ function Notebook({
     (query.view === 'notebook' || query.view === 'student') &&
     tab === 'roster' &&
     !query.course
-  const includeInactive = fullRegister || (history && administrator)
+  const inactiveStudents = !administrator && tab === 'roster' && query.studentScope === 'inactive'
+  const includeInactive = fullRegister || (history && administrator) || inactiveStudents
   const baseProjection = useMemo(() => projectEvents(ledger.events), [ledger.events])
   const historyPage = ledger.focus?.kind === 'history' ? ledger.focus : undefined
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
@@ -351,20 +356,54 @@ function Notebook({
   }, [baseProjection, historyPage, selectedEnrollments, query.course])
   const activeStudents = new Set(activeEnrollments.map((entry) => entry.studentId))
   const enrolledStudents = new Set(selectedEnrollments.map((entry) => entry.studentId))
-  const courseStudents = ledger.roster.filter((student) =>
-    query.course
-      ? tab === 'dashboard' || tab === 'attendance' || tab === 'roster'
-        ? student.active && activeStudents.has(student.studentId)
-        : enrolledStudents.has(student.studentId)
-      : includeInactive || student.active,
+  const courseStudents = ledger.roster.filter((student) => {
+    if (inactiveStudents && student.active) return false
+    if (!query.course) return includeInactive || student.active
+    if (tab === 'dashboard' || tab === 'attendance' || (tab === 'roster' && !inactiveStudents))
+      return student.active && activeStudents.has(student.studentId)
+    return (
+      (administrator || includeInactive || student.active) &&
+      enrolledStudents.has(student.studentId)
+    )
+  })
+  const scopedStudents = courseStudents.filter(
+    (student) =>
+      administrator ||
+      inactiveStudents ||
+      query.studentScope === 'all' ||
+      student.teacherId === undefined ||
+      student.teacherId === access.id,
   )
-  const projected = { ...scopedProjection, students: courseStudents }
+  const searchBeyondGroup =
+    !administrator && (tab === 'roster' || tab === 'attendance') && !!query.q.trim()
+  const projected = {
+    ...scopedProjection,
+    students: searchBeyondGroup ? courseStudents : scopedStudents,
+  }
   const rosterStudentCount =
-    tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
-      ? courseStudents.filter(
+    administrator && tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
+      ? scopedStudents.filter(
           (student) => student.active === (query.rosterStudentStatus === 'active'),
         ).length
-      : courseStudents.length
+      : scopedStudents.length
+  const scopePicker = !administrator && query.view === 'notebook' && (
+    <TeacherStudentScope
+      value={query.studentScope}
+      includeInactive={tab === 'roster'}
+      onChange={(studentScope) =>
+        setQuery(
+          {
+            studentScope,
+            q: '',
+            group: '',
+            student: '',
+            ...(studentScope === 'inactive' && { course: 'all' }),
+          },
+          true,
+        )
+      }
+    />
+  )
   const groups = [
     ...new Set(projected.students.map((student) => student.groupName ?? '').filter(Boolean)),
   ].sort()
@@ -573,6 +612,7 @@ function Notebook({
             canWrite={access.canWrite}
             course={preference.pointsCourse}
             back={pointsBack}
+            teacherId={administrator ? undefined : access.id}
           />
         </main>
       </div>
@@ -687,7 +727,8 @@ function Notebook({
               <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
             </button>
           </div>
-          {query.view === 'notebook' && tab === 'roster' && !query.course && (
+          {tab === 'roster' && scopePicker}
+          {administrator && query.view === 'notebook' && tab === 'roster' && !query.course && (
             <label>
               {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
               <select
@@ -713,6 +754,9 @@ function Notebook({
             </button>
           )}
         </div>
+        {(tab === 'dashboard' || attendancePage) && scopePicker && (
+          <div className="mb-3">{scopePicker}</div>
+        )}
         {ledger.storageBlocked && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.storageBlocked)}
@@ -789,7 +833,10 @@ function Notebook({
             courseId={query.course}
             refresh={ledger.refresh}
             busy={ledger.busy}
-            canWrite={!disabled}
+            canWrite={
+              !disabled &&
+              !!ledger.roster.find((student) => student.studentId === query.student)?.active
+            }
             offline={ledger.offline}
             save={ledger.save}
             saveStudentProfile={ledger.saveStudentProfile}
@@ -958,7 +1005,7 @@ function Notebook({
             {tab === 'roster' && (
               <RosterView
                 students={students}
-                exportStudents={courseStudents}
+                exportStudents={scopedStudents}
                 selectedCourse={selectedCourse}
                 courseSelected={!!query.course}
                 courses={ledger.courses}
@@ -1298,7 +1345,11 @@ function StudentDetails({
               <button
                 className="primary inline-flex min-h-11 items-center gap-2"
                 onClick={() =>
-                  navigateNotebook('attendance', courseId, { q: '', group: '', student: '' })
+                  navigateNotebook('attendance', courseId, {
+                    q: administrator ? '' : student.name,
+                    group: '',
+                    student: '',
+                  })
                 }
               >
                 <ClipboardCheck className="shrink-0" size={18} aria-hidden="true" />
@@ -1911,7 +1962,7 @@ function RosterView({
   const query = useQueryState()
   const showStatus = courseSelected || query.rosterStudentStatus === 'all'
   const visibleStudents = rankStudents(
-    courseSelected || query.rosterStudentStatus === 'all'
+    !administrator || courseSelected || query.rosterStudentStatus === 'all'
       ? students
       : students.filter((student) => student.active === (query.rosterStudentStatus === 'active')),
     query.q,

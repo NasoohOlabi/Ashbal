@@ -20,7 +20,7 @@ pub(crate) async fn summary(
     if grant.is_student() || !grant.can_read() || course_id.is_some_and(|id| !valid_uuid(id)) {
         return Err(InvalidData.into());
     }
-    let scope = if grant.is_admin() {
+    let scope = if grant.all_students() {
         "true"
     } else {
         "s.active AND s.teacher_id = $1::text::uuid"

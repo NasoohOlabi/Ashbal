@@ -100,8 +100,7 @@ const arabic = {
   'The request failed. Please try again.': 'تعذّر إكمال الطلب. حاول مجدداً.',
   'App configuration is unavailable.': 'إعدادات التطبيق غير متاحة.',
   'Your session changed. Please sign in again.': 'تغيرت جلستك. سجّل الدخول مجدداً.',
-  'This record is outside your assigned active students.':
-    'هذا السجل خارج قائمة طلابك النشطين المعيّنين.',
+  'This record is outside the active student roster.': 'هذا السجل خارج قائمة الطلاب النشطين.',
   'The request failed.': 'فشل الطلب.',
   'Offline access expired. Connect and sign in again.':
     'انتهت صلاحية الوصول دون اتصال. اتصل بالإنترنت وسجّل الدخول مجدداً.',
