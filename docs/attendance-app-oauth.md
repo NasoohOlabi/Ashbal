@@ -62,3 +62,13 @@ resource=https://ashbal.up.railway.app/api/auth/oauth2/userinfo
 Use `(issuer, sub)` as the local account key and `name` for display. Confirm the identity response before establishing the local session. Keep the code, verifier and token out of logs and renderer storage. The token is valid for five minutes at the identity endpoint. Discard it after fetching the identity and start a new browser flow when the app needs a fresh sign-in. The identity endpoint checks the current Ashbal session and account access, so an expired token, sign-out or withdrawn account access can invalidate the lookup. Configure any local attendance-app permissions separately.
 
 The native browser and loopback flow follows [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html).
+
+## Open course synchronization
+
+To synchronize courses, request `identity attendance:courses` with the same resource and PKCE flow. This scope is available to approved staff with read access. Consent also covers retaining access while the browser session is active. Identity-only clients retain the original response and do not receive a refresh token.
+
+The token response includes `expires_in` and a rotating `refresh_token`. Keep the refresh token encrypted in the main process. POST `grant_type=refresh_token`, `client_id=ashbal-attendance-app`, the current `refresh_token`, and the same `resource` to the token endpoint. Atomically replace the saved refresh token with the response. A replay revokes the token family; an ambiguous refresh response requires a new browser sign-in. Sign-out, session expiry, account withdrawal, loss of staff read access, or resource revocation prevents further refresh.
+
+For the combined scope, userinfo adds `courses`, an array of `{id, name}` for currently open courses visible in the account's notebook. Fetch `GET /api/auth/oauth2/attendance-courses` with `Authorization: Bearer <access_token>` to refresh the same list. The response is `{ "courses": [...] }`; each request checks the token, session and current staff access. Do not cache the bearer beyond its expiry.
+
+For change hints, connect to the Socket.IO default namespace at `/socket.io/`, sending the same bearer in the `Authorization` HTTP header and `{ "token": "<access_token>" }` as Socket.IO auth. A rejected or expired token cannot connect; an established connection closes when its token expires. `workspace:changed` contains only an empty payload or the literal `ledger`; fetch the course endpoint after any hint, connect, reconnect and window focus. Never put tokens in query parameters.

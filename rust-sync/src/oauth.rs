@@ -53,6 +53,7 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/oauth2/register", post(machine))
         .route("/api/auth/oauth2/token", post(machine))
         .route("/api/auth/oauth2/userinfo", get(userinfo))
+        .route("/api/auth/oauth2/attendance-courses", get(attendance_courses))
         .route("/api/auth/oauth2/revoke", post(machine))
         .route("/api/auth/oauth2/introspect", post(machine))
         .route("/api/auth/oauth2/authorize", get(browser).post(browser))
@@ -813,7 +814,7 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
             .state
             .as_deref()
             .is_none_or(|state| state.trim().is_empty())
-            || query.scope.as_deref() != Some("identity")
+            || !query.scope.as_deref().is_some_and(|scope| client.allows_scopes(&scopes(scope)))
             || query.dpop_jkt.is_some())
     {
         return invalid(
@@ -937,7 +938,7 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
         && matches!(step, BrowserStep::Consent { .. })
         && !crate::access::load(&tx, &current.user)
             .await?
-            .is_some_and(|grant| !grant.requires_setup())
+            .is_some_and(|grant| !grant.requires_setup() && (!allowed_scopes.iter().any(|scope| scope == "attendance:courses") || (!grant.is_student() && grant.can_read())))
     {
         return invalid(
             &query,
@@ -1076,6 +1077,14 @@ async fn userinfo(State(app): State<App>, request: Request) -> Response {
                 .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
             response
         }
+        Err(error) => error.response(),
+    }
+}
+
+async fn attendance_courses(State(app): State<App>, request: Request) -> Response {
+    match oauth_grant::attendance_courses(&app.pool, &app.issuer, request.headers(), true).await {
+        Ok(Some((courses, _))) => json_response(StatusCode::OK, json!({"courses": courses})),
+        Ok(None) => Error::denied().response(),
         Err(error) => error.response(),
     }
 }

@@ -87,9 +87,10 @@ async fn mark_private_projection(req: Request, next: Next) -> Response {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Auth {
-    user_id: String,
+#[serde(deny_unknown_fields, rename_all_fields = "camelCase", untagged)]
+enum Auth {
+    Browser { user_id: String },
+    Desktop { token: String },
 }
 
 async fn gate(
@@ -110,7 +111,7 @@ async fn gate(
         {
             return (StatusCode::FORBIDDEN, "Forbidden").into_response();
         }
-        if !h.contains_key(header::COOKIE) {
+        if !h.contains_key(header::COOKIE) && !h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("Bearer ")) {
             return (
                 StatusCode::FORBIDDEN,
                 axum::Json(serde_json::json!({"code": 4, "message": {}})),
@@ -214,20 +215,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (socket_service, io) = SocketIo::builder().max_payload(4096).build_svc();
     io.ns(
         "/",
-        (async || {}).with(move |socket: SocketRef, TryData(auth): TryData<Auth>| {
-            let api = api.clone();
-            async move {
-                let auth = auth.map_err(|_| "Unauthorized")?;
-                if !(1..=128).contains(&auth.user_id.encode_utf16().count()) {
-                    return Err("Unauthorized");
+        (async || {}).with({
+            let pool = pool.clone();
+            let issuer = format!("{origin}/api/auth");
+            move |socket: SocketRef, TryData(auth): TryData<Auth>| {
+                let api = api.clone();
+                let pool = pool.clone();
+                let issuer = issuer.clone();
+                async move {
+                    match auth.map_err(|_| "Unauthorized")? {
+                        Auth::Browser { user_id } => {
+                            if socket.req_parts().headers.contains_key(header::AUTHORIZATION) || !(1..=128).contains(&user_id.encode_utf16().count()) || !api.authorize_socket(&socket.req_parts().headers, &user_id).await { return Err("Unauthorized"); }
+                        }
+                        Auth::Desktop { token } => {
+                            let headers = &socket.req_parts().headers;
+                            if headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()) != Some(format!("Bearer {token}").as_str()) { return Err("Unauthorized"); }
+                            let Some((_, expires)) = oauth_grant::attendance_courses(&pool, &issuer, headers, false).await.map_err(|_| "Unauthorized")? else { return Err("Unauthorized") };
+                            let delay = expires.saturating_sub(oauth::now_seconds() as i64).max(0) as u64;
+                            tokio::spawn(async move { tokio::time::sleep(Duration::from_secs(delay)).await; let _ = socket.disconnect(); });
+                        }
+                    }
+                    Ok(())
                 }
-                if !api
-                    .authorize_socket(&socket.req_parts().headers, &auth.user_id)
-                    .await
-                {
-                    return Err("Unauthorized");
-                }
-                Ok(())
             }
         }),
     );

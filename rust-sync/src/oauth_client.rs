@@ -47,7 +47,7 @@ pub(crate) struct Client {
 impl Client {
     pub(crate) fn allows_grant(&self, grant: &str) -> bool {
         if self.client_id == ATTENDANCE {
-            return grant == "authorization_code";
+            return matches!(grant, "authorization_code" | "refresh_token");
         }
         let allows_code = self
             .grant_types
@@ -63,7 +63,7 @@ impl Client {
 
     pub(crate) fn allows_scopes(&self, scopes: &[String]) -> bool {
         if self.client_id == ATTENDANCE {
-            return scopes == ["identity"];
+            return scopes == ["identity"] || scopes == ["identity", "attendance:courses"];
         }
         scopes.iter().all(|scope| {
             SCOPES.contains(&scope.as_str())
@@ -1199,5 +1199,23 @@ mod tests {
             "synthetic client secret"
         ));
         assert!(!verify_secret(key, &encrypted, "another client secret"));
+    }
+}
+
+pub(crate) fn attendance_scopes(scopes: &[String]) -> bool {
+    scopes == ["identity"] || scopes == ["identity", "attendance:courses"]
+}
+
+#[cfg(test)]
+mod attendance_scope_tests {
+    use super::attendance_scopes;
+    #[test]
+    fn desktop_scope_is_exact_and_preserves_identity_only_clients() {
+        let scopes = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(attendance_scopes(&scopes(&["identity"])));
+        assert!(attendance_scopes(&scopes(&["identity", "attendance:courses"])));
+        assert!(!attendance_scopes(&scopes(&["attendance:courses"])));
+        assert!(!attendance_scopes(&scopes(&["identity", "mcp:read"])));
+        assert!(!attendance_scopes(&scopes(&["identity", "attendance:courses", "offline_access"])));
     }
 }
