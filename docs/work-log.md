@@ -3276,3 +3276,9 @@ The focused attendance and mobile layout scenarios passed on desktop and emulate
 The owner asked for a camera option and icons on the profile settings screen. The camera icon requests the phone's front camera, and the image and trash icons choose and remove a photo. The three controls have localized accessible names and tooltips. Captured images use the existing resize, preview and save flow.
 
 The eight focused Playwright cases passed on desktop and emulated phones. They verified the camera picker and a distinct synthetic capture, cancel behavior, save and reload for each role, removal, and English and Arabic layout. Physical camera capture and live Auth persistence remain unverified. The delivery PR records the release gate and Railway verification.
+
+## 2026-11-29 18:04 Asia/Damascus
+
+Masjid Attendance enrollment needs to create the roster record in Ashbal before linking the fingerprint. Added a five-minute desktop OAuth grant for administrator student creation and a create endpoint that accepts exact retries by student UUID. The endpoint checks the live role and permissions on each request. The browser consent explains the permission.
+
+`bun run verify` passed with 159 tests and 18 environment-dependent skips. The new database-backed case exercises the scoped grant, identity-only rejection, exact retry, conflicting reuse and revoked write access. It requires a disposable database and the Rust web binary. The local Docker image pull stalled, so Rust compilation and the database-backed case remain for CI. Delivery is PR-only.

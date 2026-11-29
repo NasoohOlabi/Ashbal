@@ -274,6 +274,8 @@
               'قراءة أسماء الدورات المفتوحة ومواصلة الوصول إليها ما دامت جلستك نشطة.',
             ),
           )
+        if (isAttendance && scopes.includes('attendance:students'))
+          lines.push(tr('Create students in the Ashbal roster.', 'إضافة طلاب إلى سجل أشبال.'))
         if (isAttendance && scopes.includes('attendance:fingerprints'))
           lines.push(
             tr(

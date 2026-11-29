@@ -1203,7 +1203,7 @@ mod tests {
 }
 
 pub(crate) fn attendance_scopes(scopes: &[String]) -> bool {
-    scopes == ["identity"] || scopes == ["identity", "attendance:courses"] || scopes == ["identity", "attendance:fingerprints"] || scopes == ["identity", "attendance:courses", "attendance:fingerprints"]
+    scopes == ["identity", "attendance:students"] || scopes == ["identity"] || scopes == ["identity", "attendance:courses"] || scopes == ["identity", "attendance:fingerprints"] || scopes == ["identity", "attendance:courses", "attendance:fingerprints"]
 }
 
 #[cfg(test)]
@@ -1213,6 +1213,8 @@ mod attendance_scope_tests {
     fn desktop_scope_is_exact_and_preserves_identity_only_clients() {
         let scopes = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert!(attendance_scopes(&scopes(&["identity"])));
+        assert!(attendance_scopes(&scopes(&["identity", "attendance:students"])));
+        assert!(!attendance_scopes(&scopes(&["identity", "attendance:students", "attendance:courses"])));
         assert!(attendance_scopes(&scopes(&["identity", "attendance:courses"])));
         assert!(!attendance_scopes(&scopes(&["attendance:courses"])));
         assert!(!attendance_scopes(&scopes(&["identity", "mcp:read"])));
