@@ -3184,3 +3184,9 @@ Four focused Chromium checks passed across English and Arabic, desktop and 320px
 Browser shard 3 in PR #36 found the course links on separate rows at 320px after switching to English. The failure also failed Verify. The homepage now uses the shorter English **Course outline** label and lets text wrap inside the individual links. The links stay on one row and keep 48px touch targets in both languages.
 
 The new regression reproduced the two-row layout with larger fallback text before the fix. After the fix, 38 focused Chromium cases passed on Windows, including the homepage and the dawn PDF export from `main`. Two Linux mobile runs passed all 18 homepage cases combined. Tests used synthetic data. The merge retained both work-log entries, and hosted CI and deployment are tracked in PR #36.
+
+## 2026-11-29 09:06 Asia/Damascus (UTC+03:00) - WIP desktop fingerprint storage
+
+The parent requested encrypted storage and a dedicated authenticated API for multiple fingerprint templates per student, preserving source IDs for migration. Added an initial AES-GCM store and service-token endpoint with synthetic unit tests and documented provisioning and backup limits. This is incomplete: the endpoint has not been compiled or exercised against a disposable database, and the shared machine credential needs review against the parent desktop authorization design. Do not provision or deploy it yet.
+
+`bun run verify` failed at `prettier --check .` because dependencies are not installed. The host lacks Cargo and has Bun 1.4.0 rather than the required 1.3.0; Docker downloads for the pinned toolchain stalled. No live data or provider checks were performed.
