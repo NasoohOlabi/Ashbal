@@ -352,7 +352,7 @@ function CourseForm({
 
 type CourseSection = 'students' | 'groups' | 'points' | 'history' | 'memorization'
 type CoursePageSection = CourseSection | 'group-assignments'
-const dawnCourseName = 'رجال الفجر'
+export const dawnCourseName = 'رجال الفجر'
 
 function CourseSections({
   courseId,

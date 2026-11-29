@@ -34,6 +34,66 @@ test('linked Arabic attendance search shows only the assigned group name in a pi
 })
 
 for (const language of ['en', 'ar']) {
+  test(`dawn lantern appears on the attendance session in ${language}`, async ({ page }, info) => {
+    const ar = language === 'ar'
+    const dawnName = 'رجال الفجر'
+    const otherCourse = {
+      id: '40000000-0000-4000-8000-000000000002',
+      name: 'Another course',
+      open: true,
+    }
+    const student = ar ? 'طالب تجريبي' : 'Sample student'
+    await page.addInitScript((locale) => {
+      localStorage.setItem('halaqa-language-preference', locale)
+    }, language)
+    await mockSyntheticNotebook(page, {
+      courses: [{ id: courseId, name: dawnName, open: true }, otherCourse],
+      names: ['First participant', student],
+      role: ar ? 'teacher' : 'administrator',
+    })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    if (info.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
+    await page.goto(`/?page=app&view=notebook&tab=attendance&course=${courseId}`)
+
+    const lantern = page.locator('.attendance-dawn-lantern')
+    await expect(lantern).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(() =>
+        lantern.evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth > 0),
+      )
+      .toBe(true)
+    await expect(lantern).toHaveAttribute('aria-hidden', 'true')
+    await expect(lantern).toHaveCSS('pointer-events', 'none')
+    await expect(lantern).toHaveCSS('animation-name', 'course-dawn-sway')
+    await expect(lantern).toHaveCSS('animation-iteration-count', '1')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(lantern).toHaveCSS('animation-name', 'none')
+
+    const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
+    await search.fill(student)
+    const present = page.getByRole('button', { name: ar ? 'حاضر' : 'present', exact: true })
+    await expect(present).toHaveAttribute('aria-pressed', 'false')
+    await present.click()
+    await expect(present).toHaveAttribute('aria-pressed', 'true')
+    await expect(lantern).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      page.viewportSize()?.width,
+    )
+
+    await page.getByText(ar ? 'ملخص الدورة' : 'Course summary', { exact: true }).click()
+    await expect(lantern).toHaveCount(0)
+    await page.getByRole('button', { name: ar ? 'الجلسة' : 'Session', exact: true }).click()
+    await expect(lantern).toBeVisible()
+
+    await page.locator('.workspace-course-switcher summary').click()
+    await page
+      .locator('.workspace-course-menu')
+      .getByRole('button', { name: otherCourse.name })
+      .click()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(otherCourse.name)
+    await expect(lantern).toHaveCount(0)
+  })
+
   test(`attendance buttons stay in place when Edit appears and disappears in ${language}`, async ({
     page,
   }, testInfo) => {

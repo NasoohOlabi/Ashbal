@@ -3123,8 +3123,14 @@ On 2026-11-29 at 00:02 Asia/Damascus, all nine hosted checks had passed on `ea8a
 
 All nine hosted checks passed on `6f03759`. Two attendance updates then landed on `main`. This merge retains both work log entries and incorporates the Arabic search alignment and stable marking controls. The updated branch receives fresh release checks before deployment.
 
+## 2026-11-29 05:09 Asia/Damascus (UTC+03:00) - Show the dawn lantern while taking attendance
+
+The owner asked to see the course lantern on the Attendance Session screen for **رجال الفجر**. Teachers and administrators see the existing illustration beside the heading for that course. It sways once and stays still with reduced motion. The illustration stays in the heading flow so it leaves the marking controls clear.
+
+Twelve focused Chromium cases passed with synthetic records in Arabic and English on desktop and 320px emulated phones. They covered the illustrated Session, marking and search, reduced motion, course switching and the existing course management artwork. Live rollout is tracked by the PR.
+
 ## 2026-11-29 05:09 Asia/Damascus (UTC+03:00) - Fix Students search order and Refresh layout
 
 The owner reported that Refresh occupied its own row on a phone and a weaker name match appeared first. Refresh now shares the row with Find a student and Group. The notebook roster ranks names using the shared Fuse matcher, preserves explicit column sorting, and restores the original order when the query is cleared.
 
-Synthetic desktop and phone-width Chromium cases in Arabic and English reproduced the issues and verify the corrected order, shared row, localized tooltip and 44px target. The release and deployment results are tracked in the PR. The synthetic browser checks use no live sign-in or physical device.
+Synthetic desktop and phone-width Chromium cases in Arabic and English reproduced the issues and verified the corrected order, shared row, localized tooltip and 44px target. The release gate passed with 158 unit tests and 309 browser tests before integrating the dawn lantern update from `main`. The PR tracks verification of the integrated branch and deployment. The synthetic browser checks use no live sign-in or physical device.
