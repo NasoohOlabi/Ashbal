@@ -274,6 +274,13 @@
               'قراءة أسماء الدورات المفتوحة ومواصلة الوصول إليها ما دامت جلستك نشطة.',
             ),
           )
+        if (isAttendance && scopes.includes('attendance:fingerprints'))
+          lines.push(
+            tr(
+              'Upload and verify fingerprint templates for students within your access, while your session remains active.',
+              'رفع قوالب بصمات الطلاب المسموح لك بالوصول إليهم والتحقق منها، ما دامت جلستك نشطة.',
+            ),
+          )
         if (scopes.includes('mcp:read'))
           lines.push(
             tr(

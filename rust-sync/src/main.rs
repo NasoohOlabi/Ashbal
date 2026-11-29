@@ -13,6 +13,7 @@ mod catalog_legacy;
 mod credentials;
 mod device_sessions;
 mod grade_sync;
+mod fingerprints;
 mod ledger;
 mod ledger_writes;
 mod mcp_consent;
@@ -294,6 +295,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             async move { mcp_http::telegram(&pool, &origin, secret.as_deref(), request).await }
         }),
     );
+    let fingerprint_pool = pool.clone();
+    let fingerprint_origin = origin.clone();
+    app = app.route("/api/desktop/fingerprints", any(move |request: Request| {
+        let pool = fingerprint_pool.clone();
+        let origin = fingerprint_origin.clone();
+        async move { fingerprints::handle(&pool, &origin, request).await }
+    }));
     if production {
         tokio::spawn(production_db::maintain(pool.clone()));
         app = app.route(

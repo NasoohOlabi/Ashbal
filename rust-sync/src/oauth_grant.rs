@@ -20,6 +20,14 @@ pub(crate) struct Grant {
     resource: String,
 }
 
+pub(crate) fn allows_attendance_scopes(grant: &crate::access::Grant, scopes: &[String]) -> bool {
+    !grant.requires_setup()
+        && (!scopes.iter().any(|scope| scope == "attendance:courses")
+            || (!grant.is_student() && grant.can_read()))
+        && (!scopes.iter().any(|scope| scope == "attendance:fingerprints")
+            || grant.can_upload_fingerprints())
+}
+
 impl Grant {
     pub(crate) async fn still_active(
         &self,
@@ -35,7 +43,7 @@ impl Grant {
     }
 }
 
-async fn access_row(
+pub(crate) async fn access_row(
     db: &impl GenericClient,
     hash: &str,
     required_resource: Option<&str>,
@@ -158,7 +166,7 @@ pub(crate) async fn policy(
         }
         result.access_ttl = 300;
     } else if scopes.iter().any(|scope| scope == "identity")
-        || scopes.iter().any(|scope| scope == "attendance:courses")
+        || scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints")
         || resources.iter().any(|resource| resource == &identity)
     {
         return Err(invalid());
@@ -697,7 +705,7 @@ async fn from_code(
     if client.client_id == oauth_client::ATTENDANCE
         && !crate::access::load(&tx, &verification.user_id)
             .await?
-            .is_some_and(|grant| !grant.requires_setup() && (!scopes.iter().any(|scope| scope == "attendance:courses") || (!grant.is_student() && grant.can_read())))
+            .is_some_and(|grant| allows_attendance_scopes(&grant, &scopes))
     {
         return Err(invalid_grant());
     }
@@ -718,7 +726,7 @@ async fn from_code(
         refresh_resources: original.unwrap_or(resources),
         confirmation,
         refresh: client.allows_grant("refresh_token")
-            && (scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && scopes.iter().any(|scope| scope == "attendance:courses"))),
+            && (scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints"))),
         policy,
     }
     .save(&*tx)
@@ -829,10 +837,14 @@ async fn from_refresh(
         confirmation.as_ref().and_then(oauth_dpop::jkt),
     )?;
     let confirmation = reserve_proof(&*tx, proof).await?;
-    if client.client_id == oauth_client::ATTENDANCE && !crate::access::load(&tx, &user).await?.is_some_and(|grant| !grant.requires_setup() && !grant.is_student() && grant.can_read()) {
+    if client.client_id == oauth_client::ATTENDANCE
+        && !crate::access::load(&tx, &user)
+            .await?
+            .is_some_and(|grant| !grant.is_student() && allows_attendance_scopes(&grant, &scopes))
+    {
         return Err(invalid_grant());
     }
-    let refresh = prior_scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && prior_scopes.iter().any(|scope| scope == "attendance:courses"));
+    let refresh = prior_scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && prior_scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints"));
     if refresh {
         tx.execute(r#"UPDATE neon_auth."oauthRefreshToken" SET revoked=now(), "rotatedAt"=now() WHERE id=$1::text::uuid"#, &[&refresh_id]).await?;
     }
@@ -1082,7 +1094,7 @@ pub(crate) async fn attendance_courses(pool: &deadpool_postgres::Pool, issuer: &
     let Some(row) = access_row(&*tx, &oauth::hash(token.as_bytes()), Some(&resource)).await? else { return Ok(None) };
     let scopes: Vec<String> = serde_json::from_value(row.get("scopes")).map_err(|_| Error::Internal)?;
     let resources: Vec<String> = serde_json::from_value(row.get("resources")).map_err(|_| Error::Internal)?;
-    if row.get::<_, String>("client") != oauth_client::ATTENDANCE || scopes != ["identity", "attendance:courses"] || resources != [resource.as_str()] || row.get::<_, Option<Value>>("confirmation").is_some() { return Ok(None) }
+    if row.get::<_, String>("client") != oauth_client::ATTENDANCE || !oauth_client::attendance_scopes(&scopes) || !scopes.iter().any(|s| s == "attendance:courses") || resources != [resource.as_str()] || row.get::<_, Option<Value>>("confirmation").is_some() { return Ok(None) }
     let available: bool = tx.query_one(r#"SELECT EXISTS (SELECT 1 FROM neon_auth."oauthResource" r JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false))"#, &[&resource, &oauth_client::ATTENDANCE]).await?.get(0);
     if !available { return Ok(None) }
     let user: String = row.get("user");

@@ -63,7 +63,7 @@ impl Client {
 
     pub(crate) fn allows_scopes(&self, scopes: &[String]) -> bool {
         if self.client_id == ATTENDANCE {
-            return scopes == ["identity"] || scopes == ["identity", "attendance:courses"];
+            return attendance_scopes(scopes);
         }
         scopes.iter().all(|scope| {
             SCOPES.contains(&scope.as_str())
@@ -1203,7 +1203,7 @@ mod tests {
 }
 
 pub(crate) fn attendance_scopes(scopes: &[String]) -> bool {
-    scopes == ["identity"] || scopes == ["identity", "attendance:courses"]
+    scopes == ["identity"] || scopes == ["identity", "attendance:courses"] || scopes == ["identity", "attendance:fingerprints"] || scopes == ["identity", "attendance:courses", "attendance:fingerprints"]
 }
 
 #[cfg(test)]

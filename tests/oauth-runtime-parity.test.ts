@@ -61,6 +61,7 @@ integration(
   'Rust and Better Auth can use each other’s stored OAuth grants',
   async () => {
     if (!database || !binary) throw new Error('A disposable database and Rust binary are required')
+    process.env.FINGERPRINT_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64')
     const secret = randomBytes(32).toString('hex')
     const legacy = await startNodeIntegrationServer(database, secret)
     const pool = new Pool({ connectionString: database })
@@ -157,7 +158,7 @@ integration(
           client_id: 'ashbal-attendance-app',
           response_type: 'code',
           redirect_uri: redirect,
-          scope: 'identity attendance:courses',
+          scope: 'identity attendance:courses attendance:fingerprints',
           resource,
           state: 'synthetic-state',
           code_challenge_method: 'S256',
@@ -186,6 +187,99 @@ integration(
         expect(issued.status).toBe(200)
         const grant = tokenSchema.parse(await issued.json())
         const headers = { authorization: `Bearer ${grant.access_token}` }
+        const student = crypto.randomUUID()
+        const otherTeacher = crypto.randomUUID()
+        const sources = [crypto.randomUUID(), crypto.randomUUID()]
+        await pool.query(
+          "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1,$2,'Other synthetic teacher','read_write')",
+          [otherTeacher, crypto.randomUUID()],
+        )
+        await pool.query(
+          "INSERT INTO students (id, name, teacher_id, group_name, active) VALUES ($1,'Synthetic student',$2,'',false)",
+          [student, teacher],
+        )
+        const template = Buffer.from('synthetic fingerprint').toString('base64')
+        const payload = { sourceId: sources[0], studentId: student, template }
+        const nativeOrigin = native.origin
+        const upload = (data: unknown, auth: Record<string, string> = headers) =>
+          json(nativeOrigin, '/api/desktop/fingerprints', data, auth)
+        try {
+          expect(
+            (await fetch(native.origin + '/api/desktop/fingerprints', { headers })).status,
+          ).toBe(405)
+          expect((await upload(payload, {})).status).toBe(401)
+          expect(await (await upload({ ...payload, dryRun: true })).json()).toEqual({
+            status: 'missing',
+          })
+          const simultaneous = await Promise.all([upload(payload), upload(payload)])
+          expect(simultaneous.map((response) => response.status)).toEqual([200, 200])
+          expect((await upload(payload)).status).toBe(200)
+          expect((await upload({ ...payload, sourceId: sources[1] })).status).toBe(200)
+          expect(await (await upload({ ...payload, dryRun: true })).json()).toEqual({
+            status: 'matched',
+          })
+          expect(
+            (await upload({ ...payload, template: Buffer.from('different').toString('base64') }))
+              .status,
+          ).toBe(409)
+          const stored = await pool.query<{ ciphertext: Buffer }>(
+            'SELECT ciphertext FROM fingerprint_templates WHERE source_id=$1',
+            [sources[0]],
+          )
+          expect(stored.rows[0]?.ciphertext.includes(Buffer.from('synthetic fingerprint'))).toBe(
+            false,
+          )
+          const saved = stored.rows[0]?.ciphertext
+          if (!saved) throw new Error('Missing encrypted synthetic template')
+          const tampered = Buffer.from(saved)
+          tampered[0] ^= 1
+          await pool.query('UPDATE fingerprint_templates SET ciphertext=$2 WHERE source_id=$1', [
+            sources[0],
+            tampered,
+          ])
+          expect((await upload(payload)).status).toBe(500)
+          await pool.query('UPDATE fingerprint_templates SET ciphertext=$2 WHERE source_id=$1', [
+            sources[0],
+            saved,
+          ])
+          await pool.query("UPDATE app_accounts SET role='teacher' WHERE auth_user_id=$1", [user])
+          expect((await upload(payload)).status).toBe(403)
+          await pool.query('UPDATE students SET active=true WHERE id=$1', [student])
+          expect((await upload(payload)).status).toBe(200)
+          await pool.query('UPDATE students SET teacher_id=$2 WHERE id=$1', [student, otherTeacher])
+          expect((await upload(payload)).status).toBe(403)
+          await pool.query('UPDATE students SET teacher_id=$2 WHERE id=$1', [student, teacher])
+          await pool.query("UPDATE teachers SET access_mode='read_only' WHERE id=$1", [teacher])
+          expect((await upload(payload)).status).toBe(403)
+          expect(
+            (
+              await form(nativeOrigin, 'token', {
+                client_id: 'ashbal-attendance-app',
+                grant_type: 'refresh_token',
+                refresh_token: grant.refresh_token,
+                resource,
+              })
+            ).status,
+          ).toBe(400)
+          await pool.query("UPDATE teachers SET access_mode='read_write' WHERE id=$1", [teacher])
+          await pool.query(
+            "UPDATE app_accounts SET role='administrator', active=false WHERE auth_user_id=$1",
+            [user],
+          )
+          expect((await upload(payload)).status).toBe(403)
+        } finally {
+          await pool.query(
+            "UPDATE app_accounts SET role='administrator', active=true WHERE auth_user_id=$1",
+            [user],
+          )
+          await pool.query("UPDATE teachers SET access_mode='read_write' WHERE id=$1", [teacher])
+          await pool.query('DELETE FROM fingerprint_templates WHERE source_id = ANY($1::text[])', [
+            sources,
+          ])
+          await pool.query('DELETE FROM students WHERE id=$1', [student])
+          await pool.query('DELETE FROM groups WHERE teacher_id=$1', [otherTeacher])
+          await pool.query('DELETE FROM teachers WHERE id=$1', [otherTeacher])
+        }
         const socket = io(native.origin, {
           auth: { token: grant.access_token },
           extraHeaders: { authorization: `Bearer ${grant.access_token}` },
@@ -402,6 +496,7 @@ integration(
             )
           }
           await pool.query('DELETE FROM app_accounts WHERE auth_user_id=$1', [user])
+          await pool.query('DELETE FROM groups WHERE teacher_id=$1', [teacher])
           await pool.query('DELETE FROM teachers WHERE id=$1', [teacher])
           await pool.query('DELETE FROM neon_auth."user" WHERE id=$1', [user])
         }
