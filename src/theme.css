@@ -98,6 +98,7 @@
 :root[data-theme='dark'] .workspace-metrics span,
 :root[data-theme='dark'] .dashboard-actions p,
 :root[data-theme='dark'] .home-lede,
+:root[data-theme='dark'] .home-student-access p,
 :root[data-theme='dark'] .home-section p,
 :root[data-theme='dark'] .home-curriculum p,
 :root[data-theme='dark'] .home-faq p {
@@ -111,7 +112,6 @@
 :root[data-theme='dark'] .workspace-context h2,
 :root[data-theme='dark'] .workspace-metrics strong,
 :root[data-theme='dark'] .loading-mobile-brand,
-:root[data-theme='dark'] .home-header nav a,
 :root[data-theme='dark'] .home-footer .language-switch button,
 :root[data-theme='dark'] .dashboard-actions h2,
 :root[data-theme='dark'] .attendance-group summary,
@@ -194,6 +194,10 @@
 :root[data-theme='dark'] .home-notice {
   border-inline-start-color: var(--dark-accent);
 }
+:root[data-theme='dark'] .home-student-access {
+  background: var(--dark-card);
+  border-color: var(--dark-border);
+}
 :root[data-theme='dark'] .bg-slate-50,
 :root[data-theme='dark'] .bg-teal-100 {
   background: var(--dark-raised);
@@ -273,15 +277,6 @@
   background: #393d28;
   border-color: #d3c9a0;
   color: white;
-}
-@media (max-width: 400px) {
-  .home-header-inner {
-    justify-content: center;
-  }
-  .home-header-actions {
-    flex-wrap: wrap;
-    justify-content: center;
-  }
 }
 
 :root[data-theme='dark'] input:not([type='checkbox']),

@@ -4,6 +4,10 @@ The public course homepage is separate from the account and notebook entry at `?
 
 `/?design=a` and `/?design=b` are local sample design routes, not authenticated notebooks. `e2e/home.spec.ts`, `e2e/ashbal.spec.ts`, `e2e/mobile.spec.ts` and `e2e/neon.spec.ts` cover homepage, design drafts, responsive layout and authentication with synthetic data. Physical-device and live-provider verification remain separate.
 
+## Public homepage navigation
+
+The compact header shows the Ashbal wordmark. Course outline and enrollment links sit in the introduction and jump to sections on the same page. **For our students** sits beside the introduction on wide screens and above the attendance board on phones. It offers **Sign in** to guests and **Go to app** to signed-in visitors. Language and appearance controls are in the footer.
+
 ## Signed-in navigation
 
 - Keep the main destinations in the desktop rail and the phone bottom bar. Highlight the current destination throughout its subpages. Administrators can open Settings directly. Students can switch between My attendance and Profile settings directly. The account menu holds personal and session actions.

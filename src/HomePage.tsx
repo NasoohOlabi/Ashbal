@@ -9,9 +9,9 @@ import './home.css'
 
 const copy = {
   en: {
-    nav: 'Main navigation',
-    outline: 'Course outline',
-    details: 'Course details',
+    nav: 'Course information',
+    studentAccess: 'For our students',
+    studentAccessBody: 'View your attendance in the Ashbal app.',
     signIn: 'Sign in',
     goToApp: 'Go to app',
     raceCourse: 'Men of Dawn',
@@ -28,7 +28,7 @@ const copy = {
     intro:
       'A course in Quran recitation, built around attentive practice and a steady relationship with the words we read.',
     explore: 'Explore the course',
-    enrollment: 'Enrollment information',
+    enrollment: 'Enrollment',
     notice:
       'Course preview: the outline, teachers, dates, fees, enrollment and contact details are placeholders awaiting confirmation.',
     outcomes: 'A practice to return to',
@@ -69,9 +69,9 @@ const copy = {
     footer: 'A space for a thoughtful journey with the Quran.',
   },
   ar: {
-    nav: 'التنقل الرئيسي',
-    outline: 'محاور الدورة',
-    details: 'تفاصيل الدورة',
+    nav: 'معلومات الدورة',
+    studentAccess: 'لطلابنا',
+    studentAccessBody: 'تابع حضورك في تطبيق أشبال.',
     signIn: 'تسجيل الدخول',
     goToApp: 'الذهاب إلى التطبيق',
     raceCourse: 'رجال الفجر',
@@ -410,15 +410,6 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
       <header className="home-header">
         <div className="home-header-inner">
           <AshbalLogo />
-          <nav aria-label={c.nav}>
-            <a href="#how-it-works">{c.outline}</a>
-            <a href="#enrollment">{c.details}</a>
-          </nav>
-          <div className="home-header-actions">
-            <button className="home-sign-in" onClick={onOpenApp}>
-              {viewer ? c.goToApp : c.signIn}
-            </button>
-          </div>
         </div>
       </header>
       <main id="main-content" tabIndex={-1}>
@@ -432,14 +423,25 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
                 {error}
               </p>
             )}
-            <div className="home-actions">
+            <nav className="home-actions" aria-label={c.nav}>
               <a className="home-primary" href="#how-it-works">
                 {c.explore}
               </a>
               <a href="#enrollment">{c.enrollment}</a>
-            </div>
+            </nav>
           </div>
-          <AttendanceRace language={language} viewer={viewer} />
+          <div className="home-hero-side">
+            <section className="home-student-access" aria-labelledby="home-student-access-title">
+              <div>
+                <h2 id="home-student-access-title">{c.studentAccess}</h2>
+                <p>{c.studentAccessBody}</p>
+              </div>
+              <button type="button" className="home-sign-in" onClick={onOpenApp}>
+                {viewer ? c.goToApp : c.signIn}
+              </button>
+            </section>
+            <AttendanceRace language={language} viewer={viewer} />
+          </div>
         </section>
         <div className="home-wrap">
           <p className="home-notice">{c.notice}</p>

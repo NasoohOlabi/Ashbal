@@ -3166,3 +3166,9 @@ The two new Chromium regressions reproduced the static race and missing staff na
 All 49 Rust tests passed. Against disposable PostgreSQL, the local Rust server and browser verified anonymous ranks, staff name scope, and denial for unsigned, forged, student, unapproved and revoked requests.
 
 `bun run verify:release` passed with 158 core and 319 browser tests. The synthetic Arabic phone recording shows the horse changing poses while moving left and settling at the finish.
+
+## 2026-11-29 07:09 Asia/Damascus (UTC+03:00) - Simplify public homepage navigation
+
+The owner asked for a simpler Android-friendly header and a section where students can open the app. The header now shows the Ashbal wordmark in one row. Course links in the introduction jump to their sections. **For our students** sits beside the introduction on desktop and above the attendance board on a phone. The card shows **Sign in** or **Go to app** according to the current session. Language and appearance controls are in the footer.
+
+`bun run verify` passed with 158 unit tests. All 28 focused Chromium cases for the homepage, routing and themes passed on desktop and emulated mobile. An emulated Pixel 7 confirmed both course links, sign-in and browser Back with a visible student card in Arabic and English. Security scans and the dependency audit passed. The browser checks used synthetic data. The PR tracks hosted checks and Railway deployment. Physical Android hardware remains unverified.
