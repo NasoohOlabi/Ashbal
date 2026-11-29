@@ -3197,6 +3197,8 @@ Masjid Attendance now requests course access during browser consent. The Rust de
 
 bun run verify passed locally before the final consent and discovery copy edits. Hosted Verify runs the Rust and disposable-database checks. No production account or attendance data was used.
 
+PR #38 compiled in the production image job. The OAuth parity test teardown failed because its synthetic user's desktop refresh grant was issued under the shared native client. Teardown now removes only that user's native grants before deleting the fixture account.
+
 ## 2026-11-29 09:27 Asia/Damascus (UTC+03:00) - WIP fingerprint OAuth authorization
 
 The parent requested the native attendance OAuth client, separately consented fingerprint scope, assignment checks and replay verification in place of the shared service token and bulk export. The draft now accepts scoped per-source uploads and dry-run comparisons without returning templates, with a distinct encryption key. It builds on desktop course sync and adds synthetic database integration cases for replay, conflicts and access changes. The draft remains unverified locally: Cargo and Bun 1.3.0 are unavailable and pinned toolchain downloads stalled; the tests need a disposable database and the Rust executable. No production data or provisioning was used. Keep this PR draft pending verification and review.
@@ -3204,3 +3206,9 @@ The parent requested the native attendance OAuth client, separately consented fi
 ## 2026-11-29 09:22 Asia/Damascus (UTC+03:00) - Verify initial fingerprint storage
 
 The previous shared-token implementation passed `bun run verify`, Rust unit tests and a disposable PostgreSQL HTTP regression for multiple templates, concurrent retries, ciphertext and tampering. Migration 032 applied twice. The subsequent OAuth changes replace that authorization and raw-read contract, so those prior results do not verify the current draft. Production data and provisioning were not used.
+
+## 2026-11-29 09:40 Asia/Damascus (UTC+03:00) - Verify scoped fingerprint OAuth
+
+Integrated the merged desktop course sync from PR #38. Fixed the OAuth fixture type error and removed its synthetic grants and groups in dependency order. The repaired fixture exposed a read-only teacher bypass caused by the notebook's legacy Teacher grant behavior. Fingerprint consent, token issuance, renewal and upload now honor the persisted access mode. The copy-link browser fixture now serves the authenticated dawn attendance request identified in the failing CI trace.
+
+`bun run verify`, the Rust fingerprint unit test and the native OAuth parity test passed on the local toolchain with synthetic PostgreSQL 17 fixtures. The OAuth test exercised concurrent retries, dry-run status, encrypted storage, tampering, reassignment, and read-only upload and renewal denials. The clipboard regression passed four repeats each on desktop and mobile, and desktop OAuth browser sign-in passed. The hosted image and required Verify check gate deployment. Production credentials, schema provisioning and biometric migration remain outside this rollout.

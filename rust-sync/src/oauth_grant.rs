@@ -20,6 +20,14 @@ pub(crate) struct Grant {
     resource: String,
 }
 
+pub(crate) fn allows_attendance_scopes(grant: &crate::access::Grant, scopes: &[String]) -> bool {
+    !grant.requires_setup()
+        && (!scopes.iter().any(|scope| scope == "attendance:courses")
+            || (!grant.is_student() && grant.can_read()))
+        && (!scopes.iter().any(|scope| scope == "attendance:fingerprints")
+            || grant.can_upload_fingerprints())
+}
+
 impl Grant {
     pub(crate) async fn still_active(
         &self,
@@ -697,7 +705,7 @@ async fn from_code(
     if client.client_id == oauth_client::ATTENDANCE
         && !crate::access::load(&tx, &verification.user_id)
             .await?
-            .is_some_and(|grant| !grant.requires_setup() && (!scopes.iter().any(|scope| scope == "attendance:courses") || (!grant.is_student() && grant.can_read())) && (!scopes.iter().any(|scope| scope == "attendance:fingerprints") || (!grant.is_student() && (grant.is_admin() || grant.can_write()))))
+            .is_some_and(|grant| allows_attendance_scopes(&grant, &scopes))
     {
         return Err(invalid_grant());
     }
@@ -829,7 +837,11 @@ async fn from_refresh(
         confirmation.as_ref().and_then(oauth_dpop::jkt),
     )?;
     let confirmation = reserve_proof(&*tx, proof).await?;
-    if client.client_id == oauth_client::ATTENDANCE && !crate::access::load(&tx, &user).await?.is_some_and(|grant| !grant.requires_setup() && !grant.is_student() && (!scopes.iter().any(|s| s == "attendance:courses") || grant.can_read()) && (!scopes.iter().any(|s| s == "attendance:fingerprints") || grant.is_admin() || grant.can_write())) {
+    if client.client_id == oauth_client::ATTENDANCE
+        && !crate::access::load(&tx, &user)
+            .await?
+            .is_some_and(|grant| !grant.is_student() && allows_attendance_scopes(&grant, &scopes))
+    {
         return Err(invalid_grant());
     }
     let refresh = prior_scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && prior_scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints"));

@@ -200,8 +200,9 @@ integration(
         )
         const template = Buffer.from('synthetic fingerprint').toString('base64')
         const payload = { sourceId: sources[0], studentId: student, template }
+        const nativeOrigin = native.origin
         const upload = (data: unknown, auth: Record<string, string> = headers) =>
-          json(native.origin, '/api/desktop/fingerprints', data, auth)
+          json(nativeOrigin, '/api/desktop/fingerprints', data, auth)
         try {
           expect(
             (await fetch(native.origin + '/api/desktop/fingerprints', { headers })).status,
@@ -250,6 +251,16 @@ integration(
           await pool.query('UPDATE students SET teacher_id=$2 WHERE id=$1', [student, teacher])
           await pool.query("UPDATE teachers SET access_mode='read_only' WHERE id=$1", [teacher])
           expect((await upload(payload)).status).toBe(403)
+          expect(
+            (
+              await form(nativeOrigin, 'token', {
+                client_id: 'ashbal-attendance-app',
+                grant_type: 'refresh_token',
+                refresh_token: grant.refresh_token,
+                resource,
+              })
+            ).status,
+          ).toBe(400)
           await pool.query("UPDATE teachers SET access_mode='read_write' WHERE id=$1", [teacher])
           await pool.query(
             "UPDATE app_accounts SET role='administrator', active=false WHERE auth_user_id=$1",
@@ -266,6 +277,7 @@ integration(
             sources,
           ])
           await pool.query('DELETE FROM students WHERE id=$1', [student])
+          await pool.query('DELETE FROM groups WHERE teacher_id=$1', [otherTeacher])
           await pool.query('DELETE FROM teachers WHERE id=$1', [otherTeacher])
         }
         const socket = io(native.origin, {
@@ -477,7 +489,14 @@ integration(
           await pool.query(`DELETE FROM neon_auth."${table}" WHERE "clientId" = ANY($1)`, [clients])
         }
         if (user) {
+          for (const table of ['oauthAccessToken', 'oauthRefreshToken', 'oauthConsent']) {
+            await pool.query(
+              `DELETE FROM neon_auth."${table}" WHERE "userId"=$1 AND "clientId"=$2`,
+              [user, 'ashbal-attendance-app'],
+            )
+          }
           await pool.query('DELETE FROM app_accounts WHERE auth_user_id=$1', [user])
+          await pool.query('DELETE FROM groups WHERE teacher_id=$1', [teacher])
           await pool.query('DELETE FROM teachers WHERE id=$1', [teacher])
           await pool.query('DELETE FROM neon_auth."user" WHERE id=$1', [user])
         }
