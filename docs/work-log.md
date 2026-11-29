@@ -3129,8 +3129,16 @@ The owner asked to see the course lantern on the Attendance Session screen for *
 
 Twelve focused Chromium cases passed with synthetic records in Arabic and English on desktop and 320px emulated phones. They covered the illustrated Session, marking and search, reduced motion, course switching and the existing course management artwork. Live rollout is tracked by the PR.
 
+## 2026-11-29 05:09 Asia/Damascus (UTC+03:00) - Fix Students search order and Refresh layout
+
+The owner reported that Refresh occupied its own row on a phone and a weaker name match appeared first. Refresh now shares the row with Find a student and Group. The notebook roster ranks names using the shared Fuse matcher, preserves explicit column sorting, and restores the original order when the query is cleared.
+
+Synthetic desktop and phone-width Chromium cases in Arabic and English reproduced the issues and verified the corrected order, shared row, localized tooltip and 44px target. The release gate passed with 158 unit tests and 309 browser tests before integrating the dawn lantern update from `main`. The PR tracks verification of the integrated branch and deployment. The synthetic browser checks use no live sign-in or physical device.
+
 ## 2026-11-29 05:16 Asia/Damascus (UTC+03:00) - Redraw the dawn race horses
 
 The owner asked for a recognizable horse on the homepage after seeing the original artwork on a phone. The race now uses an olive, public-domain galloping silhouette. The racers face the finish in each language and have room to clear the finish marker. Their travel follows the lane width during viewport changes. [OpenClipart artwork](https://openclipart.org/detail/299193/horse-silhouette)
 
 Ten focused Chromium cases passed with synthetic results. They cover image loading, finish clearance, tied positions, language direction, replay and reduced motion. An Arabic replay continued after resizing and settled proportionally when reduced motion was enabled mid-race. The PR tracks hosted verification and the exact-main Railway deployment. The browser evidence uses emulated devices.
+
+The full local browser run passed 308 cases, skipped nine, and had one mobile offline-sync timeout. The timed-out case passed three isolated reruns. The security file scan, history scan and dependency audit passed.
