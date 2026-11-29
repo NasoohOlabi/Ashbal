@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS fingerprint_templates (
-  source_id text PRIMARY KEY CHECK (length(source_id) BETWEEN 1 AND 200),
+  source_id text PRIMARY KEY CHECK (octet_length(source_id) BETWEEN 1 AND 200),
   student_id uuid NOT NULL REFERENCES students(id),
   nonce bytea NOT NULL CHECK (octet_length(nonce) = 12),
   ciphertext bytea NOT NULL CHECK (octet_length(ciphertext) BETWEEN 17 AND 65552),

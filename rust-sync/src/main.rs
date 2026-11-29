@@ -12,8 +12,8 @@ mod catalog;
 mod catalog_legacy;
 mod credentials;
 mod device_sessions;
-mod grade_sync;
 mod fingerprints;
+mod grade_sync;
 mod ledger;
 mod ledger_writes;
 mod mcp_consent;
@@ -287,10 +287,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
     );
     let fingerprint_pool = pool.clone();
-    app = app.route("/api/desktop/fingerprints", any(move |request: Request| {
-        let pool = fingerprint_pool.clone();
-        async move { fingerprints::handle(&pool, request).await }
-    }));
+    app = app.route(
+        "/api/desktop/fingerprints",
+        any(move |request: Request| {
+            let pool = fingerprint_pool.clone();
+            async move { fingerprints::handle(&pool, request).await }
+        }),
+    );
     if production {
         tokio::spawn(production_db::maintain(pool.clone()));
         app = app.route(

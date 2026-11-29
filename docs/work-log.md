@@ -3190,3 +3190,9 @@ The new regression reproduced the two-row layout with larger fallback text befor
 The parent requested encrypted storage and a dedicated authenticated API for multiple fingerprint templates per student, preserving source IDs for migration. Added an initial AES-GCM store and service-token endpoint with synthetic unit tests and documented provisioning and backup limits. This is incomplete: the endpoint has not been compiled or exercised against a disposable database, and the shared machine credential needs review against the parent desktop authorization design. Do not provision or deploy it yet.
 
 `bun run verify` failed at `prettier --check .` because dependencies are not installed. The host lacks Cargo and has Bun 1.4.0 rather than the required 1.3.0; Docker downloads for the pinned toolchain stalled. No live data or provider checks were performed.
+
+## 2026-11-29 09:22 Asia/Damascus (UTC+03:00) - Verify desktop fingerprint storage for deployment
+
+The owner asked to test and deploy PR #37 once CI passed. Invalid fingerprint configuration now returns 503, and replaying an unreadable stored template returns a storage error. The student lookup uses its UUID index, and SQL enforces the source ID byte limit. The production-image CI job exercises the fingerprint route against a disposable database.
+
+`bun run verify` passed with 171 tests on disposable PostgreSQL 17. Two Rust unit tests and the native HTTP regression passed. The regression checked multiple templates, inactive students, concurrent exact retries, conflicting reuses, ciphertext, tampering, input limits and authorization. Migration 032 applied twice on the disposable database. Missing and invalid configuration returned empty, non-cacheable 503 responses. Production deployment and post-deploy checks are tracked in PR #37. Production provisioning, hardware capture and biometric migration are outside this rollout.
