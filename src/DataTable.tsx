@@ -2,10 +2,16 @@ import { ChevronDown, ChevronUp, ChevronsUpDown } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useLanguage } from './useLanguage'
 import { SortPills } from './SortPills'
-import { TableFilters } from './TableFilters'
+import { TableFilters, type RecordingFilter } from './TableFilters'
 import type { useDataTable } from './useDataTable'
 
-export function TableControls<T>({ model }: { model: ReturnType<typeof useDataTable<T>> }) {
+export function TableControls<T>({
+  model,
+  recording,
+}: {
+  model: ReturnType<typeof useDataTable<T>>
+  recording?: RecordingFilter
+}) {
   const { language } = useLanguage()
   const ar = language === 'ar'
   const sorting = model.table.getState().sorting
@@ -21,7 +27,7 @@ export function TableControls<T>({ model }: { model: ReturnType<typeof useDataTa
         ar={ar}
         filtersEnabled={model.filtersEnabled}
       />
-      {model.filtersEnabled && <TableFilters model={model} ar={ar} />}
+      {model.filtersEnabled && <TableFilters model={model} ar={ar} recording={recording} />}
     </>
   )
 }
@@ -31,11 +37,13 @@ export function TableToolbar<T>({
   children,
   actions,
   className = '',
+  recording,
 }: {
   model?: ReturnType<typeof useDataTable<T>>
   children: ReactNode
   actions?: ReactNode
   className?: string
+  recording?: RecordingFilter
 }) {
   return (
     <header className={`table-toolbar ${className}`}>
@@ -43,7 +51,7 @@ export function TableToolbar<T>({
       {(model || actions) && (
         <div className="table-toolbar-actions">
           {actions}
-          {model && <TableControls model={model} />}
+          {model && <TableControls model={model} recording={recording} />}
         </div>
       )}
     </header>
