@@ -47,3 +47,5 @@ Sort and Filter share the Courses title row at the top-left in Arabic and top-ri
 From **Manage students**, open **Export Excel** and verify Student details and Daily attendance records with their existing column, date and attendance filters. Inspect the resulting workbook for localized columns and corrected marks. Check both languages and touch targets.
 
 Open the header switcher, select a course, and choose Make default. Reopen the bare app and verify the default. Switch temporarily and check Back, reload, direct links, and the saved default independently. Exercise All students in Students and historical courses in History. Check storage denial, separate accounts, unavailable IDs, English/Arabic and long names at 320px.
+
+At 320 and 390px in both languages, verify that named and numbered courses sit beside the logo in the 72px attendance header. Long names use a single line with an ellipsis when needed. The switcher exposes the current course as its accessible description and shows the full names when opened.

@@ -3150,3 +3150,9 @@ The owner asked for a direct route between the public homepage and the app. The 
 The local release gate passed with 158 core and 309 browser tests before the branch picked up the latest dawn attendance update. All 30 focused homepage, routing and attendance-search cases passed on the combined branch. The homepage round trip and reload passed in English and Arabic at desktop and emulated phone widths. A real local phone sign-in against disposable PostgreSQL also passed the round trip and sign-out. The PR records hosted checks and Railway delivery evidence.
 
 All nine hosted checks passed on `bca536c`. After the roster search update landed on `main`, the merge preserved both work-log entries. `bun run verify` and 20 focused homepage, routing and roster-search browser tests passed on the integrated branch.
+
+## 2026-11-29 05:51 Asia/Damascus (UTC+03:00) - Shorten the mobile course header
+
+The owner asked to move the course switcher beside the logo and make the header thinner. The mobile attendance header now fits the logo, course and profile button into 72px. Long labels can truncate on one line, with the full name available in the menu and to assistive technology.
+
+Sixteen focused Chromium checks passed on desktop and emulated phones. They covered both languages, 320px and 390px header geometry, long labels, menu selection, touch targets and light and dark themes. These checks use synthetic records. The PR tracks hosted checks and deployment.
