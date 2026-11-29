@@ -3190,3 +3190,5 @@ The new regression reproduced the two-row layout with larger fallback text befor
 Masjid Attendance now requests course access during browser consent. The Rust desktop grant returns authorized open courses, rotates its refresh credential while the Ashbal session remains active, and accepts scoped desktop socket connections for workspace change hints. Identity-only desktop sign-ins keep the existing contract.
 
 bun run verify passed locally before the final consent and discovery copy edits. Hosted Verify runs the Rust and disposable-database checks. No production account or attendance data was used.
+
+PR #38 compiled in the production image job. The OAuth parity test teardown failed because its synthetic user's desktop refresh grant was issued under the shared native client. Teardown now removes only that user's native grants before deleting the fixture account.

@@ -395,6 +395,12 @@ integration(
           await pool.query(`DELETE FROM neon_auth."${table}" WHERE "clientId" = ANY($1)`, [clients])
         }
         if (user) {
+          for (const table of ['oauthAccessToken', 'oauthRefreshToken', 'oauthConsent']) {
+            await pool.query(
+              `DELETE FROM neon_auth."${table}" WHERE "userId"=$1 AND "clientId"=$2`,
+              [user, 'ashbal-attendance-app'],
+            )
+          }
           await pool.query('DELETE FROM app_accounts WHERE auth_user_id=$1', [user])
           await pool.query('DELETE FROM teachers WHERE id=$1', [teacher])
           await pool.query('DELETE FROM neon_auth."user" WHERE id=$1', [user])
