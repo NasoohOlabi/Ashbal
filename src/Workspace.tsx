@@ -1850,17 +1850,15 @@ function AttendanceView({
         </div>
       )}
       <div className="attendance-session-controls mb-6 mt-2">
-        <label>
-          {t('Session date')}
-          <input
-            type="date"
-            required
-            value={date}
-            onChange={(event) => {
-              if (event.target.value) setQuery({ date: event.target.value })
-            }}
-          />
-        </label>
+        <input
+          type="date"
+          aria-label={t('Session date')}
+          required
+          value={date}
+          onChange={(event) => {
+            if (event.target.value) setQuery({ date: event.target.value })
+          }}
+        />
       </div>
       {!candidates.length ? (
         <Empty

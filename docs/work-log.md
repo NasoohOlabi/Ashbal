@@ -3231,8 +3231,18 @@ PR #40's hosted browser shard passed the attendance regression but reported the 
 
 `bun run verify` passed, as did ten repetitions of the updated homepage test on an emulated phone and one desktop run. Hosted Browser tests and their aggregate Verify check rerun on the new PR commit.
 
+## 2026-11-29 13:14 Asia/Damascus (UTC+03:00) - Remove the visible session date label
+
+The owner asked to remove the label above the date picker on Attendance's Session tab. The picker retains its English and Arabic accessible name. The existing search and marking browser scenario checks that the picker is visible, its caption is absent, and changing dates still works.
+
+`bun run verify` passed. Chromium with synthetic records confirmed the accessible picker, absent caption and date changes at 1280px in English and 390px in Arabic. The PR tracks the full release gate and Railway verification. Authenticated production records and physical devices were outside the local check.
+
 ## 2026-11-29 13:17 Asia/Damascus (UTC+03:00) - Put each teacher's group first
 
 The owner clarified that group assignment is a convenience for teachers. The browser opens on My students and offers all active students or historical students through Student scope. Name search can find students outside the teacher's group. Approved teachers can record attendance, notes, memorization, manual points and assessments, and edit basic profile fields for eligible active students. Historical profiles are read-only. The default uses the named roster group. Formal course grades, account management and roster assignments require administrator access. Linked integrations use their existing scopes.
 
 Verified the current Rust server on disposable Postgres. The tests exercised cross-group edits, unassigned attendance and exact retries, historical reads and write denials, administrator permissions, and focused reads with more than 8,000 events. Desktop and 320px Chromium cases passed in English and Arabic, including opening an out-of-group profile, recording attendance and finding former students. The release and exact-main Railway delivery results will be recorded on the PR.
+
+## 2026-11-29 13:35 Asia/Damascus (UTC+03:00) - Integrate the session date change with main
+
+Preserved both work-log entries while merging the teacher-scope change into the session date branch. The picker passed all 14 attendance search checks. One teacher-scope browser run reloaded after the optimistic update and before the save request. The test now waits for the synthetic save response before verifying persistence. All 20 desktop and phone repetitions passed in English and Arabic. This verifies the browser flow against synthetic data.

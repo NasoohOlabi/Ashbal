@@ -47,8 +47,12 @@ for (const locale of ['en', 'ar']) {
       .click()
     const present = page.getByRole('button', { name: ar ? 'حاضر' : 'present', exact: true })
     await expect(present).toHaveAttribute('aria-pressed', 'false')
+    const saved = page.waitForResponse(
+      (response) => response.url().endsWith('/api/attendance/sync') && response.ok(),
+    )
     await present.click()
     await expect(present).toHaveAttribute('aria-pressed', 'true')
+    await saved
     await page.reload()
     await expect(present).toHaveAttribute('aria-pressed', 'true')
     await search.clear()
