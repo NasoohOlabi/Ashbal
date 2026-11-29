@@ -3277,8 +3277,14 @@ The owner asked for a camera option and icons on the profile settings screen. Th
 
 The eight focused Playwright cases passed on desktop and emulated phones. They verified the camera picker and a distinct synthetic capture, cancel behavior, save and reload for each role, removal, and English and Arabic layout. Physical camera capture and live Auth persistence remain unverified. The delivery PR records the release gate and Railway verification.
 
+## 2026-11-29 18:04 Asia/Damascus
+
+Masjid Attendance enrollment needs to create the roster record in Ashbal before linking the fingerprint. Added a five-minute desktop OAuth grant for administrator student creation and a create endpoint that accepts exact retries by student UUID. The endpoint checks the live role and permissions on each request. The browser consent explains the permission.
+
+`bun run verify` passed with 159 tests and 18 environment-dependent skips. The new database-backed case exercises the scoped grant, identity-only rejection, exact retry, conflicting reuse and revoked write access. It requires a disposable database and the Rust web binary. The local Docker image pull stalled, so Rust compilation and the database-backed case remain for CI. Delivery is PR-only.
+
 ## 2026-11-29 18:04 Asia/Damascus (UTC+03:00) - Show Telegram sign-in instructions for administrators
 
 The owner shared a Telegram phone sign-in rejection that only addressed students and teachers. The Rust worker now names `/linkaccount` in the first prompt and in phone sign-in recovery, with browser approval and code instructions in English and Arabic. Administrator access still requires browser approval.
 
-The new polling regression reproduced the rejection with a synthetic contact and passed after the fix. All 16 native Telegram tests passed, including browser linking and student phone sign-in. The tests used a simulated Telegram provider and did not sign in with the owner's account. The PR records the release gate and Railway verification.
+The new polling regression reproduced the rejection with a synthetic contact and passed after the fix. All 16 native Telegram tests passed, including browser linking and student phone sign-in. `bun run verify:release` passed with 330 browser tests and eight environment-dependent skips. The bot tests used a simulated Telegram provider. The PR records Railway verification.

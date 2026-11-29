@@ -143,6 +143,76 @@ integration(
         .find((value) => value.startsWith('better-auth.session_token='))
         ?.split(';')[0]
       if (!cookie) throw new Error('The Better Auth session cookie was missing')
+      // Student creation is restricted to a fresh, explicitly scoped desktop grant.
+      const studentOrigin = native.origin
+      const createdStudent = crypto.randomUUID()
+      try {
+        const issueDesktop = async (scope: string) => {
+          const verifier = randomBytes(32).toString('base64url')
+          const resource = legacy.origin + '/api/auth/oauth2/userinfo'
+          const redirect = 'http://127.0.0.1:39386/oauth/ashbal/callback'
+          const authorize = new URL('/api/auth/oauth2/authorize', studentOrigin)
+          authorize.search = new URLSearchParams({
+            client_id: 'ashbal-attendance-app',
+            response_type: 'code',
+            redirect_uri: redirect,
+            scope,
+            resource,
+            state: 'student-test',
+            code_challenge_method: 'S256',
+            code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+          }).toString()
+          const prompt = await fetch(authorize, { headers: { accept: 'application/json', cookie } })
+          const consent = new URL(redirectSchema.parse(await prompt.json()).url, studentOrigin)
+          const approved = await json(
+            studentOrigin,
+            '/api/auth/oauth2/consent',
+            { accept: true, oauth_query: consent.search.slice(1) },
+            { origin: legacy.origin, cookie, 'x-user-id': user },
+          )
+          const code = new URL(redirectSchema.parse(await approved.json()).url).searchParams.get(
+            'code',
+          )
+          if (!code) throw new Error('Missing desktop authorization code')
+          const issued = await form(studentOrigin, 'token', {
+            client_id: 'ashbal-attendance-app',
+            grant_type: 'authorization_code',
+            code,
+            redirect_uri: redirect,
+            resource,
+            code_verifier: verifier,
+          })
+          expect(issued.status).toBe(200)
+          const result = z
+            .object({ access_token: z.string(), refresh_token: z.string().optional() })
+            .parse(await issued.json())
+          expect(result.refresh_token).toBeUndefined()
+          return { authorization: `Bearer ${result.access_token}` }
+        }
+        const identityHeaders = await issueDesktop('identity')
+        const studentHeaders = await issueDesktop('identity attendance:students')
+        const create = (name: string, headers: Record<string, string>) =>
+          json(
+            studentOrigin,
+            '/api/auth/oauth2/attendance-students',
+            { studentId: createdStudent, name },
+            headers,
+          )
+        expect((await create('Synthetic new student', identityHeaders)).status).toBe(403)
+        const first = await create('Synthetic new student', studentHeaders)
+        expect(first.status).toBe(200)
+        expect(await first.json()).toEqual({
+          studentId: createdStudent,
+          name: 'Synthetic new student',
+        })
+        expect((await create('Synthetic new student', studentHeaders)).status).toBe(200)
+        expect((await create('Different name', studentHeaders)).status).toBe(409)
+        await pool.query("UPDATE teachers SET access_mode='read_only' WHERE id=$1", [teacher])
+        expect((await create('Synthetic new student', studentHeaders)).status).toBe(403)
+      } finally {
+        await pool.query("UPDATE teachers SET access_mode='read_write' WHERE id=$1", [teacher])
+        await pool.query('DELETE FROM students WHERE id=$1', [createdStudent])
+      }
       // A native desktop grant is restricted to open course names and rotates on refresh.
       const course = crypto.randomUUID()
       await pool.query(
