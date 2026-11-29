@@ -9,7 +9,7 @@ import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { matchesText, rankStudents } from './studentSearch'
+import { matchesText, rankStudents, rankRosterStudents } from './studentSearch'
 import {
   ArrowRightLeft,
   BookOpen,
@@ -700,7 +700,13 @@ function Notebook({
                 onChange={(event) => setQuery({ q: event.target.value })}
                 dir="auto"
                 enterKeyHint="search"
-                placeholder={t('Name / اسم الطالب')}
+                placeholder={
+                  tab === 'roster'
+                    ? language === 'ar'
+                      ? 'الاسم، المجموعة أو الهاتف'
+                      : 'Name, group or phone'
+                    : t('Name / اسم الطالب')
+                }
               />
             </label>
             <label className="max-w-[45%]">
@@ -1961,7 +1967,7 @@ function RosterView({
   const ar = language === 'ar'
   const query = useQueryState()
   const showStatus = courseSelected || query.rosterStudentStatus === 'all'
-  const visibleStudents = rankStudents(
+  const visibleStudents = rankRosterStudents(
     !administrator || courseSelected || query.rosterStudentStatus === 'all'
       ? students
       : students.filter((student) => student.active === (query.rosterStudentStatus === 'active')),

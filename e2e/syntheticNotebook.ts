@@ -12,11 +12,13 @@ const course = { id: courseId, name: 'Synthetic course', open: true }
 export async function mockSyntheticNotebook(
   page: Page,
   {
+    phone = null,
     names = ['أحمد', 'Omar'],
     role = 'administrator',
     includeGroupNames = true,
     courses = [course],
   }: {
+    phone?: string | null
     names?: string[]
     role?: 'administrator' | 'teacher'
     includeGroupNames?: boolean
@@ -38,6 +40,7 @@ export async function mockSyntheticNotebook(
     group: 'Retired roster value',
     groupName: includeGroupNames && index < 2 ? 'الحلقة الأولى' : '',
     active: true,
+    whatsapp: index === 0 ? phone : null,
   }))
   const enrollments = students.map((student) => ({
     id: crypto.randomUUID(),
