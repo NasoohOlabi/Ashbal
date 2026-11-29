@@ -3252,3 +3252,9 @@ Preserved both work-log entries while merging the teacher-scope change into the 
 The owner requested a wider student search beside the session date and asked to scroll past the title and filters when searching. The Attendance heading, Sort and Filters sit above a two-column row, with about two-thirds of the space for search and a minimum width for the native date picker. Focusing or clicking search scrolls to the row when the page has room. On phones, the row stays at the top during scrolling. The date keeps its localized accessible name.
 
 The attendance browser scenario checks layout, focus, scroll, filtering, date changes and mark persistence in English and Arabic on desktop and emulated phones with synthetic records. The PR records release validation and the exact Railway deployment. The native phone keyboard and date picker need a physical-device check.
+
+## 2026-11-29 15:54 Asia/Damascus (UTC+03:00) - Preserve mobile date input sizing
+
+Two CI shards flagged the 14px attendance date against the workspace's 16px mobile input minimum. Kept the date at 16px and reduced the native date segments' horizontal padding. The full date and calendar icon fit at 320px and 390px in English and Arabic, and the search remains wider at both widths.
+
+The focused attendance and mobile layout scenarios passed on desktop and emulated phones. The separate course drag check failed once in hosted CI and passed six focused local repetitions. Hosted validation reruns on the updated branch.

@@ -59,9 +59,18 @@
   .attendance-search input {
     font-size: 1rem;
   }
-  .attendance-session .attendance-session-controls > input[type='date'] {
-    padding-inline: 0.25rem;
-    font-size: 0.875rem;
+  .attendance-session-controls > input[type='date'] {
+    padding-inline: 0.125rem;
+  }
+  .attendance-session-controls > input::-webkit-datetime-edit,
+  .attendance-session-controls > input::-webkit-datetime-edit-month-field,
+  .attendance-session-controls > input::-webkit-datetime-edit-day-field,
+  .attendance-session-controls > input::-webkit-datetime-edit-year-field {
+    padding-inline: 0;
+  }
+  .attendance-session-controls > input::-webkit-calendar-picker-indicator {
+    margin-inline-start: 0;
+    padding: 0;
   }
   .attendance-session :is(button, select) {
     scroll-margin-bottom: calc(8.5rem + env(safe-area-inset-bottom));
