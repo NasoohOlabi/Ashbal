@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { listenFetch } from '../server/http'
-import { neonAdminBoardSchema } from '../shared/neon'
+import { neonAdminBoardSchema, neonSnapshotSchema } from '../shared/neon'
 import { createIdentity } from './integration-identity'
 import { startIntegrationServer } from './integration-server'
 import { startRustBackend } from './rust-backend-server'
@@ -293,6 +293,28 @@ parity(
             notes: null,
           })
           expect(board.teacherDirectory.some((entry) => entry.teacherId === adminId)).toBe(false)
+        } else if (['/api/notebook', '/api/events'].includes(path) && status === 200) {
+          const snapshot = neonSnapshotSchema.parse(actual)
+          expect(snapshot.students).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ studentId, teacherId }),
+              expect.objectContaining({ studentId: historicalId, active: false, teacherId: null }),
+            ]),
+          )
+          // The Node reference serves the prior roster and course scope.
+          const baselineCourses = new Set(
+            neonSnapshotSchema.parse(expected).courses.map(({ id }) => id),
+          )
+          expect({
+            ...snapshot,
+            courses: snapshot.courses.filter(
+              (course) =>
+                snapshot.teacher.role === 'administrator' || baselineCourses.has(course.id),
+            ),
+            students: snapshot.students
+              .filter((entry) => snapshot.teacher.role === 'administrator' || entry.active)
+              .map(({ teacherId: _teacherId, ...entry }) => entry),
+          }).toEqual(expected)
         } else {
           expect(actual, `${path} response body`).toEqual(expected)
         }
@@ -810,15 +832,16 @@ parity(
 )
 
 parity(
-  'the Rust web app enrolls eligible students on their first successful course record',
+  'the Rust teacher notebook records across groups and enrolls eligible students on their first save',
   async () => {
     if (!databaseUrl || !binary)
       throw new Error('A disposable database and Rust binary are required')
     const pool = new Pool({ connectionString: databaseUrl })
     const uuid = () => crypto.randomUUID()
     const teacherId = uuid()
-    const learners = Array.from({ length: 4 }, uuid)
-    const [attendance, points, withdrawn, unassigned] = learners
+    const otherTeacherId = uuid()
+    const learners = Array.from({ length: 5 }, uuid)
+    const [attendance, points, withdrawn, unassigned, inactive] = learners
     const courses = Array.from({ length: 3 }, uuid)
     const [automatic, manual, closed] = courses
     const secret = randomBytes(32).toString('hex')
@@ -850,10 +873,18 @@ parity(
         "INSERT INTO app_accounts (auth_user_id,role,teacher_id,verified_phone) VALUES ($1,'teacher',$2,'+12025550184')",
         [user, teacherId],
       )
+      await pool.query(
+        "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1,$2,'Other group teacher','read_write')",
+        [otherTeacherId, `ashbal:roster-teacher:${otherTeacherId}`],
+      )
       for (const learner of learners) {
         await pool.query(
-          "INSERT INTO students (id,name,teacher_id,group_name) VALUES ($1,'Synthetic learner',$2,'Level 2')",
-          [learner, learner === unassigned ? null : teacherId],
+          "INSERT INTO students (id,name,teacher_id,group_name,active) VALUES ($1,'Synthetic learner',$2,'Level 2',$3)",
+          [
+            learner,
+            learner === points ? otherTeacherId : learner === unassigned ? null : teacherId,
+            learner !== inactive,
+          ],
         )
       }
       await pool.query(
@@ -880,31 +911,30 @@ parity(
       }
       const notebook = await fetch(`${origin}/api/notebook`, { headers })
       expect(notebook.status).toBe(200)
-      const { enrollments } = z
-        .object({
-          enrollments: z.array(
-            z.object({
-              id: z.uuid(),
-              courseId: z.uuid(),
-              studentId: z.uuid(),
-              active: z.boolean(),
-              provisional: z.boolean().optional(),
-            }),
-          ),
-        })
-        .parse(await notebook.json())
+      const { enrollments, students } = neonSnapshotSchema.parse(await notebook.json())
+      expect(students).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ studentId: attendance, teacherId }),
+          expect.objectContaining({ studentId: points, teacherId: otherTeacherId }),
+          expect.objectContaining({ studentId: unassigned, teacherId: null }),
+          expect.objectContaining({ studentId: inactive, active: false }),
+        ]),
+      )
       const provisional = enrollments.filter((entry) => entry.provisional)
       expect(provisional.map((entry) => [entry.courseId, entry.studentId])).toEqual(
         expect.arrayContaining([
           [automatic, attendance],
           [automatic, points],
+          [automatic, unassigned],
         ]),
       )
-      expect(provisional).toHaveLength(2)
+      expect(provisional).toHaveLength(3)
       expect(enrollments.find((entry) => entry.studentId === withdrawn)?.active).toBe(false)
       const attendanceId = provisional.find((entry) => entry.studentId === attendance)?.id
       const pointsId = provisional.find((entry) => entry.studentId === points)?.id
-      if (!attendanceId || !pointsId) throw new Error('Missing automatic enrollment candidates')
+      const unassignedId = provisional.find((entry) => entry.studentId === unassigned)?.id
+      if (!attendanceId || !pointsId || !unassignedId)
+        throw new Error('Missing automatic enrollment candidates')
       const options = await fetch(`${origin}/api/points/options`, { headers })
       expect(options.status).toBe(200)
       expect(await options.json()).toMatchObject({
@@ -935,8 +965,8 @@ parity(
         receivedAt: `${date}T06:05:04.123Z`,
         payload: {
           kind: 'attendance',
-          studentId: attendance,
-          enrollmentId: attendanceId,
+          studentId: unassigned,
+          enrollmentId: unassignedId,
           date,
           status: 'present',
         },
@@ -954,7 +984,7 @@ parity(
         [manual, attendance],
         [closed, attendance],
         [automatic, withdrawn],
-        [automatic, unassigned],
+        [automatic, inactive],
       ]) {
         const virtual = await pool.query('SELECT ashbal_provisional_enrollment($1, $2) AS id', [
           courseId,
@@ -980,7 +1010,62 @@ parity(
       expect(await mark(null)).toMatchObject({ outcomes: [{ kind: 'saved' }] })
       expect(await mark(null)).toMatchObject({ outcomes: [{ kind: 'saved' }] })
       expect((await post('/api/events', { events: [event] })).status).toBe(200)
-      expect(await saved()).toEqual([{ id: attendanceId, level: '' }])
+      expect(await saved()).toEqual([{ id: unassignedId, level: '' }])
+
+      const note = {
+        ...event,
+        id: uuid(),
+        payload: {
+          kind: 'note',
+          studentId: points,
+          date,
+          text: 'Review the range',
+          tags: ['review'],
+        },
+      }
+      const noteResponse = await post('/api/student/sync', {
+        accountId: user,
+        operation: { kind: 'note', event: note },
+      })
+      expect(noteResponse.status).toBe(200)
+      expect(await noteResponse.json()).toMatchObject({ kind: 'saved' })
+      const reversal = {
+        ...event,
+        id: uuid(),
+        payload: { kind: 'reversal', targetId: note.id, reason: 'Synthetic correction' },
+      }
+      expect((await post('/api/events', { events: [reversal] })).status).toBe(403)
+      const details = {
+        firstName: 'Synthetic learner',
+        lastName: '',
+        group: 'Level 2',
+        whatsapp: null,
+        location: null,
+        birthYear: null,
+      }
+      expect(
+        (
+          await post('/api/student/update', {
+            ...details,
+            studentId: points,
+            location: 'Classroom',
+            expected: details,
+          })
+        ).status,
+      ).toBe(200)
+      expect(
+        (
+          await post('/api/student/update', {
+            ...details,
+            studentId: inactive,
+            location: 'Classroom',
+            expected: details,
+          })
+        ).status,
+      ).toBe(403)
+      expect((await fetch(`${origin}/api/notebook?focusView=history`, { headers })).status).toBe(
+        403,
+      )
 
       const assessment = {
         id: uuid(),
@@ -996,7 +1081,7 @@ parity(
       expect((await post('/api/points/cst', assessment)).status).toBe(200)
       expect(await saved()).toEqual(
         expect.arrayContaining([
-          { id: attendanceId, level: '' },
+          { id: unassignedId, level: '' },
           { id: pointsId, level: '' },
         ]),
       )
@@ -1039,6 +1124,7 @@ parity(
       expect(await readPoints('kind=manual')).toMatchObject({
         records: expect.arrayContaining([expect.objectContaining({ id: manualPoint.id })]),
       })
+      expect(await readPoints('kind=manual&scope=mine')).toEqual({ records: [], nextBefore: null })
       const page = {
         id: uuid(),
         studentId: points,
@@ -1049,6 +1135,25 @@ parity(
         enrollmentId: pointsId,
       }
       expect((await post('/api/memorization/record', page)).status).toBe(200)
+      expect(
+        (
+          await post('/api/memorization/record', {
+            ...page,
+            id: uuid(),
+            studentId: inactive,
+            enrollmentId: null,
+          })
+        ).status,
+      ).toBe(403)
+      const foreignMemorization = await fetch(`${origin}/api/memorization?studentId=${points}`, {
+        headers,
+      })
+      expect(foreignMemorization.status).toBe(200)
+      expect(await foreignMemorization.json()).toMatchObject({ pages: [{ page: 123 }] })
+      const formerMemorization = await fetch(`${origin}/api/memorization?studentId=${inactive}`, {
+        headers,
+      })
+      expect(formerMemorization.status).toBe(200)
       const pageQuery = `kind=pages&course=${automatic}`
       const pages = z
         .object({ records: z.array(z.object({ id: z.uuid(), pageNumber: z.number() })) })
@@ -1066,6 +1171,27 @@ parity(
         ).status,
       ).toBe(200)
       expect(await readPoints(pageQuery)).toEqual({ records: [], nextBefore: null })
+
+      await pool.query(
+        `INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload)
+         SELECT gen_random_uuid(),$1::uuid,$2::text::uuid,'Synthetic enrollment teacher',now(),
+                jsonb_build_object('kind','note','studentId',$2::text,'date',$3::text,
+                                   'text','Historical note','tags',jsonb_build_array('history'))
+         FROM generate_series(1,8001)`,
+        [teacherId, inactive, date],
+      )
+      const focused = await fetch(
+        `${origin}/api/notebook?focusView=student&focusStudent=${points}`,
+        { headers },
+      )
+      expect(focused.status).toBe(200)
+      expect(await focused.json()).toMatchObject({
+        focus: { kind: 'student' },
+        students: expect.arrayContaining([
+          expect.objectContaining({ studentId: inactive, active: false }),
+        ]),
+        events: [expect.objectContaining({ id: note.id })],
+      })
     } finally {
       await rust?.close()
       await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [learners])
@@ -1075,8 +1201,12 @@ parity(
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [courses])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [learners])
       await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [user])
-      await pool.query('DELETE FROM groups WHERE teacher_id = $1', [teacherId])
-      await pool.query('DELETE FROM teachers WHERE id = $1', [teacherId])
+      await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
+        [teacherId, otherTeacherId],
+      ])
+      await pool.query('DELETE FROM teachers WHERE id = ANY($1::uuid[])', [
+        [teacherId, otherTeacherId],
+      ])
       await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [user])
       await pool.end()
     }

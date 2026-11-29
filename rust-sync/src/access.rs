@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
 pub(crate) struct Grant {
+    browser_scope: bool,
     role: String,
     id: String,
     name: String,
@@ -39,6 +40,12 @@ impl Grant {
     }
     pub(crate) fn is_admin(&self) -> bool {
         self.role == "administrator"
+    }
+    pub(crate) fn enable_browser_scope(&mut self) {
+        self.browser_scope = true;
+    }
+    pub(crate) fn all_students(&self) -> bool {
+        self.is_admin() || (self.browser_scope && self.role == "teacher")
     }
     pub(crate) fn is_student(&self) -> bool {
         self.role == "student"
@@ -164,6 +171,7 @@ pub(crate) async fn load_with_lock(
         return Ok(None);
     };
     Ok(Some(Grant {
+        browser_scope: false,
         role,
         id,
         name,

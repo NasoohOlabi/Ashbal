@@ -21,9 +21,10 @@ export function validateAssignedPayloads(
   enrollments?: Enrollment[],
   courses?: Course[],
 ): void {
-  const ids = new Set(students.map((student) => student.studentId))
+  const active = students.filter((student) => student.active)
+  const ids = new Set(active.map((student) => student.studentId))
   const allowed = new Set(
-    assignedEvents(events, students)
+    assignedEvents(events, active)
       .filter((event) => event.payload.kind !== 'reversal')
       .map((event) => event.id),
   )
@@ -44,6 +45,6 @@ export function validateAssignedPayloads(
     }
     if (payload.kind === 'note' && ids.has(payload.studentId)) continue
     if (payload.kind === 'reversal' && allowed.has(payload.targetId)) continue
-    throw new Error('This record is outside your assigned active students.')
+    throw new Error('This record is outside the active student roster.')
   }
 }

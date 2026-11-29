@@ -20,10 +20,12 @@ const schemas = {
 }
 type Kind = keyof typeof schemas
 type RecordRow = z.infer<(typeof schemas)[Kind]>
+type Scope = 'mine' | 'active'
 
-function recordsPath(kind: Kind, course: string, before?: string) {
+function recordsPath(kind: Kind, course: string, scope?: Scope, before?: string) {
   const query = new URLSearchParams({ kind })
   if (course) query.set('course', course)
+  if (scope) query.set('scope', scope)
   if (before) query.set('before', before)
   return `/api/points/records?${query}`
 }
@@ -33,11 +35,13 @@ export function PointsRecords({
   course,
   userId,
   ar,
+  scope,
 }: {
   kind: Kind
   course: string
   userId: string
   ar: boolean
+  scope?: Scope
 }) {
   const [records, setRecords] = useState<RecordRow[]>([])
   const [next, setNext] = useState<string | null>(null)
@@ -55,7 +59,7 @@ export function PointsRecords({
     setFailed(false)
     const schema = z.object({ records: z.array(schemas[kind]), nextBefore: z.string().nullable() })
     void accountFetch(
-      recordsPath(kind, course),
+      recordsPath(kind, course, scope),
       userId,
       undefined,
       undefined,
@@ -82,7 +86,7 @@ export function PointsRecords({
         if (!abort.signal.aborted) setLoading(false)
       })
     return () => abort.abort()
-  }, [kind, course, userId, attempt, notify, failureMessage])
+  }, [kind, course, scope, userId, attempt, notify, failureMessage])
   async function loadMore() {
     if (!next || loading) return
     setLoading(true)
@@ -92,7 +96,7 @@ export function PointsRecords({
         records: z.array(schemas[kind]),
         nextBefore: z.string().nullable(),
       })
-      const response = await accountFetch(recordsPath(kind, course, next), userId)
+      const response = await accountFetch(recordsPath(kind, course, scope, next), userId)
       if (!response.ok) throw new Error('Records request failed')
       const result = schema.parse(await response.json())
       setRecords((current) => [...current, ...result.records])
@@ -131,10 +135,10 @@ export function PointsRecords({
           <RotateCw aria-hidden="true" />
         </Button>
       )}
-      {!loading && !failed && records.length === 0 && (
+      {!loading && !failed && groups.length === 0 && (
         <p>{tr('No records yet.', 'لا توجد سجلات بعد.')}</p>
       )}
-      {records.length > 0 && (
+      {groups.length > 0 && (
         <table>
           <thead>
             <tr>

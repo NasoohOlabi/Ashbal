@@ -6,6 +6,7 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
     let mut kind = None;
     let mut before = None;
     let mut course = None;
+    let mut scope = None;
     for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
         match key.as_ref() {
             "kind" if kind.is_none() && matches!(value.as_ref(), "pages" | "manual" | "cst") => {
@@ -22,6 +23,9 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
             "course" if course.is_none() && ledger::valid_uuid(&value) => {
                 course = Some(value.into_owned());
             }
+            "scope" if scope.is_none() && matches!(value.as_ref(), "mine" | "active") => {
+                scope = Some(value);
+            }
             _ => return Err(Error::Invalid),
         }
     }
@@ -35,6 +39,7 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
           FROM events e JOIN students s ON s.id=e.student_id
           LEFT JOIN groups g ON g.id=s.group_id
           WHERE ($1::boolean OR (s.active AND COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid))
+            AND (NOT $6::boolean OR s.active)
             AND (($3='pages' AND e.payload->>'kind' IN ('memorization','memorization_correction'))
               OR ($3='manual' AND e.payload->>'kind'='manual_points')
               OR ($3='cst' AND e.payload->>'kind'='cst'))
@@ -60,7 +65,14 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
           AND ($5::text IS NULL OR ce.course_id=$5::text::uuid)
         ORDER BY e.sequence DESC LIMIT 101
     "#,
-            &[&grant.is_admin(), &grant.id(), &kind, &before, &course],
+            &[
+                &(grant.all_students() && scope.as_deref() != Some("mine")),
+                &grant.id(),
+                &kind,
+                &before,
+                &course,
+                &(scope.as_deref() == Some("active")),
+            ],
         )
         .await?;
     let has_more = rows.len() > 100;

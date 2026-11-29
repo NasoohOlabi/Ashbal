@@ -23,6 +23,7 @@ import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { WorkspaceSectionTabList } from './WorkspaceSections'
+import { TeacherStudentScope } from './TeacherStudentScope'
 import './points.css'
 
 const optionsSchema = z.object({
@@ -201,16 +202,19 @@ export function Points({
   canWrite,
   course,
   back,
+  teacherId,
 }: {
   userId: string
   canWrite: boolean
   course: string
   back?: WorkspaceBack
+  teacherId?: string
 }) {
   const { language } = useLanguage()
   const tr = (en: string, ar: string) => (language === 'ar' ? ar : en)
   const notify = useWorkspaceToast()
-  const { pointsView, pointsAction } = useQueryState()
+  const { pointsView, pointsAction, studentScope } = useQueryState()
+  const mine = Boolean(teacherId && studentScope !== 'all')
   const [options, setOptions] = useState<Options | null>(null)
   const [student, setStudent] = useState('')
   const [teacher, setTeacher] = useState('')
@@ -223,6 +227,10 @@ export function Points({
   const [mark, setMark] = useState('')
   const [date, setDate] = useState(today)
   const [busy, setBusy] = useState(false)
+  const availableStudents = options?.students.filter(
+    (item) => !mine || item.teacherId === teacherId,
+  )
+  const selectedStudent = availableStudents?.find((item) => item.id === student)
   const key = `ashbal-points-pending:${userId}`
   const [pending, setPending] = useState<Pending | null>(() => {
     try {
@@ -345,7 +353,7 @@ export function Points({
     const rangeFrom = resolvePointPage(from),
       rangeTo = to.trim() ? resolvePointPage(to) : rangeFrom
     if (
-      !student ||
+      !selectedStudent ||
       !z.iso.date().safeParse(date).success ||
       (pointsView !== 'cst' && !teacher) ||
       (pointsView === 'pages' &&
@@ -445,14 +453,23 @@ export function Points({
             ))}
           </WorkspaceSectionTabList>
         </WorkspacePageHeader>
+        {teacherId && (
+          <div className="mb-4">
+            <TeacherStudentScope
+              value={studentScope}
+              onChange={(scope) => setQuery({ studentScope: scope }, true)}
+            />
+          </div>
+        )}
         <Tabs.Panel value={pointsView}>
           {pointsAction !== 'add' ? (
             <PointsRecords
-              key={`${pointsView}:${course}`}
+              key={`${pointsView}:${course}:${mine}`}
               kind={pointsView}
               course={course}
               userId={userId}
               ar={language === 'ar'}
+              scope={teacherId ? (mine ? 'mine' : 'active') : undefined}
             />
           ) : (
             <>
@@ -462,12 +479,17 @@ export function Points({
                   <Choice
                     id="points-student"
                     label={tr('Student', 'الطالب')}
-                    people={options?.students ?? []}
-                    value={student}
+                    people={availableStudents ?? []}
+                    value={selectedStudent?.id ?? ''}
                     onChoose={(id) => {
                       setStudent(id)
                       setCourseCredit(null)
-                      setTeacher(options?.students.find((item) => item.id === id)?.teacherId ?? '')
+                      const assigned = options?.students.find((item) => item.id === id)?.teacherId
+                      setTeacher(
+                        teacherId && !options?.teachers.some((item) => item.id === assigned)
+                          ? teacherId
+                          : (assigned ?? ''),
+                      )
                     }}
                     inputRef={studentRef}
                     next={() => (pointsView === 'cst' ? firstRef : teacherRef).current?.focus()}
