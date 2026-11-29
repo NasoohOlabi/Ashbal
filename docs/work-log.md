@@ -3224,3 +3224,9 @@ Thirty-six focused Chromium checks passed with synthetic data on desktop and emu
 The owner reported names clipped by ellipses on phones. Compared keeping marks beside the identity, putting all marks on a separate line, and allowing the marks to wrap when space runs out. The chosen layout wraps names, moves the group pill below the name when needed, and shows the course teacher in smaller text. The attendance controls stay together with 44px targets and move down on the tightest rows. Desktop keeps separate Group and Teacher columns.
 
 `bun run verify` and 21 focused Chromium checks passed. The attendance regression checks rendered name bounds, group and teacher placement, regular and searched rows, tap targets, and overflow at 320, 390, 430 and 1280px in English and Arabic. Verification uses synthetic data. Physical devices and authenticated production data are outside the local check. The PR records the full release gate and deployment results.
+
+## 2026-11-29 12:00 Asia/Damascus (UTC+03:00) - Stabilize the homepage layout check
+
+PR #40's hosted browser shard passed the attendance regression but reported the homepage student panel above the course links. The trace captured viewport-relative bounds from separate calls during a scroll adjustment after resize. A local Chromium probe reproduced the false ordering by scrolling 473px between the reads and confirmed the correct order when measured together. The homepage test now samples the links, student panel and attendance board in one browser evaluation. It still checks the same ordering on phones and desktop.
+
+`bun run verify` passed, as did ten repetitions of the updated homepage test on an emulated phone and one desktop run. Hosted Browser tests and their aggregate Verify check rerun on the new PR commit.

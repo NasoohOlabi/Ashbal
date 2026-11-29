@@ -197,9 +197,17 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
       const courseLinks = page.getByRole('navigation', {
         name: arabic ? 'معلومات الدورة' : 'Course information',
       })
-      const linksBox = await courseLinks.boundingBox()
-      const studentBox = await studentAccess.boundingBox()
-      if (!linksBox || !studentBox) throw new Error('Missing homepage navigation')
+      // Read all three regions together so viewport scrolling cannot shift the origin between reads.
+      const [linksBox, studentBox, raceBox] = await courseLinks
+        .or(studentAccess)
+        .or(race)
+        .evaluateAll((regions) =>
+          regions.map((region) => {
+            const { left, right, top, bottom } = region.getBoundingClientRect()
+            return { left, right, top, bottom }
+          }),
+        )
+      if (!linksBox || !studentBox || !raceBox) throw new Error('Missing homepage regions')
       const linkCenters = await courseLinks.getByRole('link').evaluateAll((links) =>
         links.map((link) => {
           const { top, height } = link.getBoundingClientRect()
@@ -209,14 +217,12 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
       expect(linkCenters).toHaveLength(2)
       expect(linkCenters[0]).toBeCloseTo(linkCenters[1], 0)
       if (viewport.width <= 760) {
-        expect(studentBox.y).toBeGreaterThanOrEqual(linksBox.y + linksBox.height)
-        const raceBox = await race.boundingBox()
-        if (!raceBox) throw new Error('Missing attendance board')
-        expect(raceBox.y).toBeGreaterThanOrEqual(studentBox.y + studentBox.height)
+        expect(studentBox.top).toBeGreaterThanOrEqual(linksBox.bottom)
+        expect(raceBox.top).toBeGreaterThanOrEqual(studentBox.bottom)
       } else if (arabic) {
-        expect(studentBox.x + studentBox.width).toBeLessThan(linksBox.x)
+        expect(studentBox.right).toBeLessThan(linksBox.left)
       } else {
-        expect(studentBox.x).toBeGreaterThan(linksBox.x + linksBox.width)
+        expect(studentBox.left).toBeGreaterThan(linksBox.right)
       }
       await expect
         .poll(
