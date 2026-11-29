@@ -147,8 +147,11 @@ parity(
       const admin = await signIn('+12025550182', users[1])
       const student = await signIn('+12025550183', users[2])
       const namedRace = `${rust.origin}/api/dawn-attendance`
+      const dawnReport = `${rust.origin}/api/dawn-report`
       expect((await fetch(namedRace)).status).toBe(401)
       expect((await fetch(namedRace, { headers: student })).status).toBe(403)
+      expect((await fetch(dawnReport)).status).toBe(401)
+      expect((await fetch(dawnReport, { headers: student })).status).toBe(403)
       expect(
         (await fetch(namedRace, { headers: { ...teacher, 'x-user-id': users[1] } })).status,
       ).toBe(401)
@@ -159,11 +162,20 @@ parity(
         expect(await response.json()).toEqual({
           attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic learner' }],
         })
+        const report = await fetch(dawnReport, { headers })
+        expect(report.status).toBe(200)
+        expect(report.headers.get('cache-control')).toContain('no-store')
+        expect(await report.json()).toEqual({
+          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic learner' }],
+        })
       }
       await pool.query('UPDATE students SET teacher_id = NULL WHERE id = $1', [studentId])
       const unassigned = await fetch(namedRace, { headers: teacher })
       expect(unassigned.status).toBe(200)
       expect(await unassigned.json()).toEqual({ attendance: [{ rank: 1, presentDays: 1 }] })
+      const unassignedReport = await fetch(dawnReport, { headers: teacher })
+      expect(unassignedReport.status).toBe(200)
+      expect(await unassignedReport.json()).toEqual({ attendance: [] })
       await pool.query('UPDATE students SET teacher_id = $1 WHERE id = $2', [teacherId, studentId])
       await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])

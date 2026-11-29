@@ -26,7 +26,7 @@ async function expectSummaryLayout(page: Page, ar: boolean, wide: boolean) {
   }
 }
 
-async function openSummary(page: Page, role: 'administrator' | 'teacher') {
+async function openSummary(page: Page, role: 'administrator' | 'teacher', courseName = 'Course A') {
   const teacherId = '10000000-0000-4000-8000-000000000001'
   const studentId = '20000000-0000-4000-8000-000000000001'
   const secondId = '20000000-0000-4000-8000-000000000002'
@@ -50,7 +50,7 @@ async function openSummary(page: Page, role: 'administrator' | 'teacher') {
     { kind: 'student', studentId: secondId, name: 'Former Student', group: 'B', active: false },
   ]
   const courses = [
-    { id: courseA, name: 'Course A', open: true },
+    { id: courseA, name: courseName, open: true },
     { id: courseB, name: 'Course B', open: true },
     { id: courseEmpty, name: 'Empty Course', open: true },
   ]
@@ -186,6 +186,76 @@ async function openSummary(page: Page, role: 'administrator' | 'teacher') {
     `/?page=app&view=notebook&tab=summary&course=${courseA}&from=2026-12-01&to=2020-01-01&date=2026-11-01&q=missing&group=missing&student=${secondId}&all=0`,
   )
   return { courseA, courseB, courseEmpty }
+}
+
+for (const ar of [false, true]) {
+  test(`dawn ranking filters and downloads PDF in ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, testInfo) => {
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 800 })
+    if (ar) await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+    const { courseB } = await openSummary(page, 'teacher', 'رجال الفجر')
+    const attendance = Array.from({ length: 26 }, (_, index) => ({
+      rank: index + 1,
+      name: `${ar ? 'طالب تجريبي' : 'Synthetic learner'} ${index + 1}`,
+      presentDays: index < 2 ? 7 : 4,
+    }))
+    let failOnce = true
+    await page.route('**/api/dawn-report', async (route) => {
+      if (failOnce) {
+        failOnce = false
+        await route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+      } else {
+        await route.fulfill({ json: { attendance } })
+      }
+    })
+    const trigger = page.getByRole('button', {
+      name: ar ? 'تصدير ترتيب الحضور PDF' : 'Export attendance ranking PDF',
+    })
+    const triggerBox = await trigger.boundingBox()
+    const titleBox = await page
+      .getByRole('heading', { name: ar ? 'نظرة عامة على الحضور' : 'Attendance overview' })
+      .boundingBox()
+    if (!triggerBox || !titleBox)
+      throw new Error('Expected the ranking action in the summary toolbar')
+    expect(triggerBox.width).toBeGreaterThanOrEqual(44)
+    expect(triggerBox.height).toBeGreaterThanOrEqual(44)
+    expect(triggerBox.y).toBeLessThan(titleBox.y + titleBox.height)
+    expect(triggerBox.y + triggerBox.height).toBeGreaterThan(titleBox.y)
+    await trigger.click()
+    await page.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry' }).click()
+    const count = page.getByRole('textbox', {
+      name: ar ? 'عدد مرات الحضور' : 'Exact present count',
+    })
+    const downloadButton = page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF' })
+    await expect(downloadButton).toBeEnabled()
+    await count.fill(ar ? '٧' : '7')
+    await expect(page.getByText(ar ? 'النتائج: ٢' : 'Matching rows: 2')).toBeVisible()
+    await count.fill('0')
+    await expect(downloadButton).toBeDisabled()
+    await expect(page.getByText(ar ? 'لا توجد نتائج مطابقة.' : 'No matching rows.')).toBeVisible()
+    await count.fill('three')
+    await expect(count).toHaveAttribute('aria-invalid', 'true')
+    await expect(downloadButton).toBeDisabled()
+    await count.clear()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      await page.evaluate(() => innerWidth),
+    )
+    const file = page.waitForEvent('download')
+    await downloadButton.click()
+    const pdf = await file
+    expect(pdf.suggestedFilename()).toBe('dawn-attendance.pdf')
+    const path = testInfo.outputPath('dawn-attendance.pdf')
+    await pdf.saveAs(path)
+    const content = (await readFile(path)).toString('latin1')
+    expect(content.startsWith('%PDF-')).toBe(true)
+    expect(content.match(/\/Type \/Page\b/g)).toHaveLength(2)
+    await page.keyboard.press('Escape')
+    await expect(count).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await page.goto(`/?page=app&view=notebook&tab=summary&course=${courseB}`)
+    await expect(trigger).toHaveCount(0)
+  })
 }
 
 test('summary counts all dates for the selected course and ignores saved filters', async ({
