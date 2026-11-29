@@ -6,4 +6,6 @@ The signed-in app uses one branded account header. On phones, 16px separates the
 
 Browser emulation does not certify physical iOS or Android devices, keyboards, screen readers or OS controls. Native installation has not been verified on a physical device. See [PWA behavior](pwa.md).
 
+In **Profile settings**, use the image icon to choose a file or the camera icon to take a selfie on a supporting phone. Browsers without native capture may open a file picker. Preview the photo and select **Save changes** to update your profile. Use the trash icon to remove a photo.
+
 The workspace profile avatar sits beside the logo on desktop and phones. A course named with the wordmark followed by a number uses a highlighted number beside the logo. Other course names appear in full below the logo and wrap when needed.
