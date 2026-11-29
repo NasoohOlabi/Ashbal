@@ -131,20 +131,42 @@ test('remembers a validated course per account and keeps the header compact', as
       )
       const courseTitle = label.locator('span')
       await expect(courseTitle).toHaveText(language === 'ar' ? arabicName : longName)
-      expect(
-        await courseTitle.evaluate(async (title) => {
-          await document.fonts.ready
-          return title.scrollWidth - title.clientWidth
-        }),
-        `${language} course title at ${width}px`,
-      ).toBeLessThanOrEqual(1)
+      if (width > 700) {
+        expect(
+          await courseTitle.evaluate(async (title) => {
+            await document.fonts.ready
+            return title.scrollWidth - title.clientWidth
+          }),
+          `${language} course title at ${width}px`,
+        ).toBeLessThanOrEqual(1)
+      }
       await compactHeader(page, '.workspace-brand')
       const trigger = page.locator('.workspace-course-switcher summary')
       const triggerBox = await trigger.boundingBox()
       expect(triggerBox?.width).toBeGreaterThanOrEqual(44)
       expect(triggerBox?.height).toBeGreaterThanOrEqual(44)
+      if (width <= 700) {
+        const logo = await page.locator('.workspace-brand .ashbal-logo').boundingBox()
+        const rail = await page.locator('.workspace-rail').boundingBox()
+        if (!logo || !triggerBox || !rail) throw new Error('Missing mobile header geometry')
+        const gap =
+          language === 'ar'
+            ? logo.x - triggerBox.x - triggerBox.width
+            : triggerBox.x - logo.x - logo.width
+        expect(gap).toBeGreaterThanOrEqual(0)
+        expect(gap).toBeLessThanOrEqual(8)
+        expect(
+          Math.abs(triggerBox.y + triggerBox.height / 2 - logo.y - logo.height / 2),
+        ).toBeLessThanOrEqual(1)
+        expect(rail.height).toBeLessThanOrEqual(72)
+        await expect(courseTitle).toHaveCSS('text-overflow', 'ellipsis')
+        await expect(trigger).toHaveAccessibleDescription(language === 'ar' ? arabicName : longName)
+      }
       await trigger.click()
       const menu = page.locator('.workspace-course-menu')
+      await expect(
+        menu.getByRole('button', { name: language === 'ar' ? arabicName : longName, exact: true }),
+      ).toBeVisible()
       const box = await menu.boundingBox()
       expect(box?.x).toBeGreaterThanOrEqual(0)
       expect(box ? box.x + box.width : Infinity).toBeLessThanOrEqual(width)
