@@ -115,6 +115,7 @@ impl Api {
             .route("/api/memorization", any(handle))
             .route("/api/notebook", any(handle))
             .route("/api/dawn-attendance", any(handle))
+            .route("/api/dawn-report", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/public/dawn-attendance", get(public_dawn_attendance))
             .route("/api/admin", any(handle))
@@ -213,6 +214,7 @@ enum Route {
     Groups,
     Notebook,
     DawnAttendance,
+    DawnReport,
     StudentAttendance,
     Admin,
     Write,
@@ -280,6 +282,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/admin/courses/points" => Route::CoursePoints,
             "/api/notebook" => Route::Notebook,
             "/api/dawn-attendance" => Route::DawnAttendance,
+            "/api/dawn-report" => Route::DawnReport,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/admin" => Route::Admin,
             path if WRITE_PATHS.contains(&path) || admin_accounts::PATHS.contains(&path) => {
@@ -571,6 +574,7 @@ async fn authorized(
         Route::Me
             | Route::Notebook
             | Route::DawnAttendance
+            | Route::DawnReport
             | Route::Admin
             | Route::StudentAttendance
             | Route::Groups
@@ -623,7 +627,7 @@ async fn authorized(
     };
     let allowed = !grant.requires_setup()
         && match route {
-            Route::Notebook => !grant.is_student() && grant.can_read(),
+            Route::Notebook | Route::DawnReport => !grant.is_student() && grant.can_read(),
             Route::Admin => grant.is_admin() && grant.can_read() && grant.can_write(),
             Route::StudentAttendance => grant.student_name_and_group().is_some(),
             _ => false,
@@ -701,6 +705,9 @@ async fn authorized(
         }
         Route::DawnAttendance if !grant.is_student() && grant.can_read() => {
             crate::public_attendance::private(&tx, &grant).await?
+        }
+        Route::DawnReport if !grant.is_student() && grant.can_read() => {
+            crate::public_attendance::report(&tx, &grant).await?
         }
         Route::Notebook if !grant.is_student() && grant.can_read() => {
             let gzip = accepts_gzip(headers);

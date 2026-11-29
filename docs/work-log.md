@@ -3166,3 +3166,9 @@ The two new Chromium regressions reproduced the static race and missing staff na
 All 49 Rust tests passed. Against disposable PostgreSQL, the local Rust server and browser verified anonymous ranks, staff name scope, and denial for unsigned, forged, student, unapproved and revoked requests.
 
 `bun run verify:release` passed with 158 core and 319 browser tests. The synthetic Arabic phone recording shows the horse changing poses while moving left and settling at the finish.
+
+## 2026-11-29 07:10 Asia/Damascus (UTC+03:00) - Export the dawn attendance ranking as PDF
+
+The owner asked for a compact export button, positive Present totals in rank order, and arrival as a hidden tie-breaker. The رجال الفجر Course summary toolbar now offers a PDF icon with an optional exact-count filter. Each page shows rank, student and days present. The Ashbal logo and lantern frame the title and the two Qur’an excerpts alternate beneath it. The private ranking read uses the Summary roster scope and keeps arrival timestamps on the server.
+
+Four focused Chromium checks passed across English and Arabic, desktop and 320px emulated phones. They exercised retry, exact counts, empty results, keyboard dismissal and a two-page download. Both pages of the synthetic Arabic PDF were rendered and inspected. Rust tests and a signed-in native HTTP check on disposable PostgreSQL covered scoped rankings, historical membership, legacy marks, reversals, clears, arrival order, role denial, and the anonymous race contract. Live deployment is tracked in the PR.

@@ -34,6 +34,8 @@ In `e2e/summary.spec.ts`, inspect the dates ranked by recorded absences and expa
 
 Open **Export attendance chart** on Summary with a Teacher and a multi-page course. Verify that the sorted percentages and fractions reflect corrected marks in this course, students with no records appear last, and classmates keep anonymous labels when one student is highlighted. Check the downloaded PNG against the preview, the named export opt-in, navigation to the highlighted student's page, and privacy defaults after closing. Open the ZIP and check all page images. Exercise file sharing, cancellation, and download on a browser without file sharing. Check English and Arabic at phone and desktop widths. The simulated share target in `e2e/summary.spec.ts` verifies the file passed to the browser. Physical-device delivery is a separate check.
 
+In رجال الفجر Course summary, use the PDF icon in the title row. At 320px and on desktop, check its 44px target and open or dismiss the popup with a touch or keyboard. In English and Arabic, filter by an exact count, check zero matches and recover from a failed request. Download a multi-page PDF and render it to inspect the course logo and alternating excerpts in the header. Verify the PDF lists only rank, student and days present. The Rust ranking fixture checks corrections, time ordering, positive counts and staff scope.
+
 ## Gotchas
 
 Same student/date uses last surviving event in database sequence, never device clock. A clear makes the session unmarked and excludes it from totals. Reversing the newest event in history reveals the prior surviving status. Summary ignores saved date ranges, including reversed bounds.

@@ -1,3 +1,4 @@
+import { DawnReport } from './DawnReport'
 import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { CSPProvider } from '@base-ui/react/csp-provider'
@@ -984,6 +985,8 @@ function Notebook({
                 students={projected.students}
                 projected={projected}
                 summary={ledger.focus?.kind === 'summary' ? ledger.focus.summary : undefined}
+                userId={userId}
+                dawn={selectedCourse?.name === dawnCourseName}
                 scope={
                   selectedCourse?.name ||
                   (language === 'ar' ? 'السجل السابق / بلا دورة' : 'Previous / no course')
@@ -2482,13 +2485,17 @@ function Summary({
   projected,
   summary,
   scope,
+  userId,
+  dawn,
 }: {
   students: Student[]
   projected: Projection
   summary?: NotebookSummary
   scope: string
+  userId: string
+  dawn: boolean
 }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const totals = new Map(
     students.map((student) => [student.studentId, { present: 0, absent: 0, excused: 0, notes: 0 }]),
   )
@@ -2533,7 +2540,11 @@ function Summary({
   ])
   return (
     <section className="panel @container/overview">
-      <TableToolbar model={summaryTable} className="mb-6 @min-[72rem]/overview:mb-4">
+      <TableToolbar
+        model={summaryTable}
+        actions={dawn ? <DawnReport userId={userId} ar={language === 'ar'} /> : undefined}
+        className="mb-6 @min-[72rem]/overview:mb-4"
+      >
         <h1 className="title">{t('Attendance overview')}</h1>
       </TableToolbar>
 
