@@ -3230,3 +3230,9 @@ The owner reported names clipped by ellipses on phones. Compared keeping marks b
 PR #40's hosted browser shard passed the attendance regression but reported the homepage student panel above the course links. The trace captured viewport-relative bounds from separate calls during a scroll adjustment after resize. A local Chromium probe reproduced the false ordering by scrolling 473px between the reads and confirmed the correct order when measured together. The homepage test now samples the links, student panel and attendance board in one browser evaluation. It still checks the same ordering on phones and desktop.
 
 `bun run verify` passed, as did ten repetitions of the updated homepage test on an emulated phone and one desktop run. Hosted Browser tests and their aggregate Verify check rerun on the new PR commit.
+
+## 2026-11-29 13:14 Asia/Damascus (UTC+03:00) - Remove the visible session date label
+
+The owner asked to remove the label above the date picker on Attendance's Session tab. The picker retains its English and Arabic accessible name. The existing search and marking browser scenario checks that the picker is visible, its caption is absent, and changing dates still works.
+
+`bun run verify` passed. Chromium with synthetic records confirmed the accessible picker, absent caption and date changes at 1280px in English and 390px in Arabic. The PR tracks the full release gate and Railway verification. Authenticated production records and physical devices were outside the local check.

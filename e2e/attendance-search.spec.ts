@@ -162,7 +162,10 @@ for (const language of ['en', 'ar']) {
     await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()
     const filter = page.getByRole('button', { name: ar ? 'خيارات التصفية' : 'Filter options' })
-    const date = page.getByLabel(ar ? 'تاريخ الجلسة' : 'Session date')
+    const dateLabel = ar ? 'تاريخ الجلسة' : 'Session date'
+    const date = page.getByLabel(dateLabel, { exact: true })
+    await expect(date).toBeVisible()
+    await expect(page.getByText(dateLabel, { exact: true })).toBeHidden()
     const all = ar ? 'الكل' : 'All'
     const withRecords = ar ? 'تم التسجيل' : 'Marked'
     const withoutRecords = ar ? 'لم يُسجَّل' : 'Unmarked'
