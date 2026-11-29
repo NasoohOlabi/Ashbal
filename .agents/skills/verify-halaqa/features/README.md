@@ -6,7 +6,7 @@ The public homepage, sign-in and notebook screens have no development-release ba
 
 `e2e/home.spec.ts` verifies that the homepage and sign-in default to light and Arabic in an English browser with a dark system theme. Explicit English and Dark choices survive reload even after the system theme changes.
 
-The public homepage highlights **رجال الفجر** with a horse race in the hero. Verify that up to ten anonymous racers gallop into the server's rank order. Equal totals finish at the same distance. Check the field direction, ranks, totals, and sign-in controls in Arabic and English at 320px and desktop widths. Enable reduced motion and verify the horses stay at their final positions. An empty or unavailable result gives a localized status. `e2e/home.spec.ts` uses synthetic ranks and totals. The public response contains only those two values per racer.
+The public homepage highlights **رجال الفجر** with a horse race in the hero. Verify that up to ten anonymous racers move into the server's rank order. Equal totals finish at the same distance. Check that the horse silhouettes face the finish and remain clear of its marker when the viewport changes. Check ranks, totals, and sign-in controls in Arabic and English at 320px and desktop widths. Enable reduced motion and verify the horses stay at their final positions. An empty or unavailable result gives a localized status. `e2e/home.spec.ts` uses synthetic ranks and totals. The public response contains only those two values per racer.
 
 Run the affected scenarios and the full UI suite as directed by the [verification skill](../SKILL.md). The synthetic same-origin fixtures exercise real browser controls and storage; they do not establish live Railway behavior.
 
