@@ -3246,3 +3246,9 @@ Verified the current Rust server on disposable Postgres. The tests exercised cro
 ## 2026-11-29 13:35 Asia/Damascus (UTC+03:00) - Integrate the session date change with main
 
 Preserved both work-log entries while merging the teacher-scope change into the session date branch. The picker passed all 14 attendance search checks. One teacher-scope browser run reloaded after the optimistic update and before the save request. The test now waits for the synthetic save response before verifying persistence. All 20 desktop and phone repetitions passed in English and Arabic. This verifies the browser flow against synthetic data.
+
+## 2026-11-29 15:37 Asia/Damascus (UTC+03:00) - Put attendance search and date together
+
+The owner requested a wider student search beside the session date and asked to scroll past the title and filters when searching. The Attendance heading, Sort and Filters sit above a two-column row, with about two-thirds of the space for search and a minimum width for the native date picker. Focusing or clicking search scrolls to the row when the page has room. On phones, the row stays at the top during scrolling. The date keeps its localized accessible name.
+
+The attendance browser scenario checks layout, focus, scroll, filtering, date changes and mark persistence in English and Arabic on desktop and emulated phones with synthetic records. The PR records release validation and the exact Railway deployment. The native phone keyboard and date picker need a physical-device check.

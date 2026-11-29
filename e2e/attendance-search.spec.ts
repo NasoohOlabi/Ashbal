@@ -154,10 +154,9 @@ for (const language of ['en', 'ar']) {
     await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
 
     const search = page.getByRole('searchbox', { name: searchLabel })
+    const heading = page.getByRole('heading', { level: 1 })
     await expect(search).toBeVisible()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      `${ar ? 'الحضور' : 'Attendance'} · Synthetic course`,
-    )
+    await expect(heading).toHaveText(`${ar ? 'الحضور' : 'Attendance'} · Synthetic course`)
     await expect(page.locator('.workspace-count')).toHaveCount(0)
     await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()
@@ -166,6 +165,29 @@ for (const language of ['en', 'ar']) {
     const date = page.getByLabel(dateLabel, { exact: true })
     await expect(date).toBeVisible()
     await expect(page.getByText(dateLabel, { exact: true })).toBeHidden()
+    const sort = page.getByRole('button', { name: ar ? 'خيارات الفرز' : 'Sort options' })
+    for (const width of mobile ? [320, 390] : [1280]) {
+      await page.setViewportSize({ width, height: 720 })
+      const [searchBox, dateBox, headingBox, sortBox, filterBox] = await Promise.all([
+        search.boundingBox(),
+        date.boundingBox(),
+        heading.boundingBox(),
+        sort.boundingBox(),
+        filter.boundingBox(),
+      ])
+      if (!searchBox || !dateBox || !headingBox || !sortBox || !filterBox)
+        throw new Error('Missing attendance session controls')
+      expect(Math.abs(searchBox.y - dateBox.y)).toBeLessThan(2)
+      expect(
+        ar ? dateBox.x + dateBox.width <= searchBox.x : searchBox.x + searchBox.width <= dateBox.x,
+      ).toBe(true)
+      expect(searchBox.width / dateBox.width).toBeGreaterThan(width === 320 ? 1.15 : 1.75)
+      expect(searchBox.width / dateBox.width).toBeLessThanOrEqual(2.05)
+      for (const control of [headingBox, sortBox, filterBox]) {
+        expect(control.y + control.height).toBeLessThanOrEqual(searchBox.y)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    }
     const all = ar ? 'الكل' : 'All'
     const withRecords = ar ? 'تم التسجيل' : 'Marked'
     const withoutRecords = ar ? 'لم يُسجَّل' : 'Unmarked'
@@ -177,10 +199,24 @@ for (const language of ['en', 'ar']) {
     await expect(initialRow.locator('td')).toHaveCount(2)
     await expect(initialRow.getByRole('button')).toHaveCount(4)
     if (!mobile) await expect(page.getByRole('columnheader')).toHaveCount(2)
-    if (mobile) {
-      await search.tap()
-      await page.setViewportSize({ width: 320, height: 450 })
+    await expect(heading).toBeInViewport()
+    if (mobile) await search.tap()
+    else await search.click()
+    await expect(search).toBeFocused()
+    await expect(search).toBeInViewport({ ratio: 1 })
+    await expect(date).toBeInViewport({ ratio: 1 })
+    for (const control of [heading, sort, filter]) {
+      await expect(control).toBeVisible()
+      await expect(control).not.toBeInViewport()
     }
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(heading).toBeInViewport()
+    await expect(sort).toBeInViewport()
+    await expect(filter).toBeInViewport()
+    if (mobile) await search.tap()
+    else await search.click()
+    await expect(heading).not.toBeInViewport()
+    if (mobile) await page.setViewportSize({ width: 320, height: 450 })
     await search.pressSequentially(term)
     await expect(search).toBeFocused()
     await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')

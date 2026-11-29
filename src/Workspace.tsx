@@ -1630,6 +1630,11 @@ function AttendanceView({
   const [reason, setReason] = useState('')
   const correctionDialog = useRef<HTMLDialogElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
+  function revealAttendanceResults(input: HTMLInputElement) {
+    const row = input.closest('.attendance-session-controls')
+    const top = row?.getBoundingClientRect().top ?? 0
+    if (top > 16) window.scrollBy({ top: top - 8, behavior: 'instant' })
+  }
   const clearSearch = language === 'ar' ? 'مسح البحث' : 'Clear search'
   const current = new Map(
     projected.attendance
@@ -1737,7 +1742,7 @@ function AttendanceView({
       retainedRows[student.studentId]?.status ?? pendingMarks[student.studentId]?.status ?? null,
   }))
   return (
-    <section className={`panel attendance-session${query.q ? ' attendance-searching' : ''}`}>
+    <section className="panel attendance-session">
       <dialog
         ref={correctionDialog}
         className="grade-dialog attendance-correction-dialog rounded-xl"
@@ -1813,43 +1818,39 @@ function AttendanceView({
           )}
         </h1>
       </TableToolbar>
-      {candidates.length > 0 && (
-        <div className="attendance-search">
-          <label>
-            <span className="sr-only">{t('Find a student')}</span>
-            <input
-              ref={searchInput}
-              type="search"
-              value={query.q}
-              placeholder={t('Find a student')}
-              onChange={(event) => setQuery({ q: event.target.value })}
-              onFocus={(event) => {
-                if (window.matchMedia('(max-width: 700px)').matches)
-                  event.currentTarget
-                    .closest('.attendance-session')
-                    ?.scrollIntoView({ block: 'start', behavior: 'instant' })
-              }}
-              dir={query.q ? 'auto' : undefined}
-              enterKeyHint="search"
-            />
-          </label>
-          {query.q && (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={clearSearch}
-              title={clearSearch}
-              onClick={() => {
-                setQuery({ q: '' })
-                searchInput.current?.focus()
-              }}
-            >
-              <X size={20} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
       <div className="attendance-session-controls mb-6 mt-2">
+        {candidates.length > 0 && (
+          <div className="attendance-search">
+            <label>
+              <span className="sr-only">{t('Find a student')}</span>
+              <input
+                ref={searchInput}
+                type="search"
+                value={query.q}
+                placeholder={t('Find a student')}
+                onChange={(event) => setQuery({ q: event.target.value })}
+                onFocus={(event) => revealAttendanceResults(event.currentTarget)}
+                onClick={(event) => revealAttendanceResults(event.currentTarget)}
+                dir={query.q ? 'auto' : undefined}
+                enterKeyHint="search"
+              />
+            </label>
+            {query.q && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={clearSearch}
+                title={clearSearch}
+                onClick={() => {
+                  setQuery({ q: '' })
+                  searchInput.current?.focus()
+                }}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
         <input
           type="date"
           aria-label={t('Session date')}
