@@ -28,3 +28,30 @@ export function rankStudents<T extends { name: string }>(students: T[], query: s
     .search(term)
     .map(({ item }) => item.student)
 }
+
+export function rankRosterStudents<
+  T extends { name: string; groupName?: string; whatsapp?: string | null },
+>(students: T[], query: string): T[] {
+  const term = query.trim()
+  if (!term) return students
+  const phoneDigits = (value: string) => {
+    const normalized = value
+      .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) =>
+        String(digit.charCodeAt(0) - (digit.charCodeAt(0) <= 0x669 ? 0x660 : 0x6f0)),
+      )
+      .replace(/[+\s()\-.]/g, '')
+    return /^[0-9]+$/.test(normalized) ? normalized : ''
+  }
+  const number = phoneDigits(term)
+  if (number)
+    return students.filter((student) => phoneDigits(student.whatsapp ?? '').includes(number))
+  if (!/[\p{L}\p{N}]/u.test(term)) return []
+  const names = rankStudents(students, term)
+  return [
+    ...names,
+    ...students.filter(
+      (student) =>
+        !names.includes(student) && student.groupName && matchesText(student.groupName, term),
+    ),
+  ]
+}

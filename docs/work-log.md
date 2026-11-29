@@ -3247,6 +3247,12 @@ Verified the current Rust server on disposable Postgres. The tests exercised cro
 
 Preserved both work-log entries while merging the teacher-scope change into the session date branch. The picker passed all 14 attendance search checks. One teacher-scope browser run reloaded after the optimistic update and before the save request. The test now waits for the synthetic save response before verifying persistence. All 20 desktop and phone repetitions passed in English and Arabic. This verifies the browser flow against synthetic data.
 
+## 2026-11-29 15:28 Asia/Damascus (UTC+03:00) - Search Students by phone and group
+
+The owner asked to find students by phone number and other fields from the notebook roster. The existing search now matches assigned group names and contiguous phone digits alongside fuzzy names. Phone search accepts common separators and Western, Arabic-Indic and Persian digits. The English and Arabic search placeholders name the supported fields.
+
+`bun run verify` passed with 159 unit tests. The release browser suite passed 330 tests, including formatted phone search and the grouped roster on desktop and emulated phones in both languages. Eighteen unit or integration cases and eight browser cases were skipped by the local suite. The browser checks used synthetic records. Record Railway deployment and smoke-check results on the PR.
+
 ## 2026-11-29 15:37 Asia/Damascus (UTC+03:00) - Put attendance search and date together
 
 The owner requested a wider student search beside the session date and asked to scroll past the title and filters when searching. The Attendance heading, Sort and Filters sit above a two-column row, with about two-thirds of the space for search and a minimum width for the native date picker. Focusing or clicking search scrolls to the row when the page has room. On phones, the row stays at the top during scrolling. The date keeps its localized accessible name.
