@@ -10,7 +10,6 @@
 .attendance-session-controls {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr);
-  align-items: end;
   gap: 0.5rem;
 }
 .attendance-session-controls > input {
@@ -60,7 +59,7 @@
   .attendance-search input {
     font-size: 1rem;
   }
-  .attendance-session-controls > input {
+  .attendance-session .attendance-session-controls > input[type='date'] {
     padding-inline: 0.25rem;
     font-size: 0.875rem;
   }
