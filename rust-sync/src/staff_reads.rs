@@ -43,7 +43,7 @@ pub(crate) async fn snapshot(
 ) -> Result<Value, Error> {
     let mut snapshot = json!({"teacher":grant.view()});
     let teacher_id = grant.id();
-    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = if grant.is_admin() {
+    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = if grant.all_students() {
         &[]
     } else {
         &[&teacher_id]
@@ -105,7 +105,7 @@ async fn encode_snapshot(
     out.write_all(b"{\"teacher\":")?;
     serde_json::to_writer(&mut *out, &grant.view())?;
     let teacher_id = grant.id();
-    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = if grant.is_admin() {
+    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = if grant.all_students() {
         &[]
     } else {
         &[&teacher_id]
@@ -148,13 +148,13 @@ fn snapshot_queries(
     lock: bool,
 ) -> [(&'static str, Shape, String); 4] {
     let admin = grant.is_admin();
-    let scope = if admin {
+    let scope = if grant.all_students() {
         if include_inactive { "true" } else { "s.active" }
     } else {
         "s.teacher_id = $1::text::uuid AND s.active"
     };
     let students = format!(
-        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
+        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
     let events = format!(
@@ -178,10 +178,16 @@ fn snapshot_queries(
         } else {
             "'[]'::jsonb"
         },
-        if lock { " ORDER BY ce.id FOR SHARE OF ce" } else { "" }
+        if lock {
+            " ORDER BY ce.id FOR SHARE OF ce"
+        } else {
+            ""
+        }
     );
     let course_sql = if admin {
         "SELECT jsonb_build_object('id',id::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8) FROM courses ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR SHARE"
+    } else if grant.all_students() {
+        "SELECT jsonb_build_object('id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80) FROM courses c ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
     } else {
         "SELECT jsonb_build_object('id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80) FROM courses c WHERE EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=$1::text::uuid AND s.active AND (EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id) OR (c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id)))) ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
     };
@@ -299,6 +305,7 @@ fn snapshot_shapes(
 ) -> Result<(), Error> {
     for s in students {
         uuid(s, "studentId", false)?;
+        uuid(s, "teacherId", true)?;
         string(s, "name", 1, 200, true)?;
         string(s, "group", 0, 100, true)?;
         boolean(s, "active")?;

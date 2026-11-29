@@ -14,6 +14,7 @@ export const neonTeacherSchema = z.object({
 export const neonStudentSchema = z.object({
   kind: z.literal('student'),
   studentId: z.uuid(),
+  teacherId: z.uuid().nullable().optional(),
   name: z.string().trim().min(1).max(200),
   group: z.string().trim().max(100),
   groupName: z.string().optional(),

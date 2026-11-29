@@ -621,7 +621,7 @@ test('a warm notebook opens during a held read and coalesces a foreground burst'
     release = resolve
   })
   let reads = 0
-  await page.route(`${api}/notebook`, async (route) => {
+  await page.route(`${api}/notebook*`, async (route) => {
     reads += 1
     if (reads === 1) await held
     return route.fallback()
@@ -929,7 +929,7 @@ test('malformed notebook snapshots block saving', async ({ page }) => {
   expect(posts).toBe(0)
 })
 
-test('pending retry rejects a student removed from the current assignment', async ({ page }) => {
+test('pending retry rejects a student who became inactive', async ({ page }) => {
   let posts = 0
   await installLegacyBatch(page)
   await mockTeacher(page, async () => {})
@@ -947,9 +947,24 @@ test('pending retry rejects a student removed from the current assignment', asyn
     expiresAt: null,
   }
   await page.route(`${api}/notebook`, (route) =>
-    route.fulfill({ json: { teacher, students: [], events: [] } }),
+    route.fulfill({
+      json: {
+        teacher,
+        students: [
+          {
+            kind: 'student',
+            studentId: users[0].studentId,
+            name: users[0].student,
+            group: '',
+            active: false,
+            teacherId: teacher.id,
+          },
+        ],
+        events: [],
+      },
+    }),
   )
   await page.getByRole('button', { name: 'Retry pending batch' }).click()
-  await expect(page.getByRole('alert')).toContainText('outside your assigned active students')
+  await expect(page.getByRole('alert')).toContainText('outside the active student roster')
   expect(posts).toBe(0)
 })

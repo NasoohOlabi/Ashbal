@@ -40,8 +40,8 @@ async fn scope(
         .await?
         .ok_or(Error::NotFound)?;
     let active = row.get::<_, bool>(1);
-    if (!active && (writing || !grant.is_admin()))
-        || (!grant.is_admin() && row.get::<_, Option<String>>(0).as_deref() != Some(grant.id()))
+    if (!active && (writing || !grant.all_students()))
+        || (!grant.all_students() && row.get::<_, Option<String>>(0).as_deref() != Some(grant.id()))
     {
         return Err(Error::Forbidden);
     }
@@ -69,7 +69,7 @@ pub(crate) async fn groups(
     grant: &Grant,
     course: Option<&str>,
 ) -> Result<Value, Error> {
-    let teacher = (!grant.is_admin()).then_some(grant.id());
+    let teacher = (!grant.all_students()).then_some(grant.id());
     let rows = tx
         .query(
             "SELECT g.id::text, g.name, g.teacher_id::text, t.name,
@@ -99,7 +99,7 @@ pub(crate) async fn groups(
             })
         })
         .collect();
-    let courses: Vec<_> = if grant.is_admin() {
+    let courses: Vec<_> = if grant.all_students() {
         tx.query(
             "SELECT id::text,name FROM courses WHERE ($1::text IS NULL OR id = $1::text::uuid) ORDER BY name,id",
             &[&course],
@@ -386,7 +386,7 @@ async fn approved_teacher(tx: &Transaction<'_>, teacher: &str) -> Result<(), Err
 }
 
 pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Result<Value, Error> {
-    let rows = tx.query("SELECT s.id::text,s.name,COALESCE(g.teacher_id,s.teacher_id)::text FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.active AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid) ORDER BY s.name,s.id", &[&grant.is_admin(), &grant.id()]).await?;
+    let rows = tx.query("SELECT s.id::text,s.name,COALESCE(g.teacher_id,s.teacher_id)::text FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.active AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid) ORDER BY s.name,s.id", &[&grant.all_students(), &grant.id()]).await?;
     let students: Vec<_> = rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"teacherId":r.get::<_,Option<String>>(2)})).collect();
     let rows = tx.query("SELECT DISTINCT t.id::text,t.name FROM teachers t JOIN app_accounts a ON a.teacher_id=t.id WHERE t.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND a.role='teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at>now()) ORDER BY t.name,t.id::text", &[]).await?;
     let teachers: Vec<_> = rows
@@ -407,7 +407,7 @@ pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Resul
            AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid)
            AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.course_id=c.id AND e.student_id=s.id)
          ORDER BY 3,1",
-            &[&grant.is_admin(), &grant.id()],
+            &[&grant.all_students(), &grant.id()],
         )
         .await?;
     let enrollments: Vec<_> = enrollments
@@ -478,7 +478,7 @@ pub(crate) async fn points_write(
     };
     let row = tx.query_opt("SELECT s.active,COALESCE(g.teacher_id,s.teacher_id)::text FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.id=$1::text::uuid FOR UPDATE OF s", &[&student]).await?.ok_or(Error::NotFound)?;
     if !row.get::<_, bool>(0)
-        || (!grant.is_admin() && row.get::<_, Option<String>>(1).as_deref() != Some(grant.id()))
+        || (!grant.all_students() && row.get::<_, Option<String>>(1).as_deref() != Some(grant.id()))
     {
         return Err(Error::Forbidden);
     }

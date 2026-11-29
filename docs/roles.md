@@ -16,11 +16,13 @@ Use **Copy message** and send the message privately to the recipient. The messag
 
 At first sign-in, the recipient sees their read-only sign-in phone and chooses a new password. Saving opens the workspace in the same session. **Profile settings** lets recipients update personal contact details or change their password. A student invitation creates a fresh, unassigned roster record. To link the account to an existing student, select the correct roster record under **Accounts → Manage**.
 
-| Role          | Access                                                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Administrator | Full notebook; approve, disable and assign roles; manage students and assignments; reset another credential user's password.                                 |
-| Teacher       | Read and edit attendance, notebook notes and student information for active assigned students. Grades and roster assignments require the Administrator role. |
-| Student       | Own effective attendance dates and statuses only; no notes, raw events, peers or staff details.                                                              |
+| Role          | Access                                                                                                                                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Administrator | Full notebook; approve, disable and assign roles; manage students and assignments; reset another credential user's password.                                               |
+| Teacher       | View all student profiles in the browser. Record attendance, notes, memorization, points and assessments for eligible active students and edit their basic profile fields. |
+| Student       | Own effective attendance dates and statuses only; no notes, raw events, peers or staff details.                                                                            |
+
+Teachers start with **My students**. Use **Student scope** to choose **All active students**, or choose **Inactive students** in **Students** for historical profiles. In Students and Attendance, name search also finds students in other groups within the selected course. Telegram and external authorizations retain their own scopes.
 
 Settings is an explicit destination. The Administrator starts on the notebook dashboard. Choosing Teacher grants the role's standard access, including for accounts with a legacy access mode. A Student account links to one roster student. The server denies administrative endpoints to Teachers and Students and notebook/event endpoints to Students. The acting Administrator cannot change, disable, reset or delete their own account through the browser. Use the private CLI for bootstrap and recovery.
 
@@ -34,7 +36,7 @@ Access changes trigger revalidation on connected clients. Disconnected devices e
 
 The Settings action opens account roles and roster management at `view=settings`. Older `view=administration` links remain compatible. Its text label appears on desktop, with the accessible gear retained on phones. Settings and Add student retain the notebook navigation, so Dashboard, Attendance and Courses remain directly reachable. One Settings navigation row links **Accounts**, **Students** and **History & corrections** and underlines the current section. Each destination supports browser Back and reload. Accounts lists other identities as compact rows. Open **Manage** to edit a role, access or password. The directory omits the acting Administrator and shows **No other accounts.** when there are no other identities. Server-side self-protection still applies.
 
-Administrators open **History & corrections** from **Profile → Settings**. The course picker includes closed courses and **Previous / no course** for unscoped records. Search can find inactive students' historical records. Opening a course name and choosing **History** opens the same screen scoped to that course. Saved `tab=history` URLs open the new screen for Administrators. Teachers keep the attendance history on their assigned student profiles, and Students keep their own attendance portal.
+Administrators open **History & corrections** from **Profile → Settings**. The course picker includes closed courses and **Previous / no course** for unscoped records. Search can find inactive students' historical records. Opening a course name and choosing **History** opens the same screen scoped to that course. Saved `tab=history` URLs open the new screen for Administrators. Teachers keep the attendance history on student profiles, and Students keep their own attendance portal.
 
 Decision-author links open Settings with the selected `account` query value. Other accounts open their existing management controls. The acting administrator's own account shows their current profile name and email in a read-only view. Direct reload retains the selected destination, and an unknown account shows an unavailable message. The ordinary Accounts directory continues to omit the acting administrator.
 

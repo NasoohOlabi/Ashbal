@@ -4,7 +4,7 @@ use crate::{access::Grant, writes::Error};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
-fn allowed(p: &Value, snap: &Value) -> bool {
+fn allowed(p: &Value, snap: &Value, grant: &Grant) -> bool {
     let students = snap["students"].as_array().unwrap();
     let events = snap["events"].as_array().unwrap();
     let assigned = |id: &Value| students.iter().any(|s| s["studentId"] == *id);
@@ -27,7 +27,10 @@ fn allowed(p: &Value, snap: &Value) -> bool {
         Some("reversal") => events.iter().any(|e| {
             e["id"] == p["targetId"]
                 && matches!(e["payload"]["kind"].as_str(), Some("attendance" | "note"))
-                && assigned(&e["payload"]["studentId"])
+                && students.iter().any(|student| {
+                    student["studentId"] == e["payload"]["studentId"]
+                        && (grant.is_admin() || student["teacherId"] == grant.id())
+                })
         }),
         _ => false,
     }
@@ -77,13 +80,13 @@ async fn sync_scope(
         .map(|e| e["payload"]["enrollmentId"].as_str().unwrap())
         .collect();
     let teacher = grant.id();
-    let admin = grant.is_admin();
+    let all_students = grant.all_students();
     // Match the snapshot lock order: students, enrollments, then courses.
-    tx.query("SELECT id FROM students WHERE id::text = ANY($1) AND active AND ($2 OR teacher_id=$3::text::uuid) ORDER BY name,id FOR SHARE", &[&students, &admin, &teacher]).await?;
-    let rows = tx.query("SELECT ce.id::text, ce.student_id::text, ce.course_id::text, ce.active FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE ce.id::text = ANY($1) AND s.id::text = ANY($2) AND s.active AND ($3 OR s.teacher_id=$4::text::uuid) ORDER BY ce.id FOR SHARE OF ce", &[&enrollments, &students, &admin, &teacher]).await?;
+    tx.query("SELECT id FROM students WHERE id::text = ANY($1) AND active AND ($2 OR teacher_id=$3::text::uuid) ORDER BY name,id FOR SHARE", &[&students, &all_students, &teacher]).await?;
+    let rows = tx.query("SELECT ce.id::text, ce.student_id::text, ce.course_id::text, ce.active FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE ce.id::text = ANY($1) AND s.id::text = ANY($2) AND s.active AND ($3 OR s.teacher_id=$4::text::uuid) ORDER BY ce.id FOR SHARE OF ce", &[&enrollments, &students, &all_students, &teacher]).await?;
     let courses: Vec<String> = rows.iter().map(|r| r.get(2)).collect();
     let open: HashSet<String> = tx.query("SELECT id::text, open FROM courses WHERE id::text = ANY($1) ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR SHARE", &[&courses]).await?.iter().filter(|r| r.get::<_, bool>(1)).map(|r| r.get(0)).collect();
-    let provisional = tx.query("SELECT s.id::text, ashbal_provisional_enrollment(c.id,s.id)::text FROM students s CROSS JOIN courses c WHERE s.id::text=ANY($1) AND s.active AND ($2 OR s.teacher_id=$3::text::uuid) AND c.open AND NOT c.requires_enrollment AND ashbal_provisional_enrollment(c.id,s.id)::text=ANY($4) AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id)", &[&students,&admin,&teacher,&enrollments]).await?;
+    let provisional = tx.query("SELECT s.id::text, ashbal_provisional_enrollment(c.id,s.id)::text FROM students s CROSS JOIN courses c WHERE s.id::text=ANY($1) AND s.active AND ($2 OR s.teacher_id=$3::text::uuid) AND c.open AND NOT c.requires_enrollment AND ashbal_provisional_enrollment(c.id,s.id)::text=ANY($4) AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id)", &[&students,&all_students,&teacher,&enrollments]).await?;
     Ok(rows
         .iter()
         .filter(|r| r.get::<_, bool>(3) && open.contains(&r.get::<_, String>(2)))
@@ -361,8 +364,14 @@ pub(crate) async fn apply(
                 outcomes.push(json!({"id":id,"kind":"conflict","current":current}));
                 continue;
             }
-            match crate::automatic_enrollment::materialize(tx, p["studentId"].as_str().unwrap(), p["enrollmentId"].as_str().unwrap()).await {
-                Ok(()) => {},
+            match crate::automatic_enrollment::materialize(
+                tx,
+                p["studentId"].as_str().unwrap(),
+                p["enrollmentId"].as_str().unwrap(),
+            )
+            .await
+            {
+                Ok(()) => {}
                 Err(Error::Forbidden | Error::Conflict) => {
                     outcomes.push(json!({"id":id,"kind":"forbidden","current":null}));
                     continue;
@@ -388,7 +397,7 @@ pub(crate) async fn apply(
             .unwrap()
             .iter()
             .any(|e| e["id"] == event["id"])
-            && !allowed(&event["payload"], &snap)
+            && !allowed(&event["payload"], &snap, grant)
         {
             return Err(Error::Forbidden);
         }
@@ -419,7 +428,12 @@ pub(crate) async fn apply(
             return Err(Error::Conflict);
         }
         if !exists && student["kind"] == "attendance" {
-            crate::automatic_enrollment::materialize(tx, student["studentId"].as_str().unwrap(), student["enrollmentId"].as_str().unwrap()).await?;
+            crate::automatic_enrollment::materialize(
+                tx,
+                student["studentId"].as_str().unwrap(),
+                student["enrollmentId"].as_str().unwrap(),
+            )
+            .await?;
         }
         if insert(tx, grant, event, student, true, edit_time).await? == 0
             && !same_event(tx, grant, event, student, true, edit_time).await?

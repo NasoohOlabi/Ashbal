@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-Administrators manage assignments in Settings. Teachers see their assigned roster.
+Administrators manage assignments in Settings. Teachers open their assigned roster by default and can widen **Student scope**.
 
 Open **Settings → Teachers** in English and Arabic on desktop and at 320px. Verify a teacher with approved access shows their group and an imported instructor with no group still appears with no active access. Reload the Teachers URL to check it stays selected. Check that the list remains readable without horizontal scrolling.
 
@@ -12,7 +12,7 @@ In **Students**, verify separate name, group name and action columns. Check that
 
 On the notebook **Students** page, check that Refresh shares the row with Find a student and Group at those widths and on desktop. Verify the localized tooltip and 44px touch target. Search for a partial name that matches two students with the same given name. The closer full-name match should come first by default, and clearing the query should restore the original order.
 
-In a selected course, open **By group** and switch between two named roster groups. Check that a search narrows the group rows and reload keeps the sub-tab. Open a student's move arrow, cancel, and confirm their group is unchanged. Move them to an empty group and reload to verify the assignment. Confirm their course membership and history are still available. Verify 44px move controls and no horizontal overflow in English and Arabic. Sign in as a Teacher and verify only groups for authorized active students appear and the move action is absent.
+In a selected course, open **By group** and switch between two named roster groups. Check that a search narrows the group rows and reload keeps the sub-tab. Open a student's move arrow, cancel, and confirm their group is unchanged. Move them to an empty group and reload to verify the assignment. Confirm their course membership and history are still available. Verify 44px move controls and no horizontal overflow in English and Arabic. Sign in as a Teacher and verify only their groups appear by default. Choose **All active students** to browse other groups. The move action is absent.
 
 On compact screens, the first record appears immediately after the roster toolbar. Sort and Filter offer the visible fields. At 320px with a course selected, verify the toolbar wraps and keeps the heading and Export students readable. Each student's full name opens Student information directly. The mixed roster shows a status icon beside the name. Phone and attendance share a row. Check that group name and courses stay readable. Check that Back returns to the roster. Verify sorting and filtering from the toolbar, reload and clearing. Check the wide table still has sortable headers and separate name columns.
 
@@ -22,7 +22,7 @@ In **Settings → Students**, verify the person-plus icon shares the heading too
 
 Find a student is visible above the **Settings → Students** register. Search by given name, family name or full name in English and Arabic. Verify partial names, column filters, the empty message, clearing and reload. Check the field fits at 320px and that the notebook roster keeps its own search.
 
-As an Administrator, enter Students and verify the saved default course is selected. Without a default, the **All students** course scope opens. The activity filter defaults to Active students. Verify Inactive students shows only inactive students, and All students shows the full register with Status. Check that the count follows the selection and the filter survives reload. Search and group filters narrow the table. Current attendance, dashboard and Points use active students. Historical course summaries retain inactive memberships. Teacher responses remain restricted to active assigned students. Attempt a new note or attendance event for an inactive student directly against the server and verify denial with no appended rows. Exact retries for eligible students remain accepted.
+As an Administrator, enter Students and verify the saved default course is selected. Without a default, the **All students** course scope opens. The activity filter defaults to Active students. Verify Inactive students shows only inactive students, and All students shows the full register with Status. Check that the count follows the selection and the filter survives reload. Search and group filters narrow the table. Current attendance, dashboard and Points use active students. Historical course summaries retain inactive memberships. Teachers can open inactive profiles and view their history from **Student scope**. Attempt a new note or attendance event for an inactive student directly against the server and verify denial with no appended rows. Exact retries for eligible students remain accepted.
 
 Verify a distinct labelled **Courses** column with localized None for zero active memberships and all four named badges for a four-course student, including a closed course but excluding a withdrawn membership. Keep course names separate from group names. Check course-filter switching, reload, desktop/landscape use of space and an expandable course list at 320/390px in English/Arabic; every course name must remain reachable without page-level overflow. Account actions use the existing profile menu and `e2e/profileActions.ts` helpers.
 
@@ -50,7 +50,7 @@ Check notebook Students and grouped/searched attendance column geometry on deskt
 
 The notebook Students status uses a circled check for active students and a circled minus for inactive students. Verify localized accessible image names and tooltips in English and Arabic. Desktop icons are centered in the status column. On compact screens check that the icon shares the name row and there is no standalone status row.
 
-Verify an active and an inactive unassigned student appear in the full administrator list with localized Unassigned, edit and save without an assignment, then assign an approved active teacher. Existing inactive or provisional teacher assignments remain selectable for profile edits but cannot be newly assigned. Verify teachers cannot access unassigned students. Apply `neon/009-unassigned-students.sql` to disposable databases.
+Verify an active and an inactive unassigned student appear in the full administrator list with localized Unassigned, edit and save without an assignment, then assign an approved active teacher. Existing inactive or provisional teacher assignments remain selectable for profile edits but cannot be newly assigned. Verify teachers can find the active unassigned student and open the inactive student's profile. Apply `neon/009-unassigned-students.sql` to disposable databases.
 
 Staff phone displays in Students, Student information and Administrator register use isolated LTR dial links. Use synthetic Syrian mobile numbers with unspaced and mixed-spacing inputs. Check `09XX XXX XXX` and `+963 9XX XXX XXX` in English and Arabic on desktop and phones. Verify leading zeros, bare international and explicit +/00 dial targets, missing numbers and invalid values. Edits, filters and sorting use the stored values.
 
