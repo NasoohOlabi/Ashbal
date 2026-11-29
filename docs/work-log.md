@@ -3184,3 +3184,9 @@ Four focused Chromium checks passed across English and Arabic, desktop and 320px
 Browser shard 3 in PR #36 found the course links on separate rows at 320px after switching to English. The failure also failed Verify. The homepage now uses the shorter English **Course outline** label and lets text wrap inside the individual links. The links stay on one row and keep 48px touch targets in both languages.
 
 The new regression reproduced the two-row layout with larger fallback text before the fix. After the fix, 38 focused Chromium cases passed on Windows, including the homepage and the dawn PDF export from `main`. Two Linux mobile runs passed all 18 homepage cases combined. Tests used synthetic data. The merge retained both work-log entries, and hosted CI and deployment are tracked in PR #36.
+
+## 2026-11-29 09:11 Asia/Damascus (UTC+03:00) - Synchronize desktop attendance courses
+
+Masjid Attendance now requests course access during browser consent. The Rust desktop grant returns authorized open courses, rotates its refresh credential while the Ashbal session remains active, and accepts scoped desktop socket connections for workspace change hints. Identity-only desktop sign-ins keep the existing contract.
+
+bun run verify passed locally before the final consent and discovery copy edits. Hosted Verify runs the Rust and disposable-database checks. No production account or attendance data was used.

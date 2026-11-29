@@ -267,6 +267,13 @@
               'مشاركة معرّف حسابك واسمك في أشبال.',
             ),
           )
+        if (isAttendance && scopes.includes('attendance:courses'))
+          lines.push(
+            tr(
+              'Read open course names and maintain access while your session remains active.',
+              'قراءة أسماء الدورات المفتوحة ومواصلة الوصول إليها ما دامت جلستك نشطة.',
+            ),
+          )
         if (scopes.includes('mcp:read'))
           lines.push(
             tr(
