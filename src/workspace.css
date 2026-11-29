@@ -951,7 +951,8 @@
 .student-detail-group {
   max-width: 40%;
 }
-.attendance-group-mobile {
+.attendance-group-mobile,
+.attendance-teacher-mobile {
   display: none;
 }
 .student-detail-whatsapp {
