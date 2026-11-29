@@ -3246,3 +3246,9 @@ Verified the current Rust server on disposable Postgres. The tests exercised cro
 ## 2026-11-29 13:35 Asia/Damascus (UTC+03:00) - Integrate the session date change with main
 
 Preserved both work-log entries while merging the teacher-scope change into the session date branch. The picker passed all 14 attendance search checks. One teacher-scope browser run reloaded after the optimistic update and before the save request. The test now waits for the synthetic save response before verifying persistence. All 20 desktop and phone repetitions passed in English and Arabic. This verifies the browser flow against synthetic data.
+
+## 2026-11-29 15:49 Asia/Damascus (UTC+03:00) - Redesign the homepage and Dawn attendance board
+
+The owner shared an Arabic homepage screenshot with a tall attendance chart and large gaps between sections. The desktop layout now places the course outline beside the board. Phones show the board immediately after student access. The course details and FAQ take less space, and the board uses labeled day totals, shared track widths, and compact rows that accommodate long names. The gallop, replay, reduced-motion behavior, and staff name visibility follow the existing attendance rules.
+
+The focused browser run passed 28 checks across desktop and emulated phones. Synthetic names and one-day ties reproduced the screenshot's full board. The checks also covered unequal totals, mixed named and anonymous lanes, enlarged fallback text, English and Arabic, theme changes, replay, and access denial. The PR records the release gate and exact-main Railway verification. Local screenshots use synthetic records.

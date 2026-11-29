@@ -16,7 +16,6 @@
   --dark-excused: #efc17e;
 }
 :root[data-theme='dark'] body,
-:root[data-theme='dark'] .ashbal-home,
 :root[data-theme='dark'] .workspace,
 :root[data-theme='dark'] .workspace-loading {
   background: var(--dark-page);
@@ -27,16 +26,13 @@
 }
 :root[data-theme='dark'] .workspace-rail,
 :root[data-theme='dark'] .workspace-loading aside,
-:root[data-theme='dark'] .loading-mobile-nav,
-:root[data-theme='dark'] .home-header,
-:root[data-theme='dark'] .home-footer {
+:root[data-theme='dark'] .loading-mobile-nav {
   background: var(--dark-navigation);
   color: var(--dark-text);
 }
 :root[data-theme='dark'] .workspace-rail nav button,
 :root[data-theme='dark'] .workspace-brand,
-:root[data-theme='dark'] .workspace-topline,
-:root[data-theme='dark'] .home-footer {
+:root[data-theme='dark'] .workspace-topline {
   color: var(--dark-muted);
 }
 :root[data-theme='dark'] .workspace-rail nav button:is(:hover, .active) {
@@ -75,7 +71,6 @@
   border-color: var(--dark-border);
 }
 :root[data-theme='dark'] .primary,
-:root[data-theme='dark'] .home-actions .home-primary,
 :root[data-theme='dark'] .table-control-count {
   background: var(--dark-primary);
   color: white;
@@ -83,8 +78,7 @@
 :root[data-theme='dark'] .course-students-table input[role='switch']:checked::before {
   background: var(--dark-primary);
 }
-:root[data-theme='dark'] .primary:hover,
-:root[data-theme='dark'] .home-actions .home-primary:hover {
+:root[data-theme='dark'] .primary:hover {
   background: #484728;
 }
 :root[data-theme='dark'] input[type='checkbox'] {
@@ -96,37 +90,25 @@
 :root[data-theme='dark'] .student-detail-fields dt,
 :root[data-theme='dark'] .muted,
 :root[data-theme='dark'] .workspace-metrics span,
-:root[data-theme='dark'] .dashboard-actions p,
-:root[data-theme='dark'] .home-lede,
-:root[data-theme='dark'] .home-student-access p,
-:root[data-theme='dark'] .home-section p,
-:root[data-theme='dark'] .home-curriculum p,
-:root[data-theme='dark'] .home-faq p {
+:root[data-theme='dark'] .dashboard-actions p {
   color: var(--dark-muted);
 }
-:root[data-theme='dark'] .ashbal-home h1,
-:root[data-theme='dark'] .ashbal-home h2,
-:root[data-theme='dark'] .ashbal-home h3,
 :root[data-theme='dark'] .workspace-welcome h1,
 :root[data-theme='dark'] .workspace-count strong,
 :root[data-theme='dark'] .workspace-context h2,
 :root[data-theme='dark'] .workspace-metrics strong,
 :root[data-theme='dark'] .loading-mobile-brand,
-:root[data-theme='dark'] .home-footer .language-switch button,
 :root[data-theme='dark'] .dashboard-actions h2,
 :root[data-theme='dark'] .attendance-group summary,
 :root[data-theme='dark'] .sort-toolbar-label {
   color: var(--dark-text);
 }
-:root[data-theme='dark'] .home-kicker,
 :root[data-theme='dark'] .role-heading > div > span,
 :root[data-theme='dark'] .role-manage,
 :root[data-theme='dark'] .sort-pill-number,
 :root[data-theme='dark'] .table-sort-priority {
   color: var(--dark-accent);
 }
-:root[data-theme='dark'] .home-notice,
-:root[data-theme='dark'] .home-curriculum,
 :root[data-theme='dark'] .skip-link,
 :root[data-theme='dark'] .role-editor,
 :root[data-theme='dark'] .sort-pill,
@@ -144,9 +126,6 @@
 :root[data-theme='dark'] .dashboard-mark-excused {
   border-block-start-color: var(--dark-excused);
 }
-:root[data-theme='dark'] .home-curriculum li::marker {
-  color: var(--dark-accent);
-}
 :root[data-theme='dark'] .home-tool-actions button,
 :root[data-theme='dark'] .icon-button,
 :root[data-theme='dark'] .profile-panel button,
@@ -162,7 +141,6 @@
 :root[data-theme='dark'] .profile-panel button:focus-visible,
 :root[data-theme='dark'] .table-control-popup button:hover,
 :root[data-theme='dark'] .sort-add:hover,
-:root[data-theme='dark'] .home-footer .language-switch button:hover,
 :root[data-theme='dark'] .sort-toolbar button:hover {
   background: var(--dark-active);
 }
@@ -181,22 +159,12 @@
 :root[data-theme='dark'] .mobile-record-table tbody tr,
 :root[data-theme='dark'] .table-popup-header,
 :root[data-theme='dark'] .sort-pill,
-:root[data-theme='dark'] .profile-panel .preference-group,
-:root[data-theme='dark'] .home-details article,
-:root[data-theme='dark'] .home-outcomes article,
-:root[data-theme='dark'] .home-faq details {
+:root[data-theme='dark'] .profile-panel .preference-group {
   border-color: var(--dark-border);
 }
 :root[data-theme='dark'] .dashboard-mark {
   border-inline-color: var(--dark-border);
   border-block-end-color: var(--dark-border);
-}
-:root[data-theme='dark'] .home-notice {
-  border-inline-start-color: var(--dark-accent);
-}
-:root[data-theme='dark'] .home-student-access {
-  background: var(--dark-card);
-  border-color: var(--dark-border);
 }
 :root[data-theme='dark'] .bg-slate-50,
 :root[data-theme='dark'] .bg-teal-100 {
@@ -282,7 +250,6 @@
 :root[data-theme='dark'] input:not([type='checkbox']),
 :root[data-theme='dark'] select,
 :root[data-theme='dark'] textarea,
-:root[data-theme='dark'] .home-sign-in,
 :root[data-theme='dark'] .home-tool-actions button {
   border-color: var(--dark-control-border);
 }

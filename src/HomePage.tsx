@@ -18,6 +18,7 @@ const copy = {
     raceTitle: 'Top 10 by attendance',
     raceReplay: 'Replay race',
     raceCount: 'present days',
+    raceDays: 'Days',
     raceTie:
       'Equal totals are ordered by the earliest recorded Present mark on the latest session.',
     raceLoading: 'Loading attendance…',
@@ -78,6 +79,7 @@ const copy = {
     raceTitle: 'أفضل ١٠ حسب الحضور',
     raceReplay: 'إعادة السباق',
     raceCount: 'أيام الحضور',
+    raceDays: 'الأيام',
     raceTie: 'عند تساوي المجموع، يُرتّب الحضور حسب أسبق تسجيل للحضور في آخر جلسة.',
     raceLoading: 'جارٍ تحميل الحضور…',
     raceEmpty: 'لم يُسجّل حضور بعد.',
@@ -98,7 +100,7 @@ const copy = {
     outcome3: 'تعلّم مع الآخرين',
     outcome3Body: 'أفسح مجالاً للتوجيه والأسئلة والتأمل.',
     curriculum: 'مسار مقترح للدورة',
-    curriculumIntro: 'سيُؤكّد المنهج النهائي  قبل فتح التسجيل.',
+    curriculumIntro: 'سيُؤكّد المنهج النهائي قبل فتح التسجيل.',
     lesson1: 'الأساسيات',
     lesson1Body: 'ابدأ بأسس التلاوة الواضحة.',
     lesson2: 'التلاوة الموجّهة',
@@ -117,7 +119,7 @@ const copy = {
     q1: 'متى تبدأ الدورة؟',
     a1: 'موعد البدء والجدول بانتظار التأكيد.',
     q2: 'هل أحتاج إلى خبرة سابقة؟',
-    a2: 'سيُؤكّد المتطلبات السابقة مع تفاصيلها.',
+    a2: 'ستُؤكّد المتطلبات السابقة مع تفاصيل الدورة.',
     q3: 'كيف أتواصل معكم؟',
     a3: 'ستُنشر بيانات التواصل بعد تأكيدها.',
     contact: 'التواصل',
@@ -294,8 +296,10 @@ function AttendanceRace({
   return (
     <section ref={raceRef} className="home-race" aria-labelledby="race-title">
       <div className="home-race-heading">
-        <p>{c.raceCourse}</p>
-        <h2 id="race-title">{c.raceTitle}</h2>
+        <div>
+          <p>{c.raceCourse}</p>
+          <h2 id="race-title">{c.raceTitle}</h2>
+        </div>
         {motionAllowed && visibleState.kind === 'ready' && visibleState.attendance.length > 0 && (
           <button
             className="home-race-replay"
@@ -327,44 +331,50 @@ function AttendanceRace({
             {c.raceEmpty}
           </p>
         ) : (
-          <ol className="home-race-lanes">
-            {visibleState.attendance.map((entry, index) => (
-              <li key={index}>
-                {'displayName' in entry &&
-                  typeof entry.displayName === 'string' &&
-                  entry.displayName && <span className="home-race-name">{entry.displayName}</span>}
-                <span className="home-race-rank">{entry.rank}</span>
-                <span className="home-race-track">
-                  <span
-                    className="home-race-horse-position"
-                    ref={(element) => {
-                      horsesRef.current[index] = element
-                    }}
-                    aria-hidden="true"
-                  >
-                    <span className="home-race-art">
+          <>
+            <div className="home-race-columns" aria-hidden="true">
+              <span>#</span>
+              <span>{c.raceDays}</span>
+            </div>
+            <ol className="home-race-lanes" role="list">
+              {visibleState.attendance.map((entry, index) => (
+                <li key={index}>
+                  <span className="home-race-rank">{entry.rank}</span>
+                  {'displayName' in entry &&
+                    typeof entry.displayName === 'string' &&
+                    entry.displayName && <bdi className="home-race-name">{entry.displayName}</bdi>}
+                  <span className="home-race-track">
+                    <progress
+                      value={entry.presentDays}
+                      max={visibleState.attendance[0].presentDays}
+                      aria-label={`${entry.rank}: ${entry.presentDays} ${c.raceCount}`}
+                    />
+                    <span
+                      className="home-race-horse-position"
+                      ref={(element) => {
+                        horsesRef.current[index] = element
+                      }}
+                      aria-hidden="true"
+                    >
+                      <span className="home-race-art">
+                        <img
+                          className="home-race-horse-sprite"
+                          src={brandAsset('dawn-race-horse-gallop.svg')}
+                          alt=""
+                        />
+                      </span>
                       <img
-                        className="home-race-horse-sprite"
-                        src={brandAsset('dawn-race-horse-gallop.svg')}
+                        className="home-race-horse"
+                        src={brandAsset('dawn-race-horse.svg')}
                         alt=""
                       />
                     </span>
-                    <img
-                      className="home-race-horse"
-                      src={brandAsset('dawn-race-horse.svg')}
-                      alt=""
-                    />
                   </span>
-                  <progress
-                    value={entry.presentDays}
-                    max={visibleState.attendance[0].presentDays}
-                    aria-label={`${entry.rank}: ${entry.presentDays} ${c.raceCount}`}
-                  />
-                </span>
-                <span className="home-race-total">{entry.presentDays}</span>
-              </li>
-            ))}
-          </ol>
+                  <span className="home-race-total">{entry.presentDays}</span>
+                </li>
+              ))}
+            </ol>
+          </>
         ))}
       {visibleState.kind === 'ready' && visibleState.attendance.length > 0 && (
         <p className="home-race-caption">
@@ -408,13 +418,13 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
       lang={language}
     >
       <header className="home-header">
-        <div className="home-header-inner">
+        <div className="home-wrap">
           <AshbalLogo />
         </div>
       </header>
       <main id="main-content" tabIndex={-1}>
         <section className="home-hero home-wrap">
-          <div>
+          <div className="home-intro">
             <p className="home-kicker">{c.eyebrow}</p>
             <h1>{c.title}</h1>
             <p className="home-lede">{c.intro}</p>
@@ -429,8 +439,6 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
               </a>
               <a href="#enrollment">{c.enrollment}</a>
             </nav>
-          </div>
-          <div className="home-hero-side">
             <section className="home-student-access" aria-labelledby="home-student-access-title">
               <div>
                 <h2 id="home-student-access-title">{c.studentAccess}</h2>
@@ -440,17 +448,30 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
                 {viewer ? c.goToApp : c.signIn}
               </button>
             </section>
-            <AttendanceRace language={language} viewer={viewer} />
           </div>
+          <AttendanceRace language={language} viewer={viewer} />
+          <section id="how-it-works" className="home-curriculum">
+            <h2>{c.curriculum}</h2>
+            <p>{c.curriculumIntro}</p>
+            <ol>
+              <li>
+                <h3>{c.lesson1}</h3>
+                <p>{c.lesson1Body}</p>
+              </li>
+              <li>
+                <h3>{c.lesson2}</h3>
+                <p>{c.lesson2Body}</p>
+              </li>
+              <li>
+                <h3>{c.lesson3}</h3>
+                <p>{c.lesson3Body}</p>
+              </li>
+            </ol>
+          </section>
         </section>
-        <div className="home-wrap">
-          <p className="home-notice">{c.notice}</p>
-        </div>
-        <section id="features" className="home-section home-wrap">
-          <div className="home-section-heading">
-            <h2>{c.outcomes}</h2>
-            <p>{c.outcomesIntro}</p>
-          </div>
+        <section id="features" className="home-features home-wrap">
+          <h2>{c.outcomes}</h2>
+          <p>{c.outcomesIntro}</p>
           <div className="home-outcomes">
             <article>
               <h3>{c.outcome1}</h3>
@@ -466,29 +487,8 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
             </article>
           </div>
         </section>
-        <section id="how-it-works" className="home-curriculum">
-          <div className="home-wrap home-split">
-            <div>
-              <h2>{c.curriculum}</h2>
-              <p>{c.curriculumIntro}</p>
-            </div>
-            <ol>
-              <li>
-                <h3>{c.lesson1}</h3>
-                <p>{c.lesson1Body}</p>
-              </li>
-              <li>
-                <h3>{c.lesson2}</h3>
-                <p>{c.lesson2Body}</p>
-              </li>
-              <li>
-                <h3>{c.lesson3}</h3>
-                <p>{c.lesson3Body}</p>
-              </li>
-            </ol>
-          </div>
-        </section>
-        <section id="enrollment" className="home-section home-wrap">
+        <section id="enrollment" className="home-enrollment home-wrap">
+          <p className="home-notice">{c.notice}</p>
           <div className="home-details">
             <article>
               <h2>{c.audience}</h2>
