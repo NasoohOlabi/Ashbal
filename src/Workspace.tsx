@@ -76,7 +76,8 @@ import { WorkspaceLoading } from './WorkspaceLoading'
 import { AdminConsole } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
 import { StudentAttendance } from './StudentAttendance'
-import { CoursePageHeader, Courses } from './Courses'
+import { CoursePageHeader, Courses, dawnCourseName } from './Courses'
+import dawnLantern from './assets/dawn-lantern.png'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { Profile } from './ProfileMenu'
 import { ProfileSettings } from './ProfileSettings'
@@ -1746,6 +1747,9 @@ function AttendanceView({
       </dialog>
       <TableToolbar model={candidates.length ? attendanceTable : undefined}>
         <h1 className="title">
+          {courseName === dawnCourseName && (
+            <img className="attendance-dawn-lantern" src={dawnLantern} alt="" aria-hidden="true" />
+          )}
           {courseName ? (
             <>
               {t('Attendance')} · <bdi>{courseName}</bdi>
