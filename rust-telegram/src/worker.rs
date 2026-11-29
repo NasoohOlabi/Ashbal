@@ -392,8 +392,8 @@ impl Worker {
         }
         if self.auth.phone_available() && !browser_link {
             self.telegram.send(chat.id, lang.text(
-                "<b>Type your phone number</b> or click on /sharephone to share your Telegram number directly.",
-                "<b>اكتب رقم هاتفك</b> أو اضغط على /sharephone لمشاركة رقم تيليجرام مباشرة."
+                "<b>Type your phone number</b> or use /sharephone to share it.\nAdministrators use /linkaccount.",
+                "<b>اكتب رقم هاتفك</b> أو استخدم /sharephone لمشاركته.\nيستخدم المسؤولون /linkaccount."
             ), None, Some(ParseMode::Html)).await?;
             self.auth.store.set(
                 &chat.key("phone-input"),
@@ -927,8 +927,8 @@ impl Worker {
         ar: &str,
     ) -> Result<()> {
         self.say(chat, format!("{}\n\n{}", lang.text(en, ar), lang.text(
-            "You can also use /linkaccount. Sign in and approve in your browser, then paste the eight-digit code here.",
-            "يمكنك أيضاً استخدام /linkaccount. سجّل الدخول ووافق في المتصفح، ثم أرسل الرمز من ثمانية أرقام هنا."
+            "Administrators use /linkaccount. To link your account, sign in and approve in your browser, then send the eight-digit code here.",
+            "يستخدم المسؤولون /linkaccount. لربط حسابك، سجّل الدخول ووافق في المتصفح، ثم أرسل الرمز المكوّن من ثمانية أرقام هنا."
         ))).await
     }
 
@@ -1012,8 +1012,8 @@ impl Worker {
                     .is_some_and(|error| error.0 == StatusCode::FORBIDDEN) =>
             {
                 return self.phone_issue(chat, lang,
-                    "Students, check that your Telegram number matches the phone number on your roster. Teachers, use your verified Ashbal sign-in number.",
-                    "للطلاب، تأكّدوا من أن رقم تيليجرام يطابق الرقم المسجل في قائمة الطلاب. للمعلمين، استخدموا رقم تسجيل الدخول المؤكد في أشبال.",
+                    "Phone sign-in couldn’t match this number. Students can check their roster number. Teachers can check their verified Ashbal sign-in number.",
+                    "تعذّر العثور على رقم مطابق لتسجيل الدخول. يمكن للطلاب التحقّق من رقمهم في قائمة الطلاب، وللمعلمين التحقّق من رقم تسجيل الدخول المؤكّد في أشبال.",
                 ).await;
             }
             Err(_) => {

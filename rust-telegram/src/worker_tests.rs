@@ -234,6 +234,49 @@ async fn poll(worker: &Worker, poller: &mut Poller<'_>) -> Result<()> {
 }
 
 #[tokio::test]
+async fn phone_sign_in_directs_administrators_to_browser_linking() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    let server = Router::new()
+        .route("/bottest/{method}", post(telegram))
+        .route(
+            "/api/telegram/student",
+            post(|| async { StatusCode::FORBIDDEN }),
+        );
+    let (url, server_task) = spawn(server.with_state(mock.clone())).await?;
+    let worker = test_worker(&url, &url)?;
+    let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
+
+    for (start, who, language, guidance) in [
+        (1, 1, "en", "Administrators use /linkaccount"),
+        (4, 2, "ar", "يستخدم المسؤولون /linkaccount"),
+    ] {
+        let mut opening = message(start, who, "/start");
+        opening["message"]["from"]["language_code"] = json!(language);
+        mock.update(opening);
+        poll(&worker, &mut poller).await?;
+        let prompt = mock.last("SendMessage");
+
+        mock.update(message(start + 1, who, "/sharephone"));
+        poll(&worker, &mut poller).await?;
+        let reply = json!(mock.count("SendMessage"));
+        mock.update(contact(start + 2, who, who, reply));
+        poll(&worker, &mut poller).await?;
+        let denied = mock.last("SendMessage");
+
+        assert!(
+            denied["text"].as_str().unwrap().contains(guidance),
+            "{denied}"
+        );
+        assert!(
+            prompt["text"].as_str().unwrap().contains(guidance),
+            "{prompt}"
+        );
+    }
+    server_task.abort();
+    Ok(())
+}
+
+#[tokio::test]
 async fn poller_enforces_phone_ownership_and_attendance_replay() -> Result<()> {
     let mock = Arc::new(Fixtures::default());
     let server = Router::new()

@@ -3276,3 +3276,9 @@ The focused attendance and mobile layout scenarios passed on desktop and emulate
 The owner asked for a camera option and icons on the profile settings screen. The camera icon requests the phone's front camera, and the image and trash icons choose and remove a photo. The three controls have localized accessible names and tooltips. Captured images use the existing resize, preview and save flow.
 
 The eight focused Playwright cases passed on desktop and emulated phones. They verified the camera picker and a distinct synthetic capture, cancel behavior, save and reload for each role, removal, and English and Arabic layout. Physical camera capture and live Auth persistence remain unverified. The delivery PR records the release gate and Railway verification.
+
+## 2026-11-29 18:04 Asia/Damascus (UTC+03:00) - Show Telegram sign-in instructions for administrators
+
+The owner shared a Telegram phone sign-in rejection that only addressed students and teachers. The Rust worker now names `/linkaccount` in the first prompt and in phone sign-in recovery, with browser approval and code instructions in English and Arabic. Administrator access still requires browser approval.
+
+The new polling regression reproduced the rejection with a synthetic contact and passed after the fix. All 16 native Telegram tests passed, including browser linking and student phone sign-in. The tests used a simulated Telegram provider and did not sign in with the owner's account. The PR records the release gate and Railway verification.
