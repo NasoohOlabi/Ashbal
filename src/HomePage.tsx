@@ -27,7 +27,7 @@ const copy = {
     title: 'Recite with care. Grow with every verse.',
     intro:
       'A course in Quran recitation, built around attentive practice and a steady relationship with the words we read.',
-    explore: 'Explore the course',
+    explore: 'Course outline',
     enrollment: 'Enrollment',
     notice:
       'Course preview: the outline, teachers, dates, fees, enrollment and contact details are placeholders awaiting confirmation.',

@@ -267,7 +267,7 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
       }
     }
   }
-  await page.getByRole('link', { name: 'Explore the course', exact: true }).click()
+  await page.getByRole('link', { name: 'Course outline', exact: true }).click()
   await expect(page).toHaveURL(/#how-it-works$/)
   await page.reload()
   await expect(page).toHaveURL(/#how-it-works$/)
@@ -326,6 +326,29 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
   })
   expect(external).toEqual([])
   expect(failures).toEqual([])
+})
+
+test('course links share a row at 320px with larger fallback text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.route('**/sw.js', (route) => route.abort())
+  await page.route('**/brand/ashbal/*.woff2', (route) => route.abort())
+  await page.goto('/')
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '20px'
+  })
+  for (const name of ['Course information', 'معلومات الدورة']) {
+    const links = page.getByRole('navigation', { name, exact: true }).getByRole('link')
+    await expect(links).toHaveCount(2)
+    const boxes = await links.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, right, top, height } = element.getBoundingClientRect()
+        return { center: top + height / 2, fits: left >= 0 && right <= innerWidth && height >= 48 }
+      }),
+    )
+    expect(boxes.every(({ fits }) => fits)).toBe(true)
+    expect(boxes[0].center).toBeCloseTo(boxes[1].center, 0)
+    if (name === 'Course information') await clickAccountAction(page, 'العربية')
+  }
 })
 
 test('phone sign-in fits both languages and themes', async ({ page }, testInfo) => {

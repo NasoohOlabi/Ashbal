@@ -3172,3 +3172,15 @@ All 49 Rust tests passed. Against disposable PostgreSQL, the local Rust server a
 The owner asked for a simpler Android-friendly header and a section where students can open the app. The header now shows the Ashbal wordmark in one row. Course links in the introduction jump to their sections. **For our students** sits beside the introduction on desktop and above the attendance board on a phone. The card shows **Sign in** or **Go to app** according to the current session. Language and appearance controls are in the footer.
 
 `bun run verify` passed with 158 unit tests. All 28 focused Chromium cases for the homepage, routing and themes passed on desktop and emulated mobile. An emulated Pixel 7 confirmed both course links, sign-in and browser Back with a visible student card in Arabic and English. Security scans and the dependency audit passed. The browser checks used synthetic data. The PR tracks hosted checks and Railway deployment. Physical Android hardware remains unverified.
+
+## 2026-11-29 07:10 Asia/Damascus (UTC+03:00) - Export the dawn attendance ranking as PDF
+
+The owner asked for a compact export button, positive Present totals in rank order, and arrival as a hidden tie-breaker. The رجال الفجر Course summary toolbar now offers a PDF icon with an optional exact-count filter. Each page shows rank, student and days present. The Ashbal logo and lantern frame the title and the two Qur’an excerpts alternate beneath it. The private ranking read uses the Summary roster scope and keeps arrival timestamps on the server.
+
+Four focused Chromium checks passed across English and Arabic, desktop and 320px emulated phones. They exercised retry, exact counts, empty results, keyboard dismissal and a two-page download. Both pages of the synthetic Arabic PDF were rendered and inspected. Rust tests and a signed-in native HTTP check on disposable PostgreSQL covered scoped rankings, historical membership, legacy marks, reversals, clears, arrival order, role denial, and the anonymous race contract. Live deployment is tracked in the PR.
+
+## 2026-11-29 07:29 Asia/Damascus (UTC+03:00) - Keep homepage course links together on phones
+
+Browser shard 3 in PR #36 found the course links on separate rows at 320px after switching to English. The failure also failed Verify. The homepage now uses the shorter English **Course outline** label and lets text wrap inside the individual links. The links stay on one row and keep 48px touch targets in both languages.
+
+The new regression reproduced the two-row layout with larger fallback text before the fix. After the fix, 38 focused Chromium cases passed on Windows, including the homepage and the dawn PDF export from `main`. Two Linux mobile runs passed all 18 homepage cases combined. Tests used synthetic data. The merge retained both work-log entries, and hosted CI and deployment are tracked in PR #36.

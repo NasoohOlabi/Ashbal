@@ -12,7 +12,9 @@ use tokio::sync::Mutex;
 
 // The selected course and eligible roster are fixed on the server. Reversals
 // have no enrollment ID, so match them to candidate marks by target ID.
-const QUERY: &str = r#"
+fn ranking_query(scope: &str, selection: &str) -> String {
+    format!(
+        r#"
 WITH course AS MATERIALIZED (
     SELECT id FROM courses WHERE name = 'رجال الفجر'
       AND (SELECT count(*) FROM courses WHERE name = 'رجال الفجر') = 1
@@ -20,10 +22,10 @@ WITH course AS MATERIALIZED (
     SELECT e.id, e.sequence, e.student_id, e.enrollment_id, e.received_at, e.payload->>'date' AS day,
            e.payload->>'status' AS status
     FROM course c
-    JOIN course_enrollments ce ON ce.course_id = c.id AND ce.active
-    JOIN students s ON s.id = ce.student_id AND s.active
+    JOIN course_enrollments ce ON ce.course_id = c.id
+    JOIN students s ON s.id = ce.student_id
     JOIN events e ON e.enrollment_id = ce.id AND e.student_id = s.id
-    WHERE e.payload->>'kind' = 'attendance'
+    WHERE {scope} AND e.payload->>'kind' = 'attendance'
 ), surviving AS (
     SELECT m.* FROM marks m WHERE NOT EXISTS (
         SELECT 1 FROM events r
@@ -48,11 +50,51 @@ WITH course AS MATERIALIZED (
       AND s.day = l.day AND s.status IN ('present', 'early', 'late')
       AND (s.received_at AT TIME ZONE 'Asia/Damascus')::date::text = s.day
     GROUP BY t.enrollment_id, t.present_days
+), ranked AS (
+    SELECT rank() OVER (ORDER BY t.present_days DESC, t.arrived_at ASC NULLS LAST) AS rank,
+           t.present_days, ce.student_id
+    FROM timing t JOIN course_enrollments ce ON ce.id = t.enrollment_id
 )
-SELECT rank() OVER (ORDER BY t.present_days DESC, t.arrived_at ASC NULLS LAST) AS rank, t.present_days, ce.student_id::text
-FROM timing t JOIN course_enrollments ce ON ce.id = t.enrollment_id
-ORDER BY t.present_days DESC, t.arrived_at ASC NULLS LAST, ce.student_id LIMIT 10
-"#;
+{selection}"#
+    )
+}
+
+fn public_query() -> String {
+    ranking_query(
+        "ce.active AND s.active",
+        "SELECT rank, present_days, student_id::text FROM ranked ORDER BY rank, student_id LIMIT 10",
+    )
+}
+
+// The private report shares the race fold but applies the Summary's roster scope.
+pub(crate) async fn report(
+    tx: &tokio_postgres::Transaction<'_>,
+    grant: &crate::access::Grant,
+) -> Result<serde_json::Value, tokio_postgres::Error> {
+    tx.batch_execute("SET LOCAL statement_timeout = '10s'")
+        .await?;
+    let rows = tx
+        .query(&report_query(), &[&grant.is_admin(), &grant.id()])
+        .await?;
+    let attendance: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "rank": row.get::<_, i64>(0),
+                "presentDays": row.get::<_, i64>(1),
+                "name": row.get::<_, String>(2)
+            })
+        })
+        .collect();
+    Ok(json!({"attendance": attendance}))
+}
+
+fn report_query() -> String {
+    ranking_query(
+        "($1::boolean OR (s.active AND s.teacher_id::text = $2::text))",
+        "SELECT r.rank, r.present_days, s.name FROM ranked r JOIN students s ON s.id = r.student_id ORDER BY r.rank, s.name, s.id",
+    )
+}
 
 const NAMES_QUERY: &str = "SELECT id::text, name FROM students WHERE id::text = ANY($1) AND active AND ($2 OR teacher_id::text = $3)";
 
@@ -67,7 +109,7 @@ pub(crate) async fn private(
     tx: &tokio_postgres::Transaction<'_>,
     grant: &crate::access::Grant,
 ) -> Result<serde_json::Value, tokio_postgres::Error> {
-    let rows = tx.query(QUERY, &[]).await?;
+    let rows = tx.query(&public_query(), &[]).await?;
     let ids: Vec<String> = rows.iter().map(|row| row.get(2)).collect();
     let names = tx
         .query(NAMES_QUERY, &[&ids, &grant.is_admin(), &grant.id()])
@@ -106,7 +148,7 @@ pub(crate) async fn response(pool: &Pool, cache: &Mutex<Cache>) -> Response {
             tx.batch_execute("SET LOCAL statement_timeout = '4s'")
                 .await
                 .map_err(|_| ())?;
-            let rows = tx.query(QUERY, &[]).await.map_err(|_| ())?;
+            let rows = tx.query(&public_query(), &[]).await.map_err(|_| ())?;
             tx.commit().await.map_err(|_| ())?;
             Ok::<_, ()>(
                 rows.iter()
@@ -154,7 +196,7 @@ mod tests {
               enrollment_id int, student_id int, payload jsonb, payload_packed boolean,
               received_at timestamptz DEFAULT '2026-01-05 00:00:00+00');
             INSERT INTO courses VALUES (1, 'رجال الفجر'), (2, 'other');
-            INSERT INTO students SELECT n, n <> 17, 'Student ' || n, CASE WHEN n = 1 THEN 7 ELSE 8 END FROM generate_series(1,18) n;
+            INSERT INTO students SELECT n, n <> 17, 'Student ' || n, CASE WHEN n = 1 THEN 7 WHEN n IN (5,6,18) THEN 10 ELSE 8 END FROM generate_series(1,18) n;
             INSERT INTO course_enrollments SELECT n, 1, n, n <> 18 FROM generate_series(1,18) n;
             INSERT INTO course_enrollments VALUES (100, 2, 1, true);
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
@@ -178,7 +220,7 @@ mod tests {
             UPDATE events SET received_at = '2025-12-31 21:01:00+00' WHERE id = 'base8';
         "#).await.unwrap();
         let scores: Vec<(i64, i64)> = client
-            .query(QUERY, &[])
+            .query(&public_query(), &[])
             .await
             .unwrap()
             .iter()
@@ -200,7 +242,7 @@ mod tests {
             ]
         );
         let ids: Vec<String> = client
-            .query(QUERY, &[])
+            .query(&public_query(), &[])
             .await
             .unwrap()
             .iter()
@@ -230,13 +272,33 @@ mod tests {
         })
         .unwrap();
         assert_eq!(public, json!({"rank": 1, "presentDays": 3}));
+        let private = client
+            .query(&report_query(), &[&false, &"10"])
+            .await
+            .unwrap();
+        let private_scores: Vec<(i64, i64, String)> = private
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect();
+        assert_eq!(
+            private_scores,
+            vec![
+                (1, 2, "Student 18".into()),
+                (2, 1, "Student 5".into()),
+                (3, 1, "Student 6".into())
+            ]
+        );
+        let admin = client.query(&report_query(), &[&true, &"7"]).await.unwrap();
+        assert!(admin.iter().any(|r| r.get::<_, String>(2) == "Student 17"));
+        assert!(admin.iter().any(|r| r.get::<_, String>(2) == "Student 18"));
+        assert!(!admin.iter().any(|r| r.get::<_, String>(2) == "Student 4"));
         client.batch_execute(r#"
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at) VALUES
               ('replacement',5,5,'{"kind":"attendance","date":"2026-01-03","status":"late"}',true,'2026-01-02 23:45:00+00'),
               ('reverse-earliest',null,5,'{"kind":"reversal","targetId":"base5"}',false,'2026-01-05 00:00:00+00');
         "#).await.unwrap();
         let scores: Vec<(i64, i64)> = client
-            .query(QUERY, &[])
+            .query(&public_query(), &[])
             .await
             .unwrap()
             .iter()
@@ -247,11 +309,11 @@ mod tests {
             .batch_execute("INSERT INTO courses VALUES (3, 'رجال الفجر')")
             .await
             .unwrap();
-        assert!(client.query(QUERY, &[]).await.unwrap().is_empty());
+        assert!(client.query(&public_query(), &[]).await.unwrap().is_empty());
         client
             .batch_execute("DELETE FROM courses WHERE name = 'رجال الفجر'")
             .await
             .unwrap();
-        assert!(client.query(QUERY, &[]).await.unwrap().is_empty());
+        assert!(client.query(&public_query(), &[]).await.unwrap().is_empty());
     }
 }
