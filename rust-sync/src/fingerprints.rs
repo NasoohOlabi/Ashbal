@@ -56,7 +56,7 @@ async fn serve(pool: &Pool, origin: &str, request: Request) -> Response {
     let Ok(body) = to_bytes(request.into_body(), 100_000).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response(); };
     let Ok(input) = serde_json::from_slice::<Input>(&body) else { return StatusCode::BAD_REQUEST.into_response(); };
     let Ok(plain) = STANDARD.decode(&input.template) else { return StatusCode::BAD_REQUEST.into_response(); };
-    if input.source_id.is_empty() || input.source_id.len() > 200 || input.source_id.chars().any(char::is_control) || plain.is_empty() || plain.len() > 65536 { return StatusCode::BAD_REQUEST.into_response(); }
+    if input.source_id.is_empty() || input.source_id.len() > 200 || input.source_id.chars().any(char::is_control) || !crate::ledger::valid_uuid(&input.student_id) || plain.is_empty() || plain.len() > 65536 { return StatusCode::BAD_REQUEST.into_response(); }
     let Ok(mut db) = pool.get().await else { return StatusCode::SERVICE_UNAVAILABLE.into_response(); };
     let Ok(tx) = db.transaction().await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
     let resource = format!("{origin}/api/auth/oauth2/userinfo");
@@ -69,7 +69,7 @@ async fn serve(pool: &Pool, origin: &str, request: Request) -> Response {
     let user: String = row.get("user");
     let grant = match crate::access::load(&tx, &user).await { Ok(Some(grant)) => grant, Ok(None) => return StatusCode::FORBIDDEN.into_response(), Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
     if grant.requires_setup() || grant.is_student() || (!grant.is_admin() && !grant.can_write()) { return StatusCode::FORBIDDEN.into_response(); }
-    let Ok(Some(row)) = tx.query_opt("SELECT id::text, active, teacher_id::text FROM students WHERE id::text = $1 FOR SHARE", &[&input.student_id]).await else { return StatusCode::BAD_REQUEST.into_response(); };
+    let Ok(Some(row)) = tx.query_opt("SELECT id::text, active, teacher_id::text FROM students WHERE id = $1::text::uuid AND id::text = $1 FOR SHARE", &[&input.student_id]).await else { return StatusCode::BAD_REQUEST.into_response(); };
     let student: String = row.get(0);
     if !grant.is_admin() && (!row.get::<_, bool>(1) || row.get::<_, Option<String>>(2).as_deref() != Some(grant.id())) { return StatusCode::FORBIDDEN.into_response(); }
     if !input.dry_run {
@@ -81,7 +81,9 @@ async fn serve(pool: &Pool, origin: &str, request: Request) -> Response {
     let old_student: String = row.get(0);
     let old_nonce: Vec<u8> = row.get(1);
     let old_ciphertext: Vec<u8> = row.get(2);
-    if old_student != student || decrypt(&key, &input.source_id, &old_student, &old_nonce, &old_ciphertext).as_deref() != Some(plain.as_slice()) { return StatusCode::CONFLICT.into_response(); }
+    if old_student != student { return StatusCode::CONFLICT.into_response(); }
+    let Some(old_value) = decrypt(&key, &input.source_id, &old_student, &old_nonce, &old_ciphertext) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
+    if old_value != plain { return StatusCode::CONFLICT.into_response(); }
     if tx.commit().await.is_err() { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); }
     Json(json!({"status":"matched"})).into_response()
 }

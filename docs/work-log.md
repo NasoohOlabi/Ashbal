@@ -3200,3 +3200,7 @@ bun run verify passed locally before the final consent and discovery copy edits.
 ## 2026-11-29 09:27 Asia/Damascus (UTC+03:00) - WIP fingerprint OAuth authorization
 
 The parent requested the native attendance OAuth client, separately consented fingerprint scope, assignment checks and replay verification in place of the shared service token and bulk export. The draft now accepts scoped per-source uploads and dry-run comparisons without returning templates, with a distinct encryption key. It builds on desktop course sync and adds synthetic database integration cases for replay, conflicts and access changes. The draft remains unverified locally: Cargo and Bun 1.3.0 are unavailable and pinned toolchain downloads stalled; the tests need a disposable database and the Rust executable. No production data or provisioning was used. Keep this PR draft pending verification and review.
+
+## 2026-11-29 09:22 Asia/Damascus (UTC+03:00) - Verify initial fingerprint storage
+
+The previous shared-token implementation passed `bun run verify`, Rust unit tests and a disposable PostgreSQL HTTP regression for multiple templates, concurrent retries, ciphertext and tampering. Migration 032 applied twice. The subsequent OAuth changes replace that authorization and raw-read contract, so those prior results do not verify the current draft. Production data and provisioning were not used.

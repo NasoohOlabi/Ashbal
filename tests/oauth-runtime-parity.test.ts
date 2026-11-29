@@ -210,7 +210,8 @@ integration(
           expect(await (await upload({ ...payload, dryRun: true })).json()).toEqual({
             status: 'missing',
           })
-          expect((await upload(payload)).status).toBe(200)
+          const simultaneous = await Promise.all([upload(payload), upload(payload)])
+          expect(simultaneous.map((response) => response.status)).toEqual([200, 200])
           expect((await upload(payload)).status).toBe(200)
           expect((await upload({ ...payload, sourceId: sources[1] })).status).toBe(200)
           expect(await (await upload({ ...payload, dryRun: true })).json()).toEqual({
@@ -227,6 +228,19 @@ integration(
           expect(stored.rows[0]?.ciphertext.includes(Buffer.from('synthetic fingerprint'))).toBe(
             false,
           )
+          const saved = stored.rows[0]?.ciphertext
+          if (!saved) throw new Error('Missing encrypted synthetic template')
+          const tampered = Buffer.from(saved)
+          tampered[0] ^= 1
+          await pool.query('UPDATE fingerprint_templates SET ciphertext=$2 WHERE source_id=$1', [
+            sources[0],
+            tampered,
+          ])
+          expect((await upload(payload)).status).toBe(500)
+          await pool.query('UPDATE fingerprint_templates SET ciphertext=$2 WHERE source_id=$1', [
+            sources[0],
+            saved,
+          ])
           await pool.query("UPDATE app_accounts SET role='teacher' WHERE auth_user_id=$1", [user])
           expect((await upload(payload)).status).toBe(403)
           await pool.query('UPDATE students SET active=true WHERE id=$1', [student])
