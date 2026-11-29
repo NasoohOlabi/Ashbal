@@ -8,25 +8,37 @@
   text-underline-offset: 0.2em;
 }
 .attendance-session-controls {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr);
   gap: 0.5rem;
 }
-.attendance-session-controls input {
+.attendance-session-controls > input {
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   min-height: 44px;
 }
+.attendance-session-controls > input:only-child {
+  width: 10rem;
+}
 
 .attendance-search {
-  display: flex;
-  align-items: end;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-}
-.attendance-search label {
-  flex: 1;
+  position: relative;
   min-width: 0;
+}
+.attendance-search input {
+  width: 100%;
+}
+.attendance-search:dir(ltr):has(.icon-button) input {
+  padding-right: 2.75rem;
+}
+.attendance-search:dir(rtl):has(.icon-button) input {
+  padding-left: 2.75rem;
+}
+.attendance-search .icon-button {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
 }
 .attendance-search input::-webkit-search-cancel-button {
   display: none;
@@ -37,22 +49,28 @@
     flex-direction: column;
     padding-inline: 0.75rem;
   }
-  .attendance-search {
+  .attendance-session-controls {
     position: sticky;
     inset-block-start: 0;
     z-index: 1;
-    order: -1;
-    margin-top: 0;
     padding-block: 0.5rem;
     background: inherit;
   }
   .attendance-search input {
     font-size: 1rem;
   }
-  .attendance-session:is(.attendance-searching, :has(.attendance-search input:focus))
-    .attendance-results {
-    order: -1;
-    overflow-anchor: none;
+  .attendance-session-controls > input[type='date'] {
+    padding-inline: 0.125rem;
+  }
+  .attendance-session-controls > input::-webkit-datetime-edit,
+  .attendance-session-controls > input::-webkit-datetime-edit-month-field,
+  .attendance-session-controls > input::-webkit-datetime-edit-day-field,
+  .attendance-session-controls > input::-webkit-datetime-edit-year-field {
+    padding-inline: 0;
+  }
+  .attendance-session-controls > input::-webkit-calendar-picker-indicator {
+    margin-inline-start: 0;
+    padding: 0;
   }
   .attendance-session :is(button, select) {
     scroll-margin-bottom: calc(8.5rem + env(safe-area-inset-bottom));
