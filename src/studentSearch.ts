@@ -1,1 +1,1 @@
-export { matchesText, rankStudents } from '../shared/studentSearch'
+export { matchesText, rankStudents, rankRosterStudents } from '../shared/studentSearch'

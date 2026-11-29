@@ -11,7 +11,26 @@ for (const language of ['en', 'ar']) {
     await page.addInitScript((locale) => {
       localStorage.setItem('halaqa-language-preference', locale)
     }, language)
-    await mockSyntheticNotebook(page, { names })
+    const { students } = await mockSyntheticNotebook(page, { names, phone: '+963 (944) 123-456' })
+    await page.route('**/api/groups**', (route) =>
+      route.fulfill({
+        json: {
+          courses: [],
+          groups: [
+            {
+              id: '50000000-0000-4000-8000-000000000001',
+              name: 'Alpha',
+              teacherId: null,
+              teacherName: null,
+              courseId,
+              courseName: 'Synthetic course',
+              studentIds: students.map((student) => student.studentId),
+            },
+          ],
+          otherCourseStudentIds: [],
+        },
+      }),
+    )
     const mobile = testInfo.project.name === 'mobile'
     if (mobile) await page.setViewportSize({ width: 390, height: 720 })
     await page.goto(`/?page=app&tab=roster&course=${courseId}`)
@@ -22,6 +41,10 @@ for (const language of ['en', 'ar']) {
     const refreshLabel = ar ? 'تحديث' : 'Refresh'
     const refresh = page.getByRole('button', { name: refreshLabel, exact: true })
     await expect(rows.first()).toContainText(names[0])
+    await expect(search).toHaveAttribute(
+      'placeholder',
+      ar ? 'الاسم، المجموعة أو الهاتف' : 'Name, group or phone',
+    )
     await search.fill(query)
     await expect(rows).toHaveCount(2)
     await expect.soft(rows.first()).toContainText(names[1], { timeout: 1000 })
@@ -48,7 +71,23 @@ for (const language of ['en', 'ar']) {
     ])
     expect(updated.ok()).toBe(true)
     await expect(rows.first()).toContainText(names[1])
+    await search.fill('+\u0669\u0666\u0663 \u0669\u0664\u0664-\u0661\u0662\u0663')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText(names[0])
+    await search.fill('944124')
+    await expect(rows).toHaveCount(0)
+    await search.fill('\u0627\u0644\u062d\u0644\u0642\u0629 \u0627\u0644\u0623\u0648\u0644\u0649')
+    await expect(rows).toHaveCount(2)
+    await search.fill('Retired roster value')
+    await expect(rows).toHaveCount(0)
     await search.fill('')
     await expect(rows.first()).toContainText(names[0])
+    await page.goto(`/?page=app&tab=roster&course=${courseId}&rosterView=groups`)
+    await page.locator('details').filter({ hasText: 'Alpha' }).locator(':scope > summary').click()
+    await search.fill('944 123')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText(names[0])
+    await search.fill('944124')
+    await expect(rows).toHaveCount(0)
   })
 }
