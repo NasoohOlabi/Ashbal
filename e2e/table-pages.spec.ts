@@ -800,44 +800,87 @@ test('compact roster opens by student name and sorts from its toolbar', async ({
   expect(writes).toEqual([])
 })
 
-test('attendance keeps the student, group pill and marks on the same line on phones', async ({
+test('attendance displays full student names with compact group and teacher details', async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile')
   const { writes, snapshot } = await syntheticTables(page)
-  const longName = 'Alpha Family with a particularly long student name'
+  const englishName = 'Alpha Family with a particularly long student name'
+  const arabicName = 'عبد الرحمن محمد أمين الخطيب الطويل الاسم'
   const longGroup = 'حلقة القرآن الكريم في موعد الصباح الباكر'
-  snapshot.students[1].name = longName
-  snapshot.students[1].groupName = longGroup
+  const teachers = ['Synthetic teacher', 'خالد منصور']
+  for (const [index, name] of [englishName, arabicName].entries()) {
+    snapshot.students[index].name = name
+    snapshot.students[index].groupName = longGroup
+    snapshot.enrollments[index].teacherId = actorId
+    snapshot.enrollments[index].teacherName = teachers[index]
+  }
+  snapshot.students[2].name = 'Eli'
+  snapshot.students[2].groupName = 'A'
   await page.goto(`/?page=app&tab=attendance&course=${courseId}&date=2026-11-12`)
   const table = page.getByRole('region', { name: /Attendance list|قائمة الحضور/ })
-  const row = table.locator('tbody tr').first()
   const toolbar = page.locator('.table-toolbar')
+  const mobile = testInfo.project.name === 'mobile'
   for (const ar of [false, true]) {
     if (ar) await clickAccountAction(page, 'العربية')
+    const longName = ar ? arabicName : englishName
     const heading = toolbar.getByRole('heading')
+    const row = table.locator(`tr[data-student-id="${studentIds[ar ? 1 : 0]}"]`)
     const name = row.getByRole('button', { name: longName, exact: true })
-    const badge = row.locator('.attendance-group-mobile')
+    const badge = row.locator(mobile ? '.attendance-group-mobile' : '.attendance-group-desktop bdi')
+    const rowTeacher = row.locator(
+      mobile ? '.attendance-teacher-mobile' : '.attendance-teacher-desktop',
+    )
     const segments = row.getByRole('group').getByRole('button')
     const correct = row.getByRole('button', { name: ar ? /تصحيح العلامة/ : /Correct this mark/ })
     await expect(name).toBeVisible()
     await expect(badge).toHaveText(longGroup)
-    await expect(name).toHaveCSS('direction', 'ltr')
+    await expect(rowTeacher).toContainText(teachers[ar ? 1 : 0])
+    await expect(name).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(badge).toHaveCSS('direction', 'rtl')
-    await expect(row.locator('.attendance-group-desktop')).toBeHidden()
-    await expect(table.locator('thead')).toBeHidden()
-    for (const width of [320, 390, 430]) {
+    if (mobile) {
+      await expect(row.locator('.attendance-group-desktop')).toBeHidden()
+      await expect(row.locator('.attendance-teacher-desktop')).toBeHidden()
+      await expect(table.locator('thead')).toBeHidden()
+      await expect(rowTeacher).toHaveCSS('font-size', '13px')
+    } else {
+      await expect(
+        table.getByRole('columnheader', { name: ar ? 'المعلم' : 'Teacher' }),
+      ).toBeVisible()
+      await expect(row.locator('.attendance-teacher-mobile')).toBeHidden()
+    }
+    for (const width of mobile ? [320, 390, 430] : [1280]) {
       await page.setViewportSize({ width, height: 844 })
       const titleBox = await heading.boundingBox()
       const nameBox = await name.boundingBox()
       const badgeBox = await badge.boundingBox()
-      if (!titleBox || !nameBox || !badgeBox)
-        throw new Error('Attendance heading, student or group is hidden')
-      expect(
-        Math.abs(nameBox.y + nameBox.height / 2 - badgeBox.y - badgeBox.height / 2),
-      ).toBeLessThan(2)
-      if (ar) expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(nameBox.x)
-      else expect(badgeBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width)
+      const teacherBox = await rowTeacher.boundingBox()
+      if (!titleBox || !nameBox || !badgeBox || !teacherBox)
+        throw new Error('Attendance heading, student, group or teacher is hidden')
+      const textFits = await name.evaluate((element) => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        const box = element.getBoundingClientRect()
+        return [...range.getClientRects()].every(
+          (text) => text.left >= box.left - 1 && text.right <= box.right + 1,
+        )
+      })
+      expect(textFits).toBe(true)
+      if (mobile) {
+        expect(badgeBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height)
+        expect(teacherBox.y).toBeGreaterThanOrEqual(badgeBox.y + badgeBox.height)
+        if (width >= 390) {
+          const shortRow = table.locator(`tr[data-student-id="${studentIds[2]}"]`)
+          const shortName = await shortRow
+            .getByRole('button', { name: 'Eli', exact: true })
+            .boundingBox()
+          const shortBadge = await shortRow.locator('.attendance-group-mobile').boundingBox()
+          const shortMarks = await shortRow.getByRole('group').boundingBox()
+          if (!shortName || !shortBadge || !shortMarks) throw new Error('Short row is hidden')
+          const nameCenter = shortName.y + shortName.height / 2
+          expect(Math.abs(nameCenter - shortBadge.y - shortBadge.height / 2)).toBeLessThan(2)
+          expect(Math.abs(nameCenter - shortMarks.y - shortMarks.height / 2)).toBeLessThan(2)
+        }
+      }
       for (const trigger of await toolbar.locator('.table-control-trigger').all()) {
         const bounds = await trigger.boundingBox()
         if (!bounds) throw new Error('Attendance table control is hidden')
@@ -855,19 +898,32 @@ test('attendance keeps the student, group pill and marks on the same line on pho
         if (!bounds) throw new Error('Attendance row control is hidden')
         expect(bounds.width).toBeGreaterThanOrEqual(44)
         expect(bounds.height).toBeGreaterThanOrEqual(44)
-        expect(
-          Math.abs(bounds.y + bounds.height / 2 - nameBox.y - nameBox.height / 2),
-        ).toBeLessThan(2)
       }
+      expect(await table.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      )
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width,
       )
     }
+    const search = page.getByRole('searchbox')
+    await search.fill(longName)
+    await expect(table.locator('tbody tr')).toHaveCount(1)
+    await expect(name).toBeVisible()
+    await expect(rowTeacher).toBeVisible()
+    await expect(segments).toHaveCount(3)
+    await search.clear()
+    await search.blur()
   }
-  await page.setViewportSize({ width: 390, height: 844 })
-  await toolbar.evaluate((element) => element.closest('section')?.scrollIntoView())
-  await mkdir('.artifacts/verification', { recursive: true })
-  await page.screenshot({ path: '.artifacts/verification/attendance-table-toolbar-ar.png' })
+  if (mobile) {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await toolbar.evaluate((element) => element.closest('section')?.scrollIntoView())
+    await mkdir('.artifacts/verification', { recursive: true })
+    await page.screenshot({
+      path: '.artifacts/verification/attendance-table-toolbar-ar.png',
+      scale: 'css',
+    })
+  }
   expect(writes).toEqual([])
 })
 

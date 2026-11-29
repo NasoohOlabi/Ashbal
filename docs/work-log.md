@@ -3218,3 +3218,9 @@ Integrated the merged desktop course sync from PR #38. Fixed the OAuth fixture t
 The owner asked to replace the attendance records picker and combine its choices with the existing funnel. The Attendance Filters panel now groups All, Marked and Unmarked as checklist choices above the column filters, with the approved Arabic labels. Choices apply immediately, the badge counts both filter types, and Clear filters resets both. Saved and legacy links retain their meanings. After the last unmarked row leaves, keyboard focus returns to the funnel.
 
 Thirty-six focused Chromium checks passed with synthetic data on desktop and emulated phones. The checks covered Arabic and English at 320px, combined filters, reset, saved links, retained rows and focus return. The full release gate and Railway deployment are tracked with the PR. Production records and physical devices were outside the local check.
+
+## 2026-11-29 11:42 Asia/Damascus (UTC+03:00) - Keep full attendance names visible
+
+The owner reported names clipped by ellipses on phones. Compared keeping marks beside the identity, putting all marks on a separate line, and allowing the marks to wrap when space runs out. The chosen layout wraps names, moves the group pill below the name when needed, and shows the course teacher in smaller text. The attendance controls stay together with 44px targets and move down on the tightest rows. Desktop keeps separate Group and Teacher columns.
+
+`bun run verify` and 21 focused Chromium checks passed. The attendance regression checks rendered name bounds, group and teacher placement, regular and searched rows, tap targets, and overflow at 320, 390, 430 and 1280px in English and Arabic. Verification uses synthetic data. Physical devices and authenticated production data are outside the local check. The PR records the full release gate and deployment results.

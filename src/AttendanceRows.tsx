@@ -87,6 +87,7 @@ export function AttendanceRows({
   exitingRows?: ReadonlySet<string>
 }) {
   const { t, language } = useLanguage()
+  const teacherLabel = language === 'ar' ? 'المعلم' : 'Teacher'
   return (
     <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
       <div
@@ -113,21 +114,25 @@ export function AttendanceRows({
                 <td className="record-title" data-label={t('Student')}>
                   <div className="attendance-cell">
                     <div>
-                      <button
-                        type="button"
-                        className="student-name-link"
-                        dir="auto"
-                        onClick={(event) => onOpenStudent(row.id, event.currentTarget)}
-                      >
-                        {row.name}
-                      </button>
-                      {row.groupName && (
-                        <bdi
-                          className="attendance-group-pill attendance-group-mobile"
-                          title={row.groupName}
+                      <div className="attendance-identity">
+                        <button
+                          type="button"
+                          className="student-name-link"
+                          dir="auto"
+                          onClick={(event) => onOpenStudent(row.id, event.currentTarget)}
                         >
-                          {row.groupName}
-                        </bdi>
+                          {row.name}
+                        </button>
+                        {row.groupName && (
+                          <bdi className="attendance-group-pill attendance-group-mobile">
+                            {row.groupName}
+                          </bdi>
+                        )}
+                      </div>
+                      {showTeacher && row.teacherName && (
+                        <div className="attendance-teacher-mobile">
+                          {teacherLabel}: <bdi>{row.teacherName}</bdi>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -146,10 +151,7 @@ export function AttendanceRows({
                   </td>
                 )}
                 {showTeacher && (
-                  <td
-                    className={row.teacherName ? undefined : 'attendance-metadata-empty'}
-                    data-label={language === 'ar' ? 'المعلم' : 'Teacher'}
-                  >
+                  <td className="attendance-teacher-desktop" data-label={teacherLabel}>
                     <div className="attendance-cell">
                       <div>
                         <bdi>{row.teacherName || '—'}</bdi>
