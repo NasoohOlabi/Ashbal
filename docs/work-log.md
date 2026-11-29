@@ -3190,8 +3190,13 @@ The new regression reproduced the two-row layout with larger fallback text befor
 The parent requested encrypted storage and a dedicated authenticated API for multiple fingerprint templates per student, preserving source IDs for migration. Added an initial AES-GCM store and service-token endpoint with synthetic unit tests and documented provisioning and backup limits. This is incomplete: the endpoint has not been compiled or exercised against a disposable database, and the shared machine credential needs review against the parent desktop authorization design. Do not provision or deploy it yet.
 
 `bun run verify` failed at `prettier --check .` because dependencies are not installed. The host lacks Cargo and has Bun 1.4.0 rather than the required 1.3.0; Docker downloads for the pinned toolchain stalled. No live data or provider checks were performed.
+
 ## 2026-11-29 09:11 Asia/Damascus (UTC+03:00) - Synchronize desktop attendance courses
 
 Masjid Attendance now requests course access during browser consent. The Rust desktop grant returns authorized open courses, rotates its refresh credential while the Ashbal session remains active, and accepts scoped desktop socket connections for workspace change hints. Identity-only desktop sign-ins keep the existing contract.
 
 bun run verify passed locally before the final consent and discovery copy edits. Hosted Verify runs the Rust and disposable-database checks. No production account or attendance data was used.
+
+## 2026-11-29 09:27 Asia/Damascus (UTC+03:00) - WIP fingerprint OAuth authorization
+
+The parent requested the native attendance OAuth client, separately consented fingerprint scope, assignment checks and replay verification in place of the shared service token and bulk export. The draft now accepts scoped per-source uploads and dry-run comparisons without returning templates, with a distinct encryption key. It builds on desktop course sync and adds synthetic database integration cases for replay, conflicts and access changes. The draft remains unverified locally: Cargo and Bun 1.3.0 are unavailable and pinned toolchain downloads stalled; the tests need a disposable database and the Rust executable. No production data or provisioning was used. Keep this PR draft pending verification and review.

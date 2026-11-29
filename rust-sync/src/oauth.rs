@@ -938,7 +938,7 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
         && matches!(step, BrowserStep::Consent { .. })
         && !crate::access::load(&tx, &current.user)
             .await?
-            .is_some_and(|grant| !grant.requires_setup() && (!allowed_scopes.iter().any(|scope| scope == "attendance:courses") || (!grant.is_student() && grant.can_read())))
+            .is_some_and(|grant| !grant.requires_setup() && (!allowed_scopes.iter().any(|scope| scope == "attendance:courses") || (!grant.is_student() && grant.can_read())) && (!allowed_scopes.iter().any(|scope| scope == "attendance:fingerprints") || (!grant.is_student() && (grant.is_admin() || grant.can_write()))))
     {
         return invalid(
             &query,

@@ -296,9 +296,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
     );
     let fingerprint_pool = pool.clone();
+    let fingerprint_origin = origin.clone();
     app = app.route("/api/desktop/fingerprints", any(move |request: Request| {
         let pool = fingerprint_pool.clone();
-        async move { fingerprints::handle(&pool, request).await }
+        let origin = fingerprint_origin.clone();
+        async move { fingerprints::handle(&pool, &origin, request).await }
     }));
     if production {
         tokio::spawn(production_db::maintain(pool.clone()));

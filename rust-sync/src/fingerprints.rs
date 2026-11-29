@@ -11,6 +11,8 @@ struct Input {
     source_id: String,
     student_id: String,
     template: String,
+    #[serde(default)]
+    dry_run: bool,
 }
 
 fn key(value: &str) -> Option<aead::LessSafeKey> {
@@ -37,60 +39,52 @@ fn decrypt(key: &aead::LessSafeKey, source: &str, student: &str, nonce: &[u8], c
     Some(plaintext.to_vec())
 }
 
-fn authorized(headers: &axum::http::HeaderMap, token: &str) -> bool {
-    if token.len() < 43 || headers.get_all(header::AUTHORIZATION).iter().count() != 1 { return false; }
-    let Some(provided) = headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|s| s.strip_prefix("Bearer ")) else { return false; };
-    #[allow(deprecated)]
-    ring::constant_time::verify_slices_are_equal(token.as_bytes(), provided.as_bytes()).is_ok()
-}
-
-pub(crate) async fn handle(pool: &Pool, request: Request) -> Response {
-    let response = serve(pool, request).await;
-    let mut response = response.into_response();
+pub(crate) async fn handle(pool: &Pool, origin: &str, request: Request) -> Response {
+    let mut response = serve(pool, origin, request).await;
     response.headers_mut().insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     response
 }
 
-async fn serve(pool: &Pool, request: Request) -> Response {
-    let (Ok(token), Ok(secret)) = (std::env::var("FINGERPRINT_API_TOKEN"), std::env::var("FINGERPRINT_ENCRYPTION_KEY")) else { return StatusCode::SERVICE_UNAVAILABLE.into_response(); };
+async fn serve(pool: &Pool, origin: &str, request: Request) -> Response {
+    if request.method() != Method::POST { return StatusCode::METHOD_NOT_ALLOWED.into_response(); }
+    let Ok(Some(value)) = crate::oauth_dpop::one_header(request.headers(), "authorization", 4096) else { return StatusCode::UNAUTHORIZED.into_response(); };
+    let Some((scheme, token)) = crate::oauth_dpop::authorization(value) else { return StatusCode::UNAUTHORIZED.into_response(); };
+    if !scheme.eq_ignore_ascii_case("Bearer") { return StatusCode::UNAUTHORIZED.into_response(); }
+    let hash = crate::oauth::hash(token.as_bytes());
+    let Ok(secret) = std::env::var("FINGERPRINT_ENCRYPTION_KEY") else { return StatusCode::SERVICE_UNAVAILABLE.into_response(); };
     let Some(key) = key(&secret) else { return StatusCode::SERVICE_UNAVAILABLE.into_response(); };
-    if !authorized(request.headers(), &token) { return StatusCode::UNAUTHORIZED.into_response(); }
-    let method = request.method().clone();
-    if method != Method::GET && method != Method::POST { return StatusCode::METHOD_NOT_ALLOWED.into_response(); }
-    let Ok(mut db) = pool.get().await else { return StatusCode::SERVICE_UNAVAILABLE.into_response(); };
-    if method == Method::GET {
-        let Ok(rows) = db.query("SELECT source_id, student_id::text, nonce, ciphertext FROM fingerprint_templates ORDER BY source_id", &[]).await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
-        let mut result = Vec::with_capacity(rows.len());
-        for row in rows {
-            let source: String = row.get(0);
-            let student: String = row.get(1);
-            let nonce: Vec<u8> = row.get(2);
-            let ciphertext: Vec<u8> = row.get(3);
-            let Some(value) = decrypt(&key, &source, &student, &nonce, &ciphertext) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
-            result.push(json!({"sourceId": source, "studentId": student, "template": STANDARD.encode(value)}));
-        }
-        return Json(json!({"templates": result})).into_response();
-    }
     let Ok(body) = to_bytes(request.into_body(), 100_000).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response(); };
     let Ok(input) = serde_json::from_slice::<Input>(&body) else { return StatusCode::BAD_REQUEST.into_response(); };
     let Ok(plain) = STANDARD.decode(&input.template) else { return StatusCode::BAD_REQUEST.into_response(); };
     if input.source_id.is_empty() || input.source_id.len() > 200 || input.source_id.chars().any(char::is_control) || plain.is_empty() || plain.len() > 65536 { return StatusCode::BAD_REQUEST.into_response(); }
+    let Ok(mut db) = pool.get().await else { return StatusCode::SERVICE_UNAVAILABLE.into_response(); };
     let Ok(tx) = db.transaction().await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
-    let Ok(Some(row)) = tx.query_opt("SELECT id::text FROM students WHERE id::text = $1 FOR SHARE", &[&input.student_id]).await else { return StatusCode::BAD_REQUEST.into_response(); };
+    let resource = format!("{origin}/api/auth/oauth2/userinfo");
+    let row = match crate::oauth_grant::access_row(&*tx, &hash, Some(&resource)).await { Ok(Some(row)) => row, Ok(None) => return StatusCode::UNAUTHORIZED.into_response(), Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    let Ok(scopes) = serde_json::from_value::<Vec<String>>(row.get("scopes")) else { return StatusCode::UNAUTHORIZED.into_response(); };
+    let Ok(resources) = serde_json::from_value::<Vec<String>>(row.get("resources")) else { return StatusCode::UNAUTHORIZED.into_response(); };
+    if row.get::<_, String>("client") != crate::oauth_client::ATTENDANCE || !crate::oauth_client::attendance_scopes(&scopes) || !scopes.iter().any(|s| s == "attendance:fingerprints") || resources != [resource.as_str()] || row.get::<_, Option<serde_json::Value>>("confirmation").is_some() { return StatusCode::FORBIDDEN.into_response(); }
+    let Ok(available) = tx.query_one(r#"SELECT EXISTS (SELECT 1 FROM neon_auth."oauthResource" r JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false))"#, &[&resource, &crate::oauth_client::ATTENDANCE]).await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
+    if !available.get::<_, bool>(0) { return StatusCode::FORBIDDEN.into_response(); }
+    let user: String = row.get("user");
+    let grant = match crate::access::load(&tx, &user).await { Ok(Some(grant)) => grant, Ok(None) => return StatusCode::FORBIDDEN.into_response(), Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    if grant.requires_setup() || grant.is_student() || (!grant.is_admin() && !grant.can_write()) { return StatusCode::FORBIDDEN.into_response(); }
+    let Ok(Some(row)) = tx.query_opt("SELECT id::text, active, teacher_id::text FROM students WHERE id::text = $1 FOR SHARE", &[&input.student_id]).await else { return StatusCode::BAD_REQUEST.into_response(); };
     let student: String = row.get(0);
-    let Some((nonce, ciphertext)) = encrypt(&key, &input.source_id, &student, &plain) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
-    let Ok(inserted) = tx.execute("INSERT INTO fingerprint_templates (source_id, student_id, nonce, ciphertext) VALUES ($1, $2::text::uuid, $3, $4) ON CONFLICT (source_id) DO NOTHING", &[&input.source_id, &student, &&nonce[..], &ciphertext]).await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
-    if inserted == 0 {
-        let Ok(Some(row)) = tx.query_opt("SELECT student_id::text, nonce, ciphertext FROM fingerprint_templates WHERE source_id = $1", &[&input.source_id]).await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
-        let old_student: String = row.get(0);
-        let old_nonce: Vec<u8> = row.get(1);
-        let old_ciphertext: Vec<u8> = row.get(2);
-        if old_student != student || decrypt(&key, &input.source_id, &old_student, &old_nonce, &old_ciphertext).as_deref() != Some(plain.as_slice()) { return StatusCode::CONFLICT.into_response(); }
+    if !grant.is_admin() && (!row.get::<_, bool>(1) || row.get::<_, Option<String>>(2).as_deref() != Some(grant.id())) { return StatusCode::FORBIDDEN.into_response(); }
+    if !input.dry_run {
+        let Some((nonce, ciphertext)) = encrypt(&key, &input.source_id, &student, &plain) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
+        if tx.execute("INSERT INTO fingerprint_templates (source_id, student_id, nonce, ciphertext) VALUES ($1, $2::text::uuid, $3, $4) ON CONFLICT (source_id) DO NOTHING", &[&input.source_id, &student, &&nonce[..], &ciphertext]).await.is_err() { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); }
     }
+    let row = match tx.query_opt("SELECT student_id::text, nonce, ciphertext FROM fingerprint_templates WHERE source_id = $1", &[&input.source_id]).await { Ok(row) => row, Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    let Some(row) = row else { return Json(json!({"status":"missing"})).into_response(); };
+    let old_student: String = row.get(0);
+    let old_nonce: Vec<u8> = row.get(1);
+    let old_ciphertext: Vec<u8> = row.get(2);
+    if old_student != student || decrypt(&key, &input.source_id, &old_student, &old_nonce, &old_ciphertext).as_deref() != Some(plain.as_slice()) { return StatusCode::CONFLICT.into_response(); }
     if tx.commit().await.is_err() { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); }
-    StatusCode::NO_CONTENT.into_response()
+    Json(json!({"status":"matched"})).into_response()
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,16 +96,5 @@ mod tests {
         assert!(decrypt(&key, "other", "student", &nonce, &ciphertext).is_none());
         let mut changed = ciphertext; changed[0] ^= 1;
         assert!(decrypt(&key, "source", "student", &nonce, &changed).is_none());
-    }
-    #[test]
-    fn bearer_requires_exact_long_token() {
-        let mut headers = axum::http::HeaderMap::new();
-        let token = "a".repeat(43);
-        headers.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
-        assert!(authorized(&headers, &token));
-        assert!(!authorized(&headers, &"b".repeat(43)));
-        assert!(!authorized(&headers, "short"));
-        headers.append(header::AUTHORIZATION, "Bearer other".parse().unwrap());
-        assert!(!authorized(&headers, &token));
     }
 }
