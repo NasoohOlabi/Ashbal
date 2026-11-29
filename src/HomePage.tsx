@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { z } from 'zod'
+import { brandAsset } from './brand/assets'
 import { AshbalLogo } from './brand/components'
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
@@ -190,14 +191,10 @@ function AttendanceRace({ language }: { language: 'en' | 'ar' }) {
       animations = state.attendance
         .map((entry, index) => {
           const horse = horsesRef.current[index]
-          if (!horse || !horse.parentElement) return null
-          const width = Math.max(0, horse.parentElement.clientWidth - horse.offsetWidth)
-          const end = (direction * width * entry.presentDays) / state.attendance[0].presentDays
+          if (!horse) return null
+          const end = (direction * 100 * entry.presentDays) / state.attendance[0].presentDays
           return horse.animate(
-            [
-              { transform: `translateX(${run ? 0 : end}px)` },
-              { transform: `translateX(${end}px)` },
-            ],
+            [{ transform: `translateX(${run ? 0 : end}%)` }, { transform: `translateX(${end}%)` }],
             {
               duration: run ? 2000 : 0,
               delay: run ? index * 50 : 0,
@@ -222,16 +219,13 @@ function AttendanceRace({ language }: { language: 'en' | 'ar' }) {
       { threshold: 0.35 },
     )
     if (!playedRef.current) observer.observe(race)
-    const onResize = () => position(false)
     const onMotionChange = () => {
       setMotionAllowed(!media.matches)
       if (media.matches) position(false)
     }
-    window.addEventListener('resize', onResize)
     media.addEventListener('change', onMotionChange)
     return () => {
       observer.disconnect()
-      window.removeEventListener('resize', onResize)
       media.removeEventListener('change', onMotionChange)
       window.clearTimeout(timer)
       animations.forEach((animation) => animation.cancel())
@@ -286,10 +280,11 @@ function AttendanceRace({ language }: { language: 'en' | 'ar' }) {
                     }}
                     aria-hidden="true"
                   >
-                    <span className="home-race-horse">
-                      <span className="home-race-horse-head" />
-                      <span className="home-race-horse-leg" />
-                    </span>
+                    <img
+                      className="home-race-horse"
+                      src={brandAsset('dawn-race-horse.svg')}
+                      alt=""
+                    />
                   </span>
                   <progress
                     value={entry.presentDays}

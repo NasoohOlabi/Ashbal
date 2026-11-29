@@ -131,6 +131,17 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     attendance.map(({ presentDays }) => String(presentDays)),
   )
   await expect(race.locator('progress').first()).toHaveAttribute('max', '12')
+  const racers = race.locator('img.home-race-horse')
+  await expect(racers).toHaveCount(attendance.length)
+  await expect
+    .poll(() =>
+      racers.evaluateAll((images) =>
+        images.every(
+          (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+        ),
+      ),
+    )
+    .toBe(true)
   const horse = race.locator('.home-race-horse-position').first()
   const settled = await horse.evaluate((element) => getComputedStyle(element).transform)
   await page.waitForTimeout(300)
@@ -168,6 +179,40 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     ]) {
       await page.setViewportSize(viewport)
       await mobileLayout(page)
+      await expect
+        .poll(
+          () =>
+            racers.evaluateAll((images) => {
+              const distances = images.map((image) => {
+                const track = image.closest('.home-race-track')
+                if (!track) throw new Error('Missing race track')
+                const lane = track.getBoundingClientRect()
+                const horse = image.getBoundingClientRect()
+                const rightToLeft = getComputedStyle(track).direction === 'rtl'
+                const mirrored = new DOMMatrix(getComputedStyle(image).transform).a < 0
+                return {
+                  distance: rightToLeft ? lane.right - horse.right : horse.left - lane.left,
+                  clearance: rightToLeft ? horse.left - lane.left : lane.right - horse.right,
+                  fits: horse.top >= lane.top && horse.bottom <= lane.bottom,
+                  facesFinish: mirrored === rightToLeft,
+                }
+              })
+              const [leader, second, third, fourth, ...rest] = distances
+              return {
+                fits: distances.every(
+                  ({ distance, clearance, fits, facesFinish }) =>
+                    distance >= 0 && clearance >= 7 && fits && facesFinish,
+                ),
+                leaderAtFinish: leader.clearance <= 9,
+                ranked: leader.distance > second.distance && fourth.distance > rest[0].distance,
+                tied:
+                  Math.abs(second.distance - third.distance) < 0.1 &&
+                  Math.abs(third.distance - fourth.distance) < 0.1,
+              }
+            }),
+          { message: `Race geometry in ${language} at ${viewport.width}px` },
+        )
+        .toEqual({ fits: true, leaderAtFinish: true, ranked: true, tied: true })
       expect(
         await race.evaluate((element) => {
           const box = element.getBoundingClientRect()

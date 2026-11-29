@@ -176,9 +176,10 @@
   font-weight: 700;
 }
 .home-race-track {
+  --horse-width: 54px;
   position: relative;
   min-width: 0;
-  height: 35px;
+  height: 40px;
   overflow: clip;
   border-bottom: 1px solid #c8bc92;
   margin-inline-end: 4px;
@@ -186,110 +187,31 @@
 .home-race-track::after {
   content: '';
   position: absolute;
-  inset-inline-end: 0;
+  inset-inline-end: 3px;
   bottom: 0;
   width: 2px;
-  height: 29px;
-  background: #aa8842;
-}
-.home-race-track::before {
-  content: '';
-  position: absolute;
-  inset-inline-end: 2px;
-  top: 4px;
-  width: 9px;
-  height: 7px;
-  background: #b69751;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 70%, 25% 50%, 0 30%);
+  height: 25px;
+  background: #b7a66c;
 }
 .home-race-horse-position {
   position: absolute;
-  inset-inline-start: 0;
+  inset-inline: 0 calc(var(--horse-width) + 8px);
   bottom: 1px;
-  width: 38px;
-  height: 28px;
+  height: 34px;
 }
 .home-race-horse {
   position: absolute;
-  left: 4px;
-  top: 8px;
-  width: 24px;
-  height: 11px;
-  border-radius: 45% 40% 35% 40%;
-  background: #62683c;
-}
-.home-race-horse::before {
-  content: '';
-  position: absolute;
-  right: -4px;
-  bottom: 4px;
-  width: 8px;
-  height: 15px;
-  background: #62683c;
-  transform: skew(-18deg);
-}
-.home-race-horse::after {
-  content: '';
-  position: absolute;
-  left: -5px;
-  top: 0;
-  width: 8px;
-  height: 8px;
-  border-top: 3px solid #62683c;
-  transform: rotate(-30deg);
-}
-.home-race-horse-head {
-  position: absolute;
-  right: -9px;
-  top: -6px;
-  width: 10px;
-  height: 7px;
-  border-radius: 40% 45% 55% 25%;
-  background: #62683c;
-}
-.home-race-horse-head::before {
-  content: '';
-  position: absolute;
-  top: -3px;
-  left: 1px;
-  width: 3px;
-  height: 5px;
-  background: #62683c;
-  transform: rotate(-20deg);
-}
-.home-race-horse-leg,
-.home-race-horse-leg::after {
-  position: absolute;
-  top: 8px;
-  width: 3px;
-  height: 10px;
-  background: #62683c;
-  transform-origin: top;
-}
-.home-race-horse-leg {
-  left: 5px;
-  transform: rotate(16deg);
-}
-.home-race-horse-leg::after {
-  content: '';
-  top: 0;
-  left: 14px;
-  transform: rotate(-30deg);
+  inset-inline-start: 0;
+  width: var(--horse-width);
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
 }
 [dir='rtl'] .home-race-horse {
   transform: scaleX(-1);
-  transform-origin: 15px center;
 }
 .home-race-running .home-race-horse {
   animation: home-horse-stride 0.22s ease-in-out infinite alternate;
-}
-.home-race-running .home-race-horse-leg {
-  animation: home-horse-gallop 0.22s ease-in-out infinite alternate;
-}
-@keyframes home-horse-gallop {
-  to {
-    transform: rotate(-35deg);
-  }
 }
 @keyframes home-horse-stride {
   to {
@@ -313,7 +235,7 @@
   line-height: 1.5;
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-race-running :is(.home-race-horse, .home-race-horse-leg) {
+  .home-race-running .home-race-horse {
     animation: none;
   }
 }

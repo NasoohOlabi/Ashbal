@@ -3128,3 +3128,9 @@ All nine hosted checks passed on `6f03759`. Two attendance updates then landed o
 The owner asked to see the course lantern on the Attendance Session screen for **رجال الفجر**. Teachers and administrators see the existing illustration beside the heading for that course. It sways once and stays still with reduced motion. The illustration stays in the heading flow so it leaves the marking controls clear.
 
 Twelve focused Chromium cases passed with synthetic records in Arabic and English on desktop and 320px emulated phones. They covered the illustrated Session, marking and search, reduced motion, course switching and the existing course management artwork. Live rollout is tracked by the PR.
+
+## 2026-11-29 05:16 Asia/Damascus (UTC+03:00) - Redraw the dawn race horses
+
+The owner asked for a recognizable horse on the homepage after seeing the original artwork on a phone. The race now uses an olive, public-domain galloping silhouette. The racers face the finish in each language and have room to clear the finish marker. Their travel follows the lane width during viewport changes. [OpenClipart artwork](https://openclipart.org/detail/299193/horse-silhouette)
+
+Ten focused Chromium cases passed with synthetic results. They cover image loading, finish clearance, tied positions, language direction, replay and reduced motion. An Arabic replay continued after resizing and settled proportionally when reduced motion was enabled mid-race. The PR tracks hosted verification and the exact-main Railway deployment. The browser evidence uses emulated devices.
