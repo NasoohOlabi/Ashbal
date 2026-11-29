@@ -3128,3 +3128,9 @@ All nine hosted checks passed on `6f03759`. Two attendance updates then landed o
 The owner asked to see the course lantern on the Attendance Session screen for **رجال الفجر**. Teachers and administrators see the existing illustration beside the heading for that course. It sways once and stays still with reduced motion. The illustration stays in the heading flow so it leaves the marking controls clear.
 
 Twelve focused Chromium cases passed with synthetic records in Arabic and English on desktop and 320px emulated phones. They covered the illustrated Session, marking and search, reduced motion, course switching and the existing course management artwork. Live rollout is tracked by the PR.
+
+## 2026-11-29 05:22 Asia/Damascus (UTC+03:00) - Connect the homepage and workspace
+
+The owner asked for a direct route between the public homepage and the app. The homepage checks the current session to show **Go to app** for signed-in visitors and **Sign in** for signed-out visitors. The app profile menu has a localized **Homepage** action that keeps the session active.
+
+The local release gate passed with 158 core and 309 browser tests before the branch picked up the latest dawn attendance update. All 30 focused homepage, routing and attendance-search cases passed on the combined branch. The homepage round trip and reload passed in English and Arabic at desktop and emulated phone widths. A real local phone sign-in against disposable PostgreSQL also passed the round trip and sign-out. The PR records hosted checks and Railway delivery evidence.
