@@ -151,6 +151,9 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     .toBe(settled)
   await expect(race.getByRole('button', { name: 'Replay race' })).toHaveCount(0)
   const languageSwitch = page.getByRole('group', { name: 'Language / اللغة' })
+  const header = page.getByRole('banner')
+  await expect(header.getByRole('navigation')).toHaveCount(0)
+  await expect(header.getByRole('button')).toHaveCount(0)
   await expect(languageSwitch.getByRole('button')).toHaveCount(1)
   await expect(languageSwitch.getByRole('button').locator('svg[aria-hidden="true"]')).toHaveCount(1)
   await expect(languageSwitch.locator('.theme-select-icon svg')).toBeVisible()
@@ -164,6 +167,15 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     await expect(race.getByRole('heading')).toHaveText(
       language === 'العربية' ? 'أفضل ١٠ حسب الحضور' : 'Top 10 by attendance',
     )
+    const arabic = language === 'العربية'
+    const studentAccess = page.getByRole('region', {
+      name: arabic ? 'لطلابنا' : 'For our students',
+    })
+    const signIn = studentAccess.getByRole('button', {
+      name: arabic ? 'تسجيل الدخول' : 'Sign in',
+      exact: true,
+    })
+    await expect(signIn).toBeVisible()
     if (language === 'العربية') {
       await expect(page.getByText('v0.1.0 · قيد التطوير')).toHaveCount(0)
       await expect(page).toHaveTitle('أشبال · دورة تلاوة القرآن')
@@ -180,6 +192,32 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     ]) {
       await page.setViewportSize(viewport)
       await mobileLayout(page)
+      await expect(header).toHaveCSS('height', '64px')
+      await expect(signIn).toHaveCSS('min-height', '48px')
+      const courseLinks = page.getByRole('navigation', {
+        name: arabic ? 'معلومات الدورة' : 'Course information',
+      })
+      const linksBox = await courseLinks.boundingBox()
+      const studentBox = await studentAccess.boundingBox()
+      if (!linksBox || !studentBox) throw new Error('Missing homepage navigation')
+      const linkCenters = await courseLinks.getByRole('link').evaluateAll((links) =>
+        links.map((link) => {
+          const { top, height } = link.getBoundingClientRect()
+          return top + height / 2
+        }),
+      )
+      expect(linkCenters).toHaveLength(2)
+      expect(linkCenters[0]).toBeCloseTo(linkCenters[1], 0)
+      if (viewport.width <= 760) {
+        expect(studentBox.y).toBeGreaterThanOrEqual(linksBox.y + linksBox.height)
+        const raceBox = await race.boundingBox()
+        if (!raceBox) throw new Error('Missing attendance board')
+        expect(raceBox.y).toBeGreaterThanOrEqual(studentBox.y + studentBox.height)
+      } else if (arabic) {
+        expect(studentBox.x + studentBox.width).toBeLessThan(linksBox.x)
+      } else {
+        expect(studentBox.x).toBeGreaterThan(linksBox.x + linksBox.width)
+      }
       await expect
         .poll(
           () =>
@@ -233,7 +271,7 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
   await expect(page).toHaveURL(/#how-it-works$/)
   await page.reload()
   await expect(page).toHaveURL(/#how-it-works$/)
-  await page.getByRole('link', { name: 'Course details', exact: true }).click()
+  await page.getByRole('link', { name: 'Enrollment', exact: true }).click()
   await expect(page).toHaveURL(/#enrollment$/)
   await page.reload()
   await expect(page).toHaveURL(/#enrollment$/)
@@ -288,6 +326,29 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
   })
   expect(external).toEqual([])
   expect(failures).toEqual([])
+})
+
+test('course links share a row at 320px with larger fallback text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.route('**/sw.js', (route) => route.abort())
+  await page.route('**/brand/ashbal/*.woff2', (route) => route.abort())
+  await page.goto('/')
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '20px'
+  })
+  for (const name of ['Course information', 'معلومات الدورة']) {
+    const links = page.getByRole('navigation', { name, exact: true }).getByRole('link')
+    await expect(links).toHaveCount(2)
+    const boxes = await links.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, right, top, height } = element.getBoundingClientRect()
+        return { center: top + height / 2, fits: left >= 0 && right <= innerWidth && height >= 48 }
+      }),
+    )
+    expect(boxes.every(({ fits }) => fits)).toBe(true)
+    expect(boxes[0].center).toBeCloseTo(boxes[1].center, 0)
+    if (name === 'Course information') await clickAccountAction(page, 'العربية')
+  }
 })
 
 test('phone sign-in fits both languages and themes', async ({ page }, testInfo) => {
@@ -453,13 +514,20 @@ test('race shows scoped names for staff and anonymous scores on denied access', 
   await expect(race).not.toContainText(displayName)
 })
 
-for (const { language, width, home, app } of [
-  { language: 'en', width: 1280, home: 'Homepage', app: 'Go to app' },
+for (const { language, width, home, app, studentAccess } of [
+  {
+    language: 'en',
+    width: 1280,
+    home: 'Homepage',
+    app: 'Go to app',
+    studentAccess: 'For our students',
+  },
   {
     language: 'ar',
     width: 320,
     home: 'الصفحة الرئيسية',
     app: 'الذهاب إلى التطبيق',
+    studentAccess: 'لطلابنا',
   },
 ]) {
   test(`signed-in profile returns through homepage (${language})`, async ({ page }) => {
@@ -474,11 +542,15 @@ for (const { language, width, home, app } of [
     await clickAccountAction(page, home)
     await expect(page).toHaveURL('/')
     await expect(page.locator('.ashbal-home')).toBeVisible()
-    await expect(page.getByRole('button', { name: app, exact: true })).toBeVisible()
+    const openApp = page.getByRole('region', { name: studentAccess }).getByRole('button', {
+      name: app,
+      exact: true,
+    })
+    await expect(openApp).toBeVisible()
     await page.reload()
-    await expect(page.getByRole('button', { name: app, exact: true })).toBeVisible()
+    await expect(openApp).toBeVisible()
     if (width === 320) await mobileLayout(page)
-    await page.getByRole('button', { name: app, exact: true }).click()
+    await openApp.click()
     await expect(page.locator('.profile-trigger')).toBeVisible()
     await expect(page.locator('.workspace-auth')).toHaveCount(0)
   })
