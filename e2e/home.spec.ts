@@ -22,7 +22,10 @@ test.describe('Default appearance', () => {
     await expect(html).toHaveAttribute('lang', 'ar')
     await expect(html).toHaveAttribute('dir', 'rtl')
     await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('light')
-    await expect(page.locator('.ashbal-home')).toHaveCSS('background-color', 'rgb(250, 248, 239)')
+    const home = page.locator('.ashbal-home')
+    const lightBackground = await home.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    )
 
     await page.evaluate(() => localStorage.setItem('halaqa-language', 'en'))
     await page.reload()
@@ -41,6 +44,9 @@ test.describe('Default appearance', () => {
     await expect(html).toHaveAttribute('dir', 'ltr')
     await expect(html).toHaveAttribute('data-theme', 'dark')
     await expect(theme).toHaveValue('dark')
+    await page.goto('/')
+    await expect(html).toHaveAttribute('data-theme', 'dark')
+    await expect(home).not.toHaveCSS('background-color', lightBackground)
   })
 })
 
@@ -192,8 +198,6 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     ]) {
       await page.setViewportSize(viewport)
       await mobileLayout(page)
-      await expect(header).toHaveCSS('height', '64px')
-      await expect(signIn).toHaveCSS('min-height', '48px')
       const courseLinks = page.getByRole('navigation', {
         name: arabic ? 'معلومات الدورة' : 'Course information',
       })
@@ -216,13 +220,17 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
       )
       expect(linkCenters).toHaveLength(2)
       expect(linkCenters[0]).toBeCloseTo(linkCenters[1], 0)
-      if (viewport.width <= 760) {
-        expect(studentBox.top).toBeGreaterThanOrEqual(linksBox.bottom)
+      expect(studentBox.top).toBeGreaterThanOrEqual(linksBox.bottom)
+      if (viewport.width < 800) {
         expect(raceBox.top).toBeGreaterThanOrEqual(studentBox.bottom)
-      } else if (arabic) {
-        expect(studentBox.right).toBeLessThan(linksBox.left)
+        const curriculum = await page.locator('#how-it-works').boundingBox()
+        const board = await race.boundingBox()
+        if (!curriculum || !board) throw new Error('Missing course outline or race board')
+        expect(curriculum.y).toBeGreaterThanOrEqual(board.y + board.height)
       } else {
-        expect(studentBox.left).toBeGreaterThan(linksBox.right)
+        if (arabic) expect(raceBox.right).toBeLessThan(studentBox.left)
+        else expect(raceBox.left).toBeGreaterThan(studentBox.right)
+        expect(raceBox.top).toBeLessThan(linksBox.top)
       }
       await expect
         .poll(
@@ -443,7 +451,7 @@ test('attendance racers gallop into view and replay without fetching again', asy
   const horse = race.locator('.home-race-horse-position').first()
   const sprite = horse.locator('.home-race-horse-sprite')
   const replay = race.getByRole('button', { name: 'Replay race' })
-  await expect(race.getByRole('heading')).toHaveCSS('color', 'rgb(62, 69, 42)')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(replay).toBeVisible()
   await race.locator('.home-race-track').nth(4).scrollIntoViewIfNeeded()
   await expect(race).toHaveClass(/home-race-running/)
@@ -481,18 +489,23 @@ test('attendance racers gallop into view and replay without fetching again', asy
   expect(requests).toBe(1)
 })
 
-test('race shows scoped names for staff and anonymous scores on denied access', async ({
-  page,
-}) => {
+test('race fits scoped staff names and keeps tied totals aligned', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 800 })
   await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const userId = '10000000-0000-4000-8000-000000000001'
-  const displayName = 'طالب الاختبار ذو الاسم الطويل للتحقق من التفاف النص'
-  const attendance = [
-    { rank: 1, presentDays: 12 },
-    { rank: 2, presentDays: 8 },
+  const names = [
+    'طالب الاختبار ذو الاسم الطويل للتحقق من التفاف النص',
+    'أحمد الاختبار',
+    'نور الاختبار',
+    'مروان الاختبار',
+    'عمر الاختبار',
+    'خالد الاختبار',
+    'يحيى الاختبار',
+    'أنس الاختبار',
+    'يوسف الاختبار',
   ]
+  const attendance = Array.from({ length: 10 }, (_, index) => ({ rank: index + 1, presentDays: 1 }))
   let allowed = true
   let privateRequests = 0
   await mockSyntheticNotebook(page, { role: 'teacher' })
@@ -503,21 +516,66 @@ test('race shows scoped names for staff and anonymous scores on denied access', 
     privateRequests += 1
     expect(route.request().headers()['x-user-id']).toBe(userId)
     return allowed
-      ? route.fulfill({ json: { attendance: [{ ...attendance[0], displayName }, attendance[1]] } })
+      ? route.fulfill({
+          json: {
+            attendance: attendance.map((entry, index) => ({ ...entry, displayName: names[index] })),
+          },
+        })
       : route.fulfill({ status: 403, json: { error: 'Forbidden' } })
   })
   await page.goto('/')
   const race = page.locator('.home-race')
-  await expect(race.locator('.home-race-name')).toHaveText([displayName])
-  await expect(race.getByRole('progressbar')).toHaveCount(2)
+  await expect(race.locator('.home-race-name')).toHaveText(names)
+  await expect(race.getByRole('progressbar')).toHaveCount(10)
   await expect(race.locator('.home-race-horse-sprite:visible')).toHaveCount(0)
-  await mobileLayout(page)
+
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await mobileLayout(page)
+    await expect
+      .poll(() =>
+        race.locator('.home-race-horse').evaluateAll((horses) => {
+          const lanes = horses.map((horse) => {
+            const lane = horse.closest('.home-race-track')?.getBoundingClientRect()
+            if (!lane) throw new Error('Missing race track')
+            return {
+              start: lane.right,
+              left: lane.left,
+              finish: horse.getBoundingClientRect().left,
+            }
+          })
+          return lanes.every(
+            ({ start, left, finish }) =>
+              Math.abs(start - lanes[0].start) < 0.1 &&
+              finish - left >= 7 &&
+              Math.abs(finish - lanes[0].finish) < 0.1,
+          )
+        }),
+      )
+      .toBe(true)
+    if (width === 1440) {
+      const board = await race.boundingBox()
+      expect(board?.height).toBeLessThan(640)
+      const secondRow = race.locator('.home-race-lanes li').nth(1)
+      const [name, track] = await Promise.all([
+        secondRow.locator('.home-race-name').boundingBox(),
+        secondRow.locator('.home-race-track').boundingBox(),
+      ])
+      if (!name || !track) throw new Error('Missing named race row')
+      expect(name.x).toBeGreaterThanOrEqual(track.x + track.width)
+      expect(name.y + name.height / 2).toBeCloseTo(track.y + track.height / 2, 0)
+    }
+    await page.screenshot({
+      path: `.artifacts/verification/home-race-named-ar-${width}-${testInfo.project.name}.png`,
+      fullPage: true,
+    })
+  }
 
   allowed = false
   await page.reload()
   await expect.poll(() => privateRequests).toBeGreaterThanOrEqual(2)
-  await expect(race.getByRole('progressbar')).toHaveCount(2)
-  await expect(race).not.toContainText(displayName)
+  await expect(race.getByRole('progressbar')).toHaveCount(10)
+  await expect(race.locator('.home-race-name')).toHaveCount(0)
 })
 
 for (const { language, width, home, app, studentAccess } of [

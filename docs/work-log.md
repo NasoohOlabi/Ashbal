@@ -3252,3 +3252,9 @@ Preserved both work-log entries while merging the teacher-scope change into the 
 The owner asked to find students by phone number and other fields from the notebook roster. The existing search now matches assigned group names and contiguous phone digits alongside fuzzy names. Phone search accepts common separators and Western, Arabic-Indic and Persian digits. The English and Arabic search placeholders name the supported fields.
 
 `bun run verify` passed with 159 unit tests. The release browser suite passed 330 tests, including formatted phone search and the grouped roster on desktop and emulated phones in both languages. Eighteen unit or integration cases and eight browser cases were skipped by the local suite. The browser checks used synthetic records. Record Railway deployment and smoke-check results on the PR.
+
+## 2026-11-29 15:49 Asia/Damascus (UTC+03:00) - Redesign the homepage and Dawn attendance board
+
+The owner shared an Arabic homepage screenshot with a tall attendance chart and large gaps between sections. The desktop layout now places the course outline beside the board. Phones show the board immediately after student access. The course details and FAQ take less space, and the board uses labeled day totals, shared track widths, and compact rows that accommodate long names. The gallop, replay, reduced-motion behavior, and staff name visibility follow the existing attendance rules.
+
+The focused browser run passed 28 checks across desktop and emulated phones. Synthetic names and one-day ties reproduced the screenshot's full board. The checks also covered unequal totals, mixed named and anonymous lanes, enlarged fallback text, English and Arabic, theme changes, replay, and access denial. The PR records the release gate and exact-main Railway verification. Local screenshots use synthetic records.
