@@ -1,4 +1,5 @@
 import { clickAccountAction } from './profileActions'
+import { mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
@@ -399,3 +400,34 @@ test('attendance race moves once and replay does not fetch again', async ({ page
   )
   expect(requests).toBe(1)
 })
+
+for (const { language, width, home, app } of [
+  { language: 'en', width: 1280, home: 'Homepage', app: 'Go to app' },
+  {
+    language: 'ar',
+    width: 320,
+    home: 'الصفحة الرئيسية',
+    app: 'الذهاب إلى التطبيق',
+  },
+]) {
+  test(`signed-in profile returns through homepage (${language})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.addInitScript(
+      (value) => localStorage.setItem('halaqa-language-preference', value),
+      language,
+    )
+    await mockSyntheticNotebook(page)
+    await page.goto('/?page=app')
+    await expect(page.locator('.profile-trigger')).toBeVisible()
+    await clickAccountAction(page, home)
+    await expect(page).toHaveURL('/')
+    await expect(page.locator('.ashbal-home')).toBeVisible()
+    await expect(page.getByRole('button', { name: app, exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: app, exact: true })).toBeVisible()
+    if (width === 320) await mobileLayout(page)
+    await page.getByRole('button', { name: app, exact: true }).click()
+    await expect(page.locator('.profile-trigger')).toBeVisible()
+    await expect(page.locator('.workspace-auth')).toHaveCount(0)
+  })
+}

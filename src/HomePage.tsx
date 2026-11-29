@@ -13,6 +13,7 @@ const copy = {
     outline: 'Course outline',
     details: 'Course details',
     signIn: 'Sign in',
+    goToApp: 'Go to app',
     raceCourse: 'Men of Dawn',
     raceTitle: 'Top 10 by attendance',
     raceReplay: 'Replay race',
@@ -72,6 +73,7 @@ const copy = {
     outline: 'محاور الدورة',
     details: 'تفاصيل الدورة',
     signIn: 'تسجيل الدخول',
+    goToApp: 'الذهاب إلى التطبيق',
     raceCourse: 'رجال الفجر',
     raceTitle: 'أفضل ١٠ حسب الحضور',
     raceReplay: 'إعادة السباق',
@@ -308,6 +310,19 @@ function AttendanceRace({ language }: { language: 'en' | 'ar' }) {
 
 export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: string }) {
   const { language } = useLanguage()
+  const [signedIn, setSignedIn] = useState(false)
+  useEffect(() => {
+    let active = true
+    void import('./neon')
+      .then(({ authClient }) => authClient.getSession({ query: { disableRefresh: true } }))
+      .then(({ data }) => {
+        if (active) setSignedIn(Boolean(data?.user))
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
   const c = copy[language]
   return (
     <div
@@ -324,7 +339,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
           </nav>
           <div className="home-header-actions">
             <button className="home-sign-in" onClick={onOpenApp}>
-              {c.signIn}
+              {signedIn ? c.goToApp : c.signIn}
             </button>
           </div>
         </div>

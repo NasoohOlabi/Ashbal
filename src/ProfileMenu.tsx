@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Globe, ListChecks, LogOut, Settings, UserRound } from 'lucide-react'
+import { Globe, House, ListChecks, LogOut, Settings, UserRound } from 'lucide-react'
 import type { z } from 'zod'
 import type { invitationProfileInputSchema } from '../shared/invitations'
 import { ThemeChoices } from './i18n'
 import { useLanguage } from './useLanguage'
-import { openChildView, setQuery } from './queryState'
+import { navigatePage, openChildView, setQuery } from './queryState'
 import type { InvitationProfile } from './neon'
 import { AccountChoices } from './AccountChoices'
 
@@ -114,6 +114,10 @@ export function ProfileMenu({
               {language === 'ar' ? 'تغييراتي' : 'My changes'}
             </button>
           )}
+          <button type="button" disabled={disabled} onClick={() => navigatePage('home')}>
+            <House size={18} aria-hidden="true" />{' '}
+            {language === 'ar' ? 'الصفحة الرئيسية' : 'Homepage'}
+          </button>
           <div className="preference-group">
             <span>{language === 'ar' ? 'المظهر' : 'Theme'}</span>
             <ThemeChoices />
