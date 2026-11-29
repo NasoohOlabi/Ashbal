@@ -3134,3 +3134,11 @@ Twelve focused Chromium cases passed with synthetic records in Arabic and Englis
 The owner reported that Refresh occupied its own row on a phone and a weaker name match appeared first. Refresh now shares the row with Find a student and Group. The notebook roster ranks names using the shared Fuse matcher, preserves explicit column sorting, and restores the original order when the query is cleared.
 
 Synthetic desktop and phone-width Chromium cases in Arabic and English reproduced the issues and verified the corrected order, shared row, localized tooltip and 44px target. The release gate passed with 158 unit tests and 309 browser tests before integrating the dawn lantern update from `main`. The PR tracks verification of the integrated branch and deployment. The synthetic browser checks use no live sign-in or physical device.
+
+## 2026-11-29 05:22 Asia/Damascus (UTC+03:00) - Connect the homepage and workspace
+
+The owner asked for a direct route between the public homepage and the app. The homepage checks the current session to show **Go to app** for signed-in visitors and **Sign in** for signed-out visitors. The app profile menu has a localized **Homepage** action that keeps the session active.
+
+The local release gate passed with 158 core and 309 browser tests before the branch picked up the latest dawn attendance update. All 30 focused homepage, routing and attendance-search cases passed on the combined branch. The homepage round trip and reload passed in English and Arabic at desktop and emulated phone widths. A real local phone sign-in against disposable PostgreSQL also passed the round trip and sign-out. The PR records hosted checks and Railway delivery evidence.
+
+All nine hosted checks passed on `bca536c`. After the roster search update landed on `main`, the merge preserved both work-log entries. `bun run verify` and 20 focused homepage, routing and roster-search browser tests passed on the integrated branch.
