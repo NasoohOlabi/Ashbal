@@ -3259,8 +3259,14 @@ The owner requested a wider student search beside the session date and asked to 
 
 The attendance browser scenario checks layout, focus, scroll, filtering, date changes and mark persistence in English and Arabic on desktop and emulated phones with synthetic records. The PR records release validation and the exact Railway deployment. The native phone keyboard and date picker need a physical-device check.
 
+## 2026-11-29 15:49 Asia/Damascus (UTC+03:00) - Redesign the homepage and Dawn attendance board
+
+The owner shared an Arabic homepage screenshot with a tall attendance chart and large gaps between sections. The desktop layout now places the course outline beside the board. Phones show the board immediately after student access. The course details and FAQ take less space, and the board uses labeled day totals, shared track widths, and compact rows that accommodate long names. The gallop, replay, reduced-motion behavior, and staff name visibility follow the existing attendance rules.
+
+The focused browser run passed 28 checks across desktop and emulated phones. Synthetic names and one-day ties reproduced the screenshot's full board. The checks also covered unequal totals, mixed named and anonymous lanes, enlarged fallback text, English and Arabic, theme changes, replay, and access denial. The PR records the release gate and exact-main Railway verification. Local screenshots use synthetic records.
+
 ## 2026-11-29 15:54 Asia/Damascus (UTC+03:00) - Preserve mobile date input sizing
 
 Two CI shards flagged the 14px attendance date against the workspace's 16px mobile input minimum. Kept the date at 16px and reduced the native date segments' horizontal padding. The full date and calendar icon fit at 320px and 390px in English and Arabic, and the search remains wider at both widths.
 
-The focused attendance and mobile layout scenarios passed on desktop and emulated phones. The separate course drag check failed once in hosted CI and passed six focused local repetitions. Hosted validation reruns on the updated branch.
+The focused attendance and mobile layout scenarios passed on desktop and emulated phones. The separate course drag check failed once in hosted CI, then passed six focused local repetitions and the next hosted run. The local release gate passed with 330 browser tests before integrating the homepage change. Hosted validation reruns on the combined commit.
