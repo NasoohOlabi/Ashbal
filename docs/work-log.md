@@ -3122,3 +3122,9 @@ On 2026-11-29 at 00:02 Asia/Damascus, all nine hosted checks had passed on `ea8a
 ## 2026-11-28 23:47 Asia/Damascus (UTC+03:00) - Integrate attendance updates
 
 All nine hosted checks passed on `6f03759`. Two attendance updates then landed on `main`. This merge retains both work log entries and incorporates the Arabic search alignment and stable marking controls. The updated branch receives fresh release checks before deployment.
+
+## 2026-11-29 05:09 Asia/Damascus (UTC+03:00) - Fix Students search order and Refresh layout
+
+The owner reported that Refresh occupied its own row on a phone and a weaker name match appeared first. Refresh now shares the row with Find a student and Group. The notebook roster ranks names using the shared Fuse matcher, preserves explicit column sorting, and restores the original order when the query is cleared.
+
+Synthetic desktop and phone-width Chromium cases in Arabic and English reproduced the issues and verify the corrected order, shared row, localized tooltip and 44px target. The release and deployment results are tracked in the PR. The synthetic browser checks use no live sign-in or physical device.
