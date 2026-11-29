@@ -376,7 +376,7 @@ function Notebook({
       (includeInactive || query.all || student.active) &&
       (tab === 'attendance' || !query.student || student.studentId === query.student) &&
       (tab === 'attendance' || !query.group || student.groupName === query.group) &&
-      (tab === 'attendance' || matchesText(student.name, query.q)),
+      (tab === 'attendance' || tab === 'roster' || matchesText(student.name, query.q)),
   )
   const visibleIds = new Set(students.map((student) => student.studentId))
   const markedToday = projected.attendance.filter(
@@ -654,31 +654,42 @@ function Notebook({
             query.view === 'student'
           }
         >
-          <label className="grow">
-            {t('Find a student')}
-            <input
-              type="search"
-              value={query.q}
-              onChange={(event) => setQuery({ q: event.target.value })}
-              dir="auto"
-              enterKeyHint="search"
-              placeholder={t('Name / اسم الطالب')}
-            />
-          </label>
-          <label>
-            {t('Group')}
-            <select
-              value={query.group}
-              onChange={(event) => setQuery({ group: event.target.value })}
+          <div className="flex min-w-0 grow basis-64 items-end gap-3">
+            <label className="flex-1">
+              {t('Find a student')}
+              <input
+                type="search"
+                value={query.q}
+                onChange={(event) => setQuery({ q: event.target.value })}
+                dir="auto"
+                enterKeyHint="search"
+                placeholder={t('Name / اسم الطالب')}
+              />
+            </label>
+            <label className="max-w-[45%]">
+              {t('Group')}
+              <select
+                value={query.group}
+                onChange={(event) => setQuery({ group: event.target.value })}
+              >
+                <option value="">{t('All groups')}</option>
+                {groups.map((group) => (
+                  <option key={group} value={group}>
+                    {group}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="icon-button shrink-0"
+              aria-label={t('Refresh')}
+              title={t('Refresh')}
+              disabled={ledger.busy}
+              onClick={() => void ledger.refresh()}
             >
-              <option value="">{t('All groups')}</option>
-              {groups.map((group) => (
-                <option key={group} value={group}>
-                  {group}
-                </option>
-              ))}
-            </select>
-          </label>
+              <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+            </button>
+          </div>
           {query.view === 'notebook' && tab === 'roster' && !query.course && (
             <label>
               {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
@@ -704,15 +715,6 @@ function Notebook({
               {t('All my students')}
             </button>
           )}
-          <button
-            className="icon-button"
-            aria-label={t('Refresh')}
-            title={t('Refresh')}
-            disabled={ledger.busy}
-            onClick={() => void ledger.refresh()}
-          >
-            <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-          </button>
         </div>
         {ledger.storageBlocked && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
@@ -1951,10 +1953,12 @@ function RosterView({
   const ar = language === 'ar'
   const query = useQueryState()
   const showStatus = courseSelected || query.rosterStudentStatus === 'all'
-  const visibleStudents =
+  const visibleStudents = rankStudents(
     courseSelected || query.rosterStudentStatus === 'all'
       ? students
-      : students.filter((student) => student.active === (query.rosterStudentStatus === 'active'))
+      : students.filter((student) => student.active === (query.rosterStudentStatus === 'active')),
+    query.q,
+  )
   const contacts = selectedCourse ? courseContacts(exportStudents) : []
   const omitted = exportStudents.length - contacts.length
   const exportLabel = ar ? 'تصدير الطلاب' : 'Export students'
