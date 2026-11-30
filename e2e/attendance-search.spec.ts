@@ -166,7 +166,7 @@ for (const language of ['en', 'ar']) {
     await expect(date).toBeVisible()
     await expect(page.getByText(dateLabel, { exact: true })).toBeHidden()
     const sort = page.getByRole('button', { name: ar ? 'خيارات الفرز' : 'Sort options' })
-    for (const width of mobile ? [320, 390] : [1280]) {
+    for (const width of mobile ? [320, 390, 430] : [1280]) {
       await page.setViewportSize({ width, height: 720 })
       const [searchBox, dateBox, headingBox, sortBox, filterBox] = await Promise.all([
         search.boundingBox(),
@@ -182,7 +182,13 @@ for (const language of ['en', 'ar']) {
         ar ? dateBox.x + dateBox.width <= searchBox.x : searchBox.x + searchBox.width <= dateBox.x,
       ).toBe(true)
       expect(searchBox.width / dateBox.width).toBeGreaterThan(width === 320 ? 1.15 : 1.75)
-      expect(searchBox.width / dateBox.width).toBeLessThanOrEqual(2.05)
+      if (mobile) {
+        expect(dateBox.width).toBeLessThan(112)
+        expect(dateBox.height).toBeGreaterThanOrEqual(44)
+        await expect(date).toHaveCSS('padding', '0px')
+      } else {
+        expect(searchBox.width / dateBox.width).toBeLessThanOrEqual(2.05)
+      }
       for (const control of [headingBox, sortBox, filterBox]) {
         expect(control.y + control.height).toBeLessThanOrEqual(searchBox.y)
       }

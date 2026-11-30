@@ -3328,3 +3328,9 @@ Bulk downloads include a readable UTC date and time with milliseconds and retain
 Ported Wartaqi's opt-in benchmark to Ashbal with 23 real browser journeys, disposable synthetic workloads, mobile and resource measurements, versioned comparison reports, and run and maintenance skills. The large fixture has 480 students and 121,529 events. The workload profile query returns aggregate counts for fixture tuning. Updated sub-agent routing to Sol High at the owner's request.
 
 `bun run verify:release` passed. The full Docker run passed its correctness stages, including 173 TypeScript tests, 332 browser tests, Rust parity and endpoint checks, 67 Rust tests and the workbook fixtures. The final smoke profile passed all 11 stages and generated its card and HTML automatically. The updated large offline journey separately verified exact attendance totals after a cold offline reload. The earlier full run began before the final journey and cleanup fixes, so its source-consistency guard prevents using that run as a comparison baseline. These are local synthetic measurements. Physical camera, carrier and live provider performance require separate evidence.
+
+## 2026-11-30 19:33 Asia/Damascus (UTC+03:00) - Compact the mobile attendance date field
+
+The owner pointed out the empty space in the phone date field. Let the date control size itself up to a compact maximum, give the remaining width to student search, and remove the remaining input padding. The date field keeps its 44px minimum height.
+
+All 14 focused Chromium checks passed. They covered date changes and search in English and Arabic on desktop and at 320px, 390px and 430px. Firefox needs its intrinsic date width to display the whole date beside the calendar icon, so the compact cap applies only where the WebKit date field selector is supported. Physical phone rendering remains unverified. The delivery PR records release and Railway checks.
