@@ -16,7 +16,8 @@ INSERT INTO students (id, name, first_name, last_name, teacher_id, group_name, a
 SELECT pg_temp.fixture_id('student-' || n),
        CASE WHEN n % 4 = 0 THEN 'طالب اختباري ' ELSE 'Fixture learner ' END || lpad(n::text, 4, '0'),
        CASE WHEN n % 4 = 0 THEN 'طالب اختباري' ELSE 'Fixture learner' END,
-       lpad(n::text, 4, '0'), pg_temp.fixture_id('teacher-' || (1 + (n - 1) % 12)),
+       lpad(n::text, 4, '0'),
+       CASE WHEN n % 29 <> 0 THEN pg_temp.fixture_id('teacher-' || (1 + (n - 1) % 12)) END,
        'Level ' || (1 + (n - 1) % 6), n % 29 <> 0
 FROM generate_series(1, :students) AS s(n);
 
@@ -89,6 +90,32 @@ SELECT pg_temp.fixture_id('reversal-' || id::text), teacher_id, student_id, acto
        jsonb_build_object('kind', 'reversal', 'targetId', id, 'reason', 'Synthetic correction')
 FROM events WHERE payload->>'kind' = 'attendance' AND sequence % 41 = 0
 ORDER BY sequence;
+
+-- Include current course modes and point records only on the newer schema.
+SELECT EXISTS (SELECT 1 FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'requires_enrollment')
+  AS has_ashbal_workloads \gset
+\if :has_ashbal_workloads
+UPDATE courses SET requires_enrollment = false WHERE id = pg_temp.fixture_id('course-7');
+
+INSERT INTO events (id, teacher_id, student_id, actor, client_time, received_at, payload, enrollment_id)
+SELECT pg_temp.fixture_id('page-' || m.n || '-' || page), m.teacher, m.student, 'Synthetic fixture',
+       TIMESTAMPTZ '2026-10-30 12:00:00+00', TIMESTAMPTZ '2026-10-30 12:00:00+00',
+       jsonb_build_object('kind', 'memorization', 'page', page, 'memorizedOn', '2026-10-30'),
+       m.enrollment
+FROM fixture_memberships m CROSS JOIN generate_series(1, 6) AS pages(page)
+WHERE membership = 0 AND m.n % 4 = 0
+ORDER BY m.n, page;
+
+INSERT INTO events (id, teacher_id, student_id, actor, client_time, received_at, payload, enrollment_id)
+SELECT pg_temp.fixture_id('points-' || m.n), m.teacher, m.student, 'Synthetic fixture',
+       TIMESTAMPTZ '2026-10-30 12:00:00+00', TIMESTAMPTZ '2026-10-30 12:00:00+00',
+       jsonb_build_object('kind', 'manual_points', 'teacherId', m.teacher, 'points', 3 + m.n % 20,
+                          'reason', 'Synthetic review credit', 'date', '2026-10-30'),
+       m.enrollment
+FROM fixture_memberships m WHERE membership = 0 AND m.n % 6 = 0
+ORDER BY m.n;
+\endif
 
 COMMIT;
 VACUUM (ANALYZE);

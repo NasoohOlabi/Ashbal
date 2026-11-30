@@ -1,9 +1,14 @@
-param([int]$ThroughMigration = [int]::MaxValue)
+param(
+    [int]$ThroughMigration = [int]::MaxValue,
+    [ValidatePattern('^ashbal-perf(?:-[a-z0-9-]+)?$')][string]$ResourcePrefix = 'ashbal-perf',
+    [string]$PasswordPath = '.artifacts/performance/fixture-password.local',
+    [string]$SourceRoot = (Resolve-Path "$PSScriptRoot/../..").Path
+)
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot/../..").Path
-$labDatabase = 'ashbal-perf-db'
-$labNetwork = 'ashbal-perf-lab'
+$labDatabase = "$ResourcePrefix-db"
+$labNetwork = "$ResourcePrefix-lab"
 $fixtures = @(
     @{ name = 'ashbal_perf_small'; students = 48; days = 24 },
     @{ name = 'ashbal_perf'; students = 480; days = 120 }
@@ -18,16 +23,16 @@ if (docker ps -a --filter "name=^/$labDatabase$" --format '{{.Names}}') {
     throw "The benchmark database already exists. Reuse the templates or stop $labDatabase first."
 }
 if (!(docker network ls --filter "name=^$labNetwork$" --format '{{.Name}}')) {
-    Invoke-LabDocker network create $labNetwork
+    Invoke-LabDocker network create --label "ashbal.performance.owner=$ResourcePrefix" $labNetwork
 }
 $runArgs = @(
-    'run', '--detach', '--rm', '--name', $labDatabase, '--network', $labNetwork,
+    'run', '--detach', '--rm', '--label', "ashbal.performance.owner=$ResourcePrefix", '--name', $labDatabase, '--network', $labNetwork,
     '--cpus', '1.0', '--memory', '512m', '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', 'postgres:17'
 )
 Invoke-LabDocker @runArgs
 
 for ($attempt = 0; $attempt -lt 30; $attempt++) {
-    docker exec $labDatabase pg_isready -U postgres -q
+    docker exec $labDatabase pg_isready -h 127.0.0.1 -U postgres -q
     if (!$LASTEXITCODE) { break }
     Start-Sleep -Seconds 1
 }
@@ -35,15 +40,19 @@ if ($LASTEXITCODE) { throw 'The synthetic PostgreSQL container never became read
 
 $artifactRoot = '.artifacts/performance'
 New-Item -ItemType Directory -Force -Path $artifactRoot | Out-Null
-$env:ASHBAL_PERF_PASSWORD = [guid]::NewGuid().ToString('N') + 'Perf!'
-Set-Content -NoNewline -LiteralPath "$artifactRoot/fixture-password.local" -Value $env:ASHBAL_PERF_PASSWORD
-$hash = (node --input-type=module --eval "import { hashPassword } from 'better-auth/crypto'; console.log(await hashPassword(process.env.ASHBAL_PERF_PASSWORD))").Trim()
-if ($LASTEXITCODE -or !$hash) { throw 'Failed to generate a disposable password hash.' }
-Remove-Item Env:ASHBAL_PERF_PASSWORD
+$oldPassword = $env:ASHBAL_PERF_PASSWORD
+try {
+    $env:ASHBAL_PERF_PASSWORD = [guid]::NewGuid().ToString('N') + 'Perf!'
+    $hash = node --input-type=module --eval "import { hashPassword } from 'better-auth/crypto'; console.log(await hashPassword(process.env.ASHBAL_PERF_PASSWORD))"
+    if ($LASTEXITCODE -or !$hash) { throw 'Failed to generate a disposable password hash.' }
+    Set-Content -NoNewline -LiteralPath $PasswordPath -Value $env:ASHBAL_PERF_PASSWORD
+} finally {
+    $env:ASHBAL_PERF_PASSWORD = $oldPassword
+}
 
-$migrationFiles = @(Get-ChildItem railway -Filter '*.sql' | Sort-Object Name) +
-    @(Get-ChildItem neon -Filter '*.sql' | Where-Object { [int]$_.BaseName.Split('-')[0] -le $ThroughMigration } | Sort-Object Name)
-Invoke-LabDocker cp scripts/performance/fixture.sql "$($labDatabase):/tmp/ashbal-fixture.sql"
+$migrationFiles = @(Get-ChildItem (Join-Path $SourceRoot 'railway') -Filter '*.sql' | Sort-Object Name) +
+    @(Get-ChildItem (Join-Path $SourceRoot 'neon') -Filter '*.sql' | Where-Object { [int]$_.BaseName.Split('-')[0] -le $ThroughMigration } | Sort-Object Name)
+Invoke-LabDocker cp (Join-Path $SourceRoot 'scripts/performance/fixture.sql') "${labDatabase}:/tmp/ashbal-fixture.sql"
 foreach ($fixture in $fixtures) {
     Invoke-LabDocker exec $labDatabase createdb -U postgres $fixture.name
     foreach ($migration in $migrationFiles) {

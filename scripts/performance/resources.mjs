@@ -9,6 +9,7 @@ async function containerSnapshot(container) {
     'printf "memory_bytes "; cat /sys/fs/cgroup/memory.current',
     'printf "peak_bytes "; cat /sys/fs/cgroup/memory.peak',
     'grep -E "^(anon|inactive_file) " /sys/fs/cgroup/memory.stat',
+    `if [ -r /sys/fs/cgroup/io.stat ]; then awk '{ for (i=2;i<=NF;i++) { split($i, field, "="); if (field[1]=="rbytes") read+=field[2]; if (field[1]=="wbytes") written+=field[2] } } END { printf "io_read_bytes %.0f\\nio_write_bytes %.0f\\n", read, written }' /sys/fs/cgroup/io.stat; fi`,
   ].join('; ')
   const { stdout } = await exec('docker', ['exec', container, 'sh', '-ec', linux])
   return Object.fromEntries(
@@ -29,6 +30,7 @@ export async function sampleResources() {
   let stopped = false
   let timer
   let current
+  let failure
   async function sample() {
     const names = { web, database }
     const containers = await Promise.all(
@@ -41,9 +43,12 @@ export async function sampleResources() {
   function schedule() {
     if (stopped || (!web && !database)) return
     timer = setTimeout(() => {
-      current = sample().finally(schedule)
-      // Missing measurements still fail stop(), without an unhandled rejection.
-      void current.catch(() => {})
+      current = sample()
+        .catch((error) => {
+          failure = error
+          stopped = true
+        })
+        .finally(schedule)
     }, 1000)
   }
   await sample()
@@ -52,6 +57,7 @@ export async function sampleResources() {
     stopped = true
     clearTimeout(timer)
     await current
+    if (failure) throw failure
     await sample()
     return samples
   }
