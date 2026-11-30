@@ -412,20 +412,6 @@ pub(crate) async fn render(
                         | "co.report"
                 ) || courses::is_route(route)) =>
         {
-            if route == "nb.attendance" && input.is_none() {
-                return attendance(
-                    lang,
-                    action,
-                    None,
-                    &Notebook {
-                        courses: vec![],
-                        students: vec![],
-                        enrollments: vec![],
-                        events: vec![],
-                    },
-                    tools.contains("sync_attendance"),
-                );
-            }
             let snapshot = mcp.call("get_notebook", json!({})).await?;
             let notebook = Notebook::deserialize(&snapshot)?;
             match route {
@@ -476,61 +462,7 @@ pub(crate) async fn render(
                 | "nb.attendance.course"
                 | "nb.attendance.review"
                 | "nb.attendance.date" => {
-                    if input.is_none()
-                        && matches!(route, "nb.attendance.student" | "nb.attendance.course")
-                    {
-                        let eligible: Vec<_> = notebook
-                            .enrollments
-                            .iter()
-                            .filter(|entry| {
-                                entry.student_id == action.value("studentId")
-                                    && entry.active
-                                    && notebook.students.iter().any(|student| {
-                                        student.student_id == entry.student_id && student.active
-                                    })
-                                    && notebook
-                                        .courses
-                                        .iter()
-                                        .any(|course| course.id == entry.course_id && course.open)
-                            })
-                            .collect();
-                        let selected = if route == "nb.attendance.course" {
-                            eligible
-                                .iter()
-                                .copied()
-                                .find(|entry| entry.course_id == action.value("courseId"))
-                        } else if eligible.len() == 1 {
-                            Some(eligible[0])
-                        } else {
-                            None
-                        };
-                        if let Some(entry) = selected {
-                            if !tools.contains("sync_attendance") {
-                                return Ok(unavailable(lang));
-                            }
-                            let date = parse_date(action.value("date")).unwrap_or_else(today);
-                            let marks = projected_marks(&notebook.events);
-                            let current = marks.get(&(
-                                entry.student_id.as_str(),
-                                Some(entry.id.as_str()),
-                                date,
-                            ));
-                            let mark = name_mark_action(
-                                entry,
-                                date,
-                                Some(Status::Present),
-                                current.map_or("", |(id, _)| *id),
-                            )?;
-                            return roll(&mcp, &tools, lang, &mark, None, notebook).await;
-                        }
-                    }
-                    attendance(
-                        lang,
-                        action,
-                        input,
-                        &notebook,
-                        tools.contains("sync_attendance"),
-                    )
+                    attendance(&mcp, &tools, lang, action, input, notebook).await
                 }
                 "nb.summary" => Ok(choose_summary_course(lang, action, &notebook)),
                 "nb.summary.course" => Ok(summary(
@@ -1019,50 +951,37 @@ pub(crate) async fn direct_attendance(
         return Ok(None);
     }
     let notebook: Notebook = serde_json::from_value(mcp.call("get_notebook", json!({})).await?)?;
-    let open: HashSet<_> = notebook
-        .courses
-        .iter()
-        .filter(|course| course.open)
-        .map(|course| course.id.as_str())
-        .collect();
-    let eligible: HashSet<_> = notebook
-        .enrollments
-        .iter()
-        .filter(|entry| entry.active && open.contains(entry.course_id.as_str()))
-        .map(|entry| entry.student_id.as_str())
-        .collect();
-    let candidates: Vec<_> = notebook
+    let matched = notebook
         .students
         .iter()
-        .filter(|student| student.active && eligible.contains(student.student_id.as_str()))
-        .collect();
-    let matched = candidates.iter().any(|student| {
-        let name = normalize_name(&student.name);
-        if query.chars().count() == 2 {
-            return name == query
-                || name
-                    .strip_prefix(&query)
-                    .is_some_and(|rest| rest.starts_with(' '));
-        }
-        name.starts_with(&query)
-            || (query.chars().count() >= 4
-                && one_edit(
-                    name.match_indices(' ')
-                        .nth(words.len() - 1)
-                        .map_or(name.as_str(), |(end, _)| &name[..end]),
-                    &query,
-                ))
-    });
+        .filter(|student| student.active)
+        .any(|student| {
+            let name = normalize_name(&student.name);
+            if query.chars().count() == 2 {
+                return name == query
+                    || name
+                        .strip_prefix(&query)
+                        .is_some_and(|rest| rest.starts_with(' '));
+            }
+            name.starts_with(&query)
+                || (query.chars().count() >= 4
+                    && one_edit(
+                        name.match_indices(' ')
+                            .nth(words.len() - 1)
+                            .map_or(name.as_str(), |(end, _)| &name[..end]),
+                        &query,
+                    ))
+        });
     if !matched {
         return Ok(None);
     }
-    Ok(Some(attendance(
+    Ok(Some(attendance_course_picker(
         lang,
-        &Action::new("nb.attendance"),
-        Some(text),
         &notebook,
-        tools.contains("sync_attendance"),
-    )?))
+        today(),
+        text,
+        0,
+    )))
 }
 
 fn one_edit(a: &str, b: &str) -> bool {
@@ -1136,207 +1055,208 @@ fn name_mark_buttons(
     .collect()
 }
 
-fn attendance(
+fn attendance_action(route: &str, course_id: &str, date: NaiveDate) -> Action {
+    Action::new(route)
+        .arg("courseId", course_id)
+        .arg("date", date.to_string())
+}
+
+fn attendance_course_picker(
     lang: Language,
-    action: &Action,
-    input: Option<&str>,
     notebook: &Notebook,
-    writable: bool,
-) -> Result<Screen> {
-    let date = if action.route == "nb.attendance.date" {
-        match input.and_then(parse_date) {
-            Some(date) => date,
-            None => {
-                return Ok(Screen::new(
-                    lang.text(
-                        "Send a date as YYYY-MM-DD.",
-                        "أرسل التاريخ بالصيغة YYYY-MM-DD.",
-                    ),
-                    vec![vec![
-                        back(
-                            lang,
-                            Action::new("nb.attendance").arg("date", action.value("date")),
-                        ),
-                        cancel(lang),
-                    ]],
-                )
-                .prompt(action.clone()));
-            }
-        }
-    } else {
-        parse_date(action.value("date")).unwrap_or_else(today)
-    };
-    let search = || Action::new("nb.attendance").arg("date", date.to_string());
-    let open: HashSet<_> = notebook
+    date: NaiveDate,
+    query: &str,
+    index: usize,
+) -> Screen {
+    let picker = Action::new("nb.attendance").arg("date", date.to_string());
+    let courses: Vec<_> = notebook
         .courses
         .iter()
         .filter(|course| course.open)
-        .map(|course| course.id.as_str())
         .collect();
-    let active: HashSet<_> = notebook
-        .students
+    let query: String = query.chars().take(200).collect();
+    let mut rows: Vec<_> = courses
         .iter()
-        .filter(|student| student.active)
-        .map(|student| student.student_id.as_str())
-        .collect();
-    let entries: Vec<_> = notebook
-        .enrollments
-        .iter()
-        .filter(|entry| {
-            entry.active
-                && open.contains(entry.course_id.as_str())
-                && active.contains(entry.student_id.as_str())
+        .skip(index * PAGE)
+        .take(PAGE)
+        .map(|course| {
+            vec![choice(
+                &course.name,
+                attendance_action("nb.attendance.course", &course.id, date).arg("q", &query),
+            )]
         })
         .collect();
-    if matches!(
-        action.route.as_str(),
-        "nb.attendance.student" | "nb.attendance.course" | "nb.attendance.review"
-    ) && input.is_none()
-    {
-        let Some(student) = notebook
-            .students
-            .iter()
-            .find(|student| student.student_id == action.value("studentId") && student.active)
-        else {
-            return Ok(unavailable(lang));
-        };
-        let eligible: Vec<_> = entries
-            .iter()
-            .filter(|entry| entry.student_id == student.student_id)
-            .collect();
-        let selected = if matches!(
-            action.route.as_str(),
-            "nb.attendance.course" | "nb.attendance.review"
-        ) {
-            eligible
-                .iter()
-                .copied()
-                .find(|entry| entry.course_id == action.value("courseId"))
-        } else if eligible.len() == 1 {
-            Some(eligible[0])
-        } else {
-            None
-        };
-        if let Some(entry) = selected {
-            let course = notebook
-                .courses
-                .iter()
-                .find(|course| course.id == entry.course_id)
-                .unwrap();
-            let marks = projected_marks(&notebook.events);
-            let current = marks.get(&(student.student_id.as_str(), Some(entry.id.as_str()), date));
-            let (expected, current) = current.copied().unwrap_or(("", None));
-            let status = current.map_or(lang.text("Unmarked", "لم يسجل"), |status| {
-                status.text(lang)
-            });
-            let mut rows = Vec::new();
-            if writable {
-                rows.push(name_mark_buttons(lang, entry, date, current, expected)?);
-            }
-            rows.push(vec![
-                choice(
-                    lang.text("Change date", "تغيير التاريخ"),
-                    Action::new("nb.attendance.date").arg("date", date.to_string()),
-                ),
-                cancel(lang),
-            ]);
-            return Ok(Screen::new(
-                format!(
-                    "{} · {} · {date}\n{}: {status}\n{}",
-                    short(&student.name, 120),
-                    short(&course.name, 120),
-                    lang.text("Attendance", "الحضور"),
-                    lang.text("Send another student name.", "أرسل اسم طالب آخر.")
-                ),
-                rows,
-            )
-            .prompt(search()));
-        }
-        if matches!(
-            action.route.as_str(),
-            "nb.attendance.course" | "nb.attendance.review"
-        ) || eligible.is_empty()
-        {
-            return Ok(unavailable(lang));
-        }
-        let index = page(action);
-        let mut rows: Vec<_> = eligible
-            .iter()
-            .filter_map(|entry| {
-                notebook
-                    .courses
-                    .iter()
-                    .find(|course| course.id == entry.course_id)
-                    .map(|course| {
-                        vec![choice(
-                            &course.name,
-                            Action::new("nb.attendance.course")
-                                .arg("studentId", &student.student_id)
-                                .arg("courseId", &course.id)
-                                .arg("date", date.to_string()),
-                        )]
-                    })
-            })
-            .skip(index * PAGE)
-            .take(PAGE)
-            .collect();
-        rows.extend(nav(
+    rows.extend(nav(
+        lang,
+        picker.clone().arg("q", query),
+        index,
+        courses.len(),
+    ));
+    rows.push(vec![cancel(lang)]);
+    let message = if courses.is_empty() {
+        lang.text(
+            "No open courses for attendance.",
+            "لا توجد دورات مفتوحة لتسجيل الحضور.",
+        )
+    } else {
+        lang.text(
+            "Choose a course to take attendance.",
+            "اختر دورة لتسجيل الحضور.",
+        )
+    };
+    Screen::new(format!("{date}\n{message}"), rows).prompt(picker)
+}
+
+async fn attendance(
+    mcp: &Mcp<'_>,
+    tools: &HashSet<String>,
+    lang: Language,
+    action: &Action,
+    input: Option<&str>,
+    notebook: Notebook,
+) -> Result<Screen> {
+    if !tools.contains("sync_attendance") {
+        return Ok(unavailable(lang));
+    }
+    let changing_date = action.route == "nb.attendance.date";
+    let requested_date = if changing_date {
+        input.and_then(parse_date)
+    } else {
+        None
+    };
+    let date = requested_date
+        .or_else(|| parse_date(action.value("date")))
+        .unwrap_or_else(today);
+    let query = if changing_date {
+        ""
+    } else {
+        input.unwrap_or_else(|| action.value("q"))
+    };
+    let Some(course) = notebook
+        .courses
+        .iter()
+        .find(|course| course.id == action.value("courseId") && course.open)
+    else {
+        return Ok(attendance_course_picker(
             lang,
-            Action::new("nb.attendance.student")
-                .arg("studentId", &student.student_id)
-                .arg("date", date.to_string()),
-            index,
-            eligible.len(),
+            &notebook,
+            date,
+            query,
+            page(action),
         ));
-        rows.push(vec![back(lang, search()), cancel(lang)]);
+    };
+    let base = |route| attendance_action(route, &course.id, date);
+    let heading = format!("{} · {date}", short(&course.name, 120));
+    if changing_date && requested_date.is_none() {
         return Ok(Screen::new(
             format!(
-                "{}\n{}",
-                short(&student.name, 120),
+                "{heading}\n{}",
                 lang.text(
-                    "Choose a course to mark Present, or send another name.",
-                    "اختر دورة لتسجيل الحضور، أو أرسل اسماً آخر."
+                    "Send a date as YYYY-MM-DD.",
+                    "أرسل التاريخ بالصيغة YYYY-MM-DD."
                 )
+            ),
+            vec![vec![back(lang, base("nb.attendance")), cancel(lang)]],
+        )
+        .prompt(action.clone()));
+    }
+    let controls = || {
+        vec![
+            vec![
+                choice(
+                    lang.text("Change course", "تغيير الدورة"),
+                    Action::new("nb.attendance").arg("date", date.to_string()),
+                ),
+                choice(
+                    lang.text("Change date", "تغيير التاريخ"),
+                    base("nb.attendance.date"),
+                ),
+            ],
+            vec![cancel(lang)],
+        ]
+    };
+    let mut entries = notebook
+        .enrollments
+        .iter()
+        .filter(|entry| entry.active && entry.course_id == course.id);
+    let active = notebook.students.iter().filter(|student| student.active);
+    if matches!(
+        action.route.as_str(),
+        "nb.attendance.student" | "nb.attendance.review"
+    ) && input.is_none()
+    {
+        let selection = active
+            .clone()
+            .find(|student| student.student_id == action.value("studentId"))
+            .and_then(|student| {
+                entries
+                    .find(|entry| entry.student_id == student.student_id)
+                    .map(|entry| (student, entry))
+            });
+        let Some((student, entry)) = selection else {
+            return Ok(Screen::new(
+                format!(
+                    "{heading}\n{}",
+                    lang.text(
+                        "This student is unavailable in this course. Send another name.",
+                        "هذا الطالب غير متاح في هذه الدورة. أرسل اسماً آخر."
+                    )
+                ),
+                controls(),
+            )
+            .prompt(base("nb.attendance")));
+        };
+        let marks = projected_marks(&notebook.events);
+        let (expected, current) = marks
+            .get(&(student.student_id.as_str(), Some(entry.id.as_str()), date))
+            .copied()
+            .unwrap_or(("", None));
+        if action.route == "nb.attendance.student" {
+            let mark = name_mark_action(entry, date, Some(Status::Present), expected)?;
+            return roll(mcp, tools, lang, &mark, None, notebook).await;
+        }
+        let status = current.map_or(lang.text("Unmarked", "لم يسجل"), |status| {
+            status.text(lang)
+        });
+        let mut rows = vec![name_mark_buttons(lang, entry, date, current, expected)?];
+        rows.extend(controls());
+        return Ok(Screen::new(
+            format!(
+                "{} · {heading}\n{}: {status}\n{}",
+                short(&student.name, 120),
+                lang.text("Attendance", "الحضور"),
+                lang.text("Send another student name.", "أرسل اسم طالب آخر.")
             ),
             rows,
         )
-        .prompt(search()));
+        .prompt(base("nb.attendance")));
     }
-    let query = normalize_name(input.unwrap_or(""));
+    let query = normalize_name(query);
+    let eligible: HashSet<_> = entries.map(|entry| entry.student_id.as_str()).collect();
+    let students: Vec<_> = active
+        .filter(|student| eligible.contains(student.student_id.as_str()))
+        .collect();
     let mut rows = Vec::new();
     if !query.is_empty() {
-        let eligible: HashSet<_> = entries
-            .iter()
-            .map(|entry| entry.student_id.as_str())
-            .collect();
-        let students: Vec<_> = notebook
-            .students
-            .iter()
-            .filter(|student| eligible.contains(student.student_id.as_str()))
-            .collect();
         let matches = rank_by_name(&students, &short(&query, 200), |student| &student.name);
         rows.extend(matches.iter().take(PAGE).map(|student| {
             vec![choice(
                 &student.name,
-                Action::new("nb.attendance.student")
-                    .arg("studentId", &student.student_id)
-                    .arg("date", date.to_string()),
+                base("nb.attendance.student").arg("studentId", &student.student_id),
             )]
         }));
     }
-    rows.push(vec![
-        choice(
-            lang.text("Change date", "تغيير التاريخ"),
-            Action::new("nb.attendance.date").arg("date", date.to_string()),
-        ),
-        cancel(lang),
-    ]);
-    let message = if query.is_empty() {
+    let message = if students.is_empty() {
+        lang.text(
+            "No eligible students in this course.",
+            "لا يوجد طلاب مؤهلون في هذه الدورة.",
+        )
+    } else if query.is_empty() {
         lang.text(
             "Send a student name. Selecting a name marks Present.",
             "أرسل اسم الطالب. اختيار الاسم يسجل الحضور.",
         )
-    } else if rows.len() == 1 {
+    } else if rows.is_empty() {
         lang.text(
             "No matching student. Try another name.",
             "لم يتم العثور على طالب. جرّب اسماً آخر.",
@@ -1347,7 +1267,8 @@ fn attendance(
             "اختر الطالب لتسجيل الحضور، أو أرسل اسماً آخر.",
         )
     };
-    Ok(Screen::new(format!("{date}\n{message}"), rows).prompt(search()))
+    rows.extend(controls());
+    Ok(Screen::new(format!("{heading}\n{message}"), rows).prompt(base("nb.attendance")))
 }
 
 async fn roll(
@@ -1358,19 +1279,20 @@ async fn roll(
     input: Option<&str>,
     notebook: Notebook,
 ) -> Result<Screen> {
+    let mut date = parse_date(action.value("date")).unwrap_or_else(today);
+    let name_flow = action.value("nameFlow") == "1";
     let Some(course) = notebook
         .courses
         .iter()
         .find(|course| course.id == action.value("courseId") && course.open)
     else {
-        return Ok(unavailable(lang));
+        return Ok(if name_flow {
+            attendance_course_picker(lang, &notebook, date, "", 0)
+        } else {
+            unavailable(lang)
+        });
     };
-    let mut date = parse_date(action.value("date")).unwrap_or_else(today);
-    let return_to_roll = || {
-        Action::new("nb.roll")
-            .arg("courseId", &course.id)
-            .arg("date", date.to_string())
-    };
+    let return_to_roll = |date| attendance_action("nb.roll", &course.id, date);
     if action.route == "nb.date" {
         let parsed = input.and_then(parse_date);
         match parsed {
@@ -1387,13 +1309,15 @@ async fn roll(
                         "أرسل التاريخ بالصيغة YYYY-MM-DD.",
                     )
                 };
-                return Ok(
-                    Screen::new(text, vec![vec![back(lang, return_to_roll()), home(lang)]]).prompt(
-                        Action::new("nb.date")
-                            .arg("courseId", &course.id)
-                            .arg("date", date.to_string()),
-                    ),
-                );
+                return Ok(Screen::new(
+                    text,
+                    vec![vec![back(lang, return_to_roll(date)), home(lang)]],
+                )
+                .prompt(
+                    Action::new("nb.date")
+                        .arg("courseId", &course.id)
+                        .arg("date", date.to_string()),
+                ));
             }
         }
     }
@@ -1406,7 +1330,7 @@ async fn roll(
             "present" => Some(Status::Present),
             "absent" => Some(Status::Absent),
             "excused" => Some(Status::Excused),
-            "clear" if action.value("nameFlow") == "1" => None,
+            "clear" if name_flow => None,
             _ => return Ok(unavailable(lang)),
         };
         let Some(entry) = notebook.enrollments.iter().find(|entry| {
@@ -1444,22 +1368,19 @@ async fn roll(
         if !response.outcomes.iter().any(|outcome| {
             outcome.id == id && matches!(outcome.kind.as_str(), "saved" | "unchanged")
         }) {
-            let retry = if action.value("nameFlow") == "1" {
-                Action::new("nb.attendance.review")
+            let retry = if name_flow {
+                attendance_action("nb.attendance.review", &course.id, date)
                     .arg("studentId", &student.student_id)
-                    .arg("courseId", &course.id)
-                    .arg("date", date.to_string())
             } else {
-                Action::new("nb.roll")
-                    .arg("courseId", &course.id)
-                    .arg("date", date.to_string())
+                return_to_roll(date)
             };
-            let screen = Screen::new(lang.text(
-                "Attendance changed or could not be saved. Refresh and review before trying again.",
-                "تغير الحضور أو تعذر حفظه. حدّث وراجع قبل المحاولة مجدداً."
-            ), vec![vec![back(lang, retry), cancel(lang)]]);
-            return Ok(if action.value("nameFlow") == "1" {
-                screen.prompt(Action::new("nb.attendance").arg("date", date.to_string()))
+            let screen = Screen::new(format!(
+                "{} · {date}\n{}", short(&course.name, 120), lang.text(
+                    "Attendance changed or could not be saved. Refresh and review before trying again.",
+                    "تغير الحضور أو تعذر حفظه. حدّث وراجع قبل المحاولة مجدداً."
+                )), vec![vec![back(lang, retry), cancel(lang)]]);
+            return Ok(if name_flow {
+                screen.prompt(attendance_action("nb.attendance", &course.id, date))
             } else {
                 screen
             });
@@ -1475,7 +1396,7 @@ async fn roll(
             status.map_or(lang.text("Unmarked", "لم يسجل"), |status| status
                 .text(lang))
         ));
-        if action.value("nameFlow") == "1" {
+        if name_flow {
             let next_name = lang.text("Send another student name.", "أرسل اسم طالب آخر.");
             let course_name = short(&course.name, 120);
             let screen = Screen::new(
@@ -1488,7 +1409,7 @@ async fn roll(
                     vec![cancel(lang)],
                 ],
             );
-            return Ok(screen.prompt(Action::new("nb.attendance").arg("date", date.to_string())));
+            return Ok(screen.prompt(attendance_action("nb.attendance", &course.id, date)));
         }
     }
     let next;

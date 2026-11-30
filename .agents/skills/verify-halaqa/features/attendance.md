@@ -42,6 +42,10 @@ Same student/date uses last surviving event in database sequence, never device c
 
 Keep a legacy raw mark in projection/API tests, reverse a newer mark to reveal it as Present, and verify the original status remains in the raw event. An identical legacy retry stays idempotent; reusing its ID for a different raw status still conflicts even if both statuses project to Present. Course enrollment scopes remain independent.
 
+## Telegram attendance
+
+Run `cargo test --locked --manifest-path rust-telegram/Cargo.toml` to drive the synthetic Telegram updates. Start from **Take attendance** and from a typed name. Check that the course picker opens even for one eligible course and that selecting it writes nothing. Tap a matching student and check the recorded enrollment and date. Type the next name, change courses, and verify that results and marks follow the currently selected course. Check the Absent, Excused, Clear and Cancel buttons on the Present receipt.
+
 ## QR attendance
 
 Use the local Compose stack with a synthetic administrator, an open course and active enrolled students. In **Settings → Manage QR Codes**, export all active students and repeat for one course and one roster group. Confirm the roster page has its normal toolbar and the QR page shows a count and PDF options. Open an individual student profile, display the card with its QR icon and verify repeated opens and exports preserve the code.
