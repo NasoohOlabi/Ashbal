@@ -62,8 +62,12 @@
   }
   .attendance-session-controls > input[type='date'] {
     width: auto;
-    max-width: 6.75rem;
     padding: 0;
+  }
+  @supports selector(::-webkit-datetime-edit) {
+    .attendance-session-controls > input[type='date'] {
+      max-width: 6.75rem;
+    }
   }
   .attendance-session-controls > input::-webkit-datetime-edit,
   .attendance-session-controls > input::-webkit-datetime-edit-month-field,

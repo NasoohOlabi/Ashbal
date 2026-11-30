@@ -3333,4 +3333,4 @@ Ported Wartaqi's opt-in benchmark to Ashbal with 23 real browser journeys, dispo
 
 The owner pointed out the empty space in the phone date field. Let the date control size itself up to a compact maximum, give the remaining width to student search, and remove the remaining input padding. The date field keeps its 44px minimum height.
 
-All 14 focused Chromium checks passed. They covered date changes and search in English and Arabic on desktop and at 320px, 390px and 430px. Physical phone rendering remains unverified. The delivery PR records release and Railway checks.
+All 14 focused Chromium checks passed. They covered date changes and search in English and Arabic on desktop and at 320px, 390px and 430px. Firefox needs its intrinsic date width to display the whole date beside the calendar icon, so the compact cap applies only where the WebKit date field selector is supported. Physical phone rendering remains unverified. The delivery PR records release and Railway checks.
