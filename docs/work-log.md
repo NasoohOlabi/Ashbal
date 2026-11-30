@@ -3342,3 +3342,9 @@ The owner asked to free space in the session roster. Present and Absent now have
 `bun run verify` passed. Synthetic Chromium checked English and Arabic at 320px, 390px and 430px and on desktop. Focused checks saved and cleared Excused, reloaded both results, and verified date isolation, roster readback, and corrections. Physical-phone and live staff writes remain unverified. The delivery PR records the release gate and Railway status.
 
 The full browser run caught outdated search and dashboard assertions for the third roster action. Both now check the two quick actions.
+
+## 2026-11-30 21:51 Asia/Damascus (UTC+03:00) - Take Telegram attendance by name
+
+The owner showed a full attendance roll and a short Arabic name that received a general assistant reply. Linked staff can now type a name, choose from a short list and mark Present by tapping a student. The bot asks for a course when needed. The confirmation gives the student, course and date, plus Absent, Excused, Clear and Cancel. Staff can type the next name directly. Clear appends an unmarked attendance event using the same version check as corrections. Cancel closes the flow.
+
+`bun run verify:release` passed, with 330 browser cases and eight optional cases skipped. The 16 native Telegram tests passed. The worker fixture drives a typed typo and a short Arabic name, guarded saves, a clear and cancellation, and checks that stale buttons cannot write twice. It uses synthetic records and test doubles for Telegram and Ashbal. The user's screenshot established the production symptom. Live attendance writes require separate verification.
