@@ -69,7 +69,8 @@ export function QrCards({
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `ashbal-cards-${part + 1}.pdf`
+      const timestamp = new Date().toISOString().replace('T', '_').replaceAll(':', '-')
+      link.download = `ashbal-cards-${timestamp}-${part + 1}.pdf`
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {

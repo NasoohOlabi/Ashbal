@@ -60,7 +60,7 @@
     font-size: 1rem;
   }
   .attendance-session-controls > input[type='date'] {
-    padding-inline: 0.125rem;
+    padding: 0.25rem 0;
   }
   .attendance-session-controls > input::-webkit-datetime-edit,
   .attendance-session-controls > input::-webkit-datetime-edit-month-field,

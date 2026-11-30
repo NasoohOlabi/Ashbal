@@ -3289,6 +3289,12 @@ The owner shared a Telegram phone sign-in rejection that only addressed students
 
 The new polling regression reproduced the rejection with a synthetic contact and passed after the fix. All 16 native Telegram tests passed, including browser linking and student phone sign-in. `bun run verify:release` passed with 330 browser tests and eight environment-dependent skips. The bot tests used a simulated Telegram provider. The PR records Railway verification.
 
+## 2026-11-30 05:47 Asia/Damascus (UTC+03:00) - Reduce padding in the mobile attendance date field
+
+The owner asked for less padding around the date beside student search. Removed the phone field's horizontal padding and reduced its vertical padding to 4px while keeping a minimum 44px touch target.
+
+The focused Chromium checks covered date changes in English and Arabic on desktop and phones. At 320px, 390px and 430px, the native date and calendar control fit inside the field. Physical device rendering remains unverified.
+
 ## 2026-11-30 11:34 Asia/Damascus (UTC+03:00) - Test QR attendance locally
 
 The owner requested a local trial of student QR cards, course-first scanning and mounted self-checkout. Added card issuance, replacement and three print sizes, staff front/rear scanning, and a paired station with a fixed course and date. Scans preserve existing attendance and use the usual course enrollment and ledger rules.
@@ -3312,3 +3318,7 @@ Added the existing Ashbal mark and the requested Arabic heading above the name i
 ## 2026-11-30 14:24 Asia/Damascus (UTC+03:00) - Enlarge the QR card logo
 
 Enlarged the logo in the local PDF and profile card while preserving its proportions.
+
+## 2026-11-30 14:44 Asia/Damascus (UTC+03:00) - Timestamp exported QR PDFs
+
+Bulk downloads include a readable UTC date and time with milliseconds and retain the part number. The QR changes are submitted together for review. Production rollout requires migrations 033 and 034 before the replacement web image starts.
