@@ -78,4 +78,6 @@ docker compose --env-file .local/ashbal-dev.env down
 
 Run `bun run verify` for repository checks and `bun run verify:ui` for synthetic browser coverage. [Contributing guide](CONTRIBUTING.md) · [Browser verification](.agents/skills/verify-halaqa/SKILL.md)
 
+Run the [local Docker benchmark](scripts/performance/README.md) for end-to-end journeys, mobile transfer and sync measurements, and before/after reports.
+
 **Status** · v0.1.0 in development. Verified changes deploy from `main` to Railway. [Releases](docs/releases.md) · [Security](SECURITY.md)

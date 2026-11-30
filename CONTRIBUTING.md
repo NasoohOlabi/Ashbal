@@ -20,7 +20,7 @@ Core checks build the Telegram image and run its Rust tests when the worker, sha
 The release audit is `bun run security:audit`. See [Security](SECURITY.md) for the pinned picomatch backport and its checked, advisory-specific exception.
 
 1. Inspect `git status --short` and the existing diff. Identify unrelated/user work and preserve it. Obtain permission before making a worktree.
-2. Create a descriptive `feat/`, `fix/`, `docs/` or `chore/` branch from the intended base. Give each Terra worker disjoint file ownership; the orchestrator is the sole committer in a shared checkout.
+2. Create a descriptive `feat/`, `fix/`, `docs/` or `chore/` branch from the intended base. Give each worker disjoint file ownership. The orchestrator is the sole committer in a shared checkout.
 3. Make one coherent user outcome or setup change. Keep behavior documentation and meaningful tests with the implementation. Add dated Asia/Damascus notes to `docs/work-log.md` with request, changes, verification and limitations; label recovered work and unknown provenance.
 4. Run `bun run verify`; use the verification skill for affected UI paths. Run `bun run verify:release` for promotion. Stage named paths or hunks, inspect `git diff --cached`, then `git diff --cached --check`. Never stage everything indiscriminately.
 5. Commit with a short imperative subject and a body explaining what changed, why and actual checks. Split unrelated units. Interrupted work gets a clearly labeled WIP commit naming remaining work and failed checks.

@@ -3322,3 +3322,9 @@ Enlarged the logo in the local PDF and profile card while preserving its proport
 ## 2026-11-30 14:44 Asia/Damascus (UTC+03:00) - Timestamp exported QR PDFs
 
 Bulk downloads include a readable UTC date and time with milliseconds and retain the part number. The QR changes are submitted together for review. Production rollout requires migrations 033 and 034 before the replacement web image starts.
+
+## 2026-11-30 18:56 Asia/Damascus (UTC+03:00) - Add the Docker benchmark
+
+Ported Wartaqi's opt-in benchmark to Ashbal with 23 real browser journeys, disposable synthetic workloads, mobile and resource measurements, versioned comparison reports, and run and maintenance skills. The large fixture has 480 students and 121,529 events. The workload profile query returns aggregate counts for fixture tuning. Updated sub-agent routing to Sol High at the owner's request.
+
+`bun run verify:release` passed. The full Docker run passed its correctness stages, including 173 TypeScript tests, 332 browser tests, Rust parity and endpoint checks, 67 Rust tests and the workbook fixtures. The final smoke profile passed all 11 stages and generated its card and HTML automatically. The updated large offline journey separately verified exact attendance totals after a cold offline reload. The earlier full run began before the final journey and cleanup fixes, so its source-consistency guard prevents using that run as a comparison baseline. These are local synthetic measurements. Physical camera, carrier and live provider performance require separate evidence.

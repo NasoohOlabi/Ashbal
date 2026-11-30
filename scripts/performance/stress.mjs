@@ -10,7 +10,9 @@ const proxyPort = Number(proxyPortText)
 const appPort = Number(appPortText)
 const origin = 'http://127.0.0.1:' + proxyPort
 const output = '.artifacts/performance/'
-const password = (await readFile(output + 'fixture-password.local', 'utf8')).trim()
+const password =
+  process.env.ASHBAL_PERF_PASSWORD ??
+  (await readFile(output + 'fixture-password.local', 'utf8')).trim()
 const meter = await startMeter(proxyPort, appPort)
 const operations = []
 
