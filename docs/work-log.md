@@ -3348,3 +3348,9 @@ The full browser run caught outdated search and dashboard assertions for the thi
 The owner showed a full attendance roll and a short Arabic name that received a general assistant reply. Linked staff can now type a name, choose from a short list and mark Present by tapping a student. The bot asks for a course when needed. The confirmation gives the student, course and date, plus Absent, Excused, Clear and Cancel. Staff can type the next name directly. Clear appends an unmarked attendance event using the same version check as corrections. Cancel closes the flow.
 
 `bun run verify:release` passed, with 330 browser cases and eight optional cases skipped. The 16 native Telegram tests passed. The worker fixture drives a typed typo and a short Arabic name, guarded saves, a clear and cancellation, and checks that stale buttons cannot write twice. It uses synthetic records and test doubles for Telegram and Ashbal. The user's screenshot established the production symptom. Live attendance writes require separate verification.
+
+## 2026-11-30 22:37 Asia/Damascus (UTC+03:00) - Choose the course before Telegram attendance
+
+The owner asked to restore the explicit course choice. The picker opens even when one course is available. If staff send a name first, choosing a course brings up matches for that name. Selecting the course leaves attendance untouched. Search, marks, corrections and the next name stay with the selected course and date. **Change course** keeps the date.
+
+All 17 locked native Telegram tests passed. Synthetic updates covered the single-course picker, course switching, same-date enrollment writes, a withdrawn enrollment, a closed course during date entry and an old button without course context. The release PR records the broader checks and Railway rollout. Native tests use test doubles for Telegram and Ashbal.

@@ -11,7 +11,7 @@ Choose a task from the buttons under the message. Type a reply when a screen ask
 | From the menu      | What you can do                                                                                                                                                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Students           | Search the roster, view or edit a profile, add a tagged note, review history and correct an entry. Administrators can add students.                                                                                                |
-| Take attendance    | Type a student name and tap a match to mark Present. Choose a course if prompted. Tap Absent, Excused or Clear to change the record, or type the next name.                                                                        |
+| Take attendance    | Choose a course, type a student name and tap a match to mark Present. Tap Absent, Excused or Clear to change the record, or type the next name for the same course.                                                                |
 | Attendance summary | View course totals, six-session follow-up and anonymous attendance charts. Student accounts open their own attendance directly.                                                                                                    |
 | Courses            | Browse courses and memberships. Administrators can create, rename, close or reopen courses, set thresholds, enroll students, assign course teachers, record grades and decisions, track handbooks and download five Excel reports. |
 | Accounts           | Administrators can search accounts, review access and invite someone after confirming their number. The invitation button opens the private one-time message on Ashbal.                                                            |
@@ -21,7 +21,7 @@ Teacher phone sign-in uses the same classroom tools and assignment permissions a
 
 ## Take attendance by name
 
-In a linked staff chat, send the student's name directly. You can also open **Take attendance** from `/menu` and type a name. Tap a match to mark the student **Present**. If the bot asks for a course, choosing the course saves the mark. The confirmation shows who was marked, the course and date. Tap **Absent** or **Excused** to change the mark, or **Clear** to leave that student unmarked. Send the next name to continue or tap **Cancel** to exit. Attendance opens on today's Damascus date. Use **Change date** for another day.
+Open **Take attendance** from `/menu` and choose a course, even when only one is available. If you send a student's name first in a linked staff chat, the bot asks for a course and then searches for that name within it. Tap a match to mark the student **Present**. The confirmation shows the student, course and date. Tap **Absent** or **Excused** to change the mark, or **Clear** to leave the student unmarked. Send the next name to continue with the same course and date, or tap **Cancel** to exit. The search screen offers **Change course** and **Change date**. Attendance opens on today's Damascus date.
 
 ## Ask about Ashbal
 
@@ -82,8 +82,10 @@ stateDiagram-v2
     Share --> Home: Confirm verified teacher phone
     Consent --> Code: Sign in and approve on Ashbal
     Code --> Home: Redeem in original chat
-    Home --> Search: Type a name or open Take attendance
-    Search --> Present: Choose match and course if prompted
+    Home --> AttendanceCourse: Type a name or open Take attendance
+    AttendanceCourse --> Search: Choose a course
+    Search --> AttendanceCourse: Change course
+    Search --> Present: Tap a matching student
     Present --> Corrected: Tap Absent, Excused or Clear
     Present --> Search: Type the next name
     Corrected --> Search: Type the next name
