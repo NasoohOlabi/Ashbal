@@ -21,7 +21,7 @@ mod teacher_profiles;
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
     catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization, notebook_focus,
-    notebook_history, notebook_student, notebook_summary, roster_admin, session_identity,
+    notebook_history, notebook_student, notebook_summary, qr_cards, roster_admin, session_identity,
     staff_reads, student_writes, telegram_conversations, telegram_student, writes::Error,
 };
 
@@ -31,6 +31,8 @@ const WRITE_PATHS: &[&str] = &[
     "/api/groups/save",
     "/api/groups/transfer",
     "/api/groups/remove",
+    "/api/admin/qr-cards/export",
+    "/api/admin/qr-cards/rotate",
     "/api/admin/teachers/save",
     "/api/admin/teachers/remove",
     "/api/memorization/record",
@@ -764,7 +766,9 @@ async fn authorized(
                 return Err(Error::Forbidden);
             }
             let input = read_body(body).await?;
-            if admin_accounts::PATHS.contains(&path) {
+            if path.starts_with("/api/admin/qr-cards/") {
+                qr_cards::apply(&tx, path, input).await?
+            } else if admin_accounts::PATHS.contains(&path) {
                 admin_accounts::apply(
                     &tx,
                     path,

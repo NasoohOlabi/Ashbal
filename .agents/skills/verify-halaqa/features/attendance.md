@@ -42,6 +42,14 @@ Same student/date uses last surviving event in database sequence, never device c
 
 Keep a legacy raw mark in projection/API tests, reverse a newer mark to reveal it as Present, and verify the original status remains in the raw event. An identical legacy retry stays idempotent; reusing its ID for a different raw status still conflicts even if both statuses project to Present. Course enrollment scopes remain independent.
 
+## QR attendance
+
+Use the local Compose stack with a synthetic administrator, an open course and active enrolled students. In **Settings → Manage QR Codes**, export all active students and repeat for one course and one roster group. Confirm the roster page has its normal toolbar and the QR page shows a count and PDF options. Open an individual student profile, display the card with its QR icon and verify repeated opens and exports preserve the code.
+
+Choose the course and date in **Attendance**, then select the **QR** sub-tab. Test both lens choices. Confirm the scanner saves an unmarked student as Present, deduplicates a held card, and preserves Absent and Excused. Verify manual enrollment, automatic enrollment, withdrawal, an inactive student and independent dates or courses. Read back the effective mark and inspect the canonical ledger count on the disposable database.
+
+Choose **Set up self-checkout** and enter the setup code in a signed-out browser at `/attendance-station`. Check the fixed course and date, Front default, and generic results without student names. Check invalid and consumed codes, remote End, independent browser profiles, network and permission failures, and manual resume after backgrounding. Use English and Arabic at 320px and on desktop. A synthetic video stream can prove decoding and persistence. Test physical cameras and printed cards separately.
+
 ## Offline attendance
 
 Check that the dashboard and Attendance page have no offline shortcut in their content and **My changes** is absent from Profile with an empty queue. Disconnect and verify the offline notebook opens automatically. After reconnecting with pending changes, find **My changes** in Profile in English and Arabic. The review page keeps the desktop sidebar or mobile header and bottom navigation. Use the navigation to leave, reopen the review, and resolve the remaining marks and phone edits. After sync, confirm the success toast and the menu item's disappearance without a reload.

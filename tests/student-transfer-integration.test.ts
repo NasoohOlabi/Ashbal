@@ -15,7 +15,7 @@ integration(
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
     const names = Array.from(
-      { length: 18 },
+      { length: 19 },
       () => `transfer_${crypto.randomUUID().replaceAll('-', '')}`,
     )
     const pools: Pool[] = []
@@ -257,6 +257,16 @@ integration(
       await source.query('UPDATE courses SET requires_enrollment = false WHERE id = $1', [courseB])
       run('compare', files[15], urls[0], false)
       run('export', files[16], urls[0])
+      await migrate(source, 'neon/033-qr-cards.sql')
+      run('compare', files[16], urls[0])
+      const rotationId = crypto.randomUUID()
+      await source.query(
+        `UPDATE students SET qr_token = $2, qr_revision = 9007199254740993,
+         qr_rotation_id = $3, qr_rotation_previous = 9007199254740992 WHERE id = $1`,
+        [student, 'ABQ1.AAAAAAAAAAAAAAAAAAAAAA', rotationId],
+      )
+      run('compare', files[16], urls[0], false)
+      run('export', files[17], urls[0])
       for (let index = 0; index < targets.length; index++) {
         await migrate(targets[index], 'neon/003-courses.sql')
         await migrate(targets[index], 'neon/004-student-names.sql')
@@ -304,6 +314,10 @@ integration(
           if (index === 16) run('import', files[index], urls[index + 1], false)
           await migrate(targets[index], 'neon/031-course-enrollment-mode.sql')
         }
+        if (index >= 16) {
+          if (index === 17) run('import', files[index], urls[index + 1], false)
+          await migrate(targets[index], 'neon/033-qr-cards.sql')
+        }
         run('import', files[index], urls[index + 1])
         run('compare', files[index], urls[index + 1])
       }
@@ -315,7 +329,28 @@ integration(
                 .version,
           ),
         ),
-      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+      expect(
+        (
+          await targets[17].query(
+            'SELECT qr_token, qr_revision::text, qr_rotation_id::text, qr_rotation_previous::text FROM students WHERE id=$1',
+            [student],
+          )
+        ).rows[0],
+      ).toEqual({
+        qr_token: 'ABQ1.AAAAAAAAAAAAAAAAAAAAAA',
+        qr_revision: '9007199254740993',
+        qr_rotation_id: rotationId,
+        qr_rotation_previous: '9007199254740992',
+      })
+      run('compare', files[16], urls[18], false)
+      expect(
+        (
+          await targets[16].query('SELECT qr_token, qr_revision::text FROM students WHERE id=$1', [
+            student,
+          ])
+        ).rows[0],
+      ).toEqual({ qr_token: null, qr_revision: '0' })
       const requiresEnrollment = async (pool: Pool) =>
         (await pool.query('SELECT requires_enrollment FROM courses WHERE id = $1', [courseB]))
           .rows[0].requires_enrollment

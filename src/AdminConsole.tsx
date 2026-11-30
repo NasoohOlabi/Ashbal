@@ -1,3 +1,4 @@
+import { QrCards } from './QrCards'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { InviteAccounts } from './InviteAccounts'
 import { PhoneNumber } from './PhoneNumber'
@@ -401,6 +402,16 @@ export function AdminConsole({
                 )}
               </section>
             )}
+            {selectedSection === 'qr-cards' && board && !offline && (
+              <QrCards
+                students={board.students}
+                courses={ledger.courses}
+                enrollments={ledger.enrollments}
+                userId={userId}
+                ar={ar}
+              />
+            )}
+            {selectedSection === 'qr-cards' && offline && <p role="status">{connectionRequired}</p>}
             {selectedSection === 'students' && (
               <section className="panel role-section">
                 {showStudentTable && (

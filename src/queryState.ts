@@ -2,7 +2,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
-const settingsSectionSchema = z.enum(['accounts', 'teachers', 'students']).catch('accounts')
+const settingsSectionSchema = z
+  .enum(['accounts', 'teachers', 'students', 'qr-cards'])
+  .catch('accounts')
 const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
 const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
 export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
@@ -30,6 +32,7 @@ export function useQueryState() {
         'add-student',
         'edit-student',
         'notebook',
+        'qr-scanner',
         'courses',
         'points',
         'student',
@@ -63,6 +66,9 @@ export function useQueryState() {
     to: z.iso.date().safeParse(query.get('to')).data ?? today(),
     q: query.get('q') ?? '',
     adminStudentSearch: query.get('adminStudentSearch') ?? '',
+    qrScope: z.enum(['all', 'group', 'course']).catch('all').parse(query.get('qrScope')),
+    qrGroup: query.get('qrGroup') ?? '',
+    qrCourse: z.uuid().safeParse(query.get('qrCourse')).data ?? '',
     group: query.get('group') ?? '',
     student: query.get('student') ?? '',
     studentScope: z.enum(['all', 'inactive']).safeParse(query.get('studentScope')).data ?? '',
@@ -120,6 +126,9 @@ const allowedKeys = new Set([
   'to',
   'q',
   'adminStudentSearch',
+  'qrScope',
+  'qrGroup',
+  'qrCourse',
   'group',
   'student',
   'studentStatus',
@@ -194,6 +203,9 @@ export function queryHref(values: Record<string, string>) {
     if (!allowedKeys.has(key)) continue
     if (value) query.set(key, value)
     else query.delete(key)
+  }
+  if (query.get('settingsSection') !== 'qr-cards') {
+    for (const key of ['qrScope', 'qrGroup', 'qrCourse']) query.delete(key)
   }
   const search = query.toString()
   return window.location.pathname + (search ? `?${search}` : '')

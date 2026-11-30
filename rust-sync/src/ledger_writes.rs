@@ -95,7 +95,7 @@ async fn sync_scope(
         .collect())
 }
 
-async fn sync_version(tx: &Transaction<'_>, p: &Value) -> Result<Value, Error> {
+pub(crate) async fn sync_version(tx: &Transaction<'_>, p: &Value) -> Result<Value, Error> {
     let student = p["studentId"].as_str().unwrap();
     let enrollment = p["enrollmentId"].as_str().unwrap();
     let date = p["date"].as_str().unwrap();
@@ -107,7 +107,7 @@ async fn sync_version(tx: &Transaction<'_>, p: &Value) -> Result<Value, Error> {
         .map_err(|e| Error::Other(e.into()))?;
     Ok(version(&events, p))
 }
-async fn insert(
+pub(crate) async fn insert(
     tx: &Transaction<'_>,
     grant: &Grant,
     event: &Value,

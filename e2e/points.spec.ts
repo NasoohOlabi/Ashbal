@@ -386,7 +386,7 @@ for (const ar of [false, true]) {
     expect(
       await style(attendance.getByRole('button', { name: ar ? 'الجلسة' : 'Session' })),
     ).toEqual(line)
-    await checkSpacing(attendance.getByRole('button'), 2)
+    await checkSpacing(attendance.getByRole('button').or(attendance.getByRole('link')), 3)
 
     await page.getByRole('button', { name: ar ? 'الإعدادات' : 'Settings', exact: true }).click()
     const settings = page.getByRole('navigation', {
@@ -395,7 +395,7 @@ for (const ar of [false, true]) {
     expect(await style(settings.getByRole('link', { name: ar ? 'الحسابات' : 'Accounts' }))).toEqual(
       line,
     )
-    await checkSpacing(settings.getByRole('link'), 6, true)
+    await checkSpacing(settings.getByRole('link'), 7, true)
 
     await page.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true }).click()
     const roster = page.getByRole('navigation', { name: ar ? 'عرض الطلاب' : 'Student view' })

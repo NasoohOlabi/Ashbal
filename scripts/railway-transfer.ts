@@ -56,6 +56,7 @@ const gradeReceiptTable = {
   columns: ['request_id', 'fingerprint'],
 } as const
 const materialReceiptColumns = ['folder_received_on', 'quran_juz_received_on']
+const qrColumns = ['qr_token', 'qr_revision', 'qr_rotation_id', 'qr_rotation_previous']
 type Version = Backup['version']
 function tablesFor(version: Version) {
   if (version < 3) return [...baseTables]
@@ -80,6 +81,7 @@ function columnsFor(
       'last_name',
       ...(version >= 6 ? ['whatsapp', 'location', 'birth_year'] : []),
       ...editColumns,
+      ...(version >= 18 ? qrColumns : []),
     ]
   if (table.name === 'public.courses' && version >= 5)
     return [
@@ -124,6 +126,7 @@ const backupSchema = z.strictObject({
     z.literal(15),
     z.literal(16),
     z.literal(17),
+    z.literal(18),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -167,8 +170,9 @@ async function snapshot(db: PoolClient, version: Version): Promise<Backup> {
   const packed = z.object({ present: z.boolean() }).parse(packedColumn.rows[0]).present
   for (const table of tablesFor(version)) {
     const columns = columnsFor(table, version).map((column) =>
-      table.name === 'public.events' && column === 'sequence'
-        ? '"sequence"::text AS "sequence"'
+      (table.name === 'public.events' && column === 'sequence') ||
+      (table.name === 'public.students' && ['qr_revision', 'qr_rotation_previous'].includes(column))
+        ? quote(column) + '::text AS ' + quote(column)
         : table.name === 'public.events' && column === 'payload' && packed
           ? 'wartaq_event_payload(payload, payload_packed, student_id, enrollment_id) AS payload'
           : quote(column),
@@ -242,6 +246,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     .parse(editSchema.rows[0]).count
   const result = await db.query(
     `SELECT
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND column_name = ANY($3::text[])) AS qr_columns,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND ((column_name='qr_token' AND data_type='text' AND is_nullable='YES') OR (column_name='qr_revision' AND data_type='bigint' AND is_nullable='NO' AND column_default='0') OR (column_name='qr_rotation_id' AND data_type='uuid' AND is_nullable='YES') OR (column_name='qr_rotation_previous' AND data_type='bigint' AND is_nullable='YES'))) AS qr_fields,
     to_regclass('public.grade_sync_receipts') IS NOT NULL AS grade_receipts,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'grade_sync_receipts') AS grade_receipt_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'grade_sync_receipts' AND is_nullable = 'NO' AND ((column_name = 'request_id' AND data_type = 'uuid') OR (column_name = 'fingerprint' AND data_type = 'text'))) AS grade_receipt_fields,
@@ -278,9 +284,11 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'handbook_received') AS handbook_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name IN ('attendance_minimum', 'practical_minimum', 'theory_minimum') AND data_type = 'double precision' AND is_nullable = 'NO') AS grading,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name IN ('attendance_minimum', 'practical_minimum', 'theory_minimum')) AS grading_columns`,
-    [invitationColumns, materialReceiptColumns],
+    [invitationColumns, materialReceiptColumns, qrColumns],
   )
   const {
+    qr_columns,
+    qr_fields,
     grade_receipts,
     grade_receipt_columns,
     grade_receipt_fields,
@@ -314,6 +322,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     grading_columns,
   } = z
     .object({
+      qr_columns: z.number(),
+      qr_fields: z.number(),
       grade_receipts: z.boolean(),
       grade_receipt_columns: z.number(),
       grade_receipt_fields: z.number(),
@@ -391,9 +401,16 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     throw new Error('Incomplete material receipt migration')
   if (enrollment_mode !== enrollment_mode_column || (enrollment_mode && !material_dates))
     throw new Error('Incomplete course enrollment mode migration')
+  if (
+    qr_columns !== qr_fields ||
+    ![0, qrColumns.length].includes(qr_columns) ||
+    (qr_columns && !enrollment_mode)
+  )
+    throw new Error('Incomplete QR identity migration')
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
+    if (qr_columns) return 18
     if (enrollment_mode) return 17
     if (material_dates) return 16
     return grade_receipts ? (editColumnCount ? 15 : 14) : verified_phone ? 13 : 12
@@ -582,6 +599,12 @@ async function main() {
         )
         if (automaticCourses.rowCount)
           throw new Error('Legacy backup cannot represent automatic course enrollment')
+      }
+      if (backup.version < 18 && targetVersion >= 18) {
+        const qr = await db.query(
+          'SELECT 1 FROM students WHERE qr_token IS NOT NULL OR qr_revision <> 0 OR qr_rotation_id IS NOT NULL OR qr_rotation_previous IS NOT NULL LIMIT 1',
+        )
+        if (qr.rowCount) throw new Error('Legacy backup cannot represent QR identities')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {

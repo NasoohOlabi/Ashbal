@@ -3294,3 +3294,31 @@ The new polling regression reproduced the rejection with a synthetic contact and
 The owner asked for less padding around the date beside student search. Removed the phone field's horizontal padding and reduced its vertical padding to 4px while keeping a minimum 44px touch target.
 
 The focused Chromium checks covered date changes in English and Arabic on desktop and phones. At 320px, 390px and 430px, the native date and calendar control fit inside the field. Physical device rendering remains unverified.
+
+## 2026-11-30 11:34 Asia/Damascus (UTC+03:00) - Test QR attendance locally
+
+The owner requested a local trial of student QR cards, course-first scanning and mounted self-checkout. Added card issuance, replacement and three print sizes, staff front/rear scanning, and a paired station with a fixed course and date. Scans preserve existing attendance and use the usual course enrollment and ledger rules.
+
+Local Compose migrated and served the Rust web app and Vite. An authenticated smoke run covered stable issuance, rotation and exact retries, withdrawal denial, automatic enrollment, preserved Absent marks, station redaction and remote revocation. Chromium downloaded all three card sizes and checked exact PDF dimensions. A mounted browser decoded a rendered wallet card from a simulated camera stream and stopped after remote End. `bun run verify` passed with 159 tests and 18 environment-dependent skips. The Rust suite reported 51 passes. Physical devices and printed stock remain unverified. The selective QR backup fields round-tripped in an isolated database. Full-migration selective restore hit the existing imported-roster group and course conflict. Delivery is local only.
+
+## 2026-11-30 13:30 Asia/Damascus (UTC+03:00) - Pack QR cards on A4
+
+The local trial now defaults to Economy cards. Verified the download controls, exact A4 page size, and 18 cut-out cards on one rendered sheet. Wallet, Compact, Large, Letter and individual pages remain available. Physical print and scanning were not tested.
+
+## 2026-11-30 13:48 Asia/Damascus (UTC+03:00) - Move QR workflows into sub-tabs
+
+The owner asked to remove the QR buttons from the Students toolbar and name-based attendance, use the existing tab navigation, and separate bulk exports from individual cards. Manage QR Codes exports by active roster, course enrollment, or roster group. The QR tab opens the scanner, and each active student profile has an administrator QR icon that displays the same code used for printing.
+
+The local browser smoke passed in English at desktop width and Arabic at 320 px. It exercised all three bulk scopes, using a synthetic group assignment in the browser fixture, and compared the profile code with the export. Browser Back returned from QR to the name-based session. The trial remains local.
+
+## 2026-11-30 14:20 Asia/Damascus (UTC+03:00) - Brand the QR cards
+
+Added the existing Ashbal mark and the requested Arabic heading above the name in the PDF and student-profile card. Checked the local export and profile in English and Arabic, including the rendered A4 card. Physical printing remains untested.
+
+## 2026-11-30 14:24 Asia/Damascus (UTC+03:00) - Enlarge the QR card logo
+
+Enlarged the logo in the local PDF and profile card while preserving its proportions.
+
+## 2026-11-30 14:44 Asia/Damascus (UTC+03:00) - Timestamp exported QR PDFs
+
+Bulk downloads include a readable UTC date and time with milliseconds and retain the part number. The QR changes are submitted together for review. Production rollout requires migrations 033 and 034 before the replacement web image starts.

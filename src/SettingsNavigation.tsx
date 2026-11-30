@@ -5,7 +5,7 @@ import { useLanguage } from './useLanguage'
 export function SettingsNavigation({
   current,
 }: {
-  current: 'accounts' | 'teachers' | 'students' | 'courses' | 'history' | 'telegram'
+  current: 'accounts' | 'teachers' | 'students' | 'qr-cards' | 'courses' | 'history' | 'telegram'
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
@@ -13,6 +13,7 @@ export function SettingsNavigation({
     { id: 'accounts', label: ar ? 'الحسابات' : 'Accounts' },
     { id: 'teachers', label: ar ? 'المعلمون' : 'Teachers' },
     { id: 'students', label: t('Students') },
+    { id: 'qr-cards', label: ar ? 'إدارة رموز QR' : 'Manage QR Codes' },
     { id: 'courses', label: ar ? 'الدورات' : 'Courses' },
     { id: 'history', label: t('History & corrections') },
     { id: 'telegram', label: ar ? 'تيليغرام' : 'Telegram' },
@@ -23,7 +24,7 @@ export function SettingsNavigation({
         ? {}
         : {
             view: id === 'history' || id === 'telegram' || id === 'courses' ? id : 'settings',
-            settingsSection: id === 'teachers' || id === 'students' ? id : '',
+            settingsSection: id === 'teachers' || id === 'students' || id === 'qr-cards' ? id : '',
             rosterGroup: '',
             rosterGroupView: '',
             rosterTeacher: '',

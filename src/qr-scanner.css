@@ -1,0 +1,79 @@
+.qr-scanner {
+  max-width: 60rem;
+  margin: auto;
+  padding: 1rem;
+  display: grid;
+  gap: 1rem;
+}
+.qr-scanner header,
+.qr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.qr-scanner header {
+  justify-content: space-between;
+}
+.qr-station {
+  background: #263021;
+  color: #f9f2d6;
+  max-width: 42rem;
+  border-radius: 1rem;
+  margin-block: 1rem;
+  text-align: center;
+}
+.qr-station header,
+.qr-station .qr-controls {
+  justify-content: center;
+}
+.qr-station [role='status'] {
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background: #e5eddb;
+  color: #283f23;
+  font-size: clamp(1rem, 4vw, 1.5rem);
+  font-weight: 650;
+}
+.qr-station .qr-camera {
+  border: 1px solid #687659;
+}
+.qr-scanner button,
+.qr-scanner input {
+  min-height: 44px;
+}
+.qr-scanner input {
+  max-width: 12rem;
+}
+.qr-camera {
+  position: relative;
+  min-height: 12rem;
+  max-height: 65vh;
+  overflow: hidden;
+  background: #263021;
+  display: grid;
+  place-items: center;
+  border-radius: 1rem;
+}
+.qr-camera video {
+  width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+.qr-camera-guide {
+  position: absolute;
+  width: min(45%, 14rem);
+  aspect-ratio: 1;
+  border: 3px solid #ebd79c;
+  border-radius: 0.5rem;
+  pointer-events: none;
+}
+.qr-camera small {
+  position: absolute;
+  inset: auto auto 0.5rem 0.5rem;
+  color: white;
+}
+
+.qr-camera video.qr-camera-mirrored {
+  transform: scaleX(-1);
+}

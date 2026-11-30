@@ -25,6 +25,7 @@ pub(crate) async fn health(pool: &Pool) -> Response {
             &[],
         )
             .await?;
+        db.query("SELECT students.qr_revision, qr_scan_sessions.last_student_id, qr_pair_limits.attempts FROM students, qr_scan_sessions, qr_pair_limits LIMIT 0", &[]).await?;
         Ok(sync == 6 && versions == 3)
     }
     let ok = matches!(check(pool).await, Ok(true));
