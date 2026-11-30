@@ -11,7 +11,7 @@ Choose a task from the buttons under the message. Type a reply when a screen ask
 | From the menu      | What you can do                                                                                                                                                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Students           | Search the roster, view or edit a profile, add a tagged note, review history and correct an entry. Administrators can add students.                                                                                                |
-| Take attendance    | Choose a course and date, then tap Present, Absent or Excused. The refreshed roll shows the saved mark and progress. A conflicting mark requires review.                                                                           |
+| Take attendance    | Type a student name and tap a match to mark Present. Choose a course if prompted. Tap Absent, Excused or Clear to change the record, or type the next name.                                                                        |
 | Attendance summary | View course totals, six-session follow-up and anonymous attendance charts. Student accounts open their own attendance directly.                                                                                                    |
 | Courses            | Browse courses and memberships. Administrators can create, rename, close or reopen courses, set thresholds, enroll students, assign course teachers, record grades and decisions, track handbooks and download five Excel reports. |
 | Accounts           | Administrators can search accounts, review access and invite someone after confirming their number. The invitation button opens the private one-time message on Ashbal.                                                            |
@@ -19,11 +19,15 @@ Choose a task from the buttons under the message. Type a reply when a screen ask
 
 Teacher phone sign-in uses the same classroom tools and assignment permissions as [browser linking](mcp.md). Password changes open Ashbal in the browser. Student phone sign-in opens the student's own attendance in Telegram. Offline attendance, chart-image exports and device settings are available in the browser. A message already delivered to Telegram may remain visible after unlinking or withdrawal of access.
 
+## Take attendance by name
+
+In a linked staff chat, send the student's name directly. You can also open **Take attendance** from `/menu` and type a name. Tap a match to mark the student **Present**. If the bot asks for a course, choosing the course saves the mark. The confirmation shows who was marked, the course and date. Tap **Absent** or **Excused** to change the mark, or **Clear** to leave that student unmarked. Send the next name to continue or tap **Cancel** to exit. Attendance opens on today's Damascus date. Use **Change date** for another day.
+
 ## Ask about Ashbal
 
 Type a question directly in the private bot chat, such as **How do I take attendance?** or **كيف أسجّل الحضور؟**. You can get sign-in and menu help before linking your account. Once signed in, ask for a record you can access, then ask a follow-up. For example, ask who was absent from a course on one date and then ask **What about the next day?**
 
-When the bot can make a change, it shows what it will save with **Confirm** and **Cancel**. Review the target, date and values before tapping. If the outcome is uncertain, check the record in `/menu` before trying again. Account security changes and private invitation messages use the existing menus and browser steps. Use `/cancel` to clear the current request or `/menu` to open the notebook.
+When you ask the assistant to make a change in a question, it shows what it will save with **Confirm** and **Cancel**. Review the target, date and values before tapping. If the outcome is uncertain, check the record in `/menu` before trying again. Account security changes and private invitation messages use the existing menus and browser steps. Use `/cancel` to clear the current request or `/menu` to open the notebook.
 
 The agent sends questions and selected record details to the Ashbal operator's local LM Studio host. It keeps short-lived context encrypted, and uses the current account's permissions each time it reads or writes a record. Leave passwords, link codes and phone numbers out of questions. Existing sign-in, menus and written help remain available during an inference outage. See the [production agent specification](telegram-agent.md) for tool access and testing details.
 
@@ -78,10 +82,13 @@ stateDiagram-v2
     Share --> Home: Confirm verified teacher phone
     Consent --> Code: Sign in and approve on Ashbal
     Code --> Home: Redeem in original chat
-    Home --> Roll: Choose attendance and course
-    Roll --> Roll: Save mark and refresh
-    Roll --> Review: Mark changed elsewhere
-    Review --> Roll: Reopen current roll
+    Home --> Search: Type a name or open Take attendance
+    Search --> Present: Choose match and course if prompted
+    Present --> Corrected: Tap Absent, Excused or Clear
+    Present --> Search: Type the next name
+    Corrected --> Search: Type the next name
+    Present --> Review: Mark changed elsewhere
+    Review --> Search: Find the student again
     Home --> Roster: Students
     Roster --> Profile: Select a name
     Profile --> Tags: Add note

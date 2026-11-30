@@ -30,7 +30,7 @@ mod tests;
 
 use crate::agent::Agent;
 use crate::assistant::{ActiveQuestions, HelpModel};
-use crate::screens::{Screen, render};
+use crate::screens::{Screen, direct_attendance, render};
 use crate::{
     Telegram,
     auth::{Access, Auth, PhoneRole, RequestFailure, Result, nonce},
@@ -753,6 +753,21 @@ impl Worker {
                         self.clear(chat, &["generation", "prompt"])?;
                         self.invalidate_assistant(chat)?;
                         return self.show(chat, prompt.action, Some(text), None).await;
+                    }
+                }
+                if message.forward_origin().is_none()
+                    && self.auth.linked(&chat_name)?
+                    && self.auth.store.get(&chat.key("agent-pending"))?.is_none()
+                    && !self.auth.pending(&chat_name)?
+                    && !self.auth.exchanging(&chat_name)?
+                {
+                    if let Ok(Some(access)) = self.auth.current_access(&chat_name) {
+                        if let Ok(Some(screen)) =
+                            direct_attendance(&self.auth, &access, lang, text).await
+                        {
+                            self.invalidate_assistant(chat)?;
+                            return self.deliver(chat, screen, None).await;
+                        }
                     }
                 }
                 self.ask(chat, lang, &message, text).await

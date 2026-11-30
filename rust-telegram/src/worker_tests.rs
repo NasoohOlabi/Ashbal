@@ -15,6 +15,7 @@ struct Fixtures {
     origin: Mutex<String>,
     mark: Mutex<Option<Value>>,
     course_name: Mutex<Option<String>>,
+    student_name: Mutex<Option<String>>,
     fail_poll: AtomicBool,
     agent_catalog: AtomicBool,
 }
@@ -137,7 +138,7 @@ async fn mcp(
                 "get_account" => json!({"account":{"name":"Synthetic Teacher"}}),
                 "get_notebook" => json!({
                     "courses":[{"id":COURSE,"name":mock.course_name.lock().unwrap().as_deref().unwrap_or("Synthetic Course"),"open":true}],
-                    "students":[{"studentId":STUDENT,"name":"Synthetic Student","active":true,"group":""}],
+                    "students":[{"studentId":STUDENT,"name":mock.student_name.lock().unwrap().as_deref().unwrap_or("Synthetic Student"),"active":true,"group":""}],
                     "enrollments":[{"id":ENROLLMENT,"studentId":STUDENT,"courseId":COURSE,"active":true}],
                     "events": mock.mark.lock().unwrap().iter().collect::<Vec<_>>(),
                 }),
@@ -165,7 +166,6 @@ async fn mcp(
                     let record = &args["records"][0];
                     assert_eq!(record["event"]["payload"]["studentId"], STUDENT);
                     assert_eq!(record["event"]["payload"]["enrollmentId"], ENROLLMENT);
-                    assert_eq!(record["event"]["payload"]["status"], "present");
                     let mut mark = mock.mark.lock().unwrap();
                     let mut kind = "conflict";
                     if record["expectedEventId"]
@@ -341,25 +341,99 @@ async fn poller_enforces_phone_ownership_and_attendance_replay() -> Result<()> {
     let attendance = handle(mock.last("SendMessage"), "Take attendance");
     mock.update(press(6, 9, menu_id, &attendance));
     poll(&worker, &mut poller).await?;
-    let course = handle(mock.last("EditMessageText"), "Synthetic Course");
-    mock.update(press(7, 9, menu_id, &course));
-    poll(&worker, &mut poller).await?;
-    let mark = handle(mock.last("EditMessageText"), "Present");
-    mock.update(press(8, 9, menu_id + 1, &mark));
-    poll(&worker, &mut poller).await?;
-    assert_eq!(mock.count("sync_attendance"), 0);
-    mock.update(press(9, 9, menu_id, &mark));
-    mock.update(press(10, 9, menu_id, &mark));
-    mock.update(press(9, 9, menu_id, &mark));
-    poll(&worker, &mut poller).await?;
-    assert_eq!(mock.count("sync_attendance"), 1);
     assert!(
         mock.last("EditMessageText")["text"]
             .as_str()
             .unwrap()
-            .contains("Attendance saved: Synthetic Student · Present")
+            .contains("Send a student name")
     );
-    assert_eq!(worker.auth.store.get("offset")?, Some(json!(11)));
+    mock.update(message(7, 9, "Synthetc Student"));
+    poll(&worker, &mut poller).await?;
+    let candidates_id = mock.count("SendMessage") as i32;
+    let student = handle(mock.last("SendMessage"), "Synthetic Student");
+    mock.update(press(8, 9, candidates_id, &student));
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("sync_attendance"), 1);
+    let receipt = mock.last("EditMessageText");
+    let receipt_text = receipt["text"].as_str().unwrap();
+    assert!(receipt_text.contains("Attendance saved: Synthetic Student · Present"));
+    assert!(receipt_text.contains("Synthetic Course"));
+    let write = mock.last("sync_attendance");
+    assert!(
+        receipt_text.contains(
+            write["records"][0]["event"]["payload"]["date"]
+                .as_str()
+                .unwrap()
+        )
+    );
+    let labels: Vec<_> = receipt["reply_markup"]["inline_keyboard"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|row| row.as_array().unwrap())
+        .map(|button| button["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["Absent", "Excused", "Clear", "Cancel"]);
+    let mark = handle(receipt, "Absent");
+    mock.update(press(9, 9, candidates_id + 1, &mark));
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("sync_attendance"), 1);
+    mock.update(press(10, 9, candidates_id, &mark));
+    mock.update(press(11, 9, candidates_id, &mark));
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("sync_attendance"), 2);
+    let clear = handle(mock.last("EditMessageText"), "Clear");
+    mock.update(press(12, 9, candidates_id, &clear));
+    poll(&worker, &mut poller).await?;
+    assert!(mock.last("sync_attendance")["records"][0]["event"]["payload"]["status"].is_null());
+    assert!(
+        mock.last("EditMessageText")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Attendance cleared")
+    );
+    mock.update(message(13, 9, "Synthetic Student"));
+    poll(&worker, &mut poller).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Choose a student")
+    );
+    let next_id = mock.count("SendMessage") as i32;
+    let cancel = handle(mock.last("SendMessage"), "Cancel");
+    mock.update(press(14, 9, next_id, &cancel));
+    poll(&worker, &mut poller).await?;
+    mock.update(message(15, 9, "Synthetc Student"));
+    poll(&worker, &mut poller).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Choose a student")
+    );
+    let direct_id = mock.count("SendMessage") as i32;
+    let cancel = handle(mock.last("SendMessage"), "Cancel");
+    mock.update(press(16, 9, direct_id, &cancel));
+    poll(&worker, &mut poller).await?;
+    *mock.student_name.lock().unwrap() = Some("سامي تجريبي".into());
+    worker
+        .show(
+            PrivateChat {
+                id: ChatId(9),
+                user: 9,
+            },
+            Action::new("nb.roll")
+                .arg("courseId", COURSE)
+                .arg("date", "2026-11-30"),
+            None,
+            None,
+        )
+        .await?;
+    mock.update(message(17, 9, "سام"));
+    poll(&worker, &mut poller).await?;
+    let _ = handle(mock.last("SendMessage"), "سامي تجريبي");
+    assert_eq!(worker.auth.store.get("offset")?, Some(json!(18)));
     mock.fail_poll.store(true, Ordering::Relaxed);
     assert!(poll(&worker, &mut poller).await.is_err());
     assert_eq!(
