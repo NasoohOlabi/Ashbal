@@ -788,10 +788,10 @@ test('successive marks queue individually while the first delivery is held', asy
     await expect.poll(() => requests.length).toBe(1)
     await saveAttendance(page, 'absent')
     await saveAttendance(page, 'absent')
-    await saveAttendance(page, 'excused')
+    await saveAttendance(page, 'present')
     await expect(
       page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
-    ).toHaveAccessibleName('excused')
+    ).toHaveAccessibleName('present')
     await expect(page.getByRole('button', { name: 'My changes', exact: true })).toBeVisible()
     const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
     await expect(toast).toHaveCount(0)
@@ -804,7 +804,7 @@ test('successive marks queue individually while the first delivery is held', asy
       'present',
       'absent',
       null,
-      'excused',
+      'present',
     ])
     expect(records.map(({ expectedEventId }) => expectedEventId)).toEqual([
       null,
@@ -816,7 +816,7 @@ test('successive marks queue individually while the first delivery is held', asy
     await page.reload()
     await expect(
       page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
-    ).toHaveAccessibleName('excused')
+    ).toHaveAccessibleName('present')
   } finally {
     release()
   }

@@ -29,7 +29,7 @@ test('attendance sync sends another edit while a post-save read is slow', async 
     const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
     await expect(toast).toHaveCount(0)
     const secondSave = page.waitForResponse('**/api/attendance/sync', { timeout: 3_000 })
-    await second.getByRole('button', { name: 'excused' }).click()
+    await second.getByRole('button', { name: 'present' }).click()
     expect((await secondSave).ok()).toBe(true)
     expect(writes).toBe(2)
     await expect(toast).toHaveText('Changes saved.')
@@ -42,7 +42,7 @@ test('attendance sync sends another edit while a post-save read is slow', async 
     'aria-pressed',
     'true',
   )
-  await expect(second.getByRole('button', { name: 'excused' })).toHaveAttribute(
+  await expect(second.getByRole('button', { name: 'present' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )

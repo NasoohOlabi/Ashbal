@@ -1,9 +1,9 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
-import { Check, X, CircleMinus, Pencil } from 'lucide-react'
+import { Check, X, Pencil } from 'lucide-react'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { statuses, type Status } from '../shared/ledger'
+import type { Status } from '../shared/ledger'
 import { useLanguage } from './useLanguage'
 
 export const attendanceExitDuration = 260
@@ -123,6 +123,9 @@ export function AttendanceRows({
                         >
                           {row.name}
                         </button>
+                        {(row.draft ?? row.saved) === 'excused' && (
+                          <span className="attendance-excused-cue">{t('excused')}</span>
+                        )}
                         {row.groupName && (
                           <bdi className="attendance-group-pill attendance-group-mobile">
                             {row.groupName}
@@ -175,9 +178,8 @@ export function AttendanceRows({
                           disabled={disabled}
                           onValueChange={(value) => onMark(row.id, value)}
                         >
-                          {statuses.map((status) => {
-                            const Icon =
-                              status === 'present' ? Check : status === 'absent' ? X : CircleMinus
+                          {(['present', 'absent'] as const).map((status) => {
+                            const Icon = status === 'present' ? Check : X
                             return (
                               <Toggle
                                 key={status}

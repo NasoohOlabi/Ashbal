@@ -3334,3 +3334,9 @@ Ported Wartaqi's opt-in benchmark to Ashbal with 23 real browser journeys, dispo
 The owner pointed out the empty space in the phone date field. Let the date control size itself up to a compact maximum, give the remaining width to student search, and remove the remaining input padding. The date field keeps its 44px minimum height.
 
 All 14 focused Chromium checks passed. They covered date changes and search in English and Arabic on desktop and at 320px, 390px and 430px. Firefox needs its intrinsic date width to display the whole date beside the calendar icon, so the compact cap applies only where the WebKit date field selector is supported. Physical phone rendering remains unverified. The delivery PR records release and Railway checks.
+
+## 2026-11-30 20:06 Asia/Damascus (UTC+03:00) - Move Excused to the student page
+
+The owner asked to free space in the session roster. Present and Absent now have a 4px gap. Open a student's Attendance section to record or clear Excused for the selected course and date. Saved Excused marks appear beside the student's name. Both pages use the existing attendance save queue and version checks.
+
+`bun run verify` passed. Synthetic Chromium checked English and Arabic at 320px, 390px and 430px and on desktop. Focused checks saved and cleared Excused, reloaded both results, and verified date isolation, roster readback, and corrections. Physical-phone and live staff writes remain unverified. The delivery PR records the release gate and Railway status.
