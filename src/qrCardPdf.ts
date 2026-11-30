@@ -1,10 +1,11 @@
 ﻿import QRCode from 'qrcode'
 
 export type QrCard = { studentId: string; name: string; qr: string }
-export type QrCardSize = 'wallet' | 'compact' | 'large'
+export type QrCardSize = 'economy' | 'wallet' | 'compact' | 'large'
 export type QrCardPaper = 'a4' | 'letter' | 'card'
 
 const sizes: Record<QrCardSize, [number, number]> = {
+  economy: [60, 40],
   wallet: [85.6, 54],
   compact: [76, 48],
   large: [100, 65],
@@ -71,8 +72,10 @@ export async function createQrCardPdf({
     const position = index % perPage
     const x = left + (position % columns) * (width + 4)
     const y = top + Math.floor(position / columns) * (height + 4)
-    pdf.setFillColor(251, 247, 231)
-    pdf.rect(x, y, width, height, 'F')
+    if (size !== 'economy') {
+      pdf.setFillColor(251, 247, 231)
+      pdf.rect(x, y, width, height, 'F')
+    }
     pdf.setDrawColor(150, 140, 105)
     pdf.rect(x, y, width, height)
     if (paper !== 'card') {
@@ -115,7 +118,7 @@ export async function createQrCardPdf({
       height * 0.62,
     )
     const matrix = QRCode.create(card.qr, { errorCorrectionLevel: 'M' }).modules
-    const qrSize = size === 'wallet' ? 27 : size === 'compact' ? 24 : 32
+    const qrSize = size === 'wallet' ? 27 : size === 'large' ? 32 : 24
     const qx = ar ? x + width * 0.05 : x + width - qrSize - width * 0.05
     const qy = y + (height - qrSize) / 2
     const moduleSize = qrSize / (matrix.size + 8)

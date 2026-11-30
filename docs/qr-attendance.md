@@ -1,6 +1,6 @@
 # QR attendance
 
-Administrators open **Settings → Students → Attendance cards** to select students by name, group or course membership. Choose Wallet (85.6 × 54 mm), Compact (76 × 48 mm), or Large (100 × 65 mm). Export an A4 or Letter sheet with cut marks, or one exact-size card per page. Print at actual size. Present the printed card or open its PDF on a screen. Reprinting preserves the student's code. **Replace card** invalidates the previous code.
+Administrators open **Settings → Students → Attendance cards** to select students by name, group or course membership. The default Economy layout fits 18 cards (60 × 40 mm) on one A4 sheet with cut marks and an unprinted background. Wallet (85.6 × 54 mm), Compact (76 × 48 mm), and Large (100 × 65 mm) are also available. Choose A4, Letter, or one exact-size card per page. Print at actual size (100%) and cut along the marks. Present the printed card or open its PDF on a screen. Reprinting preserves the student's code. **Replace card** invalidates the previous code.
 
 In **Attendance**, select an open course and the session date, then open **Attendance scanner**. Choose Rear or Front and start scanning. A successful scan marks an unmarked student Present. It preserves existing Present, Absent and Excused marks. Eligibility and automatic enrollment follow the usual course rules.
 

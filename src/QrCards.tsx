@@ -41,7 +41,7 @@ export function QrCards({
     operationId: string
   } | null>(null)
   const [selected, setSelected] = useState<string[]>([])
-  const [size, setSize] = useState<QrCardSize>('wallet')
+  const [size, setSize] = useState<QrCardSize>('economy')
   const [paper, setPaper] = useState<QrCardPaper>('a4')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -240,9 +240,16 @@ export function QrCards({
             value={size}
             onChange={(event) => {
               const value = event.target.value
-              if (value === 'wallet' || value === 'compact' || value === 'large') setSize(value)
+              if (
+                value === 'economy' ||
+                value === 'wallet' ||
+                value === 'compact' ||
+                value === 'large'
+              )
+                setSize(value)
             }}
           >
+            <option value="economy">{ar ? 'اقتصادية' : 'Economy'} · 60 × 40 mm</option>
             <option value="wallet">Wallet · 85.6 × 54 mm</option>
             <option value="compact">Compact · 76 × 48 mm</option>
             <option value="large">Large · 100 × 65 mm</option>
@@ -269,7 +276,7 @@ export function QrCards({
             ? '\u0645\u0639\u0627\u064a\u0646\u0629 \u0627\u0644\u0628\u0637\u0627\u0642\u0629'
             : 'Card preview'
         }
-        className={`max-w-sm rounded-lg border bg-[#fbf7e7] p-5 ${size === 'wallet' ? 'aspect-[85.6/54]' : size === 'compact' ? 'aspect-[76/48]' : 'aspect-[100/65]'}`}
+        className={`max-w-sm rounded-lg border p-5 ${size === 'economy' ? 'aspect-[60/40] bg-white' : size === 'wallet' ? 'aspect-[85.6/54] bg-[#fbf7e7]' : size === 'compact' ? 'aspect-[76/48] bg-[#fbf7e7]' : 'aspect-[100/65] bg-[#fbf7e7]'}`}
       >
         <div className="flex h-full items-center justify-between gap-4">
           <div>

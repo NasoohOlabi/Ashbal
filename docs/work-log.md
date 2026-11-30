@@ -3294,3 +3294,7 @@ The new polling regression reproduced the rejection with a synthetic contact and
 The owner requested a local trial of student QR cards, course-first scanning and mounted self-checkout. Added card issuance, replacement and three print sizes, staff front/rear scanning, and a paired station with a fixed course and date. Scans preserve existing attendance and use the usual course enrollment and ledger rules.
 
 Local Compose migrated and served the Rust web app and Vite. An authenticated smoke run covered stable issuance, rotation and exact retries, withdrawal denial, automatic enrollment, preserved Absent marks, station redaction and remote revocation. Chromium downloaded all three card sizes and checked exact PDF dimensions. A mounted browser decoded a rendered wallet card from a simulated camera stream and stopped after remote End. `bun run verify` passed with 159 tests and 18 environment-dependent skips. The Rust suite reported 51 passes. Physical devices and printed stock remain unverified. The selective QR backup fields round-tripped in an isolated database. Full-migration selective restore hit the existing imported-roster group and course conflict. Delivery is local only.
+
+## 2026-11-30 13:30 Asia/Damascus (UTC+03:00) - Pack QR cards on A4
+
+The local trial now defaults to Economy cards. Verified the download controls, exact A4 page size, and 18 cut-out cards on one rendered sheet. Wallet, Compact, Large, Letter and individual pages remain available. Physical print and scanning were not tested.
