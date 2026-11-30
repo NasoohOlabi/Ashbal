@@ -45,7 +45,6 @@ test('authenticated notebook supports attendance, notes and corrections', async 
   const marks = page.getByLabel('Attendance for ليلى')
   const present = marks.getByRole('button', { name: 'present', exact: true })
   const absent = marks.getByRole('button', { name: 'absent', exact: true })
-  const excused = marks.getByRole('button', { name: 'excused', exact: true })
   const selected = marks.getByRole('button', { pressed: true })
   let attendancePosts = 0
   page.on('request', (request) => {
@@ -59,7 +58,8 @@ test('authenticated notebook supports attendance, notes and corrections', async 
   await page.keyboard.press('ArrowRight')
   await expect(absent).toBeFocused()
   await expect(selected).toHaveCount(0)
-  for (const mark of [present, excused, absent]) {
+  await expect(marks.getByRole('button')).toHaveCount(2)
+  for (const mark of [present, absent]) {
     await mark.press('Space')
     await expect(mark).toHaveAttribute('aria-pressed', 'true')
     await expect
@@ -72,9 +72,9 @@ test('authenticated notebook supports attendance, notes and corrections', async 
       .toBe(true)
     iconColors.add(await mark.locator('svg').evaluate((icon) => getComputedStyle(icon).color))
   }
-  expect(tileBackgrounds.size).toBe(3)
-  expect(iconColors.size).toBe(3)
-  await expect.poll(() => attendancePosts).toBe(3)
+  expect(tileBackgrounds.size).toBe(2)
+  expect(iconColors.size).toBe(2)
+  await expect.poll(() => attendancePosts).toBe(2)
   await expect(absent).toBeFocused()
   await expect(absent).toHaveCSS('outline-style', 'solid')
   for (let repeat = 0; repeat < 2; repeat++) {
@@ -82,7 +82,7 @@ test('authenticated notebook supports attendance, notes and corrections', async 
     else await absent.click()
     await expect(absent).toHaveAttribute('aria-pressed', repeat === 0 ? 'false' : 'true')
   }
-  await expect.poll(() => attendancePosts).toBe(5)
+  await expect.poll(() => attendancePosts).toBe(4)
   const addStudentNote = async (text: string, tags = '') => {
     await page.getByRole('button', { name: 'ليلى', exact: true }).click()
     await page.getByRole('button', { name: 'Add note', exact: true }).click()
@@ -97,7 +97,7 @@ test('authenticated notebook supports attendance, notes and corrections', async 
     page.getByLabel('Attendance for ليلى').getByRole('button', { pressed: true }),
   ).toHaveAccessibleName('absent')
   await expect(page.getByText(newNote)).toHaveCount(0)
-  expect(attendancePosts).toBe(5)
+  expect(attendancePosts).toBe(4)
   await expect(page.getByRole('button', { name: /Save attendance/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Summary', exact: true }).click()
   const summaryRow = page.getByRole('row', { name: /ليلى/ })
@@ -169,26 +169,49 @@ test('individual marks persist across student navigation and can be corrected', 
     .getByRole('button', { name: 'Close' })
     .click()
   const omar = roster.getByRole('button', { name: 'Omar', exact: true })
-  await page
-    .getByLabel('Attendance for Omar')
-    .getByRole('button', { name: 'excused', exact: true })
-    .click()
+  const omarRow = roster
+    .getByRole('row')
+    .filter({ has: page.getByRole('button', { name: 'Omar', exact: true }) })
+  const marks = omarRow.getByLabel('Attendance for Omar')
+  const rosterExcused = omarRow.getByText('excused', { exact: true })
+  const date = await page.getByLabel('Session date').inputValue()
+  await expect(marks.getByRole('button', { name: 'excused', exact: true })).toHaveCount(0)
   await omar.click()
   await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
   await page.goBack()
   await expect(omar).toBeFocused()
-  await expect(
-    page.getByLabel('Attendance for Omar').getByRole('button', { pressed: true }),
-  ).toHaveAccessibleName('excused')
+  await omar.click()
+  const attendance = page.getByRole('region', { name: 'Attendance', exact: true })
+  const profileDate = attendance.getByLabel('Session date')
+  const excused = attendance.getByRole('button', { name: 'excused', exact: true })
+  await expect(profileDate).toHaveValue(date)
+  await excused.click()
+  await expect(excused).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(excused).toHaveAttribute('aria-pressed', 'true')
+  await profileDate.fill('2001-01-01')
+  await expect(excused).toHaveAttribute('aria-pressed', 'false')
+  await profileDate.fill(date)
+  await expect(excused).toHaveAttribute('aria-pressed', 'true')
+  await excused.click()
+  await expect(excused).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(excused).toHaveAttribute('aria-pressed', 'false')
+  await excused.click()
+  await expect(excused).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(rosterExcused).toBeVisible()
+  await expect(marks.getByRole('button', { pressed: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Mark .* unmarked present/i })).toHaveCount(0)
   const lina = roster.getByRole('row').filter({ has: page.getByLabel('Attendance for Lina') })
   await lina.getByRole('button', { name: 'present', exact: true }).click()
   await expect(
     page.getByLabel('Attendance for Lina').getByRole('button', { pressed: true }),
   ).toHaveAccessibleName('present')
-  await expect(
-    page.getByLabel('Attendance for Omar').getByRole('button', { pressed: true }),
-  ).toHaveAccessibleName('excused')
+  await expect(rosterExcused).toBeVisible()
   await expect(
     page.getByLabel('Attendance for أحمد').getByRole('button', { pressed: true }),
   ).toHaveAccessibleName('present')
@@ -198,9 +221,7 @@ test('individual marks persist across student navigation and can be corrected', 
   await page.getByLabel('Reason', { exact: true }).fill('Wrong student selected')
   await page.getByRole('button', { name: 'Append correction' }).click()
   await expect(lina.getByRole('group').getByRole('button', { pressed: true })).toHaveCount(0)
-  await expect(
-    page.getByLabel('Attendance for Omar').getByRole('button', { pressed: true }),
-  ).toHaveAccessibleName('excused')
+  await expect(rosterExcused).toBeVisible()
 })
 
 test('student search finds a normalized Arabic family name', async ({ page }) => {

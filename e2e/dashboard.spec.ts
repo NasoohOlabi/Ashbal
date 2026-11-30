@@ -82,8 +82,8 @@ test('dashboard charts and alphabetic attendance reflect immediate marks', async
   ).toHaveText(['Student', 'Group', 'Attendance'])
   const mark = page.getByRole('group', { name: 'Attendance for Omar' })
   const absent = mark.getByRole('button', { name: 'absent', exact: true })
-  await expect(mark.getByRole('button')).toHaveCount(3)
-  for (const name of ['present', 'absent', 'excused']) {
+  await expect(mark.getByRole('button')).toHaveCount(2)
+  for (const name of ['present', 'absent']) {
     await expect(mark.getByRole('button', { name, exact: true })).toBeVisible()
   }
   await expect(mark.getByRole('button', { pressed: true })).toHaveCount(0)
@@ -156,10 +156,12 @@ test('follow-up uses recorded absences through the selected date', async ({ page
     .getByRole('button', { name: 'absent', exact: true })
     .click()
   await page.getByLabel('Session date').fill(secondDate)
+  await page.getByRole('button', { name: 'Omar', exact: true }).click()
   await page
-    .getByLabel('Attendance for Omar')
+    .getByRole('region', { name: 'Attendance', exact: true })
     .getByRole('button', { name: 'excused', exact: true })
     .click()
+  await page.goBack()
   const followingDate = new Date(nextDate)
   for (let index = 0; index < 4; index += 1) {
     followingDate.setUTCDate(followingDate.getUTCDate() + 1)

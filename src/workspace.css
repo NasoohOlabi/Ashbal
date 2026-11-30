@@ -560,10 +560,10 @@
   width: 7rem;
 }
 .roster-attendance-column {
-  width: calc(138px + 1.6rem);
+  width: calc(98px + 1.6rem);
 }
 .roster-attendance-correction-column {
-  width: calc(186px + 1.6rem);
+  width: calc(146px + 1.6rem);
 }
 .attendance-row-controls {
   display: flex;
@@ -577,6 +577,7 @@
   --attendance-track: #fbfbfb;
   --attendance-divider: #dfe1e3;
   display: inline-flex;
+  gap: 4px;
   padding: 2px;
   border: 1px solid var(--attendance-divider);
   border-radius: 999px;
@@ -627,10 +628,6 @@
   --attendance-icon: #bc5a5f;
   --attendance-selected-icon: #b91c1c;
 }
-.attendance-segment-excused {
-  --attendance-icon: #a85c10;
-  --attendance-selected-icon: #a14b08;
-}
 .attendance-segment[aria-pressed='true'] {
   color: var(--attendance-selected-icon);
   background: color-mix(in srgb, currentColor 12%, white);
@@ -651,10 +648,6 @@
 :root[data-theme='dark'] .attendance-segment-absent {
   --attendance-icon: var(--dark-absent);
   --attendance-selected-icon: var(--dark-absent);
-}
-:root[data-theme='dark'] .attendance-segment-excused {
-  --attendance-icon: var(--dark-excused);
-  --attendance-selected-icon: var(--dark-excused);
 }
 :root[data-theme='dark'] .attendance-segment[aria-pressed='true'] {
   background: color-mix(in srgb, currentColor 15%, var(--attendance-track));
@@ -1339,4 +1332,33 @@
 .student-course-results table {
   width: 100%;
   overflow-wrap: anywhere;
+}
+
+.attendance-excused-cue {
+  color: #a14b08;
+  font-size: 0.75rem;
+}
+.student-attendance-mark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+.student-attendance-mark label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+:root[data-theme='dark'] .attendance-excused-cue {
+  color: var(--dark-excused);
+}
+.student-attendance-mark button[aria-pressed='true'] {
+  color: #a14b08;
+  background: color-mix(in srgb, currentColor 12%, white);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+:root[data-theme='dark'] .student-attendance-mark button[aria-pressed='true'] {
+  color: var(--dark-excused);
+  background: color-mix(in srgb, currentColor 15%, var(--dark-raised));
 }

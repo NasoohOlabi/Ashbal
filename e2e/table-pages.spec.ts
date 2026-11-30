@@ -446,6 +446,8 @@ test('wide student details align profile fields, attendance and notes', async ({
     const attendance = details.getByRole('button', {
       name: ar ? 'تسجيل الحضور' : 'Take attendance',
     })
+    const excused = details.getByRole('button', { name: ar ? 'معذور' : 'excused', exact: true })
+    const sessionDate = details.locator('input[type="date"]')
     const note = details.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note' })
     const history = details.getByRole('region', {
       name: ar ? 'سجل الحضور' : 'Attendance history',
@@ -470,7 +472,8 @@ test('wide student details align profile fields, attendance and notes', async ({
     for (const width of [1624, 1920, 2560]) {
       await page.setViewportSize({ width, height: 560 })
       await page.evaluate(() => window.scrollTo(0, 0))
-      await expect(results.locator('tbody tr').first()).toBeInViewport({ ratio: 1 })
+      await expect(excused).toBeInViewport({ ratio: 1 })
+      await expect(results.locator('tbody tr').first()).toBeVisible()
       const profileBounds = await details.locator('.student-details-overview').boundingBox()
       const memorizationBounds = await details
         .locator('.student-details-memorization')
@@ -519,6 +522,13 @@ test('wide student details align profile fields, attendance and notes', async ({
     if (ar) expect(editBounds.x + editBounds.width).toBeLessThan(titleBounds.x)
     else expect(editBounds.x).toBeGreaterThan(titleBounds.x + titleBounds.width)
     await page.setViewportSize({ width: 320, height: 844 })
+    for (const control of [sessionDate, excused]) {
+      const bounds = await control.boundingBox()
+      if (!bounds) throw new Error('Student attendance control is hidden')
+      expect(bounds.height).toBeGreaterThanOrEqual(44)
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
+    }
     for (const [label, action] of [
       [ar ? 'الحضور' : 'Attendance', attendance],
       [ar ? 'ملاحظات الطالب' : 'Student notes', note],
@@ -892,7 +902,13 @@ test('attendance displays full student names with compact group and teacher deta
         if (ar) expect(bounds.x + bounds.width).toBeLessThanOrEqual(titleBox.x)
         else expect(bounds.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width)
       }
-      await expect(segments).toHaveCount(3)
+      await expect(segments).toHaveCount(2)
+      const present = await segments.first().boundingBox()
+      const absent = await segments.last().boundingBox()
+      if (!present || !absent) throw new Error('Attendance buttons are hidden')
+      const gap = ar ? present.x - absent.x - absent.width : absent.x - present.x - present.width
+      expect(gap).toBeGreaterThanOrEqual(4)
+      expect(gap).toBeLessThanOrEqual(8)
       for (const control of [...(await segments.all()), correct]) {
         const bounds = await control.boundingBox()
         if (!bounds) throw new Error('Attendance row control is hidden')
@@ -911,7 +927,7 @@ test('attendance displays full student names with compact group and teacher deta
     await expect(table.locator('tbody tr')).toHaveCount(1)
     await expect(name).toBeVisible()
     await expect(rowTeacher).toBeVisible()
-    await expect(segments).toHaveCount(3)
+    await expect(segments).toHaveCount(2)
     await search.clear()
     await search.blur()
   }

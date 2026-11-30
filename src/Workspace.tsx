@@ -4,6 +4,7 @@ import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
+import { Toggle } from '@base-ui/react/toggle'
 import { GroupedRoster } from './GroupedRoster'
 import { RowActions } from './RowActions'
 import { PhoneNumber } from './PhoneNumber'
@@ -436,6 +437,47 @@ function Notebook({
     ledger.invalidSnapshot ||
     ledger.offlineExpired ||
     (ledger.offline && !ledger.offlinePrepared)
+  const studentPendingMark = sessionMarks[sessionKey]?.[query.student]
+  async function markAttendance(studentId: string, status: Status | null) {
+    const enrollment = activeEnrollments.find((entry) => entry.studentId === studentId)
+    if (!enrollment) return false
+    const date = query.date
+    const mark = { status }
+    const observed = sessionMarks[sessionKey]?.[studentId]
+      ? undefined
+      : (scopedProjection.attendanceVersions.get(
+          attendanceScopeKey({ studentId, enrollmentId: enrollment.id, date }),
+        )?.event.id ?? null)
+    setSessionMarks((previous) => ({
+      ...previous,
+      [sessionKey]: { ...previous[sessionKey], [studentId]: mark },
+    }))
+    // Keep local commits in tap order, including taps across sessions.
+    const save = attendanceSaves.current.then(async () => {
+      const saved = await ledger.save(
+        [
+          {
+            kind: 'attendance',
+            studentId,
+            enrollmentId: enrollment.id,
+            date,
+            status,
+          },
+        ],
+        observed,
+      )
+      setSessionMarks((previous) => {
+        const marks = previous[sessionKey]
+        if (marks?.[studentId] !== mark) return previous
+        const remaining = { ...marks }
+        delete remaining[studentId]
+        return { ...previous, [sessionKey]: remaining }
+      })
+      return saved
+    })
+    attendanceSaves.current = save.then(() => undefined)
+    return save
+  }
   if (!ledger.loaded || !preference.ready)
     return ledger.offlineExpired || ledger.error ? (
       <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
@@ -856,6 +898,21 @@ function Notebook({
             save={ledger.save}
             saveStudentProfile={ledger.saveStudentProfile}
             date={query.date}
+            attendanceStatus={
+              studentPendingMark
+                ? studentPendingMark.status
+                : (scopedProjection.attendance.find(
+                    ({ value }) => value.studentId === query.student && value.date === query.date,
+                  )?.value.status ?? null)
+            }
+            canMarkAttendance={
+              access.canWrite &&
+              !!selectedCourse?.open &&
+              !!ledger.roster.find((student) => student.studentId === query.student)?.active &&
+              activeEnrollments.some((entry) => entry.studentId === query.student)
+            }
+            attendanceDisabled={disabled}
+            onMarkAttendance={markAttendance}
             administrator={administrator}
             userId={userId}
             onBack={returnToList}
@@ -980,48 +1037,7 @@ function Notebook({
               <AttendanceView
                 key={`${query.date}:${query.course}`}
                 pendingMarks={sessionMarks[sessionKey] ?? {}}
-                onMark={async (studentId, status) => {
-                  const enrollment = activeEnrollments.find(
-                    (entry) => entry.studentId === studentId,
-                  )
-                  if (!enrollment) return false
-                  const date = query.date
-                  const mark = { status }
-                  const observed = sessionMarks[sessionKey]?.[studentId]
-                    ? undefined
-                    : (scopedProjection.attendanceVersions.get(
-                        attendanceScopeKey({ studentId, enrollmentId: enrollment.id, date }),
-                      )?.event.id ?? null)
-                  setSessionMarks((previous) => ({
-                    ...previous,
-                    [sessionKey]: { ...previous[sessionKey], [studentId]: mark },
-                  }))
-                  // Keep local commits in tap order, including taps across sessions.
-                  const save = attendanceSaves.current.then(async () => {
-                    const saved = await ledger.save(
-                      [
-                        {
-                          kind: 'attendance',
-                          studentId,
-                          enrollmentId: enrollment.id,
-                          date,
-                          status,
-                        },
-                      ],
-                      observed,
-                    )
-                    setSessionMarks((previous) => {
-                      const marks = previous[sessionKey]
-                      if (marks?.[studentId] !== mark) return previous
-                      const remaining = { ...marks }
-                      delete remaining[studentId]
-                      return { ...previous, [sessionKey]: remaining }
-                    })
-                    return saved
-                  })
-                  attendanceSaves.current = save.then(() => undefined)
-                  return save
-                }}
+                onMark={markAttendance}
                 enrollments={activeEnrollments}
                 courseSelected={!!query.course}
                 courseName={selectedCourse?.name}
@@ -1129,6 +1145,10 @@ function StudentDetails({
   saveStudentProfile,
   date,
   administrator,
+  attendanceStatus,
+  canMarkAttendance,
+  attendanceDisabled,
+  onMarkAttendance,
   userId,
   onBack,
   backLabel,
@@ -1150,6 +1170,10 @@ function StudentDetails({
   saveStudentProfile: SaveStudentProfile
   date: string
   administrator: boolean
+  attendanceStatus: Status | null
+  canMarkAttendance: boolean
+  attendanceDisabled: boolean
+  onMarkAttendance: (studentId: string, status: Status | null) => Promise<boolean>
 }) {
   const { t, language } = useLanguage()
   const ar = language === 'ar'
@@ -1409,6 +1433,32 @@ function StudentDetails({
               </button>
             )}
           </header>
+          {canMarkAttendance && (
+            <div className="student-attendance-mark">
+              <label>
+                {t('Session date')}
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(event) => {
+                    if (event.target.value) setQuery({ date: event.target.value })
+                  }}
+                />
+              </label>
+              <Toggle
+                className="icon-button"
+                disabled={attendanceDisabled}
+                aria-label={t('excused')}
+                title={t('excused')}
+                pressed={attendanceStatus === 'excused'}
+                onPressedChange={(pressed) =>
+                  void onMarkAttendance(student.studentId, pressed ? 'excused' : null)
+                }
+              >
+                <CircleMinus size={20} aria-hidden="true" />
+              </Toggle>
+            </div>
+          )}
           {administrator && memberships.length > 0 && (
             <div className="student-course-results">
               <h3>{ar ? 'الحضور في الدورات' : 'Course attendance'}</h3>
