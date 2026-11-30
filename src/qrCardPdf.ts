@@ -72,7 +72,7 @@ export async function createQrCardPdf({
   canvas.height = 500
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas unavailable')
-  const logoScale = 180 / Math.max(logo.naturalWidth, logo.naturalHeight)
+  const logoScale = 330 / Math.max(logo.naturalWidth, logo.naturalHeight)
   const logoWidth = logo.naturalWidth * logoScale
   const logoHeight = logo.naturalHeight * logoScale
   const textWidth = width * 0.51
@@ -113,7 +113,7 @@ export async function createQrCardPdf({
     }
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
-    ctx.translate((canvas.width - logoWidth) / 2, (180 - logoHeight) / 2)
+    ctx.translate((canvas.width - logoWidth) / 2, (180 - logoHeight * heightCorrection) / 2)
     ctx.scale(1, heightCorrection)
     ctx.drawImage(logo, 0, 0, logoWidth, logoHeight)
     ctx.restore()

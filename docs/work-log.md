@@ -3308,3 +3308,7 @@ The local browser smoke passed in English at desktop width and Arabic at 320 px.
 ## 2026-11-30 14:20 Asia/Damascus (UTC+03:00) - Brand the QR cards
 
 Added the existing Ashbal mark and the requested Arabic heading above the name in the PDF and student-profile card. Checked the local export and profile in English and Arabic, including the rendered A4 card. Physical printing remains untested.
+
+## 2026-11-30 14:24 Asia/Damascus (UTC+03:00) - Enlarge the QR card logo
+
+Enlarged the logo in the local PDF and profile card while preserving its proportions.

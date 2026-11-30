@@ -97,7 +97,7 @@ export function StudentQrCard({
           )}
           {state.kind === 'ready' && matrix && (
             <div className="flex flex-col items-center gap-3 py-4">
-              <img src={brandAsset('mark-light.png')} alt="" className="h-14 w-14 object-contain" />
+              <img src={brandAsset('mark-light.png')} alt="" className="h-24 w-24 object-contain" />
               <p lang="ar" dir="rtl">
                 {qrCardTitle}
               </p>
