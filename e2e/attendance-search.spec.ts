@@ -203,7 +203,7 @@ for (const language of ['en', 'ar']) {
     )
     const initialRow = page.locator('tbody tr').filter({ has: attendance(names[0]) })
     await expect(initialRow.locator('td')).toHaveCount(2)
-    await expect(initialRow.getByRole('button')).toHaveCount(4)
+    await expect(attendance(names[0]).getByRole('button')).toHaveCount(2)
     if (!mobile) await expect(page.getByRole('columnheader')).toHaveCount(2)
     await expect(heading).toBeInViewport()
     if (mobile) await search.tap()
