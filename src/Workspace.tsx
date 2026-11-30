@@ -1,4 +1,5 @@
 import { DawnReport } from './DawnReport'
+import { QrScanner } from './QrScanner'
 import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
@@ -853,8 +854,18 @@ function Notebook({
             backLabel={studentBackLabel}
           />
         )}
+        {query.view === 'qr-scanner' && selectedCourse && !disabled && !ledger.offline && (
+          <QrScanner
+            userId={userId}
+            courseId={selectedCourse.id}
+            courseName={selectedCourse.name}
+            date={query.date}
+            onBack={() => returnToParent({ view: 'notebook', tab: 'attendance' })}
+          />
+        )}
         <div
           hidden={
+            query.view === 'qr-scanner' ||
             (query.view === 'courses' && !courseHistory) ||
             query.view === 'student' ||
             (courseHistory && !selectedCourse)
@@ -938,6 +949,18 @@ function Notebook({
                 </button>
               </section>
             )}
+            {tab === 'attendance' &&
+              query.course &&
+              !closedCourse &&
+              !disabled &&
+              !ledger.offline && (
+                <button
+                  className="secondary mb-3"
+                  onClick={() => openChildView({ view: 'qr-scanner' })}
+                >
+                  {language === 'ar' ? 'ماسح الحضور' : 'Attendance scanner'}
+                </button>
+              )}
             {tab === 'attendance' && query.course && !closedCourse && (
               <AttendanceView
                 key={`${query.date}:${query.course}`}

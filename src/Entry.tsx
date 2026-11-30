@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react'
 import { z } from 'zod'
 import { App } from './App'
+import { LanguageProvider } from './i18n'
+import { QrStation } from './QrScanner'
 import { sanitizedSearch } from './queryState'
 
 const DraftGallery = lazy(() =>
@@ -30,6 +32,12 @@ window.addEventListener('hashchange', () => {
 })
 
 export function ApplicationEntry() {
+  if (window.location.pathname === '/attendance-station')
+    return (
+      <LanguageProvider>
+        <QrStation />
+      </LanguageProvider>
+    )
   if (!design) return <App />
   return (
     <Suspense

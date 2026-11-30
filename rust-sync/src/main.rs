@@ -36,6 +36,9 @@ mod oauth_grant;
 mod oauth_private_jwt;
 mod production_db;
 mod public_attendance;
+mod qr_cards;
+mod qr_scan;
+mod qr_sessions;
 mod roster_admin;
 mod session_identity;
 mod staff_reads;
@@ -243,7 +246,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     let address = listener.local_addr()?;
     let task = tokio::spawn(listen(database_url, io.clone()));
-    let mut app = Router::new().merge(routes);
+    let mut app = Router::new()
+        .merge(routes)
+        .merge(qr_sessions::router(pool.clone(), origin.clone(), secret.clone()));
     let oauth_routes = oauth::router(
         pool.clone(),
         origin.parse()?,
@@ -330,7 +335,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 {
                     return StatusCode::NOT_FOUND.into_response();
                 }
-                let path = path.to_owned();
+                let path = if path == "/attendance-station" { "/" } else { path }.to_owned();
                 let method = request.method().clone();
                 let headers = request.into_parts().0.headers;
                 tokio::task::spawn_blocking(move || assets::serve(&root, &method, &path, &headers))
@@ -388,7 +393,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             gate(req, next, origin.clone(), shutdown.clone())
         }));
     println!("Listening on http://127.0.0.1:{}", address.port());
-    axum::serve(listener, app)
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
             task.abort();

@@ -1,0 +1,442 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { z } from 'zod'
+import { QrCamera } from './QrCamera'
+import { accountFetch } from './accountRequest'
+import { useLanguage } from './useLanguage'
+import './qr-scanner.css'
+
+const statusSchema = z.object({
+  courseName: z.string(),
+  date: z.string(),
+  expiresAt: z.string(),
+  nextSequence: z.number().int().positive(),
+  paired: z.boolean().optional(),
+})
+const createSchema = z.object({
+  sessionId: z.string(),
+  expiresAt: z.string(),
+  pairingCode: z.string().optional(),
+})
+const resultSchema = z.object({
+  outcome: z.enum(['saved', 'already_present', 'already_marked', 'unavailable', 'ask_staff']),
+  studentName: z.string().optional(),
+  status: z.string().optional(),
+})
+
+type Status = z.infer<typeof statusSchema>
+type Result = z.infer<typeof resultSchema>
+class RequestError extends Error {
+  constructor(readonly status: number) {
+    super(String(status))
+  }
+}
+async function request(url: string, body?: object, userId?: string): Promise<unknown> {
+  const response = userId
+    ? await accountFetch(url, userId, body)
+    : await fetch(url, {
+        ...(body !== undefined
+          ? {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            }
+          : {}),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+      })
+  if (!response.ok) throw new RequestError(response.status)
+  return response.json()
+}
+export function QrScanner({
+  userId,
+  courseId,
+  courseName,
+  date,
+  onBack,
+}: {
+  userId: string
+  courseId: string
+  courseName: string
+  date: string
+  onBack: () => void
+}) {
+  return <Scanner userId={userId} course={{ courseId, courseName, date }} onBack={onBack} />
+}
+export function QrStation() {
+  return <Scanner />
+}
+function Scanner({
+  course,
+  userId,
+  onBack,
+}: {
+  course?: { courseId: string; courseName: string; date: string }
+  userId?: string
+  onBack?: () => void
+}) {
+  const { language, setLanguage } = useLanguage()
+  const ar = language === 'ar'
+  const station = !course
+  const [facing, setFacing] = useState<'user' | 'environment'>(station ? 'user' : 'environment')
+  const [active, setActive] = useState(false)
+  const [session, setSession] = useState('')
+  const [mode, setMode] = useState<'handheld' | 'mounted'>('handheld')
+  const [pairingCode, setPairingCode] = useState('')
+  const [code, setCode] = useState('')
+  const [info, setInfo] = useState<Status | null>(null)
+  const [result, setResult] = useState<Result | null>(null)
+  const [message, setMessage] = useState('')
+  const [retryAvailable, setRetryAvailable] = useState(false)
+  const sequence = useRef(1)
+  const pending = useRef<{ sequence: number; qr: string } | null>(null)
+  const inFlight = useRef(false)
+  const nextAllowed = useRef(0)
+  const paired = useRef(false)
+  const cardRemoved = useRef(false)
+  const endpoint = station ? '/attendance-station' : `/api/attendance/qr/sessions/${session}`
+  const check = useCallback(async () => {
+    const next = statusSchema.parse(
+      await request(station ? `${endpoint}/status` : endpoint, undefined, userId),
+    )
+    paired.current = true
+    setInfo(next)
+    setMessage('')
+    if (next.paired) setPairingCode('')
+    if (!pending.current) sequence.current = next.nextSequence
+  }, [endpoint, station, userId])
+  useEffect(() => {
+    if (!station && !session) return
+    let cancelled = false
+    const poll = async () => {
+      if (document.hidden) return
+      try {
+        await check()
+      } catch (error) {
+        if (station && error instanceof RequestError && error.status === 401 && !paired.current)
+          return
+        if (!cancelled) {
+          setActive(false)
+          if (error instanceof RequestError && [401, 403, 410].includes(error.status)) {
+            setInfo(null)
+            setResult(null)
+            pending.current = null
+            setRetryAvailable(false)
+          }
+          setMessage(
+            ar
+              ? 'انتهت الجلسة أو انقطع الاتصال. اطلب المساعدة.'
+              : 'Session unavailable or connection lost. Ask staff.',
+          )
+        }
+      }
+    }
+    void poll()
+    const timer = window.setInterval(poll, 15000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [station, session, check, ar])
+  useEffect(() => {
+    if (!station || !active || !('wakeLock' in navigator)) return
+    let released = false
+    let lock: WakeLockSentinel | undefined
+    void navigator.wakeLock
+      .request('screen')
+      .then((next) => {
+        if (released) {
+          void next.release()
+          return
+        }
+        lock = next
+        next.addEventListener('release', () => {
+          if (!released)
+            setMessage(
+              ar
+                ? 'أبقِ الشاشة نشطة ثم استأنف الكاميرا.'
+                : 'Keep the screen awake and resume the camera.',
+            )
+        })
+      })
+      .catch(() =>
+        setMessage(ar ? 'أبقِ الشاشة نشطة أثناء المسح.' : 'Keep the screen awake while scanning.'),
+      )
+    return () => {
+      released = true
+      void lock?.release()
+    }
+  }, [station, active, ar])
+  const send = async (item: { sequence: number; qr: string }, retry = false) => {
+    if (inFlight.current) return
+    inFlight.current = true
+    try {
+      const next = resultSchema.parse(await request(`${endpoint}/scan`, item, userId))
+      pending.current = null
+      setRetryAvailable(false)
+      sequence.current = item.sequence + 1
+      setResult(next)
+      // Time is read only after a scan response, never while rendering.
+      // oxlint-disable-next-line react/purity
+      nextAllowed.current = Date.now() + 1200
+      const deadline = nextAllowed.current
+      window.setTimeout(() => {
+        if (cardRemoved.current && nextAllowed.current === deadline) setResult(null)
+      }, 1200)
+      setMessage('')
+    } catch {
+      if (!retry) {
+        inFlight.current = false
+        return send(item, true)
+      }
+      setActive(false)
+      setRetryAvailable(true)
+      setMessage(
+        ar
+          ? 'انقطع الاتصال. اطلب المساعدة أو أعد المحاولة.'
+          : 'Connection lost. Ask staff or retry.',
+      )
+    } finally {
+      inFlight.current = false
+    }
+  }
+  const scan = (qr: string) => {
+    if (pending.current || inFlight.current || Date.now() < nextAllowed.current) return
+    cardRemoved.current = false
+    const item = { sequence: sequence.current, qr }
+    pending.current = item
+    void send(item)
+  }
+  async function start(mode: 'handheld' | 'mounted') {
+    if (!course) return
+    try {
+      const next = createSchema.parse(
+        await request(
+          '/api/attendance/qr/sessions',
+          { courseId: course.courseId, date: course.date, mode },
+          userId,
+        ),
+      )
+      setMode(mode)
+      setSession(next.sessionId)
+      setPairingCode(next.pairingCode ?? '')
+      setInfo({
+        courseName: course.courseName,
+        date: course.date,
+        expiresAt: next.expiresAt,
+        nextSequence: 1,
+      })
+      sequence.current = 1
+      if (mode === 'handheld') setActive(true)
+      setMessage('')
+    } catch {
+      setMessage(ar ? 'تعذر بدء الجلسة.' : 'Could not start session.')
+    }
+  }
+  async function pair() {
+    try {
+      await request('/attendance-station/pair', { code })
+      setCode('')
+      await check()
+      setMessage('')
+    } catch {
+      setMessage(ar ? 'تعذر الاقتران. تحقق من الرمز.' : 'Pairing failed. Check the code.')
+    }
+  }
+  async function resume() {
+    try {
+      await check()
+      setResult(null)
+      setActive(true)
+    } catch {
+      setMessage(ar ? 'تعذر استئناف الجلسة.' : 'Could not resume the session.')
+    }
+  }
+  async function end() {
+    setActive(false)
+    if (session) {
+      try {
+        await request(`${endpoint}/end`, {}, userId)
+      } catch {
+        setMessage(ar ? 'تعذر إنهاء المحطة.' : 'Could not end station.')
+        return
+      }
+    }
+    setSession('')
+    setPairingCode('')
+    setInfo(null)
+    setResult(null)
+    pending.current = null
+  }
+  const text =
+    result?.outcome === 'saved'
+      ? ar
+        ? 'تم تسجيل الحضور'
+        : 'Present saved'
+      : result?.outcome === 'already_present'
+        ? ar
+          ? 'الحضور مسجل مسبقاً'
+          : 'Already present'
+        : result?.outcome === 'already_marked'
+          ? ar
+            ? `الحضور مسجل: ${result.status ?? ''}`
+            : `Attendance already marked: ${result.status ?? ''}`
+          : ar
+            ? 'اطلب المساعدة من المشرف'
+            : 'Ask staff for help'
+  return (
+    <main
+      id="main-content"
+      className={station ? 'qr-scanner qr-station' : 'qr-scanner'}
+      dir={ar ? 'rtl' : 'ltr'}
+    >
+      <header>
+        <h1>
+          {station
+            ? ar
+              ? 'تسجيل الحضور الذاتي'
+              : 'Self-checkout'
+            : ar
+              ? 'ماسح الحضور'
+              : 'Attendance scanner'}
+        </h1>
+        {onBack && (
+          <button
+            className="secondary"
+            onClick={() => {
+              void end()
+              onBack()
+            }}
+          >
+            {ar ? 'العودة' : 'Back'}
+          </button>
+        )}
+      </header>
+      {station && !active && (
+        <div className="qr-controls">
+          <button onClick={() => setLanguage('ar')}>العربية</button>
+          <button onClick={() => setLanguage('en')}>English</button>
+        </div>
+      )}
+      {(info || course) && (
+        <p>
+          <strong>{info?.courseName ?? course?.courseName}</strong> · {info?.date ?? course?.date}
+        </p>
+      )}
+      {station && !info && (
+        <div className="qr-controls">
+          <label>
+            {ar ? 'رمز الإعداد' : 'Setup code'}{' '}
+            <input
+              value={code}
+              onChange={(event) => setCode(event.target.value.toUpperCase())}
+              maxLength={10}
+              autoComplete="off"
+            />
+          </label>
+          <button onClick={() => void pair()}>{ar ? 'اقتران' : 'Pair'}</button>
+        </div>
+      )}
+      {(!station || !active) && (
+        <div className="qr-controls">
+          <span>{ar ? 'الكاميرا' : 'Camera'}</span>
+          <button
+            aria-pressed={facing === 'environment'}
+            disabled={active}
+            onClick={() => setFacing('environment')}
+          >
+            {ar ? 'خلفية' : 'Rear'}
+          </button>
+          <button
+            aria-pressed={facing === 'user'}
+            disabled={active}
+            onClick={() => setFacing('user')}
+          >
+            {ar ? 'أمامية' : 'Front'}
+          </button>
+        </div>
+      )}
+      {active && (
+        <QrCamera
+          active
+          facing={facing}
+          onCode={scan}
+          onClear={() => {
+            cardRemoved.current = true
+            if (Date.now() >= nextAllowed.current && !pending.current) setResult(null)
+          }}
+          onError={() => {
+            setActive(false)
+            setMessage(
+              ar
+                ? 'تعذر فتح الكاميرا. تحقق من الإذن.'
+                : 'Camera unavailable. Check permission and try again.',
+            )
+          }}
+          onPause={() => {
+            setActive(false)
+            setMessage(ar ? 'استأنف الكاميرا للمتابعة.' : 'Resume the camera to continue.')
+          }}
+        />
+      )}
+      <p role="status" aria-live="polite">
+        {message ||
+          (result
+            ? `${text}${!station && result.studentName ? ` · ${result.studentName}` : ''}`
+            : ar
+              ? 'اعرض رمز البطاقة أمام الكاميرا'
+              : 'Show your QR code')}
+      </p>
+      <div className="qr-controls">
+        {course && !session && (
+          <>
+            <button className="primary" onClick={() => void start('handheld')}>
+              {ar ? 'بدء المسح' : 'Start scanning'}
+            </button>
+            <button onClick={() => void start('mounted')}>
+              {ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout'}
+            </button>
+          </>
+        )}
+        {!station && mode === 'mounted' && info?.paired && (
+          <p>{ar ? 'المحطة متصلة' : 'Station connected'}</p>
+        )}
+        {pairingCode && (
+          <p>
+            {ar ? 'رمز الإعداد' : 'Setup code'}: <strong>{pairingCode}</strong>
+          </p>
+        )}
+        {info && !pairingCode && !active && (station || mode === 'handheld') && (
+          <button className="primary" onClick={() => void resume()}>
+            {ar ? 'تشغيل الكاميرا' : 'Start camera'}
+          </button>
+        )}
+        {active && (
+          <button
+            onClick={() => {
+              setActive(false)
+              setResult(null)
+            }}
+          >
+            {ar ? 'إيقاف' : 'Stop'}
+          </button>
+        )}
+        {retryAvailable && !active && !station && (
+          <button onClick={() => pending.current && void send(pending.current, true)}>
+            {ar ? 'إعادة المحاولة' : 'Retry'}
+          </button>
+        )}
+        {session && (
+          <button onClick={() => void end()}>
+            {mode === 'mounted'
+              ? ar
+                ? 'إنهاء المحطة'
+                : 'End station'
+              : ar
+                ? 'إنهاء الجلسة'
+                : 'End session'}
+          </button>
+        )}
+      </div>
+    </main>
+  )
+}

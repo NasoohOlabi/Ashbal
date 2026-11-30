@@ -3288,3 +3288,9 @@ Masjid Attendance enrollment needs to create the roster record in Ashbal before 
 The owner shared a Telegram phone sign-in rejection that only addressed students and teachers. The Rust worker now names `/linkaccount` in the first prompt and in phone sign-in recovery, with browser approval and code instructions in English and Arabic. Administrator access still requires browser approval.
 
 The new polling regression reproduced the rejection with a synthetic contact and passed after the fix. All 16 native Telegram tests passed, including browser linking and student phone sign-in. `bun run verify:release` passed with 330 browser tests and eight environment-dependent skips. The bot tests used a simulated Telegram provider. The PR records Railway verification.
+
+## 2026-11-30 11:34 Asia/Damascus (UTC+03:00) - Test QR attendance locally
+
+The owner requested a local trial of student QR cards, course-first scanning and mounted self-checkout. Added card issuance, replacement and three print sizes, staff front/rear scanning, and a paired station with a fixed course and date. Scans preserve existing attendance and use the usual course enrollment and ledger rules.
+
+Local Compose migrated and served the Rust web app and Vite. An authenticated smoke run covered stable issuance, rotation and exact retries, withdrawal denial, automatic enrollment, preserved Absent marks, station redaction and remote revocation. Chromium downloaded all three card sizes and checked exact PDF dimensions. A mounted browser decoded a rendered wallet card from a simulated camera stream and stopped after remote End. `bun run verify` passed with 159 tests and 18 environment-dependent skips. The Rust suite reported 51 passes. Physical devices and printed stock remain unverified. The selective QR backup fields round-tripped in an isolated database. Full-migration selective restore hit the existing imported-roster group and course conflict. Delivery is local only.
