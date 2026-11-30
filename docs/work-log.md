@@ -3304,3 +3304,7 @@ The local trial now defaults to Economy cards. Verified the download controls, e
 The owner asked to remove the QR buttons from the Students toolbar and name-based attendance, use the existing tab navigation, and separate bulk exports from individual cards. Manage QR Codes exports by active roster, course enrollment, or roster group. The QR tab opens the scanner, and each active student profile has an administrator QR icon that displays the same code used for printing.
 
 The local browser smoke passed in English at desktop width and Arabic at 320 px. It exercised all three bulk scopes, using a synthetic group assignment in the browser fixture, and compared the profile code with the export. Browser Back returned from QR to the name-based session. The trial remains local.
+
+## 2026-11-30 14:20 Asia/Damascus (UTC+03:00) - Brand the QR cards
+
+Added the existing Ashbal mark and the requested Arabic heading above the name in the PDF and student-profile card. Checked the local export and profile in English and Arabic, including the rendered A4 card. Physical printing remains untested.

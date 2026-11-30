@@ -4,6 +4,8 @@ import QRCode from 'qrcode'
 import { useRef, useState } from 'react'
 import { z } from 'zod'
 import { request } from './neon'
+import { brandAsset } from './brand/assets'
+import { qrCardTitle } from './qrCardPdf'
 
 const responseSchema = z.object({
   cards: z.array(
@@ -71,7 +73,7 @@ export function StudentQrCard({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Popup
-          className="fixed left-1/2 top-1/2 z-50 w-[min(90vw,24rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl bg-white p-6 text-slate-900 shadow-xl"
+          className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[min(90vw,24rem)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl bg-white p-6 text-slate-900 shadow-xl"
           dir={ar ? 'rtl' : 'ltr'}
         >
           <div className="flex items-center justify-between gap-4">
@@ -95,6 +97,10 @@ export function StudentQrCard({
           )}
           {state.kind === 'ready' && matrix && (
             <div className="flex flex-col items-center gap-3 py-4">
+              <img src={brandAsset('mark-light.png')} alt="" className="h-14 w-14 object-contain" />
+              <p lang="ar" dir="rtl">
+                {qrCardTitle}
+              </p>
               <p className="font-semibold">{state.name}</p>
               <svg
                 role="img"

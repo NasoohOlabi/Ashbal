@@ -1,5 +1,9 @@
 ﻿import QRCode from 'qrcode'
 
+import { brandAsset } from './brand/assets'
+
+export const qrCardTitle = 'دورة الناشئة في جامع البوطي'
+
 export type QrCard = { studentId: string; name: string; qr: string }
 export type QrCardSize = 'economy' | 'wallet' | 'compact' | 'large'
 export type QrCardPaper = 'a4' | 'letter' | 'card'
@@ -54,15 +58,33 @@ export async function createQrCardPdf({
     (a, b) =>
       a.name.localeCompare(b.name, ar ? 'ar' : 'en') || a.studentId.localeCompare(b.studentId),
   )
-  await document.fonts.load(
-    '600 36px "Ashbal Plex Arabic"',
-    sorted.map((card) => card.name).join(' '),
-  )
+  const logo = new Image()
+  logo.src = brandAsset('mark-light.png')
+  await Promise.all([
+    logo.decode(),
+    document.fonts.load(
+      '600 36px "Ashbal Plex Arabic"',
+      `${qrCardTitle} ${sorted.map((card) => card.name).join(' ')}`,
+    ),
+  ])
   const canvas = document.createElement('canvas')
   canvas.width = 900
   canvas.height = 500
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas unavailable')
+  const logoScale = 180 / Math.max(logo.naturalWidth, logo.naturalHeight)
+  const logoWidth = logo.naturalWidth * logoScale
+  const logoHeight = logo.naturalHeight * logoScale
+  const textWidth = width * 0.51
+  const textHeight = height * 0.82
+  const heightCorrection = (canvas.height * textWidth) / (canvas.width * textHeight)
+  const drawText = (text: string, baseline: number) => {
+    ctx.save()
+    ctx.translate(canvas.width / 2, baseline)
+    ctx.scale(1, heightCorrection)
+    ctx.fillText(text, 0, 0, 820)
+    ctx.restore()
+  }
   const perPage = columns * rows
   const left = (pageWidth - (columns * width + (columns - 1) * 4)) / 2
   const top = (pageHeight - (rows * height + (rows - 1) * 4)) / 2
@@ -90,14 +112,19 @@ export async function createQrCardPdf({
         }
     }
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.direction = ar ? 'rtl' : 'ltr'
-    ctx.textAlign = ar ? 'right' : 'left'
+    ctx.save()
+    ctx.translate((canvas.width - logoWidth) / 2, (180 - logoHeight) / 2)
+    ctx.scale(1, heightCorrection)
+    ctx.drawImage(logo, 0, 0, logoWidth, logoHeight)
+    ctx.restore()
+    ctx.direction = 'rtl'
+    ctx.textAlign = 'center'
     ctx.fillStyle = '#414a2e'
-    ctx.font = '600 48px "Ashbal Plex Arabic", sans-serif'
-    const textX = ar ? 860 : 40
-    ctx.fillText(ar ? 'أشبال' : 'Ashbal', textX, 100, 820)
+    ctx.font = '600 68px "Ashbal Plex Arabic", sans-serif'
+    drawText(qrCardTitle, 260)
+    ctx.direction = ar ? 'rtl' : 'ltr'
     ctx.fillStyle = '#24281b'
-    ctx.font = '600 52px "Ashbal Plex Arabic", sans-serif'
+    ctx.font = '600 76px "Ashbal Plex Arabic", sans-serif'
     const words = card.name.trim().split(/\s+/)
     const lines: string[] = []
     for (const word of words) {
@@ -106,16 +133,16 @@ export async function createQrCardPdf({
         lines[lines.length - 1] = `${line} ${word}`
       else lines.push(word)
     }
-    const lineHeight = Math.min(62, 300 / Math.max(lines.length, 1))
-    ctx.font = `600 ${Math.min(52, lineHeight * 0.8)}px "Ashbal Plex Arabic", sans-serif`
-    lines.forEach((line, lineIndex) => ctx.fillText(line, textX, 180 + lineIndex * lineHeight, 820))
+    const lineHeight = Math.min(88, 150 / lines.length)
+    ctx.font = `600 ${Math.min(76, lineHeight * 0.9)}px "Ashbal Plex Arabic", sans-serif`
+    lines.forEach((line, lineIndex) => drawText(line, 350 + lineIndex * lineHeight))
     pdf.addImage(
       canvas.toDataURL('image/png'),
       'PNG',
       x + width * (ar ? 0.44 : 0.05),
-      y + height * 0.19,
-      width * 0.51,
-      height * 0.62,
+      y + height * 0.09,
+      textWidth,
+      textHeight,
     )
     const matrix = QRCode.create(card.qr, { errorCorrectionLevel: 'M' }).modules
     const qrSize = size === 'wallet' ? 27 : size === 'large' ? 32 : 24
