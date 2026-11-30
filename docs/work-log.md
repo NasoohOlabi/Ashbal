@@ -3288,3 +3288,9 @@ Masjid Attendance enrollment needs to create the roster record in Ashbal before 
 The owner shared a Telegram phone sign-in rejection that only addressed students and teachers. The Rust worker now names `/linkaccount` in the first prompt and in phone sign-in recovery, with browser approval and code instructions in English and Arabic. Administrator access still requires browser approval.
 
 The new polling regression reproduced the rejection with a synthetic contact and passed after the fix. All 16 native Telegram tests passed, including browser linking and student phone sign-in. `bun run verify:release` passed with 330 browser tests and eight environment-dependent skips. The bot tests used a simulated Telegram provider. The PR records Railway verification.
+
+## 2026-11-30 05:47 Asia/Damascus (UTC+03:00) - Reduce padding in the mobile attendance date field
+
+The owner asked for less padding around the date beside student search. Removed the phone field's horizontal padding and reduced its vertical padding to 4px while keeping a minimum 44px touch target.
+
+The focused Chromium checks covered date changes in English and Arabic on desktop and phones. At 320px, 390px and 430px, the native date and calendar control fit inside the field. Physical device rendering remains unverified.
