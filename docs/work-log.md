@@ -3298,3 +3298,9 @@ Local Compose migrated and served the Rust web app and Vite. An authenticated sm
 ## 2026-11-30 13:30 Asia/Damascus (UTC+03:00) - Pack QR cards on A4
 
 The local trial now defaults to Economy cards. Verified the download controls, exact A4 page size, and 18 cut-out cards on one rendered sheet. Wallet, Compact, Large, Letter and individual pages remain available. Physical print and scanning were not tested.
+
+## 2026-11-30 13:48 Asia/Damascus (UTC+03:00) - Move QR workflows into sub-tabs
+
+The owner asked to remove the QR buttons from the Students toolbar and name-based attendance, use the existing tab navigation, and separate bulk exports from individual cards. Manage QR Codes exports by active roster, course enrollment, or roster group. The QR tab opens the scanner, and each active student profile has an administrator QR icon that displays the same code used for printing.
+
+The local browser smoke passed in English at desktop width and Arabic at 320 px. It exercised all three bulk scopes, using a synthetic group assignment in the browser fixture, and compared the profile code with the export. Browser Back returned from QR to the name-based session. The trial remains local.

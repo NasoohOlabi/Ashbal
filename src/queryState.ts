@@ -66,7 +66,7 @@ export function useQueryState() {
     to: z.iso.date().safeParse(query.get('to')).data ?? today(),
     q: query.get('q') ?? '',
     adminStudentSearch: query.get('adminStudentSearch') ?? '',
-    qrSearch: query.get('qrSearch') ?? '',
+    qrScope: z.enum(['all', 'group', 'course']).catch('all').parse(query.get('qrScope')),
     qrGroup: query.get('qrGroup') ?? '',
     qrCourse: z.uuid().safeParse(query.get('qrCourse')).data ?? '',
     group: query.get('group') ?? '',
@@ -126,7 +126,7 @@ const allowedKeys = new Set([
   'to',
   'q',
   'adminStudentSearch',
-  'qrSearch',
+  'qrScope',
   'qrGroup',
   'qrCourse',
   'group',
@@ -205,7 +205,7 @@ export function queryHref(values: Record<string, string>) {
     else query.delete(key)
   }
   if (query.get('settingsSection') !== 'qr-cards') {
-    for (const key of ['qrSearch', 'qrGroup', 'qrCourse']) query.delete(key)
+    for (const key of ['qrScope', 'qrGroup', 'qrCourse']) query.delete(key)
   }
   const search = query.toString()
   return window.location.pathname + (search ? `?${search}` : '')

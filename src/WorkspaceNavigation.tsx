@@ -58,6 +58,7 @@ export function WorkspaceNavigation({
       : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
   const notebookCourse =
     query.view === 'notebook' ||
+    query.view === 'qr-scanner' ||
     query.view === 'history' ||
     query.view === 'student' ||
     query.view === 'memorization' ||
@@ -79,6 +80,7 @@ export function WorkspaceNavigation({
     ['settings', 'administration', 'history', 'telegram', 'invitation-message'].includes(query.view)
   const notebookActive =
     query.view === 'notebook' ||
+    query.view === 'qr-scanner' ||
     (studentSubview && !query.courseView) ||
     (memorization && !courseMemorization)
   const courseNumber = courseName?.match(

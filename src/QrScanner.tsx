@@ -52,15 +52,13 @@ export function QrScanner({
   courseId,
   courseName,
   date,
-  onBack,
 }: {
   userId: string
   courseId: string
   courseName: string
   date: string
-  onBack: () => void
 }) {
-  return <Scanner userId={userId} course={{ courseId, courseName, date }} onBack={onBack} />
+  return <Scanner userId={userId} course={{ courseId, courseName, date }} />
 }
 export function QrStation() {
   return <Scanner />
@@ -68,11 +66,9 @@ export function QrStation() {
 function Scanner({
   course,
   userId,
-  onBack,
 }: {
   course?: { courseId: string; courseName: string; date: string }
   userId?: string
-  onBack?: () => void
 }) {
   const { language, setLanguage } = useLanguage()
   const ar = language === 'ar'
@@ -94,6 +90,15 @@ function Scanner({
   const paired = useRef(false)
   const cardRemoved = useRef(false)
   const endpoint = station ? '/attendance-station' : `/api/attendance/qr/sessions/${session}`
+  const openSession = useRef('')
+  useEffect(() => {
+    return () => {
+      const id = openSession.current
+      if (userId && id) {
+        void request(`/api/attendance/qr/sessions/${id}/end`, {}, userId).catch(() => {})
+      }
+    }
+  }, [userId])
   const check = useCallback(async () => {
     const next = statusSchema.parse(
       await request(station ? `${endpoint}/status` : endpoint, undefined, userId),
@@ -217,6 +222,7 @@ function Scanner({
         ),
       )
       setMode(mode)
+      openSession.current = next.sessionId
       setSession(next.sessionId)
       setPairingCode(next.pairingCode ?? '')
       setInfo({
@@ -261,6 +267,7 @@ function Scanner({
         return
       }
     }
+    openSession.current = ''
     setSession('')
     setPairingCode('')
     setInfo(null)
@@ -283,9 +290,10 @@ function Scanner({
           : ar
             ? 'اطلب المساعدة من المشرف'
             : 'Ask staff for help'
+  const Container = station ? 'main' : 'section'
   return (
-    <main
-      id="main-content"
+    <Container
+      id={station ? 'main-content' : undefined}
       className={station ? 'qr-scanner qr-station' : 'qr-scanner'}
       dir={ar ? 'rtl' : 'ltr'}
     >
@@ -299,17 +307,6 @@ function Scanner({
               ? 'ماسح الحضور'
               : 'Attendance scanner'}
         </h1>
-        {onBack && (
-          <button
-            className="secondary"
-            onClick={() => {
-              void end()
-              onBack()
-            }}
-          >
-            {ar ? 'العودة' : 'Back'}
-          </button>
-        )}
       </header>
       {station && !active && (
         <div className="qr-controls">
@@ -437,6 +434,6 @@ function Scanner({
           </button>
         )}
       </div>
-    </main>
+    </Container>
   )
 }

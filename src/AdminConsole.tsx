@@ -298,9 +298,7 @@ export function AdminConsole({
             }
           >
             {!studentFormOpen && !inviting && !query.account && (
-              <SettingsNavigation
-                current={selectedSection === 'qr-cards' ? 'students' : selectedSection}
-              />
+              <SettingsNavigation current={selectedSection} />
             )}
           </WorkspacePageHeader>
         )}
@@ -411,7 +409,6 @@ export function AdminConsole({
                 enrollments={ledger.enrollments}
                 userId={userId}
                 ar={ar}
-                close={() => returnToParent({ settingsSection: 'students' })}
               />
             )}
             {selectedSection === 'qr-cards' && offline && <p role="status">{connectionRequired}</p>}
@@ -419,14 +416,6 @@ export function AdminConsole({
               <section className="panel role-section">
                 {showStudentTable && (
                   <div className="role-students-list-tools mb-4">
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={offline}
-                      onClick={() => openChildView({ settingsSection: 'qr-cards' })}
-                    >
-                      {ar ? 'بطاقات الحضور' : 'Attendance cards'}
-                    </button>
                     <TableToolbar
                       model={studentTable}
                       actions={

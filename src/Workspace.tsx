@@ -1,5 +1,6 @@
 import { DawnReport } from './DawnReport'
 import { QrScanner } from './QrScanner'
+import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
@@ -95,6 +96,8 @@ function notebookFocus(
   query: ReturnType<typeof useQueryState>,
   administrator: boolean,
 ): NotebookFocus | undefined {
+  if (administrator && query.view === 'settings' && query.settingsSection === 'qr-cards')
+    return { kind: 'catalog' }
   if (query.view === 'history' || (query.view === 'courses' && query.courseView === 'history'))
     return administrator
       ? { kind: 'history', course: query.course, student: query.student, before: query.before }
@@ -104,7 +107,7 @@ function notebookFocus(
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
     return { kind: 'catalog' }
   if (query.view === 'courses') return { kind: 'catalog' }
-  if (query.view !== 'notebook') return
+  if (query.view !== 'notebook' && query.view !== 'qr-scanner') return
   if (query.tab === 'summary' || (query.tab === 'roster' && query.course))
     return { kind: 'summary', course: query.course }
   if (query.tab === 'roster') return { kind: 'register' }
@@ -213,7 +216,11 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
             key={`${userId}:${account.role}:${account.id}`}
             neon={{ userId, teacher: account }}
             cached={cached}
-            notebookView={!administratorSettings || Boolean(newStudentCourse)}
+            notebookView={
+              !administratorSettings ||
+              Boolean(newStudentCourse) ||
+              (query.view === 'settings' && query.settingsSection === 'qr-cards')
+            }
             focus={notebookFocus(query, administrator)}
           >
             {content}
@@ -249,7 +256,8 @@ function Notebook({
   const settingsHistory = query.view === 'history' && administrator
   const courseHistory = query.view === 'courses' && query.courseView === 'history' && administrator
   const history = settingsHistory || courseHistory
-  const tab = history ? 'history' : query.tab
+  const qrAttendance = query.view === 'qr-scanner'
+  const tab = history ? 'history' : qrAttendance ? 'attendance' : query.tab
   const attendancePage = tab === 'attendance' || tab === 'summary'
   useEffect(() => {
     if (query.view === 'history') {
@@ -854,18 +862,8 @@ function Notebook({
             backLabel={studentBackLabel}
           />
         )}
-        {query.view === 'qr-scanner' && selectedCourse && !disabled && !ledger.offline && (
-          <QrScanner
-            userId={userId}
-            courseId={selectedCourse.id}
-            courseName={selectedCourse.name}
-            date={query.date}
-            onBack={() => returnToParent({ view: 'notebook', tab: 'attendance' })}
-          />
-        )}
         <div
           hidden={
-            query.view === 'qr-scanner' ||
             (query.view === 'courses' && !courseHistory) ||
             query.view === 'student' ||
             (courseHistory && !selectedCourse)
@@ -906,8 +904,8 @@ function Notebook({
               >
                 <button
                   type="button"
-                  aria-current={tab === 'attendance' ? 'page' : undefined}
-                  onClick={() => setQuery({ tab: 'attendance' }, true)}
+                  aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
+                  onClick={() => setQuery({ view: 'notebook', tab: 'attendance' }, true)}
                 >
                   {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
                 </button>
@@ -915,13 +913,42 @@ function Notebook({
                   type="button"
                   aria-label={t('Summary')}
                   aria-current={tab === 'summary' ? 'page' : undefined}
-                  onClick={() => setQuery({ tab: 'summary' }, true)}
+                  onClick={() => setQuery({ view: 'notebook', tab: 'summary' }, true)}
                 >
                   {language === 'ar'
                     ? '\u0645\u0644\u062e\u0635 \u0627\u0644\u062f\u0648\u0631\u0629'
                     : 'Course summary'}
                 </button>
+                {!disabled && !ledger.offline && (
+                  <a
+                    href={queryHref({ view: 'qr-scanner', tab: 'attendance' })}
+                    aria-current={qrAttendance ? 'page' : undefined}
+                    onClick={(event) => {
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                      event.preventDefault()
+                      setQuery({ view: 'qr-scanner', tab: 'attendance' }, true)
+                    }}
+                  >
+                    QR
+                  </a>
+                )}
               </WorkspaceSections>
+            )}
+            {qrAttendance && selectedCourse?.open && !disabled && !ledger.offline && (
+              <QrScanner
+                key={`${selectedCourse.id}:${query.date}`}
+                userId={userId}
+                courseId={selectedCourse.id}
+                courseName={selectedCourse.name}
+                date={query.date}
+              />
+            )}
+            {qrAttendance && selectedCourse?.open && (disabled || ledger.offline) && (
+              <p role="status" className="panel">
+                {language === 'ar'
+                  ? 'ماسح الحضور غير متاح حاليًا.'
+                  : 'The QR scanner is unavailable.'}
+              </p>
             )}
             {tab === 'attendance' && (!query.course || closedCourse) && (
               <section className="panel">
@@ -949,19 +976,7 @@ function Notebook({
                 </button>
               </section>
             )}
-            {tab === 'attendance' &&
-              query.course &&
-              !closedCourse &&
-              !disabled &&
-              !ledger.offline && (
-                <button
-                  className="secondary mb-3"
-                  onClick={() => openChildView({ view: 'qr-scanner' })}
-                >
-                  {language === 'ar' ? 'ماسح الحضور' : 'Attendance scanner'}
-                </button>
-              )}
-            {tab === 'attendance' && query.course && !closedCourse && (
+            {tab === 'attendance' && !qrAttendance && query.course && !closedCourse && (
               <AttendanceView
                 key={`${query.date}:${query.course}`}
                 pendingMarks={sessionMarks[sessionKey] ?? {}}
@@ -1211,6 +1226,14 @@ function StudentDetails({
           }
           actions={
             <>
+              {administrator && userId && !offline && student.active && (
+                <StudentQrCard
+                  key={student.studentId}
+                  studentId={student.studentId}
+                  userId={userId}
+                  ar={ar}
+                />
+              )}
               {(editInSettings || (userId && canWrite && !editing)) && (
                 <button
                   className="icon-button"
