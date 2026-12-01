@@ -3,6 +3,7 @@ import { AshbalLogo } from './brand/components'
 import { DawnAttendanceJourney } from './DawnAttendanceJourney'
 import { DawnCallouts } from './DawnCallouts'
 import { LanguageSwitch } from './i18n'
+import { checkForPwaUpdate, supportsPwaUpdates } from './pwa'
 import { useLanguage } from './useLanguage'
 import './home.css'
 
@@ -116,7 +117,14 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
     let active = true
     let request = 0
     let removeSessionListeners: (() => void) | undefined
+    let connectedUser: string | undefined
+    let releaseConnection: (() => void) | undefined
     const auth = import('./neon')
+    const disconnectSocket = () => {
+      releaseConnection?.()
+      releaseConnection = undefined
+      connectedUser = undefined
+    }
     const refreshSession = () => {
       const currentRequest = ++request
       setSignedIn(false)
@@ -125,20 +133,28 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
         .then(async ({ authClient, getAccount }) => {
           const { data } = await authClient.getSession({ query: { disableRefresh: true } })
           const userId = data?.user?.id
-          if (!active || request !== currentRequest || !userId) return
+          if (!active || request !== currentRequest) return
+          if (connectedUser !== userId) disconnectSocket()
+          if (!userId) return
           setSignedIn(true)
           const account = await getAccount(userId)
-          if (
-            active &&
-            request === currentRequest &&
-            account.role === 'administrator' &&
+          if (!active || request !== currentRequest) return
+          const canRead =
             account.canRead &&
-            !account.invitationProfile?.requiresSetup
-          ) {
-            setAdminUserId(userId)
-          }
+            !account.invitationProfile?.requiresSetup &&
+            (account.expiresAt === null || Date.parse(account.expiresAt) > Date.now())
+          if (canRead && account.role === 'administrator') setAdminUserId(userId)
+          if (!canRead) disconnectSocket()
+          if (!canRead || !supportsPwaUpdates() || connectedUser === userId) return
+          const { subscribeWorkspaceReconnect } = await import('./syncStream')
+          if (!active || request !== currentRequest) return
+          // Check the worker when the socket reconnects after a deployment closes the transport.
+          releaseConnection = subscribeWorkspaceReconnect(userId, checkForPwaUpdate)
+          connectedUser = userId
         })
-        .catch(() => {})
+        .catch(() => {
+          if (active && request === currentRequest) disconnectSocket()
+        })
     }
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) refreshSession()
@@ -176,6 +192,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
       .catch(() => {})
     return () => {
       active = false
+      disconnectSocket()
       window.removeEventListener('focus', refreshSession)
       window.removeEventListener('pageshow', restored)
       window.removeEventListener('online', refreshSession)

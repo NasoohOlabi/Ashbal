@@ -21,6 +21,21 @@ Use unique labels and compare on the same machine with the same container limits
 
 Use `$benchmark-ashbal` to run and interpret the benchmark and `$maintain-ashbal-benchmark` to update journeys and fixtures. See the [Wartaqi benchmark](https://github.com/NasoohOlabi/wartaqi/tree/6509547/scripts/performance) for the reference workflow.
 
+## Signed-in homepage deployment refresh
+
+Save a verification build at the baseline revision. After applying the candidate changes, build again and run the comparison from the checkout with this script.
+
+```powershell
+bun x --no-install vite build --mode verification --outDir .artifacts/deployment-baseline --emptyOutDir
+# Apply the candidate changes before this build.
+bun x --no-install vite build --mode verification --outDir .artifacts/deployment-candidate --emptyOutDir
+node --import tsx scripts/performance/deployment-sync.mjs .artifacts/deployment-baseline .artifacts/deployment-candidate > .artifacts/deployment-sync.json
+```
+
+Each of the three baseline and candidate samples uses a fresh Chromium context and synthetic signed-in session. The script measures when the homepage first shows **Go to app**, then repeats on a reload controlled by the service worker. It leaves the page idle for 35 seconds before switching the deployment on the same origin. The recovery timer ends when the new revision's script executes and **Go to app** is visible again. A timeout leaves the latency field empty. The default recovery window is 15 seconds. Use `--samples`, `--idle-ms` and `--recovery-ms` to change those settings for both builds.
+
+The JSON includes build fingerprints, uncompressed asset sizes, startup and recovery times, HTTP requests by route, WebSocket upgrades and WebSocket frames reported by Chromium. Cold counts include service-worker installation. Warm counts include three seconds after the signed-in homepage and its worker controller are ready, which captures Chromium's startup worker check. The candidate fails if any HTTP request occurs during the idle window or the new homepage misses the recovery window. Recovery counts stop when the new homepage is visible or the window ends. This loopback test measures the built browser code against synthetic API and Socket.IO responses. Asset sizes describe the build on disk. Carrier traffic, provider cost and Railway rollout latency require separate measurements.
+
 ## Browser audit and fixture maintenance
 
 The audit follows administrator, teacher and student actions through real Rust handlers and PostgreSQL, using synthetic browser accounts. It records individual journeys for roster, assignment, courses, membership, attendance and corrections, notes, memorization, course points and QR card export. Check `audit.mjs` for the exact assertions. Existing Playwright specs still cover controls and edge cases such as simulated native prompts. Physical cameras and sensors, external OAuth providers and Telegram delivery have their own verification paths.

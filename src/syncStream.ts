@@ -7,10 +7,12 @@ const websocketWaitMs = 2_000
 
 function startStream(userId: string) {
   const listeners = new Set<(hint?: unknown) => void>()
+  const reconnectListeners = new Set<() => void>()
   let socket: Socket | undefined
   let watchdog: number | undefined
   let connect = () => socket?.connect()
   let stopped = false
+  let hasConnected = false
   let lastRefreshRequested = 0
   const notify = (hint?: unknown) => {
     if (hint !== 'ledger') lastRefreshRequested = performance.now()
@@ -59,7 +61,11 @@ function startStream(userId: string) {
         client.io.on('open', clearWatchdog)
         client.io.on('error', clearWatchdog)
         client.io.on('reconnect_attempt', armWatchdog)
-        client.on('connect', notify)
+        client.on('connect', () => {
+          if (hasConnected) reconnectListeners.forEach((listener) => listener())
+          hasConnected = true
+          notify()
+        })
         client.on('workspace:changed', notify)
         connect = () => {
           if (!client.active) armWatchdog()
@@ -75,10 +81,12 @@ function startStream(userId: string) {
   return {
     userId,
     listeners,
+    reconnectListeners,
     stop() {
       if (stopped) return
       stopped = true
       listeners.clear()
+      reconnectListeners.clear()
       window.removeEventListener('focus', foreground)
       window.removeEventListener('online', online)
       document.removeEventListener('visibilitychange', foreground)
@@ -92,16 +100,37 @@ function startStream(userId: string) {
 
 let active: ReturnType<typeof startStream> | undefined
 
+function acquireStream(userId: string) {
+  if (active?.userId !== userId) {
+    active?.stop()
+    active = startStream(userId)
+  }
+  return active
+}
+
+function releaseUnusedStream(stream: ReturnType<typeof startStream>) {
+  if (active === stream && stream.listeners.size === 0 && stream.reconnectListeners.size === 0) {
+    stream.stop()
+    active = undefined
+  }
+}
+
+export function subscribeWorkspaceReconnect(userId: string, onReconnect: () => void) {
+  const stream = acquireStream(userId)
+  const listener = () => onReconnect()
+  stream.reconnectListeners.add(listener)
+  return () => {
+    stream.reconnectListeners.delete(listener)
+    releaseUnusedStream(stream)
+  }
+}
+
 export function subscribeWorkspaceChanges(
   userId: string,
   refresh: () => Promise<void> | void,
   options?: { skipLedger?: boolean },
 ): () => void {
-  if (active?.userId !== userId) {
-    active?.stop()
-    active = startStream(userId)
-  }
-  const stream = active
+  const stream = acquireStream(userId)
   let timer: number | undefined
   let running = false
   let trailing = false
@@ -135,9 +164,6 @@ export function subscribeWorkspaceChanges(
   return () => {
     stream.listeners.delete(schedule)
     window.clearTimeout(timer)
-    if (stream.listeners.size === 0 && active === stream) {
-      stream.stop()
-      active = undefined
-    }
+    releaseUnusedStream(stream)
   }
 }

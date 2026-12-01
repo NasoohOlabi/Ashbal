@@ -4,6 +4,8 @@ Check the **أشبال** wordmark and calligraphy on desktop and mobile home and
 
 The public homepage, sign-in and notebook screens have no development-release banner. `e2e/home.spec.ts` checks its absence in English/Arabic across page transitions and mobile overflow.
 
+`e2e/deployment-sync.spec.ts` switches a loopback origin between two service-worker revisions while an approved user stays on the homepage. Verify that socket reconnection loads the new homepage automatically, anonymous visits open no socket, and reconnecting to the same revision keeps the current page. `e2e/pwa.spec.ts` verifies that an unsaved notebook draft survives worker activation.
+
 `e2e/home.spec.ts` verifies that the homepage and sign-in default to light and Arabic in an English browser with a dark system theme. Explicit English and Dark choices survive reload even after the system theme changes.
 
 The public homepage places the wide **رجال الفجر** attendance journey under the introduction and course outline. At desktop widths, verify the timeline runs toward newer dates in the reading direction. At 320px and 390px, verify the dates run top to bottom with normal page scrolling, with no horizontal scrolling. As it enters view, the route reveals each new stop before students move. Verify that students stay at their last attended date, returning dots skip unrecorded stops, and the strongest green identifies students present on all three dates. Check the replay control and single-step navigation with reduced motion. Verify empty and unavailable status, the signed-in **Go to app** path, and the date and anonymous pattern-count response. `e2e/home.spec.ts`, `e2e/pwa.spec.ts` and `tests/rust-backend-parity.test.ts` cover these paths.
