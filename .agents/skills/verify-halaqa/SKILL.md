@@ -5,12 +5,29 @@ description: Verify the Halaqa notebook UI after attendance, note, roster, corre
 
 # Verify Halaqa
 
-Read root `AGENTS.md` and the affected entries in [features/README.md](features/README.md). Run from the repository root in PowerShell. Use synthetic data for recorded evidence; never record real identities, records or credentials.
+Read root `AGENTS.md` and the affected entries in [features/README.md](features/README.md). Run from the repository root in PowerShell. Use synthetic data for recorded evidence.
 
-1. Install dependencies with `bun install --frozen-lockfile`, configure hooks with `bun run setup:security`, and install Chromium with `bun x playwright install chromium` when needed.
-2. Run `bun run verify` and `bun run verify:ui`. The UI harness builds verification mode, launches its own preview on port 4173, and refuses to reuse an existing server. If that port is occupied, preserve the process and set `$env:PLAYWRIGHT_PORT='4273'` before running.
-3. Drive the affected user controls and assert resulting state and side effects described in the feature map. The historically named `e2e/neon.spec.ts` and `e2e/roles.spec.ts` intercept synthetic same-origin `/api/auth` and `/api` routes; they do not contact live Auth. Preserve synthetic `.artifacts/playwright-report/`, test results and relevant screenshots. Do not claim native installation from simulated prompt tests.
-4. For real local sessions, run the [Compose stack](../../../README.md#run-it-locally) with its separate PostgreSQL database. `TEST_RAILWAY_DATABASE_URL` enables `tests/railway-integration.test.ts` against a migrated disposable database only. Live provider checks use synthetic accounts and records, disable tracing and clean up fixtures. See [Railway setup](../../../docs/railway-setup.md).
-5. Confirm the report and artifact checks passed. Playwright tears down its preview and contexts; after interruption stop only processes started by this run and preserve evidence. Report failures and any unverified live or physical-device behavior.
+## Launch and diagnose
+
+1. Install locked dependencies with `bun install --frozen-lockfile`. Install Chromium with `bun x --no-install playwright install chromium` when needed. Run `bun run verify` for repository changes.
+2. Launch one synthetic session at a time with a unique evidence label. Omit `-Spec` and `-Grep` for the whole suite.
+
+   ```powershell
+   ./.agents/skills/verify-halaqa/drive.ps1 -Label attendance-check -Spec e2e/notebook.spec.ts,e2e/summary.spec.ts
+   ```
+
+   The launcher uses `bun run verify:ui`, selects a free loopback port by default and clears database and Rust binary overrides for its child processes. Playwright builds verification mode, waits for its preview URL and refuses to reuse an existing server. Use `-Port` to select a specific free port.
+
+## Drive and preserve evidence
+
+1. Use the controls and assert the resulting state and side effects in the feature map. The historical `neon` and `roles` browser specs intercept synthetic same-origin Auth and API routes. Simulated install prompts, cameras and emulated phones cover browser behavior.
+2. Check `.artifacts/verification/<label>/run.log`, `report.json` and `html/index.html`. The JSON report distinguishes passing, failed and skipped cases. Check coverage for the requested features and projects. Specs that write screenshots to fixed paths may replace those files on a rerun. Copy any screenshots needed as evidence into the run directory.
+3. Before retrying a failed drive, inspect its log and report. Check that the run's preview port was released. If it is still listening, identify the process and stop it only if this run started it. Keep the original evidence and use a fresh label and browser state. After a successful retry, confirm both runs' evidence remains readable.
+
+## Run database and provider checks
+
+Use the [Compose stack](../../../README.md#run-it-locally) or the [Docker performance lab](../../../scripts/performance/README.md) for a disposable PostgreSQL database and real local Rust handlers. For database-backed suites, run the commands listed in the feature map directly with their required `TEST_RAILWAY_DATABASE_URL` and Rust binary variables. The synthetic launcher clears those variables by design.
+
+Live provider checks use synthetic accounts and records with tracing off and fixture cleanup. See [Railway setup](../../../docs/railway-setup.md). Record the attempted route and prerequisite for any skipped provider or native-device path.
 
 `bun run verify:release` adds formatting, security/history, browser and dependency checks before stable promotion. Synthetic browser and database checks do not prove live provider behavior.
