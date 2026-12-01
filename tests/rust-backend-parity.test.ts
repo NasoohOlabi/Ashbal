@@ -142,12 +142,6 @@ parity(
       expect(trend.status).toBe(200)
       expect(trend.headers.get('cache-control')).toBe('public, max-age=30')
       expect(await trend.json()).toEqual({ attendance: [{ date, present: 1 }] })
-      const publicJourney = `${rust.origin}/api/public/dawn-attendance-journey`
-      const journey = await fetch(publicJourney)
-      expect(journey.status).toBe(200)
-      expect(journey.headers.get('cache-control')).toBe('public, max-age=30')
-      const publicJourneyBody = JSON.stringify({ dates: [date], patterns: { '1': 1 } })
-      expect(await journey.text()).toBe(publicJourneyBody)
       const signIn = async (phone: string, userId: string, endpoint = origin) => {
         const response = await fetch(`${endpoint}/api/auth/sign-in/phone`, {
           method: 'POST',
@@ -190,7 +184,8 @@ parity(
 
       const adminJourney = `${rust.origin}/api/admin/dawn-attendance-journey`
       const journeyDetail = (id: string) => `${adminJourney}?studentId=${id}`
-      for (const url of [adminJourney, journeyDetail(studentId)]) {
+      const journeyExport = (days: number) => `${adminJourney}?exportDays=${days}`
+      for (const url of [adminJourney, journeyDetail(studentId), journeyExport(30)]) {
         expect((await fetch(url)).status).toBe(401)
         expect((await fetch(url, { headers: { ...admin, 'x-user-id': users[0] } })).status).toBe(
           401,
@@ -203,6 +198,17 @@ parity(
         'studentId=bad',
         `id=${studentId}`,
         `studentId=${studentId}&studentId=${studentId}`,
+        'exportDays=',
+        'exportDays=0',
+        'exportDays=31',
+        'exportDays=-1',
+        'exportDays=5.5',
+        'exportDays=5e0',
+        'exportDays=%2B5',
+        'exportDays=999999999999999999999',
+        'exportDays=6&exportDays=7',
+        `exportDays=6&studentId=${studentId}`,
+        `studentId=${studentId}&exportDays=6`,
       ]) {
         expect((await fetch(`${adminJourney}?${query}`, { headers: admin })).status).toBe(400)
       }
@@ -219,11 +225,13 @@ parity(
       expect(await detail.json()).toEqual({
         student: { name: 'Synthetic learner', group: 'Synthetic named group' },
       })
-      const publicWithStudentId = await fetch(`${publicJourney}?studentId=${studentId}`, {
-        headers: admin,
+      const initialExport = await fetch(journeyExport(30), { headers: admin })
+      expect(initialExport.status).toBe(200)
+      expect(initialExport.headers.get('cache-control')).toContain('no-store')
+      expect(await initialExport.json()).toEqual({
+        dates: [date],
+        patterns: { '1': 1 },
       })
-      expect(publicWithStudentId.status).toBe(200)
-      expect(await publicWithStudentId.text()).toBe(publicJourneyBody)
       await pool.query(
         'UPDATE app_accounts SET invitation_request_id = $2, invitation_requires_setup = true WHERE auth_user_id = $1',
         [users[1], uuid()],
@@ -254,7 +262,14 @@ parity(
         'INSERT INTO course_enrollments (id,course_id,student_id) SELECT gen_random_uuid(), $1, id FROM unnest($2::uuid[]) AS learner(id)',
         [publicCourseId, [...journeyStudents].reverse()],
       )
-      const latestDates = ['2026-11-22', '2026-11-23', '2026-11-24']
+      const latestDates = [
+        '2026-11-21',
+        '2026-11-22',
+        '2026-11-23',
+        '2026-11-24',
+        '2026-11-25',
+        '2026-11-26',
+      ]
       await pool.query(
         `INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id)
          SELECT gen_random_uuid(), $1, ce.student_id, 'Synthetic teacher', now(),
@@ -266,9 +281,33 @@ parity(
       const updatedSnapshot = await fetch(adminJourney, { headers: admin })
       expect(updatedSnapshot.status).toBe(200)
       expect(await updatedSnapshot.json()).toEqual({
-        dates: latestDates,
-        students: journeyStudents.map((id) => ({ id, pattern: '111' })),
+        dates: latestDates.slice(-5),
+        students: journeyStudents.map((id) => ({ id, pattern: '11111' })),
       })
+      for (const [days, expected] of [
+        [1, { dates: latestDates.slice(-1), patterns: { '1': 2 } }],
+        [6, { dates: latestDates, patterns: { '111111': 2 } }],
+        [30, { dates: [date, ...latestDates], patterns: { '0111111': 2, '1000000': 1 } }],
+      ] satisfies [number, object][]) {
+        const exported = await fetch(journeyExport(days), { headers: admin })
+        expect(exported.status).toBe(200)
+        expect(exported.headers.get('cache-control')).toContain('no-store')
+        expect(await exported.json()).toEqual(expected)
+      }
+      const publicJourney = `${rust.origin}/api/public/dawn-attendance-journey`
+      const publicJourneyBody = { dates: latestDates.slice(-5), patterns: { '11111': 2 } }
+      const cappedJourney = await fetch(`${publicJourney}?exportDays=30`, { headers: admin })
+      expect(cappedJourney.status).toBe(200)
+      expect(cappedJourney.headers.get('cache-control')).toBe('public, max-age=30')
+      expect(await cappedJourney.json()).toEqual(publicJourneyBody)
+      const anonymousJourney = await fetch(publicJourney)
+      expect(anonymousJourney.status).toBe(200)
+      expect(await anonymousJourney.json()).toEqual(publicJourneyBody)
+      const publicWithStudentId = await fetch(`${publicJourney}?studentId=${studentId}`, {
+        headers: admin,
+      })
+      expect(publicWithStudentId.status).toBe(200)
+      expect(await publicWithStudentId.json()).toEqual(publicJourneyBody)
       await expectHiddenJourneyStudent(studentId)
       const withoutGroup = await fetch(journeyDetail(journeyStudents[0]), { headers: admin })
       expect(withoutGroup.status).toBe(200)

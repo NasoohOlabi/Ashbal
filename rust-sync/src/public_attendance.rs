@@ -9,9 +9,16 @@ use deadpool_postgres::Pool;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
-use tokio_postgres::Row;
+use tokio_postgres::{Row, types::ToSql};
 
 const ACTIVE_ROSTER: &str = "ce.active AND s.active";
+const JOURNEY_DAYS: i64 = 5;
+
+pub(crate) enum AdminJourney {
+    Snapshot,
+    Student(String),
+    Export(i64),
+}
 
 // The selected course and eligible roster are fixed on the server. Reversals
 // have no enrollment ID, so match them to candidate marks by target ID.
@@ -85,7 +92,7 @@ fn trend_query() -> String {
 
 fn journey_window_ctes() -> String {
     let ctes = effective_attendance_ctes(ACTIVE_ROSTER);
-    // Validate ISO dates before taking the latest three. The ledger accepts
+    // Validate ISO dates before applying the limit. The ledger accepts
     // year 0000, which has the same leap cycle as 0400.
     format!(
         r#"{ctes}, present AS MATERIALIZED (
@@ -97,7 +104,7 @@ fn journey_window_ctes() -> String {
           CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END,
           'date'
       )
-    GROUP BY day COLLATE "C" ORDER BY day DESC LIMIT 3
+    GROUP BY day COLLATE "C" ORDER BY day DESC LIMIT $1
 ), selected_marks AS (
     SELECT p.enrollment_id, d.day FROM present p JOIN days d ON d.day = p.day
 )"#
@@ -134,10 +141,17 @@ SELECT jsonb_build_object(
 
 pub(crate) async fn admin_journey(
     tx: &tokio_postgres::Transaction<'_>,
-    student_id: Option<&str>,
+    query: AdminJourney,
 ) -> Result<Value, tokio_postgres::Error> {
     tx.batch_execute("SET LOCAL statement_timeout = '4s'")
         .await?;
+    let student_id = match query {
+        AdminJourney::Export(days) => {
+            return Ok(tx.query_one(&journey_query(), &[&days]).await?.get(0));
+        }
+        AdminJourney::Student(student_id) => Some(student_id),
+        AdminJourney::Snapshot => None,
+    };
     if let Some(student_id) = student_id {
         let ctes = journey_window_ctes();
         let row = tx
@@ -145,13 +159,13 @@ pub(crate) async fn admin_journey(
                 &format!(
                     "{ctes} SELECT s.name, g.name FROM students s
                      LEFT JOIN groups g ON g.id = s.group_id
-                     WHERE s.id = $1::text::uuid AND EXISTS (
+                     WHERE s.id = $2::text::uuid AND EXISTS (
                          SELECT 1 FROM selected_marks m
                          JOIN course_enrollments ce ON ce.id = m.enrollment_id
                          WHERE ce.student_id = s.id
                      )"
                 ),
-                &[&student_id],
+                &[&JOURNEY_DAYS, &student_id],
             )
             .await?;
         return Ok(json!({
@@ -175,7 +189,7 @@ pub(crate) async fn admin_journey(
                     ), '[]'::jsonb)
                 )"#
             ),
-            &[],
+            &[&JOURNEY_DAYS],
         )
         .await?;
     Ok(row.get(0))
@@ -281,7 +295,7 @@ struct CacheEntry {
 }
 
 pub(crate) async fn response(pool: &Pool, cache: &Cache) -> Response {
-    cached_response(pool, &cache.ranking, public_query, |rows| {
+    cached_response(pool, &cache.ranking, public_query, &[], |rows| {
         let attendance: Vec<_> = rows
             .iter()
             .map(|row| Score {
@@ -295,7 +309,7 @@ pub(crate) async fn response(pool: &Pool, cache: &Cache) -> Response {
 }
 
 pub(crate) async fn trend(pool: &Pool, cache: &Cache) -> Response {
-    cached_response(pool, &cache.trend, trend_query, |rows| {
+    cached_response(pool, &cache.trend, trend_query, &[], |rows| {
         let attendance: Vec<_> = rows.iter().filter_map(DayAttendance::from_row).collect();
         json!({"attendance": attendance})
     })
@@ -303,13 +317,21 @@ pub(crate) async fn trend(pool: &Pool, cache: &Cache) -> Response {
 }
 
 pub(crate) async fn journey(pool: &Pool, cache: &Cache) -> Response {
-    cached_response(pool, &cache.journey, journey_query, |rows| rows[0].get(0)).await
+    cached_response(
+        pool,
+        &cache.journey,
+        journey_query,
+        &[&JOURNEY_DAYS],
+        |rows| rows[0].get(0),
+    )
+    .await
 }
 
 async fn cached_response(
     pool: &Pool,
     cache: &Mutex<Option<CacheEntry>>,
     query: fn() -> String,
+    params: &[&(dyn ToSql + Sync)],
     project: fn(&[Row]) -> Value,
 ) -> Response {
     // ponytail: one refresh lock per public view; use a refresh worker if contention matters.
@@ -324,7 +346,7 @@ async fn cached_response(
             tx.batch_execute("SET LOCAL statement_timeout = '4s'")
                 .await
                 .map_err(|_| ())?;
-            let rows = tx.query(&query(), &[]).await.map_err(|_| ())?;
+            let rows = tx.query(&query(), params).await.map_err(|_| ())?;
             tx.commit().await.map_err(|_| ())?;
             Ok::<_, ()>(project(&rows))
         })
@@ -540,15 +562,22 @@ mod tests {
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed) VALUES
               ('before-window',2,pg_temp.synthetic_student_id(2),'{"kind":"attendance","date":"2025-12-31","status":"present"}',true);
         "#).await.unwrap();
-        let journey = async || {
+        let journey = async |days: i64| {
             client
-                .query_one(&journey_query(), &[])
+                .query_one(&journey_query(), &[&days])
                 .await
                 .unwrap()
                 .get::<_, Value>(0)
         };
         assert_eq!(
-            journey().await,
+            journey(JOURNEY_DAYS).await,
+            json!({
+                "dates": ["2025-12-31", "2026-01-01", "2026-01-02", "2026-01-03"],
+                "patterns": {"0001": 9, "0100": 1, "0111": 3, "1000": 1}
+            })
+        );
+        assert_eq!(
+            journey(3).await,
             json!({
                 "dates": ["2026-01-01", "2026-01-02", "2026-01-03"],
                 "patterns": {"001": 9, "100": 1, "111": 3}
@@ -561,13 +590,13 @@ mod tests {
             .unwrap();
         assert!(client.query(&public_query(), &[]).await.unwrap().is_empty());
         assert!(client.query(&trend_query(), &[]).await.unwrap().is_empty());
-        assert_eq!(journey().await, empty_journey);
+        assert_eq!(journey(JOURNEY_DAYS).await, empty_journey);
         client
             .batch_execute("DELETE FROM courses WHERE name = 'رجال الفجر'")
             .await
             .unwrap();
         assert!(client.query(&public_query(), &[]).await.unwrap().is_empty());
         assert!(client.query(&trend_query(), &[]).await.unwrap().is_empty());
-        assert_eq!(journey().await, empty_journey);
+        assert_eq!(journey(JOURNEY_DAYS).await, empty_journey);
     }
 }

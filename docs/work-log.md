@@ -3486,3 +3486,11 @@ In two sets of three loopback pairs, the baseline stayed stale in every 15-secon
 ## 2026-12-01 12:37 Asia/Damascus (UTC+03:00) - Record the asset refresh rollout retry
 
 PR #73 passed its required checks and merged as `09ced28`. The post-merge browser run failed in the existing mobile course drag case. The failed jobs passed on retry, but Railway deployment `8191456627` remained failed. The live health endpoint returned HTTP 200 and the live worker still lacked the new workspace stream asset. This work-log update gives Railway a fresh `main` commit to deploy through the existing Wait for CI gate. The signed-in cutover was verified locally with synthetic sessions.
+
+## 2026-12-01 12:38 Asia/Damascus (UTC+03:00) - Export the Dawn attendance journey as video
+
+The owner asked for five dates at most on the homepage and a selectable range for administrator downloads. The homepage now uses the latest five recorded attendance dates. Administrators can create an anonymous video of one to thirty dates and download it as MP4 or WebM, depending on browser support. Export data is an authenticated, non-cacheable pattern-count response with no student identifiers or names.
+
+Eight focused browser cases passed, including a real six-date download on desktop and at 320px. FFprobe decoded both H.264 MP4 files, and a separate Arabic browser probe checked cancellation and decoded the WebM fallback. The PostgreSQL 17 projection and Rust HTTP parity passed, including the five-date cap, range validation, guest and role denial, and the anonymous export response. Tests used synthetic data. The delivery PR tracks the release gate and production verification.
+
+The full `bun run verify:release` gate passed with 357 browser cases and nine existing skips.
