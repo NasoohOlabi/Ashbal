@@ -3508,3 +3508,5 @@ Railway provisioned `albouti.up.railway.app` on a second web service in the same
 The owner asked to move the mosque logo to the right of the course name in the homepage header. The homepage browser test now checks the logo position in Arabic and English at widths from 320px to 1440px.
 
 `bun run verify` passed with 160 tests and 18 skips. A local Chromium check confirmed the logo position and no horizontal overflow at all four widths in both languages. The delivery PR tracks the full release gate and Railway verification.
+
+The first release run exposed a timing issue in the new assertion. The test now measures both boxes together in one browser call. The corrected homepage scenario passed three times each on desktop and emulated mobile.

@@ -170,13 +170,15 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
       { width: 1440, height: 1040 },
     ]) {
       await page.setViewportSize(viewport)
-      const titleRight = await header
-        .locator('.ashbal-logo span:visible')
-        .evaluate((title) => title.getBoundingClientRect().right)
-      const logoLeft = await header
-        .locator('.ashbal-mark:visible')
-        .evaluate((logo) => logo.getBoundingClientRect().left)
-      expect(logoLeft).toBeGreaterThan(titleRight)
+      const [titleBox, logoBox] = await header
+        .locator('.ashbal-logo span:visible, .ashbal-mark:visible')
+        .evaluateAll((elements) =>
+          elements.map((element) => {
+            const { left, right } = element.getBoundingClientRect()
+            return { left, right }
+          }),
+        )
+      expect(logoBox.left).toBeGreaterThan(titleBox.right)
       const svg = chartCard.locator('svg[data-journey-orientation]')
       const vertical = viewport.width < 560
       await expect(svg).toHaveAttribute(
