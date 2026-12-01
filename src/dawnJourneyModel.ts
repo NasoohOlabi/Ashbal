@@ -1,5 +1,16 @@
 export type JourneyData = { dates: string[]; students: { id: string | null; pattern: string }[] }
 
+export const journeyCountCopy = {
+  en: {
+    present: (count: string) => `${count} present`,
+    lost: (count: string) => `Lost ${count}`,
+  },
+  ar: {
+    present: (count: string) => `${count} حاضرًا`,
+    lost: (count: string) => `فقدنا ${count}`,
+  },
+}
+
 type Point = {
   x: number
   y: number
@@ -11,6 +22,7 @@ type Point = {
 }
 
 const desktop = {
+  step: 240,
   platformWidth: 202,
   platformY: 106,
   platformHeight: 144,
@@ -24,6 +36,7 @@ const desktop = {
 }
 
 const phone = {
+  step: 226,
   platformWidth: 258,
   platformY: 34,
   platformHeight: 124,
@@ -48,8 +61,8 @@ export function planJourney({
   const layout = vertical ? phone : desktop
   const stations = data.dates.map((date, index) => ({
     date,
-    x: vertical ? 160 : ar ? 600 - index * 240 : 120 + index * 240,
-    y: vertical ? 8 + index * 190 : 0,
+    x: vertical ? 160 : ar ? 600 - index * layout.step : 120 + index * layout.step,
+    y: vertical ? 8 + index * layout.step : 0,
   }))
 
   // Spread each arriving cohort across its slots and keep its order for the whole replay.
@@ -80,11 +93,15 @@ export function planJourney({
     const rows = Math.ceil(present / columns)
     const columnGap = layout.gridWidth / (columns - 1)
     const rowGap = layout.gridHeight / Math.max(1, rows - 1)
+    const heldAtStop = stations.map(() => 0)
     let slot = 0
     const dots = points.map<Point>(({ pattern, firstDay }, index) => {
       const prior = previous[index]
       if (day < firstDay) return prior
-      if (pattern[day] !== '1') return { ...prior, run: 0, status: 'held' }
+      if (pattern[day] !== '1') {
+        heldAtStop[prior.stop]++
+        return { ...prior, run: 0, status: 'held' }
+      }
       const run = prior.run + 1
       const status =
         day === firstDay ? 'first' : run >= 3 ? 'streak' : run === 2 ? 'repeat' : 'returned'
@@ -102,7 +119,7 @@ export function planJourney({
       }
     })
     previous = dots
-    return { ...station, present, dots }
+    return { ...station, present, heldAtStop, dots }
   })
   return { initial, days, layout, points }
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { planJourney } from './dawnJourneyModel'
+import { journeyCountCopy, planJourney } from './dawnJourneyModel'
 import type { Language } from './useLanguage'
 
 export const dawnVideoMaxDates = 30
@@ -33,6 +33,7 @@ const finalHoldMs = 900
 const palette = {
   date: '#ffda8f',
   text: '#f0f2d9',
+  loss: '#c5d9ce',
   first: '#f9fff3',
   repeat: '#bceba5',
   streak: '#66e86a',
@@ -80,6 +81,7 @@ function dawnPainter({
   language: Language
 }) {
   const ar = language === 'ar'
+  const countCopy = journeyCountCopy[language]
   const { initial, days, layout } = planJourney({
     data: {
       dates: data.dates,
@@ -120,16 +122,14 @@ function dawnPainter({
     const reveal = ease(elapsed / revealMs)
     const march = ease((elapsed - revealMs) / marchMs)
     const prior = days[day - 1]?.dots ?? initial
-    const dots = march > 0 ? days[day].dots : prior
-    const active = march > 0 ? day : day - 1
+    const active = march > 0 ? days[day] : days[day - 1]
+    const dots = active?.dots ?? initial
     const previousCamera = cameras[Math.max(0, day - 1)]
     const camera = cameras[day]
     const zoom = mix(previousCamera.zoom, camera.zoom, reveal)
     const center = mix(previousCamera.center, camera.center, reveal)
     const left = center - width / (2 * zoom)
     const right = center + width / (2 * zoom)
-    const held = [0, ...days.map(() => 0)]
-    for (const dot of dots) held[dot.stop + 1]++
 
     context.fillStyle = gradient
     context.fillRect(0, 0, width, height)
@@ -193,13 +193,17 @@ function dawnPainter({
       context.direction = ar ? 'rtl' : 'ltr'
       context.font = '650 16px sans-serif'
       context.fillStyle = palette.text
-      if (stop === active) {
-        const count = number.format(present)
-        context.fillText(ar ? `${count} حاضرًا` : `${count} present`, x, layout.countY)
-      } else if (stop < active && held[stop + 1]) {
-        const count = number.format(held[stop + 1])
-        context.fillText(ar ? `فقدنا ${count}` : `${count} in snooze mode`, x, layout.countY)
-      }
+      context.fillText(countCopy.present(number.format(present)), x, layout.countY)
+
+      const lost = active?.heldAtStop[stop - 1]
+      if (!lost) continue
+      const gapX = (days[stop - 1].x + x) / 2
+      const label = countCopy.lost(number.format(lost))
+      context.font = '650 14px sans-serif'
+      const halfLabel = context.measureText(label).width / 2
+      if (gapX - halfLabel < left || gapX + halfLabel > right) continue
+      context.fillStyle = palette.loss
+      context.fillText(label, gapX, layout.countY)
     }
 
     for (const [index, dot] of dots.entries()) {
