@@ -3391,6 +3391,16 @@ The owner showed that the deployed Arabic phone layout still painted the native 
 
 The 390px Arabic Chromium regression reproduced a 3px gap on the deployed build and passed after the local change. It also checked that selecting a new date updates the session URL. All 15 focused attendance browser cases passed using synthetic data, with one desktop skip. Physical phone verification is pending. The delivery PR tracks release checks and Railway rollout.
 
+## 2026-12-01 07:25 Asia/Damascus (UTC+03:00) - Localize attendance PDF downloads
+
+The owner reported a repeat-download prompt and an English filename on the Arabic site. The رجال الفجر ranking PDF now uses the site language in the filename and adds the Damascus export time to the millisecond. Its last page shows the export date and time in the site language.
+
+`bun run verify` and four synthetic browser cases passed. English and Arabic downloads on desktop and at 320px used distinct filenames even within the same second. The rendered PDFs showed the timestamp on the last page in both languages. The delivery PR tracks the full release gate and Railway rollout. The native Android download prompt requires a physical device check.
+
+At 07:40 Asia/Damascus, the local release run passed 336 browser cases and timed out twice in the service-worker update test. Its synthetic signed-in session can change the homepage button from Sign in to Go to app before the test clicks. Accept either label and continue checking that both worker updates preserve the draft. The desktop and mobile cases passed on rerun. The history scan and dependency audit also passed.
+
+At 07:56 Asia/Damascus, CI and a local audit reported a newly published advisory for `cross-spawn` 7.0.6. The PR first passed CI with 7.1.0. At 08:04, it adopted the 7.1.2 resolution from `main`. The frozen install resolved one copy of 7.1.2, and the full and production dependency audits passed. [GitHub advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+
 ## 2026-12-01 07:28 Asia/Damascus (UTC+03:00) - Rank dawn attendance ties by average arrival
 
 The owner reported that the latest arrival could outweigh several earlier arrivals. The dawn PDF and ranking endpoints now break equal Present counts by average Damascus arrival time. Each Present day contributes at most one time from its earliest surviving same-day mark. Attendance recorded later still counts toward the Present total.
