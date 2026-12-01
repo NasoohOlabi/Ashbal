@@ -374,7 +374,8 @@ mod tests {
             .collect();
         assert_eq!(&scores[..5], &[(1, 3), (2, 1), (2, 1), (4, 1), (5, 1)]);
         client.batch_execute(r#"
-            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed) VALUES
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
+              SELECT id, enrollment_id, pg_temp.synthetic_student_id(student_id), payload::jsonb, packed FROM (VALUES
               ('repeat',1,1,'{"kind":"attendance","date":"2026-01-02","status":"early"}',true),
               ('other-only',100,1,'{"kind":"attendance","date":"2026-01-04","status":"present"}',true),
               ('inactive-student-only',17,17,'{"kind":"attendance","date":"2026-01-05","status":"present"}',true),
@@ -383,7 +384,8 @@ mod tests {
               ('clear-only',1,1,'{"kind":"attendance","date":"2026-01-07","status":null}',true),
               ('before-reversal',1,1,'{"kind":"attendance","date":"2026-01-08","status":"present"}',true),
               ('reverse-only',null,1,'{"kind":"reversal","targetId":"before-reversal"}',false),
-              ('invalid-date',1,1,'{"kind":"attendance","date":"2026-02-30","status":"present"}',false);
+              ('invalid-date',1,1,'{"kind":"attendance","date":"2026-02-30","status":"present"}',false)
+              ) AS synthetic(id, enrollment_id, student_id, payload, packed);
         "#).await.unwrap();
         let trend: Vec<_> = client
             .query(&trend_query(), &[])
