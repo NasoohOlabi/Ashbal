@@ -374,16 +374,20 @@ mod tests {
         assert_eq!(&scores[..5], &[(1, 3), (2, 1), (3, 1), (3, 1), (5, 1)]);
         client.batch_execute(r#"
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at) VALUES
-              ('5-first',5,5,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2025-12-31 21:05:00+00'),
-              ('5-repeat',5,5,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2026-01-01 05:00:00+00'),
-              ('5-second',5,5,'{"kind":"attendance","date":"2026-01-02","status":"early"}',true,'2026-01-01 21:15:00+00'),
-              ('6-first',6,6,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2025-12-31 21:35:00+00'),
-              ('6-second',6,6,'{"kind":"attendance","date":"2026-01-02","status":"late"}',true,'2026-01-01 21:50:00+00');
+              ('5-first',5,pg_temp.synthetic_student_id(5),'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2025-12-31 21:05:00+00'),
+              ('5-repeat',5,pg_temp.synthetic_student_id(5),'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2026-01-01 05:00:00+00'),
+              ('5-second',5,pg_temp.synthetic_student_id(5),'{"kind":"attendance","date":"2026-01-02","status":"early"}',true,'2026-01-01 21:15:00+00'),
+              ('6-first',6,pg_temp.synthetic_student_id(6),'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2025-12-31 21:35:00+00'),
+              ('6-second',6,pg_temp.synthetic_student_id(6),'{"kind":"attendance","date":"2026-01-02","status":"late"}',true,'2026-01-01 21:50:00+00');
         "#).await.unwrap();
         for (rows, expected) in [
             (
                 client.query(&public_query(), &[]).await.unwrap(),
-                ["5", "6", "1"],
+                [
+                    "00000000-0000-0000-0000-000000000005",
+                    "00000000-0000-0000-0000-000000000006",
+                    "00000000-0000-0000-0000-000000000001",
+                ],
             ),
             (
                 client
