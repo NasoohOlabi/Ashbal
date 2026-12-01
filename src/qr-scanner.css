@@ -45,6 +45,42 @@
 .qr-scanner input {
   max-width: 12rem;
 }
+.qr-camera-options {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--qr-camera-border, #cfc7ab);
+  border-radius: 999px;
+  background: var(--qr-camera-track, #eeeadb);
+}
+.qr-camera-options button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.qr-camera-options button[aria-pressed='true'] {
+  background: var(--qr-camera-selected, #515634);
+  color: var(--qr-camera-selected-text, #fbf7e8);
+}
+.qr-camera-options button[aria-pressed='false'] svg {
+  visibility: hidden;
+}
+.qr-station .qr-camera-options,
+:root[data-theme='dark'] .qr-camera-options {
+  --qr-camera-border: var(--dark-control-border, #687659);
+  --qr-camera-track: var(--dark-raised, #343f2e);
+  --qr-camera-selected: var(--dark-accent, #ebd79c);
+  --qr-camera-selected-text: #2b2a1d;
+}
+.qr-station .qr-camera-options button:focus-visible {
+  outline-color: var(--qr-camera-selected);
+}
 .qr-camera {
   position: relative;
   min-height: 12rem;

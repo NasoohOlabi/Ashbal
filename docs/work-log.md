@@ -3366,3 +3366,9 @@ The owner reported that Telegram blocked screenshots in the bot conversation. Th
 The owner reported that both camera controls stayed disabled while the rear camera was running on a Samsung Galaxy S25 Ultra. Handheld scanning now keeps both controls available. It releases the previous stream before opening the selected camera, even if a switch is requested while another camera is starting. The scanner keeps the same attendance session.
 
 The Arabic mobile browser case reproduced the disabled Front button before the fix. All four focused Chromium cases then passed using synthetic cameras in English and Arabic on desktop and a phone viewport. They covered switching in both directions, a superseded camera request, front preview mirroring and retaining the session until it is explicitly ended. The local release gate passed with 334 browser cases before merging the concurrent Telegram change from `main`. The physical Samsung cameras require a device check. The delivery PR tracks the final checks and Railway rollout.
+
+## 2026-12-01 05:12 Asia/Damascus (UTC+03:00) - Show which QR camera is selected
+
+The owner confirmed that switching cameras works on the Galaxy S25 Ultra and reported that both choices still looked the same. Rear and Front now share one control. A filled segment and checkmark identify the selected camera. The control follows the page direction and supports touch and arrow-key navigation.
+
+The Arabic phone case initially showed a transparent background on the selected button. All eight focused Chromium cases passed after the change in English and Arabic, both themes, and at desktop and 320px phone widths. They checked the visible selection, touch targets, keyboard direction and switching while the session stayed open. The phone screenshots used synthetic data. The delivery PR tracks release checks and Railway rollout.
