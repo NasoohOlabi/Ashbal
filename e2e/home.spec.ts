@@ -529,8 +529,12 @@ test('administrator can open one Dawn student and session changes clear private 
     .click()
   const held = interactive.and(chart.locator('[data-status="held"]'))
   await expect(held).toHaveCount(1)
-  if (arabic) await held.click()
-  else {
+  if (arabic) {
+    await expect(chart.locator('[data-journey-station="0"] .dawn-journey-count')).toHaveText(
+      'فقدنا ١',
+    )
+    await held.click()
+  } else {
     await held.focus()
     await page.keyboard.press('Enter')
   }

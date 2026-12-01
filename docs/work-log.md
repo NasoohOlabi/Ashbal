@@ -3471,6 +3471,10 @@ The homepage keeps public attendance anonymous. The administrator snapshot conta
 
 Ten focused homepage checks passed, including English keyboard selection, Arabic selection at 320px, sign-out cleanup, teacher behavior, and the public label. The native HTTP fixture and Rust attendance projection passed on disposable PostgreSQL 17 and checked grant denial, response privacy, and current-window eligibility. Browser and database verification used synthetic records. The delivery PR tracks the release gate and production verification.
 
+## 2026-12-01 11:27 Asia/Damascus (UTC+03:00) - Correct the Arabic Dawn attendance label
+
+The owner asked for `فقدنا X` at earlier stops. The Arabic label uses that wording with the localized count. Four focused desktop and phone browser checks passed, including an exact `فقدنا ١` assertion with synthetic data. The delivery PR tracks production verification.
+
 ## 2026-12-01 11:50 Asia/Damascus (UTC+03:00) - Refresh signed-in homepage assets after deployment
 
 The owner reported stale pages after deployment and asked for an end-to-end fixture and a before/after benchmark. The approved signed-in homepage now shares the existing authenticated Socket.IO connection. Reconnection checks for an updated service worker, and the homepage refreshes after activation. The workspace keeps its draft protection, and anonymous visits use the browser's regular update checks. Agent routing now specifies Grok 4.7 and GPT-6.2 Sol with high or medium reasoning.

@@ -103,7 +103,7 @@ const copy = {
     next: 'تاريخ الحضور التالي',
     description: 'تمثّل كل نقطة طالبًا وتبقى عند تاريخ آخر حضور له.',
     present: (count: string) => `${count} حاضرًا`,
-    held: (count: string) => `${count} في وضع الغفوة`,
+    held: (count: string) => `فقدنا ${count}`,
     selectDot: (count: string) => `عرض حضور الطالب عند النقطة ${count}`,
     studentAttendance: 'حضور الطالب',
     studentLoading: 'جارٍ تحميل بيانات الطالب…',
