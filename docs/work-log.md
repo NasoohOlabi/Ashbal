@@ -3407,6 +3407,14 @@ The owner asked to require a father's name only when a new student shares a firs
 
 Handheld QR confirmation and private Dawn rankings use the same staff labels. The release-binary HTTP tests exercised initial and retried scans, scoped rankings and the anonymous ranking response on disposable PostgreSQL.
 
+The full local release gate passed with 341 browser cases and nine skips after integrating the homepage trend.
+
 ## 2026-12-01 07:54 Asia/Damascus (UTC+03:00) - Refresh the cross-spawn resolution
 
 The student-name release gate reported [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) after 343 browser checks passed. The existing MCP SDK dependency range accepts cross-spawn 7.1.0, which the lockfile now resolves. A frozen install, the SDK's effective module resolution and `bun run security:audit` confirmed the fix.
+
+## 2026-12-01 07:56 Asia/Damascus (UTC+03:00) - Update cross-spawn for the homepage rollout
+
+The homepage trend merged as `9417681`. The post-merge audit detected `cross-spawn` 7.0.6 under the MCP SDK and held the Railway deployment. The Bun lockfile now resolves 7.1.2 within the SDK's existing range. [Upstream security release](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.0)
+
+The frozen install, `bun why cross-spawn` and local `bun run security:audit` confirmed the updated resolution and a clean local report. The follow-up PR tracks GitHub validation and the Railway rollout.
