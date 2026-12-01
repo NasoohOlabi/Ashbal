@@ -3397,6 +3397,12 @@ The owner reported a repeat-download prompt and an English filename on the Arabi
 
 `bun run verify` and four synthetic browser cases passed. English and Arabic downloads on desktop and at 320px used distinct filenames even within the same second. The rendered PDFs showed the timestamp on the last page in both languages. The delivery PR tracks the full release gate and Railway rollout. The native Android download prompt requires a physical device check.
 
-## 2026-12-01 07:40 Asia/Damascus (UTC+03:00) - Stabilize the service-worker release check
+At 07:40 Asia/Damascus, the local release run passed 336 browser cases and timed out twice in the service-worker update test. Its synthetic signed-in session can change the homepage button from Sign in to Go to app before the test clicks. Accept either label and continue checking that both worker updates preserve the draft. The desktop and mobile cases passed on rerun. The history scan and dependency audit also passed.
 
-The local release run passed 336 browser cases and timed out twice in the service-worker update test. Its synthetic signed-in session can change the homepage button from Sign in to Go to app before the test clicks. Accept either label and continue checking that both worker updates preserve the draft. The desktop and mobile cases passed on rerun. The history scan and dependency audit also passed.
+## 2026-12-01 07:34 Asia/Damascus (UTC+03:00) - Put the attendance trend on the homepage
+
+The owner asked for arrows showing date and trend direction and requested that the daily chart take the place of the tied horse race. The homepage now charts aggregate Present counts for رجال الفجر across the active roster. It shows only dates with a positive count. The shared chart connects the bars, labels the direction of time, and mirrors both arrows in Arabic. The horse artwork and ranking endpoints remain available for reuse.
+
+`bun run verify` and 48 focused homepage, Summary, and offline browser cases passed. Four additional cases verified rising and falling arrows and narrow-screen placement after adding an arrow near the first bar. The disposable PostgreSQL fixture and native HTTP probe passed, including correction projection, legacy marks, zero omission, active roster scope and the aggregate-only response. Both Node/Rust parity cases passed with local worker threads and an extended timeout after the Windows debug build exceeded the default limit. The delivery PR tracks the full release gate and Railway rollout. Browser evidence used synthetic data on emulated screens.
+
+The full local release gate passed with 336 browser cases and eight skips before integrating the Android date-picker fix from `main`. Both work-log entries were retained.

@@ -9,10 +9,13 @@ use deadpool_postgres::Pool;
 use serde::Serialize;
 use serde_json::json;
 use tokio::sync::Mutex;
+use tokio_postgres::Row;
+
+const ACTIVE_ROSTER: &str = "ce.active AND s.active";
 
 // The selected course and eligible roster are fixed on the server. Reversals
 // have no enrollment ID, so match them to candidate marks by target ID.
-fn ranking_query(scope: &str, selection: &str) -> String {
+fn effective_attendance_ctes(scope: &str) -> String {
     format!(
         r#"
 WITH course AS MATERIALIZED (
@@ -36,7 +39,14 @@ WITH course AS MATERIALIZED (
 ), latest AS (
     SELECT DISTINCT ON (enrollment_id, day) enrollment_id, day, status
     FROM surviving ORDER BY enrollment_id, day, sequence DESC
-), totals AS (
+)"#
+    )
+}
+
+fn ranking_query(scope: &str, selection: &str) -> String {
+    let ctes = effective_attendance_ctes(scope);
+    format!(
+        r#"{ctes}, totals AS (
     SELECT enrollment_id, count(*)::bigint AS present_days
     FROM latest WHERE status IN ('present', 'early', 'late') GROUP BY enrollment_id
 ), latest_day AS (
@@ -61,8 +71,16 @@ WITH course AS MATERIALIZED (
 
 fn public_query() -> String {
     ranking_query(
-        "ce.active AND s.active",
+        ACTIVE_ROSTER,
         "SELECT rank, present_days, student_id::text FROM ranked ORDER BY rank, student_id LIMIT 10",
+    )
+}
+
+fn trend_query() -> String {
+    let ctes = effective_attendance_ctes(ACTIVE_ROSTER);
+    format!(
+        "{ctes} SELECT day, count(*) FROM latest WHERE status IN ('present', 'early', 'late')
+         GROUP BY day ORDER BY day COLLATE \"C\""
     )
 }
 
@@ -105,6 +123,22 @@ struct Score {
     present_days: i64,
 }
 
+#[derive(Serialize)]
+struct DayAttendance {
+    date: String,
+    present: i64,
+}
+
+impl DayAttendance {
+    fn from_row(row: &Row) -> Option<Self> {
+        let date = row.get::<_, Option<String>>(0)?;
+        crate::ledger::date(&date).then(|| Self {
+            date,
+            present: row.get(1),
+        })
+    }
+}
+
 pub(crate) async fn private(
     tx: &tokio_postgres::Transaction<'_>,
     grant: &crate::access::Grant,
@@ -132,15 +166,41 @@ pub(crate) async fn private(
 }
 
 #[derive(Default)]
-pub(crate) struct Cache(Option<(Instant, Option<Vec<Score>>)>);
+pub(crate) struct Cache {
+    ranking: Mutex<Option<CacheEntry<Score>>>,
+    trend: Mutex<Option<CacheEntry<DayAttendance>>>,
+}
 
-pub(crate) async fn response(pool: &Pool, cache: &Mutex<Cache>) -> Response {
-    // ponytail: one process-wide refresh lock; use a dedicated refresh worker if contention matters.
+struct CacheEntry<T> {
+    valid_until: Instant,
+    attendance: Option<Vec<T>>,
+}
+
+pub(crate) async fn response(pool: &Pool, cache: &Cache) -> Response {
+    cached_response(pool, &cache.ranking, public_query, |row| {
+        Some(Score {
+            rank: row.get(0),
+            present_days: row.get(1),
+        })
+    })
+    .await
+}
+
+pub(crate) async fn trend(pool: &Pool, cache: &Cache) -> Response {
+    cached_response(pool, &cache.trend, trend_query, DayAttendance::from_row).await
+}
+
+async fn cached_response<T: Serialize>(
+    pool: &Pool,
+    cache: &Mutex<Option<CacheEntry<T>>>,
+    query: fn() -> String,
+    project: fn(&Row) -> Option<T>,
+) -> Response {
+    // ponytail: one refresh lock per public view; use a refresh worker if contention matters.
     let mut cache = cache.lock().await;
     if cache
-        .0
         .as_ref()
-        .is_none_or(|(until, _)| *until <= Instant::now())
+        .is_none_or(|entry| entry.valid_until <= Instant::now())
     {
         let result = tokio::time::timeout(Duration::from_secs(5), async {
             let mut client = pool.get().await.map_err(|_| ())?;
@@ -148,24 +208,20 @@ pub(crate) async fn response(pool: &Pool, cache: &Mutex<Cache>) -> Response {
             tx.batch_execute("SET LOCAL statement_timeout = '4s'")
                 .await
                 .map_err(|_| ())?;
-            let rows = tx.query(&public_query(), &[]).await.map_err(|_| ())?;
+            let rows = tx.query(&query(), &[]).await.map_err(|_| ())?;
             tx.commit().await.map_err(|_| ())?;
-            Ok::<_, ()>(
-                rows.iter()
-                    .map(|row| Score {
-                        rank: row.get(0),
-                        present_days: row.get(1),
-                    })
-                    .collect(),
-            )
+            Ok::<_, ()>(rows.iter().filter_map(project).collect())
         })
         .await
         .ok()
         .and_then(Result::ok);
         let ttl = if result.is_some() { 30 } else { 3 };
-        cache.0 = Some((Instant::now() + Duration::from_secs(ttl), result));
+        *cache = Some(CacheEntry {
+            valid_until: Instant::now() + Duration::from_secs(ttl),
+            attendance: result,
+        });
     }
-    match &cache.0.as_ref().unwrap().1 {
+    match cache.as_ref().and_then(|entry| entry.attendance.as_ref()) {
         Some(attendance) => (
             [(header::CACHE_CONTROL, "public, max-age=30")],
             Json(json!({"attendance": attendance})),
@@ -305,15 +361,44 @@ mod tests {
             .map(|r| (r.get(0), r.get(1)))
             .collect();
         assert_eq!(&scores[..5], &[(1, 3), (2, 1), (2, 1), (4, 1), (5, 1)]);
+        client.batch_execute(r#"
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed) VALUES
+              ('repeat',1,1,'{"kind":"attendance","date":"2026-01-02","status":"early"}',true),
+              ('other-only',100,1,'{"kind":"attendance","date":"2026-01-04","status":"present"}',true),
+              ('inactive-student-only',17,17,'{"kind":"attendance","date":"2026-01-05","status":"present"}',true),
+              ('inactive-enrollment-only',18,18,'{"kind":"attendance","date":"2026-01-06","status":"present"}',true),
+              ('before-clear',1,1,'{"kind":"attendance","date":"2026-01-07","status":"present"}',true),
+              ('clear-only',1,1,'{"kind":"attendance","date":"2026-01-07","status":null}',true),
+              ('before-reversal',1,1,'{"kind":"attendance","date":"2026-01-08","status":"present"}',true),
+              ('reverse-only',null,1,'{"kind":"reversal","targetId":"before-reversal"}',false),
+              ('invalid-date',1,1,'{"kind":"attendance","date":"2026-02-30","status":"present"}',false);
+        "#).await.unwrap();
+        let trend: Vec<_> = client
+            .query(&trend_query(), &[])
+            .await
+            .unwrap()
+            .iter()
+            .filter_map(DayAttendance::from_row)
+            .collect();
+        assert_eq!(
+            json!(trend),
+            json!([
+                {"date": "2026-01-01", "present": 2},
+                {"date": "2026-01-02", "present": 1},
+                {"date": "2026-01-03", "present": 12}
+            ])
+        );
         client
             .batch_execute("INSERT INTO courses VALUES (3, 'رجال الفجر')")
             .await
             .unwrap();
         assert!(client.query(&public_query(), &[]).await.unwrap().is_empty());
+        assert!(client.query(&trend_query(), &[]).await.unwrap().is_empty());
         client
             .batch_execute("DELETE FROM courses WHERE name = 'رجال الفجر'")
             .await
             .unwrap();
         assert!(client.query(&public_query(), &[]).await.unwrap().is_empty());
+        assert!(client.query(&trend_query(), &[]).await.unwrap().is_empty());
     }
 }
