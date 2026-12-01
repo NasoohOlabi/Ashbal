@@ -3450,3 +3450,15 @@ The focused Rust test reproduced PostgreSQL's UUID type error before the repair 
 The owner selected the kite, tower and tea animations from the رجال الفجر campaign and requested that the homepage show them without student names. The public homepage presents the same three illustrated messages to everyone in Arabic and English. The approved artwork is served as still and animated WebP files. The stills are precached, and Play fetches the selected animation on demand. A failed fetch returns the card to its still.
 
 Focused Chromium journeys passed on desktop and emulated phones. They exercised all three animations, keyboard focus, the failed-fetch fallback, reduced-motion startup and the 320px Arabic layout. The built worker precaches all three stills. The delivery PR tracks the release gate and exact Railway deployment.
+
+## 2026-12-01 09:59 Asia/Damascus (UTC+03:00) - Put the Dawn attendance journey on the homepage
+
+The owner approved the three-stop replay and asked for it to run automatically on the homepage. The wide chart follows the course outline on desktop. On phones the stops run top to bottom and wait for the next stop to enter view. Dots remain at their last attended date. First appearances start white and consecutive attendance deepens to bright green. The visible controls are limited to playback or stepping in reduced-motion mode.
+
+The public Rust endpoint supplies dates and anonymous pattern counts for the latest three sessions with Present marks. It shares the trend's correction, active-roster and legacy-mark rules. No database migration or production write is required.
+
+`bun run verify` passed. Focused Chromium and emulated phone checks exercised the reveal before movement, clicks, reduced motion, incomplete and offline responses, and English and Arabic orientation. A locked Linux release build and native HTTP parity passed against disposable PostgreSQL. Verification used synthetic records. The delivery PR tracks the release gate and matched Railway deployment.
+
+## 2026-12-01 10:25 Asia/Damascus (UTC+03:00) - Integrate the live Dawn attendance journey with the callouts
+
+Merged the published attendance journey below the course outline and kept the three callouts immediately below it. Preserved both delivery records. `bun run verify` and all 46 desktop and mobile homepage and offline browser tests passed on the combined branch.

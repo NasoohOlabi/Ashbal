@@ -141,6 +141,10 @@ parity(
       expect(trend.status).toBe(200)
       expect(trend.headers.get('cache-control')).toBe('public, max-age=30')
       expect(await trend.json()).toEqual({ attendance: [{ date, present: 1 }] })
+      const journey = await fetch(`${rust.origin}/api/public/dawn-attendance-journey`)
+      expect(journey.status).toBe(200)
+      expect(journey.headers.get('cache-control')).toBe('public, max-age=30')
+      expect(await journey.json()).toEqual({ dates: [date], patterns: { '1': 1 } })
       const signIn = async (phone: string, userId: string, endpoint = origin) => {
         const response = await fetch(`${endpoint}/api/auth/sign-in/phone`, {
           method: 'POST',

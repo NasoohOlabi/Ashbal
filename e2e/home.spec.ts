@@ -84,6 +84,12 @@ async function mobileLayout(page: Page) {
   ).toBe(true)
 }
 
+const dawnJourney = {
+  dates: ['2026-11-06', '2026-11-07', '2026-11-08'],
+  patterns: { '111': 3, '110': 1, '100': 2, '010': 1, '011': 2, '001': 1, '101': 1 },
+}
+const journeySelector = '[data-dawn-attendance-journey]'
+
 test('public Ashbal homepage is bilingual, phone friendly and separate from the app', async ({
   page,
 }, testInfo) => {
@@ -93,12 +99,9 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     if (new URL(request.url()).hostname !== '127.0.0.1') external.push(request.url())
   })
   page.on('pageerror', (error) => failures.push(error.message))
-  const attendance = [5, 10, 8, 8, 12, 10, 7, 6, 4, 3].map((present, index) => ({
-    date: '2026-11-' + String(index + 1).padStart(2, '0'),
-    present,
-  }))
-  await page.route('**/api/public/dawn-attendance-trend', (route) =>
-    route.fulfill({ json: { attendance } }),
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: dawnJourney }),
   )
   await page.goto('/')
   await expect(page.getByText('v0.1.0 · In development')).toHaveCount(0)
@@ -118,10 +121,9 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     ),
   ).toBeVisible()
   await expect(page.getByRole('group', { name: 'Language / اللغة' })).toHaveCount(1)
-  const chartCard = page.locator('.home-attendance')
-  await expect(chartCard.getByRole('region', { name: 'Attendance by date' })).toBeVisible()
-  await expect(chartCard.locator('time')).toHaveText(attendance.map(({ date }) => date))
-  await expect(chartCard.locator('.summary-trend-bar')).toHaveCount(attendance.length)
+  const chartCard = page.locator(journeySelector)
+  await expect(chartCard.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
+  await expect(chartCard.locator('[data-journey-station]')).toHaveCount(3)
   await expect(page.locator('.home-race, img[src*="dawn-race-horse"]')).toHaveCount(0)
   const languageSwitch = page.getByRole('group', { name: 'Language / اللغة' })
   const header = page.getByRole('banner')
@@ -139,14 +141,10 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     await page.keyboard.press('Enter')
     const arabic = language === 'العربية'
     await expect(
-      chartCard.getByRole('region', {
-        name: arabic ? 'الحضور حسب التاريخ' : 'Attendance by date',
+      chartCard.getByRole('heading', {
+        name: arabic ? 'مسار الحضور' : 'Attendance journey',
       }),
     ).toBeVisible()
-    const direction = chartCard.locator('.summary-trend-direction')
-    await expect(direction.getByText(arabic ? 'الأقدم' : 'Earlier', { exact: true })).toBeVisible()
-    await expect(direction.getByText(arabic ? 'الأحدث' : 'Later', { exact: true })).toBeVisible()
-    await expect(direction.locator('.summary-trend-axis')).toBeVisible()
     const studentAccess = page.getByRole('region', {
       name: arabic ? 'لطلابنا' : 'For our students',
     })
@@ -170,13 +168,20 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
       { width: 1440, height: 1040 },
     ]) {
       await page.setViewportSize(viewport)
+      const svg = chartCard.locator('svg[data-journey-orientation]')
+      const vertical = viewport.width < 560
+      await expect(svg).toHaveAttribute(
+        'data-journey-orientation',
+        vertical ? 'vertical' : 'horizontal',
+      )
       await mobileLayout(page)
       const courseLinks = page.getByRole('navigation', {
         name: arabic ? 'معلومات الدورة' : 'Course information',
       })
-      // Read all three regions together so viewport scrolling cannot shift the origin between reads.
-      const [linksBox, studentBox, chartBox] = await courseLinks
+      // Measure in one browser frame so page scrolling does not shift the results.
+      const [linksBox, studentBox, curriculumBox, chartBox] = await courseLinks
         .or(studentAccess)
+        .or(page.locator('#how-it-works'))
         .or(chartCard)
         .evaluateAll((regions) =>
           regions.map((region) => {
@@ -184,7 +189,8 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
             return { left, right, top, bottom }
           }),
         )
-      if (!linksBox || !studentBox || !chartBox) throw new Error('Missing homepage regions')
+      if (!linksBox || !studentBox || !curriculumBox || !chartBox)
+        throw new Error('Missing homepage regions')
       const linkCenters = await courseLinks.getByRole('link').evaluateAll((links) =>
         links.map((link) => {
           const { top, height } = link.getBoundingClientRect()
@@ -194,39 +200,20 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
       expect(linkCenters).toHaveLength(2)
       expect(linkCenters[0]).toBeCloseTo(linkCenters[1], 0)
       expect(studentBox.top).toBeGreaterThanOrEqual(linksBox.bottom)
-      if (viewport.width < 800) {
-        expect(chartBox.top).toBeGreaterThanOrEqual(studentBox.bottom)
-        const curriculum = await page.locator('#how-it-works').boundingBox()
-        const board = await chartCard.boundingBox()
-        if (!curriculum || !board) throw new Error('Missing course outline or attendance chart')
-        expect(curriculum.y).toBeGreaterThanOrEqual(board.y + board.height)
-      } else {
-        if (arabic) expect(chartBox.right).toBeLessThan(studentBox.left)
-        else expect(chartBox.left).toBeGreaterThan(studentBox.right)
-        expect(chartBox.top).toBeLessThan(linksBox.top)
-      }
-      const dates = await chartCard
-        .locator('time')
-        .evaluateAll((days) => days.map((day) => day.getBoundingClientRect().x))
-      expect(arabic ? dates[0] > dates[1] : dates[0] < dates[1]).toBe(true)
-      const arrows = chartCard.locator('svg.summary-trend-line line[marker-end]')
-      await expect(arrows).toHaveCount(2)
-      const slopes = await arrows.evaluateAll((elements) =>
-        elements.map((element) => {
-          if (!(element instanceof SVGLineElement)) throw new Error('Expected a trend line')
-          return {
-            dx: element.x2.baseVal.value - element.x1.baseVal.value,
-            dy: element.y2.baseVal.value - element.y1.baseVal.value,
-          }
+      expect(chartBox.top).toBeGreaterThanOrEqual(Math.max(studentBox.bottom, curriculumBox.bottom))
+      expect(chartBox.right - chartBox.left).toBeGreaterThan(Math.min(viewport.width * 0.88, 1100))
+      expect(chartBox.left).toBeCloseTo(viewport.width - chartBox.right, 0)
+      const stationPositions = await svg.locator('[data-journey-station]').evaluateAll((stations) =>
+        stations.map((station) => {
+          const { x, y } = station.getBoundingClientRect()
+          return { x, y }
         }),
       )
-      expect(slopes.every(({ dx }) => (arabic ? dx < 0 : dx > 0))).toBe(true)
-      expect(slopes[0].dy).toBeLessThan(0)
-      expect(slopes[1].dy).toBeGreaterThan(0)
-      const firstArrow = await arrows.first().boundingBox()
-      if (!firstArrow) throw new Error('Expected the first trend arrow')
-      expect(firstArrow.x).toBeGreaterThan(chartBox.left)
-      expect(firstArrow.x + firstArrow.width).toBeLessThan(chartBox.right)
+      const [first, second] = stationPositions
+      if (!first || !second) throw new Error('Missing journey stations')
+      expect(vertical ? first.y < second.y : arabic ? first.x > second.x : first.x < second.x).toBe(
+        true,
+      )
       expect(
         await chartCard.evaluate((element) => {
           const box = element.getBoundingClientRect()
@@ -234,10 +221,8 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
         }),
       ).toBe(true)
       if (viewport.width === 320 || viewport.width === 1440) {
-        await page.evaluate(() => window.scrollTo(0, 0))
-        await page.screenshot({
+        await chartCard.screenshot({
           path: `.artifacts/verification/home-attendance-${arabic ? 'ar' : 'en'}-${viewport.width}-${testInfo.project.name}.png`,
-          fullPage: viewport.width === 320,
         })
       }
     }
@@ -370,40 +355,89 @@ test('phone sign-in fits both languages and themes', async ({ page }, testInfo) 
   }
 })
 
-test('homepage attendance handles empty, malformed and unavailable results', async ({ page }) => {
-  let response: unknown = { attendance: [] }
+test('homepage attendance journey handles empty, malformed and unavailable results', async ({
+  page,
+}) => {
+  let response: unknown = { dates: [], patterns: {} }
   let status = 200
-  await page.route('**/api/public/dawn-attendance-trend', (route) =>
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
     route.fulfill({ status, json: response }),
   )
   await page.goto('/')
-  const card = page.locator('.home-attendance')
-  await expect(card.getByRole('status')).toHaveText('No attendance recorded yet.')
-  for (const attendance of [
-    [{ date: '2026-11-01', present: 2, displayName: 'Private name' }],
-    [{ date: 'not-a-date', present: 2 }],
-    [{ date: '2026-11-01', present: 0 }],
-    [
-      { date: '2026-11-02', present: 2 },
-      { date: '2026-11-01', present: 1 },
-    ],
-    [
-      { date: '2026-11-01', present: 2 },
-      { date: '2026-11-01', present: 1 },
-    ],
+  const card = page.locator(journeySelector)
+  await expect(card.getByRole('status')).toHaveText('No attendance has been recorded yet.')
+  for (const payload of [
+    { dates: ['2026-11-01'], patterns: { '1': 2 }, displayName: 'Private name' },
+    { dates: ['not-a-date'], patterns: { '1': 2 } },
+    { dates: ['2026-11-01'], patterns: { '1': 0 } },
+    { dates: ['2026-11-02', '2026-11-01'], patterns: { '11': 1 } },
+    { dates: ['2026-11-01', '2026-11-01'], patterns: { '11': 1 } },
+    { dates: ['2026-11-01', '2026-11-02'], patterns: { '10': 2 } },
+    { dates: ['2026-11-01', '2026-11-02'], patterns: { '00': 2, '1': 2 } },
   ]) {
-    response = { attendance }
+    response = payload
     await page.reload()
-    await expect(card.getByRole('status')).toHaveText('Attendance is unavailable right now.')
-    await expect(card.locator('time')).toHaveCount(0)
+    await expect(card.getByRole('status')).toHaveText('Attendance is temporarily unavailable.')
+    await expect(card.locator('[data-journey-dot]')).toHaveCount(0)
     await expect(card).not.toContainText('Private name')
   }
   status = 503
   await page.reload()
-  await expect(card.getByRole('status')).toHaveText('Attendance is unavailable right now.')
+  await expect(card.getByRole('status')).toHaveText('Attendance is temporarily unavailable.')
 })
 
-test('signed-in homepage uses the same anonymous attendance chart', async ({ page, context }) => {
+test('homepage attendance journey reveals each stop before advancing anonymous dots', async ({
+  page,
+}, testInfo) => {
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 568 })
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: dawnJourney }),
+  )
+  await page.goto('/')
+  const card = page.locator(journeySelector)
+  const dots = card.locator('[data-journey-dot]')
+  const firstStation = card.locator('[data-journey-station="0"]')
+  const secondStation = card.locator('[data-journey-station="1"]')
+  const lastStation = card.locator('[data-journey-station="2"]')
+  await expect(lastStation).toHaveAttribute('data-open', 'false')
+  await firstStation.locator('rect').scrollIntoViewIfNeeded()
+  await expect(secondStation).toHaveAttribute('data-open', 'true')
+  await expect(dots.and(card.locator('[data-stop="1"]'))).toHaveCount(0)
+  if (testInfo.project.name === 'mobile')
+    await secondStation.locator('rect').scrollIntoViewIfNeeded()
+  await expect(lastStation).toHaveAttribute('data-open', 'true', { timeout: 15_000 })
+  if (testInfo.project.name === 'mobile') await lastStation.locator('rect').scrollIntoViewIfNeeded()
+  await expect(dots.and(card.locator('[data-status="streak"]'))).toHaveCount(3)
+  await expect(dots.and(card.locator('[data-status="held"][data-stop="0"]'))).toHaveCount(2)
+  await expect(dots.and(card.locator('[data-status="held"][data-stop="1"]'))).toHaveCount(2)
+  await expect(dots.and(card.locator('[data-status="returned"][data-stop="2"]'))).toHaveCount(1)
+  const replay = card.getByRole('button', { name: 'Replay attendance journey' })
+  await expect(replay).toBeVisible()
+  await card.screenshot({
+    path: `.artifacts/verification/home-journey-final-${testInfo.project.name}.png`,
+  })
+  await replay.click()
+  await expect(lastStation).toHaveAttribute('data-open', 'false')
+  await card.getByRole('button', { name: 'Stop attendance journey' }).click()
+  await expect(lastStation).toHaveAttribute('data-open', 'false')
+})
+
+test('reduced motion steps the attendance journey without automatic playback', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: dawnJourney }),
+  )
+  await page.goto('/')
+  const card = page.locator(journeySelector)
+  const next = card.getByRole('button', { name: 'Next attendance date' })
+  await expect(card.locator('[data-journey-station][data-open="true"]')).toHaveCount(1)
+  await next.click()
+  await expect(card.locator('[data-journey-station][data-open="true"]')).toHaveCount(2)
+  await next.click()
+  await expect(card.locator('[data-journey-station][data-open="true"]')).toHaveCount(3)
+})
+
+test('signed-in homepage uses the same anonymous attendance journey', async ({ page, context }) => {
   await mockSyntheticNotebook(page, { role: 'teacher' })
   await context.addCookies([
     { name: 'synthetic-home-session', value: 'fixture', url: 'http://127.0.0.1' },
@@ -411,20 +445,24 @@ test('signed-in homepage uses the same anonymous attendance chart', async ({ pag
   const oldEndpoints: string[] = []
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
-    if (path === '/api/public/dawn-attendance' || path === '/api/dawn-attendance') {
+    if (
+      path === '/api/public/dawn-attendance' ||
+      path === '/api/dawn-attendance' ||
+      path === '/api/public/dawn-attendance-trend'
+    ) {
       oldEndpoints.push(path)
     }
   })
-  await page.route('**/api/public/dawn-attendance-trend', async (route) => {
+  await page.route('**/api/public/dawn-attendance-journey', async (route) => {
     expect(await route.request().headerValue('cookie')).toBeNull()
     expect(route.request().headers()['x-user-id']).toBeUndefined()
-    return route.fulfill({ json: { attendance: [{ date: '2026-11-01', present: 3 }] } })
+    return route.fulfill({ json: { dates: ['2026-11-01'], patterns: { '1': 3 } } })
   })
   await page.goto('/')
-  const trend = page.getByRole('region', { name: 'Attendance by date' })
-  await expect(trend.getByRole('listitem').getByText('3', { exact: true })).toBeVisible()
-  await expect(trend.locator('time')).toHaveText('2026-11-01')
-  await expect(trend.locator('line[marker-end]')).toHaveCount(0)
+  const journey = page.locator(journeySelector)
+  await expect(journey.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
+  await expect(journey.locator('[data-journey-station]')).toHaveCount(1)
+  await expect(journey.locator('[data-journey-dot]')).toHaveCount(3)
   await expect(page.getByRole('button', { name: 'Go to app' })).toBeVisible()
   expect(oldEndpoints).toEqual([])
 })
