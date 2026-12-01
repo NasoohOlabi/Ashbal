@@ -29,6 +29,8 @@ parity(
     const enrollmentIds = Array.from({ length: 3 }, uuid)
     const publicCourseId = uuid()
     const publicEnrollmentId = uuid()
+    const nameChecks = Array.from({ length: 7 }, uuid)
+    const nameCheckEnrollment = uuid()
     const users: string[] = []
     const receipts: string[] = []
     const telegramGrants: string[] = []
@@ -772,6 +774,109 @@ parity(
           ])
         ).rows[0].count,
       ).toBe(1)
+
+      const [legacyName, olderName, qualifiedId, enrolledName, rejectedName, raceA, raceB] =
+        nameChecks
+      await pool.query(
+        `INSERT INTO students (id,name,active,birth_year)
+         VALUES ($1,' Synthetic   Name Check ',false,2005),($2,'Synthetic Name Check',false,2006)`,
+        [legacyName, olderName],
+      )
+      const profile = {
+        studentId: qualifiedId,
+        firstName: 'synthetic\u00a0name',
+        lastName: 'CHECK',
+        teacherId: null,
+        active: true,
+        group: '',
+      }
+      const create = (body: Record<string, unknown>, enroll = false) =>
+        fetch(`${rustOrigin}/api/admin/students${enroll ? '/enroll' : ''}`, jsonPost(admin, body))
+      const rejects = async (response: Response, status: number, error: string) => {
+        expect(response.status).toBe(status)
+        expect(await response.json()).toEqual({ error })
+      }
+      await rejects(await create({ ...profile, lastName: ' ' }), 400, 'student_last_name_required')
+      await rejects(await create(profile), 409, 'student_father_name_required')
+      const named = { ...profile, fatherName: 'Synthetic Parent', birthYear: 2007 }
+      expect((await create(named)).status).toBe(200)
+      const edit = await create(profile)
+      expect(edit.status).toBe(200)
+      expect(neonAdminBoardSchema.parse(await edit.json()).students).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            studentId: qualifiedId,
+            fatherName: 'Synthetic Parent',
+            nameQualifier: 'Synthetic Parent',
+          }),
+        ]),
+      )
+      const enrollment = { id: nameCheckEnrollment, courseId: courseIds[0], level: 'Initial' }
+      const enrolling = { ...profile, studentId: enrolledName, fatherName: 'synthetic   parent' }
+      await rejects(
+        await create({ student: enrolling, enrollment }, true),
+        409,
+        'student_birth_year_required',
+      )
+      await rejects(
+        await create({ student: { ...enrolling, birthYear: 2007 }, enrollment }, true),
+        409,
+        'student_name_duplicate',
+      )
+      expect(
+        (await pool.query('SELECT id FROM students WHERE id=$1', [enrolledName])).rowCount,
+      ).toBe(0)
+      const combined = { student: { ...enrolling, birthYear: 2008 }, enrollment }
+      expect((await create(combined, true)).status).toBe(200)
+      expect((await create(combined, true)).status).toBe(200)
+      expect(
+        (
+          await pool.query('SELECT student_id FROM course_enrollments WHERE id=$1', [
+            nameCheckEnrollment,
+          ])
+        ).rows,
+      ).toEqual([{ student_id: enrolledName }])
+      await rejects(
+        await create({ ...named, studentId: rejectedName }),
+        409,
+        'student_name_duplicate',
+      )
+      const scoped = await fetch(`${rustOrigin}/api/notebook`, { headers: admin })
+      expect(scoped.status).toBe(200)
+      const scopedBody = await scoped.text()
+      expect(scopedBody).not.toContain('"fatherName"')
+      const { students: scopedStudents } = neonSnapshotSchema.parse(JSON.parse(scopedBody))
+      expect(scopedStudents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ studentId: legacyName, nameQualifier: '2005' }),
+          expect.objectContaining({ studentId: olderName, nameQualifier: '2006' }),
+          expect.objectContaining({
+            studentId: qualifiedId,
+            name: 'synthetic\u00a0name CHECK',
+            nameQualifier: 'Synthetic Parent, 2007',
+          }),
+          expect.objectContaining({
+            studentId: enrolledName,
+            nameQualifier: 'synthetic   parent, 2008',
+          }),
+        ]),
+      )
+      const options = await fetch(`${rustOrigin}/api/points/options`, { headers: admin })
+      expect(options.status).toBe(200)
+      expect(await options.json()).toMatchObject({
+        students: expect.arrayContaining([
+          expect.objectContaining({ id: qualifiedId, nameQualifier: 'Synthetic Parent, 2007' }),
+        ]),
+      })
+      const racing = await Promise.all(
+        [raceA, raceB].map((studentId) =>
+          create({ ...profile, studentId, firstName: 'Concurrent synthetic' }),
+        ),
+      )
+      expect(racing.map((response) => response.status).sort()).toEqual([200, 409])
+      expect(await racing.find((response) => response.status === 409)?.json()).toEqual({
+        error: 'student_father_name_required',
+      })
       await pool.query(
         "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Synthetic teacher',now(),$4)",
         [uuid(), teacherId, studentId, { kind: 'unknown' }],
@@ -812,13 +917,13 @@ parity(
       ])
       await pool.query('DELETE FROM app_accounts WHERE auth_user_id = ANY($1::text[])', [users])
       await pool.query('DELETE FROM course_enrollments WHERE id = ANY($1::uuid[])', [
-        [...enrollmentIds, publicEnrollmentId],
+        [...enrollmentIds, publicEnrollmentId, nameCheckEnrollment],
       ])
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
         [...courseIds, publicCourseId],
       ])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
-        [studentId, historicalId],
+        [studentId, historicalId, ...nameChecks],
       ])
       await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
         [teacherId, adminId],

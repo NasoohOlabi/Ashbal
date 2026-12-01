@@ -1,9 +1,11 @@
 import { UserRoundPlus } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
-import type { Attendance, Student } from '../shared/ledger'
+import type { Attendance } from '../shared/ledger'
+import type { NeonRosterStudent } from '../shared/neon'
 import { useLanguage } from './useLanguage'
 import { setQuery } from './queryState'
+import { studentDisplayName } from './studentSearch'
 import './dashboard.css'
 
 export function NotebookDashboard({
@@ -16,7 +18,7 @@ export function NotebookDashboard({
   onStudent,
   children,
 }: {
-  projected: { students: Student[]; attendance: { value: Attendance }[] }
+  projected: { students: NeonRosterStudent[]; attendance: { value: Attendance }[] }
   date: string
   canAdd: boolean
   canRecord: boolean
@@ -56,7 +58,9 @@ export function NotebookDashboard({
     })
     .filter((row) => row.absences > 0)
     .sort(
-      (a, b) => b.absences - a.absences || a.student.name.localeCompare(b.student.name, language),
+      (a, b) =>
+        b.absences - a.absences ||
+        studentDisplayName(a.student).localeCompare(studentDisplayName(b.student), language),
     )
   const marked = new Set(
     records.filter(({ value }) => value.date === date).map(({ value }) => value.studentId),
@@ -166,7 +170,7 @@ export function NotebookDashboard({
                       onClick={(event) => onStudent(student.studentId, event.currentTarget)}
                       dir="auto"
                     >
-                      {student.name}
+                      {studentDisplayName(student)}
                     </button>
                     <strong>
                       {ar
@@ -178,8 +182,8 @@ export function NotebookDashboard({
                     className="dashboard-strip"
                     aria-label={
                       ar
-                        ? `الحضور الأخير لـ ${student.name}`
-                        : `Recent attendance for ${student.name}`
+                        ? `الحضور الأخير لـ ${studentDisplayName(student)}`
+                        : `Recent attendance for ${studentDisplayName(student)}`
                     }
                   >
                     {dates.map((day, index) => (

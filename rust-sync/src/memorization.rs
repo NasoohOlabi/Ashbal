@@ -249,7 +249,20 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
             )
         }
         "courseId" if grant.is_admin() => {
-            let rows=tx.query("SELECT s.id::text,s.name,e.id::text FROM course_enrollments e JOIN students s ON s.id=e.student_id WHERE e.course_id=$1::text::uuid UNION ALL SELECT s.id::text,s.name,ashbal_provisional_enrollment(c.id,s.id)::text FROM students s JOIN courses c ON c.id=$1::text::uuid WHERE s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id) ORDER BY 2,1", &[&id]).await?;
+            let rows=tx.query(
+                "WITH members AS (
+                    SELECT e.student_id, e.id FROM course_enrollments e WHERE e.course_id=$1::text::uuid
+                    UNION ALL
+                    SELECT s.id, ashbal_provisional_enrollment(c.id,s.id)
+                    FROM students s JOIN courses c ON c.id=$1::text::uuid
+                    WHERE s.active AND c.open AND NOT c.requires_enrollment
+                      AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id)
+                 )
+                 SELECT s.id::text, s.name, m.id::text,
+                        public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+                 FROM members m JOIN students s ON s.id=m.student_id ORDER BY s.name,s.id",
+                &[&id],
+            ).await?;
             let mut students = Vec::new();
             for row in rows {
                 let student: String = row.get(0);
@@ -264,7 +277,11 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                     })
                     .map(|r| r.get::<_, i32>(1))
                     .collect::<Vec<_>>();
-                students.push(json!({"id":student,"name":row.get::<_,String>(1),"pages":pages}));
+                let mut student = json!({"id":student,"name":row.get::<_,String>(1),"pages":pages});
+                if let Some(qualifier) = row.get::<_, Option<String>>(3) {
+                    student["nameQualifier"] = json!(qualifier);
+                }
+                students.push(student);
             }
             Ok(json!({"students":students}))
         }
@@ -386,8 +403,20 @@ async fn approved_teacher(tx: &Transaction<'_>, teacher: &str) -> Result<(), Err
 }
 
 pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Result<Value, Error> {
-    let rows = tx.query("SELECT s.id::text,s.name,COALESCE(g.teacher_id,s.teacher_id)::text FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.active AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid) ORDER BY s.name,s.id", &[&grant.all_students(), &grant.id()]).await?;
-    let students: Vec<_> = rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"teacherId":r.get::<_,Option<String>>(2)})).collect();
+    let rows = tx.query(
+        "SELECT s.id::text, s.name, COALESCE(g.teacher_id,s.teacher_id)::text,
+                public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+         FROM students s LEFT JOIN groups g ON g.id=s.group_id
+         WHERE s.active AND ($1::boolean OR COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid) ORDER BY s.name,s.id",
+        &[&grant.all_students(), &grant.id()],
+    ).await?;
+    let students: Vec<_> = rows.iter().map(|r| {
+        let mut student = json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"teacherId":r.get::<_,Option<String>>(2)});
+        if let Some(qualifier) = r.get::<_, Option<String>>(3) {
+            student["nameQualifier"] = json!(qualifier);
+        }
+        student
+    }).collect();
     let rows = tx.query("SELECT DISTINCT t.id::text,t.name FROM teachers t JOIN app_accounts a ON a.teacher_id=t.id WHERE t.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND a.role='teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at>now()) ORDER BY t.name,t.id::text", &[]).await?;
     let teachers: Vec<_> = rows
         .iter()

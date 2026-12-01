@@ -5,11 +5,13 @@ import { z } from 'zod'
 import { adjacentPageGroups, pageRange } from './pageRanges'
 import { accountFetch } from './accountRequest'
 import { useWorkspaceToast } from './useWorkspaceToast'
+import { withNameQualifier } from './studentSearch'
 
 const base = {
   id: z.string(),
   studentId: z.string(),
   studentName: z.string(),
+  nameQualifier: z.string().nullable().optional(),
   date: z.iso.date(),
   teacherName: z.string().nullable(),
 }
@@ -163,7 +165,9 @@ export function PointsRecords({
               const last = group[group.length - 1]
               return (
                 <tr key={record.id}>
-                  <td data-label={tr('Student', 'الطالب')}>{record.studentName}</td>
+                  <td data-label={tr('Student', 'الطالب')}>
+                    {withNameQualifier(record.studentName, record.nameQualifier)}
+                  </td>
                   <td data-label={tr('Date', 'التاريخ')}>{record.date}</td>
                   {kind !== 'cst' && (
                     <td data-label={tr('Teacher', 'المعلم')}>{record.teacherName ?? '—'}</td>

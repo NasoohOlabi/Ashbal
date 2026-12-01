@@ -3,7 +3,7 @@ import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { InviteAccounts } from './InviteAccounts'
 import { PhoneNumber } from './PhoneNumber'
 import { TableHeader, TableToolbar } from './DataTable'
-import { matchesText } from './studentSearch'
+import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
 import { useDataTable } from './useDataTable'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import {
@@ -27,6 +27,7 @@ import {
   neonAdminGrantSchema,
   neonAdminGeneratedPasswordResetResponseSchema,
   neonAdminStudentSchema,
+  type StudentNameError,
 } from '../shared/neon'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
@@ -34,7 +35,9 @@ import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { SettingsNavigation } from './SettingsNavigation'
-import { request } from './neon'
+import { NeonRequestError, request } from './neon'
+import { pointDigits } from './pointPages'
+import { studentNameErrorMessage } from './studentNameErrors'
 import type { CachedAccess } from './offlineAccess'
 import { useAdminBoardReplica } from './useRoleReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
@@ -195,11 +198,15 @@ export function AdminConsole({
     (board?.students ?? []).filter(
       (student) =>
         (query.studentStatus === 'all' || student.active === (query.studentStatus === 'active')) &&
-        matchesText(student.name, query.adminStudentSearch),
+        matchesText(studentDisplayName(student), query.adminStudentSearch),
     ),
     [
       { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
-      { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
+      {
+        id: 'last',
+        label: ar ? 'اسم العائلة' : 'Last name',
+        value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
+      },
       {
         id: 'groupName',
         label: ar ? 'اسم المجموعة' : 'Group name',
@@ -231,7 +238,11 @@ export function AdminConsole({
         : []),
     ],
   )
-  async function save(path: string, body: unknown) {
+  async function save(
+    path: string,
+    body: unknown,
+    onStudentNameError?: (error: StudentNameError) => void,
+  ) {
     if (offline) return false
     setBusy(true)
     try {
@@ -240,6 +251,10 @@ export function AdminConsole({
       notify({ kind: 'success', message: ar ? 'تم الحفظ.' : 'Saved.' })
       return true
     } catch (cause) {
+      if (onStudentNameError && cause instanceof NeonRequestError && cause.studentNameError) {
+        onStudentNameError(cause.studentNameError)
+        return false
+      }
       notify({
         kind: 'error',
         message: errorMessage(
@@ -477,13 +492,16 @@ export function AdminConsole({
                     busy={busy || offline || (!!courseId && !courseName)}
                     ar={ar}
                     courseName={courseId ? courseName : ''}
-                    save={async (value) => {
+                    save={async (value, onStudentNameError) => {
                       const source = window.location.search
                       const path = courseId ? '/api/admin/students/enroll' : '/api/admin/students'
                       const body = courseId
                         ? { student: value, enrollment: { id: enrollmentId, courseId } }
                         : value
-                      if ((await save(path, body)) && window.location.search === source) {
+                      if (
+                        (await save(path, body, onStudentNameError)) &&
+                        window.location.search === source
+                      ) {
                         if (initialCreateStudent) {
                           returnFromNewStudent()
                           return
@@ -526,7 +544,7 @@ export function AdminConsole({
                               {student.firstName}
                             </td>
                             <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                              {student.lastName || '—'}
+                              {withNameQualifier(student.lastName || '—', student.nameQualifier)}
                             </td>
                             <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
                               <bdi>{student.groupName || '—'}</bdi>
@@ -741,7 +759,7 @@ function AccountForm({
                 <option value="">{ar ? 'اختر طالباً' : 'Choose a student'}</option>
                 {students.map((student) => (
                   <option key={student.studentId} value={student.studentId}>
-                    {student.name}
+                    {studentDisplayName(student)}
                   </option>
                 ))}
               </select>
@@ -989,46 +1007,107 @@ function StudentForm({
   teachers: Board['teachers']
   busy: boolean
   ar: boolean
-  save: (value: z.infer<typeof neonAdminStudentSchema>) => void
+  save: (
+    value: z.infer<typeof neonAdminStudentSchema>,
+    onStudentNameError: (error: StudentNameError) => void,
+  ) => Promise<void>
   cancel: () => void
   courseName: string
 }) {
   const [studentId] = useState(() => student?.studentId ?? crypto.randomUUID())
   const [firstName, setFirstName] = useState(student?.firstName ?? '')
   const [lastName, setLastName] = useState(student?.lastName ?? '')
-  const [nameError, setNameError] = useState<'required' | 'length' | ''>('')
+  const [fatherName, setFatherName] = useState(student?.fatherName ?? '')
+  const [requirement, setRequirement] = useState<'father' | 'year' | null>(null)
+  const [nameError, setNameError] = useState<
+    StudentNameError | 'first_name_required' | 'name_length' | 'invalid_birth_year' | null
+  >(null)
+  const errorId = useId()
+  const firstNameInput = useRef<HTMLInputElement>(null)
+  const lastNameInput = useRef<HTMLInputElement>(null)
+  const fatherNameInput = useRef<HTMLInputElement>(null)
+  const birthYearInput = useRef<HTMLInputElement>(null)
+  const showFather = Boolean(student || requirement)
+  const needsLastName = !student || nameError === 'student_last_name_required'
+  const needsYear = requirement === 'year'
   const group = student?.group ?? ''
   const [whatsapp, setWhatsapp] = useState(student?.whatsapp ?? '')
   const [location, setLocation] = useState(student?.location ?? '')
   const [birthYear, setBirthYear] = useState(student?.birthYear?.toString() ?? '')
   const [teacherId, setTeacherId] = useState(student?.teacherId ?? '')
   const [active, setActive] = useState(student?.active ?? true)
+  const firstNameInvalid = nameError === 'first_name_required' || nameError === 'name_length'
+  const lastNameInvalid = nameError === 'student_last_name_required'
+  const fatherNameInvalid = nameError === 'student_father_name_required'
+  const yearInvalid =
+    nameError === 'invalid_birth_year' ||
+    nameError === 'student_birth_year_required' ||
+    nameError === 'student_name_duplicate'
+  useEffect(() => {
+    if (firstNameInvalid) firstNameInput.current?.focus()
+    else if (lastNameInvalid) lastNameInput.current?.focus()
+    else if (fatherNameInvalid) fatherNameInput.current?.focus()
+    else if (yearInvalid) birthYearInput.current?.focus()
+  }, [firstNameInvalid, lastNameInvalid, fatherNameInvalid, yearInvalid])
+  function onStudentNameError(error: StudentNameError) {
+    if (error === 'student_father_name_required') setRequirement('father')
+    if (error === 'student_birth_year_required' || error === 'student_name_duplicate')
+      setRequirement('year')
+    setNameError(error)
+  }
+  function changeName() {
+    setRequirement(null)
+    setNameError(null)
+  }
   return (
     <form
       className="role-editor"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault()
         if (!firstName.trim()) {
-          setNameError('required')
+          setNameError('first_name_required')
+          return
+        }
+        if (needsLastName && !lastName.trim()) {
+          setNameError('student_last_name_required')
           return
         }
         if ([firstName.trim(), lastName.trim()].filter(Boolean).join(' ').length > 200) {
-          setNameError('length')
+          setNameError('name_length')
           return
         }
-        setNameError('')
+        const father = showFather ? fatherName.trim() : ''
+        if (requirement && !father) {
+          onStudentNameError('student_father_name_required')
+          return
+        }
+        const year = pointDigits(birthYear.trim())
+        if (needsYear && !year) {
+          onStudentNameError('student_birth_year_required')
+          return
+        }
+        if (
+          year &&
+          (!/^\d{4}$/.test(year) || Number(year) < 1900 || Number(year) > maximumBirthYear)
+        ) {
+          setNameError('invalid_birth_year')
+          return
+        }
+        setNameError(null)
         const value = neonAdminStudentSchema.safeParse({
           studentId,
           firstName,
           lastName,
+          fatherName: father || (student?.fatherName ? null : undefined),
           group,
           whatsapp: whatsapp || null,
           location: location || null,
-          birthYear: birthYear ? Number(birthYear) : null,
+          birthYear: year ? Number(year) : null,
           teacherId: teacherId || null,
           active,
         })
-        if (value.success) save(value.data)
+        if (value.success) void save(value.data, onStudentNameError)
       }}
     >
       {courseName && (
@@ -1040,20 +1119,72 @@ function StudentForm({
         <label>
           {ar ? 'الاسم الأول' : 'First name'}
           <input
+            ref={firstNameInput}
             required
             maxLength={200}
             dir="auto"
+            readOnly={busy}
+            aria-invalid={firstNameInvalid || undefined}
+            aria-describedby={firstNameInvalid ? errorId : undefined}
             value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
+            onChange={(e) => {
+              setFirstName(e.target.value)
+              changeName()
+            }}
           />
         </label>
         <label>
           {ar ? 'اسم العائلة' : 'Last name'}
           <input
+            ref={lastNameInput}
+            required={needsLastName}
             maxLength={200}
             dir="auto"
+            readOnly={busy}
+            aria-invalid={lastNameInvalid || undefined}
+            aria-describedby={lastNameInvalid ? errorId : undefined}
             value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
+            onChange={(e) => {
+              setLastName(e.target.value)
+              changeName()
+            }}
+          />
+        </label>
+        {showFather && (
+          <label>
+            {ar ? 'اسم الأب' : 'Father’s name'}
+            <input
+              ref={fatherNameInput}
+              required={requirement !== null}
+              maxLength={200}
+              dir="auto"
+              readOnly={busy}
+              aria-invalid={fatherNameInvalid || undefined}
+              aria-describedby={fatherNameInvalid ? errorId : undefined}
+              value={fatherName}
+              onChange={(e) => {
+                setFatherName(e.target.value)
+                if (needsYear) setRequirement('father')
+                setNameError(null)
+              }}
+            />
+          </label>
+        )}
+        <label>
+          {ar ? 'سنة الميلاد' : 'Birth year'}
+          <input
+            ref={birthYearInput}
+            inputMode="numeric"
+            dir="ltr"
+            readOnly={busy}
+            required={needsYear}
+            aria-invalid={yearInvalid || undefined}
+            aria-describedby={yearInvalid ? errorId : undefined}
+            value={birthYear}
+            onChange={(e) => {
+              setBirthYear(e.target.value)
+              if (yearInvalid) setNameError(null)
+            }}
           />
         </label>
         <label>
@@ -1076,17 +1207,6 @@ function StudentForm({
           />
         </label>
         <label>
-          {ar ? 'سنة الميلاد' : 'Birth year'}
-          <input
-            type="number"
-            min={1900}
-            max={maximumBirthYear}
-            step={1}
-            value={birthYear}
-            onChange={(e) => setBirthYear(e.target.value)}
-          />
-        </label>
-        <label>
           {ar ? 'المعلم' : 'Teacher'}
           <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
             <option value="">{ar ? 'غير معين' : 'Unassigned'}</option>
@@ -1105,14 +1225,20 @@ function StudentForm({
         </label>
       </div>
       {nameError && (
-        <p role="alert">
-          {nameError === 'required'
+        <p role="alert" id={errorId}>
+          {nameError === 'first_name_required'
             ? ar
               ? 'الاسم الأول مطلوب.'
               : 'First name is required.'
-            : ar
-              ? 'يجب ألا يزيد الاسم الكامل عن 200 حرف.'
-              : 'The full name must contain at most 200 characters.'}
+            : nameError === 'name_length'
+              ? ar
+                ? 'يجب ألا يزيد الاسم الكامل عن 200 حرف.'
+                : 'The full name must contain at most 200 characters.'
+              : nameError === 'invalid_birth_year'
+                ? ar
+                  ? `أدخل سنة ميلاد بين 1900 و${maximumBirthYear}.`
+                  : `Enter a birth year between 1900 and ${maximumBirthYear}.`
+                : studentNameErrorMessage(nameError, ar)}
         </p>
       )}
       <div className="role-actions">

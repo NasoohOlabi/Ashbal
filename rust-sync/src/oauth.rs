@@ -1,4 +1,4 @@
-use crate::{oauth_client, oauth_grant, session_identity};
+use crate::{oauth_client, oauth_grant, roster_admin, session_identity};
 use axum::{
     Json, Router,
     body::to_bytes,
@@ -1119,10 +1119,19 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
     let Some(object) = input.as_object() else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    if object.len() != 2 {
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "studentId" | "name" | "fatherName" | "birthYear"
+        )
+    }) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let Some(id) = input.get("studentId").and_then(Value::as_str).filter(|id| crate::ledger::valid_uuid(id)) else {
+    let Some(id) = input
+        .get("studentId")
+        .and_then(Value::as_str)
+        .filter(|id| crate::ledger::valid_uuid(id))
+    else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let Some(name) = input.get("name").and_then(Value::as_str).filter(|name| {
@@ -1169,13 +1178,36 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
     if grant.requires_setup() || !grant.is_admin() || !grant.can_read() || !grant.can_write() {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if tx.execute(
-        "INSERT INTO students (id, name, group_name, active) VALUES ($1::text::uuid, $2, '', true) ON CONFLICT (id) DO NOTHING",
-        &[&id, &name],
-    ).await.is_err() {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    let prepare = async {
+        roster_admin::lock_student_id(&tx, id).await?;
+        if tx
+            .query_opt("SELECT 1 FROM students WHERE id=$1::text::uuid", &[&id])
+            .await?
+            .is_none()
+        {
+            let father = roster_admin::optional_father_name(input.get("fatherName"))?;
+            let year = roster_admin::validate_birth_year(
+                &tx,
+                roster_admin::optional_birth_year(input.get("birthYear"))?,
+            )
+            .await?;
+            roster_admin::validate_new_student_name(&tx, name, None, None, father, year).await?;
+            tx.execute(
+                "INSERT INTO students (id, name, group_name, active, father_name, birth_year)
+                 VALUES ($1::text::uuid, $2, '', true, $3, $4) ON CONFLICT (id) DO NOTHING",
+                &[&id, &name, &father, &year],
+            )
+            .await?;
+        }
+        Ok(())
+    };
+    if let Err(problem) = prepare.await {
+        return crate::api::write_error(problem);
     }
-    match tx.query_one("SELECT name FROM students WHERE id=$1::text::uuid", &[&id]).await {
+    match tx
+        .query_one("SELECT name FROM students WHERE id=$1::text::uuid", &[&id])
+        .await
+    {
         Ok(row) if row.get::<_, String>(0) == name => (),
         Ok(_) => return StatusCode::CONFLICT.into_response(),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),

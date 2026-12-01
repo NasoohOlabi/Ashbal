@@ -1,5 +1,13 @@
 import Fuse from 'fuse.js'
 
+export function withNameQualifier(name: string, nameQualifier?: string | null) {
+  return nameQualifier ? `${name} (${nameQualifier})` : name
+}
+
+export function studentDisplayName(student: { name: string; nameQualifier?: string | null }) {
+  return withNameQualifier(student.name, student.nameQualifier)
+}
+
 function normalize(value: string) {
   return value
     .normalize('NFKD')
@@ -20,10 +28,16 @@ export function matchesText(value: string, query: string): boolean {
   return Fuse.match(term, normalize(value), options(term)).isMatch
 }
 
-export function rankStudents<T extends { name: string }>(students: T[], query: string): T[] {
+export function rankStudents<T extends Parameters<typeof studentDisplayName>[0]>(
+  students: T[],
+  query: string,
+): T[] {
   const term = normalize(query)
   if (!term) return students
-  const entries = students.map((student) => ({ student, name: normalize(student.name) }))
+  const entries = students.map((student) => ({
+    student,
+    name: normalize(studentDisplayName(student)),
+  }))
   return new Fuse(entries, { ...options(term), keys: ['name'] })
     .search(term)
     .map(({ item }) => item.student)

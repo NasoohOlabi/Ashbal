@@ -1,1 +1,7 @@
-export { matchesText, rankStudents, rankRosterStudents } from '../shared/studentSearch'
+export {
+  matchesText,
+  rankStudents,
+  rankRosterStudents,
+  studentDisplayName,
+  withNameQualifier,
+} from '../shared/studentSearch'

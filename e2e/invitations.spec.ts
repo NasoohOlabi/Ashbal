@@ -210,6 +210,79 @@ test('administrator creates one invitation and can safely retry it', async ({
   await expect(invitation).toHaveCount(0)
 })
 
+test('student invitations request the missing name details before creating an account', async ({
+  page,
+}) => {
+  await mockAuth(page, adminId)
+  const account = {
+    role: 'administrator',
+    id: adminId,
+    name: 'Synthetic Admin',
+    canRead: true,
+    canWrite: true,
+    expiresAt: null,
+  }
+  const person = {
+    firstName: 'Ava',
+    lastName: 'Example',
+    role: 'student',
+    phone: '+12025550101',
+  }
+  let posts = 0
+  await page.route('**/api/**', async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case '/api/me':
+        return route.fulfill({ json: { account } })
+      case '/api/notebook':
+        return route.fulfill({
+          json: { teacher: account, students: [], events: [], courses: [], enrollments: [] },
+        })
+      case '/api/admin/accounts/invite': {
+        const { people } = route.request().postDataJSON()
+        posts++
+        if (posts === 1) {
+          expect(people).toEqual([{ ...person, phoneConfirmed: true }])
+          return route.fulfill({ status: 409, json: { error: 'student_father_name_required' } })
+        }
+        if (posts === 2) {
+          expect(people).toEqual([{ ...person, phoneConfirmed: true, fatherName: 'Parent' }])
+          return route.fulfill({ status: 409, json: { error: 'student_birth_year_required' } })
+        }
+        expect(people).toEqual([
+          { ...person, phoneConfirmed: true, fatherName: 'Parent', birthYear: 2005 },
+        ])
+        return route.fulfill({
+          json: { invitations: [{ ...person, temporaryPassword: 'Synthetic-password-1' }] },
+        })
+      }
+      case '/api/admin':
+        return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
+      default:
+        return route.fallback()
+    }
+  })
+  await page.goto('/?page=app&view=settings')
+  await page.getByRole('button', { name: 'Create accounts', exact: true }).click()
+  const father = page.getByLabel('Father’s name')
+  const year = page.getByLabel('Birth year')
+  const create = page.getByRole('button', { name: 'Create account', exact: true })
+  await expect(father).toHaveCount(0)
+  await expect(year).toHaveCount(0)
+  await page.getByLabel('First name').fill(person.firstName)
+  await page.getByLabel('Last name').fill(person.lastName)
+  await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption(person.role)
+  await page.getByLabel('Phone number').fill(person.phone)
+  await page.getByRole('button', { name: 'Confirm phone number after asking directly' }).click()
+  await create.click()
+  await father.fill('Parent')
+  await expect(year).toHaveCount(0)
+  await create.click()
+  await year.fill('2005')
+  await create.click()
+  await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  expect(posts).toBe(3)
+})
+
 for (const language of ['en', 'ar']) {
   test(`MCP invitation opens and reveals privately in ${language}`, async ({
     page,

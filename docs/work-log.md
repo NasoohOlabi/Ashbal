@@ -3390,3 +3390,9 @@ The owner asked for an attendance trend that shows only days with attendance. Th
 The owner showed that the deployed Arabic phone layout still painted the native chevron over the first date digit. Chromium's picker-only renderer paints the chevron at the inline end of the field. The date value now reserves space on that side, and search yields the width.
 
 The 390px Arabic Chromium regression reproduced a 3px gap on the deployed build and passed after the local change. It also checked that selecting a new date updates the session URL. All 15 focused attendance browser cases passed using synthetic data, with one desktop skip. Physical phone verification is pending. The delivery PR tracks release checks and Railway rollout.
+
+## 2026-12-01 07:41 Asia/Damascus (UTC+03:00) - Distinguish students with matching names
+
+The owner asked to require a father's name only when a new student shares a first and last name with an existing record, and a birth year when the father also matches. Ashbal checks the complete roster on creation, rejects exact matches, and keeps saved records editable. Staff lists display the extra details only as needed. The course form and student invitations use the same check. A nullable profile field stores the father's name, and selective backup version 19 preserves it.
+
+`bun run verify` and focused Chromium journeys passed in desktop English and 320px mobile Arabic. They checked field prompts, draft preservation, hidden details for unique names, attendance selection and roster navigation. Five release-binary integration tests passed on disposable PostgreSQL 17, including concurrent creates, retries, invitations and OAuth. The transfer test passed through all 19 backup versions. The delivery PR tracks the full release gate and production rollout.

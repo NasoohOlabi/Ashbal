@@ -82,6 +82,7 @@ function columnsFor(
       ...(version >= 6 ? ['whatsapp', 'location', 'birth_year'] : []),
       ...editColumns,
       ...(version >= 18 ? qrColumns : []),
+      ...(version >= 19 ? ['father_name'] : []),
     ]
   if (table.name === 'public.courses' && version >= 5)
     return [
@@ -127,6 +128,7 @@ const backupSchema = z.strictObject({
     z.literal(16),
     z.literal(17),
     z.literal(18),
+    z.literal(19),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -248,6 +250,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     `SELECT
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND column_name = ANY($3::text[])) AS qr_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND ((column_name='qr_token' AND data_type='text' AND is_nullable='YES') OR (column_name='qr_revision' AND data_type='bigint' AND is_nullable='NO' AND column_default='0') OR (column_name='qr_rotation_id' AND data_type='uuid' AND is_nullable='YES') OR (column_name='qr_rotation_previous' AND data_type='bigint' AND is_nullable='YES'))) AS qr_fields,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND column_name = 'father_name') AS father_name_column,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND column_name = 'father_name' AND data_type='text' AND is_nullable='YES' AND column_default IS NULL) AS father_name_field,
     to_regclass('public.grade_sync_receipts') IS NOT NULL AS grade_receipts,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'grade_sync_receipts') AS grade_receipt_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'grade_sync_receipts' AND is_nullable = 'NO' AND ((column_name = 'request_id' AND data_type = 'uuid') OR (column_name = 'fingerprint' AND data_type = 'text'))) AS grade_receipt_fields,
@@ -289,6 +293,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
   const {
     qr_columns,
     qr_fields,
+    father_name_column,
+    father_name_field,
     grade_receipts,
     grade_receipt_columns,
     grade_receipt_fields,
@@ -324,6 +330,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     .object({
       qr_columns: z.number(),
       qr_fields: z.number(),
+      father_name_column: z.number(),
+      father_name_field: z.number(),
       grade_receipts: z.boolean(),
       grade_receipt_columns: z.number(),
       grade_receipt_fields: z.number(),
@@ -407,9 +415,12 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     (qr_columns && !enrollment_mode)
   )
     throw new Error('Incomplete QR identity migration')
+  if (father_name_column !== father_name_field || (father_name_column && !qr_columns))
+    throw new Error('Incomplete student father name migration')
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
+    if (father_name_column) return 19
     if (qr_columns) return 18
     if (enrollment_mode) return 17
     if (material_dates) return 16
@@ -605,6 +616,10 @@ async function main() {
           'SELECT 1 FROM students WHERE qr_token IS NOT NULL OR qr_revision <> 0 OR qr_rotation_id IS NOT NULL OR qr_rotation_previous IS NOT NULL LIMIT 1',
         )
         if (qr.rowCount) throw new Error('Legacy backup cannot represent QR identities')
+      }
+      if (backup.version < 19 && targetVersion >= 19) {
+        const names = await db.query('SELECT 1 FROM students WHERE father_name IS NOT NULL LIMIT 1')
+        if (names.rowCount) throw new Error('Legacy backup cannot represent student father names')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {

@@ -6,6 +6,7 @@ import { TableControls, TableHeader } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { accountFetch } from './accountRequest'
 import { pointDigits } from './pointPages'
+import { withNameQualifier } from './studentSearch'
 
 const tallySchema = z.object({
   students: z.array(
@@ -13,6 +14,7 @@ const tallySchema = z.object({
       studentId: z.uuid(),
       firstName: z.string(),
       lastName: z.string(),
+      nameQualifier: z.string().nullable().optional(),
       groupName: z.string().optional().default(''),
       pages: z.number().nonnegative(),
       manualPoints: z.number().nonnegative(),
@@ -98,7 +100,11 @@ export function CoursePoints({
     rows,
     [
       { id: 'first', label: labels[0], value: (row) => row.firstName },
-      { id: 'last', label: labels[1], value: (row) => row.lastName },
+      {
+        id: 'last',
+        label: labels[1],
+        value: (row) => withNameQualifier(row.lastName, row.nameQualifier),
+      },
       { id: 'groupName', label: labels[2], value: (row) => row.groupName },
       { id: 'pages', label: labels[3], value: (row) => row.pages },
       { id: 'awqaf', label: labels[4], value: (row) => row.assessments },
@@ -200,7 +206,7 @@ export function CoursePoints({
                   </button>
                 </td>
                 <td data-label={labels[1]} dir="auto">
-                  {row.lastName || '—'}
+                  {withNameQualifier(row.lastName || '—', row.nameQualifier)}
                 </td>
                 <td data-label={labels[2]}>
                   <bdi>{row.groupName || '—'}</bdi>

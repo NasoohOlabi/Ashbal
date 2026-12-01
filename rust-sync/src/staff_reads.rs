@@ -9,6 +9,10 @@ use tokio_postgres::{Row, Transaction};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+const STUDENT_NAME_FIELDS: &str = "jsonb_strip_nulls(jsonb_build_object(
+    'nameQualifier', public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+))";
+
 pub(crate) struct NotebookSlice {
     pub(crate) events: Vec<Value>,
     pub(crate) focus: Value,
@@ -154,7 +158,7 @@ fn snapshot_queries(
         "s.teacher_id = $1::text::uuid AND s.active"
     };
     let students = format!(
-        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
+        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
     let events = format!(
@@ -234,7 +238,7 @@ pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
         .iter()
         .map(object)
         .collect::<Vec<_>>();
-    let mut students = tx.query("SELECT jsonb_build_object('studentId',id::text,'name',name,'firstName',COALESCE(first_name,name),'lastName',COALESCE(last_name,''),'group',group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id),''),'active',active,'teacherId',teacher_id::text,'whatsapp',whatsapp,'location',location,'birthYear',birth_year) FROM students ORDER BY name,id", &[]).await?.iter().map(object).collect::<Vec<_>>();
+    let mut students = tx.query(&format!("SELECT jsonb_build_object('studentId',s.id::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name)) FROM students s ORDER BY s.name,s.id"), &[]).await?.iter().map(object).collect::<Vec<_>>();
     admin_shapes(&mut accounts, &mut teachers, &mut students)?;
     Ok(json!({
         "accounts": accounts,
@@ -311,6 +315,9 @@ fn snapshot_shapes(
         boolean(s, "active")?;
         string(s, "firstName", 1, 200, true)?;
         string(s, "lastName", 0, 200, true)?;
+        if s.get("nameQualifier").is_some() {
+            nullable_string(s, "nameQualifier", usize::MAX, false)?;
+        }
         nullable_string(s, "whatsapp", 40, true)?;
         nullable_string(s, "location", usize::MAX, false)?;
         nullable_int(s, "birthYear")?;
@@ -404,6 +411,11 @@ fn admin_shapes(
             string(s, k, 0, usize::MAX, false)?;
         }
         boolean(s, "active")?;
+        for key in ["fatherName", "nameQualifier"] {
+            if s.get(key).is_some() {
+                nullable_string(s, key, usize::MAX, false)?;
+            }
+        }
         nullable_string(s, "whatsapp", usize::MAX, false)?;
         nullable_string(s, "location", usize::MAX, false)?;
         nullable_int(s, "birthYear")?;

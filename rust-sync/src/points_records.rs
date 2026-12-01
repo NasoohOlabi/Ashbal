@@ -59,8 +59,10 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
               FROM origin JOIN events previous
                 ON previous.id=(origin.payload->>'targetId')::uuid AND previous.student_id=e.student_id
               WHERE origin.payload->>'kind'='memorization_correction' AND origin.depth < 1000
-            ) SELECT teacher_id FROM origin ORDER BY depth DESC LIMIT 1), e.teacher_id))
-        FROM selected e LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
+            ) SELECT teacher_id FROM origin ORDER BY depth DESC LIMIT 1), e.teacher_id)),
+          public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+        FROM selected e JOIN students s ON s.id=e.student_id
+        LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
         WHERE ($4::bigint IS NULL OR e.sequence < $4)
           AND ($5::text IS NULL OR ce.course_id=$5::text::uuid)
         ORDER BY e.sequence DESC LIMIT 101
@@ -88,6 +90,9 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         .filter(|s| ledger::date(s));
         let Some(day) = day else { continue };
         let mut record = json!({"id":row.get::<_,String>(0),"studentId":row.get::<_,String>(1),"studentName":row.get::<_,String>(2),"date":day,"teacherName":row.get::<_,Option<String>>(5)});
+        if let Some(qualifier) = row.get::<_, Option<String>>(6) {
+            record["nameQualifier"] = json!(qualifier);
+        }
         let object = record.as_object_mut().unwrap();
         match kind.as_str() {
             "pages" => {
@@ -141,11 +146,11 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
 pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Result<Value, Error> {
     let rows = tx.query(r#"
         WITH members AS (
-          SELECT e.id, e.student_id, e.level, s.name, s.first_name, s.last_name, s.group_id
+          SELECT e.id, e.student_id, e.level, s.name, s.first_name, s.last_name, s.group_id, s.father_name, s.birth_year
           FROM course_enrollments e JOIN students s ON s.id=e.student_id
           WHERE e.course_id=$1::text::uuid
           UNION ALL
-          SELECT ashbal_provisional_enrollment(c.id,s.id), s.id, ''::text, s.name, s.first_name, s.last_name, s.group_id
+          SELECT ashbal_provisional_enrollment(c.id,s.id), s.id, ''::text, s.name, s.first_name, s.last_name, s.group_id, s.father_name, s.birth_year
           FROM students s JOIN courses c ON c.id=$1::text::uuid
           WHERE s.active AND c.open AND NOT c.requires_enrollment
             AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.course_id=c.id AND e.student_id=s.id)
@@ -167,18 +172,23 @@ pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
           WHERE e.payload->>'kind' IN ('manual_points','cst') GROUP BY e.enrollment_id
         )
         SELECT m.student_id::text, COALESCE(m.first_name,m.name), COALESCE(m.last_name,''),
-          COALESCE(m.level,''), COALESCE(p.count,0), COALESCE(q.manual,0)::float8, COALESCE(q.assessments,0), COALESCE(g.name,'')
+          COALESCE(m.level,''), COALESCE(p.count,0), COALESCE(q.manual,0)::float8, COALESCE(q.assessments,0), COALESCE(g.name,''),
+          public.ashbal_student_name_qualifier(m.student_id, m.name, m.first_name, m.last_name, m.father_name, m.birth_year)
         FROM members m LEFT JOIN groups g ON g.id=m.group_id LEFT JOIN pages p ON p.enrollment_id=m.id LEFT JOIN points q ON q.enrollment_id=m.id
     "#, &[&course_id]).await?;
     let students: Vec<_> = rows
         .iter()
         .map(|row| {
-            json!({
+            let mut student = json!({
                 "studentId": row.get::<_,String>(0), "firstName": row.get::<_,String>(1),
                 "lastName": row.get::<_,String>(2), "level": row.get::<_,String>(3),
                 "pages": row.get::<_,i64>(4), "manualPoints": row.get::<_,f64>(5),
                 "assessments": row.get::<_,i64>(6), "groupName": row.get::<_,String>(7)
-            })
+            });
+            if let Some(qualifier) = row.get::<_, Option<String>>(8) {
+                student["nameQualifier"] = json!(qualifier);
+            }
+            student
         })
         .collect();
     Ok(json!({"students": students}))

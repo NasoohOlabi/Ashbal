@@ -51,7 +51,7 @@ import {
 } from './queryState'
 import { CourseMemorization } from './Memorization'
 import { CoursePoints } from './CoursePoints'
-import { rankStudents } from './studentSearch'
+import { rankStudents, studentDisplayName, withNameQualifier } from './studentSearch'
 import { RosterGroups } from './RosterGroups'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
@@ -211,7 +211,7 @@ function CourseGroups({
       members: [],
     }
     group.members.push({
-      name: student.name,
+      name: studentDisplayName(student),
       enrollmentId: entry.id,
       provisional: entry.provisional === true,
     })
@@ -661,7 +661,11 @@ export function Courses({
   ] as const
   const membershipColumns: Parameters<typeof useDataTable<(typeof matching)[number]>>[2] = [
     { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
-    { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
+    {
+      id: 'last',
+      label: ar ? 'اسم العائلة' : 'Last name',
+      value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
+    },
     {
       id: 'groupName',
       label: ar ? 'اسم المجموعة' : 'Group name',
@@ -1013,7 +1017,10 @@ export function Courses({
                     eligible: rosterOnly || approvedAccess,
                   }),
                 )}
-                students={board.students.map(({ studentId: id, name }) => ({ id, name }))}
+                students={board.students.map((student) => ({
+                  id: student.studentId,
+                  name: studentDisplayName(student),
+                }))}
               />
             )
           )}
@@ -1271,7 +1278,7 @@ export function Courses({
                               <div className="course-student-check course-student-name">
                                 <input
                                   type="checkbox"
-                                  aria-label={`${ar ? 'تحديد' : 'Select'}: ${student.firstName} ${student.lastName}`}
+                                  aria-label={`${ar ? 'تحديد' : 'Select'}: ${studentDisplayName(student)}`}
                                   checked={selectedIds.includes(entry.id)}
                                   onChange={(event) => {
                                     const checked = event.target.checked
@@ -1288,6 +1295,9 @@ export function Courses({
                                 />
                                 <a
                                   className="course-name-link"
+                                  aria-label={
+                                    student.nameQualifier ? studentDisplayName(student) : undefined
+                                  }
                                   href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
                                   onClick={(event) => {
                                     event.preventDefault()
@@ -1300,6 +1310,9 @@ export function Courses({
                             ) : (
                               <a
                                 className="course-name-link"
+                                aria-label={
+                                  student.nameQualifier ? studentDisplayName(student) : undefined
+                                }
                                 href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
                                 onClick={(event) => {
                                   event.preventDefault()
@@ -1311,7 +1324,7 @@ export function Courses({
                             )}
                           </td>
                           <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                            {student.lastName || '—'}
+                            {withNameQualifier(student.lastName || '—', student.nameQualifier)}
                           </td>
                           {query.studentMode !== 'books' && (
                             <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
@@ -1324,7 +1337,7 @@ export function Courses({
                               data-label={ar ? 'المعلم' : 'Teacher'}
                             >
                               <select
-                                aria-label={`${ar ? 'المعلم' : 'Teacher'}: ${student.firstName} ${student.lastName}`}
+                                aria-label={`${ar ? 'المعلم' : 'Teacher'}: ${studentDisplayName(student)}`}
                                 value={draft.teacherId}
                                 disabled={offline || entry?.provisional || (busy && !entry)}
                                 onChange={(event) => {
@@ -1360,7 +1373,7 @@ export function Courses({
                             <input
                               type="checkbox"
                               role="switch"
-                              aria-label={`${ar ? 'مسجل' : 'Enrolled'}: ${student.firstName} ${student.lastName}`}
+                              aria-label={`${ar ? 'مسجل' : 'Enrolled'}: ${studentDisplayName(student)}`}
                               checked={pendingMembership[draftKey] ?? entry?.active ?? false}
                               disabled={busy || offline}
                               onChange={(event) => saveMembership(event.target.checked)}
@@ -1380,7 +1393,7 @@ export function Courses({
                                   <label className="inline-flex size-11 items-center justify-center align-middle">
                                     <input
                                       type="checkbox"
-                                      aria-label={`${label}: ${student.firstName} ${student.lastName}`}
+                                      aria-label={`${label}: ${studentDisplayName(student)}`}
                                       checked={!!entry?.[date]}
                                       disabled={busy || offline || !entry}
                                       onChange={(event) =>

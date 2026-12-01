@@ -2,6 +2,7 @@
 import type { NeonRosterStudent } from '../shared/neon'
 import { accountFetch } from './accountRequest'
 import { readRosterGroupCatalog, type RosterGroup } from './rosterGroupCatalog'
+import { studentDisplayName } from './studentSearch'
 import { subscribeWorkspaceChanges } from './syncStream'
 
 export function GroupedRoster({
@@ -191,7 +192,8 @@ export function GroupedRoster({
           }}
         >
           <h2 id="roster-move-title">
-            {ar ? 'نقل' : 'Move'} <bdi>{student.name}</bdi> {ar ? 'إلى مجموعة' : 'to group'}
+            {ar ? 'نقل' : 'Move'} <bdi>{studentDisplayName(student)}</bdi>{' '}
+            {ar ? 'إلى مجموعة' : 'to group'}
           </h2>
           {moveError && (
             <p role="alert">

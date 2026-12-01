@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { adjacentPageGroups, pageRange, pageRanges } from './pageRanges'
 import { NeonRequestError, request } from './neon'
 import { today } from './queryState'
+import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -30,7 +31,12 @@ const studentSchema = z.object({
 })
 const courseSchema = z.object({
   students: z.array(
-    z.object({ id: z.string(), name: z.string(), pages: z.array(z.number().int()) }),
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      nameQualifier: z.string().nullable().optional(),
+      pages: z.array(z.number().int()),
+    }),
   ),
 })
 const recordSchema = z.object({
@@ -623,9 +629,9 @@ export function CourseMemorization({
                 <td data-label={tr('Student', 'الطالب')}>
                   <button
                     className="memorization-link"
-                    onClick={() => onStudent(student.id, student.name)}
+                    onClick={() => onStudent(student.id, studentDisplayName(student))}
                   >
-                    {student.name}
+                    {studentDisplayName(student)}
                   </button>
                 </td>
                 <td data-label={tr('Credited pages', 'الصفحات المحتسبة')}>

@@ -9,7 +9,7 @@ type Student = Pick<
   Partial<
     Pick<
       ReturnType<typeof neonAdminBoardSchema.parse>['students'][number],
-      'groupName' | 'active' | 'whatsapp' | 'location' | 'birthYear'
+      'groupName' | 'active' | 'whatsapp' | 'location' | 'birthYear' | 'nameQualifier'
     >
   >
 type AttendanceRows = { value: Attendance }[]

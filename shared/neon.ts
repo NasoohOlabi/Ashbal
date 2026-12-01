@@ -21,6 +21,7 @@ export const neonStudentSchema = z.object({
   active: z.boolean(),
   firstName: z.string().trim().min(1).max(200).optional(),
   lastName: z.string().trim().max(200).optional(),
+  nameQualifier: z.string().nullable().optional(),
   whatsapp: z.string().trim().max(40).nullable().optional(),
   location: z.string().nullable().optional(),
   birthYear: z.number().int().nullable().optional(),
@@ -228,6 +229,13 @@ const studentFields = {
   location: z.string().trim().max(200).nullable().optional(),
   birthYear: z.number().int().min(1900).max(new Date().getFullYear()).nullable().optional(),
 }
+export const studentNameErrorSchema = z.enum([
+  'student_last_name_required',
+  'student_father_name_required',
+  'student_birth_year_required',
+  'student_name_duplicate',
+])
+export type StudentNameError = z.infer<typeof studentNameErrorSchema>
 export const neonAdminStudentSchema = z.union([
   z.strictObject({ ...studentFields, name: z.string().trim().min(1).max(200) }),
   z
@@ -235,6 +243,7 @@ export const neonAdminStudentSchema = z.union([
       ...studentFields,
       firstName: z.string().trim().min(1).max(200),
       lastName: z.string().trim().max(200),
+      fatherName: z.string().trim().max(200).nullable().optional(),
     })
     .refine(
       ({ firstName, lastName }) => [firstName, lastName].filter(Boolean).join(' ').length <= 200,
@@ -279,6 +288,8 @@ export const neonAdminBoardSchema = z.object({
       name: z.string(),
       firstName: z.string(),
       lastName: z.string(),
+      fatherName: z.string().nullable().optional(),
+      nameQualifier: z.string().nullable().optional(),
       group: z.string(),
       groupName: z.string().optional(),
       active: z.boolean(),
