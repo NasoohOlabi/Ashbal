@@ -3404,3 +3404,9 @@ The owner asked for arrows showing date and trend direction and requested that t
 `bun run verify` and 48 focused homepage, Summary, and offline browser cases passed. Four additional cases verified rising and falling arrows and narrow-screen placement after adding an arrow near the first bar. The disposable PostgreSQL fixture and native HTTP probe passed, including correction projection, legacy marks, zero omission, active roster scope and the aggregate-only response. Both Node/Rust parity cases passed with local worker threads and an extended timeout after the Windows debug build exceeded the default limit. The delivery PR tracks the full release gate and Railway rollout. Browser evidence used synthetic data on emulated screens.
 
 The full local release gate passed with 336 browser cases and eight skips before integrating the Android date-picker fix from `main`. Both work-log entries were retained.
+
+## 2026-12-01 08:00 Asia/Damascus (UTC+03:00) - Refresh the MCP SDK's cross-spawn dependency
+
+The dawn ranking PR's Core checks failed after the dependency audit began reporting [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m). Updated the lockfile from cross-spawn 7.0.6 to the patched 7.1.0 within the MCP SDK's existing range.
+
+Bun 1.3.0 installed the frozen lockfile and resolved the MCP SDK to 7.1.0. The repository and production dependency audits passed locally. The delivery PR tracks the hosted checks.
