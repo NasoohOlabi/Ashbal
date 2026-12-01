@@ -826,6 +826,14 @@ test('attendance displays full student names with compact group and teacher deta
   }
   snapshot.students[2].name = 'Eli'
   snapshot.students[2].groupName = 'A'
+  snapshot.enrollments[2].teacherId = actorId
+  snapshot.enrollments[2].teacherName = 'Noor'
+  const mediumName = 'طالب عينة طويل'
+  snapshot.students[3].name = mediumName
+  snapshot.students[3].groupName = 'حلقة الفجر الأولى'
+  snapshot.events = snapshot.events.filter(
+    ({ payload }) => payload.kind !== 'attendance' || payload.studentId !== studentIds[3],
+  )
   await page.goto(`/?page=app&tab=attendance&course=${courseId}&date=2026-11-12`)
   const table = page.getByRole('region', { name: /Attendance list|قائمة الحضور/ })
   const toolbar = page.locator('.table-toolbar')
@@ -877,17 +885,35 @@ test('attendance displays full student names with compact group and teacher deta
       expect(textFits).toBe(true)
       if (mobile) {
         expect(badgeBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height)
-        expect(teacherBox.y).toBeGreaterThanOrEqual(badgeBox.y + badgeBox.height)
+        expect(teacherBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height)
+        const mediumRow = table.locator(`tr[data-student-id="${studentIds[3]}"]`)
+        const mediumNameBox = await mediumRow
+          .getByRole('button', { name: mediumName, exact: true })
+          .boundingBox()
+        const mediumBadge = await mediumRow.locator('.attendance-group-mobile').boundingBox()
+        if (!mediumNameBox || !mediumBadge) throw new Error('Medium row is hidden')
+        if (width === 320) {
+          expect(mediumBadge.y).toBeGreaterThanOrEqual(mediumNameBox.y + mediumNameBox.height)
+        } else {
+          expect(
+            Math.abs(
+              mediumNameBox.y + mediumNameBox.height / 2 - mediumBadge.y - mediumBadge.height / 2,
+            ),
+          ).toBeLessThan(2)
+        }
         if (width >= 390) {
           const shortRow = table.locator(`tr[data-student-id="${studentIds[2]}"]`)
           const shortName = await shortRow
             .getByRole('button', { name: 'Eli', exact: true })
             .boundingBox()
           const shortBadge = await shortRow.locator('.attendance-group-mobile').boundingBox()
+          const shortTeacher = await shortRow.locator('.attendance-teacher-mobile').boundingBox()
           const shortMarks = await shortRow.getByRole('group').boundingBox()
-          if (!shortName || !shortBadge || !shortMarks) throw new Error('Short row is hidden')
+          if (!shortName || !shortBadge || !shortTeacher || !shortMarks)
+            throw new Error('Short row is hidden')
           const nameCenter = shortName.y + shortName.height / 2
           expect(Math.abs(nameCenter - shortBadge.y - shortBadge.height / 2)).toBeLessThan(2)
+          expect(Math.abs(nameCenter - shortTeacher.y - shortTeacher.height / 2)).toBeLessThan(2)
           expect(Math.abs(nameCenter - shortMarks.y - shortMarks.height / 2)).toBeLessThan(2)
         }
       }

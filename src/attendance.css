@@ -53,21 +53,20 @@
     position: sticky;
     inset-block-start: 0;
     z-index: 1;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     padding-block: 0.5rem;
     background: inherit;
+  }
+  .attendance-search {
+    flex: 1 1 6rem;
   }
   .attendance-search input {
     font-size: 1rem;
   }
   .attendance-session-controls > input[type='date'] {
     width: auto;
-    padding: 0;
-  }
-  @supports selector(::-webkit-datetime-edit) {
-    .attendance-session-controls > input[type='date'] {
-      max-width: 6.75rem;
-    }
+    padding: 0 0.125rem;
   }
   .attendance-session-controls > input::-webkit-datetime-edit,
   .attendance-session-controls > input::-webkit-datetime-edit-month-field,
