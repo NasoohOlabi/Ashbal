@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { AttendanceTrend } from './AttendanceTrend'
 import { AshbalLogo } from './brand/components'
+import { DawnCallouts } from './DawnCallouts'
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import './home.css'
@@ -262,6 +263,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
             </ol>
           </section>
         </section>
+        <DawnCallouts language={language} />
         <section id="features" className="home-features home-wrap">
           <h2>{c.outcomes}</h2>
           <p>{c.outcomesIntro}</p>

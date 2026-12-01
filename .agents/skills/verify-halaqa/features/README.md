@@ -8,6 +8,8 @@ The public homepage, sign-in and notebook screens have no development-release ba
 
 The public homepage places the **رجال الفجر** attendance trend beside the course introduction and outline on desktop and directly below student access on phones. Check English and Arabic at 320px and desktop widths. The time arrow points toward newer dates and the line follows the data in the page direction. Long histories scroll within the chart. The horse race is hidden. Verify the public response contains only dates with positive Present counts, and that empty or unavailable results give localized status. Check that signed-in visitors see the same public chart while retaining **Go to app**. `e2e/home.spec.ts`, `e2e/pwa.spec.ts` and `tests/rust-backend-parity.test.ts` cover these paths.
 
+On the public homepage, find the three **Between dawn gatherings** callouts in English and Arabic. Check the posters and title order at 320px and on desktop. With reduced motion enabled, verify that each starts still, Play loads only that card's animation, and Stop restores its poster. Check the unavailable-animation path and confirm the callouts contain no student records. See `e2e/home.spec.ts`.
+
 Run the affected scenarios and the full UI suite as directed by the [verification skill](../SKILL.md). The synthetic same-origin fixtures exercise real browser controls and storage; they do not establish live Railway behavior.
 
 | Area                                                | Proof                                                                 |

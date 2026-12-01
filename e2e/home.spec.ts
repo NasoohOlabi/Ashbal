@@ -470,3 +470,81 @@ for (const { language, width, home, app, studentAccess } of [
     await expect(page.locator('.workspace-auth')).toHaveCount(0)
   })
 }
+
+test('plays the three public dawn animations on demand and keeps their stills on failure', async ({
+  page,
+}) => {
+  const motionRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('-motion.webp')) motionRequests.push(request.url())
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const section = page.getByRole('region', { name: 'Between dawn gatherings' })
+  const titles = [
+    'We continue from here',
+    'The tower of steady practice',
+    'There’s a place for you',
+  ]
+  const artwork = ['kite', 'tower', 'tea']
+  await expect(section.getByRole('heading', { level: 3 })).toHaveText(titles)
+  await expect(section.locator('input, form')).toHaveCount(0)
+
+  for (const [index, title] of titles.entries()) {
+    const card = section
+      .getByRole('article')
+      .filter({ has: page.getByRole('heading', { name: title }) })
+    const image = card.getByRole('img')
+    await image.scrollIntoViewIfNeeded()
+    await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}\\.webp$`))
+    await expect
+      .poll(() =>
+        image.evaluate((element) =>
+          element instanceof HTMLImageElement ? element.naturalWidth : 0,
+        ),
+      )
+      .toBe(680)
+  }
+  expect(motionRequests).toEqual([])
+
+  for (const [index, title] of titles.entries()) {
+    const card = section
+      .getByRole('article')
+      .filter({ has: page.getByRole('heading', { name: title }) })
+    const image = card.getByRole('img')
+    const play = card.getByRole('button', { name: `Play animation for «${title}»` })
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith(`/${artwork[index]}-motion.webp`)),
+      play.press('Enter'),
+    ])
+    expect(response.ok()).toBe(true)
+    expect(response.headers()['content-type']).toContain('image/webp')
+    await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}-motion\\.webp$`))
+    const stop = card.getByRole('button', { name: `Stop animation for «${title}»` })
+    await expect(stop).toBeFocused()
+    await stop.press('Enter')
+    await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}\\.webp$`))
+  }
+  expect(motionRequests.map((url) => new URL(url).pathname.split('/').pop())).toEqual(
+    artwork.map((key) => `${key}-motion.webp`),
+  )
+
+  await page.route('**/brand/ashbal/dawn-callouts/kite-motion.webp', (route) => route.abort())
+  const kitePlay = section.getByRole('button', {
+    name: 'Play animation for «We continue from here»',
+  })
+  await kitePlay.click()
+  await expect(kitePlay).toBeVisible()
+  await expect(section.getByRole('img').first()).toHaveAttribute('src', /\/kite\.webp$/)
+
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.getByRole('button', { name: 'العربية', exact: true }).click()
+  const arabic = page.getByRole('region', { name: 'بين لقاءات الفجر' })
+  await expect(arabic.getByRole('heading', { level: 3 })).toHaveText([
+    'من هنا نكمل',
+    'برج المواظبة',
+    'مكانك بيننا',
+  ])
+  await expect(arabic.getByRole('button', { name: 'تشغيل الحركة في «من هنا نكمل»' })).toBeVisible()
+  await mobileLayout(page)
+})

@@ -3444,3 +3444,9 @@ The production image job returned a fresh `200` during the conditional-read test
 The student-name change converted the synthetic roster to UUIDs after the average-arrival fix merged. The new ranking case still inserted integer student IDs. It now uses the fixture's UUID helper for arrival records and asserts the UUIDs returned by the public ranking query.
 
 The focused Rust test reproduced PostgreSQL's UUID type error before the repair and passed afterward on disposable PostgreSQL 17. It checked the ranking order in both roster scopes and the homepage's daily counts.
+
+## 2026-12-01 09:42 Asia/Damascus (UTC+03:00) - Put three Dawn callouts on the homepage
+
+The owner selected the kite, tower and tea animations from the رجال الفجر campaign and requested that the homepage show them without student names. The public homepage presents the same three illustrated messages to everyone in Arabic and English. The approved artwork is served as still and animated WebP files. The stills are precached, and Play fetches the selected animation on demand. A failed fetch returns the card to its still.
+
+Focused Chromium journeys passed on desktop and emulated phones. They exercised all three animations, keyboard focus, the failed-fetch fallback, reduced-motion startup and the 320px Arabic layout. The built worker precaches all three stills. The delivery PR tracks the release gate and exact Railway deployment.
