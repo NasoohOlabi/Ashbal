@@ -411,6 +411,7 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   await expect(dots.and(card.locator('[data-status="held"][data-stop="0"]'))).toHaveCount(2)
   await expect(dots.and(card.locator('[data-status="held"][data-stop="1"]'))).toHaveCount(2)
   await expect(dots.and(card.locator('[data-status="returned"][data-stop="2"]'))).toHaveCount(1)
+  await expect(firstStation.locator('.dawn-journey-count')).toHaveText('2 in snooze mode')
   const replay = card.getByRole('button', { name: 'Replay attendance journey' })
   await expect(replay).toBeVisible()
   await card.screenshot({
@@ -448,7 +449,8 @@ test('signed-in homepage uses the same anonymous attendance journey', async ({ p
     if (
       path === '/api/public/dawn-attendance' ||
       path === '/api/dawn-attendance' ||
-      path === '/api/public/dawn-attendance-trend'
+      path === '/api/public/dawn-attendance-trend' ||
+      path === '/api/admin/dawn-attendance-journey'
     ) {
       oldEndpoints.push(path)
     }
@@ -463,8 +465,96 @@ test('signed-in homepage uses the same anonymous attendance journey', async ({ p
   await expect(journey.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
   await expect(journey.locator('[data-journey-station]')).toHaveCount(1)
   await expect(journey.locator('[data-journey-dot]')).toHaveCount(3)
+  await expect(journey.locator('[data-journey-dot][role="button"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Go to app' })).toBeVisible()
   expect(oldEndpoints).toEqual([])
+})
+
+test('administrator can open one Dawn student and session changes clear private details', async ({
+  page,
+}, testInfo) => {
+  const arabic = testInfo.project.name === 'mobile'
+  if (arabic) await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(
+    (language) => localStorage.setItem('halaqa-language-preference', language),
+    arabic ? 'ar' : 'en',
+  )
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { teacher } = await mockSyntheticNotebook(page)
+  await page.route('**/api/me', (route) =>
+    route.fulfill({
+      json: {
+        account: {
+          ...teacher,
+          invitationProfile: { verifiedPhone: null, phone: null, requiresSetup: false },
+        },
+      },
+    }),
+  )
+  const dates = dawnJourney.dates
+  const heldId = 'c0000000-0000-4000-8000-000000000001'
+  const continuingId = 'c0000000-0000-4000-8000-000000000002'
+  const name = arabic ? 'طالب الفجر التجريبي' : 'Synthetic Dawn student'
+  const group = arabic ? 'حلقة تجريبية' : 'Synthetic Dawn group'
+  const detailsRequested: string[] = []
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: { dates, patterns: { '100': 1, '111': 1 } } }),
+  )
+  await page.route('**/api/admin/dawn-attendance-journey**', async (route) => {
+    expect(await route.request().headerValue('x-user-id')).toBe(teacher.id)
+    const id = new URL(route.request().url()).searchParams.get('studentId')
+    if (id === null) {
+      return route.fulfill({
+        json: {
+          dates,
+          students: [
+            { id: heldId, pattern: '100' },
+            { id: continuingId, pattern: '111' },
+          ],
+        },
+      })
+    }
+    detailsRequested.push(id)
+    expect(id).toBe(heldId)
+    return route.fulfill({ json: { student: { name, group } } })
+  })
+  await page.goto('/')
+  const chart = page.locator(journeySelector)
+  const interactive = chart.locator('[data-journey-dot][role="button"]')
+  await expect(interactive).toHaveCount(2)
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+  expect(detailsRequested).toEqual([])
+  await chart
+    .getByRole('button', { name: arabic ? 'تاريخ الحضور التالي' : 'Next attendance date' })
+    .click()
+  const held = interactive.and(chart.locator('[data-status="held"]'))
+  await expect(held).toHaveCount(1)
+  if (arabic) await held.click()
+  else {
+    await held.focus()
+    await page.keyboard.press('Enter')
+  }
+  const details = page.getByRole('dialog', { name: arabic ? 'حضور الطالب' : 'Student attendance' })
+  await expect(details.getByText(name, { exact: true })).toBeVisible()
+  await expect(details.getByText(group, { exact: true })).toBeVisible()
+  await expect(details.getByText(arabic ? 'حاضر' : 'Present', { exact: true })).toHaveCount(1)
+  await expect(
+    details.getByText(arabic ? 'لم يُسجَّل حضور' : 'No presence recorded', { exact: true }),
+  ).toHaveCount(2)
+  expect(detailsRequested).toEqual([heldId])
+  if (arabic) await mobileLayout(page)
+  await details.getByRole('button', { name: arabic ? 'إغلاق' : 'Close', exact: true }).click()
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+  await expect(held).toBeFocused()
+  await held.click()
+  await expect(details.getByText(name, { exact: true })).toBeVisible()
+  await page.evaluate(async () => {
+    await fetch('/api/auth/sign-out', { method: 'POST' })
+    window.dispatchEvent(new StorageEvent('storage', { key: 'halaqa-session-change' }))
+  })
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+  await expect(interactive).toHaveCount(0)
+  await expect(chart.locator('[data-journey-dot]')).toHaveCount(2)
 })
 
 for (const { language, width, home, app, studentAccess } of [

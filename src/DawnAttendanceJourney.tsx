@@ -1,28 +1,61 @@
 import { Button } from '@base-ui/react/button'
-import { ChevronDown, ChevronRight, Play, RotateCcw, Square } from 'lucide-react'
+import { Dialog } from '@base-ui/react/dialog'
+import { ChevronDown, ChevronRight, Play, RotateCcw, Square, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
+import { accountFetch } from './accountRequest'
 import type { Language } from './useLanguage'
 import './dawn-attendance-journey.css'
 
+const adminJourneyPath = '/api/admin/dawn-attendance-journey'
+const journeyDates = z.array(z.iso.date()).max(3)
+const journeyPattern = z.string().regex(/^[01]{1,3}$/)
+
+function hasJourneyDates(dates: string[], patterns: string[]) {
+  return (
+    dates.every(
+      (date, index) =>
+        (index === 0 || dates[index - 1] < date) &&
+        patterns.some((pattern) => pattern[index] === '1'),
+    ) && patterns.every((pattern) => pattern.length === dates.length && pattern.includes('1'))
+  )
+}
+
 const journeySchema = z
   .strictObject({
-    dates: z.array(z.iso.date()).max(3),
-    patterns: z.record(z.string().regex(/^[01]{1,3}$/), z.int().positive()),
+    dates: journeyDates,
+    patterns: z.record(journeyPattern, z.int().positive()),
   })
-  .refine(({ dates, patterns }) => {
-    const keys = Object.keys(patterns)
-    return (
-      dates.every(
-        (date, index) =>
-          (index === 0 || dates[index - 1] < date) &&
-          keys.some((pattern) => pattern[index] === '1'),
-      ) && keys.every((pattern) => pattern.length === dates.length && pattern.includes('1'))
-    )
-  })
+  .refine(({ dates, patterns }) => hasJourneyDates(dates, Object.keys(patterns)))
+  .transform(({ dates, patterns }) => ({
+    dates,
+    students: Object.entries(patterns).flatMap(([pattern, count]) =>
+      Array.from({ length: count }, () => ({ id: null, pattern })),
+    ),
+  }))
 
-type Journey = z.infer<typeof journeySchema>
+const adminJourneySchema = z
+  .strictObject({
+    dates: journeyDates,
+    students: z.array(z.strictObject({ id: z.uuid(), pattern: journeyPattern })),
+  })
+  .refine(
+    ({ dates, students }) =>
+      hasJourneyDates(
+        dates,
+        students.map(({ pattern }) => pattern),
+      ) && new Set(students.map(({ id }) => id)).size === students.length,
+  )
+const studentDetailsSchema = z.strictObject({
+  student: z.strictObject({ name: z.string(), group: z.string().nullable() }).nullable(),
+})
+
+type Journey = z.infer<typeof journeySchema> | z.infer<typeof adminJourneySchema>
 type RequestState = { kind: 'loading' | 'unavailable' } | { kind: 'ready'; data: Journey }
+type StudentDetails =
+  | { kind: 'loading' | 'unavailable' }
+  | { kind: 'ready'; student: NonNullable<z.infer<typeof studentDetailsSchema>['student']> }
+type Selection = { pattern: string; details: StudentDetails }
 type Playback =
   { phase: 'idle' | 'reveal' | 'march' | 'complete'; day: number } | { phase: 'reset' }
 type Point = {
@@ -31,6 +64,8 @@ type Point = {
   stop: number
   run: number
   status: 'unseen' | 'first' | 'repeat' | 'streak' | 'returned' | 'held'
+  hitWidth: number
+  hitHeight: number
 }
 
 const copy = {
@@ -46,7 +81,15 @@ const copy = {
     next: 'Next attendance date',
     description: 'Each dot represents one student and stays at their last attended date.',
     present: (count: string) => `${count} present`,
-    held: (count: string) => `${count} at last attendance`,
+    held: (count: string) => `${count} in snooze mode`,
+    selectDot: (count: string) => `View attendance for student dot ${count}`,
+    studentAttendance: 'Student attendance',
+    studentLoading: 'Loading student details…',
+    studentUnavailable: 'Student details are unavailable.',
+    group: 'Roster group',
+    studentPresent: 'Present',
+    studentUnrecorded: 'No presence recorded',
+    close: 'Close',
   },
   ar: {
     course: 'رجال الفجر',
@@ -60,7 +103,15 @@ const copy = {
     next: 'تاريخ الحضور التالي',
     description: 'تمثّل كل نقطة طالبًا وتبقى عند تاريخ آخر حضور له.',
     present: (count: string) => `${count} حاضرًا`,
-    held: (count: string) => `${count} عند آخر حضور`,
+    held: (count: string) => `${count} في وضع الغفوة`,
+    selectDot: (count: string) => `عرض حضور الطالب عند النقطة ${count}`,
+    studentAttendance: 'حضور الطالب',
+    studentLoading: 'جارٍ تحميل بيانات الطالب…',
+    studentUnavailable: 'بيانات الطالب غير متاحة.',
+    group: 'المجموعة',
+    studentPresent: 'حاضر',
+    studentUnrecorded: 'لم يُسجَّل حضور',
+    close: 'إغلاق',
   },
 }
 
@@ -111,11 +162,13 @@ function planJourney({ data, ar, vertical }: { data: Journey; ar: boolean; verti
   }))
 
   // Spread each arriving cohort across its slots and keep its order for the whole replay.
-  const entries = Object.entries(data.patterns).sort(([a], [b]) => a.localeCompare(b))
+  const students = [...data.students].sort(
+    (a, b) => a.pattern.localeCompare(b.pattern) || (a.id ?? '').localeCompare(b.id ?? ''),
+  )
   const points = stations.flatMap((_, firstDay) =>
-    entries
-      .filter(([pattern]) => pattern.indexOf('1') === firstDay)
-      .flatMap(([pattern, count]) => Array.from({ length: count }, () => ({ pattern, firstDay })))
+    students
+      .filter(({ pattern }) => pattern.indexOf('1') === firstDay)
+      .map((student) => ({ ...student, firstDay }))
       .map((point, index) => ({ ...point, spread: ((index + 1) * 0.6180339887) % 1 }))
       .sort((a, b) => a.spread - b.spread),
   )
@@ -126,12 +179,16 @@ function planJourney({ data, ar, vertical }: { data: Journey; ar: boolean; verti
     stop: -1,
     run: 0,
     status: 'unseen',
+    hitWidth: 0,
+    hitHeight: 0,
   }))
   let previous = initial
   const days = stations.map((station, day) => {
     const present = points.filter(({ pattern }) => pattern[day] === '1').length
     const columns = Math.max(8, Math.ceil(present / 7))
     const rows = Math.ceil(present / columns)
+    const columnGap = layout.gridWidth / (columns - 1)
+    const rowGap = layout.gridHeight / Math.max(1, rows - 1)
     let slot = 0
     const dots = points.map<Point>(({ pattern, firstDay }, index) => {
       const prior = previous[index]
@@ -145,24 +202,34 @@ function planJourney({ data, ar, vertical }: { data: Journey; ar: boolean; verti
       slot++
       return {
         x: station.x + (ar ? 1 : -1) * (0.5 - column / (columns - 1)) * layout.gridWidth,
-        y: station.y + layout.gridY + row * (layout.gridHeight / Math.max(1, rows - 1)),
+        y: station.y + layout.gridY + row * rowGap,
         stop: day,
         run,
         status,
+        hitWidth: Math.min(14, columnGap / 2),
+        hitHeight: Math.min(14, rowGap / 2),
       }
     })
     previous = dots
     return { ...station, present, dots }
   })
-  return { initial, days, layout }
+  return { initial, days, layout, points }
 }
 
-function JourneyChart({ data, language }: { data: Journey; language: Language }) {
+function JourneyChart({
+  data,
+  language,
+  adminUserId,
+}: {
+  data: Journey
+  language: Language
+  adminUserId: string | null
+}) {
   const c = copy[language]
   const ar = language === 'ar'
   const vertical = useMedia('(max-width: 559px)')
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)')
-  const { initial, days, layout } = useMemo(
+  const { initial, days, layout, points } = useMemo(
     () => planJourney({ data, ar, vertical }),
     [data, ar, vertical],
   )
@@ -171,6 +238,10 @@ function JourneyChart({ data, language }: { data: Journey; language: Language })
   const firstStation = useRef<SVGRectElement>(null)
   const autoPlayed = useRef(false)
   const [playback, setPlayback] = useState<Playback>({ phase: 'idle', day: 0 })
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const selectedDot = useRef<SVGGElement | null>(null)
+  const detailsRequest = useRef<AbortController | null>(null)
+  useEffect(() => () => detailsRequest.current?.abort(), [])
   const { phase } = playback
   const day = phase === 'reset' ? -1 : phase === 'reveal' ? playback.day - 1 : playback.day
   const open = phase === 'reveal' ? playback.day : Math.max(0, day)
@@ -251,6 +322,42 @@ function JourneyChart({ data, language }: { data: Journey; language: Language })
     }
   }
 
+  function viewStudent(id: string, pattern: string, dot: SVGGElement) {
+    if (!adminUserId) return
+    detailsRequest.current?.abort()
+    const controller = new AbortController()
+    detailsRequest.current = controller
+    selectedDot.current = dot
+    autoPlayed.current = true
+    if (playing) setPlayback({ phase: 'complete', day: Math.max(day, 0) })
+    setSelection({ pattern, details: { kind: 'loading' } })
+
+    const query = new URLSearchParams({ studentId: id })
+    void accountFetch(
+      `${adminJourneyPath}?${query}`,
+      adminUserId,
+      undefined,
+      undefined,
+      undefined,
+      controller.signal,
+    )
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Dawn student unavailable')
+        const { student } = studentDetailsSchema.parse(await response.json())
+        if (!controller.signal.aborted) {
+          setSelection({
+            pattern,
+            details: student ? { kind: 'ready', student } : { kind: 'unavailable' },
+          })
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setSelection({ pattern, details: { kind: 'unavailable' } })
+        }
+      })
+  }
+
   const locale = ar ? 'ar-SY-u-nu-arab' : 'en-GB'
   const number = new Intl.NumberFormat(locale)
   const dateLong = new Intl.DateTimeFormat(locale, {
@@ -294,7 +401,7 @@ function JourneyChart({ data, language }: { data: Journey; language: Language })
       )}
       <svg
         ref={chart}
-        role="img"
+        role={adminUserId ? 'group' : 'img'}
         aria-labelledby={`${chartId}-title`}
         aria-describedby={`${chartId}-details`}
         className="dawn-journey-chart"
@@ -362,26 +469,175 @@ function JourneyChart({ data, language }: { data: Journey; language: Language })
               </text>
             </g>
           ))}
-          {dots.map((point, index) => (
-            <g
-              key={index}
-              className="dawn-journey-dot"
-              data-journey-dot={index + 1}
-              data-status={point.status}
-              data-stop={point.stop}
-              transform={`translate(${point.x} ${point.y})`}
-            >
-              <circle className="dawn-journey-halo" r="9.8" />
-              <circle className="dawn-journey-core" r="6.4" />
-            </g>
-          ))}
+          {dots.map((point, index) => {
+            const { id, pattern } = points[index]
+            const interactive = adminUserId !== null && id !== null && point.status !== 'unseen'
+            return (
+              <g
+                key={id ?? index}
+                className="dawn-journey-dot"
+                data-journey-dot={index + 1}
+                data-status={point.status}
+                data-stop={point.stop}
+                transform={`translate(${point.x} ${point.y})`}
+                role={interactive ? 'button' : undefined}
+                tabIndex={interactive ? 0 : undefined}
+                aria-label={interactive ? c.selectDot(number.format(index + 1)) : undefined}
+                aria-haspopup={interactive ? 'dialog' : undefined}
+                aria-hidden={interactive ? undefined : true}
+                onClick={
+                  interactive ? (event) => viewStudent(id, pattern, event.currentTarget) : undefined
+                }
+                onKeyDown={
+                  interactive
+                    ? (event) => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return
+                        event.preventDefault()
+                        if (!event.repeat) viewStudent(id, pattern, event.currentTarget)
+                      }
+                    : undefined
+                }
+              >
+                {interactive && (
+                  <ellipse
+                    className="dawn-journey-target"
+                    rx={point.hitWidth}
+                    ry={point.hitHeight}
+                    aria-hidden="true"
+                  />
+                )}
+                <circle className="dawn-journey-halo" r="9.8" />
+                <circle className="dawn-journey-core" r="6.4" />
+              </g>
+            )
+          })}
         </g>
       </svg>
+      {adminUserId && (
+        <Dialog.Root
+          open={selection !== null}
+          onOpenChange={(open) => {
+            if (open) return
+            detailsRequest.current?.abort()
+            setSelection(null)
+          }}
+          onOpenChangeComplete={(open) => {
+            if (!open) {
+              selectedDot.current?.focus({ preventScroll: true })
+              selectedDot.current = null
+            }
+          }}
+        >
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
+            <Dialog.Popup
+              className="dawn-journey-details"
+              finalFocus={false}
+              dir={ar ? 'rtl' : 'ltr'}
+            >
+              <div className="dawn-journey-details-header">
+                <Dialog.Title>{c.studentAttendance}</Dialog.Title>
+                <Dialog.Close className="dawn-journey-close" aria-label={c.close} title={c.close}>
+                  <X size={20} aria-hidden="true" />
+                </Dialog.Close>
+              </div>
+              {selection?.details.kind === 'loading' && <p role="status">{c.studentLoading}</p>}
+              {selection?.details.kind === 'unavailable' && (
+                <p role="status">{c.studentUnavailable}</p>
+              )}
+              {selection?.details.kind === 'ready' && (
+                <>
+                  <p className="dawn-journey-student-name">
+                    <bdi>{selection.details.student.name}</bdi>
+                  </p>
+                  {selection.details.student.group && (
+                    <dl className="dawn-journey-group">
+                      <dt>{c.group}</dt>
+                      <dd>
+                        <bdi>{selection.details.student.group}</bdi>
+                      </dd>
+                    </dl>
+                  )}
+                  <ul className="dawn-journey-student-days">
+                    {data.dates.map((date, index) => (
+                      <li key={date}>
+                        <time dateTime={date}>{dateLong.format(new Date(date))}</time>
+                        <span>
+                          {selection.pattern[index] === '1'
+                            ? c.studentPresent
+                            : c.studentUnrecorded}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
     </>
   )
 }
 
-export function DawnAttendanceJourney({ language }: { language: Language }) {
+function JourneyContent({
+  publicState,
+  adminUserId,
+  language,
+}: {
+  publicState: RequestState
+  adminUserId: string | null
+  language: Language
+}) {
+  const [adminData, setAdminData] = useState<z.infer<typeof adminJourneySchema> | null>(null)
+  useEffect(() => {
+    if (!adminUserId) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void accountFetch(adminJourneyPath, adminUserId, undefined, undefined, undefined, signal)
+      .then(async (response) => {
+        if (!response.ok) return
+        const data = adminJourneySchema.parse(await response.json())
+        if (!signal.aborted) setAdminData(data)
+      })
+      .catch(() => {
+        // Keep showing the anonymous chart if the private list is unavailable.
+      })
+    return () => controller.abort()
+  }, [adminUserId])
+
+  const c = copy[language]
+  if (adminData) {
+    if (adminData.dates.length > 0) {
+      return (
+        <JourneyChart key="admin" data={adminData} language={language} adminUserId={adminUserId} />
+      )
+    }
+    return (
+      <p className="dawn-journey-status" role="status">
+        {c.empty}
+      </p>
+    )
+  }
+  if (publicState.kind === 'ready' && publicState.data.dates.length > 0) {
+    return (
+      <JourneyChart key="public" data={publicState.data} language={language} adminUserId={null} />
+    )
+  }
+  return (
+    <p className="dawn-journey-status" role="status">
+      {publicState.kind === 'ready' ? c.empty : c[publicState.kind]}
+    </p>
+  )
+}
+
+export function DawnAttendanceJourney({
+  language,
+  adminUserId,
+}: {
+  language: Language
+  adminUserId: string | null
+}) {
   const [state, setState] = useState<RequestState>({ kind: 'loading' })
   const titleId = useId()
   useEffect(() => {
@@ -408,7 +664,6 @@ export function DawnAttendanceJourney({ language }: { language: Language }) {
   }, [])
 
   const c = copy[language]
-  const ready = state.kind === 'ready' && state.data.dates.length > 0
   return (
     <section
       className="dawn-journey"
@@ -420,13 +675,12 @@ export function DawnAttendanceJourney({ language }: { language: Language }) {
         <p>{c.course}</p>
         <h2 id={titleId}>{c.title}</h2>
       </div>
-      {ready ? (
-        <JourneyChart data={state.data} language={language} />
-      ) : (
-        <p className="dawn-journey-status" role="status">
-          {state.kind === 'ready' ? c.empty : c[state.kind]}
-        </p>
-      )}
+      <JourneyContent
+        key={adminUserId ?? 'public'}
+        publicState={state}
+        adminUserId={adminUserId}
+        language={language}
+      />
     </section>
   )
 }
