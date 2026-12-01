@@ -137,6 +137,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.dawn-journey-loss {
+  fill: #c5d9ce;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
 .dawn-journey-dot {
   transition:
     transform 860ms cubic-bezier(0.42, 0.04, 0.22, 1),

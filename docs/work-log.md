@@ -3503,6 +3503,12 @@ Railway provisioned `albouti.up.railway.app` on a second web service in the same
 
 `bun run verify` passed with 160 tests and 18 skips. Focused Chromium checks covered bilingual home, sign-in, workspace and install paths from 320px to 1440px. The integration checks passed 17 native Telegram tests, 10 native MCP tests, 18 focused Playwright cases and eight synthetic browser checks against native consent routes. The new Telegram bot uses a fresh SQLite file while the previous file stays on the same volume.
 
+## 2026-12-01 14:00 Asia/Damascus (UTC+03:00) - Keep totals under each Dawn attendance date
+
+The owner asked to keep each date's attendance total beneath it and move loss counts into the gaps in the homepage chart and exported video. Both renderers use the same counts for held dots. When a student returns, that earlier gap count decreases. The phone timeline gives each gap room for the label between the total and next date.
+
+Eight focused browser cases passed with synthetic data. They checked daily totals, loss count placement, and a returning dot. Two six-date downloads played as 720p MP4s. The final frames showed the totals and gaps in English and Arabic. The delivery PR tracks the release gate and production verification.
+
 ## 2026-12-01 14:07 Asia/Damascus (UTC+03:00) - Move the homepage logo to the right
 
 The owner asked to move the mosque logo to the right of the course name in the homepage header. The homepage browser test now checks the logo position in Arabic and English at widths from 320px to 1440px.
@@ -3510,3 +3516,5 @@ The owner asked to move the mosque logo to the right of the course name in the h
 `bun run verify` passed with 160 tests and 18 skips. A local Chromium check confirmed the logo position and no horizontal overflow at all four widths in both languages. The delivery PR tracks the full release gate and Railway verification.
 
 The first release run exposed a timing issue in the new assertion. The test now measures both boxes together in one browser call. The corrected homepage scenario passed three times each on desktop and emulated mobile.
+
+At 14:23 Asia/Damascus, the two work-log entries were reconciled after the Dawn attendance totals merged into `main`. `bun run verify` and all 26 desktop and emulated-mobile homepage cases passed on the combined tree with synthetic data.

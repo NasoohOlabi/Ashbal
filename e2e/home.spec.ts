@@ -422,9 +422,26 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   await expect(dots.and(card.locator('[data-status="held"][data-stop="0"]'))).toHaveCount(2)
   await expect(dots.and(card.locator('[data-status="held"][data-stop="1"]'))).toHaveCount(2)
   await expect(dots.and(card.locator('[data-status="returned"][data-stop="2"]'))).toHaveCount(1)
-  await expect(firstStation.locator('.dawn-journey-count')).toHaveText('2 in snooze mode')
   const replay = card.getByRole('button', { name: 'Replay attendance journey' })
   await expect(replay).toBeVisible()
+  const totals = card.locator('.dawn-journey-count')
+  const losses = card.locator('.dawn-journey-loss')
+  await expect(totals).toHaveText(['7 present', '7 present', '7 present'])
+  await expect(losses).toHaveText(['Lost 2', 'Lost 2'])
+  const [first, second, gap, secondDate] = await Promise.all([
+    totals.nth(0).boundingBox(),
+    totals.nth(1).boundingBox(),
+    losses.nth(0).boundingBox(),
+    secondStation.locator('.dawn-journey-date').boundingBox(),
+  ])
+  if (!first || !second || !gap || !secondDate) throw new Error('Missing attendance labels')
+  if (testInfo.project.name === 'mobile') {
+    expect(first.y + first.height).toBeLessThan(gap.y)
+    expect(gap.y + gap.height).toBeLessThan(secondDate.y)
+  } else {
+    expect(first.x + first.width).toBeLessThan(gap.x)
+    expect(gap.x + gap.width).toBeLessThan(second.x)
+  }
   await card.screenshot({
     path: `.artifacts/verification/home-journey-final-${testInfo.project.name}.png`,
   })
@@ -437,16 +454,21 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
 test('reduced motion steps the attendance journey without automatic playback', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('**/api/public/dawn-attendance-journey', (route) =>
-    route.fulfill({ json: dawnJourney }),
+    route.fulfill({ json: { ...dawnJourney, patterns: { ...dawnJourney.patterns, '001': 2 } } }),
   )
   await page.goto('/')
   const card = page.locator(journeySelector)
   const next = card.getByRole('button', { name: 'Next attendance date' })
-  await expect(card.locator('[data-journey-station][data-open="true"]')).toHaveCount(1)
+  const totals = card.locator('[data-journey-station][data-open="true"] .dawn-journey-count')
+  const losses = card.locator('.dawn-journey-loss')
+  await expect(totals).toHaveText(['7 present'])
+  await expect(losses).toHaveCount(0)
   await next.click()
-  await expect(card.locator('[data-journey-station][data-open="true"]')).toHaveCount(2)
+  await expect(totals).toHaveText(['7 present', '7 present'])
+  await expect(losses).toHaveText(['Lost 3'])
   await next.click()
-  await expect(card.locator('[data-journey-station][data-open="true"]')).toHaveCount(3)
+  await expect(totals).toHaveText(['7 present', '7 present', '8 present'])
+  await expect(losses).toHaveText(['Lost 2', 'Lost 2'])
 })
 
 test('signed-in homepage uses the same anonymous attendance journey', async ({ page, context }) => {
@@ -543,8 +565,9 @@ test('administrator can open one Dawn student and session changes clear private 
   await expect(held).toHaveCount(1)
   if (arabic) {
     await expect(chart.locator('[data-journey-station="0"] .dawn-journey-count')).toHaveText(
-      'فقدنا ١',
+      '٢ حاضرًا',
     )
+    await expect(chart.locator('.dawn-journey-loss')).toHaveText('فقدنا ١')
     await held.click()
   } else {
     await held.focus()
@@ -575,7 +598,12 @@ test('administrator can open one Dawn student and session changes clear private 
 
 test('administrator can export more dates than the homepage shows', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 568 })
+  const arabic = testInfo.project.name === 'mobile'
+  if (arabic) await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(
+    (language) => localStorage.setItem('halaqa-language-preference', language),
+    arabic ? 'ar' : 'en',
+  )
   const { teacher } = await mockSyntheticNotebook(page)
   const dates = ['2026-11-03', '2026-11-04', '2026-11-05', ...dawnJourney.dates]
   await page.route('**/api/public/dawn-attendance-journey', (route) =>
@@ -594,24 +622,33 @@ test('administrator can export more dates than the homepage shows', async ({ pag
       })
     }
     exportRequests.push(days)
-    return route.fulfill({ json: { dates, patterns: { '111111': 1, '100100': 1 } } })
+    return route.fulfill({
+      json: {
+        dates,
+        patterns: { '111111': 1, '100100': 1, '001110': 2, '000010': 1, '000001': 4, '000100': 1 },
+      },
+    })
   })
   await page.goto('/')
   const chart = page.locator(journeySelector)
-  const downloadButton = chart.getByRole('button', { name: 'Download attendance video' })
+  const downloadButton = chart.getByRole('button', {
+    name: arabic ? 'تنزيل فيديو الحضور' : 'Download attendance video',
+  })
   await expect(downloadButton).toBeVisible()
   expect(exportRequests).toEqual([])
   await expect(chart.locator('[data-journey-station]')).toHaveCount(5)
-  const next = chart.getByRole('button', { name: 'Next attendance date' })
+  const next = chart.getByRole('button', {
+    name: arabic ? 'تاريخ الحضور التالي' : 'Next attendance date',
+  })
   for (let i = 0; i < 4; i++) await next.click()
   await expect(chart.locator('[data-journey-station][data-open="true"]')).toHaveCount(5)
   await expect(chart.locator('[data-journey-station="4"][data-current="true"]')).toHaveCount(1)
   await expect(chart.locator('[data-journey-dot][data-stop="4"]')).toHaveCount(1)
   await mobileLayout(page)
   await downloadButton.click()
-  await page.getByLabel('Number of attendance dates').fill('6')
-  await page.getByRole('button', { name: 'Create video' }).click()
-  const save = page.getByRole('link', { name: 'Download video' })
+  await page.getByLabel(arabic ? 'عدد تواريخ الحضور' : 'Number of attendance dates').fill('6')
+  await page.getByRole('button', { name: arabic ? 'إنشاء الفيديو' : 'Create video' }).click()
+  const save = page.getByRole('link', { name: arabic ? 'تنزيل الفيديو' : 'Download video' })
   await expect(save).toBeVisible({ timeout: 22_000 })
   expect(exportRequests).toEqual(['6'])
   const [download] = await Promise.all([page.waitForEvent('download'), save.click()])

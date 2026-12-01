@@ -6,6 +6,8 @@ The public Ashbal homepage shows the **Attendance journey** for **رجال ال�
 
 The public journey endpoint exposes only dates and aggregate counts of presence patterns for that window. The browser gives each dot a temporary position based on its pattern. The response includes no student identifiers, names, times, or individual records. A missing or ambiguous course yields an empty result. The course Summary still offers **Attendance by date** for the selected course.
 
+The chart and video keep each date's attendance total beneath its stop. The gap after a date shows how many students are still held at that date. That count decreases when a student returns and their dot moves forward.
+
 A signed-in administrator can select a visible dot to see that student's name, assigned roster group, and presence on each displayed date. A date without recorded presence can have another mark or no mark. The administrator view resolves dot references through a private request and retrieves one student's name and group when the dot is selected. Closing the details clears the selection. Visitors, teachers, and students see the anonymous chart.
 
 Administrators can use **Download attendance video** beside the playback control. Choose 1–30 of the latest recorded attendance dates, create the video, then download it. If fewer dates are available, the video uses those dates. The browser produces MP4 or WebM, depending on recording support. Dots in the video are anonymous, even if a student detail was opened on the homepage.

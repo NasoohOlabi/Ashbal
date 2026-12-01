@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Play, RotateCcw, Square, X } from 'lucide-re
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { accountFetch } from './accountRequest'
-import { planJourney, type JourneyData } from './dawnJourneyModel'
+import { journeyCountCopy, planJourney, type JourneyData } from './dawnJourneyModel'
 import type { Language } from './useLanguage'
 import './dawn-attendance-journey.css'
 
@@ -73,8 +73,7 @@ const copy = {
     replay: 'Replay attendance journey',
     next: 'Next attendance date',
     description: 'Each dot represents one student and stays at their last attended date.',
-    present: (count: string) => `${count} present`,
-    held: (count: string) => `${count} in snooze mode`,
+    ...journeyCountCopy.en,
     selectDot: (count: string) => `View attendance for student dot ${count}`,
     studentAttendance: 'Student attendance',
     studentLoading: 'Loading student details…',
@@ -95,8 +94,7 @@ const copy = {
     replay: 'إعادة تشغيل مسار الحضور',
     next: 'تاريخ الحضور التالي',
     description: 'تمثّل كل نقطة طالبًا وتبقى عند تاريخ آخر حضور له.',
-    present: (count: string) => `${count} حاضرًا`,
-    held: (count: string) => `فقدنا ${count}`,
+    ...journeyCountCopy.ar,
     selectDot: (count: string) => `عرض حضور الطالب عند النقطة ${count}`,
     studentAttendance: 'حضور الطالب',
     studentLoading: 'جارٍ تحميل بيانات الطالب…',
@@ -284,7 +282,7 @@ function JourneyChart({
     ? undefined
     : `translate(${360 - cameraCenter * cameraZoom} ${175 - 175 * cameraZoom}) scale(${cameraZoom})`
   const dots = days[day]?.dots ?? initial
-  const heldAtStop = days.map((_, stop) => dots.filter((point) => point.stop === stop).length)
+  const heldAtStop = days[day]?.heldAtStop ?? []
   const showPlayback = !reducedMotion || days.length > 1
 
   return (
@@ -321,16 +319,18 @@ function JourneyChart({
         className="dawn-journey-chart"
         data-journey-orientation={vertical ? 'vertical' : 'horizontal'}
         data-playback={phase}
-        viewBox={vertical ? `0 0 320 ${days.length * 190 + 8}` : '0 0 720 352'}
+        viewBox={
+          vertical ? `0 0 320 ${days[days.length - 1].y + layout.countY + 12}` : '0 0 720 352'
+        }
       >
         <title id={`${chartId}-title`}>{c.title}</title>
         <desc id={`${chartId}-details`}>
           {c.description}{' '}
           {days
-            .map(
-              ({ date, present }) =>
-                `${dateLong.format(new Date(date))}: ${c.present(number.format(present))}.`,
-            )
+            .map(({ date, present }, index) => {
+              const lost = heldAtStop[index]
+              return `${dateLong.format(new Date(date))}: ${c.present(number.format(present))}.${lost ? ` ${c.lost(number.format(lost))}.` : ''}`
+            })
             .join(' ')}
         </desc>
         <g className="dawn-journey-camera" transform={camera}>
@@ -375,14 +375,28 @@ function JourneyChart({
                 textAnchor="middle"
                 direction={ar ? 'rtl' : 'ltr'}
               >
-                {index === day
-                  ? c.present(number.format(present))
-                  : index < day && heldAtStop[index] > 0
-                    ? c.held(number.format(heldAtStop[index]))
-                    : null}
+                {c.present(number.format(present))}
               </text>
             </g>
           ))}
+          {days.slice(1, day + 1).map(({ date, x, y }, index) => {
+            const lost = heldAtStop[index]
+            if (!lost) return null
+            const previous = days[index]
+            return (
+              <text
+                key={date}
+                className="dawn-journey-loss"
+                x={(previous.x + x) / 2}
+                y={vertical ? (previous.y + layout.countY + y + layout.dateY) / 2 : layout.countY}
+                dominantBaseline={vertical ? 'central' : undefined}
+                textAnchor="middle"
+                direction={ar ? 'rtl' : 'ltr'}
+              >
+                {c.lost(number.format(lost))}
+              </text>
+            )
+          })}
           {dots.map((point, index) => {
             const { id, pattern } = points[index]
             const interactive = adminUserId !== null && id !== null && point.status !== 'unseen'
