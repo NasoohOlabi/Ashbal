@@ -316,7 +316,7 @@ test('replacement workers update the public page while preserving a notebook dra
     const secondPage = await context.newPage()
     await mockSyntheticNotebook(secondPage, { role: 'teacher' })
     await secondPage.goto(origin + prefix)
-    await secondPage.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await secondPage.getByRole('button', { name: /^(Sign in|Go to app)$/ }).click()
     await secondPage.getByRole('button', { name: 'Attendance', exact: true }).click()
     await secondPage.getByRole('button', { name: 'Omar', exact: true }).click()
     await secondPage.getByRole('button', { name: 'Add note', exact: true }).click()

@@ -3390,3 +3390,7 @@ The owner asked for an attendance trend that shows only days with attendance. Th
 The owner reported a repeat-download prompt and an English filename on the Arabic site. The رجال الفجر ranking PDF now uses the site language in the filename and adds the Damascus export time to the millisecond. Its last page shows the export date and time in the site language.
 
 `bun run verify` and four synthetic browser cases passed. English and Arabic downloads on desktop and at 320px used distinct filenames even within the same second. The rendered PDFs showed the timestamp on the last page in both languages. The delivery PR tracks the full release gate and Railway rollout. The native Android download prompt requires a physical device check.
+
+## 2026-12-01 07:40 Asia/Damascus (UTC+03:00) - Stabilize the service-worker release check
+
+The local release run passed 336 browser cases and timed out twice in the service-worker update test. Its synthetic signed-in session can change the homepage button from Sign in to Go to app before the test clicks. Accept either label and continue checking that both worker updates preserve the draft. The desktop and mobile cases passed on rerun. The history scan and dependency audit also passed.
