@@ -3428,3 +3428,7 @@ The student-name release gate reported [GHSA-ghv9-86vm-4v8m](https://github.com/
 The homepage trend merged as `9417681`. The post-merge audit detected `cross-spawn` 7.0.6 under the MCP SDK and held the Railway deployment. The Bun lockfile now resolves 7.1.2 within the SDK's existing range. [Upstream security release](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.0)
 
 The frozen install, `bun why cross-spawn` and local `bun run security:audit` confirmed the updated resolution and a clean local report. The follow-up PR tracks GitHub validation and the Railway rollout.
+
+## 2026-12-01 08:14 Asia/Damascus (UTC+03:00) - Stabilize the snapshot validator test
+
+The production image job returned a fresh `200` during the conditional-read test. A transaction that only acquired a PostgreSQL transaction ID reproduced the failure against the local release binary. The test now simulates that snapshot change, retries with the returned ETag, and requires a `304` once the snapshot is stable. The parity and sync transport suites passed all five cases on disposable PostgreSQL 17.

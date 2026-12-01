@@ -230,7 +230,8 @@ parity(
         ['/api/admin', admin],
         ['/api/student/attendance', student],
       ] as const) {
-        const first = await fetch(`${rust.origin}${path}`, { headers: principal })
+        const url = `${rust.origin}${path}`
+        const first = await fetch(url, { headers: principal })
         expect(first.status).toBe(200)
         const tag = first.headers.get('etag')
         expect(tag).toMatch(/^W\/"[a-f0-9]+"$/)
@@ -239,10 +240,25 @@ parity(
         expect(me.status).toBe(200)
         expect(me.headers.get('etag')).toBeNull()
         const conditional = { ...principal, 'if-none-match': tag }
-        expect((await fetch(`${rust.origin}${path}`, { headers: conditional })).status).toBe(304)
+        await pool.query('SELECT pg_current_xact_id()')
+        // The validator includes the database snapshot. If it moved, retry with the new tag.
+        await expect
+          .poll(async () => {
+            const response = await fetch(url, { headers: conditional })
+            if (response.status === 200) {
+              const nextTag = z
+                .string()
+                .regex(/^W\/"[a-f0-9]+"$/)
+                .parse(response.headers.get('etag'))
+              expect(nextTag).not.toBe(conditional['if-none-match'])
+              conditional['if-none-match'] = nextTag
+            }
+            return response.status
+          })
+          .toBe(304)
         expect(
           (
-            await fetch(`${rust.origin}${path}`, {
+            await fetch(url, {
               headers: {
                 ...conditional,
                 'x-user-id': users[1] === principal['x-user-id'] ? users[0] : users[1],
@@ -251,11 +267,11 @@ parity(
           ).status,
         ).toBe(401)
         await pool.query('UPDATE students SET name = name WHERE id = $1', [studentId])
-        expect((await fetch(`${rust.origin}${path}`, { headers: conditional })).status).toBe(200)
+        expect((await fetch(url, { headers: conditional })).status).toBe(200)
         await pool.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [
           principal['x-user-id'],
         ])
-        expect((await fetch(`${rust.origin}${path}`, { headers: conditional })).status).toBe(403)
+        expect((await fetch(url, { headers: conditional })).status).toBe(403)
         await pool.query('UPDATE app_accounts SET active = true WHERE auth_user_id = $1', [
           principal['x-user-id'],
         ])
