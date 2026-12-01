@@ -336,18 +336,10 @@ function Scanner({
       {(!station || !active) && (
         <div className="qr-controls">
           <span>{ar ? 'الكاميرا' : 'Camera'}</span>
-          <button
-            aria-pressed={facing === 'environment'}
-            disabled={active}
-            onClick={() => setFacing('environment')}
-          >
+          <button aria-pressed={facing === 'environment'} onClick={() => setFacing('environment')}>
             {ar ? 'خلفية' : 'Rear'}
           </button>
-          <button
-            aria-pressed={facing === 'user'}
-            disabled={active}
-            onClick={() => setFacing('user')}
-          >
+          <button aria-pressed={facing === 'user'} onClick={() => setFacing('user')}>
             {ar ? 'أمامية' : 'Front'}
           </button>
         </div>

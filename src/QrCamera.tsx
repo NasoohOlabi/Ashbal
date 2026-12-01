@@ -12,6 +12,7 @@ type CameraProps = {
 // Frames and decoded values stay in memory and are never sent to a service.
 export function QrCamera({ active, facing, onCode, onClear, onError, onPause }: CameraProps) {
   const video = useRef<HTMLVideoElement>(null)
+  const opening = useRef(Promise.resolve())
   const callbacks = useRef({ onCode, onClear, onError, onPause })
   useEffect(() => {
     callbacks.current = { onCode, onClear, onError, onPause }
@@ -45,6 +46,7 @@ export function QrCamera({ active, facing, onCode, onClear, onError, onPause }: 
       try {
         if (!context || !navigator.mediaDevices?.getUserMedia) throw new Error('camera')
         const decoder = (await import('jsqr')).default
+        if (cancelled) return
         const next = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: { facingMode: { ideal: facing } },
@@ -105,7 +107,8 @@ export function QrCamera({ active, facing, onCode, onClear, onError, onPause }: 
         if (!cancelled) callbacks.current.onError('camera')
       }
     }
-    void start()
+    // Let a superseded request release its stream before opening another camera.
+    opening.current = opening.current.then(start)
     return () => {
       document.removeEventListener('visibilitychange', visibility)
       stop()

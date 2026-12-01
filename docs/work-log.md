@@ -3360,3 +3360,9 @@ All 17 locked native Telegram tests passed. Synthetic updates covered the single
 The owner reported that Telegram blocked screenshots in the bot conversation. The Rust worker and TypeScript reference transport now omit Telegram content protection when sending text and documents. The setting is applied when a message is sent.
 
 `bun run verify` and the synthetic transport checks passed. The transport checks inspected JSON and multipart requests for both implementations. Screenshots in the live Telegram client remain unverified. The delivery PR records release checks and Railway status.
+
+## 2026-12-01 04:40 Asia/Damascus (UTC+03:00) - Switch cameras while scanning QR attendance
+
+The owner reported that both camera controls stayed disabled while the rear camera was running on a Samsung Galaxy S25 Ultra. Handheld scanning now keeps both controls available. It releases the previous stream before opening the selected camera, even if a switch is requested while another camera is starting. The scanner keeps the same attendance session.
+
+The Arabic mobile browser case reproduced the disabled Front button before the fix. All four focused Chromium cases then passed using synthetic cameras in English and Arabic on desktop and a phone viewport. They covered switching in both directions, a superseded camera request, front preview mirroring and retaining the session until it is explicitly ended. The local release gate passed with 334 browser cases before merging the concurrent Telegram change from `main`. The physical Samsung cameras require a device check. The delivery PR tracks the final checks and Railway rollout.
