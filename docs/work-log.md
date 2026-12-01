@@ -3502,3 +3502,9 @@ The owner requested **دورة الناشئة في جامع البوطي** acros
 Railway provisioned `albouti.up.railway.app` on a second web service in the same project with Wait for CI enabled. A deployment of the existing main commit `b9950ee` passed health and returned the new OAuth issuer. Railway validated the planned permanent root redirect with path and query preservation. The original host remains attached so old notebooks can finish syncing through the existing API and socket endpoints during the transition.
 
 `bun run verify` passed with 160 tests and 18 skips. Focused Chromium checks covered bilingual home, sign-in, workspace and install paths from 320px to 1440px. The integration checks passed 17 native Telegram tests, 10 native MCP tests, 18 focused Playwright cases and eight synthetic browser checks against native consent routes. The new Telegram bot uses a fresh SQLite file while the previous file stays on the same volume.
+
+## 2026-12-01 14:00 Asia/Damascus (UTC+03:00) - Keep totals under each Dawn attendance date
+
+The owner asked to keep each date's attendance total beneath it and move loss counts into the gaps in the homepage chart and exported video. Both renderers use the same counts for held dots. When a student returns, that earlier gap count decreases. The phone timeline gives each gap room for the label between the total and next date.
+
+Eight focused browser cases passed with synthetic data. They checked daily totals, loss count placement, and a returning dot. Two six-date downloads played as 720p MP4s. The final frames showed the totals and gaps in English and Arabic. The delivery PR tracks the release gate and production verification.
