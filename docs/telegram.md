@@ -119,6 +119,8 @@ Register new destinations in the native screen dispatcher. Check the caller's av
 
 `telegram/Dockerfile` builds the Rust worker, which opens the existing encrypted SQLite state. Use the repository root as the build context, `main` as the source branch, Wait for CI, one replica and an always-on service. Attach a writable volume at `/data`. The public domain accepts the OAuth redirect at `/callback`. The worker receives Telegram updates through long polling. `/health` returns 200 after successful polling and 503 on a polling failure.
 
+The bot sends new text replies and documents without Telegram content protection, so users can take screenshots of new replies. Previously delivered messages retain their original protection.
+
 | Worker variable          | Value                                                  |
 | ------------------------ | ------------------------------------------------------ |
 | `TELEGRAM_BOT_TOKEN`     | BotFather token, supplied privately                    |

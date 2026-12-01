@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use teloxide_core::{
     Bot, RequestError,
-    payloads::{EditMessageTextSetters, SendDocumentSetters, SendMessageSetters},
+    payloads::{EditMessageTextSetters, SendMessageSetters},
     requests::{JsonRequest, Payload, Request, Requester},
     types::{
         AllowedUpdate, InputFile, LinkPreviewOptions, MessageId, MessageKind, MessageOrigin,
@@ -108,7 +108,6 @@ impl Telegram {
         let mut request = self
             .api
             .send_message(chat, text)
-            .protect_content(true)
             .link_preview_options(disabled_preview());
         if let Some(markup) = markup {
             request = request.reply_markup(markup);
@@ -154,7 +153,6 @@ impl Telegram {
     ) -> Result<teloxide_core::types::Message, RequestError> {
         self.api
             .send_document(chat, InputFile::memory(bytes).file_name(name))
-            .protect_content(true)
             .send()
             .await
     }
@@ -173,12 +171,12 @@ fn disabled_preview() -> LinkPreviewOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Json, Router, extract::State, routing::post};
+    use axum::{Json, Router, body::Bytes, extract::State, routing::post};
     use serde_json::{Value, json};
     use tokio::sync::mpsc;
 
     #[tokio::test]
-    async fn polling_uses_existing_offset_timeout_and_update_types() {
+    async fn telegram_transport_preserves_polling_and_sends_unprotected_replies() {
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let app = Router::new()
             .route(
@@ -200,6 +198,15 @@ mod tests {
                         Json(json!({"ok": true, "result": {"message_id": 7, "date": 1, "chat": {"id": 2, "type": "private"}, "text": "hello"}}))
                     },
                 ),
+            )
+            .route(
+                "/bottest/SendDocument",
+                post(|body: Bytes| async move {
+                    let body = std::str::from_utf8(&body).unwrap();
+                    assert!(body.contains("filename=\"sample.txt\""));
+                    assert!(!body.contains("name=\"protect_content\""));
+                    Json(json!({"ok": true, "result": {"message_id": 8, "date": 1, "chat": {"id": 2, "type": "private"}}}))
+                }),
             )
             .with_state(sender);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -223,8 +230,16 @@ mod tests {
             .unwrap();
         assert_eq!(
             receiver.recv().await.unwrap(),
-            json!({"chat_id": 2, "text": "hello", "protect_content": true, "link_preview_options": {"is_disabled": true}})
+            json!({"chat_id": 2, "text": "hello", "link_preview_options": {"is_disabled": true}})
         );
+        telegram
+            .send_document(
+                teloxide_core::types::ChatId(2),
+                "sample.txt".into(),
+                b"hello".to_vec(),
+            )
+            .await
+            .unwrap();
         task.abort();
     }
 }
