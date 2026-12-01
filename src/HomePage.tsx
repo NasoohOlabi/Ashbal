@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { z } from 'zod'
-import { AttendanceTrend } from './AttendanceTrend'
 import { AshbalLogo } from './brand/components'
+import { DawnAttendanceJourney } from './DawnAttendanceJourney'
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import './home.css'
@@ -13,11 +12,6 @@ const copy = {
     studentAccessBody: 'View your attendance in the Ashbal app.',
     signIn: 'Sign in',
     goToApp: 'Go to app',
-    attendanceCourse: 'Men of Dawn',
-    attendanceTitle: 'Attendance by date',
-    attendanceLoading: 'Loading attendance…',
-    attendanceEmpty: 'No attendance recorded yet.',
-    attendanceUnavailable: 'Attendance is unavailable right now.',
     eyebrow: 'A journey with the Quran',
     title: 'Recite with care. Grow with every verse.',
     intro:
@@ -69,11 +63,6 @@ const copy = {
     studentAccessBody: 'تابع حضورك في تطبيق أشبال.',
     signIn: 'تسجيل الدخول',
     goToApp: 'الذهاب إلى التطبيق',
-    attendanceCourse: 'رجال الفجر',
-    attendanceTitle: 'الحضور حسب التاريخ',
-    attendanceLoading: 'جارٍ تحميل الحضور…',
-    attendanceEmpty: 'لم يُسجّل حضور بعد.',
-    attendanceUnavailable: 'بيانات الحضور غير متاحة الآن.',
     eyebrow: 'رحلة مع القرآن',
     title: 'تلاوة بعناية، ونمو مع كل آية.',
     intro: 'دورة في تلاوة القرآن الكريم، تقوم على الممارسة المتأنية والصلة المستمرة بكلمات الله.',
@@ -116,66 +105,6 @@ const copy = {
     contactBody: 'بيانات التواصل بانتظار التأكيد.',
     footer: 'مساحة لرحلة متأنية مع القرآن الكريم.',
   },
-}
-
-const publicAttendanceSchema = z
-  .strictObject({
-    attendance: z.array(z.strictObject({ date: z.iso.date(), present: z.int().positive() })),
-  })
-  .refine(({ attendance }) =>
-    attendance.every(({ date }, index) => index === 0 || attendance[index - 1].date < date),
-  )
-
-type AttendanceState =
-  | { kind: 'loading' }
-  | { kind: 'unavailable' }
-  | { kind: 'ready'; days: z.infer<typeof publicAttendanceSchema>['attendance'] }
-
-function HomeAttendance({ language }: { language: keyof typeof copy }) {
-  const [state, setState] = useState<AttendanceState>({ kind: 'loading' })
-  const c = copy[language]
-  useEffect(() => {
-    const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
-    async function load() {
-      try {
-        const response = await fetch('/api/public/dawn-attendance-trend', {
-          credentials: 'omit',
-          signal,
-        })
-        if (!response.ok) throw new Error('Attendance unavailable')
-        const body: unknown = await response.json()
-        const { attendance } = publicAttendanceSchema.parse(body)
-        signal.throwIfAborted()
-        setState({ kind: 'ready', days: attendance })
-      } catch {
-        if (!controller.signal.aborted) setState({ kind: 'unavailable' })
-      }
-    }
-    void load()
-    return () => controller.abort()
-  }, [])
-  const status =
-    state.kind === 'loading'
-      ? c.attendanceLoading
-      : state.kind === 'unavailable'
-        ? c.attendanceUnavailable
-        : c.attendanceEmpty
-  return (
-    <div className="home-attendance">
-      <p className="home-attendance-course">{c.attendanceCourse}</p>
-      {state.kind === 'ready' && state.days.length > 0 ? (
-        <AttendanceTrend days={state.days} headingLevel={2} />
-      ) : (
-        <>
-          <h2>{c.attendanceTitle}</h2>
-          <p className="home-attendance-status" role="status">
-            {status}
-          </p>
-        </>
-      )}
-    </div>
-  )
 }
 
 export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: string }) {
@@ -242,7 +171,6 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
               </button>
             </section>
           </div>
-          <HomeAttendance language={language} />
           <section id="how-it-works" className="home-curriculum">
             <h2>{c.curriculum}</h2>
             <p>{c.curriculumIntro}</p>
@@ -262,6 +190,9 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
             </ol>
           </section>
         </section>
+        <div className="home-journey-wrap">
+          <DawnAttendanceJourney language={language} />
+        </div>
         <section id="features" className="home-features home-wrap">
           <h2>{c.outcomes}</h2>
           <p>{c.outcomesIntro}</p>

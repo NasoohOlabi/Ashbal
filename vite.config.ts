@@ -118,12 +118,22 @@ export default defineConfig(({ mode }) => ({
                 const publicAttendance =
                   request.method === 'GET' &&
                   (path === '/public/dawn-attendance' || path === '/public/dawn-attendance-trend')
+                const publicJourney =
+                  request.method === 'GET' && path === '/public/dawn-attendance-journey'
                 response.statusCode =
-                  chooser || publicAttendance || path === '/auth/get-session' ? 200 : 401
+                  chooser || publicAttendance || publicJourney || path === '/auth/get-session'
+                    ? 200
+                    : 401
                 response.setHeader('Content-Type', 'application/json')
                 response.end(
                   JSON.stringify(
-                    chooser ? { accounts: [] } : publicAttendance ? { attendance: [] } : null,
+                    chooser
+                      ? { accounts: [] }
+                      : publicJourney
+                        ? { dates: [], patterns: {} }
+                        : publicAttendance
+                          ? { attendance: [] }
+                          : null,
                   ),
                 )
               })

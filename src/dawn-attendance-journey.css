@@ -1,0 +1,238 @@
+.dawn-journey {
+  --journey-date: #ffda8f;
+  --journey-text: #f0f2d9;
+  --journey-first: #f9fff3;
+  --journey-repeat: #bceba5;
+  --journey-streak: #66e86a;
+  --journey-return: #73ded4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+  min-width: 0;
+  padding: clamp(0.75rem, 2.25vw, 1.5rem);
+  overflow: clip;
+  border: 1px solid #254a3c;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 2% 94%, #b58b4829, transparent 58%),
+    linear-gradient(167deg, #102720, #193f34);
+  color: var(--journey-text);
+}
+
+.dawn-journey-heading p {
+  margin: 0;
+  color: var(--journey-date);
+  font-weight: 600;
+}
+
+.dawn-journey-heading h2 {
+  margin: 2px 0 0;
+  font-size: clamp(1.25rem, 2.8vw, 1.625rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.dawn-journey-play {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid #aac3a4;
+  border-radius: 8px;
+  background: #e8efd40b;
+  color: inherit;
+}
+
+.dawn-journey-play:hover {
+  background: #e8efd422;
+}
+
+.dawn-journey-play:focus-visible {
+  outline: 2px solid var(--journey-date);
+  outline-offset: 3px;
+}
+
+.dawn-journey-mirror {
+  transform: scaleX(-1);
+}
+
+.dawn-journey-status {
+  grid-column: 1 / -1;
+  margin: 8px 0 2px;
+  color: #c5d9ce;
+}
+
+.dawn-journey-chart {
+  display: block;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+}
+
+.dawn-journey-camera {
+  transform-origin: 0 0;
+  transition: transform 730ms cubic-bezier(0.3, 0.06, 0.22, 1);
+}
+
+.dawn-journey-station {
+  opacity: 0;
+  transition: opacity 490ms ease;
+}
+
+.dawn-journey-station[data-open='true'] {
+  opacity: 1;
+}
+
+.dawn-journey-platform {
+  fill: #b0d1a607;
+  stroke: #9cb6a474;
+  stroke-width: 1;
+}
+
+.dawn-journey-station[data-current='true'] .dawn-journey-platform {
+  fill: #c5d69c0b;
+  stroke: #f3d9a2c9;
+}
+
+.dawn-journey-axis {
+  stroke: #94b6a48a;
+  stroke-width: 2;
+  stroke-dasharray: 3 7;
+  stroke-linecap: round;
+}
+
+.dawn-journey-marker {
+  fill: #b4cdb5;
+  stroke: #213f34;
+  stroke-width: 4;
+}
+
+.dawn-journey-date {
+  fill: var(--journey-text);
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.dawn-journey-station[data-current='true'] :is(.dawn-journey-marker, .dawn-journey-date) {
+  fill: var(--journey-date);
+}
+
+.dawn-journey-count {
+  fill: var(--journey-text);
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.dawn-journey-dot {
+  transition:
+    transform 860ms cubic-bezier(0.42, 0.04, 0.22, 1),
+    opacity 380ms ease;
+}
+
+.dawn-journey-dot:nth-child(5n + 1) {
+  transition-delay: 26ms;
+}
+
+.dawn-journey-dot:nth-child(5n + 2) {
+  transition-delay: 52ms;
+}
+
+.dawn-journey-dot:nth-child(5n + 3) {
+  transition-delay: 78ms;
+}
+
+.dawn-journey-dot:nth-child(5n + 4) {
+  transition-delay: 104ms;
+}
+
+.dawn-journey-dot[data-status='unseen'] {
+  opacity: 0;
+}
+
+.dawn-journey-core {
+  fill: var(--journey-first);
+  stroke: var(--journey-first);
+  stroke-width: 1.4;
+  transition:
+    fill 320ms ease,
+    stroke 320ms ease;
+}
+
+.dawn-journey-halo {
+  fill: none;
+  opacity: 0;
+  stroke-width: 1.4;
+}
+
+.dawn-journey-dot[data-status='repeat'] .dawn-journey-core {
+  fill: var(--journey-repeat);
+  stroke: var(--journey-repeat);
+}
+
+.dawn-journey-dot[data-status='streak'] .dawn-journey-core {
+  fill: var(--journey-streak);
+  stroke: var(--journey-streak);
+}
+
+.dawn-journey-dot[data-status='streak'] .dawn-journey-halo {
+  opacity: 1;
+  stroke: #dcffaf;
+}
+
+.dawn-journey-dot[data-status='returned'] .dawn-journey-core {
+  fill: var(--journey-return);
+  stroke: var(--journey-return);
+}
+
+.dawn-journey-dot[data-status='returned'] .dawn-journey-halo {
+  opacity: 1;
+  stroke: var(--journey-return);
+  stroke-dasharray: 3 2;
+}
+
+.dawn-journey-dot[data-status='held'] .dawn-journey-core {
+  fill: none;
+  stroke: #ccd5bc;
+  stroke-dasharray: 2 2;
+}
+
+.dawn-journey-chart[data-playback='reset']
+  :is(.dawn-journey-camera, .dawn-journey-station, .dawn-journey-dot, .dawn-journey-core) {
+  transition: none;
+}
+
+@media (max-width: 559px) {
+  .dawn-journey-heading {
+    grid-row: 1;
+  }
+
+  .dawn-journey-chart {
+    grid-row: 2;
+  }
+
+  .dawn-journey-play {
+    position: sticky;
+    z-index: 1;
+    inset-block-start: 12px;
+    grid-row: 1 / 3;
+    grid-column: 2;
+    align-self: start;
+    background: #193f34;
+  }
+
+  .dawn-journey-play:hover {
+    background: #245549;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dawn-journey-chart
+    :is(.dawn-journey-camera, .dawn-journey-station, .dawn-journey-dot, .dawn-journey-core) {
+    transition: none;
+  }
+}
