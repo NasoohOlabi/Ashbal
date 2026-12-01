@@ -3518,3 +3518,9 @@ The owner asked to move the mosque logo to the right of the course name in the h
 The first release run exposed a timing issue in the new assertion. The test now measures both boxes together in one browser call. The corrected homepage scenario passed three times each on desktop and emulated mobile.
 
 At 14:23 Asia/Damascus, the two work-log entries were reconciled after the Dawn attendance totals merged into `main`. `bun run verify` and all 26 desktop and emulated-mobile homepage cases passed on the combined tree with synthetic data.
+
+## 2026-12-01 19:40 Asia/Damascus (UTC+03:00) - Harden Halaqa verification
+
+The owner asked for up to ten benchmark loops and a more resilient verification workflow. The synthetic browser launcher checks its loopback port, isolates database overrides and preserves each run's reports. The feature map reflects read-only sign-in phones, automatic enrollment receipts, correction access and history paging, and current homepage and theme behavior.
+
+All 11 feature areas received source and browser coverage. The browser suite passed 357 cases and skipped nine. The launcher preserved evidence after occupied ports, duplicate labels, empty selections and skip-only runs. The Docker smoke profile passed all 11 stages, including database-backed workspace sync. Ten H+ runs passed all 80 journey checks against fresh disposable database clones. The five measured metrics describe repeated runs on the same application image. The 50% improvement threshold was unproven. Local checks used synthetic data and emulated devices.

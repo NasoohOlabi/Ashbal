@@ -10,6 +10,8 @@ Sign in to open the dashboard. Use **Take attendance** and choose an open course
 
 ## Driving it with Playwright
 
+Use two students with the same name to verify Session displays qualifiers and opens the correct Student information record. Verify a unique name keeps its ordinary label. Run `e2e/student-names.spec.ts` for the English and Arabic paths.
+
 Verify Session and Course summary open without the shared Attendance & notes header and student count. Each tab uses its panel title as the page heading.
 
 For the course رجال الفجر, verify the decorative lantern appears beside the Session heading for teachers and administrators, sways once, and remains still with reduced motion. Other courses and Course summary do not show it. Check that the heading and table controls fit on desktop and narrow phones in English and Arabic.
