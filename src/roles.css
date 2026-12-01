@@ -494,13 +494,12 @@
   }
   .attendance-table tbody tr {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     column-gap: 0.5rem;
     padding-block: 0.25rem;
   }
   .attendance-table.roster-table .record-title {
-    flex: 1 1 7rem;
+    flex: 1;
     font-size: 1rem;
     line-height: 1.25;
   }
@@ -519,7 +518,6 @@
   }
   .attendance-table .attendance-teacher-mobile {
     display: block;
-    margin-block-start: 0.25rem;
     color: var(--dark-muted, #52676a);
     font-size: 0.8125rem;
     font-weight: 400;
@@ -528,11 +526,20 @@
     display: none;
   }
   .attendance-table.roster-table.mobile-record-table .attendance-actions {
+    flex: none;
     width: auto;
-    margin-inline-start: auto;
   }
   .attendance-table .attendance-actions::before {
     display: none;
+  }
+  .attendance-row-controls-correctable {
+    /* Keep the marks at the inline end when the correction button appears. */
+    flex-direction: row-reverse;
+    gap: 4px;
+    padding-right: 0;
+  }
+  .attendance-correct-button {
+    position: static;
   }
   .role-table.roster-students-table tbody .roster-student-name {
     grid-column: 1 / -1;

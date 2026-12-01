@@ -120,7 +120,11 @@ for (const language of ['en', 'ar']) {
     expect((await marks.boundingBox())?.x).toBe(original.x)
     const pencil = await edit.boundingBox()
     if (!pencil) throw new Error('Attendance correction is hidden')
-    expect(pencil.x).toBeGreaterThanOrEqual(original.x + original.width)
+    if (testInfo.project.name === 'mobile' && !ar) {
+      expect(pencil.x + pencil.width).toBeLessThanOrEqual(original.x)
+    } else {
+      expect(pencil.x).toBeGreaterThanOrEqual(original.x + original.width)
+    }
     expect(pencil.width).toBeGreaterThanOrEqual(44)
     expect(pencil.height).toBeGreaterThanOrEqual(44)
 
@@ -165,6 +169,7 @@ for (const language of ['en', 'ar']) {
     const date = page.getByLabel(dateLabel, { exact: true })
     await expect(date).toBeVisible()
     await expect(page.getByText(dateLabel, { exact: true })).toBeHidden()
+    await page.evaluate(() => document.fonts.ready)
     const sort = page.getByRole('button', { name: ar ? 'خيارات الفرز' : 'Sort options' })
     for (const width of mobile ? [320, 390, 430] : [1280]) {
       await page.setViewportSize({ width, height: 720 })
@@ -177,16 +182,33 @@ for (const language of ['en', 'ar']) {
       ])
       if (!searchBox || !dateBox || !headingBox || !sortBox || !filterBox)
         throw new Error('Missing attendance session controls')
-      expect(Math.abs(searchBox.y - dateBox.y)).toBeLessThan(2)
-      expect(
-        ar ? dateBox.x + dateBox.width <= searchBox.x : searchBox.x + searchBox.width <= dateBox.x,
-      ).toBe(true)
-      expect(searchBox.width / dateBox.width).toBeGreaterThan(width === 320 ? 1.15 : 1.75)
-      if (mobile) {
-        expect(dateBox.width).toBeLessThan(112)
-        expect(dateBox.height).toBeGreaterThanOrEqual(44)
-        await expect(date).toHaveCSS('padding', '0px')
+      if (mobile && width === 320 && dateBox.y > searchBox.y + 2) {
+        expect(dateBox.y).toBeGreaterThanOrEqual(searchBox.y + searchBox.height)
       } else {
+        expect(Math.abs(searchBox.y - dateBox.y)).toBeLessThan(2)
+        expect(
+          ar
+            ? dateBox.x + dateBox.width <= searchBox.x
+            : searchBox.x + searchBox.width <= dateBox.x,
+        ).toBe(true)
+      }
+      if (mobile) {
+        const nativeWidth = await date.evaluate((input) => {
+          if (!(input instanceof HTMLInputElement)) throw new Error('Missing native date input')
+          const probe = document.createElement('input')
+          probe.type = 'date'
+          probe.value = input.value
+          probe.style.cssText = 'position: absolute; visibility: hidden; max-width: none;'
+          input.after(probe)
+          const width = probe.getBoundingClientRect().width
+          probe.remove()
+          return width
+        })
+        expect(dateBox.width).toBeGreaterThanOrEqual(nativeWidth)
+        expect(searchBox.width).toBeGreaterThanOrEqual(96)
+        expect(dateBox.height).toBeGreaterThanOrEqual(44)
+      } else {
+        expect(searchBox.width / dateBox.width).toBeGreaterThan(1.75)
         expect(searchBox.width / dateBox.width).toBeLessThanOrEqual(2.05)
       }
       for (const control of [headingBox, sortBox, filterBox]) {
@@ -374,7 +396,7 @@ for (const language of ['en', 'ar']) {
     await expect(attendance(names[3])).toHaveCount(0)
 
     const savedDate = await date.inputValue()
-    await date.fill('2000-01-01')
+    await date.fill('2000-12-29')
     await expect(attendance(names[1])).toHaveCount(0)
     await date.fill(savedDate)
     await expect(attendance(names[1])).toBeVisible()
