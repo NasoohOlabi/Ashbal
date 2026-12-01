@@ -128,6 +128,11 @@ parity(
         "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id) VALUES ($1,$2,$3,'Synthetic teacher',now(),$4,$5)",
         [uuid(), teacherId, studentId, mark('late', publicEnrollmentId), publicEnrollmentId],
       )
+      await pool.query("UPDATE students SET father_name = 'Parent' WHERE id = $1", [studentId])
+      await pool.query(
+        "INSERT INTO students (id, name, father_name, active) VALUES ($1, 'Synthetic learner', 'Other parent', false)",
+        [nameChecks[6]],
+      )
       const publicResponse = await fetch(`${rust.origin}/api/public/dawn-attendance`)
       expect(publicResponse.status).toBe(200)
       expect(publicResponse.headers.get('cache-control')).toBe('public, max-age=30')
@@ -162,15 +167,44 @@ parity(
         expect(response.status).toBe(200)
         expect(response.headers.get('cache-control')).toContain('no-store')
         expect(await response.json()).toEqual({
-          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic learner' }],
+          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic learner (Parent)' }],
         })
         const report = await fetch(dawnReport, { headers })
         expect(report.status).toBe(200)
         expect(report.headers.get('cache-control')).toContain('no-store')
         expect(await report.json()).toEqual({
-          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic learner' }],
+          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic learner (Parent)' }],
         })
       }
+      const qr = `ABQ1.${randomBytes(16).toString('base64url')}`
+      await pool.query('UPDATE students SET qr_token = $2 WHERE id = $1', [studentId, qr])
+      const qrSessions = `${rust.origin}/api/attendance/qr/sessions`
+      const postQr = (url: string, body: object) =>
+        fetch(url, {
+          method: 'POST',
+          headers: { ...teacher, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      const started = await postQr(qrSessions, {
+        courseId: publicCourseId,
+        date: '2026-11-21',
+        mode: 'handheld',
+      })
+      expect(started.status).toBe(200)
+      const { sessionId } = z.object({ sessionId: z.uuid() }).parse(await started.json())
+      for (const _ of [1, 2]) {
+        const scan = await postQr(`${qrSessions}/${sessionId}/scan`, { sequence: 1, qr })
+        expect(scan.status).toBe(200)
+        expect(await scan.json()).toEqual({
+          outcome: 'saved',
+          studentName: 'Synthetic learner (Parent)',
+        })
+      }
+      await pool.query('DELETE FROM qr_scan_sessions WHERE id = $1', [sessionId])
+      await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
+        publicEnrollmentId,
+        '2026-11-21',
+      ])
       await pool.query('UPDATE students SET teacher_id = NULL WHERE id = $1', [studentId])
       const unassigned = await fetch(namedRace, { headers: teacher })
       expect(unassigned.status).toBe(200)
@@ -179,6 +213,10 @@ parity(
       expect(unassignedReport.status).toBe(200)
       expect(await unassignedReport.json()).toEqual({ attendance: [] })
       await pool.query('UPDATE students SET teacher_id = $1 WHERE id = $2', [teacherId, studentId])
+      await pool.query('UPDATE students SET father_name = NULL, qr_token = NULL WHERE id = $1', [
+        studentId,
+      ])
+      await pool.query('DELETE FROM students WHERE id = $1', [nameChecks[6]])
       await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM courses WHERE id = $1', [publicCourseId])
@@ -919,6 +957,7 @@ parity(
       await pool.query('DELETE FROM course_enrollments WHERE id = ANY($1::uuid[])', [
         [...enrollmentIds, publicEnrollmentId, nameCheckEnrollment],
       ])
+      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
         [...courseIds, publicCourseId],
       ])

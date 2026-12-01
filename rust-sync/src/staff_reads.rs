@@ -9,6 +9,13 @@ use tokio_postgres::{Row, Transaction};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+pub(crate) fn student_display_name(name: String, qualifier: Option<String>) -> String {
+    match qualifier {
+        Some(qualifier) => format!("{name} ({qualifier})"),
+        None => name,
+    }
+}
+
 const STUDENT_NAME_FIELDS: &str = "jsonb_strip_nulls(jsonb_build_object(
     'nameQualifier', public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
 ))";

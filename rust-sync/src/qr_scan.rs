@@ -75,9 +75,14 @@ async fn scan_inner(
     if bytes.len() != 16 || URL_SAFE_NO_PAD.encode(&bytes) != encoded {
         return Ok(unavailable());
     }
-    let Some(student) = tx.query_opt("SELECT id::text,name FROM students WHERE qr_token=$1 AND active AND ($2 OR teacher_id=$3::text::uuid) FOR SHARE", &[&qr, &grant.all_students(), &grant.id()]).await? else { return Ok(unavailable()) };
+    let Some(student) = tx.query_opt(
+        "SELECT id::text, name,
+                public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year)
+         FROM students WHERE qr_token=$1 AND active AND ($2 OR teacher_id=$3::text::uuid) FOR SHARE",
+        &[&qr, &grant.all_students(), &grant.id()],
+    ).await? else { return Ok(unavailable()) };
     let student_id: String = student.get("id");
-    let name: String = student.get("name");
+    let name = crate::staff_reads::student_display_name(student.get(1), student.get(2));
     let membership = tx.query_opt("SELECT id::text,active FROM course_enrollments WHERE course_id=$1::text::uuid AND student_id=$2::text::uuid FOR SHARE", &[&course_id, &student_id]).await?;
     let Some(course) = tx.query_opt("SELECT open,requires_enrollment,ashbal_provisional_enrollment(id,$2::text::uuid)::text AS provisional FROM courses WHERE id=$1::text::uuid FOR SHARE", &[&course_id, &student_id]).await? else { return Ok(unavailable()) };
     if !course.get::<_, bool>("open") {
