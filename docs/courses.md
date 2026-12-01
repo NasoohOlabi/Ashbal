@@ -2,9 +2,7 @@
 
 See [Memorization and roster groups](memorization.md) for course page credit and permanent roster assignments.
 
-The public Ashbal homepage highlights **رجال الفجر** with a horse race for up to ten active students with active enrollments. Each anonymous racer ranks by days with an effective Present mark, including legacy Early and Late, after corrections and clears. For equal totals, the earliest surviving Present mark saved on the latest course session date ranks first. The date uses Asia/Damascus and the time comes from the server's attendance record. Racers with the same comparison time share a rank. Racers without a same-day time share a rank after timed racers with the same total. Equal totals finish at the same distance. The public response contains rank and present-day total. A missing or ambiguous course title produces an empty result.
-
-The horses gallop when a lane comes into view and when a visitor selects replay. With reduced motion enabled, they remain at their finish positions. Signed-in administrators can see racer names. Signed-in teachers can see the names of their active assigned students. The named results use a private staff response that is checked against current access and excluded from caching.
+The public Ashbal homepage shows **Attendance by date** for **رجال الفجر** in the former horse-race slot. Each date shows the aggregate number of active students with active enrollments and an effective Present mark, including legacy Early and Late. The chart skips zero-Present dates and the public endpoint returns only the dates and counts. A missing or ambiguous course name produces an empty result.
 
 On **Create course** or **Edit course**, choose an **Enrollment mode**. **Manual enrollment** is the default for new and existing courses. A student becomes eligible for course records after an administrator enables their membership. **Automatic on first record** makes the viewer's authorized active students available in an open course as soon as it is selected. Opening the course saves nothing. The first successful attendance mark, credited page, Points entry or materials receipt saves the enrollment in the same transaction. Entries without course credit remain student records. Explicit withdrawal blocks new course records until an administrator re-enrolls the student. Switching to Manual enrollment leaves saved memberships in place and removes availability for students with no membership.
 
@@ -36,7 +34,7 @@ Open **Filters** beside the Attendance heading to choose **All**, **Marked**, or
 
 **Summary** shows all recorded dates for the selected course and every student available in that course's authorized history, including inactive memberships. Course selection is its only filter; saved date ranges, student search, group and student filters from other pages do not narrow these totals. Student note counts cover all dates and remain student-scoped. **Previous / no course** summarizes unscoped attendance. Open the student's profile from Attendance to add a note or read saved notes across dates. Use History & corrections to review original records.
 
-**Attendance by date** charts the selected course's effective Present counts in chronological order. Each bar gives the date and the number of students present. Dates with no Present marks are omitted.
+**Attendance by date** charts the selected course's effective Present counts in chronological order. Each bar gives the date and the number of students present. The date arrow points toward newer dates and the connecting line follows the bar heights. Dates with no Present marks are omitted.
 
 **Absences by session** ranks all recorded course dates by the number of explicit absences, newest first when tied. Each date shows recorded and excused counts for context. Expand a date to see each recorded student and mark. Five dates appear initially, with the rest available below. The table retains each student's exact totals.
 

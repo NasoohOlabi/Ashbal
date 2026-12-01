@@ -3391,6 +3391,14 @@ The owner showed that the deployed Arabic phone layout still painted the native 
 
 The 390px Arabic Chromium regression reproduced a 3px gap on the deployed build and passed after the local change. It also checked that selecting a new date updates the session URL. All 15 focused attendance browser cases passed using synthetic data, with one desktop skip. Physical phone verification is pending. The delivery PR tracks release checks and Railway rollout.
 
+## 2026-12-01 07:34 Asia/Damascus (UTC+03:00) - Put the attendance trend on the homepage
+
+The owner asked for arrows showing date and trend direction and requested that the daily chart take the place of the tied horse race. The homepage now charts aggregate Present counts for رجال الفجر across the active roster. It shows only dates with a positive count. The shared chart connects the bars, labels the direction of time, and mirrors both arrows in Arabic. The horse artwork and ranking endpoints remain available for reuse.
+
+`bun run verify` and 48 focused homepage, Summary, and offline browser cases passed. Four additional cases verified rising and falling arrows and narrow-screen placement after adding an arrow near the first bar. The disposable PostgreSQL fixture and native HTTP probe passed, including correction projection, legacy marks, zero omission, active roster scope and the aggregate-only response. Both Node/Rust parity cases passed with local worker threads and an extended timeout after the Windows debug build exceeded the default limit. The delivery PR tracks the full release gate and Railway rollout. Browser evidence used synthetic data on emulated screens.
+
+The full local release gate passed with 336 browser cases and eight skips before integrating the Android date-picker fix from `main`. Both work-log entries were retained.
+
 ## 2026-12-01 07:41 Asia/Damascus (UTC+03:00) - Distinguish students with matching names
 
 The owner asked to require a father's name only when a new student shares a first and last name with an existing record, and a birth year when the father also matches. Ashbal checks the complete roster on creation, rejects exact matches, and keeps saved records editable. Staff lists display the extra details only as needed. The course form and student invitations use the same check. A nullable profile field stores the father's name, and selective backup version 19 preserves it.

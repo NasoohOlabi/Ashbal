@@ -35,9 +35,9 @@ test.beforeAll(async () => {
   await readAssets('dist')
   server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
-    if (request.method === 'GET' && url.pathname === '/api/public/dawn-attendance') {
+    if (request.method === 'GET' && url.pathname === '/api/public/dawn-attendance-trend') {
       response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      response.end(JSON.stringify({ attendance: [{ rank: 1, presentDays: 3 }] }))
+      response.end(JSON.stringify({ attendance: [{ date: '2026-11-01', present: 3 }] }))
       return
     }
     if (!url.pathname.startsWith(prefix)) {
@@ -154,8 +154,9 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
       mark.evaluate((image) => (image instanceof HTMLImageElement ? image.naturalWidth : 0)),
     )
     .toBeGreaterThan(0)
-  const race = page.getByRole('region', { name: 'أفضل ١٠ حسب الحضور' })
-  await expect(race.getByRole('progressbar')).toHaveAttribute('value', '3')
+  const attendance = page.locator('.home-attendance')
+  await expect(attendance.getByRole('region', { name: 'الحضور حسب التاريخ' })).toBeVisible()
+  await expect(attendance.getByRole('listitem').getByText('3', { exact: true })).toBeVisible()
   const manifestUrl = await page
     .locator('link[rel=manifest]')
     .evaluate((element) => element.getAttribute('href'))
@@ -252,8 +253,8 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   expect(bypasses).toEqual([true, true, true, true])
   await page.reload()
   await expect(page.locator('.ashbal-home h1')).toBeVisible()
-  await expect(race.getByRole('status')).toHaveText('بيانات الحضور غير متاحة الآن.')
-  await expect(race.getByRole('progressbar')).toHaveCount(0)
+  await expect(attendance.getByRole('status')).toHaveText('بيانات الحضور غير متاحة الآن.')
+  await expect(attendance.locator('time')).toHaveCount(0)
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
