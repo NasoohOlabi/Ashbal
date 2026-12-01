@@ -36,24 +36,23 @@ WITH course AS MATERIALIZED (
 ), latest AS (
     SELECT DISTINCT ON (enrollment_id, day) enrollment_id, day, status
     FROM surviving ORDER BY enrollment_id, day, sequence DESC
-), totals AS (
-    SELECT enrollment_id, count(*)::bigint AS present_days
-    FROM latest WHERE status IN ('present', 'early', 'late') GROUP BY enrollment_id
-), latest_day AS (
-    SELECT max(day) AS day FROM latest WHERE status IN ('present', 'early', 'late')
-), timing AS (
-    SELECT t.enrollment_id, t.present_days, min(s.received_at) AS arrived_at
-    FROM totals t CROSS JOIN latest_day d
-    LEFT JOIN latest l ON l.enrollment_id = t.enrollment_id AND l.day = d.day
-      AND l.status IN ('present', 'early', 'late')
+), present_days AS (
+    SELECT l.enrollment_id, l.day,
+           (min(s.received_at) AT TIME ZONE 'Asia/Damascus')::time AS arrival_time
+    FROM latest l
     LEFT JOIN surviving s ON s.enrollment_id = l.enrollment_id
       AND s.day = l.day AND s.status IN ('present', 'early', 'late')
       AND (s.received_at AT TIME ZONE 'Asia/Damascus')::date::text = s.day
-    GROUP BY t.enrollment_id, t.present_days
+    WHERE l.status IN ('present', 'early', 'late')
+    GROUP BY l.enrollment_id, l.day
+), totals AS (
+    SELECT enrollment_id, count(*) AS present_days,
+           avg(extract(epoch FROM arrival_time)) AS average_arrival
+    FROM present_days GROUP BY enrollment_id
 ), ranked AS (
-    SELECT rank() OVER (ORDER BY t.present_days DESC, t.arrived_at ASC NULLS LAST) AS rank,
+    SELECT rank() OVER (ORDER BY t.present_days DESC, t.average_arrival ASC NULLS LAST) AS rank,
            t.present_days, ce.student_id
-    FROM timing t JOIN course_enrollments ce ON ce.id = t.enrollment_id
+    FROM totals t JOIN course_enrollments ce ON ce.id = t.enrollment_id
 )
 {selection}"#
     )
@@ -232,13 +231,13 @@ mod tests {
                 (1, 3),
                 (2, 1),
                 (3, 1),
-                (3, 1),
-                (5, 1),
-                (5, 1),
-                (5, 1),
-                (5, 1),
-                (5, 1),
-                (5, 1)
+                (4, 1),
+                (4, 1),
+                (6, 1),
+                (6, 1),
+                (6, 1),
+                (6, 1),
+                (6, 1)
             ]
         );
         let ids: Vec<String> = client
@@ -304,7 +303,31 @@ mod tests {
             .iter()
             .map(|r| (r.get(0), r.get(1)))
             .collect();
-        assert_eq!(&scores[..5], &[(1, 3), (2, 1), (2, 1), (4, 1), (5, 1)]);
+        assert_eq!(&scores[..5], &[(1, 3), (2, 1), (3, 1), (3, 1), (5, 1)]);
+        client.batch_execute(r#"
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at) VALUES
+              ('5-first',5,5,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2025-12-31 21:05:00+00'),
+              ('5-repeat',5,5,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2026-01-01 05:00:00+00'),
+              ('5-second',5,5,'{"kind":"attendance","date":"2026-01-02","status":"early"}',true,'2026-01-01 21:15:00+00'),
+              ('6-first',6,6,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2025-12-31 21:35:00+00'),
+              ('6-second',6,6,'{"kind":"attendance","date":"2026-01-02","status":"late"}',true,'2026-01-01 21:50:00+00');
+        "#).await.unwrap();
+        for (rows, expected) in [
+            (
+                client.query(&public_query(), &[]).await.unwrap(),
+                ["5", "6", "1"],
+            ),
+            (
+                client
+                    .query(&report_query(), &[&false, &"10"])
+                    .await
+                    .unwrap(),
+                ["Student 5", "Student 6", "Student 18"],
+            ),
+        ] {
+            let first_three: Vec<String> = rows.iter().take(3).map(|r| r.get(2)).collect();
+            assert_eq!(first_three, expected);
+        }
         client
             .batch_execute("INSERT INTO courses VALUES (3, 'رجال الفجر')")
             .await

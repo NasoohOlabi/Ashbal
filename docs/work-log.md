@@ -3384,3 +3384,9 @@ Ten focused Chromium cases passed on desktop and at 320, 390 and 430px phone wid
 The owner asked for an attendance trend that shows only days with attendance. The course Summary now shows the effective Present count per date, oldest first. Dates with no Present marks are omitted. Each bar shows the count and date, and longer histories scroll within the chart.
 
 `bun run verify` and the focused synthetic Summary suite passed. The browser cases covered corrected and legacy marks, zero counts, course switching, and English and Arabic at desktop and 320px phone widths. A geometry assertion checks that the bar heights match Present counts under the production content security policy. The delivery PR tracks the full release gate and Railway rollout. Live signed-in use and physical phones require separate verification.
+
+## 2026-12-01 07:28 Asia/Damascus (UTC+03:00) - Rank dawn attendance ties by average arrival
+
+The owner reported that the latest arrival could outweigh several earlier arrivals. The dawn PDF and homepage ranking now break equal Present counts by average Damascus arrival time. Each Present day contributes at most one time from its earliest surviving same-day mark. Attendance recorded later still counts toward the Present total.
+
+On disposable PostgreSQL, the original query put the student who arrived earlier on the final day first. The revised query put the student with the earlier average first. The Rust regression verified both roster scopes and included a repeat mark. The delivery PR tracks release checks and Railway rollout. Live signed-in PDF export requires a separate check.
