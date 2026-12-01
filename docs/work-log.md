@@ -3378,3 +3378,9 @@ The Arabic phone case initially showed a transparent background on the selected 
 The owner reported a group badge wrapping early and the date crowding its calendar control on an Arabic phone. The name, group and course teacher now share the compact row when they fit. Unmarked rows use the space made available by the absent correction action, and the mark buttons stay in place when that action appears. The native date field takes the width it needs. Search fills the remaining space and wraps when the controls need more room.
 
 Ten focused Chromium cases passed on desktop and at 320, 390 and 430px phone widths in English and Arabic. Native date layout and date changes also passed at those phone widths in Chromium, Firefox and WebKit. WebKit wrapped the fields at 320px in the local browser check. The checks used synthetic data. Physical phone behavior requires a device check. The delivery PR tracks release checks and the Railway rollout.
+
+## 2026-12-01 06:57 Asia/Damascus (UTC+03:00) - Chart attendance by date
+
+The owner asked for an attendance trend that shows only days with attendance. The course Summary now shows the effective Present count per date, oldest first. Dates with no Present marks are omitted. Each bar shows the count and date, and longer histories scroll within the chart.
+
+`bun run verify` and the focused synthetic Summary suite passed. The browser cases covered corrected and legacy marks, zero counts, course switching, and English and Arabic at desktop and 320px phone widths. A geometry assertion checks that the bar heights match Present counts under the production content security policy. The delivery PR tracks the full release gate and Railway rollout. Live signed-in use and physical phones require separate verification.

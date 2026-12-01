@@ -36,6 +36,8 @@ Open **Filters** beside the Attendance heading to choose **All**, **Marked**, or
 
 **Summary** shows all recorded dates for the selected course and every student available in that course's authorized history, including inactive memberships. Course selection is its only filter; saved date ranges, student search, group and student filters from other pages do not narrow these totals. Student note counts cover all dates and remain student-scoped. **Previous / no course** summarizes unscoped attendance. Open the student's profile from Attendance to add a note or read saved notes across dates. Use History & corrections to review original records.
 
+**Attendance by date** charts the selected course's effective Present counts in chronological order. Each bar gives the date and the number of students present. Dates with no Present marks are omitted.
+
 **Absences by session** ranks all recorded course dates by the number of explicit absences, newest first when tied. Each date shows recorded and excused counts for context. Expand a date to see each recorded student and mark. Five dates appear initially, with the rest available below. The table retains each student's exact totals.
 
 On **Dashboard**, the session date sets the end of a six-recorded-session window. **Students to follow up** lists current students with a recorded absence in that window, most absences first. Each card shows the weekday and numeric day/month on its first line and Present, Absent, Excused or Unmarked on its second. Open a name for contact details and attendance history. Take attendance opens the selected course and date. The marked and unmarked counts use the current roster.

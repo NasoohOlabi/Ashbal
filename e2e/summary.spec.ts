@@ -262,12 +262,20 @@ test('summary counts all dates for the selected course and ignores saved filters
   page,
 }, testInfo) => {
   const wide = testInfo.project.name === 'chromium'
-  if (wide) await page.setViewportSize({ width: 1920, height: 1000 })
+  await page.setViewportSize(wide ? { width: 1920, height: 1000 } : { width: 320, height: 800 })
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'canShare', { value: () => false })
   })
   await openSummary(page, 'administrator')
   await expectSummaryLayout(page, false, wide)
+  const trend = page.getByRole('region', { name: 'Attendance by date' })
+  await expect(trend).toBeVisible()
+  await expect(trend.getByRole('listitem').getByText('1', { exact: true })).toHaveCount(2)
+  expect(
+    await trend
+      .locator('time')
+      .evaluateAll((days) => days.map((day) => day.getAttribute('datetime'))),
+  ).toEqual(['2020-01-01', '2020-01-02'])
   const row = page.getByRole('row', { name: /Synthetic Student/ })
   await expect(row).toContainText('Synthetic Student')
   await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
@@ -295,6 +303,12 @@ test('summary counts all dates for the selected course and ignores saved filters
   })
   await clickAccountAction(page, '\u0627\u0644\u0639\u0631\u0628\u064a\u0629')
   await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
+  const arabicTrend = page.getByRole('region', { name: 'الحضور حسب التاريخ' })
+  await expect(arabicTrend).toBeVisible()
+  const firstArabicDate = await arabicTrend.locator('time').first().boundingBox()
+  const lastArabicDate = await arabicTrend.locator('time').last().boundingBox()
+  if (!firstArabicDate || !lastArabicDate) throw new Error('Expected the Arabic trend dates')
+  expect(firstArabicDate.x).toBeGreaterThan(lastArabicDate.x)
   await expectSummaryLayout(page, true, wide)
   await expect(
     page
@@ -325,6 +339,17 @@ test('summary counts all dates for the selected course and ignores saved filters
   await page.getByRole('button', { name: 'Course B', exact: true }).click()
   await page.getByRole('button', { name: 'Summary', exact: true }).click()
   await expect(row.locator('td')).toHaveText(['6', '1', '0', '2'])
+  await expect(trend.locator('time')).toHaveCount(6)
+  await expect(trend.locator('time').first()).toHaveAttribute('datetime', '2021-01-01')
+  await expect(trend.locator('time').last()).toHaveAttribute('datetime', '2021-01-06')
+  if (!wide) {
+    expect(
+      await trend.getByRole('list').evaluate((list) => list.scrollWidth > list.clientWidth),
+    ).toBe(true)
+    await trend.locator('time').last().scrollIntoViewIfNeeded()
+    await expect(trend.locator('time').last()).toBeInViewport()
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await expect(page.getByRole('row', { name: /Former Student/ })).toHaveCount(0)
   await expect(page.getByText('2020-01-01 \u00b7 Absent: 1, Excused: 0, Recorded: 1')).toBeVisible()
   await page.getByText('Show remaining dates').click()
@@ -334,6 +359,7 @@ test('summary counts all dates for the selected course and ignores saved filters
   await page.getByRole('button', { name: 'Empty Course', exact: true }).click()
   await page.getByRole('button', { name: 'Summary', exact: true }).click()
   await expect(page.getByText('No attendance records yet.')).toBeVisible()
+  await expect(trend).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Export attendance chart' })).toBeDisabled()
   await expect(page.getByRole('meter')).toHaveCount(0)
   await clickAccountAction(page, 'العربية')
@@ -344,6 +370,8 @@ test('summary counts all dates for the selected course and ignores saved filters
   await page.getByRole('button', { name: 'Previous / no course', exact: true }).click()
   await page.getByRole('button', { name: 'Summary', exact: true }).click()
   await expect(row.locator('td')).toHaveText(['1', '0', '0', '2'])
+  await expect(trend.locator('time')).toHaveCount(1)
+  await expect(trend.locator('time')).toHaveAttribute('datetime', '2019-01-01')
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await expect(page.getByLabel('Find a student')).toBeHidden()
   await expect(page.getByRole('combobox', { name: 'Group', exact: true })).toBeHidden()
@@ -355,6 +383,7 @@ test('read-only teacher previews, downloads and shares the selected attendance c
   page,
 }, testInfo) => {
   await page.addInitScript(() => {
+    localStorage.setItem('halaqa-theme', 'dark')
     Object.defineProperty(navigator, 'canShare', {
       value: (data: ShareData) => data.files?.[0]?.type === 'image/png',
     })
@@ -375,6 +404,32 @@ test('read-only teacher previews, downloads and shares the selected attendance c
   })
   await openSummary(page, 'teacher')
   if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 800 })
+  const trend = page.getByRole('region', { name: 'Attendance by date' })
+  const trendDays = trend.getByRole('listitem')
+  await expect(trendDays).toHaveCount(5)
+  await expect(
+    trendDays
+      .filter({ has: page.locator('time[datetime="2026-02-01"]') })
+      .getByText('3', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    trendDays
+      .filter({ has: page.locator('time[datetime="2026-02-02"]') })
+      .getByText('2', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    trendDays
+      .filter({ has: page.locator('time[datetime="2026-02-03"]') })
+      .getByText('1', { exact: true }),
+  ).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const barHeights = await trend
+    .locator('.summary-trend-bar')
+    .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().height))
+  const tallestBar = Math.max(...barHeights)
+  expect(tallestBar).toBeGreaterThan(0)
+  expect(barHeights.map((height) => Math.round((3 * height) / tallestBar))).toEqual([1, 1, 3, 2, 1])
+  await trend.screenshot({ path: testInfo.outputPath('attendance-trend-dark.png') })
   const open = page.getByRole('button', { name: 'Export attendance chart' })
   await open.click()
   const chart = page.getByRole('img', { name: /Attendance chart/i })
