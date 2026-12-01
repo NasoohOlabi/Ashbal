@@ -18,7 +18,7 @@ import { openChildView, setQuery, today, useQueryState } from './queryState'
 import { PointsRecords } from './PointsRecords'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import type { WorkspaceBack } from './WorkspaceNavigation'
-import { rankStudents } from './studentSearch'
+import { rankStudents, studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -27,7 +27,14 @@ import { TeacherStudentScope } from './TeacherStudentScope'
 import './points.css'
 
 const optionsSchema = z.object({
-  students: z.array(z.object({ id: z.uuid(), name: z.string(), teacherId: z.uuid().nullable() })),
+  students: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      nameQualifier: z.string().nullable().optional(),
+      teacherId: z.uuid().nullable(),
+    }),
+  ),
   teachers: z.array(z.object({ id: z.uuid(), name: z.string() })),
   enrollments: z
     .array(
@@ -36,7 +43,7 @@ const optionsSchema = z.object({
     .default([]),
 })
 type Options = z.infer<typeof optionsSchema>
-type Person = { id: string; name: string }
+type Person = { id: string; name: string; nameQualifier?: string | null }
 const entryId = { id: z.uuid(), studentId: z.uuid() }
 const positivePoints = z.number().int().min(1).max(2147483647)
 const pageNumber = z.number().int().min(1).max(604)
@@ -159,7 +166,7 @@ function Choice({
         aria-controls={open && matches.length > 0 ? `${id}-list` : undefined}
         aria-activedescendant={open && matches[active] ? `${id}-${matches[active].id}` : undefined}
         autoComplete="off"
-        value={text ?? selected?.name ?? ''}
+        value={text ?? (selected ? studentDisplayName(selected) : '')}
         onFocus={(event) => {
           setCursor(null)
           setOpen(true)
@@ -188,7 +195,7 @@ function Choice({
                 next()
               }}
             >
-              {person.name}
+              {studentDisplayName(person)}
             </li>
           ))}
         </ul>

@@ -11,8 +11,9 @@ use crate::{
     auth_browser::phone,
     credentials,
     ledger::{iso_datetime, js_trim, valid_uuid},
+    roster_admin,
     staff_reads::admin_board,
-    writes::Error,
+    writes::{Error, StudentNameError},
 };
 
 const INVITE: &str = "/api/admin/accounts/invite";
@@ -71,6 +72,8 @@ struct InviteInput {
 struct Person {
     first_name: String,
     last_name: String,
+    father_name: Option<String>,
+    birth_year: Option<i64>,
     role: Role,
     phone: String,
     phone_confirmed: bool,
@@ -271,10 +274,13 @@ async fn invite(
         .people
         .iter()
         .map(|person| {
+            if matches!(person.role, Role::Student) && js_trim(&person.last_name).is_empty() {
+                return Err(StudentNameError::LastNameRequired.into());
+            }
             Ok((
                 valid_name(&person.first_name, 49)?,
                 valid_name(&person.last_name, 49)?,
-                person.role,
+                person,
                 confirmed_phone(&person.phone, person.phone_confirmed)?,
             ))
         })
@@ -291,10 +297,30 @@ async fn invite(
         return Err(Error::Conflict);
     }
     let mut invitations = Vec::with_capacity(people.len());
-    for (first, last, role, phone) in people {
+    for (first, last, person, phone) in people {
+        let role = person.role;
+        let name = format!("{first} {last}");
+        let (father, year) = if matches!(role, Role::Student) {
+            let father = roster_admin::father_name(person.father_name.as_deref())?;
+            let year = roster_admin::validate_birth_year(tx, person.birth_year).await?;
+            roster_admin::validate_new_student_name(
+                tx,
+                &name,
+                Some(first),
+                Some(last),
+                father,
+                year,
+            )
+            .await?;
+            (father, year)
+        } else {
+            if person.father_name.is_some() || person.birth_year.is_some() {
+                return Err(Error::Invalid);
+            }
+            (None, None)
+        };
         let password = temporary_password()?;
         let hash = hash(&password).await?;
-        let name = format!("{first} {last}");
         let user: String = tx
             .query_one(
                 r#"WITH identity AS (SELECT gen_random_uuid() AS id)
@@ -314,13 +340,13 @@ async fn invite(
         match role {
             Role::Student => tx.execute(
                 "WITH profile AS (
-                    INSERT INTO students (id, name, first_name, last_name, teacher_id)
-                    VALUES (gen_random_uuid(), $1, $2, $3, NULL) RETURNING id
+                    INSERT INTO students (id, name, first_name, last_name, teacher_id, father_name, birth_year)
+                    VALUES (gen_random_uuid(), $1, $2, $3, NULL, $7, $8) RETURNING id
                  )
                  INSERT INTO app_accounts
                     (auth_user_id, role, student_id, invitation_request_id, verified_phone, invitation_requires_setup)
                  SELECT $4, 'student', id, $5::text::uuid, $6, true FROM profile",
-                &[&name, &first, &last, &user, &request, &phone],
+                &[&name, &first, &last, &user, &request, &phone, &father, &year],
             ).await?,
             Role::Teacher | Role::Administrator => tx.execute(
                 "WITH profile AS (

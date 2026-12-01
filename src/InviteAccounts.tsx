@@ -1,13 +1,16 @@
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { Copy } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { z } from 'zod'
-import { request } from './neon'
+import { NeonRequestError, request } from './neon'
 import {
   invitationMessage,
   invitationRequestSchema,
   invitationResponseSchema,
 } from '../shared/invitations'
+import type { StudentNameError } from '../shared/neon'
+import { studentNameErrorMessage } from './studentNameErrors'
+import { pointDigits } from './pointPages'
 
 const personSchema = invitationRequestSchema.shape.people.element
 type Person = z.infer<typeof personSchema>
@@ -33,6 +36,10 @@ export function InviteAccounts({
 }) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
+  const [fatherName, setFatherName] = useState('')
+  const [birthYear, setBirthYear] = useState('')
+  const [nameError, setNameError] = useState<StudentNameError>()
+  const [requirement, setRequirement] = useState<'father' | 'year'>()
   const [phone, setPhone] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [phoneError, setPhoneError] = useState(false)
@@ -40,6 +47,24 @@ export function InviteAccounts({
   const [state, setState] = useState<InviteState>({ kind: 'editing' })
   const sending = useRef(false)
   const requestId = useRef(crypto.randomUUID())
+  const fatherField = useRef<HTMLInputElement>(null)
+  const birthYearField = useRef<HTMLInputElement>(null)
+  const needsFather = role === 'student' && Boolean(requirement)
+  const needsBirthYear = needsFather && requirement === 'year'
+  const digits = pointDigits(birthYear.trim())
+  const year = /^\d{4}$/.test(digits) ? Number(digits) : undefined
+  const validYear = year !== undefined && personSchema.shape.birthYear.safeParse(year).success
+  useEffect(() => {
+    if (nameError === 'student_father_name_required') fatherField.current?.focus()
+    if (nameError === 'student_birth_year_required' || nameError === 'student_name_duplicate')
+      birthYearField.current?.focus()
+  }, [nameError])
+  function resetNameDetails() {
+    setNameError(undefined)
+    setRequirement(undefined)
+    setFatherName('')
+    setBirthYear('')
+  }
   async function submit(person: Person) {
     if (sending.current) return
     sending.current = true
@@ -56,8 +81,17 @@ export function InviteAccounts({
       const [invitation] = result.invitations
       if (!invitation || result.invitations.length !== 1) throw new Error('Unexpected response')
       setState({ kind: 'done', invitation })
-    } catch {
-      setState({ kind: 'uncertain', person })
+    } catch (error) {
+      if (error instanceof NeonRequestError && error.studentNameError) {
+        setNameError(error.studentNameError)
+        if (error.studentNameError === 'student_father_name_required') setRequirement('father')
+        if (
+          error.studentNameError === 'student_birth_year_required' ||
+          error.studentNameError === 'student_name_duplicate'
+        )
+          setRequirement('year')
+        setState({ kind: 'editing' })
+      } else setState({ kind: 'uncertain', person })
     } finally {
       sending.current = false
       onSendingChange(false)
@@ -88,7 +122,10 @@ export function InviteAccounts({
               dir="auto"
               maxLength={49}
               value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
+              onChange={(e) => {
+                setFirstName(e.target.value)
+                resetNameDetails()
+              }}
             />
           </label>
           <label>
@@ -97,14 +134,54 @@ export function InviteAccounts({
               dir="auto"
               maxLength={49}
               value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
+              onChange={(e) => {
+                setLastName(e.target.value)
+                resetNameDetails()
+              }}
             />
           </label>
+          {needsFather && (
+            <label>
+              {ar ? 'اسم الأب' : 'Father’s name'}
+              <input
+                ref={fatherField}
+                required
+                dir="auto"
+                maxLength={200}
+                value={fatherName}
+                onChange={(e) => {
+                  setFatherName(e.target.value)
+                  setRequirement('father')
+                  setNameError(undefined)
+                }}
+              />
+            </label>
+          )}
+          {needsBirthYear && (
+            <label>
+              {ar ? 'سنة الميلاد' : 'Birth year'}
+              <input
+                ref={birthYearField}
+                required
+                inputMode="numeric"
+                maxLength={4}
+                value={birthYear}
+                onChange={(e) => {
+                  setBirthYear(e.target.value)
+                  setNameError(undefined)
+                }}
+                dir="ltr"
+              />
+            </label>
+          )}
           <label>
             {ar ? 'الدور' : 'Role'}
             <select
               value={role}
-              onChange={(e) => setRole(personSchema.shape.role.parse(e.target.value))}
+              onChange={(e) => {
+                setRole(personSchema.shape.role.parse(e.target.value))
+                resetNameDetails()
+              }}
             >
               <option value="teacher">{ar ? 'معلم' : 'Teacher'}</option>
               <option value="student">{ar ? 'طالب' : 'Student'}</option>
@@ -142,7 +219,13 @@ export function InviteAccounts({
           <button
             type="button"
             className="primary"
-            disabled={!firstName.trim() || !lastName.trim() || !confirmed}
+            disabled={
+              !firstName.trim() ||
+              !lastName.trim() ||
+              !confirmed ||
+              (needsFather && !fatherName.trim()) ||
+              (needsBirthYear && !validYear)
+            }
             onClick={() => {
               const person = personSchema.safeParse({
                 firstName,
@@ -150,6 +233,8 @@ export function InviteAccounts({
                 role,
                 phone,
                 phoneConfirmed: confirmed,
+                fatherName: needsFather ? fatherName : undefined,
+                birthYear: needsBirthYear ? year : undefined,
               })
               if (person.success) void submit(person.data)
               else setPhoneError(true)
@@ -157,6 +242,7 @@ export function InviteAccounts({
           >
             {ar ? 'إنشاء حساب' : 'Create account'}
           </button>
+          {nameError && <p role="alert">{studentNameErrorMessage(nameError, ar)}</p>}
           {phoneError && (
             <p role="alert">
               {ar

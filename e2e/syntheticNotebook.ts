@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { makeEvent } from '../shared/ledger'
-import { neonBatchSchema, neonSnapshotSchema } from '../shared/neon'
+import { neonBatchSchema, neonSnapshotSchema, type NeonRosterStudent } from '../shared/neon'
 import { today } from '../src/queryState'
 import { clickAccountAction } from './profileActions'
 import { acceptSyntheticSync } from './syntheticSync'
@@ -17,12 +17,17 @@ export async function mockSyntheticNotebook(
     role = 'administrator',
     includeGroupNames = true,
     courses = [course],
+    studentDetails = [],
   }: {
     phone?: string | null
     names?: string[]
     role?: 'administrator' | 'teacher'
     includeGroupNames?: boolean
     courses?: (typeof course)[]
+    studentDetails?: Pick<
+      NeonRosterStudent,
+      'firstName' | 'lastName' | 'nameQualifier' | 'birthYear'
+    >[]
   } = {},
 ) {
   const teacher = {
@@ -41,6 +46,7 @@ export async function mockSyntheticNotebook(
     groupName: includeGroupNames && index < 2 ? 'الحلقة الأولى' : '',
     active: true,
     whatsapp: index === 0 ? phone : null,
+    ...studentDetails[index],
   }))
   const enrollments = students.map((student) => ({
     id: crypto.randomUUID(),
@@ -137,7 +143,7 @@ export async function mockSyntheticNotebook(
         return route.fallback()
     }
   })
-  return { students: snapshot.students, teacher }
+  return { students: snapshot.students, enrollments: snapshot.enrollments, teacher }
 }
 
 export async function openNotebookHistory(page: Page, language: 'en' | 'ar' = 'en') {

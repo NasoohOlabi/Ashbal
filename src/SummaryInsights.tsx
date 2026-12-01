@@ -1,18 +1,26 @@
 import { useState } from 'react'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
-import { type Attendance, type Student } from '../shared/ledger'
+import type { Attendance } from '../shared/ledger'
+import type { NeonRosterStudent } from '../shared/neon'
 import { AttendanceTrend } from './AttendanceTrend'
+import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import './SummaryInsights.css'
 
 type Record = { value: Attendance }
 
-export function SummaryInsights({ students, records }: { students: Student[]; records: Record[] }) {
+export function SummaryInsights({
+  students,
+  records,
+}: {
+  students: NeonRosterStudent[]
+  records: Record[]
+}) {
   const { language, t } = useLanguage()
   const [openDates, setOpenDates] = useState<string[]>([])
   const [showRemaining, setShowRemaining] = useState(false)
   const ar = language === 'ar'
-  const names = new Map(students.map((student) => [student.studentId, student.name]))
+  const names = new Map(students.map((student) => [student.studentId, studentDisplayName(student)]))
   const grouped = new Map<
     string,
     { date: string; entries: Record[]; present: number; absent: number; excused: number }

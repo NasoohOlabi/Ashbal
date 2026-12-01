@@ -29,6 +29,8 @@ parity(
     const enrollmentIds = Array.from({ length: 3 }, uuid)
     const publicCourseId = uuid()
     const publicEnrollmentId = uuid()
+    const nameChecks = Array.from({ length: 7 }, uuid)
+    const nameCheckEnrollment = uuid()
     const users: string[] = []
     const receipts: string[] = []
     const telegramGrants: string[] = []
@@ -126,6 +128,11 @@ parity(
         "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id) VALUES ($1,$2,$3,'Synthetic teacher',now(),$4,$5)",
         [uuid(), teacherId, studentId, mark('late', publicEnrollmentId), publicEnrollmentId],
       )
+      await pool.query("UPDATE students SET father_name = 'Parent' WHERE id = $1", [studentId])
+      await pool.query(
+        "INSERT INTO students (id, name, father_name, active) VALUES ($1, 'Synthetic learner', 'Other parent', false)",
+        [nameChecks[6]],
+      )
       const publicResponse = await fetch(`${rust.origin}/api/public/dawn-attendance`)
       expect(publicResponse.status).toBe(200)
       expect(publicResponse.headers.get('cache-control')).toBe('public, max-age=30')
@@ -164,15 +171,44 @@ parity(
         expect(response.status).toBe(200)
         expect(response.headers.get('cache-control')).toContain('no-store')
         expect(await response.json()).toEqual({
-          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic learner' }],
+          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic learner (Parent)' }],
         })
         const report = await fetch(dawnReport, { headers })
         expect(report.status).toBe(200)
         expect(report.headers.get('cache-control')).toContain('no-store')
         expect(await report.json()).toEqual({
-          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic learner' }],
+          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic learner (Parent)' }],
         })
       }
+      const qr = `ABQ1.${randomBytes(16).toString('base64url')}`
+      await pool.query('UPDATE students SET qr_token = $2 WHERE id = $1', [studentId, qr])
+      const qrSessions = `${rust.origin}/api/attendance/qr/sessions`
+      const postQr = (url: string, body: object) =>
+        fetch(url, {
+          method: 'POST',
+          headers: { ...teacher, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      const started = await postQr(qrSessions, {
+        courseId: publicCourseId,
+        date: '2026-11-21',
+        mode: 'handheld',
+      })
+      expect(started.status).toBe(200)
+      const { sessionId } = z.object({ sessionId: z.uuid() }).parse(await started.json())
+      for (const _ of [1, 2]) {
+        const scan = await postQr(`${qrSessions}/${sessionId}/scan`, { sequence: 1, qr })
+        expect(scan.status).toBe(200)
+        expect(await scan.json()).toEqual({
+          outcome: 'saved',
+          studentName: 'Synthetic learner (Parent)',
+        })
+      }
+      await pool.query('DELETE FROM qr_scan_sessions WHERE id = $1', [sessionId])
+      await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
+        publicEnrollmentId,
+        '2026-11-21',
+      ])
       await pool.query('UPDATE students SET teacher_id = NULL WHERE id = $1', [studentId])
       const unassigned = await fetch(namedRace, { headers: teacher })
       expect(unassigned.status).toBe(200)
@@ -181,6 +217,10 @@ parity(
       expect(unassignedReport.status).toBe(200)
       expect(await unassignedReport.json()).toEqual({ attendance: [] })
       await pool.query('UPDATE students SET teacher_id = $1 WHERE id = $2', [teacherId, studentId])
+      await pool.query('UPDATE students SET father_name = NULL, qr_token = NULL WHERE id = $1', [
+        studentId,
+      ])
+      await pool.query('DELETE FROM students WHERE id = $1', [nameChecks[6]])
       await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM courses WHERE id = $1', [publicCourseId])
@@ -190,7 +230,8 @@ parity(
         ['/api/admin', admin],
         ['/api/student/attendance', student],
       ] as const) {
-        const first = await fetch(`${rust.origin}${path}`, { headers: principal })
+        const url = `${rust.origin}${path}`
+        const first = await fetch(url, { headers: principal })
         expect(first.status).toBe(200)
         const tag = first.headers.get('etag')
         expect(tag).toMatch(/^W\/"[a-f0-9]+"$/)
@@ -199,10 +240,25 @@ parity(
         expect(me.status).toBe(200)
         expect(me.headers.get('etag')).toBeNull()
         const conditional = { ...principal, 'if-none-match': tag }
-        expect((await fetch(`${rust.origin}${path}`, { headers: conditional })).status).toBe(304)
+        await pool.query('SELECT pg_current_xact_id()')
+        // The validator includes the database snapshot. If it moved, retry with the new tag.
+        await expect
+          .poll(async () => {
+            const response = await fetch(url, { headers: conditional })
+            if (response.status === 200) {
+              const nextTag = z
+                .string()
+                .regex(/^W\/"[a-f0-9]+"$/)
+                .parse(response.headers.get('etag'))
+              expect(nextTag).not.toBe(conditional['if-none-match'])
+              conditional['if-none-match'] = nextTag
+            }
+            return response.status
+          })
+          .toBe(304)
         expect(
           (
-            await fetch(`${rust.origin}${path}`, {
+            await fetch(url, {
               headers: {
                 ...conditional,
                 'x-user-id': users[1] === principal['x-user-id'] ? users[0] : users[1],
@@ -211,11 +267,11 @@ parity(
           ).status,
         ).toBe(401)
         await pool.query('UPDATE students SET name = name WHERE id = $1', [studentId])
-        expect((await fetch(`${rust.origin}${path}`, { headers: conditional })).status).toBe(200)
+        expect((await fetch(url, { headers: conditional })).status).toBe(200)
         await pool.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [
           principal['x-user-id'],
         ])
-        expect((await fetch(`${rust.origin}${path}`, { headers: conditional })).status).toBe(403)
+        expect((await fetch(url, { headers: conditional })).status).toBe(403)
         await pool.query('UPDATE app_accounts SET active = true WHERE auth_user_id = $1', [
           principal['x-user-id'],
         ])
@@ -776,6 +832,109 @@ parity(
           ])
         ).rows[0].count,
       ).toBe(1)
+
+      const [legacyName, olderName, qualifiedId, enrolledName, rejectedName, raceA, raceB] =
+        nameChecks
+      await pool.query(
+        `INSERT INTO students (id,name,active,birth_year)
+         VALUES ($1,' Synthetic   Name Check ',false,2005),($2,'Synthetic Name Check',false,2006)`,
+        [legacyName, olderName],
+      )
+      const profile = {
+        studentId: qualifiedId,
+        firstName: 'synthetic\u00a0name',
+        lastName: 'CHECK',
+        teacherId: null,
+        active: true,
+        group: '',
+      }
+      const create = (body: Record<string, unknown>, enroll = false) =>
+        fetch(`${rustOrigin}/api/admin/students${enroll ? '/enroll' : ''}`, jsonPost(admin, body))
+      const rejects = async (response: Response, status: number, error: string) => {
+        expect(response.status).toBe(status)
+        expect(await response.json()).toEqual({ error })
+      }
+      await rejects(await create({ ...profile, lastName: ' ' }), 400, 'student_last_name_required')
+      await rejects(await create(profile), 409, 'student_father_name_required')
+      const named = { ...profile, fatherName: 'Synthetic Parent', birthYear: 2007 }
+      expect((await create(named)).status).toBe(200)
+      const edit = await create(profile)
+      expect(edit.status).toBe(200)
+      expect(neonAdminBoardSchema.parse(await edit.json()).students).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            studentId: qualifiedId,
+            fatherName: 'Synthetic Parent',
+            nameQualifier: 'Synthetic Parent',
+          }),
+        ]),
+      )
+      const enrollment = { id: nameCheckEnrollment, courseId: courseIds[0], level: 'Initial' }
+      const enrolling = { ...profile, studentId: enrolledName, fatherName: 'synthetic   parent' }
+      await rejects(
+        await create({ student: enrolling, enrollment }, true),
+        409,
+        'student_birth_year_required',
+      )
+      await rejects(
+        await create({ student: { ...enrolling, birthYear: 2007 }, enrollment }, true),
+        409,
+        'student_name_duplicate',
+      )
+      expect(
+        (await pool.query('SELECT id FROM students WHERE id=$1', [enrolledName])).rowCount,
+      ).toBe(0)
+      const combined = { student: { ...enrolling, birthYear: 2008 }, enrollment }
+      expect((await create(combined, true)).status).toBe(200)
+      expect((await create(combined, true)).status).toBe(200)
+      expect(
+        (
+          await pool.query('SELECT student_id FROM course_enrollments WHERE id=$1', [
+            nameCheckEnrollment,
+          ])
+        ).rows,
+      ).toEqual([{ student_id: enrolledName }])
+      await rejects(
+        await create({ ...named, studentId: rejectedName }),
+        409,
+        'student_name_duplicate',
+      )
+      const scoped = await fetch(`${rustOrigin}/api/notebook`, { headers: admin })
+      expect(scoped.status).toBe(200)
+      const scopedBody = await scoped.text()
+      expect(scopedBody).not.toContain('"fatherName"')
+      const { students: scopedStudents } = neonSnapshotSchema.parse(JSON.parse(scopedBody))
+      expect(scopedStudents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ studentId: legacyName, nameQualifier: '2005' }),
+          expect.objectContaining({ studentId: olderName, nameQualifier: '2006' }),
+          expect.objectContaining({
+            studentId: qualifiedId,
+            name: 'synthetic\u00a0name CHECK',
+            nameQualifier: 'Synthetic Parent, 2007',
+          }),
+          expect.objectContaining({
+            studentId: enrolledName,
+            nameQualifier: 'synthetic   parent, 2008',
+          }),
+        ]),
+      )
+      const options = await fetch(`${rustOrigin}/api/points/options`, { headers: admin })
+      expect(options.status).toBe(200)
+      expect(await options.json()).toMatchObject({
+        students: expect.arrayContaining([
+          expect.objectContaining({ id: qualifiedId, nameQualifier: 'Synthetic Parent, 2007' }),
+        ]),
+      })
+      const racing = await Promise.all(
+        [raceA, raceB].map((studentId) =>
+          create({ ...profile, studentId, firstName: 'Concurrent synthetic' }),
+        ),
+      )
+      expect(racing.map((response) => response.status).sort()).toEqual([200, 409])
+      expect(await racing.find((response) => response.status === 409)?.json()).toEqual({
+        error: 'student_father_name_required',
+      })
       await pool.query(
         "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Synthetic teacher',now(),$4)",
         [uuid(), teacherId, studentId, { kind: 'unknown' }],
@@ -816,13 +975,14 @@ parity(
       ])
       await pool.query('DELETE FROM app_accounts WHERE auth_user_id = ANY($1::text[])', [users])
       await pool.query('DELETE FROM course_enrollments WHERE id = ANY($1::uuid[])', [
-        [...enrollmentIds, publicEnrollmentId],
+        [...enrollmentIds, publicEnrollmentId, nameCheckEnrollment],
       ])
+      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
         [...courseIds, publicCourseId],
       ])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
-        [studentId, historicalId],
+        [studentId, historicalId, ...nameChecks],
       ])
       await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
         [teacherId, adminId],

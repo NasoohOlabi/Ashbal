@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ChartNoAxesColumn, Download, Share2 } from 'lucide-react'
-import type { Attendance, Student } from '../shared/ledger'
+import type { Attendance } from '../shared/ledger'
+import type { NeonRosterStudent } from '../shared/neon'
 import {
   attendanceChartRows,
   drawAttendanceChart,
@@ -8,9 +9,10 @@ import {
   studentsPerChart,
 } from './attendanceChart'
 import { useLanguage } from './useLanguage'
+import { studentDisplayName } from './studentSearch'
 
 type ChartSource = {
-  students: Student[]
+  students: NeonRosterStudent[]
   attendance: { value: Attendance }[]
   scope: string
 }
@@ -44,7 +46,14 @@ function ChartPreview({ students, attendance, scope }: ChartSource) {
   const [page, setPage] = useState(1)
   const [error, setError] = useState<'share' | 'zip' | null>(null)
   const [packing, setPacking] = useState(false)
-  const ranked = useMemo(() => attendanceChartRows(students, attendance), [students, attendance])
+  const ranked = useMemo(
+    () =>
+      attendanceChartRows(
+        students.map((student) => ({ ...student, name: studentDisplayName(student) })),
+        attendance,
+      ),
+    [students, attendance],
+  )
   const rows = useMemo(
     () => labelChartRows(ranked, language, showNames, highlight),
     [ranked, language, showNames, highlight],
@@ -125,7 +134,7 @@ function ChartPreview({ students, attendance, scope }: ChartSource) {
           <option value="">{ar ? 'لا أحد' : 'None'}</option>
           {students.map((student) => (
             <option key={student.studentId} value={student.studentId}>
-              {student.name}
+              {studentDisplayName(student)}
             </option>
           ))}
         </select>

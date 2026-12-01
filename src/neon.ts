@@ -2,7 +2,13 @@
 import { z } from 'zod'
 import { accountFetch, newEditVersion } from './accountRequest'
 import { grantChangeEvent, grantStorageKey, localGrant } from './offlineAccess'
-import { neonAccountSchema, neonBatchSchema, neonSnapshotSchema } from '../shared/neon'
+import {
+  neonAccountSchema,
+  neonBatchSchema,
+  neonSnapshotSchema,
+  studentNameErrorSchema,
+  type StudentNameError,
+} from '../shared/neon'
 import type { LedgerEvent } from '../shared/ledger'
 import { notebookSummarySchema } from './notebookSummary'
 
@@ -33,7 +39,10 @@ export function resetWorkspace() {
 }
 
 export class NeonRequestError extends Error {
-  constructor(public status: number) {
+  constructor(
+    public status: number,
+    public readonly studentNameError?: StudentNameError,
+  ) {
     super(
       status === 403
         ? 'Your account is awaiting approval or no longer has access. Contact your manager.'
@@ -147,6 +156,16 @@ export async function request(
   }
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) deny(response.status)
+    if (
+      (endpoint === '/api/admin/students' ||
+        endpoint === '/api/admin/students/enroll' ||
+        endpoint === '/api/admin/accounts/invite') &&
+      (response.status === 400 || response.status === 409)
+    ) {
+      const body = await response.json().catch(() => undefined)
+      const reason = z.object({ error: studentNameErrorSchema }).safeParse(body)
+      if (reason.success) throw new NeonRequestError(response.status, reason.data.error)
+    }
     throw new NeonRequestError(response.status)
   }
   const value: unknown = await response.json()

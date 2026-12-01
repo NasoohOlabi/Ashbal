@@ -3415,8 +3415,26 @@ The owner asked for arrows showing date and trend direction and requested that t
 
 The full local release gate passed with 336 browser cases and eight skips before integrating the Android date-picker fix from `main`. Both work-log entries were retained.
 
+## 2026-12-01 07:41 Asia/Damascus (UTC+03:00) - Distinguish students with matching names
+
+The owner asked to require a father's name only when a new student shares a first and last name with an existing record, and a birth year when the father also matches. Ashbal checks the complete roster on creation, rejects exact matches, and keeps saved records editable. Staff lists display the extra details only as needed. The course form and student invitations use the same check. A nullable profile field stores the father's name, and selective backup version 19 preserves it.
+
+`bun run verify` and focused Chromium journeys passed in desktop English and 320px mobile Arabic. They checked field prompts, draft preservation, hidden details for unique names, attendance selection and roster navigation. Five release-binary integration tests passed on disposable PostgreSQL 17, including concurrent creates, retries, invitations and OAuth. The transfer test passed through all 19 backup versions. The delivery PR tracks the full release gate and production rollout.
+
+Handheld QR confirmation and private Dawn rankings use the same staff labels. The release-binary HTTP tests exercised initial and retried scans, scoped rankings and the anonymous ranking response on disposable PostgreSQL.
+
+The full local release gate passed with 341 browser cases and nine skips after integrating the homepage trend.
+
+## 2026-12-01 07:54 Asia/Damascus (UTC+03:00) - Refresh the cross-spawn resolution
+
+The student-name release gate reported [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) after 343 browser checks passed. The existing MCP SDK dependency range accepts cross-spawn 7.1.0, which the lockfile now resolves. A frozen install, the SDK's effective module resolution and `bun run security:audit` confirmed the fix.
+
 ## 2026-12-01 07:56 Asia/Damascus (UTC+03:00) - Update cross-spawn for the homepage rollout
 
 The homepage trend merged as `9417681`. The post-merge audit detected `cross-spawn` 7.0.6 under the MCP SDK and held the Railway deployment. The Bun lockfile now resolves 7.1.2 within the SDK's existing range. [Upstream security release](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.0)
 
 The frozen install, `bun why cross-spawn` and local `bun run security:audit` confirmed the updated resolution and a clean local report. The follow-up PR tracks GitHub validation and the Railway rollout.
+
+## 2026-12-01 08:14 Asia/Damascus (UTC+03:00) - Stabilize the snapshot validator test
+
+The production image job returned a fresh `200` during the conditional-read test. A transaction that only acquired a PostgreSQL transaction ID reproduced the failure against the local release binary. The test now simulates that snapshot change, retries with the returned ETag, and requires a `304` once the snapshot is stable. The parity and sync transport suites passed all five cases on disposable PostgreSQL 17.

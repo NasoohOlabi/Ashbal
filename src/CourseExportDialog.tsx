@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './courseExportDialog.css'
+import { studentDisplayName } from './studentSearch'
 import {
   courseExportColumnLabels,
   courseExportColumns,
@@ -134,7 +135,7 @@ export function CourseExportDialog({
                 <option value="">{ar ? 'كل الطلاب' : 'All students'}</option>
                 {courseStudents.map((student) => (
                   <option key={student.studentId} value={student.studentId}>
-                    {student.name}
+                    {studentDisplayName(student)}
                   </option>
                 ))}
               </select>

@@ -375,13 +375,20 @@ fn json_reply(status: StatusCode, value: Value) -> Response {
         .into_response()
 }
 
-fn write_error(problem: Error) -> Response {
+pub(crate) fn write_error(problem: Error) -> Response {
     let (status, message) = match problem {
         Error::Invalid => (StatusCode::BAD_REQUEST, "Invalid request"),
         Error::Forbidden => (StatusCode::FORBIDDEN, "Forbidden"),
         Error::Conflict => (StatusCode::CONFLICT, "Conflict"),
         Error::NotFound => (StatusCode::NOT_FOUND, "Server error"),
         Error::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "Request too large"),
+        Error::StudentName(problem) => (
+            match problem {
+                crate::writes::StudentNameError::LastNameRequired => StatusCode::BAD_REQUEST,
+                _ => StatusCode::CONFLICT,
+            },
+            problem.code(),
+        ),
         Error::Other(problem) if problem.is::<ledger::InvalidData>() => {
             (StatusCode::BAD_REQUEST, "Invalid request")
         }
@@ -652,7 +659,7 @@ async fn authorized(
             .uri
             .path_and_query()
             .map_or(path, |target| target.as_str());
-        let row = tx.query_one("SELECT md5('ashbal-private-read-v3:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
+        let row = tx.query_one("SELECT md5('ashbal-private-read-v4:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
         let tag = format!("W/\"{}\"", row.get::<_, String>(0));
         if headers
             .get(header::IF_NONE_MATCH)

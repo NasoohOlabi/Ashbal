@@ -15,7 +15,7 @@ integration(
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
     const names = Array.from(
-      { length: 19 },
+      { length: 20 },
       () => `transfer_${crypto.randomUUID().replaceAll('-', '')}`,
     )
     const pools: Pool[] = []
@@ -267,6 +267,11 @@ integration(
       )
       run('compare', files[16], urls[0], false)
       run('export', files[17], urls[0])
+      await migrate(source, 'neon/035-student-father-name.sql')
+      run('compare', files[17], urls[0])
+      await source.query('UPDATE students SET father_name = $2 WHERE id = $1', [student, 'Parent'])
+      run('compare', files[17], urls[0], false)
+      run('export', files[18], urls[0])
       for (let index = 0; index < targets.length; index++) {
         await migrate(targets[index], 'neon/003-courses.sql')
         await migrate(targets[index], 'neon/004-student-names.sql')
@@ -318,6 +323,10 @@ integration(
           if (index === 17) run('import', files[index], urls[index + 1], false)
           await migrate(targets[index], 'neon/033-qr-cards.sql')
         }
+        if (index >= 17) {
+          if (index === 18) run('import', files[index], urls[index + 1], false)
+          await migrate(targets[index], 'neon/035-student-father-name.sql')
+        }
         run('import', files[index], urls[index + 1])
         run('compare', files[index], urls[index + 1])
       }
@@ -329,7 +338,12 @@ integration(
                 .version,
           ),
         ),
-      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
+      const fatherName = async (pool: Pool) =>
+        (await pool.query('SELECT father_name FROM students WHERE id = $1', [student])).rows[0]
+      expect(await fatherName(targets[17])).toEqual({ father_name: null })
+      expect(await fatherName(targets[18])).toEqual({ father_name: 'Parent' })
+      run('compare', files[17], urls[19], false)
       expect(
         (
           await targets[17].query(

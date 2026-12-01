@@ -106,7 +106,7 @@ fn unavailable(_: impl std::fmt::Debug) -> StatusCode {
 
 fn error(error: Error) -> StatusCode {
     match error {
-        Error::Invalid => StatusCode::BAD_REQUEST,
+        Error::Invalid | Error::StudentName(_) => StatusCode::BAD_REQUEST,
         Error::Forbidden => StatusCode::FORBIDDEN,
         Error::Conflict => StatusCode::CONFLICT,
         Error::NotFound => StatusCode::NOT_FOUND,

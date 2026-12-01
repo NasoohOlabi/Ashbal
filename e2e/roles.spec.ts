@@ -977,8 +977,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await clickAccountAction(page, 'العربية')
   await expect(page.locator('form.role-editor').getByLabel('سنة الميلاد')).toHaveValue('2000')
   await expect(page.locator('form.role-editor').getByLabel('سنة الميلاد')).toHaveAttribute(
-    'type',
-    'number',
+    'inputmode',
+    'numeric',
   )
   await page.locator('form.role-editor').screenshot({
     path: `.artifacts/verification/student-profile-${testInfo.project.name}-ar.png`,

@@ -99,7 +99,7 @@ pub(crate) async fn report(
             json!({
                 "rank": row.get::<_, i64>(0),
                 "presentDays": row.get::<_, i64>(1),
-                "name": row.get::<_, String>(2)
+                "name": crate::staff_reads::student_display_name(row.get(2), row.get(3))
             })
         })
         .collect();
@@ -109,11 +109,15 @@ pub(crate) async fn report(
 fn report_query() -> String {
     ranking_query(
         "($1::boolean OR (s.active AND s.teacher_id::text = $2::text))",
-        "SELECT r.rank, r.present_days, s.name FROM ranked r JOIN students s ON s.id = r.student_id ORDER BY r.rank, s.name, s.id",
+        "SELECT r.rank, r.present_days, s.name,
+                public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+         FROM ranked r JOIN students s ON s.id = r.student_id ORDER BY r.rank, s.name, s.id",
     )
 }
 
-const NAMES_QUERY: &str = "SELECT id::text, name FROM students WHERE id::text = ANY($1) AND active AND ($2 OR teacher_id::text = $3)";
+const NAMES_QUERY: &str = "SELECT id::text, name,
+    public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year)
+    FROM students WHERE id::text = ANY($1) AND active AND ($2 OR teacher_id::text = $3)";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,8 +151,10 @@ pub(crate) async fn private(
     let names = tx
         .query(NAMES_QUERY, &[&ids, &grant.is_admin(), &grant.id()])
         .await?;
-    let names: std::collections::HashMap<String, String> =
-        names.iter().map(|row| (row.get(0), row.get(1))).collect();
+    let names: std::collections::HashMap<String, String> = names
+        .iter()
+        .map(|row| (row.get(0), crate::staff_reads::student_display_name(row.get(1), row.get(2))))
+        .collect();
     let attendance: Vec<_> = rows
         .iter()
         .map(|row| {
@@ -245,19 +251,24 @@ mod tests {
         tokio::spawn(connection);
         client.batch_execute(r#"
             CREATE TEMP TABLE courses (id int, name text);
-            CREATE TEMP TABLE students (id int, active boolean, name text, teacher_id int);
-            CREATE TEMP TABLE course_enrollments (id int, course_id int, student_id int, active boolean);
+            CREATE TEMP TABLE students (id uuid, active boolean, name text, teacher_id int,
+              first_name text, last_name text, father_name text, birth_year integer);
+            CREATE TEMP TABLE course_enrollments (id int, course_id int, student_id uuid, active boolean);
             CREATE TEMP TABLE events (id text, sequence bigint GENERATED ALWAYS AS IDENTITY,
-              enrollment_id int, student_id int, payload jsonb, payload_packed boolean,
+              enrollment_id int, student_id uuid, payload jsonb, payload_packed boolean,
               received_at timestamptz DEFAULT '2026-01-05 00:00:00+00');
+            CREATE FUNCTION pg_temp.synthetic_student_id(n integer) RETURNS uuid LANGUAGE sql
+                AS $$ SELECT lpad(n::text,32,'0')::uuid $$;
             INSERT INTO courses VALUES (1, 'رجال الفجر'), (2, 'other');
-            INSERT INTO students SELECT n, n <> 17, 'Student ' || n, CASE WHEN n = 1 THEN 7 WHEN n IN (5,6,18) THEN 10 ELSE 8 END FROM generate_series(1,18) n;
-            INSERT INTO course_enrollments SELECT n, 1, n, n <> 18 FROM generate_series(1,18) n;
-            INSERT INTO course_enrollments VALUES (100, 2, 1, true);
+            INSERT INTO students (id, active, name, teacher_id)
+              SELECT pg_temp.synthetic_student_id(n), n <> 17, 'Student ' || n, CASE WHEN n = 1 THEN 7 WHEN n IN (5,6,18) THEN 10 ELSE 8 END FROM generate_series(1,18) n;
+            INSERT INTO course_enrollments SELECT n, 1, pg_temp.synthetic_student_id(n), n <> 18 FROM generate_series(1,18) n;
+            INSERT INTO course_enrollments VALUES (100, 2, pg_temp.synthetic_student_id(1), true);
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
-              SELECT 'base' || n, n, n, '{"kind":"attendance","date":"2026-01-01","status":"present"}', true
+              SELECT 'base' || n, n, pg_temp.synthetic_student_id(n), '{"kind":"attendance","date":"2026-01-01","status":"present"}', true
               FROM generate_series(1,18) n;
-            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed) VALUES
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
+              SELECT id, enrollment_id, pg_temp.synthetic_student_id(student_id), payload::jsonb, packed FROM (VALUES
               ('other',100,1,'{"kind":"attendance","date":"2026-01-02","status":"present"}',true),
               ('inactive-student',17,17,'{"kind":"attendance","date":"2026-01-02","status":"present"}',true),
               ('inactive-enrollment',18,18,'{"kind":"attendance","date":"2026-01-02","status":"present"}',true),
@@ -267,7 +278,8 @@ mod tests {
               ('undo',null,1,'{"kind":"reversal","targetId":"clear"}',false),
               ('absent',2,2,'{"kind":"attendance","date":"2026-01-01","status":"absent"}',true),
               ('excused',3,3,'{"kind":"attendance","date":"2026-01-01","status":"excused"}',true),
-              ('cleared',4,4,'{"kind":"attendance","date":"2026-01-01","status":null}',true);
+              ('cleared',4,4,'{"kind":"attendance","date":"2026-01-01","status":null}',true)
+              ) AS synthetic(id, enrollment_id, student_id, payload, packed);
             UPDATE events SET payload = jsonb_set(payload, '{date}', '"2026-01-03"')
               WHERE id IN ('base5','base6','base7','base9','base10','base11','base12','base13','base14','base15','base16');
             UPDATE events SET received_at = '2026-01-02 22:30:00+00' WHERE id = 'base5';
@@ -349,8 +361,8 @@ mod tests {
         assert!(!admin.iter().any(|r| r.get::<_, String>(2) == "Student 4"));
         client.batch_execute(r#"
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at) VALUES
-              ('replacement',5,5,'{"kind":"attendance","date":"2026-01-03","status":"late"}',true,'2026-01-02 23:45:00+00'),
-              ('reverse-earliest',null,5,'{"kind":"reversal","targetId":"base5"}',false,'2026-01-05 00:00:00+00');
+              ('replacement',5,pg_temp.synthetic_student_id(5),'{"kind":"attendance","date":"2026-01-03","status":"late"}',true,'2026-01-02 23:45:00+00'),
+              ('reverse-earliest',null,pg_temp.synthetic_student_id(5),'{"kind":"reversal","targetId":"base5"}',false,'2026-01-05 00:00:00+00');
         "#).await.unwrap();
         let scores: Vec<(i64, i64)> = client
             .query(&public_query(), &[])
@@ -385,7 +397,8 @@ mod tests {
             assert_eq!(first_three, expected);
         }
         client.batch_execute(r#"
-            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed) VALUES
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
+              SELECT id, enrollment_id, pg_temp.synthetic_student_id(student_id), payload::jsonb, packed FROM (VALUES
               ('repeat',1,1,'{"kind":"attendance","date":"2026-01-02","status":"early"}',true),
               ('other-only',100,1,'{"kind":"attendance","date":"2026-01-04","status":"present"}',true),
               ('inactive-student-only',17,17,'{"kind":"attendance","date":"2026-01-05","status":"present"}',true),
@@ -394,7 +407,8 @@ mod tests {
               ('clear-only',1,1,'{"kind":"attendance","date":"2026-01-07","status":null}',true),
               ('before-reversal',1,1,'{"kind":"attendance","date":"2026-01-08","status":"present"}',true),
               ('reverse-only',null,1,'{"kind":"reversal","targetId":"before-reversal"}',false),
-              ('invalid-date',1,1,'{"kind":"attendance","date":"2026-02-30","status":"present"}',false);
+              ('invalid-date',1,1,'{"kind":"attendance","date":"2026-02-30","status":"present"}',false)
+              ) AS synthetic(id, enrollment_id, student_id, payload, packed);
         "#).await.unwrap();
         let trend: Vec<_> = client
             .query(&trend_query(), &[])

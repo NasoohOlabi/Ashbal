@@ -14,6 +14,8 @@ For direct management, use the AppSuite CLI login and pass `--project 4976415b-4
 
 ### Historical deployment and upgrades
 
+Apply `neon/035-student-father-name.sql` through private PostgreSQL before deploying student-name disambiguation. It adds a nullable father's name to existing student profiles and supports application-level matching. Selective backup version 19 preserves the field. Earlier backups can restore into an empty migrated target, and comparison rejects older backups when the database contains a father's name. An application rollback can leave the additive migration in place.
+
 Apply `neon/031-course-enrollment-mode.sql` before deploying course enrollment modes. Existing courses default to manual enrollment. Selective backup version 17 preserves the mode and rejects a comparison with older backups when the database contains an automatic course. Older backups can still restore to an empty migrated database, where their courses are manual.
 
 Apply `neon/030-course-material-receipts.sql` before deploying dated course materials. It adds two nullable enrollment date columns and keeps existing handbook flags available to legacy clients. Selective backup version 16 preserves both dates. Earlier backups can restore into an empty migrated target. Comparison rejects earlier backups when the target contains receipts.

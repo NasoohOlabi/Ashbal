@@ -33,6 +33,8 @@ export const invitationRequestSchema = z.strictObject({
       z.strictObject({
         firstName: name,
         lastName: name,
+        fatherName: z.string().trim().min(1).max(200).optional(),
+        birthYear: z.number().int().min(1900).max(new Date().getFullYear()).optional(),
         role,
         phone: phoneSchema,
         phoneConfirmed: z.literal(true),

@@ -127,6 +127,7 @@ pub(crate) async fn call(
                 Error::Forbidden => "Forbidden",
                 Error::Conflict => "Conflict",
                 Error::TooLarge => "Request too large",
+                Error::StudentName(problem) => return text(problem.message(), true),
                 Error::Other(problem) if problem.is::<ledger::InvalidData>() => "Invalid request",
                 Error::NotFound | Error::Other(_) => "Server error",
             };

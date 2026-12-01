@@ -12,7 +12,13 @@ import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { matchesText, rankStudents, rankRosterStudents } from './studentSearch'
+import {
+  matchesText,
+  rankStudents,
+  rankRosterStudents,
+  studentDisplayName,
+  withNameQualifier,
+} from './studentSearch'
 import {
   ArrowRightLeft,
   BookOpen,
@@ -43,7 +49,6 @@ import {
   type LedgerEvent,
   type Payload,
   type Status,
-  type Student,
 } from '../shared/ledger'
 import {
   courseListBack,
@@ -82,13 +87,18 @@ import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { Profile } from './ProfileMenu'
 import { ProfileSettings } from './ProfileSettings'
 import { Points } from './Points'
-import { teacherStudentUpdateSchema, type NeonTeacher } from '../shared/neon'
+import {
+  teacherStudentUpdateSchema,
+  type NeonRosterStudent,
+  type NeonTeacher,
+} from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
 import { StudentMemorization } from './Memorization'
 import { TeacherStudentScope } from './TeacherStudentScope'
 
 type Projection = ReturnType<typeof projectEvents>
+type Student = NeonRosterStudent
 type Save = (payloads: Payload[]) => Promise<boolean>
 
 const maximumBirthYear = new Date().getFullYear()
@@ -422,7 +432,9 @@ function Notebook({
       (includeInactive || query.all || student.active) &&
       (tab === 'attendance' || !query.student || student.studentId === query.student) &&
       (tab === 'attendance' || !query.group || student.groupName === query.group) &&
-      (tab === 'attendance' || tab === 'roster' || matchesText(student.name, query.q)),
+      (tab === 'attendance' ||
+        tab === 'roster' ||
+        matchesText(studentDisplayName(student), query.q)),
   )
   const visibleIds = new Set(students.map((student) => student.studentId))
   const markedToday = projected.attendance.filter(
@@ -678,7 +690,7 @@ function Notebook({
             <StudentMemorization
               key={student.studentId}
               studentId={student.studentId}
-              studentName={student.name}
+              studentName={studentDisplayName(student)}
               userId={userId}
               courseId={query.course}
               preselectCourse={fromCourseMemorization}
@@ -1308,11 +1320,7 @@ function StudentDetails({
         <div className="student-detail-profile">
           <div className="student-detail-top">
             <strong className="student-detail-name">
-              <bdi>
-                {student.firstName
-                  ? [student.firstName, student.lastName].filter(Boolean).join(' ')
-                  : student.name}
-              </bdi>
+              <bdi>{studentDisplayName(student)}</bdi>
             </strong>
             {student.groupName && (
               <bdi className="student-detail-group" title={student.groupName}>
@@ -1422,7 +1430,7 @@ function StudentDetails({
                 className="primary inline-flex min-h-11 items-center gap-2"
                 onClick={() =>
                   navigateNotebook('attendance', courseId, {
-                    q: administrator ? '' : student.name,
+                    q: administrator ? '' : studentDisplayName(student),
                     group: '',
                     student: '',
                   })
@@ -1747,13 +1755,15 @@ function AttendanceView({
     const pending = pendingMarks[id]
     return pending ? pending.status : (current.get(id) ?? null)
   }
-  const candidates = [...students].sort((a, b) => a.name.localeCompare(b.name, language))
+  const candidates = [...students].sort((a, b) =>
+    studentDisplayName(a).localeCompare(studentDisplayName(b), language),
+  )
   const teacherName = (student: Student) =>
     enrollments.find((entry) => entry.studentId === student.studentId)?.teacherName ?? ''
   const showGroupName = candidates.some(studentGroup)
   const showTeacher = candidates.some(teacherName)
   const attendanceTable = useDataTable('attendance', rankStudents(candidates, query.q), [
-    { id: 'student', label: t('Student'), value: (student) => student.name },
+    { id: 'student', label: t('Student'), value: studentDisplayName },
     ...(showGroupName
       ? [
           {
@@ -1833,7 +1843,7 @@ function AttendanceView({
         })
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
-    name: student.name,
+    name: studentDisplayName(student),
     groupName: studentGroup(student),
     teacherName: teacherName(student),
     saved:
@@ -1998,7 +2008,7 @@ function AttendanceView({
                 )
                 const student = visible.find((item) => item.studentId === id)
                 if (record && student) {
-                  setCorrection({ id: record.event.id, name: student.name })
+                  setCorrection({ id: record.event.id, name: studentDisplayName(student) })
                   correctionDialog.current?.showModal()
                 }
               }}
@@ -2105,7 +2115,11 @@ function RosterView({
       label: ar ? 'الاسم الأول' : 'First name',
       value: (s) => s.firstName ?? s.name,
     },
-    { id: 'last', label: ar ? 'اسم العائلة' : 'Last name', value: (s) => s.lastName },
+    {
+      id: 'last',
+      label: ar ? 'اسم العائلة' : 'Last name',
+      value: (s) => withNameQualifier(s.lastName ?? '', s.nameQualifier),
+    },
     {
       id: 'phone',
       filterMode: 'literal',
@@ -2286,6 +2300,7 @@ function RosterView({
                       <button
                         type="button"
                         className="roster-first-name student-name-link"
+                        aria-label={student.nameQualifier ? studentDisplayName(student) : undefined}
                         onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
                       >
                         <bdi>{student.firstName ?? student.name}</bdi>
@@ -2300,10 +2315,14 @@ function RosterView({
                           aria-haspopup="dialog"
                           disabled={moveDisabled}
                           aria-label={
-                            ar ? `نقل ${student.name} إلى مجموعة` : `Move ${student.name} to group`
+                            ar
+                              ? `نقل ${studentDisplayName(student)} إلى مجموعة`
+                              : `Move ${studentDisplayName(student)} to group`
                           }
                           title={
-                            ar ? `نقل ${student.name} إلى مجموعة` : `Move ${student.name} to group`
+                            ar
+                              ? `نقل ${studentDisplayName(student)} إلى مجموعة`
+                              : `Move ${studentDisplayName(student)} to group`
                           }
                           onClick={() => move(student)}
                         >
@@ -2313,11 +2332,11 @@ function RosterView({
                       <button
                         type="button"
                         className="icon-button roster-mobile-open"
-                        aria-label={`${t('Open student')}: ${student.name}`}
+                        aria-label={`${t('Open student')}: ${studentDisplayName(student)}`}
                         title={t('Open student')}
                         onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
                       >
-                        <bdi>{student.name}</bdi>
+                        <bdi>{studentDisplayName(student)}</bdi>
                         <ChevronRight
                           className="icon-directional shrink-0"
                           size={20}
@@ -2326,7 +2345,7 @@ function RosterView({
                       </button>
                     </td>
                     <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                      <bdi>{student.lastName || '—'}</bdi>
+                      <bdi>{withNameQualifier(student.lastName || '—', student.nameQualifier)}</bdi>
                     </td>
                     <td className="roster-student-phone" data-label={ar ? 'رقم الهاتف' : 'Phone'}>
                       {student.whatsapp ? (
@@ -2634,7 +2653,7 @@ function Summary({
     if (counts) counts.notes++
   }
   const summaryTable = useDataTable('summary', students, [
-    { id: 'student', label: t('Student'), value: (student) => student.name },
+    { id: 'student', label: t('Student'), value: studentDisplayName },
     ...statuses.map((status) => ({
       id: status,
       label: t(status),
@@ -2673,7 +2692,7 @@ function Summary({
               {summaryTable.rows.map((student) => (
                 <tr key={student.studentId} className="border-t border-slate-100">
                   <th scope="row" dir="auto" className="record-title p-3 text-start font-medium">
-                    {student.name}
+                    {studentDisplayName(student)}
                   </th>
                   {statuses.map((status) => (
                     <td data-label={t(status)} key={status} className="p-3">
@@ -2749,7 +2768,7 @@ function History({
             <option value="">{language === 'ar' ? 'اختر طالبًا' : 'Choose a student'}</option>
             {students.map((student) => (
               <option key={student.studentId} value={student.studentId}>
-                {student.name}
+                {studentDisplayName(student)}
               </option>
             ))}
           </select>
@@ -2886,9 +2905,8 @@ function describeEvent(
 ) {
   const value = event.payload
   if (value.kind === 'reversal') return `${t('Correction')}: ${value.reason}`
-  const name =
-    students.find((student) => student.studentId === value.studentId)?.name ??
-    t('General / unknown student')
+  const student = students.find((student) => student.studentId === value.studentId)
+  const name = student ? studentDisplayName(student) : t('General / unknown student')
   if (value.kind === 'student')
     return `${t('Student')}: ${value.name} · ${t(value.active ? 'active' : 'inactive')}`
   if (value.kind === 'attendance')
