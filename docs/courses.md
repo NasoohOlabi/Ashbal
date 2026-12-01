@@ -2,11 +2,13 @@
 
 See [Memorization and roster groups](memorization.md) for course page credit and permanent roster assignments.
 
-The public Ashbal homepage shows the **Attendance journey** for **رجال الفجر** after the course introduction and outline. It uses the latest three dates with effective Present marks from active students with active enrollments, including legacy Early and Late. Dates appear in reading order on desktop and top to bottom on phones. When the chart comes into view, it plays once and can be replayed. Each new date opens before the dots move. New arrivals start in white, continued attendance intensifies to green, and a dot stays at its last attended date until it returns. Reduced-motion mode advances one date at a time.
+The public Ashbal homepage shows the **Attendance journey** for **رجال الفجر** after the course introduction and outline. It uses the latest five dates with effective Present marks from active students with active enrollments, including legacy Early and Late. Dates appear in reading order on desktop and top to bottom on phones. When the chart comes into view, it plays once and can be replayed. Each new date opens before the dots move. New arrivals start in white, continued attendance intensifies to green, and a dot stays at its last attended date until it returns. Reduced-motion mode advances one date at a time.
 
 The public journey endpoint exposes only dates and aggregate counts of presence patterns for that window. The browser gives each dot a temporary position based on its pattern. The response includes no student identifiers, names, times, or individual records. A missing or ambiguous course yields an empty result. The course Summary still offers **Attendance by date** for the selected course.
 
 A signed-in administrator can select a visible dot to see that student's name, assigned roster group, and presence on each displayed date. A date without recorded presence can have another mark or no mark. The administrator view resolves dot references through a private request and retrieves one student's name and group when the dot is selected. Closing the details clears the selection. Visitors, teachers, and students see the anonymous chart.
+
+Administrators can use **Download attendance video** beside the playback control. Choose 1–30 of the latest recorded attendance dates, create the video, then download it. If fewer dates are available, the video uses those dates. The browser produces MP4 or WebM, depending on recording support. Dots in the video are anonymous, even if a student detail was opened on the homepage.
 
 Below the attendance journey, **Between dawn gatherings** presents three illustrated messages for رجال الفجر in Arabic and English. Every visitor sees the same kite, tower and tea illustrations. Each starts still and has its own Play and Stop controls. The section contains no student names or attendance records and does not use a student or course lookup.
 

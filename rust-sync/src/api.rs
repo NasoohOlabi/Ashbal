@@ -743,19 +743,33 @@ async fn authorized(
             crate::public_attendance::report(&tx, &grant).await?
         }
         Route::AdminDawnJourney if grant.is_admin() && grant.can_read() => {
-            let student_id = match parts.uri.query() {
-                None => None,
+            use crate::public_attendance::AdminJourney;
+            let query = match parts.uri.query() {
+                None => AdminJourney::Snapshot,
                 Some(query) => {
-                    let (key, id) = url::form_urlencoded::parse(query.as_bytes())
+                    let (key, value) = url::form_urlencoded::parse(query.as_bytes())
                         .next()
                         .ok_or(Error::Invalid)?;
-                    if query.contains('&') || key != "studentId" || !ledger::valid_uuid(&id) {
+                    if query.contains('&') {
                         return Err(Error::Invalid);
                     }
-                    Some(id)
+                    match key.as_ref() {
+                        "studentId" if ledger::valid_uuid(&value) => {
+                            AdminJourney::Student(value.into_owned())
+                        }
+                        "exportDays" if value.bytes().all(|byte| byte.is_ascii_digit()) => {
+                            let days = value
+                                .parse::<i64>()
+                                .ok()
+                                .filter(|days| (1..=30).contains(days))
+                                .ok_or(Error::Invalid)?;
+                            AdminJourney::Export(days)
+                        }
+                        _ => return Err(Error::Invalid),
+                    }
                 }
             };
-            crate::public_attendance::admin_journey(&tx, student_id.as_deref()).await?
+            crate::public_attendance::admin_journey(&tx, query).await?
         }
         Route::Notebook if !grant.is_student() && grant.can_read() => {
             let gzip = accepts_gzip(headers);

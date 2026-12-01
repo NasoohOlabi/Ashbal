@@ -3482,3 +3482,9 @@ The owner reported stale pages after deployment and asked for an end-to-end fixt
 `bun run verify` passed. The baseline regression fails because the signed-in homepage never opens a socket. The candidate passed the deployment, same-version reconnect and anonymous cases twice each on desktop Chromium and an emulated phone. The full browser gate passed 355 cases with nine existing skips. The worker-upgrade test preserved an unsaved notebook note on both profiles.
 
 In two sets of three loopback pairs, the baseline stayed stale in every 15-second window. The final candidate refreshed in a 4.66-second median. Both builds made zero idle HTTP requests over each 35-second sample. Candidate warm opens added one WebSocket handshake, with one heartbeat ping/pong during idle. The full Docker baseline could not build after crates.io timed out fetching `elliptic-curve`, so these measurements cover browser behavior and request counts. The PR tracks required CI and Railway delivery.
+
+## 2026-12-01 12:38 Asia/Damascus (UTC+03:00) - Export the Dawn attendance journey as video
+
+The owner asked for five dates at most on the homepage and a selectable range for administrator downloads. The homepage now uses the latest five recorded attendance dates. Administrators can create an anonymous video of one to thirty dates and download it as MP4 or WebM, depending on browser support. Export data is an authenticated, non-cacheable pattern-count response with no student identifiers or names.
+
+Eight focused browser cases passed, including a real six-date download on desktop and at 320px. FFprobe decoded both H.264 MP4 files, and a separate Arabic browser probe checked cancellation and decoded the WebM fallback. The PostgreSQL 17 projection and Rust HTTP parity passed, including the five-date cap, range validation, guest and role denial, and the anonymous export response. Tests used synthetic data. The delivery PR tracks the release gate and production verification.

@@ -1,7 +1,7 @@
 import { clickAccountAction } from './profileActions'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 
 test.describe('Default appearance', () => {
   test.use({
@@ -466,6 +466,7 @@ test('signed-in homepage uses the same anonymous attendance journey', async ({ p
   await expect(journey.locator('[data-journey-station]')).toHaveCount(1)
   await expect(journey.locator('[data-journey-dot]')).toHaveCount(3)
   await expect(journey.locator('[data-journey-dot][role="button"]')).toHaveCount(0)
+  await expect(journey.getByRole('button', { name: 'Download attendance video' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Go to app' })).toBeVisible()
   expect(oldEndpoints).toEqual([])
 })
@@ -559,6 +560,60 @@ test('administrator can open one Dawn student and session changes clear private 
   await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   await expect(interactive).toHaveCount(0)
   await expect(chart.locator('[data-journey-dot]')).toHaveCount(2)
+})
+
+test('administrator can export more dates than the homepage shows', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 568 })
+  const { teacher } = await mockSyntheticNotebook(page)
+  const dates = ['2026-11-03', '2026-11-04', '2026-11-05', ...dawnJourney.dates]
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: { dates: dates.slice(-5), patterns: { '11111': 1 } } }),
+  )
+  const exportRequests: string[] = []
+  await page.route('**/api/admin/dawn-attendance-journey**', async (route) => {
+    expect(await route.request().headerValue('x-user-id')).toBe(teacher.id)
+    const days = new URL(route.request().url()).searchParams.get('exportDays')
+    if (days === null) {
+      return route.fulfill({
+        json: {
+          dates: dates.slice(-5),
+          students: [{ id: 'c0000000-0000-4000-8000-000000000001', pattern: '11111' }],
+        },
+      })
+    }
+    exportRequests.push(days)
+    return route.fulfill({ json: { dates, patterns: { '111111': 1, '100100': 1 } } })
+  })
+  await page.goto('/')
+  const chart = page.locator(journeySelector)
+  const downloadButton = chart.getByRole('button', { name: 'Download attendance video' })
+  await expect(downloadButton).toBeVisible()
+  expect(exportRequests).toEqual([])
+  await expect(chart.locator('[data-journey-station]')).toHaveCount(5)
+  const next = chart.getByRole('button', { name: 'Next attendance date' })
+  for (let i = 0; i < 4; i++) await next.click()
+  await expect(chart.locator('[data-journey-station][data-open="true"]')).toHaveCount(5)
+  await expect(chart.locator('[data-journey-station="4"][data-current="true"]')).toHaveCount(1)
+  await expect(chart.locator('[data-journey-dot][data-stop="4"]')).toHaveCount(1)
+  await mobileLayout(page)
+  await downloadButton.click()
+  await page.getByLabel('Number of attendance dates').fill('6')
+  await page.getByRole('button', { name: 'Create video' }).click()
+  const save = page.getByRole('link', { name: 'Download video' })
+  await expect(save).toBeVisible({ timeout: 22_000 })
+  expect(exportRequests).toEqual(['6'])
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
+  const name = download.suggestedFilename()
+  expect(name).toMatch(/\.(mp4|webm)$/)
+  const video = await readFile(await download.path())
+  expect(video.length).toBeGreaterThan(1000)
+  if (name.endsWith('.mp4')) expect(video.toString('ascii', 4, 8)).toBe('ftyp')
+  else expect(video.subarray(0, 4).toString('hex')).toBe('1a45dfa3')
+  await mkdir('.artifacts/verification', { recursive: true })
+  await download.saveAs(
+    `.artifacts/verification/dawn-journey-video-${testInfo.project.name}.${name.split('.').at(-1)}`,
+  )
 })
 
 for (const { language, width, home, app, studentAccess } of [
