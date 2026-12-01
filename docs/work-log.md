@@ -3385,8 +3385,16 @@ The owner asked for an attendance trend that shows only days with attendance. Th
 
 `bun run verify` and the focused synthetic Summary suite passed. The browser cases covered corrected and legacy marks, zero counts, course switching, and English and Arabic at desktop and 320px phone widths. A geometry assertion checks that the bar heights match Present counts under the production content security policy. The delivery PR tracks the full release gate and Railway rollout. Live signed-in use and physical phones require separate verification.
 
+## 2026-12-01 07:19 Asia/Damascus (UTC+03:00) - Clear the attendance date chevron on Android
+
+The owner showed that the deployed Arabic phone layout still painted the native chevron over the first date digit. Chromium's picker-only renderer paints the chevron at the inline end of the field. The date value now reserves space on that side, and search yields the width.
+
+The 390px Arabic Chromium regression reproduced a 3px gap on the deployed build and passed after the local change. It also checked that selecting a new date updates the session URL. All 15 focused attendance browser cases passed using synthetic data, with one desktop skip. Physical phone verification is pending. The delivery PR tracks release checks and Railway rollout.
+
 ## 2026-12-01 07:34 Asia/Damascus (UTC+03:00) - Put the attendance trend on the homepage
 
 The owner asked for arrows showing date and trend direction and requested that the daily chart take the place of the tied horse race. The homepage now charts aggregate Present counts for رجال الفجر across the active roster. It shows only dates with a positive count. The shared chart connects the bars, labels the direction of time, and mirrors both arrows in Arabic. The horse artwork and ranking endpoints remain available for reuse.
 
 `bun run verify` and 48 focused homepage, Summary, and offline browser cases passed. Four additional cases verified rising and falling arrows and narrow-screen placement after adding an arrow near the first bar. The disposable PostgreSQL fixture and native HTTP probe passed, including correction projection, legacy marks, zero omission, active roster scope and the aggregate-only response. Both Node/Rust parity cases passed with local worker threads and an extended timeout after the Windows debug build exceeded the default limit. The delivery PR tracks the full release gate and Railway rollout. Browser evidence used synthetic data on emulated screens.
+
+The full local release gate passed with 336 browser cases and eight skips before integrating the Android date-picker fix from `main`. Both work-log entries were retained.
