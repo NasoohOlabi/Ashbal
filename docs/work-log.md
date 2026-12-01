@@ -3470,3 +3470,7 @@ The owner asked for a playful label at earlier stops and a private way for admin
 The homepage keeps public attendance anonymous. The administrator snapshot contains only dot references and attendance patterns. A second request checks the session and grant before returning the selected student's name and group. Both private responses bypass caching. No migration or writes are required.
 
 Ten focused homepage checks passed, including English keyboard selection, Arabic selection at 320px, sign-out cleanup, teacher behavior, and the public label. The native HTTP fixture and Rust attendance projection passed on disposable PostgreSQL 17 and checked grant denial, response privacy, and current-window eligibility. Browser and database verification used synthetic records. The delivery PR tracks the release gate and production verification.
+
+## 2026-12-01 11:27 Asia/Damascus (UTC+03:00) - Correct the Arabic Dawn attendance label
+
+The owner asked for `فقدنا X` at earlier stops. The Arabic label uses that wording with the localized count. Four focused desktop and phone browser checks passed, including an exact `فقدنا ١` assertion with synthetic data. The delivery PR tracks production verification.
