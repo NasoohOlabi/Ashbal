@@ -3398,3 +3398,7 @@ The owner asked to require a father's name only when a new student shares a firs
 `bun run verify` and focused Chromium journeys passed in desktop English and 320px mobile Arabic. They checked field prompts, draft preservation, hidden details for unique names, attendance selection and roster navigation. Five release-binary integration tests passed on disposable PostgreSQL 17, including concurrent creates, retries, invitations and OAuth. The transfer test passed through all 19 backup versions. The delivery PR tracks the full release gate and production rollout.
 
 Handheld QR confirmation and private Dawn rankings use the same staff labels. The release-binary HTTP tests exercised initial and retried scans, scoped rankings and the anonymous ranking response on disposable PostgreSQL.
+
+## 2026-12-01 07:54 Asia/Damascus (UTC+03:00) - Refresh the cross-spawn resolution
+
+The student-name release gate reported [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) after 343 browser checks passed. The existing MCP SDK dependency range accepts cross-spawn 7.1.0, which the lockfile now resolves. A frozen install, the SDK's effective module resolution and `bun run security:audit` confirmed the fix.
