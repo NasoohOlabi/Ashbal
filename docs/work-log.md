@@ -3438,3 +3438,7 @@ The frozen install, `bun why cross-spawn` and local `bun run security:audit` con
 ## 2026-12-01 08:14 Asia/Damascus (UTC+03:00) - Stabilize the snapshot validator test
 
 The production image job returned a fresh `200` during the conditional-read test. A transaction that only acquired a PostgreSQL transaction ID reproduced the failure against the local release binary. The test now simulates that snapshot change, retries with the returned ETag, and requires a `304` once the snapshot is stable. The parity and sync transport suites passed all five cases on disposable PostgreSQL 17.
+
+## 2026-12-01 08:22 Asia/Damascus (UTC+03:00) - Align the merged Dawn ranking fixtures
+
+The student-name PR and the average-arrival ranking PR merged close together. The ranking cases added by the second change still inserted integer student IDs into the UUID-backed fixture from the first. The released Rust test reproduced PostgreSQL's type error on the combined `main`. The cases now use the same UUIDs as the rest of the fixture and pass against disposable PostgreSQL 17. This change only touches tests and these notes.

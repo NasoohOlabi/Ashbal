@@ -373,24 +373,28 @@ mod tests {
             .collect();
         assert_eq!(&scores[..5], &[(1, 3), (2, 1), (3, 1), (3, 1), (5, 1)]);
         client.batch_execute(r#"
-            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at) VALUES
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at)
+              SELECT id, enrollment_id, pg_temp.synthetic_student_id(student_id), payload::jsonb, packed, received_at::timestamptz
+              FROM (VALUES
               ('5-first',5,5,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2025-12-31 21:05:00+00'),
               ('5-repeat',5,5,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2026-01-01 05:00:00+00'),
               ('5-second',5,5,'{"kind":"attendance","date":"2026-01-02","status":"early"}',true,'2026-01-01 21:15:00+00'),
               ('6-first',6,6,'{"kind":"attendance","date":"2026-01-01","status":"present"}',true,'2025-12-31 21:35:00+00'),
-              ('6-second',6,6,'{"kind":"attendance","date":"2026-01-02","status":"late"}',true,'2026-01-01 21:50:00+00');
+              ('6-second',6,6,'{"kind":"attendance","date":"2026-01-02","status":"late"}',true,'2026-01-01 21:50:00+00')
+              ) AS synthetic(id, enrollment_id, student_id, payload, packed, received_at);
         "#).await.unwrap();
+        let expected_ids = [5, 6, 1].map(|id| format!("00000000-0000-0000-0000-{id:012}"));
         for (rows, expected) in [
             (
                 client.query(&public_query(), &[]).await.unwrap(),
-                ["5", "6", "1"],
+                expected_ids,
             ),
             (
                 client
                     .query(&report_query(), &[&false, &"10"])
                     .await
                     .unwrap(),
-                ["Student 5", "Student 6", "Student 18"],
+                ["Student 5", "Student 6", "Student 18"].map(str::to_owned),
             ),
         ] {
             let first_three: Vec<String> = rows.iter().take(3).map(|r| r.get(2)).collect();
