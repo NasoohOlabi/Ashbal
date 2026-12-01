@@ -35,12 +35,37 @@ function wrapName(canvas: CanvasRenderingContext2D, name: string, available: num
 }
 
 export async function downloadDawnReport(rows: DawnRankRow[], ar: boolean) {
+  const exportedAt = new Date()
+  const timeZone = 'Asia/Damascus'
+  const timestamp = new Intl.DateTimeFormat(ar ? 'ar-SY-u-nu-arab' : 'en-GB', {
+    timeZone,
+    dateStyle: 'long',
+    timeStyle: 'medium',
+  }).format(exportedAt)
+  const exportedLabel = ar
+    ? `وقت التصدير (دمشق): ${timestamp}`
+    : `Exported (Damascus time): ${timestamp}`
+  const filenameTimestamp = new Intl.DateTimeFormat('sv-SE', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    fractionalSecondDigits: 3,
+  })
+    .format(exportedAt)
+    .replaceAll(':', '-')
+    .replace(',', '.')
+  const filename = `${ar ? 'ترتيب حضور رجال الفجر' : 'Dawn attendance ranking'} - ${filenameTimestamp}.pdf`
   const [{ jsPDF }, lamp, logo] = await Promise.all([
     import('jspdf'),
     image(lantern),
     image(brandAsset('mark-dark.png')),
     document.fonts.load(`700 62px ${font}`, dawnCourseName),
     document.fonts.load(`400 30px ${font}`, rows.map(({ name }) => name).join(' ')),
+    document.fonts.load(`400 24px ${font}`, exportedLabel),
     document.fonts.load(`600 32px ${font}`, excerpts.join(' ')),
   ])
   const pdf = new jsPDF({ format: 'a4', unit: 'mm', compress: true })
@@ -160,8 +185,13 @@ export async function downloadDawnReport(rows: DawnRankRow[], ar: boolean) {
       width / 2,
       footer + 49,
     )
+    if (pageIndex === pages.length - 1) {
+      c.direction = ar ? 'rtl' : 'ltr'
+      c.font = `400 24px ${font}`
+      c.fillText(exportedLabel, width / 2, footer + 88, width - 2 * margin)
+    }
     pdf.addImage(sheet.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, 210, 297)
   })
 
-  pdf.save('dawn-attendance.pdf')
+  pdf.save(filename)
 }

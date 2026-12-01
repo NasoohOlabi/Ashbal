@@ -241,15 +241,18 @@ for (const ar of [false, true]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await page.evaluate(() => innerWidth),
     )
-    const file = page.waitForEvent('download')
-    await downloadButton.click()
-    const pdf = await file
-    expect(pdf.suggestedFilename()).toBe('dawn-attendance.pdf')
+    await page.clock.setFixedTime(new Date('2026-11-30T21:21:40.123Z'))
+    const [pdf] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
+    const filenameTitle = ar ? 'ترتيب حضور رجال الفجر' : 'Dawn attendance ranking'
+    expect(pdf.suggestedFilename()).toBe(`${filenameTitle} - 2026-12-01 00-21-40.123.pdf`)
     const path = testInfo.outputPath('dawn-attendance.pdf')
     await pdf.saveAs(path)
     const content = (await readFile(path)).toString('latin1')
     expect(content.startsWith('%PDF-')).toBe(true)
     expect(content.match(/\/Type \/Page\b/g)).toHaveLength(2)
+    await page.clock.setFixedTime(new Date('2026-11-30T21:21:40.124Z'))
+    const [repeat] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
+    expect(repeat.suggestedFilename()).toBe(`${filenameTitle} - 2026-12-01 00-21-40.124.pdf`)
     await page.keyboard.press('Escape')
     await expect(count).toBeHidden()
     await expect(trigger).toBeFocused()
