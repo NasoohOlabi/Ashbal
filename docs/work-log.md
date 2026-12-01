@@ -3384,3 +3384,9 @@ Ten focused Chromium cases passed on desktop and at 320, 390 and 430px phone wid
 The owner asked for an attendance trend that shows only days with attendance. The course Summary now shows the effective Present count per date, oldest first. Dates with no Present marks are omitted. Each bar shows the count and date, and longer histories scroll within the chart.
 
 `bun run verify` and the focused synthetic Summary suite passed. The browser cases covered corrected and legacy marks, zero counts, course switching, and English and Arabic at desktop and 320px phone widths. A geometry assertion checks that the bar heights match Present counts under the production content security policy. The delivery PR tracks the full release gate and Railway rollout. Live signed-in use and physical phones require separate verification.
+
+## 2026-12-01 07:25 Asia/Damascus (UTC+03:00) - Localize attendance PDF downloads
+
+The owner reported a repeat-download prompt and an English filename on the Arabic site. The رجال الفجر ranking PDF now uses the site language in the filename and adds the Damascus export time to the millisecond. Its last page shows the export date and time in the site language.
+
+`bun run verify` and four synthetic browser cases passed. English and Arabic downloads on desktop and at 320px used distinct filenames even within the same second. The rendered PDFs showed the timestamp on the last page in both languages. The delivery PR tracks the full release gate and Railway rollout. The native Android download prompt requires a physical device check.
