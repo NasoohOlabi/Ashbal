@@ -3399,6 +3399,8 @@ The owner reported a repeat-download prompt and an English filename on the Arabi
 
 At 07:40 Asia/Damascus, the local release run passed 336 browser cases and timed out twice in the service-worker update test. Its synthetic signed-in session can change the homepage button from Sign in to Go to app before the test clicks. Accept either label and continue checking that both worker updates preserve the draft. The desktop and mobile cases passed on rerun. The history scan and dependency audit also passed.
 
+At 07:56 Asia/Damascus, CI and a local audit reported a newly published advisory for `cross-spawn` 7.0.6. Updated the lockfile to 7.1.0, which satisfies the MCP SDK's existing range. The frozen install resolved one copy of 7.1.0. The full and production dependency audits passed. [GitHub advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+
 ## 2026-12-01 07:34 Asia/Damascus (UTC+03:00) - Put the attendance trend on the homepage
 
 The owner asked for arrows showing date and trend direction and requested that the daily chart take the place of the tied horse race. The homepage now charts aggregate Present counts for رجال الفجر across the active roster. It shows only dates with a positive count. The shared chart connects the bars, labels the direction of time, and mirrors both arrows in Arabic. The horse artwork and ranking endpoints remain available for reuse.
