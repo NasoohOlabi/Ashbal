@@ -3532,3 +3532,7 @@ The owner asked to measure every benchmark metric and reduce one by at least 50%
 The full `perf50-baseline` and `perf50-candidate` runs used the same workloads and synthetic fixtures from `a76ddef`. The image dropped from 95,200,738 to 45,213,533 bytes, a 52.51% reduction. A separate packaging probe reproduced the size using identical application files. The reports include CPU, memory, disk, I/O, network, startup, sync, load and browser journeys. Timing values are single-run observations on local Docker and emulated devices.
 
 The candidate passed all 26 stages. Two baseline Arabic PDF filename checks failed under the default Linux locale and passed in a focused retry under UTF-8. Both full runs collected every workload metric. The report keeps the baseline failures visible and suppresses automatic deltas. Earlier build attempts stalled on registry downloads before any workloads ran, so the two measured builds reused locked Cargo and Bun dependencies.
+
+## 2026-12-02 00:00 Asia/Damascus (UTC+03:00) - Clear the web image release audit
+
+The release audit flagged the Socket.IO client's nested `ws` 8.21.3 dependency. Pinning `ws` to the already locked 8.23.1 removes the vulnerable nested copy. Fresh Windows and Linux installs resolve the client to 8.23.1, and `bun run verify` and `bun run security:audit` passed. The rebuilt release image stays at 45,213,533 bytes, and all 91 packaged application files match the benchmarked image by SHA-256.
