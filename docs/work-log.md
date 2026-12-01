@@ -3354,3 +3354,9 @@ The owner showed a full attendance roll and a short Arabic name that received a 
 The owner asked to restore the explicit course choice. The picker opens even when one course is available. If staff send a name first, choosing a course brings up matches for that name. Selecting the course leaves attendance untouched. Search, marks, corrections and the next name stay with the selected course and date. **Change course** keeps the date.
 
 All 17 locked native Telegram tests passed. Synthetic updates covered the single-course picker, course switching, same-date enrollment writes, a withdrawn enrollment, a closed course during date entry and an old button without course context. The release PR records the broader checks and Railway rollout. Native tests use test doubles for Telegram and Ashbal.
+
+## 2026-12-01 04:30 Asia/Damascus (UTC+03:00) - Allow screenshots of Telegram replies
+
+The owner reported that Telegram blocked screenshots in the bot conversation. The Rust worker and TypeScript reference transport now omit Telegram content protection when sending text and documents. The setting is applied when a message is sent.
+
+`bun run verify` and the synthetic transport checks passed. The transport checks inspected JSON and multipart requests for both implementations. Screenshots in the live Telegram client remain unverified. The delivery PR records release checks and Railway status.
