@@ -46,7 +46,7 @@
 }
 .home-hero {
   display: grid;
-  grid-template-areas: 'intro' 'attendance' 'curriculum';
+  grid-template-areas: 'intro' 'curriculum';
   gap: 24px;
   padding-block: clamp(1.5rem, 4vw, 3rem) 32px;
 }
@@ -148,39 +148,10 @@
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
-.home-attendance {
-  --home-attendance-accent: #ebd089;
-  --attendance-trend-bar: #a8cfb4;
-  --attendance-trend-line: var(--home-attendance-accent);
-  --attendance-trend-muted: #c5d9ce;
-  --attendance-trend-axis: #8ca99c;
-  --attendance-trend-surface: #17372e;
-  grid-area: attendance;
-  align-self: start;
-  min-width: 0;
-  padding: clamp(0.75rem, 2.25vw, 1.5rem);
-  border: 1px solid #254a3c;
-  border-radius: 16px;
-  background: var(--attendance-trend-surface);
-  color: #f3f8ef;
-}
-.home-attendance :focus-visible {
-  outline-color: var(--home-attendance-accent);
-}
-.home-attendance-course {
-  margin: 0;
-  color: var(--home-attendance-accent);
-  font-weight: 600;
-}
-.home-attendance h2 {
-  margin: 2px 0 0;
-  font-size: clamp(1.25rem, 2.8vw, 1.625rem);
-  line-height: 1.25;
-  font-weight: 700;
-}
-.home-attendance-status {
-  margin: 8px 0 2px;
-  color: var(--attendance-trend-muted);
+.home-journey-wrap {
+  width: min(100% - 1rem, 1240px);
+  margin-inline: auto;
+  padding-block-end: clamp(1.5rem, 4vw, 3rem);
 }
 
 .home-curriculum {
@@ -310,8 +281,7 @@
 @media (min-width: 800px) {
   .home-hero {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-    grid-template-rows: auto 1fr;
-    grid-template-areas: 'intro attendance' 'curriculum attendance';
+    grid-template-areas: 'intro curriculum';
     gap: 20px clamp(1.5rem, 4vw, 3.5rem);
   }
   .home-faq {

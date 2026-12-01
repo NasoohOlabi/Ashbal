@@ -3444,3 +3444,11 @@ The production image job returned a fresh `200` during the conditional-read test
 The student-name change converted the synthetic roster to UUIDs after the average-arrival fix merged. The new ranking case still inserted integer student IDs. It now uses the fixture's UUID helper for arrival records and asserts the UUIDs returned by the public ranking query.
 
 The focused Rust test reproduced PostgreSQL's UUID type error before the repair and passed afterward on disposable PostgreSQL 17. It checked the ranking order in both roster scopes and the homepage's daily counts.
+
+## 2026-12-01 09:59 Asia/Damascus (UTC+03:00) - Put the Dawn attendance journey on the homepage
+
+The owner approved the three-stop replay and asked for it to run automatically on the homepage. The wide chart follows the course outline on desktop. On phones the stops run top to bottom and wait for the next stop to enter view. Dots remain at their last attended date. First appearances start white and consecutive attendance deepens to bright green. The visible controls are limited to playback or stepping in reduced-motion mode.
+
+The public Rust endpoint supplies dates and anonymous pattern counts for the latest three sessions with Present marks. It shares the trend's correction, active-roster and legacy-mark rules. No database migration or production write is required.
+
+`bun run verify` passed. Focused Chromium and emulated phone checks exercised the reveal before movement, clicks, reduced motion, incomplete and offline responses, and English and Arabic orientation. A locked Linux release build and native HTTP parity passed against disposable PostgreSQL. Verification used synthetic records. The delivery PR tracks the release gate and matched Railway deployment.
