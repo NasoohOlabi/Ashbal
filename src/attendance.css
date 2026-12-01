@@ -68,6 +68,10 @@
     width: auto;
     padding: 0 0.125rem;
   }
+  .attendance-session-controls > input::-webkit-date-and-time-value {
+    /* Chromium's picker-only date control paints the arrow over this edge. */
+    margin-inline-end: 1rem;
+  }
   .attendance-session-controls > input::-webkit-datetime-edit,
   .attendance-session-controls > input::-webkit-datetime-edit-month-field,
   .attendance-session-controls > input::-webkit-datetime-edit-day-field,

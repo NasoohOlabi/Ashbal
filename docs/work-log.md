@@ -3384,3 +3384,9 @@ Ten focused Chromium cases passed on desktop and at 320, 390 and 430px phone wid
 The owner asked for an attendance trend that shows only days with attendance. The course Summary now shows the effective Present count per date, oldest first. Dates with no Present marks are omitted. Each bar shows the count and date, and longer histories scroll within the chart.
 
 `bun run verify` and the focused synthetic Summary suite passed. The browser cases covered corrected and legacy marks, zero counts, course switching, and English and Arabic at desktop and 320px phone widths. A geometry assertion checks that the bar heights match Present counts under the production content security policy. The delivery PR tracks the full release gate and Railway rollout. Live signed-in use and physical phones require separate verification.
+
+## 2026-12-01 07:19 Asia/Damascus (UTC+03:00) - Clear the attendance date chevron on Android
+
+The owner showed that the deployed Arabic phone layout still painted the native chevron over the first date digit. Chromium's picker-only renderer paints the chevron at the inline end of the field. The date value now reserves space on that side, and search yields the width.
+
+The 390px Arabic Chromium regression reproduced a 3px gap on the deployed build and passed after the local change. It also checked that selecting a new date updates the session URL. All 15 focused attendance browser cases passed using synthetic data, with one desktop skip. Physical phone verification is pending. The delivery PR tracks release checks and Railway rollout.
