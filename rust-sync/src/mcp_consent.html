@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>أشبال · ربط تطبيق</title>
+    <title>دورة الناشئة في جامع البوطي · ربط تطبيق</title>
     <style nonce="__ASHBAL_CSP_NONCE__">
       :root {
         font-family: system-ui, sans-serif;
@@ -114,7 +114,8 @@
   <body>
     <main>
       <header>
-        <strong>أشبال · Ashbal</strong
+        <strong data-en="Al-Bouti Mosque Youth Course" data-ar="دورة الناشئة في جامع البوطي"
+          >دورة الناشئة في جامع البوطي</strong
         ><button class="secondary" id="language" type="button" lang="en">English</button>
       </header>
       <h1 id="heading" data-en="Connect an application" data-ar="ربط تطبيق">ربط تطبيق</h1>
@@ -150,9 +151,9 @@
           href="/?page=app"
           target="_blank"
           rel="noopener noreferrer"
-          data-en="Finish account setup in Ashbal"
-          data-ar="أكمل إعداد الحساب في أشبال"
-          >أكمل إعداد الحساب في أشبال</a
+          data-en="Finish setting up your course account"
+          data-ar="أكمل إعداد حساب الدورة"
+          >أكمل إعداد حساب الدورة</a
         >
       </p>
       <section id="switch" hidden>
@@ -238,11 +239,14 @@
         document.querySelectorAll('[data-en]').forEach((el) => {
           el.textContent = arabic ? el.dataset.ar : el.dataset.en
         })
-        document.title = tr('Ashbal · Connect an application', 'أشبال · ربط تطبيق')
+        document.title = tr(
+          'Al-Bouti Mosque Youth Course · Connect an application',
+          'دورة الناشئة في جامع البوطي · ربط تطبيق',
+        )
         if (isAttendance) {
           const heading = isConsent
             ? tr('Approve sign-in', 'الموافقة على تسجيل الدخول')
-            : tr('Sign in with Ashbal', 'تسجيل الدخول باستخدام أشبال')
+            : tr('Sign in with your course account', 'تسجيل الدخول بحساب الدورة')
           byId('heading').textContent = heading
           document.title = heading
           byId('accept').textContent = tr('Allow sign-in', 'السماح بتسجيل الدخول')
@@ -263,8 +267,8 @@
         if (isAttendance)
           lines.push(
             tr(
-              'Share your Ashbal account identifier and display name.',
-              'مشاركة معرّف حسابك واسمك في أشبال.',
+              'Share your course account identifier and display name.',
+              'مشاركة معرّف حساب الدورة والاسم الظاهر.',
             ),
           )
         if (isAttendance && scopes.includes('attendance:courses'))
@@ -275,7 +279,7 @@
             ),
           )
         if (isAttendance && scopes.includes('attendance:students'))
-          lines.push(tr('Create students in the Ashbal roster.', 'إضافة طلاب إلى سجل أشبال.'))
+          lines.push(tr('Add students to the course roster.', 'إضافة طلاب إلى سجل الدورة.'))
         if (isAttendance && scopes.includes('attendance:fingerprints'))
           lines.push(
             tr(

@@ -107,10 +107,12 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
   await expect(page.getByText('v0.1.0 · In development')).toHaveCount(0)
   await expect(page.locator('.ashbal-home')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0)
-  await expect(page.locator('.ashbal-logo')).toHaveText(['أشبال', 'أشبال'])
+  const brandLabel =
+    testInfo.project.name === 'mobile' ? 'دورة الناشئة' : 'دورة الناشئة في جامع البوطي'
+  await expect(page.locator('.ashbal-logo span:visible')).toHaveText([brandLabel, brandLabel])
   await expect(page.locator('.ashbal-logo img')).toHaveCount(4)
   await expect(page.locator('.workspace')).toHaveCount(0)
-  await expect(page).toHaveTitle('Ashbal · Quran recitation course')
+  await expect(page).toHaveTitle('Al-Bouti Mosque Youth Course')
   await expect(
     page.getByRole('heading', { name: 'Recite with care. Grow with every verse.' }),
   ).toBeVisible()
@@ -155,7 +157,7 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     await expect(signIn).toBeVisible()
     if (language === 'العربية') {
       await expect(page.getByText('v0.1.0 · قيد التطوير')).toHaveCount(0)
-      await expect(page).toHaveTitle('أشبال · دورة تلاوة القرآن')
+      await expect(page).toHaveTitle('دورة الناشئة في جامع البوطي')
       await expect(
         page.getByRole('heading', { name: 'تلاوة بعناية، ونمو مع كل آية.' }),
       ).toBeVisible()
@@ -270,7 +272,7 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
     fullPage: true,
   })
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
-  await expect(page).toHaveTitle('أشبال')
+  await expect(page).toHaveTitle('دورة الناشئة في جامع البوطي')
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول', exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText('دفتر')
   await expect(page.getByText('v0.1.0 · قيد التطوير')).toHaveCount(0)

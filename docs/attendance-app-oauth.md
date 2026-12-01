@@ -4,7 +4,7 @@ The Masjid Attendance desktop app can identify an approved Ashbal account throug
 
 | Setting                       | Value                                                      |
 | ----------------------------- | ---------------------------------------------------------- |
-| Production origin             | `https://ashbal.up.railway.app`                            |
+| Production origin             | `https://albouti.up.railway.app`                           |
 | Issuer (`iss`)                | `<origin>/api/auth`                                        |
 | Client ID                     | `ashbal-attendance-app`                                    |
 | Client authentication         | `none` (public native client)                              |
@@ -28,7 +28,7 @@ response_type=code
 client_id=ashbal-attendance-app
 redirect_uri=http://127.0.0.1:<port>/oauth/ashbal/callback
 scope=identity
-resource=https://ashbal.up.railway.app/api/auth/oauth2/userinfo
+resource=https://albouti.up.railway.app/api/auth/oauth2/userinfo
 state=<state>
 code_challenge=<code_challenge>
 code_challenge_method=S256
@@ -47,7 +47,7 @@ client_id=ashbal-attendance-app
 code=<code>
 redirect_uri=http://127.0.0.1:<port>/oauth/ashbal/callback
 code_verifier=<verifier>
-resource=https://ashbal.up.railway.app/api/auth/oauth2/userinfo
+resource=https://albouti.up.railway.app/api/auth/oauth2/userinfo
 ```
 
 3. Read `access_token` from the JSON response and send `GET` to the resource URL with `Authorization: Bearer <access_token>`. The code is single-use. If the exchange response is lost, start a fresh browser flow. A successful identity response contains these fields.

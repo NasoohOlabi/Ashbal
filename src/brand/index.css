@@ -48,9 +48,16 @@
   gap: 0.5rem;
   color: var(--ashbal-deep);
   min-height: 44px;
-  font-size: 2rem;
+  font-size: 1.35rem;
   font-weight: 700;
-  line-height: 1.4;
+  line-height: 1.25;
+}
+:is(.ashbal-drafts, .ashbal-site) .brand-name-full,
+:is(.ashbal-drafts, .ashbal-site) .brand-name-compact {
+  text-wrap: balance;
+}
+:is(.ashbal-drafts, .ashbal-site) .brand-name-compact {
+  display: none;
 }
 :is(.ashbal-drafts, .ashbal-site) :focus-visible {
   outline: 3px solid #625d30;
@@ -88,4 +95,18 @@
     width: 2.25rem;
     height: 2.25rem;
   }
+  :is(.ashbal-drafts, .ashbal-site) .brand-name-full {
+    display: none;
+  }
+  :is(.ashbal-drafts, .ashbal-site) .brand-name-compact {
+    display: inline;
+  }
+}
+.workspace-auth-header .brand-name-full,
+.workspace-loading .brand-name-full {
+  display: none;
+}
+.workspace-auth-header .brand-name-compact,
+.workspace-loading .brand-name-compact {
+  display: inline;
 }

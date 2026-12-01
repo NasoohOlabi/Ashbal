@@ -1,6 +1,6 @@
-# Ashbal on Telegram
+# Al-Bouti Mosque Youth Course on Telegram
 
-Open [@ashbalsybot](https://t.me/ashbalsybot) in a private chat and tap **Start**.
+Open [@alboutibot](https://t.me/alboutibot) in a private chat and tap **Start**. The previous bot has a separate chat and users sign in again with this bot.
 
 The private chat asks for your phone number. Enter it, then tap **Share my phone** to confirm it with Telegram. Syrian mobile numbers can use `09` or `+9639`. Send `/sharephone` to open the sharing button directly. Open the bot keyboard beside the message field if the button is hidden. When your Telegram number matches one active student record, **My attendance** opens without a Ashbal account or an additional verification step. If the number is missing or shared across active student records, ask your teacher to check it in the roster. Approved Teachers and Students can also use their verified Ashbal sign-in number. Teachers open the Teacher menu.
 
@@ -124,16 +124,17 @@ The bot sends new text replies and documents without Telegram content protection
 | Worker variable          | Value                                                  |
 | ------------------------ | ------------------------------------------------------ |
 | `TELEGRAM_BOT_TOKEN`     | BotFather token, supplied privately                    |
+| `TELEGRAM_BOT_USERNAME`  | `alboutibot`                                           |
 | `TELEGRAM_STORAGE_KEY`   | Base64-encoded 32 random bytes, supplied privately     |
 | `TELEGRAM_WORKER_SECRET` | A separate random secret shared with the Ashbal server |
-| `TELEGRAM_DB_PATH`       | `/data/bot.sqlite`                                     |
-| `ASHBAL_ORIGIN`          | `https://ashbal.up.railway.app`                        |
-| `TELEGRAM_PUBLIC_ORIGIN` | `https://ashbal-telegram-production.up.railway.app`    |
+| `TELEGRAM_DB_PATH`       | `/data/albouti-bot.sqlite`                             |
+| `ASHBAL_ORIGIN`          | `https://albouti.up.railway.app`                       |
+| `TELEGRAM_PUBLIC_ORIGIN` | `https://albouti-telegram.up.railway.app`              |
 | `PORT`                   | `3000`                                                 |
 
 Use canonical HTTPS origins without a trailing slash. The worker needs no application database URL or website signing secret. It registers an OAuth client, uses PKCE, and binds each login to the initiating chat and a browser-issued code. SQLite encrypts stored values with AES-256-GCM. Back up the volume and storage key privately as a pair. Losing either requires users to reconnect.
 
-Set `TELEGRAM_WORKER_SECRET` on the `ashbal` service and reference it from `ashbal-telegram` to enable phone sign-in. Use at least 32 random bytes encoded as base64url. Telegram phone sessions expire after 30 days.
+The web services and `ashbal-telegram` share `TELEGRAM_WORKER_SECRET` for phone sign-in. Use at least 32 random bytes encoded as base64url. Telegram phone sessions expire after 30 days. Keep the previous bot's SQLite file with its volume backups. The new bot uses a fresh file for its polling offset and sessions.
 
 The worker claims each Telegram update before handling it. After an interruption or uncertain write, reopen the record to check its state. Buttons expire after fifteen minutes and are tied to their user, private chat and message. The bot edits the open message as you navigate. `/unlink` clears local access and requests provider revocation.
 

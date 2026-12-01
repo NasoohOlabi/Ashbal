@@ -528,7 +528,7 @@ addEventListener('message', (event) => {
     send({ method: 'ui/notifications/initialized' });
     resize();
   }
-  if (message.id === 2 && message.error) showStatus('Open the Ashbal link in the chat.');
+  if (message.id === 2 && message.error) showStatus('Open the private invitation link in the chat.');
   if (message.method === 'ui/resource-teardown') send({ id: message.id, result: {} });
   if (message.method !== 'ui/notifications/tool-result') return;
   url = '';
@@ -552,7 +552,7 @@ send({
   id: 1,
   method: 'ui/initialize',
   params: {
-    appInfo: { name: 'Ashbal invitation', version: '1.0.0' },
+    appInfo: { name: 'Course invitation', version: '1.0.0' },
     appCapabilities: {},
     protocolVersion: '2026-01-26',
   },

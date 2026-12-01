@@ -1,3 +1,4 @@
+import { courseNameAr, courseNameEn } from './brand/names'
 import { DawnReport } from './DawnReport'
 import { QrScanner } from './QrScanner'
 import { StudentQrCard } from './StudentQrCard'
@@ -149,8 +150,8 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
               <main id="main-content" tabIndex={-1} className="workspace-main">
                 <p role="status">
                   {language === 'ar'
-                    ? 'اتصل بأشبال لفتح هذه الصفحة.'
-                    : 'Connect to Ashbal to open this page.'}
+                    ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
+                    : `Connect to the ${courseNameEn} to open this page.`}
                 </p>
                 <button className="secondary" onClick={cached.reconnect}>
                   {t('Try again')}
@@ -644,8 +645,8 @@ function Notebook({
           {offlineNotice}
           <p>
             {language === 'ar'
-              ? 'اتصل بأشبال لفتح هذه الصفحة.'
-              : 'Connect to Ashbal to open this page.'}
+              ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
+              : `Connect to the ${courseNameEn} to open this page.`}
           </p>
         </main>
       </div>

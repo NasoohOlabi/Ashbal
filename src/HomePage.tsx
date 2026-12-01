@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AshbalLogo } from './brand/components'
+import { courseNameAr, courseNameEn } from './brand/names'
 import { DawnAttendanceJourney } from './DawnAttendanceJourney'
 import { DawnCallouts } from './DawnCallouts'
 import { LanguageSwitch } from './i18n'
@@ -11,7 +12,7 @@ const copy = {
   en: {
     nav: 'Course information',
     studentAccess: 'For our students',
-    studentAccessBody: 'View your attendance in the Ashbal app.',
+    studentAccessBody: `View your attendance in the ${courseNameEn} app.`,
     signIn: 'Sign in',
     goToApp: 'Go to app',
     eyebrow: 'A journey with the Quran',
@@ -62,7 +63,7 @@ const copy = {
   ar: {
     nav: 'معلومات الدورة',
     studentAccess: 'لطلابنا',
-    studentAccessBody: 'تابع حضورك في تطبيق أشبال.',
+    studentAccessBody: `تابع حضورك في ${courseNameAr}.`,
     signIn: 'تسجيل الدخول',
     goToApp: 'الذهاب إلى التطبيق',
     eyebrow: 'رحلة مع القرآن',

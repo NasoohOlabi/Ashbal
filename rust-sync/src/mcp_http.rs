@@ -21,7 +21,7 @@ const PROTOCOL_VERSIONS: &[&str] = &[
     "2024-11-05",
     "2024-10-07",
 ];
-const INSTRUCTIONS: &str = "Tools follow the signed-in Ashbal account and its granted scopes. Start with get_account when available. Staff can use list_courses and find_students to resolve names to IDs. Read the selected session before syncing attendance. Reuse the same IDs, times and payloads on retries. Open private Ashbal links in a browser for setup, passwords and invitation messages.";
+const INSTRUCTIONS: &str = "Tools follow the signed-in course account and its granted scopes. Start with get_account when available. Staff can use list_courses and find_students to resolve names to IDs. Read the selected session before syncing attendance. Reuse the same IDs, times and payloads on retries. Open private links in a browser for setup, passwords and invitation messages.";
 const MAX_RPC_BODY: usize = 4 * 1024 * 1024;
 const MAX_BATCH_SIZE: usize = 100;
 const INVITATION_URI: &str = "ui://ashbal/invitation.html";
@@ -396,7 +396,7 @@ async fn dispatch(
             if has_resource {
                 capabilities["resources"] = json!({"listChanged":true});
             }
-            json!({"protocolVersion":version, "capabilities":capabilities, "serverInfo":{"name":"Ashbal","title":"Ashbal attendance notebook","version":"0.1.0","websiteUrl":origin}, "instructions":INSTRUCTIONS})
+            json!({"protocolVersion":version, "capabilities":capabilities, "serverInfo":{"name":"Ashbal","title":"Al-Bouti Mosque Youth Course","version":"0.1.0","websiteUrl":origin}, "instructions":INSTRUCTIONS})
         }
         "ping" => json!({}),
         "tools/list" => {

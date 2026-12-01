@@ -139,17 +139,19 @@ test('repeated navigation preserves browser authorization and the pending privat
       .parse(messages.at(-1)?.reply_markup)
     const authorize = new URL(z.string().parse(keyboard.inline_keyboard[0][0].url))
     await send(2, '/language')
-    expect(String(messages.at(-1)?.text)).toContain('أشبال')
+    expect(String(messages.at(-1)?.text)).toContain('موقع الدورة')
     await send(3, '/start')
     const callback = new URL('https://bot.example/callback')
     callback.searchParams.set('state', authorize.searchParams.get('state') ?? '')
     callback.searchParams.set('code', 'synthetic-code')
     const response = await worker.fetch(new Request(callback))
     expect(response.status).toBe(200)
+    const body = await response.text()
+    expect(body).toContain('href="https://t.me/ashbalsybot?start=link"')
     const code = z
       .string()
       .regex(/^\d{8}$/)
-      .parse((await response.text()).match(/<strong>(\d{8})<\/strong>/)?.[1])
+      .parse(body.match(/<strong>(\d{8})<\/strong>/)?.[1])
     await send(4, '/language')
     await send(5, '/start link')
     expect(String(messages.at(-1)?.text).toLowerCase()).toContain('code')
@@ -240,6 +242,7 @@ test('OAuth link requires a browser code in the original chat and persists encry
     const { createWorker } = await import('../telegram/runtime')
     const worker = createWorker({
       TELEGRAM_BOT_TOKEN: 'synthetic',
+      TELEGRAM_BOT_USERNAME: 'alboutibot',
       ASHBAL_ORIGIN: origin,
       TELEGRAM_PUBLIC_ORIGIN: 'https://bot.example',
       TELEGRAM_DB_PATH: path,
@@ -249,6 +252,9 @@ test('OAuth link requires a browser code in the original chat and persists encry
     expect(landing.status).toBe(200)
     expect(landing.headers.get('cache-control')).toBe('no-store')
     const html = await landing.text()
+    expect(html).toContain('Al-Bouti Mosque Youth Course')
+    expect(html).toContain('دورة الناشئة في جامع البوطي')
+    expect(html).toContain('href="https://t.me/alboutibot?start=link"')
     expect(html).toContain('لا تشاركه')
     expect(html).toContain('name="viewport"')
     const code = z

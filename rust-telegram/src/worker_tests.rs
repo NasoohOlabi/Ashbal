@@ -637,7 +637,8 @@ async fn browser_callback_checks_pkce_and_binds_code_to_originating_chat() -> Re
         }));
     let (url, server_task) = spawn(server.with_state(mock.clone())).await?;
     *mock.origin.lock().unwrap() = url.origin().ascii_serialization();
-    let worker = test_worker(&url, &url)?;
+    let mut worker = test_worker(&url, &url)?;
+    worker.bot_username = "alboutibot".into();
     let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
     let (http, http_task) = spawn(worker.router(poller.readiness())).await?;
     mock.update(message(1, 1, "/linkaccount"));
@@ -666,6 +667,9 @@ async fn browser_callback_checks_pkce_and_binds_code_to_originating_chat() -> Re
             .contains("frame-ancestors 'none'")
     );
     let markup = response.text().await?;
+    assert!(markup.contains("Al-Bouti Mosque Youth Course"));
+    assert!(markup.contains("دورة الناشئة في جامع البوطي"));
+    assert!(markup.contains(r#"href="https://t.me/alboutibot?start=link""#));
     let code = markup
         .split_once("<strong>")
         .unwrap()
@@ -960,6 +964,7 @@ fn test_worker(telegram: &Url, origin: &Url) -> Result<Worker> {
     )?;
     Ok(Worker {
         telegram: Telegram::new("test", telegram.clone())?,
+        bot_username: DEFAULT_BOT_USERNAME.into(),
         auth: Arc::new(auth),
         assistant: Arc::new(HelpModel::unconfigured()?),
         agent: None,

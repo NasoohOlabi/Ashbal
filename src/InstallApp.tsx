@@ -1,11 +1,12 @@
 import { useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { courseNameArCompact, courseNameEn } from './brand/names'
 import { useLanguage } from './useLanguage'
 import { installAvailability, subscribeInstall, takeInstallPrompt } from './installPrompt'
 import './install.css'
 
 const copy = {
   en: {
-    install: 'Install Ashbal',
+    install: `Install ${courseNameEn}`,
     opening: 'Opening install prompt…',
     close: 'Close install help',
     ios: 'In Safari, tap Share, then Add to Home Screen.',
@@ -17,7 +18,7 @@ const copy = {
     error: 'The install prompt could not open. Use your browser menu to install.',
   },
   ar: {
-    install: 'تثبيت أشبال',
+    install: `تثبيت ${courseNameArCompact}`,
     opening: 'جارٍ فتح طلب التثبيت…',
     close: 'إغلاق إرشادات التثبيت',
     ios: 'في سفاري، اضغط على مشاركة، ثم إضافة إلى الشاشة الرئيسية.',

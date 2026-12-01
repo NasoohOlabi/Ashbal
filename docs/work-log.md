@@ -3494,3 +3494,11 @@ The owner asked for five dates at most on the homepage and a selectable range fo
 Eight focused browser cases passed, including a real six-date download on desktop and at 320px. FFprobe decoded both H.264 MP4 files, and a separate Arabic browser probe checked cancellation and decoded the WebM fallback. The PostgreSQL 17 projection and Rust HTTP parity passed, including the five-date cap, range validation, guest and role denial, and the anonymous export response. Tests used synthetic data. The delivery PR tracks the release gate and production verification.
 
 The full `bun run verify:release` gate passed with 357 browser cases and nine existing skips.
+
+## 2026-12-01 13:22 Asia/Damascus (UTC+03:00) - Rebrand the course and prepare the public origin change
+
+The owner requested **دورة الناشئة في جامع البوطي** across the website, installable app and Telegram. The course name, install labels, PDFs, invitation messages and OAuth consent use the new branding. The existing app icons already display the mosque calligraphy. The GitHub repository and internal identifiers retain their established names. BotFather created `@alboutibot` and Telegram confirmed its identity and accepted the profile, menu settings and mosque calligraphy photo.
+
+Railway provisioned `albouti.up.railway.app` on a second web service in the same project with Wait for CI enabled. A deployment of the existing main commit `b9950ee` passed health and returned the new OAuth issuer. Railway validated the planned permanent root redirect with path and query preservation. The original host remains attached so old notebooks can finish syncing through the existing API and socket endpoints during the transition.
+
+`bun run verify` passed with 160 tests and 18 skips. Focused Chromium checks covered bilingual home, sign-in, workspace and install paths from 320px to 1440px. The integration checks passed 17 native Telegram tests, 10 native MCP tests, 18 focused Playwright cases and eight synthetic browser checks against native consent routes. The new Telegram bot uses a fresh SQLite file while the previous file stays on the same volume.

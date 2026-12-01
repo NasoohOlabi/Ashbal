@@ -1,8 +1,9 @@
 ﻿import QRCode from 'qrcode'
 
 import { brandAsset } from './brand/assets'
+import { courseNameAr } from './brand/names'
 
-export const qrCardTitle = 'دورة الناشئة في جامع البوطي'
+export const qrCardTitle = courseNameAr
 
 export type QrCard = { studentId: string; name: string; qr: string }
 export type QrCardSize = 'economy' | 'wallet' | 'compact' | 'large'

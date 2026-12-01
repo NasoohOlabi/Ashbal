@@ -1,10 +1,10 @@
-# Ashbal brand assets
+# Al-Bouti Mosque Youth Course brand assets
 
 The review drafts use the user-supplied `wartaq-svg-assets.zip` and the reference design boards. The web kit's 18 SVG files are byte-identical to the standalone archive; its application code and raster boards were not imported. These assets were supplied for this project; their independent licensing or final trademark approval has not been established.
 
 ## Selected
 
-`public/brand/ashbal/` contains the arch, pattern tile, Quran book, corner ornament and hero illustration. The shared logo pairs **أشبال** with the supplied Al Bouty mosque calligraphy. Its cropped PNG variants use dark olive and gold on light surfaces and white and gold on dark surfaces.
+`public/brand/ashbal/` contains the arch, pattern tile, Quran book, corner ornament and hero illustration. The course name is rendered as text alongside the supplied Al Bouty mosque calligraphy. The calligraphy PNG variants use dark olive and gold on light surfaces and white and gold on dark surfaces. The same calligraphy is used on its own for compact workspace navigation and the app icon.
 
 The scoped tokens in `src/brand/index.css` use ivory for light surfaces, olive for text and navigation, and gold for accents. The dark theme uses warm charcoal with pale gold for primary actions. Attendance marks retain their separate status colors.
 

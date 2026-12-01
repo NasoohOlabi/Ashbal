@@ -82,7 +82,7 @@ export function invitationMessage(
   const identifier = item.phone
   const url = `${origin}/?page=app`
   if (ar) {
-    return `مرحباً ${item.firstName} ${item.lastName}،\nهذا رابط الدخول إلى حسابك في أشبال:\n${url}\nرقم الهاتف: ${identifier}\nكلمة المرور المؤقتة: ${item.temporaryPassword}\nعند أول دخول، اختر كلمة مرور خاصة بك.`
+    return `مرحباً ${item.firstName} ${item.lastName}،\nرابط الدخول إلى حسابك في دورة الناشئة في جامع البوطي\n${url}\nرقم الهاتف: ${identifier}\nكلمة المرور المؤقتة: ${item.temporaryPassword}\nعند أول دخول، اختر كلمة مرور خاصة بك.`
   }
-  return `Hello ${item.firstName} ${item.lastName},\nHere is your Ashbal sign-in link:\n${url}\nPhone: ${identifier}\nTemporary password: ${item.temporaryPassword}\nOn your first sign-in, choose a personal password.`
+  return `Hello ${item.firstName} ${item.lastName},\nUse this link to sign in to your Al-Bouti Mosque Youth Course account.\n${url}\nPhone: ${identifier}\nTemporary password: ${item.temporaryPassword}\nOn your first sign-in, choose a personal password.`
 }
