@@ -41,6 +41,9 @@
   color: white;
   font-size: 1.25rem;
 }
+.home-header .ashbal-mark {
+  order: -1;
+}
 .ashbal-home :focus-visible {
   outline-color: var(--home-accent);
 }
