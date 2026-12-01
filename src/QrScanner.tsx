@@ -1,3 +1,7 @@
+import { DirectionProvider } from '@base-ui/react/direction-provider'
+import { Toggle } from '@base-ui/react/toggle'
+import { ToggleGroup } from '@base-ui/react/toggle-group'
+import { Check } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { QrCamera } from './QrCamera'
@@ -72,6 +76,7 @@ function Scanner({
 }) {
   const { language, setLanguage } = useLanguage()
   const ar = language === 'ar'
+  const cameraLabel = ar ? 'الكاميرا' : 'Camera'
   const station = !course
   const [facing, setFacing] = useState<'user' | 'environment'>(station ? 'user' : 'environment')
   const [active, setActive] = useState(false)
@@ -335,13 +340,26 @@ function Scanner({
       )}
       {(!station || !active) && (
         <div className="qr-controls">
-          <span>{ar ? 'الكاميرا' : 'Camera'}</span>
-          <button aria-pressed={facing === 'environment'} onClick={() => setFacing('environment')}>
-            {ar ? 'خلفية' : 'Rear'}
-          </button>
-          <button aria-pressed={facing === 'user'} onClick={() => setFacing('user')}>
-            {ar ? 'أمامية' : 'Front'}
-          </button>
+          <span>{cameraLabel}</span>
+          <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
+            <ToggleGroup
+              className="qr-camera-options"
+              aria-label={cameraLabel}
+              value={[facing]}
+              onValueChange={([next]) => {
+                if (next) setFacing(next)
+              }}
+            >
+              <Toggle value="environment">
+                <Check size={16} aria-hidden="true" />
+                {ar ? 'خلفية' : 'Rear'}
+              </Toggle>
+              <Toggle value="user">
+                <Check size={16} aria-hidden="true" />
+                {ar ? 'أمامية' : 'Front'}
+              </Toggle>
+            </ToggleGroup>
+          </DirectionProvider>
         </div>
       )}
       {active && (
