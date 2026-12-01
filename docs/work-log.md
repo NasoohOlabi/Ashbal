@@ -3393,6 +3393,14 @@ The 390px Arabic Chromium regression reproduced a 3px gap on the deployed build 
 
 ## 2026-12-01 07:28 Asia/Damascus (UTC+03:00) - Rank dawn attendance ties by average arrival
 
-The owner reported that the latest arrival could outweigh several earlier arrivals. The dawn PDF and homepage ranking now break equal Present counts by average Damascus arrival time. Each Present day contributes at most one time from its earliest surviving same-day mark. Attendance recorded later still counts toward the Present total.
+The owner reported that the latest arrival could outweigh several earlier arrivals. The dawn PDF and ranking endpoints now break equal Present counts by average Damascus arrival time. Each Present day contributes at most one time from its earliest surviving same-day mark. Attendance recorded later still counts toward the Present total.
 
-On disposable PostgreSQL, the original query put the student who arrived earlier on the final day first. The revised query put the student with the earlier average first. The Rust regression verified both roster scopes and included a repeat mark. The local release suite passed 338 browser tests before integrating the Android date change. The delivery PR tracks the combined checks and Railway rollout. Live signed-in PDF export requires a separate check.
+On disposable PostgreSQL, the original query put the student who arrived earlier on the final day first. The revised query put the student with the earlier average first. The Rust regression verified both roster scopes and included a repeat mark. The local release suite passed 338 browser tests before integrating the Android date change. After integrating the homepage trend, all 51 Rust web tests passed, including the shared fixture for ranking order and daily counts. The delivery PR tracks the combined checks and Railway rollout. Live signed-in PDF export requires a separate check.
+
+## 2026-12-01 07:34 Asia/Damascus (UTC+03:00) - Put the attendance trend on the homepage
+
+The owner asked for arrows showing date and trend direction and requested that the daily chart take the place of the tied horse race. The homepage now charts aggregate Present counts for رجال الفجر across the active roster. It shows only dates with a positive count. The shared chart connects the bars, labels the direction of time, and mirrors both arrows in Arabic. The horse artwork and ranking endpoints remain available for reuse.
+
+`bun run verify` and 48 focused homepage, Summary, and offline browser cases passed. Four additional cases verified rising and falling arrows and narrow-screen placement after adding an arrow near the first bar. The disposable PostgreSQL fixture and native HTTP probe passed, including correction projection, legacy marks, zero omission, active roster scope and the aggregate-only response. Both Node/Rust parity cases passed with local worker threads and an extended timeout after the Windows debug build exceeded the default limit. The delivery PR tracks the full release gate and Railway rollout. Browser evidence used synthetic data on emulated screens.
+
+The full local release gate passed with 336 browser cases and eight skips before integrating the Android date-picker fix from `main`. Both work-log entries were retained.

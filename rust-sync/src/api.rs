@@ -71,7 +71,7 @@ pub(crate) struct Api {
     secret: Arc<str>,
     secure: bool,
     telegram_worker_secret: Option<Arc<str>>,
-    public_attendance: Arc<tokio::sync::Mutex<crate::public_attendance::Cache>>,
+    public_attendance: Arc<crate::public_attendance::Cache>,
 }
 
 pub(crate) fn create(
@@ -120,6 +120,10 @@ impl Api {
             .route("/api/dawn-report", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/public/dawn-attendance", get(public_dawn_attendance))
+            .route(
+                "/api/public/dawn-attendance-trend",
+                get(public_dawn_attendance_trend),
+            )
             .route("/api/admin", any(handle))
             .route(REPLAY_PATH, any(handle))
             .route(RETIRED_DIAGNOSTICS_PATH, any(handle))
@@ -174,6 +178,10 @@ impl Api {
 
 async fn public_dawn_attendance(State(state): State<Api>) -> Response {
     crate::public_attendance::response(&state.pool, &state.public_attendance).await
+}
+
+async fn public_dawn_attendance_trend(State(state): State<Api>) -> Response {
+    crate::public_attendance::trend(&state.pool, &state.public_attendance).await
 }
 
 async fn current_session(State(state): State<Api>, request: Request) -> Response {

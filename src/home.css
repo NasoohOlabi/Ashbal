@@ -46,7 +46,7 @@
 }
 .home-hero {
   display: grid;
-  grid-template-areas: 'intro' 'race' 'curriculum';
+  grid-template-areas: 'intro' 'attendance' 'curriculum';
   gap: 24px;
   padding-block: clamp(1.5rem, 4vw, 3rem) 32px;
 }
@@ -148,220 +148,39 @@
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
-.home-race {
-  --race-line: #4c6f60;
-  --race-accent: #ebd089;
-  --race-muted: #c5d9ce;
-  --race-rank: 1.75rem;
-  --race-days: 3.375rem;
-  grid-area: race;
+.home-attendance {
+  --home-attendance-accent: #ebd089;
+  --attendance-trend-bar: #a8cfb4;
+  --attendance-trend-line: var(--home-attendance-accent);
+  --attendance-trend-muted: #c5d9ce;
+  --attendance-trend-axis: #8ca99c;
+  --attendance-trend-surface: #17372e;
+  grid-area: attendance;
   align-self: start;
   min-width: 0;
   padding: clamp(0.75rem, 2.25vw, 1.5rem);
   border: 1px solid #254a3c;
   border-radius: 16px;
-  background: #17372e;
+  background: var(--attendance-trend-surface);
   color: #f3f8ef;
 }
-.home-race :focus-visible {
-  outline-color: var(--race-accent);
+.home-attendance :focus-visible {
+  outline-color: var(--home-attendance-accent);
 }
-.home-race-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-block-end: 12px;
-}
-.home-race-heading p {
+.home-attendance-course {
   margin: 0;
-  color: var(--race-accent);
+  color: var(--home-attendance-accent);
   font-weight: 600;
 }
-.home-race-heading h2 {
+.home-attendance h2 {
   margin: 2px 0 0;
   font-size: clamp(1.25rem, 2.8vw, 1.625rem);
   line-height: 1.25;
   font-weight: 700;
 }
-.home-race-replay {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 1px solid #8ca99c;
-  border-radius: 50%;
-  color: inherit;
-  background: transparent;
-}
-.home-race-replay:hover {
-  background: #325749;
-}
-[dir='rtl'] .home-race-replay svg {
-  transform: scaleX(-1);
-}
-.home-race-columns {
-  display: flex;
-  justify-content: space-between;
-  border-block: 1px solid var(--race-line);
-  padding-block: 4px;
-  color: var(--race-muted);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-.home-race-columns span:first-child {
-  width: var(--race-rank);
-  text-align: center;
-}
-.home-race-lanes {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.home-race-lanes li {
-  display: grid;
-  grid-template-columns: var(--race-rank) minmax(0, 1fr) var(--race-days);
-  grid-template-areas: 'rank track total';
-  column-gap: 8px;
-  min-height: 40px;
-  border-block-end: 1px solid var(--race-line);
-  align-items: center;
-  font-variant-numeric: tabular-nums;
-}
-.home-race-lanes:has(.home-race-name) li {
-  grid-template-areas: 'rank name total' 'rank track total';
-  padding-block: 3px;
-}
-.home-race-name {
-  grid-area: name;
-  overflow-wrap: anywhere;
-  font-size: 0.95rem;
-  line-height: 1.3;
-}
-.home-race-rank {
-  grid-area: rank;
-  color: var(--race-muted);
-  font-size: 0.875rem;
-  text-align: center;
-}
-.home-race-total {
-  grid-area: total;
-  text-align: end;
-  overflow-wrap: anywhere;
-  font-weight: 700;
-}
-.home-race-track {
-  --horse-width: 42px;
-  grid-area: track;
-  position: relative;
-  min-width: 0;
-  height: 30px;
-  overflow: clip;
-}
-.home-race-track::after {
-  content: '';
-  position: absolute;
-  inset-inline-end: 3px;
-  inset-block-end: 2px;
-  width: 2px;
-  height: 18px;
-  background: var(--race-accent);
-}
-.home-race-lanes progress {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 2px;
-  width: 100%;
-  height: 3px;
-  appearance: none;
-  overflow: hidden;
-  border: 0;
-  border-radius: 2px;
-  background: var(--race-line);
-  color: #a8cfb2;
-}
-.home-race-lanes progress::-webkit-progress-bar {
-  background: var(--race-line);
-}
-.home-race-lanes progress::-webkit-progress-value {
-  background: currentColor;
-}
-.home-race-lanes progress::-moz-progress-bar {
-  background: currentColor;
-}
-.home-race-horse-position {
-  position: absolute;
-  inset-inline: 0 calc(var(--horse-width) + 8px);
-  inset-block-end: 4px;
-  height: 24px;
-}
-.home-race-horse {
-  position: absolute;
-  inset-inline-start: 0;
-  width: var(--horse-width);
-  height: 100%;
-  object-fit: contain;
-  object-position: center bottom;
-}
-[dir='rtl'] .home-race-horse,
-[dir='rtl'] .home-race-art {
-  transform: scaleX(-1);
-}
-.home-race-art {
-  display: none;
-  position: absolute;
-  inset-inline-start: 0;
-  bottom: 0;
-  width: var(--horse-width);
-  height: 100%;
-  overflow: hidden;
-}
-.home-race-horse,
-.home-race-horse-sprite {
-  filter: brightness(0) invert(0.9);
-}
-.home-race-horse-sprite {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: calc(var(--horse-width) * 4);
-  max-width: none;
-  height: auto;
-}
-.home-race-moving .home-race-art {
-  display: block;
-}
-.home-race-moving .home-race-horse {
-  visibility: hidden;
-}
-.home-race-moving .home-race-horse-sprite {
-  animation: home-horse-gallop 0.48s steps(4, jump-none) infinite;
-}
-@keyframes home-horse-gallop {
-  to {
-    transform: translateX(-75%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-race-moving .home-race-art {
-    display: none;
-  }
-  .home-race-moving .home-race-horse {
-    visibility: visible;
-  }
-}
-.home-race-status,
-.home-race-caption {
-  color: var(--race-muted);
-}
-.home-race-status {
+.home-attendance-status {
   margin: 8px 0 2px;
-}
-.home-race-caption {
-  margin: 10px 0 0;
-  font-size: 0.8125rem;
-  line-height: 1.45;
+  color: var(--attendance-trend-muted);
 }
 
 .home-curriculum {
@@ -487,16 +306,12 @@
   .home-details {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .home-race-lanes:has(.home-race-name) li {
-    grid-template-columns: var(--race-rank) minmax(0, 1fr) minmax(0, 1.4fr) var(--race-days);
-    grid-template-areas: 'rank name track total';
-  }
 }
 @media (min-width: 800px) {
   .home-hero {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
     grid-template-rows: auto 1fr;
-    grid-template-areas: 'intro race' 'curriculum race';
+    grid-template-areas: 'intro attendance' 'curriculum attendance';
     gap: 20px clamp(1.5rem, 4vw, 3.5rem);
   }
   .home-faq {
