@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
 import { type Attendance, type Student } from '../shared/ledger'
+import { AttendanceTrend } from './AttendanceTrend'
 import { useLanguage } from './useLanguage'
 import './SummaryInsights.css'
 
@@ -10,9 +11,7 @@ export function SummaryInsights({ students, records }: { students: Student[]; re
   const { language, t } = useLanguage()
   const [openDates, setOpenDates] = useState<string[]>([])
   const [showRemaining, setShowRemaining] = useState(false)
-  const trendTitleId = useId()
   const ar = language === 'ar'
-  const presentLabel = ar ? 'عدد الحاضرين' : 'Present count'
   const names = new Map(students.map((student) => [student.studentId, student.name]))
   const grouped = new Map<
     string,
@@ -27,10 +26,6 @@ export function SummaryInsights({ students, records }: { students: Student[]; re
   }
   const dates = rankAbsenceSessions([...grouped.values()])
   const max = Math.max(1, ...dates.map((date) => date.absent))
-  const presentDates = dates
-    .filter((day) => day.present > 0)
-    .sort((a, b) => a.date.localeCompare(b.date))
-  const maxPresent = presentDates.reduce((highest, day) => Math.max(highest, day.present), 1)
 
   function dateRow(day: (typeof dates)[number]) {
     return (
@@ -128,42 +123,9 @@ export function SummaryInsights({ students, records }: { students: Student[]; re
   )
 
   return (
-    <>
-      {presentDates.length > 0 && (
-        <section className="mb-6" aria-labelledby={trendTitleId}>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <h3 id={trendTitleId} className="font-semibold">
-              {ar ? 'الحضور حسب التاريخ' : 'Attendance by date'}
-            </h3>
-            <p className="muted text-sm">{presentLabel}</p>
-          </div>
-          <ol className="flex overflow-x-auto pt-6 pb-2" role="list" tabIndex={0}>
-            {presentDates.map((day) => (
-              <li key={day.date} className="min-w-20 flex-1 text-center">
-                <div className="summary-trend-plot flex h-24 items-end justify-center">
-                  <div
-                    className="summary-trend-bar relative min-h-px w-8 rounded-t-sm"
-                    style={{ height: `${(day.present / maxPresent) * 100}%` }}
-                  >
-                    <span className="absolute inset-x-0 bottom-full flex justify-center pb-1 text-sm leading-5 font-semibold tabular-nums">
-                      <span className="sr-only">{presentLabel} </span>
-                      <span>{day.present}</span>
-                    </span>
-                  </div>
-                </div>
-                <time
-                  dateTime={day.date}
-                  dir="ltr"
-                  className="muted mt-2 block text-xs tabular-nums"
-                >
-                  {day.date}
-                </time>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+    <div className="space-y-6">
+      <AttendanceTrend days={dates} />
       {absences}
-    </>
+    </div>
   )
 }

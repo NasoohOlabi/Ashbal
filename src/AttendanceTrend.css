@@ -1,0 +1,53 @@
+.summary-trend-plot {
+  border-block-end: 1px solid var(--attendance-trend-axis, var(--dark-control-border, #64748b));
+}
+
+.summary-trend-bar {
+  background: var(--attendance-trend-bar, var(--dark-present, #166534));
+}
+
+.summary-trend-label {
+  color: var(--attendance-trend-muted, var(--dark-muted, #696d59));
+}
+
+.summary-trend-count {
+  text-shadow: 0 0 3px var(--attendance-trend-surface, var(--dark-card, #fff));
+}
+
+.summary-trend-line {
+  overflow: visible;
+  color: var(--attendance-trend-line, var(--dark-accent, #8b520c));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.summary-trend-axis {
+  color: var(--attendance-trend-axis, var(--dark-control-border, #64748b));
+  border-block-end: 1px solid;
+}
+
+.summary-trend-axis::after {
+  position: absolute;
+  inset-block-start: -3px;
+  inset-inline-end: 1px;
+  width: 7px;
+  height: 7px;
+  border-block-start: 1px solid;
+  border-inline-end: 1px solid;
+  content: '';
+  transform: rotate(45deg);
+}
+
+.summary-trend[dir='rtl'] .summary-trend-axis::after {
+  transform: rotate(-45deg);
+}
+
+@media (forced-colors: active) {
+  .summary-trend-bar {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}

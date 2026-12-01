@@ -116,7 +116,8 @@ export default defineConfig(({ mode }) => ({
                 const path = request.url?.split('?')[0]
                 const chooser = request.method === 'GET' && path === '/device-accounts'
                 const publicAttendance =
-                  request.method === 'GET' && path === '/public/dawn-attendance'
+                  request.method === 'GET' &&
+                  (path === '/public/dawn-attendance' || path === '/public/dawn-attendance-trend')
                 response.statusCode =
                   chooser || publicAttendance || path === '/auth/get-session' ? 200 : 401
                 response.setHeader('Content-Type', 'application/json')

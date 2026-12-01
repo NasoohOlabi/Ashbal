@@ -270,6 +270,10 @@ test('summary counts all dates for the selected course and ignores saved filters
   await expectSummaryLayout(page, false, wide)
   const trend = page.getByRole('region', { name: 'Attendance by date' })
   await expect(trend).toBeVisible()
+  await expect(
+    trend.locator('.summary-trend-direction').getByText('Later', { exact: true }),
+  ).toBeVisible()
+  await expect(trend.locator('svg.summary-trend-line line[marker-end]')).toHaveCount(1)
   await expect(trend.getByRole('listitem').getByText('1', { exact: true })).toHaveCount(2)
   expect(
     await trend
@@ -344,7 +348,9 @@ test('summary counts all dates for the selected course and ignores saved filters
   await expect(trend.locator('time').last()).toHaveAttribute('datetime', '2021-01-06')
   if (!wide) {
     expect(
-      await trend.getByRole('list').evaluate((list) => list.scrollWidth > list.clientWidth),
+      await trend
+        .locator('[tabindex="0"]')
+        .evaluate((scroll) => scroll.scrollWidth > scroll.clientWidth),
     ).toBe(true)
     await trend.locator('time').last().scrollIntoViewIfNeeded()
     await expect(trend.locator('time').last()).toBeInViewport()
