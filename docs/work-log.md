@@ -3405,8 +3405,8 @@ The owner asked for arrows showing date and trend direction and requested that t
 
 The full local release gate passed with 336 browser cases and eight skips before integrating the Android date-picker fix from `main`. Both work-log entries were retained.
 
-## 2026-12-01 08:00 Asia/Damascus (UTC+03:00) - Refresh the MCP SDK's cross-spawn dependency
+## 2026-12-01 07:56 Asia/Damascus (UTC+03:00) - Update cross-spawn for the homepage rollout
 
-The dawn ranking PR's Core checks failed after the dependency audit began reporting [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m). Updated the lockfile from cross-spawn 7.0.6 to the patched 7.1.0 within the MCP SDK's existing range.
+The homepage trend merged as `9417681`. The post-merge audit detected `cross-spawn` 7.0.6 under the MCP SDK and held the Railway deployment. The Bun lockfile now resolves 7.1.2 within the SDK's existing range. [Upstream security release](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.0)
 
-Bun 1.3.0 installed the frozen lockfile and resolved the MCP SDK to 7.1.0. The repository and production dependency audits passed locally. The delivery PR tracks the hosted checks.
+The frozen install, `bun why cross-spawn` and local `bun run security:audit` confirmed the updated resolution and a clean local report. The follow-up PR tracks GitHub validation and the Railway rollout.
