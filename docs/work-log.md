@@ -3502,3 +3502,9 @@ The owner requested **دورة الناشئة في جامع البوطي** acros
 Railway provisioned `albouti.up.railway.app` on a second web service in the same project with Wait for CI enabled. A deployment of the existing main commit `b9950ee` passed health and returned the new OAuth issuer. Railway validated the planned permanent root redirect with path and query preservation. The original host remains attached so old notebooks can finish syncing through the existing API and socket endpoints during the transition.
 
 `bun run verify` passed with 160 tests and 18 skips. Focused Chromium checks covered bilingual home, sign-in, workspace and install paths from 320px to 1440px. The integration checks passed 17 native Telegram tests, 10 native MCP tests, 18 focused Playwright cases and eight synthetic browser checks against native consent routes. The new Telegram bot uses a fresh SQLite file while the previous file stays on the same volume.
+
+## 2026-12-01 14:07 Asia/Damascus (UTC+03:00) - Move the homepage logo to the right
+
+The owner asked to move the mosque logo to the right of the course name in the homepage header. The homepage browser test now checks the logo position in Arabic and English at widths from 320px to 1440px.
+
+`bun run verify` passed with 160 tests and 18 skips. A local Chromium check confirmed the logo position and no horizontal overflow at all four widths in both languages. The delivery PR tracks the full release gate and Railway verification.
