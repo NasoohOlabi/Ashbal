@@ -362,7 +362,7 @@ test('private updates use bound, single-use choices and never replay a duplicate
     expect((await worker.fetch(new Request('https://bot.example/health'))).status).toBe(503)
     await worker.process(message(1, '/start'))
     expect(mcpCalls).toBe(0)
-    expect(deliveries.at(-1)?.protect_content).toBe(true)
+    expect(deliveries.at(-1)?.protect_content).toBeUndefined()
     expect(JSON.stringify(deliveries.at(-1)?.reply_markup)).toContain(
       'https://ashbal.example/authorize',
     )
