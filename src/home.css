@@ -135,7 +135,7 @@
   font-size: 0.9375rem;
   line-height: 1.4;
 }
-.home-sign-in {
+:is(.home-sign-in, .home-callout-motion) {
   min-height: 44px;
   padding: 6px 12px;
   border: 1px solid var(--home-muted);
@@ -144,7 +144,7 @@
   color: inherit;
   font-weight: 700;
 }
-.home-sign-in:hover {
+:is(.home-sign-in, .home-callout-motion):hover {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
@@ -160,13 +160,13 @@
   border-block-start: 1px solid var(--home-line);
   padding-block-start: 16px;
 }
-:is(.home-curriculum, .home-features, .home-faq) h2 {
+:is(.home-curriculum, .home-callouts, .home-features, .home-faq) h2 {
   margin: 0 0 4px;
   font-size: 1.5rem;
   line-height: 1.25;
   font-weight: 700;
 }
-:is(.home-curriculum, .home-features, .home-enrollment, .home-faq) p {
+:is(.home-curriculum, .home-callouts, .home-features, .home-enrollment, .home-faq) p {
   color: var(--home-muted);
   line-height: 1.55;
   margin: 0;
@@ -189,9 +189,42 @@
   font-size: 1rem;
   font-weight: 700;
 }
+.home-callouts,
 .home-features {
   border-block-start: 1px solid var(--home-line);
   padding-block: 20px 28px;
+}
+.home-callout-grid {
+  display: grid;
+  gap: 20px;
+  margin-block-start: 14px;
+}
+.home-callout-grid img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: var(--home-panel);
+}
+.home-callout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block: 8px 4px;
+}
+.home-callout-header h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.35;
+  font-weight: 700;
+}
+.home-callout-motion {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 44px;
+  padding: 0;
 }
 .home-outcomes,
 .home-details {
@@ -279,6 +312,9 @@
   }
 }
 @media (min-width: 800px) {
+  .home-callout-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .home-hero {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
     grid-template-areas: 'intro curriculum';
