@@ -83,7 +83,7 @@ fn trend_query() -> String {
     )
 }
 
-fn journey_query() -> String {
+fn journey_window_ctes() -> String {
     let ctes = effective_attendance_ctes(ACTIVE_ROSTER);
     // Validate ISO dates before taking the latest three. The ledger accepts
     // year 0000, which has the same leap cycle as 0400.
@@ -100,14 +100,29 @@ fn journey_query() -> String {
     GROUP BY day COLLATE "C" ORDER BY day DESC LIMIT 3
 ), selected_marks AS (
     SELECT p.enrollment_id, d.day FROM present p JOIN days d ON d.day = p.day
-), student_patterns AS (
-    SELECT string_agg(CASE WHEN m.enrollment_id IS NULL THEN '0' ELSE '1' END, ''
+)"#
+    )
+}
+
+fn journey_patterns_ctes() -> String {
+    let ctes = journey_window_ctes();
+    format!(
+        r#"{ctes}, student_patterns AS (
+    SELECT e.enrollment_id,
+           string_agg(CASE WHEN m.enrollment_id IS NULL THEN '0' ELSE '1' END, ''
                       ORDER BY d.day) AS pattern
     FROM (SELECT DISTINCT enrollment_id FROM selected_marks) e
     CROSS JOIN days d
     LEFT JOIN selected_marks m ON m.enrollment_id = e.enrollment_id AND m.day = d.day
     GROUP BY e.enrollment_id
-), patterns AS (
+)"#
+    )
+}
+
+fn journey_query() -> String {
+    let ctes = journey_patterns_ctes();
+    format!(
+        r#"{ctes}, patterns AS (
     SELECT pattern, count(*) AS students FROM student_patterns GROUP BY pattern
 )
 SELECT jsonb_build_object(
@@ -115,6 +130,55 @@ SELECT jsonb_build_object(
     'patterns', COALESCE((SELECT jsonb_object_agg(pattern, students) FROM patterns), '{{}}'::jsonb)
 )"#
     )
+}
+
+pub(crate) async fn admin_journey(
+    tx: &tokio_postgres::Transaction<'_>,
+    student_id: Option<&str>,
+) -> Result<Value, tokio_postgres::Error> {
+    tx.batch_execute("SET LOCAL statement_timeout = '4s'")
+        .await?;
+    if let Some(student_id) = student_id {
+        let ctes = journey_window_ctes();
+        let row = tx
+            .query_opt(
+                &format!(
+                    "{ctes} SELECT s.name, g.name FROM students s
+                     LEFT JOIN groups g ON g.id = s.group_id
+                     WHERE s.id = $1::text::uuid AND EXISTS (
+                         SELECT 1 FROM selected_marks m
+                         JOIN course_enrollments ce ON ce.id = m.enrollment_id
+                         WHERE ce.student_id = s.id
+                     )"
+                ),
+                &[&student_id],
+            )
+            .await?;
+        return Ok(json!({
+            "student": row.map(|row| json!({
+                "name": row.get::<_, String>(0),
+                "group": row.get::<_, Option<String>>(1)
+            }))
+        }));
+    }
+
+    let ctes = journey_patterns_ctes();
+    let row = tx
+        .query_one(
+            &format!(
+                r#"{ctes} SELECT jsonb_build_object(
+                    'dates', COALESCE((SELECT jsonb_agg(day ORDER BY day) FROM days), '[]'::jsonb),
+                    'students', COALESCE((
+                        SELECT jsonb_agg(jsonb_build_object('id', ce.student_id, 'pattern', p.pattern)
+                                         ORDER BY p.pattern COLLATE "C", ce.student_id)
+                        FROM student_patterns p JOIN course_enrollments ce ON ce.id = p.enrollment_id
+                    ), '[]'::jsonb)
+                )"#
+            ),
+            &[],
+        )
+        .await?;
+    Ok(row.get(0))
 }
 
 // The private report uses the same ranking rule with the Summary's roster scope.

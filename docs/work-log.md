@@ -3462,3 +3462,11 @@ The public Rust endpoint supplies dates and anonymous pattern counts for the lat
 ## 2026-12-01 10:25 Asia/Damascus (UTC+03:00) - Integrate the live Dawn attendance journey with the callouts
 
 Merged the published attendance journey below the course outline and kept the three callouts immediately below it. Preserved both delivery records. `bun run verify` and all 46 desktop and mobile homepage and offline browser tests passed on the combined branch.
+
+## 2026-12-01 10:49 Asia/Damascus (UTC+03:00) - Open Dawn student details from attendance dots
+
+The owner asked for a playful label at earlier stops and a private way for administrators to identify students. Earlier stops now show the count in snooze mode. With an approved administrator session, selecting a dot opens just that student's name, assigned roster group, and presence on the dates displayed. Dismissal and session changes clear the details.
+
+The homepage keeps public attendance anonymous. The administrator snapshot contains only dot references and attendance patterns. A second request checks the session and grant before returning the selected student's name and group. Both private responses bypass caching. No migration or writes are required.
+
+Ten focused homepage checks passed, including English keyboard selection, Arabic selection at 320px, sign-out cleanup, teacher behavior, and the public label. The native HTTP fixture and Rust attendance projection passed on disposable PostgreSQL 17 and checked grant denial, response privacy, and current-window eligibility. Browser and database verification used synthetic records. The delivery PR tracks the release gate and production verification.

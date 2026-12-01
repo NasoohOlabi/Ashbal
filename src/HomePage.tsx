@@ -111,26 +111,76 @@ const copy = {
 export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: string }) {
   const { language } = useLanguage()
   const [signedIn, setSignedIn] = useState(false)
+  const [adminUserId, setAdminUserId] = useState<string | null>(null)
   useEffect(() => {
     let active = true
     let request = 0
+    let removeSessionListeners: (() => void) | undefined
+    const auth = import('./neon')
     const refreshSession = () => {
       const currentRequest = ++request
       setSignedIn(false)
-      void import('./neon')
-        .then(({ authClient }) => authClient.getSession({ query: { disableRefresh: true } }))
-        .then(({ data }) => {
-          if (active && request === currentRequest) {
-            setSignedIn(Boolean(data?.user))
+      setAdminUserId(null)
+      void auth
+        .then(async ({ authClient, getAccount }) => {
+          const { data } = await authClient.getSession({ query: { disableRefresh: true } })
+          const userId = data?.user?.id
+          if (!active || request !== currentRequest || !userId) return
+          setSignedIn(true)
+          const account = await getAccount(userId)
+          if (
+            active &&
+            request === currentRequest &&
+            account.role === 'administrator' &&
+            account.canRead &&
+            !account.invitationProfile?.requiresSetup
+          ) {
+            setAdminUserId(userId)
           }
         })
         .catch(() => {})
     }
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) refreshSession()
+    }
+    const disconnected = () => {
+      request++
+      setAdminUserId(null)
+    }
     refreshSession()
     window.addEventListener('focus', refreshSession)
+    window.addEventListener('pageshow', restored)
+    window.addEventListener('online', refreshSession)
+    window.addEventListener('offline', disconnected)
+    void auth
+      .then(({ sessionChangeEvent, sessionChangeSource }) => {
+        if (!active) return
+        const storageChanged = (event: StorageEvent) => {
+          if (event.key === sessionChangeEvent) refreshSession()
+        }
+        window.addEventListener('storage', storageChanged)
+        let channel: BroadcastChannel | undefined
+        try {
+          channel = new BroadcastChannel(sessionChangeEvent)
+          channel.onmessage = (event: MessageEvent<unknown>) => {
+            if (event.data !== sessionChangeSource) refreshSession()
+          }
+        } catch {
+          /* BroadcastChannel can be unavailable. */
+        }
+        removeSessionListeners = () => {
+          window.removeEventListener('storage', storageChanged)
+          channel?.close()
+        }
+      })
+      .catch(() => {})
     return () => {
       active = false
       window.removeEventListener('focus', refreshSession)
+      window.removeEventListener('pageshow', restored)
+      window.removeEventListener('online', refreshSession)
+      window.removeEventListener('offline', disconnected)
+      removeSessionListeners?.()
     }
   }, [])
   const c = copy[language]
@@ -192,7 +242,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
           </section>
         </section>
         <div className="home-journey-wrap">
-          <DawnAttendanceJourney language={language} />
+          <DawnAttendanceJourney language={language} adminUserId={adminUserId} />
         </div>
         <DawnCallouts language={language} />
         <section id="features" className="home-features home-wrap">

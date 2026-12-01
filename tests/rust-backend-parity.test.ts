@@ -29,6 +29,7 @@ parity(
     const enrollmentIds = Array.from({ length: 3 }, uuid)
     const publicCourseId = uuid()
     const publicEnrollmentId = uuid()
+    const journeyStudents = [uuid(), uuid()].sort()
     const nameChecks = Array.from({ length: 7 }, uuid)
     const nameCheckEnrollment = uuid()
     const users: string[] = []
@@ -141,10 +142,12 @@ parity(
       expect(trend.status).toBe(200)
       expect(trend.headers.get('cache-control')).toBe('public, max-age=30')
       expect(await trend.json()).toEqual({ attendance: [{ date, present: 1 }] })
-      const journey = await fetch(`${rust.origin}/api/public/dawn-attendance-journey`)
+      const publicJourney = `${rust.origin}/api/public/dawn-attendance-journey`
+      const journey = await fetch(publicJourney)
       expect(journey.status).toBe(200)
       expect(journey.headers.get('cache-control')).toBe('public, max-age=30')
-      expect(await journey.json()).toEqual({ dates: [date], patterns: { '1': 1 } })
+      const publicJourneyBody = JSON.stringify({ dates: [date], patterns: { '1': 1 } })
+      expect(await journey.text()).toBe(publicJourneyBody)
       const signIn = async (phone: string, userId: string, endpoint = origin) => {
         const response = await fetch(`${endpoint}/api/auth/sign-in/phone`, {
           method: 'POST',
@@ -184,6 +187,107 @@ parity(
           attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic learner (Parent)' }],
         })
       }
+
+      const adminJourney = `${rust.origin}/api/admin/dawn-attendance-journey`
+      const journeyDetail = (id: string) => `${adminJourney}?studentId=${id}`
+      for (const url of [adminJourney, journeyDetail(studentId)]) {
+        expect((await fetch(url)).status).toBe(401)
+        expect((await fetch(url, { headers: { ...admin, 'x-user-id': users[0] } })).status).toBe(
+          401,
+        )
+        expect((await fetch(url, { headers: teacher })).status).toBe(403)
+        expect((await fetch(url, { headers: student })).status).toBe(403)
+      }
+      for (const query of [
+        'studentId=',
+        'studentId=bad',
+        `id=${studentId}`,
+        `studentId=${studentId}&studentId=${studentId}`,
+      ]) {
+        expect((await fetch(`${adminJourney}?${query}`, { headers: admin })).status).toBe(400)
+      }
+      const snapshot = await fetch(adminJourney, { headers: admin })
+      expect(snapshot.status).toBe(200)
+      expect(snapshot.headers.get('cache-control')).toContain('no-store')
+      expect(await snapshot.json()).toEqual({
+        dates: [date],
+        students: [{ id: studentId, pattern: '1' }],
+      })
+      const detail = await fetch(journeyDetail(studentId), { headers: admin })
+      expect(detail.status).toBe(200)
+      expect(detail.headers.get('cache-control')).toContain('no-store')
+      expect(await detail.json()).toEqual({
+        student: { name: 'Synthetic learner', group: 'Synthetic named group' },
+      })
+      const publicWithStudentId = await fetch(`${publicJourney}?studentId=${studentId}`, {
+        headers: admin,
+      })
+      expect(publicWithStudentId.status).toBe(200)
+      expect(await publicWithStudentId.text()).toBe(publicJourneyBody)
+      await pool.query(
+        'UPDATE app_accounts SET invitation_request_id = $2, invitation_requires_setup = true WHERE auth_user_id = $1',
+        [users[1], uuid()],
+      )
+      expect((await fetch(journeyDetail(studentId), { headers: admin })).status).toBe(403)
+      await pool.query(
+        'UPDATE app_accounts SET invitation_request_id = NULL, invitation_requires_setup = false WHERE auth_user_id = $1',
+        [users[1]],
+      )
+      await pool.query("UPDATE teachers SET access_mode = 'write_only' WHERE id = $1", [adminId])
+      expect((await fetch(adminJourney, { headers: admin })).status).toBe(403)
+      await pool.query("UPDATE teachers SET access_mode = 'read_only' WHERE id = $1", [adminId])
+      expect((await fetch(adminJourney, { headers: admin })).status).toBe(200)
+      await pool.query("UPDATE teachers SET access_mode = 'read_write' WHERE id = $1", [adminId])
+      const expectHiddenJourneyStudent = async (id: string) => {
+        const response = await fetch(journeyDetail(id), { headers: admin })
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({ student: null })
+      }
+      await expectHiddenJourneyStudent(uuid())
+      await expectHiddenJourneyStudent(historicalId)
+      await pool.query(
+        "INSERT INTO students (id,name) SELECT id, 'Journey learner' FROM unnest($1::uuid[]) AS learner(id)",
+        [journeyStudents],
+      )
+      await expectHiddenJourneyStudent(journeyStudents[0])
+      await pool.query(
+        'INSERT INTO course_enrollments (id,course_id,student_id) SELECT gen_random_uuid(), $1, id FROM unnest($2::uuid[]) AS learner(id)',
+        [publicCourseId, [...journeyStudents].reverse()],
+      )
+      const latestDates = ['2026-11-22', '2026-11-23', '2026-11-24']
+      await pool.query(
+        `INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id)
+         SELECT gen_random_uuid(), $1, ce.student_id, 'Synthetic teacher', now(),
+                jsonb_build_object('kind','attendance','studentId',ce.student_id,'date',day,'status','present','enrollmentId',ce.id), ce.id
+         FROM course_enrollments ce CROSS JOIN unnest($2::text[]) AS dates(day)
+         WHERE ce.course_id = $3 AND ce.student_id = ANY($4::uuid[])`,
+        [teacherId, latestDates, publicCourseId, journeyStudents],
+      )
+      const updatedSnapshot = await fetch(adminJourney, { headers: admin })
+      expect(updatedSnapshot.status).toBe(200)
+      expect(await updatedSnapshot.json()).toEqual({
+        dates: latestDates,
+        students: journeyStudents.map((id) => ({ id, pattern: '111' })),
+      })
+      await expectHiddenJourneyStudent(studentId)
+      const withoutGroup = await fetch(journeyDetail(journeyStudents[0]), { headers: admin })
+      expect(withoutGroup.status).toBe(200)
+      expect(await withoutGroup.json()).toEqual({
+        student: { name: 'Journey learner', group: null },
+      })
+      await pool.query('UPDATE students SET active = false WHERE id = $1', [journeyStudents[0]])
+      await expectHiddenJourneyStudent(journeyStudents[0])
+      await pool.query(
+        'UPDATE course_enrollments SET active = false WHERE course_id = $1 AND student_id = $2',
+        [publicCourseId, journeyStudents[1]],
+      )
+      await expectHiddenJourneyStudent(journeyStudents[1])
+      await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [journeyStudents])
+      await pool.query('DELETE FROM course_enrollments WHERE student_id = ANY($1::uuid[])', [
+        journeyStudents,
+      ])
+      await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [journeyStudents])
+
       const qr = `ABQ1.${randomBytes(16).toString('base64url')}`
       await pool.query('UPDATE students SET qr_token = $2 WHERE id = $1', [studentId, qr])
       const qrSessions = `${rust.origin}/api/attendance/qr/sessions`
@@ -969,7 +1073,9 @@ parity(
       await same('/api/me', 401, { headers: student })
     } finally {
       await Promise.all([node?.close(), rust?.close()])
-      await pool.query('DELETE FROM events WHERE student_id = $1', [studentId])
+      await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [
+        [studentId, ...journeyStudents],
+      ])
       await pool.query('DELETE FROM telegram_conversation_turns WHERE trace = $1', [trace])
       await pool.query('DELETE FROM neon_auth.verification WHERE identifier = ANY($1::text[])', [
         telegramGrants,
@@ -981,12 +1087,15 @@ parity(
       await pool.query('DELETE FROM course_enrollments WHERE id = ANY($1::uuid[])', [
         [...enrollmentIds, publicEnrollmentId, nameCheckEnrollment],
       ])
+      await pool.query('DELETE FROM course_enrollments WHERE student_id = ANY($1::uuid[])', [
+        journeyStudents,
+      ])
       await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
         [...courseIds, publicCourseId],
       ])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
-        [studentId, historicalId, ...nameChecks],
+        [studentId, historicalId, ...journeyStudents, ...nameChecks],
       ])
       await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
         [teacherId, adminId],

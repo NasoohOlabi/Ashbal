@@ -118,6 +118,7 @@ impl Api {
             .route("/api/notebook", any(handle))
             .route("/api/dawn-attendance", any(handle))
             .route("/api/dawn-report", any(handle))
+            .route("/api/admin/dawn-attendance-journey", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/public/dawn-attendance", get(public_dawn_attendance))
             .route(
@@ -233,6 +234,7 @@ enum Route {
     Notebook,
     DawnAttendance,
     DawnReport,
+    AdminDawnJourney,
     StudentAttendance,
     Admin,
     Write,
@@ -301,6 +303,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/notebook" => Route::Notebook,
             "/api/dawn-attendance" => Route::DawnAttendance,
             "/api/dawn-report" => Route::DawnReport,
+            "/api/admin/dawn-attendance-journey" => Route::AdminDawnJourney,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/admin" => Route::Admin,
             path if WRITE_PATHS.contains(&path) || admin_accounts::PATHS.contains(&path) => {
@@ -603,6 +606,7 @@ async fn authorized(
             | Route::Notebook
             | Route::DawnAttendance
             | Route::DawnReport
+            | Route::AdminDawnJourney
             | Route::Admin
             | Route::StudentAttendance
             | Route::Groups
@@ -737,6 +741,21 @@ async fn authorized(
         }
         Route::DawnReport if !grant.is_student() && grant.can_read() => {
             crate::public_attendance::report(&tx, &grant).await?
+        }
+        Route::AdminDawnJourney if grant.is_admin() && grant.can_read() => {
+            let student_id = match parts.uri.query() {
+                None => None,
+                Some(query) => {
+                    let (key, id) = url::form_urlencoded::parse(query.as_bytes())
+                        .next()
+                        .ok_or(Error::Invalid)?;
+                    if query.contains('&') || key != "studentId" || !ledger::valid_uuid(&id) {
+                        return Err(Error::Invalid);
+                    }
+                    Some(id)
+                }
+            };
+            crate::public_attendance::admin_journey(&tx, student_id.as_deref()).await?
         }
         Route::Notebook if !grant.is_student() && grant.can_read() => {
             let gzip = accepts_gzip(headers);
