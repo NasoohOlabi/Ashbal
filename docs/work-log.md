@@ -3354,3 +3354,9 @@ The owner showed a full attendance roll and a short Arabic name that received a 
 The owner asked to restore the explicit course choice. The picker opens even when one course is available. If staff send a name first, choosing a course brings up matches for that name. Selecting the course leaves attendance untouched. Search, marks, corrections and the next name stay with the selected course and date. **Change course** keeps the date.
 
 All 17 locked native Telegram tests passed. Synthetic updates covered the single-course picker, course switching, same-date enrollment writes, a withdrawn enrollment, a closed course during date entry and an old button without course context. The release PR records the broader checks and Railway rollout. Native tests use test doubles for Telegram and Ashbal.
+
+## 2026-12-01 04:40 Asia/Damascus (UTC+03:00) - Switch cameras while scanning QR attendance
+
+The owner reported that both camera controls stayed disabled while the rear camera was running on a Samsung Galaxy S25 Ultra. Handheld scanning now keeps both controls available. It releases the previous stream before opening the selected camera, even if a switch is requested while another camera is starting. The scanner keeps the same attendance session.
+
+The Arabic mobile browser case reproduced the disabled Front button before the fix. All four focused Chromium cases then passed using synthetic cameras in English and Arabic on desktop and a phone viewport. They covered switching in both directions, a superseded camera request, front preview mirroring and retaining the session until it is explicitly ended. The physical Samsung cameras require a device check. The delivery PR tracks the release checks and Railway rollout.
