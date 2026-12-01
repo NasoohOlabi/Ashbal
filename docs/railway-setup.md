@@ -4,13 +4,19 @@ Railway replaces Neon hosting, managed Auth and Postgres. The web container serv
 
 ## Deployment
 
-Use the [Ashbal project](https://railway.com/project/4976415b-44bb-4fe4-a0c3-2c20d8046c01) in the AppSuite workspace. The `ashbal` service in `production` deploys `main` from [NasoohOlabi/Ashbal](https://github.com/NasoohOlabi/Ashbal) with **Wait for CI**. The [public origin](https://ashbal.up.railway.app/) serves the site, Better Auth and MCP OAuth. Ashbal has its own Postgres service and Auth signing secret. Bootstrap its first administrator using the private CLI below.
+Use the [Ashbal project](https://railway.com/project/4976415b-44bb-4fe4-a0c3-2c20d8046c01) in the AppSuite workspace. The `albouti` service in `production` deploys `main` from [NasoohOlabi/Ashbal](https://github.com/NasoohOlabi/Ashbal) with **Wait for CI**. The [public origin](https://albouti.up.railway.app/) serves the site, Better Auth and MCP OAuth. The web service uses the existing Postgres service and Auth signing secret. Bootstrap its first administrator using the private CLI below.
 
-For a fresh database, apply the ordered `railway/*.sql` Auth migrations followed by the ordered `neon/*.sql` application migrations through Railway SSH. Keep PostgreSQL on the private network. Use the server-only reference `DATABASE_URL=${{Postgres.DATABASE_URL}}`, a random `BETTER_AUTH_SECRET` of at least 32 characters, `BETTER_AUTH_URL=https://ashbal.up.railway.app` and `PORT=3000` on `ashbal`. Build from the root `Dockerfile` and configure `/health` on port 3000. Browser sessions, installed apps and MCP OAuth connections belong to their original origin. SQL object names, verification record prefixes and Telegram diagnostic identifiers keep their existing values for backup compatibility.
+For a fresh database, apply the ordered `railway/*.sql` Auth migrations followed by the ordered `neon/*.sql` application migrations through Railway SSH. Keep PostgreSQL on the private network. Use the server-only reference `DATABASE_URL=${{Postgres.DATABASE_URL}}`, a random `BETTER_AUTH_SECRET` of at least 32 characters, `BETTER_AUTH_URL=https://albouti.up.railway.app` and `PORT=3000` on `albouti`. Build from the root `Dockerfile` and configure `/health` on port 3000. SQL object names, verification record prefixes and Telegram diagnostic identifiers keep their existing values for backup compatibility.
 
 To verify a release, match the successful Railway deployment's source commit to GitHub `main` and check `/health` and the affected behavior. GitHub deployment records are available with `gh api "repos/NasoohOlabi/Ashbal/deployments?sha=$sha"` when the Railway GitHub App reports them. Query `gh api "repos/NasoohOlabi/Ashbal/deployments/$deploymentId/statuses"` for the latest status. Run `npm run verify:release` before stable promotion. Nightly deployments remain disabled.
 
 For direct management, use the AppSuite CLI login and pass `--project 4976415b-44bb-4fe4-a0c3-2c20d8046c01 --environment production` where supported. Confirm the project and workspace with `railway status --json`. The earlier Wartaq deployment, its data and the historical release notes below belong to the source project.
+
+### Changing the public origin
+
+Each service supports one Railway-provided hostname. Keep `ashbal.up.railway.app` attached to the original `ashbal` service during the transition. After verifying `/health`, the homepage, sign-in, and OAuth metadata on the new hostname, enable a 301 Edge Rule matching the old hostname and the `/` path. Preserve the query string so links to the notebook, saved views and invitations reach the corresponding page.
+
+Update the PWA related application ID, Telegram's `ASHBAL_ORIGIN`, and external OAuth/MCP clients to use the new origin. People sign in again and reinstall the app from the new address. Saved offline edits are scoped to the origin that created them. The original API and socket endpoints let open notebooks finish syncing during the transition. On a device with unsynced edits, keep the old notebook open until **My changes** shows the edits have synced, then switch to the new address. The `albouti` service references signing and worker secrets from `ashbal`. Move those references to a durable secret source before removing the old service.
 
 ### Historical deployment and upgrades
 

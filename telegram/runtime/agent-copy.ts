@@ -1,10 +1,10 @@
-﻿type Language = 'en' | 'ar'
+type Language = 'en' | 'ar'
 type FallbackReason = 'unsupported' | 'unavailable' | 'invalid' | 'denied'
 
 const fallback: Record<FallbackReason, Record<Language, string>> = {
   unsupported: {
-    en: 'I can help with Ashbal questions. For other requests, please ask your teacher. Use /menu to open Ashbal.',
-    ar: 'فيني ساعدك بأسئلة أشبال. للطلبات الثانية اسأل معلمك، واستخدم /menu لفتح القائمة.',
+    en: 'I can help with questions about the app. For other requests, please ask your teacher. Use /menu to open your notebook.',
+    ar: 'فيني ساعدك بأسئلة عن التطبيق. للطلبات الثانية اسأل معلمك، واستخدم /menu لفتح القائمة.',
   },
   unavailable: {
     en: 'Sorry, I cannot answer right now. Please try again, or use /menu and ask your teacher for help.',
@@ -39,8 +39,8 @@ export function cannedReply(question: string, lang: Language): string | undefine
 
   if (/^(hi|hello|hey|salam|مرحبا|اهلا|هلا|السلام عليكم|سلام|صباح الخير|مسا الخير)$/.test(q))
     return reply(
-      'Hello! Ask me about using Ashbal, or open /menu to get started.',
-      'أهلاً! اسألني عن استخدام أشبال، أو افتح /menu لنبدأ.',
+      'Hello! Ask me about using the app, or open /menu to get started.',
+      'أهلاً! اسألني عن استخدام التطبيق، أو افتح /menu لنبدأ.',
     )
 
   if (has(/\b(privacy|who can (?:see|read) my (?:questions|messages))\b|خصوصي|مين بيشوف اسئلتي/))
@@ -51,8 +51,8 @@ export function cannedReply(question: string, lang: Language): string | undefine
 
   if (has(/^(what can (?:you|this bot) do|help(?: me)?|شو بتقدر تعمل|شو فيني اعمل)$/))
     return reply(
-      'Ask how to sign in or use Ashbal. If you’re a student, try “Show my attendance”. Staff can list courses or search for a student. Open /menu for more options.',
-      'اسأل كيف تسجّل الدخول أو تستخدم أشبال. إذا كنت طالباً، جرّب «أرني سجل حضوري». يمكن للمعلمين والمسؤولين عرض الدورات أو البحث عن طالب. افتح /menu للمزيد.',
+      'Ask how to sign in or use the app. If you’re a student, try “Show my attendance”. Staff can list courses or search for a student. Open /menu for more options.',
+      'اسأل كيف تسجّل الدخول أو تستخدم التطبيق. إذا كنت طالباً، جرّب «أرني سجل حضوري». يمكن للمعلمين والمسؤولين عرض الدورات أو البحث عن طالب. افتح /menu للمزيد.',
     )
 
   if (has(/\bcancel\b|الغي الخطوه|الغي العمليه|كيف بلغي/))
@@ -93,20 +93,20 @@ export function cannedReply(question: string, lang: Language): string | undefine
     )
   if (has(/\bwhat does excused mean\b|شو يعني معذور|ما معني معذور/))
     return reply(
-      'Excused means the teacher marked the absence as excused. Ashbal counts it separately from Present and Absent.',
-      'معذور يعني أن المعلم سجّل غيابك بعذر. أشبال يحسبه بشكل منفصل عن حاضر وغائب.',
+      'Excused means the teacher marked the absence as excused. The app counts it separately from Present and Absent.',
+      'معذور يعني أن المعلم سجّل غيابك بعذر. يحسبه التطبيق بشكل منفصل عن حاضر وغائب.',
     )
   if (!how && !trouble) return undefined
 
   if (has(/\b(password|passcode)\b|كلمه السر|كلمه المرور|باسورد/))
     return reply(
-      'Open /menu → My account → Profile to change your password on the Ashbal website. If you forgot it, ask an administrator for a reset. Never send your password here.',
-      'افتح /menu ثم حسابي ثم الملف الشخصي لتغيير كلمة المرور على موقع أشبال. إذا نسيتها، اطلب من المسؤول إعادة تعيينها. لا ترسل كلمة المرور هنا.',
+      'Open /menu → My account → Profile to change your password on the course site. If you forgot it, ask an administrator for a reset. Never send your password here.',
+      'افتح /menu ثم حسابي ثم الملف الشخصي لتغيير كلمة المرور على موقع الدورة. إذا نسيتها، اطلب من المسؤول إعادة تعيينها. لا ترسل كلمة المرور هنا.',
     )
   if (has(/\b(unlink|disconnect|unpair)\b|الغاء الربط|الغي الربط|فك الربط|افصل الحساب/))
     return reply(
-      'Send /unlink to disconnect this chat from Ashbal. Messages already delivered to Telegram may remain visible.',
-      'أرسل /unlink لإلغاء ربط هذه المحادثة بأشبال. قد تبقى الرسائل التي وصلت إلى تيليغرام ظاهرة.',
+      'Send /unlink to disconnect this chat from your course account. Messages already delivered to Telegram may remain visible.',
+      'أرسل /unlink لإلغاء ربط هذه المحادثة بحساب الدورة. قد تبقى الرسائل التي وصلت إلى تيليغرام ظاهرة.',
     )
   if (has(/\b(language|arabic|english)\b|اللغ[ةه]|العربي[ةه]|الانجليزي[ةه]|عربي|انكليزي/))
     return reply(
@@ -115,8 +115,8 @@ export function cannedReply(question: string, lang: Language): string | undefine
     )
   if (has(/\b(link|connect|linking)\b|ربط|اربط/))
     return reply(
-      'Send /linkaccount, open Ashbal, sign in and approve the connection. Copy the eight-digit code and send it in this same private chat within five minutes. Administrators use this browser route.',
-      'أرسل /linkaccount وافتح أشبال، ثم سجّل الدخول ووافق على الربط. انسخ الرمز المؤلف من ثمانية أرقام وأرسله في نفس المحادثة الخاصة خلال خمس دقائق. المسؤول يستخدم الربط عبر المتصفح.',
+      'Send /linkaccount, open the course site, sign in and approve the connection. Copy the eight-digit code and send it in this same private chat within five minutes. Administrators use this browser route.',
+      'أرسل /linkaccount وافتح موقع الدورة، ثم سجّل الدخول ووافق على الربط. انسخ الرمز المؤلف من ثمانية أرقام وأرسله في نفس المحادثة الخاصة خلال خمس دقائق. المسؤول يستخدم الربط عبر المتصفح.',
     )
   if (
     has(
@@ -134,8 +134,8 @@ export function cannedReply(question: string, lang: Language): string | undefine
     )
   if (has(/\b(offline|internet|browser|website)\b|بدون نت|بدون انترنت|اوفلاين|متصفح|الموقع/))
     return reply(
-      'Offline attendance and device settings are available on the Ashbal website in your browser. Reconnect to sync pending changes.',
-      'الحضور دون إنترنت وإعدادات الجهاز متاحة على موقع أشبال في المتصفح. أعد الاتصال لمزامنة التغييرات المعلّقة.',
+      'Offline attendance and device settings are available on the course site in your browser. Reconnect to sync pending changes.',
+      'الحضور دون إنترنت وإعدادات الجهاز متاحة على موقع الدورة في المتصفح. أعد الاتصال لمزامنة التغييرات المعلّقة.',
     )
   if (has(/\b(export|download|excel|report|reports)\b|تصدير|صدر|تحميل|نزل|اكسل|تقارير|تقرير/))
     return reply(
@@ -166,7 +166,11 @@ export function cannedReply(question: string, lang: Language): string | undefine
       'Open /menu → Take attendance, choose a course and date, then mark each student Present, Absent or Excused. The refreshed roll shows what was saved. Students can open My attendance to see their own record.',
       'افتح /menu ثم تسجيل الحضور، واختر الدورة والتاريخ، ثم حدّد لكل طالب حاضر أو غائب أو معذور. تظهر العلامة المحفوظة في القائمة المحدّثة. الطالب يستطيع فتح حضوري لرؤية سجله.',
     )
-  if (has(/\b(menu|help|ashbal)\b|القائم[ةه]|أشبال|مساعده/))
+  if (
+    has(
+      /\b(menu|help|ashbal|al bouti mosque youth course)\b|القائم[ةه]|اشبال|دوره الناشئه في جامع البوطي|مساعده/,
+    )
+  )
     return reply(
       'Open /menu to choose a task. Ask me how to sign in, take attendance, use courses or find a feature. Use /cancel to leave an active workflow first.',
       'افتح /menu واختر المهمة. فيك تسألني كيف تسجّل الدخول أو تسجّل الحضور أو تستخدم الدورات. استخدم /cancel للخروج من أي خطوة مفتوحة أولاً.',

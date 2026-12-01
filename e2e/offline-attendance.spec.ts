@@ -301,7 +301,9 @@ test('the full roster, attendance, notes and profile edits survive a cold offlin
   }
   await offlinePage.goto('/?page=app&view=profile')
   await expect(navigation).toBeVisible()
-  await expect(offlinePage.getByText('Connect to Ashbal to open this page.')).toBeVisible()
+  await expect(
+    offlinePage.getByText('Connect to the Al-Bouti Mosque Youth Course to open this page.'),
+  ).toBeVisible()
   await expect(offlinePage).toHaveURL(/view=profile/)
   await openUnenrolledStudent()
   const profile = offlinePage.getByRole('button', { name: 'Profile', exact: true })

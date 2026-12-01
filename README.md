@@ -1,8 +1,8 @@
-# Ashbal · أشبال
+# دورة الناشئة في جامع البوطي
 
-Ashbal is a bilingual website for Qur’an recitation courses. The public homepage introduces the course and its learning path. The private notebook gives staff a place to record attendance, keep tagged notes, and manage course progress. Students can check their own attendance by course and date.
+The Al-Bouti Mosque Youth Course website introduces the course and its learning path in Arabic and English. The private notebook gives staff a place to record attendance, keep tagged notes, and manage course progress. Students can check their own attendance by course and date.
 
-[Visit the course homepage](https://ashbal.up.railway.app/) · [Open the notebook](https://ashbal.up.railway.app/?page=app)
+[Visit the course homepage](https://albouti.up.railway.app/) · [Open the notebook](https://albouti.up.railway.app/?page=app)
 
 The site works on phones and desktops, with English and right-to-left Arabic layouts. You can install the web app on supported devices. [Installation guide](docs/pwa.md)
 
@@ -55,9 +55,9 @@ Open the notebook online once to save the authorized roster on your device. Atte
 
 ## Integrations
 
-- **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @ashbalsybot](https://t.me/ashbalsybot) · [Telegram guide](docs/telegram.md)
-- **MCP** lets a compatible client connect over Streamable HTTP with OAuth. The tools available depend on your Ashbal role and the scopes you grant. [MCP setup and tools](docs/mcp.md)
-- **Masjid Attendance** can open Ashbal in the browser and request approval to sign in with an Ashbal account. [Desktop OAuth integration](docs/attendance-app-oauth.md)
+- **Telegram** provides a private chat for checking attendance and using available notebook tools. [Open @alboutibot](https://t.me/alboutibot) · [Telegram guide](docs/telegram.md)
+- **MCP** lets a compatible client connect over Streamable HTTP with OAuth. The tools available depend on your course role and the scopes you grant. [MCP setup and tools](docs/mcp.md)
+- **Masjid Attendance** can open the notebook in the browser and request approval to sign in with a course account. [Desktop OAuth integration](docs/attendance-app-oauth.md)
 
 ## Run it locally
 

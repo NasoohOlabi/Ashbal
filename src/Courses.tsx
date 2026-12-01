@@ -1,3 +1,4 @@
+import { courseNameAr, courseNameEn } from './brand/names'
 import { WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import './course-sections.css'
@@ -556,7 +557,12 @@ export function Courses({
     pendingSaves.current += 1
     setBusy(true)
     const write = writeQueue.current.then(async () => {
-      if (offlineRef.current) throw new Error('Connect to Ashbal to save course changes.')
+      if (offlineRef.current)
+        throw new Error(
+          ar
+            ? `اتصل ب${courseNameAr} لحفظ تغييرات الدورة.`
+            : `Connect to the ${courseNameEn} to save course changes.`,
+        )
       if (!refreshOnly) await request(path, userId, body, true, edit)
     })
     writeQueue.current = write.catch(() => undefined)
@@ -786,8 +792,8 @@ export function Courses({
       {cached?.offline && (
         <p role="status">
           {ar
-            ? 'اتصل بأشبال لعرض نقاط الدورة وحفظ التغييرات.'
-            : 'Connect to Ashbal to view course points and save changes.'}
+            ? `اتصل ب${courseNameAr} لعرض نقاط الدورة وحفظ التغييرات.`
+            : `Connect to the ${courseNameEn} to view course points and save changes.`}
         </p>
       )}
       {(error || boardError) && <p role="alert">{error || boardError}</p>}
@@ -963,8 +969,8 @@ export function Courses({
           {offline ? (
             <p role="status">
               {ar
-                ? 'اتصل بأشبال لعرض حفظ الدورة.'
-                : 'Connect to Ashbal to view course memorization.'}
+                ? `اتصل ب${courseNameAr} لعرض حفظ الدورة.`
+                : `Connect to the ${courseNameEn} to view course memorization.`}
             </p>
           ) : (
             <CourseMemorization
@@ -995,7 +1001,9 @@ export function Courses({
           )}
           {offline ? (
             <p>
-              {ar ? 'اتصل بأشبال لعرض مجموعات الدورة.' : 'Connect to Ashbal to view course groups.'}
+              {ar
+                ? `اتصل ب${courseNameAr} لعرض مجموعات الدورة.`
+                : `Connect to the ${courseNameEn} to view course groups.`}
             </p>
           ) : (
             board && (

@@ -22,7 +22,7 @@ test('Settings shows the larger logo for the active theme in English and Arabic'
     ]) {
       await clickAccountAction(page, label)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-      const mark = logo.getByRole('img', { name: 'أشبال' })
+      const mark = logo.getByRole('img', { name: 'دورة الناشئة في جامع البوطي' })
       await expect(mark).toHaveAttribute('src', new RegExp(`/mark-${theme}\\.png$`))
       await expect
         .poll(() => mark.evaluate((image: HTMLImageElement) => image.naturalWidth))

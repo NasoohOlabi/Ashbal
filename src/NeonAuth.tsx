@@ -22,6 +22,7 @@ import { InvitationSetupForm } from './InvitationProfile'
 import { WorkspaceLoading } from './WorkspaceLoading'
 import type { Profile } from './ProfileMenu'
 import { AshbalLogo } from './brand/components'
+import { courseNameAr, courseNameEn } from './brand/names'
 import { AccountChoices } from './AccountChoices'
 import {
   authorizeLocalGrant,
@@ -331,7 +332,11 @@ export function NeonAuth({
         name: offlineSession.value.name,
         image: null,
         update: async () => {
-          throw new Error('Connect to Ashbal to edit your profile.')
+          throw new Error(
+            language === 'ar'
+              ? `اتصل ب${courseNameAr} لتعديل ملفك الشخصي.`
+              : `Connect to the ${courseNameEn} to edit your profile.`,
+          )
         },
       },
       cachedActions,

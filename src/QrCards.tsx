@@ -70,7 +70,7 @@ export function QrCards({
       const link = document.createElement('a')
       link.href = url
       const timestamp = new Date().toISOString().replace('T', '_').replaceAll(':', '-')
-      link.download = `ashbal-cards-${timestamp}-${part + 1}.pdf`
+      link.download = `al-bouti-mosque-youth-course-cards-${timestamp}-${part + 1}.pdf`
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {

@@ -44,10 +44,15 @@ export function createMcpHandler(
       return error(access.status === 403 ? 'Forbidden' : 'Server error', access.status)
     const { account } = accountResponse.parse(await access.json())
     const server = new McpServer(
-      { name: 'Ashbal', title: 'Ashbal attendance notebook', version: '0.1.0', websiteUrl: origin },
+      {
+        name: 'Ashbal',
+        title: 'Al-Bouti Mosque Youth Course',
+        version: '0.1.0',
+        websiteUrl: origin,
+      },
       {
         instructions:
-          'Tools follow the signed-in Ashbal account and its granted scopes. Start with get_account when available. Staff can use list_courses and find_students to resolve names to IDs. Read the selected session before syncing attendance. Reuse the same IDs, times and payloads on retries. Open private Ashbal links in a browser for setup, passwords and invitation messages.',
+          'Tools follow the signed-in course account and its granted scopes. Start with get_account when available. Staff can use list_courses and find_students to resolve names to IDs. Read the selected session before syncing attendance. Reuse the same IDs, times and payloads on retries. Open private links in a browser for setup, passwords and invitation messages.',
       },
     )
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })

@@ -83,9 +83,13 @@ test('administrator reconnects and syncs attendance from Settings', async ({ con
   const settings = page.getByRole('heading', { name: 'Settings', exact: true })
   await expect(settings).toBeVisible()
   const warning = page.locator('[data-workspace-toast][data-kind="warning"]:visible')
-  await expect(warning).toContainText('Connect to Ashbal to save administration changes.')
+  await expect(warning).toContainText(
+    'Connect to the Al-Bouti Mosque Youth Course to save administration changes.',
+  )
   await expect(
-    page.locator('main').getByText('Connect to Ashbal to save administration changes.'),
+    page
+      .locator('main')
+      .getByText('Connect to the Al-Bouti Mosque Youth Course to save administration changes.'),
   ).toHaveCount(0)
   await page.getByRole('button', { name: 'Profile', exact: true }).click()
   await page.getByRole('button', { name: 'My changes', exact: true }).click()

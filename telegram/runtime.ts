@@ -11,6 +11,10 @@ import { createAgentDelivery } from './runtime/agent-delivery'
 
 const configSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().min(1),
+  TELEGRAM_BOT_USERNAME: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9_]{4,31}$/)
+    .optional(),
   ASHBAL_ORIGIN: z.url(),
   TELEGRAM_PUBLIC_ORIGIN: z.url(),
   TELEGRAM_DB_PATH: z.string().min(1),
@@ -63,7 +67,7 @@ export function createWorker(env: Record<string, string | undefined>) {
   return {
     store,
     process,
-    fetch: createHttp(auth, () => ready),
+    fetch: createHttp(auth, () => ready, config.TELEGRAM_BOT_USERNAME),
     poll: async () => {
       let lastPrune = 0
       for (;;) {

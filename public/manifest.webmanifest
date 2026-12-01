@@ -1,6 +1,6 @@
 {
-  "name": "أشبال",
-  "short_name": "أشبال",
+  "name": "دورة الناشئة في جامع البوطي",
+  "short_name": "دورة الناشئة",
   "lang": "ar",
   "dir": "rtl",
   "id": "./",
@@ -11,7 +11,7 @@
     {
       "platform": "webapp",
       "url": "./manifest.webmanifest",
-      "id": "https://ashbal.up.railway.app/"
+      "id": "https://albouti.up.railway.app/"
     }
   ],
   "theme_color": "#393d28",

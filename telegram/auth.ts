@@ -79,7 +79,7 @@ export class Auth {
           signal: AbortSignal.timeout(15_000),
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            client_name: 'Ashbal Telegram',
+            client_name: 'Al-Bouti Mosque Youth Course on Telegram',
             redirect_uris: [this.redirect],
             token_endpoint_auth_method: 'none',
             grant_types: ['authorization_code', 'refresh_token'],

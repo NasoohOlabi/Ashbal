@@ -1,6 +1,6 @@
 # Halaqa verification features
 
-Check the **أشبال** wordmark and calligraphy on desktop and mobile home and sign-in pages. In the signed-in workspace header, check the larger, standalone calligraphy and confirm the profile theme controls swap the light and dark images. `e2e/theme.spec.ts` checks the Settings header in English and Arabic. `e2e/mobile.spec.ts` checks navigation at a short landscape height. Verify the browser favicon and PWA icons.
+Check **دورة الناشئة في جامع البوطي** and the mosque calligraphy on the wide homepage, and the compact course name in the sign-in header and on the narrow homepage. In the signed-in workspace header, check the standalone calligraphy and confirm the profile theme controls swap the light and dark images. `e2e/theme.spec.ts` checks the Settings header in English and Arabic. `e2e/mobile.spec.ts` checks navigation at a short landscape height. Verify the browser favicon and PWA icons.
 
 The public homepage, sign-in and notebook screens have no development-release banner. `e2e/home.spec.ts` checks its absence in English/Arabic across page transitions and mobile overflow.
 

@@ -933,5 +933,5 @@ fn denied(lang: Language) -> &'static str {
 }
 
 fn unsupported(lang: Language) -> &'static str {
-    lang.text("I can help with Ashbal questions. For other requests, please ask your teacher. Use /menu to open Ashbal.", "فيني ساعدك بأسئلة أشبال. للطلبات الثانية اسأل معلمك، واستخدم /menu لفتح القائمة.")
+    lang.text("I can help with questions about the app. For other requests, please ask your teacher. Use /menu to open your notebook.", "فيني ساعدك بأسئلة عن التطبيق. للطلبات الثانية اسأل معلمك، واستخدم /menu لفتح القائمة.")
 }

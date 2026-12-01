@@ -214,6 +214,13 @@
 }
 .ashbal-site .workspace-loading .loading-brand .ashbal-logo {
   color: white;
+  font-size: 1rem;
+  line-height: 1.2;
+  gap: 0.35rem;
+}
+.workspace-loading aside .ashbal-mark {
+  width: 2.5rem;
+  height: 2.5rem;
 }
 .loading-mobile-brand,
 .loading-mobile-nav {
@@ -299,12 +306,21 @@
     max-inline-size: 7rem;
   }
   .ashbal-site .workspace-auth-header .ashbal-logo {
-    gap: 0.375rem;
-    font-size: 1.625rem;
+    flex-direction: column;
+    gap: 0;
+    max-width: 4.75rem;
+    min-width: 0;
+    font-size: 0.75rem;
+    line-height: 1.15;
+    text-align: center;
+  }
+  .workspace-auth-header .ashbal-logo .brand-name-compact {
+    display: block;
+    max-width: 100%;
   }
   .workspace-auth-header .ashbal-mark {
-    width: 2rem;
-    height: 2rem;
+    width: 1.75rem;
+    height: 1.75rem;
   }
 }
 .workspace-topline .language-switch {

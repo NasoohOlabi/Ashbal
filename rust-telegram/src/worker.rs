@@ -41,9 +41,11 @@ use crate::{
 const PHONE_TTL: i64 = 5 * 60 * 1000;
 const BUTTON_TTL: i64 = 15 * 60 * 1000;
 const LINK_PAGE: &str = include_str!("link.html");
+const DEFAULT_BOT_USERNAME: &str = "ashbalsybot";
 
 pub struct Config {
     token: String,
+    bot_username: String,
     origin: Url,
     public: Url,
     path: PathBuf,
@@ -91,8 +93,16 @@ impl Config {
             Some("0") | None => false,
             Some(_) => return Err("invalid TELEGRAM_LANGGRAPH_ENABLED".into()),
         };
+        let bot_username = match std::env::var("TELEGRAM_BOT_USERNAME") {
+            Ok(value) if regex::Regex::new(r"\A[A-Za-z][A-Za-z0-9_]{4,31}\z")?.is_match(&value) => {
+                value
+            }
+            Err(std::env::VarError::NotPresent) => DEFAULT_BOT_USERNAME.into(),
+            _ => return Err("invalid TELEGRAM_BOT_USERNAME".into()),
+        };
         Ok(Self {
             token: required("TELEGRAM_BOT_TOKEN")?,
+            bot_username,
             origin: origin("ASHBAL_ORIGIN")?,
             public: origin("TELEGRAM_PUBLIC_ORIGIN")?,
             path: required("TELEGRAM_DB_PATH")?.into(),
@@ -107,6 +117,7 @@ impl Config {
 #[derive(Clone)]
 pub struct Worker {
     telegram: Telegram,
+    bot_username: String,
     auth: Arc<Auth>,
     assistant: Arc<HelpModel>,
     agent: Option<Arc<Agent>>,
@@ -209,6 +220,7 @@ impl Worker {
         let auth = Auth::new(store, config.origin, config.public, config.worker_secret)?;
         Ok(Self {
             telegram,
+            bot_username: config.bot_username,
             auth: Arc::new(auth),
             assistant: Arc::new(HelpModel::from_env()?),
             agent: config
@@ -249,6 +261,7 @@ impl Worker {
             .fallback(|| async { (StatusCode::NOT_FOUND, "Not found") })
             .with_state(HttpState {
                 auth: self.auth.clone(),
+                bot_username: self.bot_username.clone(),
                 ready,
             })
     }
@@ -416,8 +429,8 @@ impl Worker {
             url,
         )]]);
         self.telegram.send_message(chat.id, lang.text(
-            "Open Ashbal in your browser, sign in and approve the link, then paste the eight-digit code here.",
-            "افتح أشبال في المتصفح، وسجّل الدخول ووافق على الربط، ثم أرسل الرمز المكوّن من ثمانية أرقام هنا."
+            "Open the course site in your browser, sign in and approve the link, then paste the eight-digit code here.",
+            "افتح موقع الدورة في المتصفح، وسجّل الدخول ووافق على الربط، ثم أرسل الرمز المكوّن من ثمانية أرقام هنا."
         ), Some(keyboard.into())).await?;
         Ok(())
     }
@@ -732,7 +745,7 @@ impl Worker {
                 } else {
                     lang.text(
                         "Type a question directly for help. Administrators may review assistant questions and replies for three days; leave out personal information.",
-                        "اكتب سؤالك مباشرة للمساعدة. يمكن لمسؤولي أشبال مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك.",
+                        "اكتب سؤالك مباشرة للمساعدة. يمكن لمسؤولي الدورة مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك.",
                     )
                 };
                 self.say(chat, format!("{commands} {help}")).await
@@ -846,8 +859,8 @@ impl Worker {
                         .say(
                             chat,
                             lang.text(
-                                "The assistant is unavailable. Use /menu to open Ashbal.",
-                                "المساعد غير متاح الآن. استخدم /menu لفتح أشبال.",
+                                "The assistant is unavailable. Use /menu to open your notebook.",
+                                "المساعد غير متاح الآن. استخدم /menu لفتح دفترك.",
                             ),
                         )
                         .await;
@@ -1027,8 +1040,8 @@ impl Worker {
                     .is_some_and(|error| error.0 == StatusCode::FORBIDDEN) =>
             {
                 return self.phone_issue(chat, lang,
-                    "Phone sign-in couldn’t match this number. Students can check their roster number. Teachers can check their verified Ashbal sign-in number.",
-                    "تعذّر العثور على رقم مطابق لتسجيل الدخول. يمكن للطلاب التحقّق من رقمهم في قائمة الطلاب، وللمعلمين التحقّق من رقم تسجيل الدخول المؤكّد في أشبال.",
+                    "Phone sign-in couldn’t match this number. Students can check their roster number. Teachers can check their verified sign-in number.",
+                    "تعذّر العثور على رقم مطابق لتسجيل الدخول. يمكن للطلاب التحقّق من رقمهم في قائمة الطلاب، وللمعلمين التحقّق من رقم تسجيل الدخول المؤكّد.",
                 ).await;
             }
             Err(_) => {
@@ -1120,6 +1133,7 @@ pub(crate) fn normalize_phone(text: &str, contact: bool) -> Option<String> {
 #[derive(Clone)]
 struct HttpState {
     auth: Arc<Auth>,
+    bot_username: String,
     ready: Arc<AtomicBool>,
 }
 
@@ -1170,7 +1184,9 @@ async fn callback(
                     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
                     (header::CONTENT_SECURITY_POLICY, &policy),
                 ],
-                LINK_PAGE.replace("ASHBAL_CONFIRMATION_CODE", &code),
+                LINK_PAGE
+                    .replace("ASHBAL_CONFIRMATION_CODE", &code)
+                    .replace("TELEGRAM_LINK_USERNAME", &state.bot_username),
             )
                 .into_response();
         }

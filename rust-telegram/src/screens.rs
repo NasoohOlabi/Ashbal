@@ -303,8 +303,8 @@ pub(crate) async fn render(
                 );
                 screen.text.push('\n');
                 screen.text.push_str(lang.text(
-                    "Finish setting up your Ashbal account to open your notebook.",
-                    "أكمل إعداد حسابك في أشبال لفتح دفترك.",
+                    "Finish setting up your course account to open your notebook.",
+                    "أكمل إعداد حساب الدورة لفتح دفترك.",
                 ));
                 return Ok(screen);
             }

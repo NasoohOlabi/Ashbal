@@ -164,6 +164,7 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   const manifest = z
     .object({
       name: z.string(),
+      short_name: z.string(),
       scope: z.string(),
       id: z.string(),
       start_url: z.string(),
@@ -176,7 +177,8 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
       icons: z.array(z.object({ src: z.string(), sizes: z.string(), purpose: z.string() })),
     })
     .parse(await response.json())
-  expect(manifest.name).toBe('أشبال')
+  expect(manifest.name).toBe('دورة الناشئة في جامع البوطي')
+  expect(manifest.short_name).toBe('دورة الناشئة')
   expect(manifest.id).toBe('./')
   expect(new URL(manifest.start_url, origin + prefix + 'manifest.webmanifest').href).toBe(
     origin + prefix + '?page=app',
@@ -188,7 +190,7 @@ test('repository-scoped PWA installs its real manifest and opens the public shel
   expect(manifest.related_applications).toContainEqual({
     platform: 'webapp',
     url: './manifest.webmanifest',
-    id: 'https://ashbal.up.railway.app/',
+    id: 'https://albouti.up.railway.app/',
   })
   for (const icon of manifest.icons) {
     const size = Number(icon.sizes.split('x')[0])
@@ -457,7 +459,9 @@ for (const outcome of ['empty', 'rejected', 'unrelated']) {
       })
     }, outcome)
     await openInEnglish(page)
-    await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
+    await page
+      .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+      .click()
     await expect(page.getByRole('button', { name: 'Close install help' })).toBeVisible()
   })
 }
@@ -479,12 +483,16 @@ test('install button uses the Web Install API without a deferred prompt and hand
   })
   await openInEnglish(page)
   const installStatus = page.locator('.install-strip').getByRole('status')
-  await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+    .click()
   await expect(page.locator('html')).toHaveAttribute('data-install-calls', '1')
   await expect(page.locator('html')).toHaveAttribute('data-install-activation', 'true')
   await expect(installStatus).toContainText('canceled or could not complete')
   await expect(page.getByRole('button', { name: 'Close install help' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+    .click()
   await expect(page.locator('html')).toHaveAttribute('data-install-calls', '2')
   await expect(installStatus).toContainText('installed or opened')
 })
@@ -509,13 +517,15 @@ test('install button calls the deferred native prompt once and localizes dismiss
     })
     window.dispatchEvent(event)
   })
-  await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+    .click()
   await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
   const installStatus = page.locator('.install-strip').getByRole('status')
   await expect(installStatus).toContainText('dismissed')
   await page.getByRole('button', { name: 'العربية', exact: true }).click()
   await expect(installStatus).toContainText('تم إغلاق طلب التثبيت.')
-  await page.getByRole('button', { name: 'تثبيت أشبال', exact: true }).click()
+  await page.getByRole('button', { name: 'تثبيت دورة الناشئة', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
   await expect(page.getByRole('button', { name: 'إغلاق إرشادات التثبيت' })).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')))
@@ -532,7 +542,9 @@ test('phone install help preserves language and is hidden when already standalon
   })
   await page.setViewportSize({ width: 320, height: 568 })
   await openInEnglish(page)
-  await page.getByRole('button', { name: 'Install Ashbal', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+    .click()
   await expect(page.locator('.install-guidance')).toContainText(
     'In Safari, tap Share, then Add to Home Screen.',
   )

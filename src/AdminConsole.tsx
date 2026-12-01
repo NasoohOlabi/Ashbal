@@ -1,3 +1,4 @@
+import { courseNameAr, courseNameEn } from './brand/names'
 import { QrCards } from './QrCards'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { InviteAccounts } from './InviteAccounts'
@@ -83,8 +84,8 @@ export function AdminConsole({
   const hasChanges = ledger.offlinePendingCount > 0
   const offline = Boolean(cached)
   const connectionRequired = ar
-    ? 'اتصل بأشبال لحفظ تغييرات الإدارة.'
-    : 'Connect to Ashbal to save administration changes.'
+    ? `اتصل ب${courseNameAr} لحفظ تغييرات الإدارة.`
+    : `Connect to the ${courseNameEn} to save administration changes.`
   const [busy, setBusy] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [inviteSending, setInviteSending] = useState(false)
@@ -942,7 +943,7 @@ function PasswordResetMessage({
         : 'Phone unavailable'
   const text = ar
     ? `مرحباً ${name}?\nتمت إعادة تعيين كلمة المرور.\n${url}\nرقم الهاتف: ${phone}\nكلمة المرور المؤقتة: ${credentials.temporaryPassword}`
-    : `Hello ${name},\nYour Ashbal password has been reset.\n${url}\nPhone: ${phone}\nTemporary password: ${credentials.temporaryPassword}`
+    : `Hello ${name},\nYour password for the ${courseNameEn} has been reset.\n${url}\nPhone: ${phone}\nTemporary password: ${credentials.temporaryPassword}`
   async function copy() {
     try {
       await navigator.clipboard.writeText(text)

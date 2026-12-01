@@ -7,6 +7,7 @@ import { InstallApp } from './InstallApp'
 import { AppUpdate } from './AppUpdate'
 import { WorkspaceLoading } from './WorkspaceLoading'
 import { WorkspaceToastProvider } from './WorkspaceToasts'
+import { courseNameAr, courseNameEn } from './brand/names'
 
 const Workspace = lazy(() => import('./Workspace'))
 
@@ -28,15 +29,17 @@ function AppContent() {
   const { language, t } = useLanguage()
   const query = useQueryState()
   useEffect(() => {
-    document.title =
-      query.page === 'home'
-        ? language === 'ar'
-          ? 'أشبال · دورة تلاوة القرآن'
-          : 'Ashbal · Quran recitation course'
-        : language === 'ar'
-          ? 'أشبال'
-          : 'Ashbal'
-  }, [language, query.page])
+    const ar = language === 'ar'
+    document.title = ar ? courseNameAr : courseNameEn
+    document
+      .querySelector('meta[name="description"]')
+      ?.setAttribute(
+        'content',
+        ar
+          ? 'تعرّف على دورة الناشئة في جامع البوطي لتلاوة القرآن ومحاورها. يمكن للطلاب والمعلمين تسجيل الدخول إلى التطبيق.'
+          : 'Learn about the Al-Bouti Mosque Youth Course and its outline. Students and teachers can sign in to the app.',
+      )
+  }, [language])
   if (query.page === 'home')
     return (
       <>

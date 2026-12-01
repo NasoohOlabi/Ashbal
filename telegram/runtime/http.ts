@@ -1,7 +1,11 @@
 import type { Auth } from '../auth'
 import { linkPage, linkPageScriptHash, linkPageStyleHash } from './linkPage'
 
-export function createHttp(auth: Pick<Auth, 'callback'>, isReady: () => boolean) {
+export function createHttp(
+  auth: Pick<Auth, 'callback'>,
+  isReady: () => boolean,
+  botUsername = 'ashbalsybot',
+) {
   return async (request: Request) => {
     const url = new URL(request.url)
     if (url.pathname === '/health')
@@ -10,7 +14,7 @@ export function createHttp(auth: Pick<Auth, 'callback'>, isReady: () => boolean)
       return new Response('Not found', { status: 404 })
     try {
       const code = await auth.callback(url)
-      return new Response(linkPage(code), {
+      return new Response(linkPage(code, botUsername), {
         headers: {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'no-store',

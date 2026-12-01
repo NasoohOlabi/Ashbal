@@ -17,11 +17,14 @@
 .install-button,
 .install-close {
   min-height: 44px;
+  max-width: 100%;
   padding-inline: 0.75rem;
   font-size: 1rem;
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 0.2em;
+  white-space: normal;
+  text-wrap: balance;
   cursor: pointer;
 }
 

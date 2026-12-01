@@ -1,10 +1,16 @@
 import { brandAsset } from './assets'
+import { courseNameAr, courseNameArCompact } from './names'
 
 export function AshbalLogo({ markOnly = false }: { markOnly?: boolean }) {
-  const alt = markOnly ? 'أشبال' : ''
+  const alt = markOnly ? courseNameAr : ''
   return (
     <span className="ashbal-logo" lang="ar" dir="rtl">
-      {!markOnly && <span>أشبال</span>}
+      {!markOnly && (
+        <>
+          <span className="brand-name-full">{courseNameAr}</span>
+          <span className="brand-name-compact">{courseNameArCompact}</span>
+        </>
+      )}
       <img
         className="ashbal-mark ashbal-mark-light"
         src={brandAsset('mark-light.png')}

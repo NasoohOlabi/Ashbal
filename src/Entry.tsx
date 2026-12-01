@@ -5,9 +5,12 @@ import { LanguageProvider } from './i18n'
 import { QrStation } from './QrScanner'
 import { sanitizedSearch } from './queryState'
 
-const DraftGallery = lazy(() =>
-  import('./design-drafts/Gallery').then(({ DraftGallery }) => ({ default: DraftGallery })),
-)
+const DraftGallery =
+  import.meta.env.MODE === 'production'
+    ? null
+    : lazy(() =>
+        import('./design-drafts/Gallery').then(({ DraftGallery }) => ({ default: DraftGallery })),
+      )
 
 const entryQuery = new URLSearchParams(window.location.search)
 const design = z.enum(['a', 'b']).safeParse(entryQuery.get('design')).data
@@ -38,12 +41,12 @@ export function ApplicationEntry() {
         <QrStation />
       </LanguageProvider>
     )
-  if (!design) return <App />
+  if (import.meta.env.MODE === 'production' || !design || !DraftGallery) return <App />
   return (
     <Suspense
       fallback={
         <p role="status" lang="ar" dir="rtl">
-          جارٍ تحميل مسودات أشبال…
+          جارٍ تحميل مسودات التصميم…
         </p>
       }
     >

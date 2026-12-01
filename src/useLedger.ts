@@ -1,3 +1,4 @@
+import { courseNameAr, courseNameEn } from './brand/names'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import {
@@ -871,7 +872,9 @@ export function useLedger(
         !(await getOfflineSnapshot(neonUserId, cacheKey))?.notebook
       )
         throw new Error(
-          'Connect to Ashbal once to prepare this student profile for offline editing.',
+          language === 'ar'
+            ? `اتصل ب${courseNameAr} مرة واحدة لتجهيز ملف هذا الطالب للتعديل دون اتصال.`
+            : `Connect to the ${courseNameEn} once to prepare this student profile for offline editing.`,
         )
       await withPendingLocks(key, async () => {
         if (!isCurrent() || (!localGrant(neonUserId) && offlineAccess()?.userId !== neonUserId))
