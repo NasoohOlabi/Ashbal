@@ -3401,6 +3401,12 @@ At 07:40 Asia/Damascus, the local release run passed 336 browser cases and timed
 
 At 07:56 Asia/Damascus, CI and a local audit reported a newly published advisory for `cross-spawn` 7.0.6. The PR first passed CI with 7.1.0. At 08:04, it adopted the 7.1.2 resolution from `main`. The frozen install resolved one copy of 7.1.2, and the full and production dependency audits passed. [GitHub advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
 
+## 2026-12-01 07:28 Asia/Damascus (UTC+03:00) - Rank dawn attendance ties by average arrival
+
+The owner reported that the latest arrival could outweigh several earlier arrivals. The dawn PDF and ranking endpoints now break equal Present counts by average Damascus arrival time. Each Present day contributes at most one time from its earliest surviving same-day mark. Attendance recorded later still counts toward the Present total.
+
+On disposable PostgreSQL, the original query put the student who arrived earlier on the final day first. The revised query put the student with the earlier average first. The Rust regression verified both roster scopes and included a repeat mark. The local release suite passed 338 browser tests before integrating the Android date change. After integrating the homepage trend, all 51 Rust web tests passed, including the shared fixture for ranking order and daily counts. The delivery PR tracks the combined checks and Railway rollout. Live signed-in PDF export requires a separate check.
+
 ## 2026-12-01 07:34 Asia/Damascus (UTC+03:00) - Put the attendance trend on the homepage
 
 The owner asked for arrows showing date and trend direction and requested that the daily chart take the place of the tied horse race. The homepage now charts aggregate Present counts for رجال الفجر across the active roster. It shows only dates with a positive count. The shared chart connects the bars, labels the direction of time, and mirrors both arrows in Arabic. The horse artwork and ranking endpoints remain available for reuse.
