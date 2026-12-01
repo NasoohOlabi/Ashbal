@@ -3474,3 +3474,11 @@ Ten focused homepage checks passed, including English keyboard selection, Arabic
 ## 2026-12-01 11:27 Asia/Damascus (UTC+03:00) - Correct the Arabic Dawn attendance label
 
 The owner asked for `فقدنا X` at earlier stops. The Arabic label uses that wording with the localized count. Four focused desktop and phone browser checks passed, including an exact `فقدنا ١` assertion with synthetic data. The delivery PR tracks production verification.
+
+## 2026-12-01 11:50 Asia/Damascus (UTC+03:00) - Refresh signed-in homepage assets after deployment
+
+The owner reported stale pages after deployment and asked for an end-to-end fixture and a before/after benchmark. The approved signed-in homepage now shares the existing authenticated Socket.IO connection. Reconnection checks for an updated service worker, and the homepage refreshes after activation. The workspace keeps its draft protection, and anonymous visits use the browser's regular update checks. Agent routing now specifies Grok 4.7 and GPT-6.2 Sol with high or medium reasoning.
+
+`bun run verify` passed. The baseline regression fails because the signed-in homepage never opens a socket. The candidate passed the deployment, same-version reconnect and anonymous cases twice each on desktop Chromium and an emulated phone. The full browser gate passed 355 cases with nine existing skips. The worker-upgrade test preserved an unsaved notebook note on both profiles.
+
+In two sets of three loopback pairs, the baseline stayed stale in every 15-second window. The final candidate refreshed in a 4.66-second median. Both builds made zero idle HTTP requests over each 35-second sample. Candidate warm opens added one WebSocket handshake, with one heartbeat ping/pong during idle. The full Docker baseline could not build after crates.io timed out fetching `elliptic-curve`, so these measurements cover browser behavior and request counts. The PR tracks required CI and Railway delivery.

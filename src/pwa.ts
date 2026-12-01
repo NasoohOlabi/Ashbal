@@ -1,5 +1,7 @@
 let updateAvailable = false
 let initialized = false
+let registration: ServiceWorkerRegistration | undefined
+let checking = false
 const listeners = new Set<() => void>()
 
 function markUpdateAvailable() {
@@ -17,8 +19,24 @@ export function hasActivatedPwaUpdate() {
   return updateAvailable
 }
 
+export function supportsPwaUpdates() {
+  return import.meta.env.PROD && 'serviceWorker' in navigator
+}
+
+export function checkForPwaUpdate() {
+  if (!registration || checking || document.visibilityState !== 'visible' || !navigator.onLine)
+    return
+  checking = true
+  void registration
+    .update()
+    .catch(() => {})
+    .finally(() => {
+      checking = false
+    })
+}
+
 export function registerPwa() {
-  if (initialized || !import.meta.env.PROD || !('serviceWorker' in navigator)) return
+  if (initialized || !supportsPwaUpdates()) return
   initialized = true
   const hadController = !!navigator.serviceWorker.controller
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -26,25 +44,22 @@ export function registerPwa() {
   })
   void navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}sw.js`)
-    .then((registration) => {
-      const checkForUpdates = () => {
-        if (document.visibilityState === 'visible' && navigator.onLine) {
-          void registration.update().catch(() => {})
-        }
-      }
-      document.addEventListener('visibilitychange', checkForUpdates)
-      window.setInterval(checkForUpdates, 60 * 60 * 1000)
+    .then((registered) => {
+      registration = registered
+      document.addEventListener('visibilitychange', checkForPwaUpdate)
+      window.addEventListener('online', checkForPwaUpdate)
+      window.setInterval(checkForPwaUpdate, 60 * 60 * 1000)
       if (!hadController) {
-        let active = registration.active
+        let active = registered.active
         const watchInstalling = () => {
-          const worker = registration.installing
+          const worker = registered.installing
           worker?.addEventListener('statechange', () => {
             if (worker.state !== 'activated') return
             if (active && active !== worker) markUpdateAvailable()
             active = worker
           })
         }
-        registration.addEventListener('updatefound', watchInstalling)
+        registered.addEventListener('updatefound', watchInstalling)
         watchInstalling()
       }
     })
