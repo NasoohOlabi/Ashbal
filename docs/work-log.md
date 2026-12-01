@@ -3399,7 +3399,7 @@ The owner reported a repeat-download prompt and an English filename on the Arabi
 
 At 07:40 Asia/Damascus, the local release run passed 336 browser cases and timed out twice in the service-worker update test. Its synthetic signed-in session can change the homepage button from Sign in to Go to app before the test clicks. Accept either label and continue checking that both worker updates preserve the draft. The desktop and mobile cases passed on rerun. The history scan and dependency audit also passed.
 
-At 07:56 Asia/Damascus, CI and a local audit reported a newly published advisory for `cross-spawn` 7.0.6. Updated the lockfile to 7.1.0, which satisfies the MCP SDK's existing range. The frozen install resolved one copy of 7.1.0. The full and production dependency audits passed. [GitHub advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+At 07:56 Asia/Damascus, CI and a local audit reported a newly published advisory for `cross-spawn` 7.0.6. The PR first passed CI with 7.1.0. At 08:04, it adopted the 7.1.2 resolution from `main`. The frozen install resolved one copy of 7.1.2, and the full and production dependency audits passed. [GitHub advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
 
 ## 2026-12-01 07:34 Asia/Damascus (UTC+03:00) - Put the attendance trend on the homepage
 
@@ -3408,3 +3408,9 @@ The owner asked for arrows showing date and trend direction and requested that t
 `bun run verify` and 48 focused homepage, Summary, and offline browser cases passed. Four additional cases verified rising and falling arrows and narrow-screen placement after adding an arrow near the first bar. The disposable PostgreSQL fixture and native HTTP probe passed, including correction projection, legacy marks, zero omission, active roster scope and the aggregate-only response. Both Node/Rust parity cases passed with local worker threads and an extended timeout after the Windows debug build exceeded the default limit. The delivery PR tracks the full release gate and Railway rollout. Browser evidence used synthetic data on emulated screens.
 
 The full local release gate passed with 336 browser cases and eight skips before integrating the Android date-picker fix from `main`. Both work-log entries were retained.
+
+## 2026-12-01 07:56 Asia/Damascus (UTC+03:00) - Update cross-spawn for the homepage rollout
+
+The homepage trend merged as `9417681`. The post-merge audit detected `cross-spawn` 7.0.6 under the MCP SDK and held the Railway deployment. The Bun lockfile now resolves 7.1.2 within the SDK's existing range. [Upstream security release](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.0)
+
+The frozen install, `bun why cross-spawn` and local `bun run security:audit` confirmed the updated resolution and a clean local report. The follow-up PR tracks GitHub validation and the Railway rollout.
