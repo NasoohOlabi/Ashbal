@@ -3385,8 +3385,14 @@ The owner asked for an attendance trend that shows only days with attendance. Th
 
 `bun run verify` and the focused synthetic Summary suite passed. The browser cases covered corrected and legacy marks, zero counts, course switching, and English and Arabic at desktop and 320px phone widths. A geometry assertion checks that the bar heights match Present counts under the production content security policy. The delivery PR tracks the full release gate and Railway rollout. Live signed-in use and physical phones require separate verification.
 
+## 2026-12-01 07:19 Asia/Damascus (UTC+03:00) - Clear the attendance date chevron on Android
+
+The owner showed that the deployed Arabic phone layout still painted the native chevron over the first date digit. Chromium's picker-only renderer paints the chevron at the inline end of the field. The date value now reserves space on that side, and search yields the width.
+
+The 390px Arabic Chromium regression reproduced a 3px gap on the deployed build and passed after the local change. It also checked that selecting a new date updates the session URL. All 15 focused attendance browser cases passed using synthetic data, with one desktop skip. Physical phone verification is pending. The delivery PR tracks release checks and Railway rollout.
+
 ## 2026-12-01 07:28 Asia/Damascus (UTC+03:00) - Rank dawn attendance ties by average arrival
 
 The owner reported that the latest arrival could outweigh several earlier arrivals. The dawn PDF and homepage ranking now break equal Present counts by average Damascus arrival time. Each Present day contributes at most one time from its earliest surviving same-day mark. Attendance recorded later still counts toward the Present total.
 
-On disposable PostgreSQL, the original query put the student who arrived earlier on the final day first. The revised query put the student with the earlier average first. The Rust regression verified both roster scopes and included a repeat mark. The delivery PR tracks release checks and Railway rollout. Live signed-in PDF export requires a separate check.
+On disposable PostgreSQL, the original query put the student who arrived earlier on the final day first. The revised query put the student with the earlier average first. The Rust regression verified both roster scopes and included a repeat mark. The local release suite passed 338 browser tests before integrating the Android date change. The delivery PR tracks the combined checks and Railway rollout. Live signed-in PDF export requires a separate check.
