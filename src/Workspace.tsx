@@ -13,7 +13,12 @@ import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
+import {
+  attendanceStudentName,
+  matchesText,
+  studentDisplayName,
+  withNameQualifier,
+} from './studentSearch'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import {
@@ -1490,7 +1495,7 @@ function StudentDetails({
                 className="primary inline-flex min-h-11 items-center gap-2"
                 onClick={() =>
                   navigateNotebook('attendance', courseId, {
-                    q: administrator ? '' : studentDisplayName(student),
+                    q: administrator ? '' : attendanceStudentName(student),
                     group: '',
                     student: '',
                   })
@@ -1855,7 +1860,10 @@ function AttendanceView({
   const teacherName = (student: Student) => teacherNames.get(student.studentId) ?? ''
   const showGroupName = candidates.some(studentGroup)
   const showTeacher = candidates.some(teacherName)
-  const rank = useMemo(() => createStudentSearch(candidates), [candidates])
+  const rank = useMemo(
+    () => createStudentSearch(candidates, { displayName: attendanceStudentName }),
+    [candidates],
+  )
   const counts = useMemo(() => {
     const days = new Set<string>()
     for (const { value } of projected.attendance) if (value.date < date) days.add(value.date)
@@ -1871,7 +1879,7 @@ function AttendanceView({
     [rank, query.q, preference, counts],
   )
   const attendanceTable = useDataTable('attendance', matches, [
-    { id: 'student', label: t('Student'), value: studentDisplayName },
+    { id: 'student', label: t('Student'), value: attendanceStudentName },
     ...(showGroupName
       ? [
           {
@@ -1954,7 +1962,7 @@ function AttendanceView({
   })
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
-    name: studentDisplayName(student),
+    name: attendanceStudentName(student),
     groupName: studentGroup(student),
     teacherName: teacherName(student),
     saved:
@@ -2131,7 +2139,7 @@ function AttendanceView({
                 const student = visible.find((item) => item.studentId === id)
                 if (record && student) learning.select(id)
                 if (record && student) {
-                  setCorrection({ id: record.event.id, name: studentDisplayName(student) })
+                  setCorrection({ id: record.event.id, name: attendanceStudentName(student) })
                   correctionDialog.current?.showModal()
                 }
               }}

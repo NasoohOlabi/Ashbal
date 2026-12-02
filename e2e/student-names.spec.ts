@@ -12,17 +12,22 @@ test('student creation preserves the draft and qualifies only colliding names', 
     (language) => localStorage.setItem('halaqa-language-preference', language),
     label('en', 'ar'),
   )
-  const firstName = label('Synthetic', 'طالب')
-  const lastName = label('Family', 'تجريبي')
-  const fatherName = label('Parent', 'والد')
+  const firstName = label('Synthetic', 'عبد النور')
+  const lastName = label('Sample Family', 'آل المثال')
+  const fatherName = label('Sample Parent', 'أبو المثال')
   const name = `${firstName} ${lastName}`
   const unique = label('Unique', 'مختلف')
+  const legacyFirst = label('Legacy', 'قديم')
+  const legacyLast = label('Example', 'تجريبي')
+  const legacyFather = label('Older Parent', 'والد قديم')
+  const legacyName = `${legacyFirst} ${legacyLast} (${legacyFather})`
   const unshownFather = label('Unshown Parent', 'اسم أب مخفي')
   const { students, enrollments } = await mockSyntheticNotebook(page, {
-    names: [name, `${unique} ${lastName}`],
+    names: [name, `${unique} ${lastName}`, legacyName],
     studentDetails: [
       { firstName, lastName, birthYear: 2010 },
       { firstName: unique, lastName },
+      { firstName: legacyName, lastName: '' },
     ],
   })
   const fathers = new Map([
@@ -117,13 +122,28 @@ test('student creation preserves the draft and qualifies only colliding names', 
   expect(new Set(calls).size).toBe(1)
   const studentId = calls[0]
   const display = `${name} (${fatherName}, 2011)`
+  const attendanceName = `${firstName} ${fatherName} ${lastName}`
   await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
   const attendance = page.getByRole('region', { name: label('Attendance list', 'قائمة الحضور') })
-  await expect(attendance.getByRole('button', { name: display, exact: true })).toBeVisible()
-  await expect(attendance.getByText(`${name} (${fatherName}, 2010)`, { exact: true })).toBeVisible()
+  const student = attendance.getByRole('button', { name: `${attendanceName}, 2011`, exact: true })
+  await expect(student).toBeVisible()
+  await expect(attendance.getByText(`${attendanceName}, 2010`, { exact: true })).toBeVisible()
   await expect(attendance.getByText(`${unique} ${lastName}`, { exact: true })).toBeVisible()
   await expect(attendance.getByText(unshownFather, { exact: false })).toHaveCount(0)
-  await attendance.getByRole('button', { name: display, exact: true }).click()
+  await expect(
+    attendance.getByRole('button', {
+      name: `${legacyFirst} ${legacyFather} ${legacyLast}`,
+      exact: true,
+    }),
+  ).toBeVisible()
+  await expect(attendance.getByText(legacyName, { exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  const search = page.getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
+  await search.fill(`${attendanceName}, 2011`)
+  await expect(attendance.getByText(`${attendanceName}, 2010`, { exact: true })).toHaveCount(0)
+  await search.fill(display)
+  await expect(student).toBeVisible()
+  await student.click()
   await expect(page.locator('.student-detail-name')).toHaveText(display)
   await expect(page).toHaveURL(new RegExp(`student=${studentId}`))
   await page.goto('/?page=app&tab=roster&course=all')
