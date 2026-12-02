@@ -10,6 +10,8 @@ Sign in to open the dashboard. Use **Take attendance** and choose an open course
 
 ## Driving it with Playwright
 
+As an online Administrator, open today's session for an open course and use the localized **Add student** icon beside the Attendance heading. At 320px and on desktop, verify the 44px target and no horizontal overflow in English and Arabic. Cancel from the standard student form and check that the prior search returns. Reopen, reload the form, and submit a new student. Simulate a lost save response and check that retry uses the same IDs and date, returns to the selected session and displays **Present** after reload. The icon is available only in today's open course session. Run `e2e/quick-attendance.spec.ts`. On disposable PostgreSQL, the Rust parity suite verifies that a rejected save leaves no student or event, concurrent retries leave one mark, and replay preserves later edits.
+
 Use two students with the same name to verify Session displays qualifiers and opens the correct Student information record. Verify a unique name keeps its ordinary label. Run `e2e/student-names.spec.ts` for the English and Arabic paths.
 
 Verify Session and Course summary open without the shared Attendance & notes header and student count. Each tab uses its panel title as the page heading.

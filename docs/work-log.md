@@ -3554,3 +3554,9 @@ The production image reproduced the stalled Save in the pages, manual points and
 `bun run verify` passed. The desktop run also reproduced the pages form stall. Its Present mark missed the one-second pending confirmation, survived the offline reopen and produced one server event after retrying the same payload.
 
 `bun run verify:release` passed with 357 browser tests and nine skips. The offline benchmark retains the network cut until each browser context closes, checks the initial state of enrollment and receipt controls, and requires a successful post-reconnect write alongside the independent readback.
+
+## 2026-12-02 08:24 Asia/Damascus (UTC+03:00) - Add students from attendance
+
+The owner asked to register a new arrival while taking attendance. The **Add student** icon on today's open course session opens the usual administrator form. Saving creates the active student and course enrollment, appends a Present mark for the selected date, and returns to the same attendance view. The Rust API commits those changes together and reuses the event identity on retry. The database schema is unchanged.
+
+`bun run verify:release` passed with 361 browser tests and nine skips. The new flow passed on desktop and a 320px phone viewport in English and Arabic. Five Rust parity and transport checks passed on disposable PostgreSQL. They covered Teacher denial, rollback, concurrent duplicate submissions and replay after a later edit. A local Chromium run against the production frontend and Rust server also dropped the first save response, retried and read back one Present mark after reload. Authenticated write checks used synthetic local accounts.
