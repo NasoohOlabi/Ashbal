@@ -770,6 +770,7 @@ function Notebook({
         {!attendancePage && !history && query.view !== 'courses' && query.view !== 'student' && (
           <WorkspacePageHeader
             title={t('Attendance & notes')}
+            toolbar={tab === 'dashboard' ? scopePicker : undefined}
             actions={
               <div className="workspace-count">
                 <strong>{rosterStudentCount}</strong>
@@ -865,9 +866,7 @@ function Notebook({
             </button>
           )}
         </div>
-        {(tab === 'dashboard' || attendancePage) && scopePicker && (
-          <div className="mb-3">{scopePicker}</div>
-        )}
+        {attendancePage && scopePicker && <div className="mb-3">{scopePicker}</div>}
         {ledger.storageBlocked && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.storageBlocked)}

@@ -83,3 +83,9 @@
     inset-block-end: calc(5rem + env(safe-area-inset-bottom));
   }
 }
+
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .workspace-toasts {
+    inset-block-end: max(8px, env(safe-area-inset-bottom));
+  }
+}

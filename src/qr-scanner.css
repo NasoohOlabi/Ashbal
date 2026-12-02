@@ -157,3 +157,44 @@
 .qr-camera video.qr-camera-mirrored {
   transform: scaleX(-1);
 }
+
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .qr-scanner:not(.qr-station):has(.qr-camera) {
+    --scanner-chrome: 9rem;
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, 0.5fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .install-strip ~ .workspace .qr-scanner:has(.qr-camera) {
+    --scanner-chrome: 12rem;
+  }
+  .qr-scanner:not(.qr-station) .qr-camera {
+    grid-area: 1 / 1 / span 2;
+    aspect-ratio: auto;
+    height: max(
+      9rem,
+      calc(100dvh - var(--scanner-chrome) - env(safe-area-inset-top) - env(safe-area-inset-bottom))
+    );
+    max-height: none;
+  }
+  .qr-scanner:not(.qr-station) .qr-camera-guide {
+    max-width: min(45%, 8rem);
+  }
+  .qr-scanner:has(.qr-camera) .qr-toolbar {
+    grid-area: 1 / 2;
+    flex-wrap: wrap;
+    align-content: start;
+  }
+  .qr-toolbar-actions {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .qr-toolbar-actions button {
+    min-width: 48px;
+    min-height: 48px;
+  }
+  .qr-scanner:not(.qr-station):has(.qr-camera) [role='status'] {
+    grid-area: 2 / 2;
+    overflow-wrap: anywhere;
+  }
+}

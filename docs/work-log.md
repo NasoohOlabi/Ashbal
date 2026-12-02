@@ -3694,3 +3694,15 @@ The owner asked to scan a one-time setup QR from the station device and run mult
 All 16 focused Playwright cases passed on desktop and a 320 px phone in English and Arabic. The real Rust runtime and a disposable PostgreSQL 17 database verified concurrent creation, code rotation and consumption, independent pause and resume, and one ledger event when two stations scan the same student. Migration 038 ran twice on the disposable database, then applied through private Railway SSH. A fresh query confirmed both columns in production. Physical-camera pairing remains unverified.
 
 The full online verification passed all 389 applicable cases. The offline coverage audit maps the pairing cases to the cached manual attendance fallback because station management requires a connection.
+
+## 2026-12-02 20:27 Asia/Damascus (UTC+03:00) - Optimize mobile landscape
+
+The owner asked for an Android-friendly landscape layout and recurring screenshot coverage. Short landscape windows use a mirrored compact navigation rail, less vertical spacing, a shared dashboard controls row and a QR preview beside its controls and feedback. The first follow-up name and absence count fit above the fold at 800 × 360 in both languages.
+
+The standard Playwright suite exercises Android landscape at 800 × 360 and a shorter 640 × 300 course workflow, with synthetic English and Arabic screenshots. It checks touch targets, dashboard and form reachability, active QR scanning, and a note draft through rotation. The Docker browser audit covers real teacher writes, student readback and six landscape screenshots. The UI design and benchmark guides require these checks for affected work. Physical Android devices, keyboards and cameras remain unverified.
+
+`bun run verify` and all 33 focused Playwright cases passed across desktop, portrait and landscape. The final isolated Docker browser audit passed all 23 steps with no API errors. An earlier smoke run passed H+ but used an older source snapshot and stopped its audit at QR export. The audit now selects the enrolled-student export explicitly. The delivery PR tracks the release checks and Railway deployment.
+
+## 2026-12-02 20:52 Asia/Damascus (UTC+03:00) - Reconcile QR stations with landscape
+
+Merged the landscape layout from main, preserving both work-log entries. All 25 focused QR and landscape browser cases passed, including setup QR decoding and independent switches in both languages. The previous CI run found that the parity test deleted its course before cleaning up the new station rows. The test now clears all QR sessions belonging to that synthetic course first.

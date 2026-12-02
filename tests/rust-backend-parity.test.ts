@@ -517,7 +517,7 @@ parity(
       expect(await exportCard(studentId)).toEqual({
         cards: [expect.objectContaining({ studentId, name: 'Synthetic learner', qr })],
       })
-      await pool.query('DELETE FROM qr_scan_sessions WHERE id = $1', [sessionId])
+      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
       await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
         publicEnrollmentId,
         '2026-11-21',
