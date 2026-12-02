@@ -4,7 +4,7 @@ import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { InviteAccounts } from './InviteAccounts'
 import { PhoneNumber } from './PhoneNumber'
 import { TableHeader, TableToolbar } from './DataTable'
-import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
+import { matchesStudentName, studentDisplayName, withNameQualifier } from './studentSearch'
 import { useDataTable } from './useDataTable'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import {
@@ -29,6 +29,7 @@ import {
   neonAdminGeneratedPasswordResetResponseSchema,
   neonAdminStudentSchema,
   type StudentNameError,
+  type StudentNameIssue,
 } from '../shared/neon'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
@@ -38,7 +39,12 @@ import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { SettingsNavigation } from './SettingsNavigation'
 import { NeonRequestError, request } from './neon'
 import { pointDigits } from './pointPages'
-import { studentNameErrorMessage } from './studentNameErrors'
+import {
+  hasActiveDuplicate,
+  inactiveStudentMatches,
+  studentNameErrorMessage,
+} from './studentNameErrors'
+import { StudentDuplicateWarning, type StudentDuplicatePreview } from './StudentDuplicateWarning'
 import type { CachedAccess } from './offlineAccess'
 import { useAdminBoardReplica } from './useRoleReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
@@ -225,12 +231,23 @@ export function AdminConsole({
     (board?.students ?? []).filter(
       (student) =>
         (query.studentStatus === 'all' || student.active === (query.studentStatus === 'active')) &&
-        matchesText(studentDisplayName(student), query.adminStudentSearch),
+        matchesStudentName(
+          studentDisplayName(student),
+          query.adminStudentSearch,
+          student.firstName,
+          student.lastName,
+        ),
     ),
     [
-      { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
+      {
+        id: 'first',
+        filterMode: 'studentName',
+        label: ar ? 'الاسم الأول' : 'First name',
+        value: (s) => s.firstName,
+      },
       {
         id: 'last',
+        filterMode: 'studentName',
         label: ar ? 'اسم العائلة' : 'Last name',
         value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
       },
@@ -265,10 +282,37 @@ export function AdminConsole({
         : []),
     ],
   )
+  function inactiveMatches(firstName: string, lastName: string, studentId: string | null) {
+    return inactiveStudentMatches(
+      board?.students ?? [],
+      firstName,
+      lastName,
+      studentId,
+      (student) => ({
+        studentId: student.studentId,
+        name: student.name,
+        active: student.active,
+        group: student.groupName || student.group,
+        teacher:
+          board?.teachers.find((teacher) => teacher.teacherId === student.teacherId)?.name ?? null,
+        fatherName: student.fatherName ?? null,
+        birthYear: student.birthYear,
+        enrollments: ledger.loaded
+          ? ledger.enrollments.flatMap((enrollment) => {
+              if (enrollment.studentId !== student.studentId) return []
+              const course = ledger.courses.find(({ id }) => id === enrollment.courseId)
+              return course
+                ? [{ courseId: course.id, name: course.name, active: enrollment.active }]
+                : []
+            })
+          : undefined,
+      }),
+    )
+  }
   async function save(
     path: string,
     body: unknown,
-    onStudentNameError?: (error: StudentNameError) => void,
+    onStudentNameError?: (issue: StudentNameIssue) => void,
   ) {
     if (offline) return false
     setBusy(true)
@@ -283,8 +327,8 @@ export function AdminConsole({
       }
       return true
     } catch (cause) {
-      if (onStudentNameError && cause instanceof NeonRequestError && cause.studentNameError) {
-        onStudentNameError(cause.studentNameError)
+      if (onStudentNameError && cause instanceof NeonRequestError && cause.studentNameIssue) {
+        onStudentNameError(cause.studentNameIssue)
         return false
       }
       notify({
@@ -370,6 +414,7 @@ export function AdminConsole({
                 {inviting ? (
                   <fieldset disabled={offline} hidden={offline}>
                     <InviteAccounts
+                      inactiveMatches={inactiveMatches}
                       userId={userId}
                       ar={ar}
                       done={returnToAccounts}
@@ -513,6 +558,7 @@ export function AdminConsole({
                   <StudentForm
                     key={activeEditing?.studentId ?? 'new'}
                     student={activeEditing ?? null}
+                    inactiveMatches={inactiveMatches}
                     teachers={board.teachers}
                     busy={busy || offline || (!!courseId && !courseName)}
                     attendance={
@@ -1045,6 +1091,7 @@ function PasswordResetMessage({
 
 function StudentForm({
   student,
+  inactiveMatches,
   teachers,
   busy,
   ar,
@@ -1054,12 +1101,17 @@ function StudentForm({
   attendance,
 }: {
   student: Student | null
+  inactiveMatches: (
+    firstName: string,
+    lastName: string,
+    studentId: string | null,
+  ) => StudentDuplicatePreview[]
   teachers: Board['teachers']
   busy: boolean
   ar: boolean
   save: (
     value: z.infer<typeof neonAdminStudentSchema>,
-    onStudentNameError: (error: StudentNameError) => void,
+    onStudentNameError: (issue: StudentNameIssue) => void,
   ) => Promise<void>
   cancel: () => void
   courseName: string
@@ -1071,6 +1123,7 @@ function StudentForm({
   const [lastName, setLastName] = useState(student?.lastName ?? '')
   const [fatherName, setFatherName] = useState(student?.fatherName ?? '')
   const [requirement, setRequirement] = useState<'father' | 'year' | null>(null)
+  const [duplicateIssue, setDuplicateIssue] = useState<StudentNameIssue>()
   const [nameError, setNameError] = useState<
     StudentNameError | 'first_name_required' | 'name_length' | 'invalid_birth_year' | null
   >(null)
@@ -1111,57 +1164,68 @@ function StudentForm({
   function changeName() {
     setRequirement(null)
     setNameError(null)
+    setDuplicateIssue(undefined)
   }
+  function submit(allowDuplicate = false) {
+    if (submitDisabled) return
+    if (!firstName.trim()) {
+      setNameError('first_name_required')
+      return
+    }
+    if (needsLastName && !lastName.trim()) {
+      setNameError('student_last_name_required')
+      return
+    }
+    if ([firstName.trim(), lastName.trim()].filter(Boolean).join(' ').length > 200) {
+      setNameError('name_length')
+      return
+    }
+    const father = showFather ? fatherName.trim() : ''
+    if (!allowDuplicate && requirement && !father) {
+      onStudentNameError('student_father_name_required')
+      return
+    }
+    const year = pointDigits(birthYear.trim())
+    if (!allowDuplicate && needsYear && !year) {
+      onStudentNameError('student_birth_year_required')
+      return
+    }
+    if (year && (!/^\d{4}$/.test(year) || Number(year) < 1900 || Number(year) > maximumBirthYear)) {
+      setNameError('invalid_birth_year')
+      return
+    }
+    setNameError(null)
+    const value = neonAdminStudentSchema.safeParse({
+      studentId,
+      firstName,
+      lastName,
+      fatherName: father || (student?.fatherName ? null : undefined),
+      group,
+      whatsapp: whatsapp || null,
+      location: location || null,
+      birthYear: year ? Number(year) : null,
+      teacherId: teacherId || null,
+      active: attendance ? true : active,
+      allowDuplicate: allowDuplicate || undefined,
+    })
+    if (value.success)
+      void save(value.data, (issue) => {
+        setDuplicateIssue(issue)
+        onStudentNameError(issue.error)
+      })
+  }
+  const rename =
+    !student || firstName.trim() !== student.firstName || lastName.trim() !== student.lastName
+  const candidates =
+    duplicateIssue?.duplicateCandidates ??
+    (rename ? inactiveMatches(firstName, lastName, studentId) : [])
   return (
     <form
       className="role-editor"
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        if (submitDisabled) return
-        if (!firstName.trim()) {
-          setNameError('first_name_required')
-          return
-        }
-        if (needsLastName && !lastName.trim()) {
-          setNameError('student_last_name_required')
-          return
-        }
-        if ([firstName.trim(), lastName.trim()].filter(Boolean).join(' ').length > 200) {
-          setNameError('name_length')
-          return
-        }
-        const father = showFather ? fatherName.trim() : ''
-        if (requirement && !father) {
-          onStudentNameError('student_father_name_required')
-          return
-        }
-        const year = pointDigits(birthYear.trim())
-        if (needsYear && !year) {
-          onStudentNameError('student_birth_year_required')
-          return
-        }
-        if (
-          year &&
-          (!/^\d{4}$/.test(year) || Number(year) < 1900 || Number(year) > maximumBirthYear)
-        ) {
-          setNameError('invalid_birth_year')
-          return
-        }
-        setNameError(null)
-        const value = neonAdminStudentSchema.safeParse({
-          studentId,
-          firstName,
-          lastName,
-          fatherName: father || (student?.fatherName ? null : undefined),
-          group,
-          whatsapp: whatsapp || null,
-          location: location || null,
-          birthYear: year ? Number(year) : null,
-          teacherId: teacherId || null,
-          active: attendance ? true : active,
-        })
-        if (value.success) void save(value.data, onStudentNameError)
+        submit()
       }}
     >
       {courseName && (
@@ -1258,6 +1322,7 @@ function StudentForm({
             type="tel"
             dir="ltr"
             maxLength={40}
+            readOnly={busy}
             value={whatsapp}
             onChange={(e) => setWhatsapp(e.target.value)}
           />
@@ -1267,13 +1332,14 @@ function StudentForm({
           <input
             maxLength={200}
             dir="auto"
+            readOnly={busy}
             value={location}
             onChange={(e) => setLocation(e.target.value)}
           />
         </label>
         <label>
           {ar ? 'المعلم' : 'Teacher'}
-          <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+          <select disabled={busy} value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
             <option value="">{ar ? 'غير معين' : 'Unassigned'}</option>
             {teachers
               .filter((teacher) => teacher.active || teacher.teacherId === student?.teacherId)
@@ -1288,7 +1354,7 @@ function StudentForm({
           <input
             type="checkbox"
             checked={attendance ? true : active}
-            disabled={attendance !== undefined}
+            disabled={busy || attendance !== undefined}
             onChange={(e) => setActive(e.target.checked)}
           />{' '}
           {ar ? 'نشط' : 'Active'}
@@ -1311,6 +1377,12 @@ function StudentForm({
                 : studentNameErrorMessage(nameError, ar)}
         </p>
       )}
+      <StudentDuplicateWarning
+        candidates={candidates}
+        confirm={hasActiveDuplicate(duplicateIssue) ? () => submit(true) : undefined}
+        disabled={submitDisabled}
+        rename={Boolean(student)}
+      />
       <div className="role-actions">
         <button className="primary" disabled={submitDisabled}>
           {ar ? 'حفظ الطالب' : 'Save student'}

@@ -18,6 +18,8 @@ const studentId = crypto.randomUUID()
 const peerId = crypto.randomUUID()
 const courseId = crypto.randomUUID()
 const enrollmentId = crypto.randomUUID()
+const duplicateStudentIds = [crypto.randomUUID(), crypto.randomUUID()]
+const duplicateEnrollmentId = crypto.randomUUID()
 const invitationRequestId = crypto.randomUUID()
 const expiredRequestId = crypto.randomUUID()
 const peerTeacherId = crypto.randomUUID()
@@ -89,8 +91,13 @@ afterAll(async () => {
   ])
     await pool.query(`DELETE FROM neon_auth."${table}" WHERE "clientId" = $1`, [clientId])
   await pool.query('DELETE FROM neon_auth."oauthClient" WHERE "clientId" = $1', [clientId])
-  await pool.query('DELETE FROM events WHERE student_id = $1', [studentId])
-  await pool.query('DELETE FROM course_enrollments WHERE id = $1', [enrollmentId])
+  await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [
+    [studentId, ...duplicateStudentIds],
+  ])
+  await pool.query('DELETE FROM course_enrollments WHERE id IN ($1, $2)', [
+    enrollmentId,
+    duplicateEnrollmentId,
+  ])
   await pool.query('DELETE FROM courses WHERE id = $1', [courseId])
   const invited = await pool.query(
     'DELETE FROM app_accounts WHERE invitation_request_id IN ($1, $2) RETURNING auth_user_id, teacher_id',
@@ -107,7 +114,9 @@ afterAll(async () => {
   if (peerUserId) await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [peerUserId])
   if (peerUserId) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [peerUserId])
   await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [userId])
-  await pool.query('DELETE FROM students WHERE id IN ($1, $2)', [studentId, peerId])
+  await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
+    [studentId, peerId, ...duplicateStudentIds],
+  ])
   await pool.query('DELETE FROM groups WHERE teacher_id IN ($1, $2)', [teacherId, peerTeacherId])
   await pool.query('DELETE FROM teachers WHERE id IN ($1, $2)', [teacherId, peerTeacherId])
   if (userId) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [userId])
@@ -491,6 +500,104 @@ integration(
         [enrollmentId],
       )
       expect(savedEnrollment.rows[0]).toEqual({ level: '3', teacher_id: teacherId })
+
+      if (process.env.TEST_RUST_WEB_BINARY) {
+        const [existingId, combinedId] = duplicateStudentIds
+        const student = {
+          studentId: existingId,
+          firstName: 'إبراهيم',
+          lastName: 'الاختباري',
+          teacherId: null,
+          group: 'Synthetic group',
+          active: true,
+        }
+        const saved = await client.callTool({ name: 'save_student', arguments: { input: student } })
+        expect(saved.isError).not.toBe(true)
+        const duplicate = {
+          ...student,
+          studentId: combinedId,
+          firstName: 'ابراهيم',
+          group: 'Other group',
+        }
+        const create = (allowDuplicate?: boolean) =>
+          client.callTool({
+            name: 'create_student_in_course',
+            arguments: {
+              input: {
+                student: { ...duplicate, allowDuplicate },
+                enrollment: { id: duplicateEnrollmentId, courseId, level: '' },
+              },
+            },
+          })
+        const warning = await create()
+        expect(warning.isError).toBe(true)
+        expect(warning.structuredContent).toMatchObject({
+          duplicateCandidates: [
+            expect.objectContaining({
+              studentId: existingId,
+              name: 'إبراهيم الاختباري',
+              group: 'Synthetic group',
+              active: true,
+            }),
+          ],
+        })
+        expect((await create(true)).isError).not.toBe(true)
+        const matches = await client.callTool({
+          name: 'find_students',
+          arguments: { query: 'ابراهيم' },
+        })
+        expect(JSON.stringify(matches.content)).toContain(existingId)
+        expect(JSON.stringify(matches.content)).toContain(combinedId)
+
+        const previous = {
+          firstName: 'ابراهيم',
+          lastName: 'الاختباري',
+          group: 'Other group',
+          whatsapp: null,
+          location: null,
+          birthYear: null,
+        }
+        const update = await client.callTool({
+          name: 'update_student',
+          arguments: {
+            ...previous,
+            studentId: combinedId,
+            firstName: 'mcp',
+            lastName: 'UPDATED',
+            expected: previous,
+          },
+        })
+        expect(update.isError).toBe(true)
+        expect(update.structuredContent).toMatchObject({
+          error: 'student_name_duplicate',
+          duplicateCandidates: [expect.objectContaining({ studentId, name: 'MCP Updated' })],
+        })
+
+        const operation = {
+          kind: 'profile-v1',
+          id: crypto.randomUUID(),
+          studentId: combinedId,
+          clientTime: new Date().toISOString(),
+          expected: { firstName: 'ابراهيم', lastName: 'الاختباري' },
+          changes: { firstName: 'mcp', lastName: 'UPDATED' },
+        }
+        const sync = (allowDuplicate?: boolean) =>
+          client.callTool({
+            name: 'sync_student',
+            arguments: { operation: { ...operation, allowDuplicate } },
+          })
+        expect((await sync()).structuredContent).toMatchObject({
+          duplicateCandidates: [expect.objectContaining({ studentId, name: 'MCP Updated' })],
+        })
+        expect(
+          (await pool.query('SELECT id FROM events WHERE id = $1', [operation.id])).rowCount,
+        ).toBe(0)
+        for (let attempt = 0; attempt < 2; attempt++)
+          expect((await sync(true)).isError).not.toBe(true)
+        expect(
+          (await pool.query('SELECT name FROM students WHERE id = $1', [combinedId])).rows,
+        ).toEqual([{ name: 'mcp UPDATED' }])
+      }
 
       const inviteTool = (await client.listTools()).tools.find(
         ({ name }) => name === 'invite_accounts',

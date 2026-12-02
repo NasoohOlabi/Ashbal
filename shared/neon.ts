@@ -46,6 +46,7 @@ export const teacherStudentUpdateSchema = teacherStudentFieldsSchema
   .extend({
     studentId: z.uuid(),
     expected: studentProfileVersionSchema,
+    allowDuplicate: z.boolean().optional(),
   })
   .refine(
     ({ firstName, lastName }) => [firstName, lastName].filter(Boolean).join(' ').length <= 200,
@@ -225,6 +226,7 @@ const studentFields = {
   teacherId: z.uuid().nullable(),
   group: z.string().trim().max(100),
   active: z.boolean(),
+  allowDuplicate: z.boolean().optional(),
   whatsapp: z.string().trim().max(40).nullable().optional(),
   location: z.string().trim().max(200).nullable().optional(),
   birthYear: z.number().int().min(1900).max(new Date().getFullYear()).nullable().optional(),
@@ -236,6 +238,23 @@ export const studentNameErrorSchema = z.enum([
   'student_name_duplicate',
 ])
 export type StudentNameError = z.infer<typeof studentNameErrorSchema>
+export const studentDuplicateCandidateSchema = z.object({
+  studentId: z.uuid(),
+  name: z.string(),
+  group: z.string().nullable(),
+  teacher: z.string().nullable(),
+  active: z.boolean(),
+  fatherName: z.string().nullable(),
+  birthYear: z.number().int().nullable(),
+  enrollments: z.array(z.object({ courseId: z.uuid(), name: z.string(), active: z.boolean() })),
+  recentAttendance: z.array(z.object({ date: z.iso.date(), status: statusSchema })),
+})
+export type StudentDuplicateCandidate = z.infer<typeof studentDuplicateCandidateSchema>
+export const studentNameIssueSchema = z.object({
+  error: studentNameErrorSchema,
+  duplicateCandidates: z.array(studentDuplicateCandidateSchema).optional(),
+})
+export type StudentNameIssue = z.infer<typeof studentNameIssueSchema>
 export const neonAdminStudentSchema = z.union([
   z.strictObject({ ...studentFields, name: z.string().trim().min(1).max(200) }),
   z

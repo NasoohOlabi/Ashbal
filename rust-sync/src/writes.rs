@@ -1,3 +1,5 @@
+use serde_json::{Value, json};
+
 #[derive(Debug)]
 pub(crate) enum StudentNameError {
     LastNameRequired,
@@ -24,7 +26,7 @@ impl StudentNameError {
                 "Another student has this name and father's name. Enter the birth year."
             }
             Self::Duplicate => {
-                "A student with this name, father's name and birth year already exists."
+                "An active student has the same name. Review the matching records before saving."
             }
         }
     }
@@ -38,7 +40,23 @@ pub(crate) enum Error {
     NotFound,
     TooLarge,
     StudentName(StudentNameError),
+    StudentDuplicate(StudentNameError, Vec<Value>),
     Other(Box<dyn std::error::Error + Send + Sync>),
+}
+
+pub(crate) fn duplicate_warning(problem: StudentNameError, candidates: Vec<Value>) -> Value {
+    json!({
+        "error": problem.code(),
+        "message": problem.message(),
+        "duplicateCandidates": candidates,
+    })
+}
+
+pub(crate) fn with_duplicate_candidates(mut response: Value, candidates: Vec<Value>) -> Value {
+    if !candidates.is_empty() {
+        response["duplicateCandidates"] = json!(candidates);
+    }
+    response
 }
 
 impl From<StudentNameError> for Error {

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use ashbal_common::{normalize_name, rank_students_by_name, student_name_keys};
 use serde_json::{Value, json};
-use ashbal_common::{normalize_name, rank_by_name};
 
 use crate::ledger;
 
@@ -139,7 +139,18 @@ pub(crate) fn rank_students<'a>(
     students: impl Iterator<Item = &'a Value>,
     query: &str,
 ) -> Vec<&'a Value> {
-    rank_by_name(students, query, |student| string(student, "name"))
+    rank_students_by_name(
+        students,
+        query,
+        |student| string(student, "name"),
+        |student| {
+            student_name_keys(
+                string(student, "name"),
+                student["firstName"].as_str(),
+                student["lastName"].as_str(),
+            )
+        },
+    )
 }
 
 struct Mark<'a> {

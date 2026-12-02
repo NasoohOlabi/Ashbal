@@ -37,6 +37,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "ashbal-common"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ashbal-workspace-relay"
+version = "0.1.0"
+dependencies = [
+ "ashbal-common",
+ "axum",
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "deadpool-postgres",
+ "flate2",
+ "futures-util",
+ "httpdate",
+ "p521",
+ "regex",
+ "reqwest",
+ "ring",
+ "ryu-js",
+ "scrypt",
+ "serde",
+ "serde_json",
+ "socketioxide",
+ "tokio",
+ "tokio-postgres",
+ "tower",
+ "tower-http",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
 name = "async-compression"
 version = "0.4.54"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2238,42 +2276,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b"
 dependencies = [
  "try-lock",
-]
-
-[[package]]
-name = "ashbal-common"
-version = "0.1.0"
-dependencies = [
- "unicode-normalization",
-]
-
-[[package]]
-name = "ashbal-workspace-relay"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "chacha20poly1305",
- "deadpool-postgres",
- "flate2",
- "futures-util",
- "httpdate",
- "p521",
- "regex",
- "reqwest",
- "ring",
- "ryu-js",
- "scrypt",
- "serde",
- "serde_json",
- "socketioxide",
- "tokio",
- "tokio-postgres",
- "tower",
- "tower-http",
- "unicode-normalization",
- "url",
- "ashbal-common",
 ]
 
 [[package]]

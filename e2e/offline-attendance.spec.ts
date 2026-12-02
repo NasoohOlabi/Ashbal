@@ -333,7 +333,7 @@ test(
     await offlinePage
       .getByRole('textbox', { name: 'Location', exact: true })
       .fill('Synthetic location')
-    await offlinePage.getByRole('spinbutton', { name: 'Birth year' }).fill('2010')
+    await offlinePage.getByRole('textbox', { name: 'Birth year' }).fill('2010')
     await phone.fill(updatedPhone)
     await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(offlinePage.getByText(/5 pending changes/)).toBeVisible()
@@ -351,7 +351,7 @@ test(
     await expect(offlinePage.getByRole('textbox', { name: 'Location', exact: true })).toHaveValue(
       'Synthetic location',
     )
-    await expect(offlinePage.getByRole('spinbutton', { name: 'Birth year' })).toHaveValue('2010')
+    await expect(offlinePage.getByRole('textbox', { name: 'Birth year' })).toHaveValue('2010')
     await offlinePage.goto(courseUrl)
     await expect(firstRow.getByRole('button', { name: /present/i })).toHaveAttribute(
       'aria-pressed',

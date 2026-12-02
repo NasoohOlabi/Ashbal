@@ -13,7 +13,7 @@ import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
+import { matchesStudentName, studentDisplayName, withNameQualifier } from './studentSearch'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import {
@@ -95,12 +95,17 @@ import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
 import { StudentMemorization } from './Memorization'
 import { TeacherStudentScope } from './TeacherStudentScope'
+import { StudentDuplicateWarning } from './StudentDuplicateWarning'
+import {
+  hasActiveDuplicate,
+  inactiveStudentMatches,
+  studentNameErrorMessage,
+} from './studentNameErrors'
+import { pointDigits } from './pointPages'
 
 type Projection = ReturnType<typeof projectEvents>
 type Student = NeonRosterStudent
 type Save = (payloads: Payload[]) => Promise<boolean>
-
-const maximumBirthYear = new Date().getFullYear()
 
 function notebookFocus(
   query: ReturnType<typeof useQueryState>,
@@ -472,7 +477,13 @@ function Notebook({
           (includeInactive || query.all || student.active) &&
           (!listStudent || student.studentId === listStudent) &&
           (!listGroup || student.groupName === listGroup) &&
-          (!listText || matchesText(studentDisplayName(student), listText)),
+          (!listText ||
+            matchesStudentName(
+              studentDisplayName(student),
+              listText,
+              student.firstName,
+              student.lastName,
+            )),
       ),
     [projectedStudents, includeInactive, query.all, listStudent, listGroup, listText],
   )
@@ -936,6 +947,7 @@ function Notebook({
         )}
         {query.view === 'student' && (
           <StudentDetails
+            key={query.student}
             student={ledger.roster.find((student) => student.studentId === query.student)}
             projected={query.course ? scopedProjection : baseProjection}
             allAttendance={baseProjection.attendance}
@@ -1872,7 +1884,7 @@ function AttendanceView({
     [rank, query.q, preference, counts],
   )
   const attendanceTable = useDataTable('attendance', matches, [
-    { id: 'student', label: t('Student'), value: studentDisplayName },
+    { id: 'student', filterMode: 'studentName', label: t('Student'), value: studentDisplayName },
     ...(showGroupName
       ? [
           {
@@ -2249,11 +2261,13 @@ function RosterView({
   const rosterTable = useDataTable('roster', visibleStudents, [
     {
       id: 'first',
+      filterMode: 'studentName',
       label: ar ? 'الاسم الأول' : 'First name',
       value: (s) => s.firstName ?? s.name,
     },
     {
       id: 'last',
+      filterMode: 'studentName',
       label: ar ? 'اسم العائلة' : 'Last name',
       value: (s) => withNameQualifier(s.lastName ?? '', s.nameQualifier),
     },
@@ -2630,6 +2644,7 @@ function TeacherStudentForm({
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
+  const ledger = useStaffReplica()
   const [expected] = useState(() => ({
     firstName: student.firstName ?? student.name,
     lastName: student.lastName ?? '',
@@ -2646,49 +2661,88 @@ function TeacherStudentForm({
   const [birthYear, setBirthYear] = useState(student.birthYear?.toString() ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [duplicate, setDuplicate] =
+    useState<Exclude<Awaited<ReturnType<SaveStudentProfile>>, boolean>>()
+  const [reviewedName, setReviewedName] = useState('')
+  const name = JSON.stringify([firstName.trim(), lastName.trim()])
+  const changedName =
+    firstName.trim() !== expected.firstName || lastName.trim() !== expected.lastName
+  const candidates =
+    (reviewedName === name ? duplicate?.issue.duplicateCandidates : undefined) ??
+    (changedName
+      ? inactiveStudentMatches(ledger.roster, firstName, lastName, student.studentId, (match) => ({
+          studentId: match.studentId,
+          name: match.name,
+          active: match.active,
+          group: match.groupName || match.group,
+          teacher:
+            match.teacherId === ledger.snapshotTeacher?.id
+              ? ledger.snapshotTeacher?.name
+              : undefined,
+          birthYear: match.birthYear ?? null,
+          fatherName: null,
+          enrollments: ledger.enrollments.flatMap((enrollment) => {
+            if (enrollment.studentId !== match.studentId) return []
+            const course = ledger.courses.find(({ id }) => id === enrollment.courseId)
+            return course
+              ? [{ courseId: course.id, name: course.name, active: enrollment.active }]
+              : []
+          }),
+        }))
+      : [])
+  const saveError = ar ? 'تعذّر الحفظ. حاول مجدداً.' : 'Could not save. Please try again.'
+  function submit(allowDuplicate = false) {
+    if (disabled || busy) return
+    const digits = pointDigits(birthYear.trim())
+    const input = teacherStudentUpdateSchema.safeParse({
+      studentId: student.studentId,
+      firstName,
+      lastName,
+      group,
+      whatsapp: whatsapp.trim() || null,
+      location: location.trim() || null,
+      birthYear: digits ? (/^\d{4}$/.test(digits) ? Number(digits) : Number.NaN) : null,
+      expected,
+      allowDuplicate: allowDuplicate || undefined,
+    })
+    if (!input.success) {
+      setError(ar ? 'تحقق من المعلومات' : 'Check the entered information')
+      return
+    }
+    setError('')
+    setBusy(true)
+    void saveStudentProfile(input.data, duplicate?.id)
+      .then((result) => {
+        if (typeof result === 'object') {
+          setDuplicate(result)
+          setReviewedName(name)
+          setError(studentNameErrorMessage(result.issue.error, ar))
+        } else if (result) cancel()
+        else setError(saveError)
+      })
+      .catch(() => setError(saveError))
+      .finally(() => setBusy(false))
+  }
+  function cancelEdit() {
+    if (!duplicate) {
+      cancel()
+      return
+    }
+    setBusy(true)
+    void saveStudentProfile({ ...expected, studentId: student.studentId, expected }, duplicate.id)
+      .then((result) => {
+        if (result === true) cancel()
+        else setError(saveError)
+      })
+      .catch(() => setError(saveError))
+      .finally(() => setBusy(false))
+  }
   return (
     <form
       className="role-editor"
       onSubmit={(event) => {
         event.preventDefault()
-        if (disabled || busy) return
-        const input = teacherStudentUpdateSchema.safeParse({
-          studentId: student.studentId,
-          firstName,
-          lastName,
-          group,
-          whatsapp: whatsapp.trim() || null,
-          location: location.trim() || null,
-          birthYear: birthYear ? Number(birthYear) : null,
-          expected,
-        })
-        if (!input.success) {
-          setError(
-            ar
-              ? '\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062a'
-              : 'Check the entered information',
-          )
-          return
-        }
-        setBusy(true)
-        void saveStudentProfile(input.data)
-          .then((success) => {
-            if (success) cancel()
-            else
-              setError(
-                ar
-                  ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u062d\u0641\u0638'
-                  : 'Could not save. Please try again.',
-              )
-          })
-          .catch(() =>
-            setError(
-              ar
-                ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u062d\u0641\u0638'
-                : 'Could not save. Please try again.',
-            ),
-          )
-          .finally(() => setBusy(false))
+        submit()
       }}
     >
       <div className="role-fields">
@@ -2698,8 +2752,12 @@ function TeacherStudentForm({
             required
             maxLength={200}
             dir="auto"
+            readOnly={busy}
             value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
+            onChange={(e) => {
+              setFirstName(e.target.value)
+              setError('')
+            }}
           />
         </label>
         <label>
@@ -2707,8 +2765,12 @@ function TeacherStudentForm({
           <input
             maxLength={200}
             dir="auto"
+            readOnly={busy}
             value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
+            onChange={(e) => {
+              setLastName(e.target.value)
+              setError('')
+            }}
           />
         </label>
         <label>
@@ -2717,6 +2779,7 @@ function TeacherStudentForm({
             type="tel"
             maxLength={40}
             dir="ltr"
+            readOnly={busy}
             value={whatsapp}
             onChange={(e) => setWhatsapp(e.target.value)}
           />
@@ -2726,6 +2789,7 @@ function TeacherStudentForm({
           <input
             maxLength={200}
             dir="auto"
+            readOnly={busy}
             value={location}
             onChange={(e) => setLocation(e.target.value)}
           />
@@ -2733,19 +2797,29 @@ function TeacherStudentForm({
         <label>
           {ar ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f' : 'Birth year'}
           <input
-            type="number"
-            min={1900}
-            max={maximumBirthYear}
+            inputMode="numeric"
+            dir="ltr"
+            readOnly={busy}
             value={birthYear}
             onChange={(e) => setBirthYear(e.target.value)}
           />
         </label>
       </div>
       {error && <p role="alert">{error}</p>}
+      <StudentDuplicateWarning
+        candidates={candidates}
+        confirm={
+          reviewedName === name && hasActiveDuplicate(duplicate?.issue)
+            ? () => submit(true)
+            : undefined
+        }
+        disabled={disabled || busy}
+        rename
+      />
       <button className="primary" disabled={disabled || busy}>
         {ar ? '\u062d\u0641\u0638' : 'Save'}
       </button>{' '}
-      <button className="secondary" type="button" disabled={busy} onClick={cancel}>
+      <button className="secondary" type="button" disabled={busy} onClick={cancelEdit}>
         {ar ? '\u0625\u0644\u063a\u0627\u0621' : 'Cancel'}
       </button>
     </form>
@@ -2798,7 +2872,7 @@ function Summary({
     if (counts) counts.notes++
   }
   const summaryTable = useDataTable('summary', students, [
-    { id: 'student', label: t('Student'), value: studentDisplayName },
+    { id: 'student', filterMode: 'studentName', label: t('Student'), value: studentDisplayName },
     ...statuses.map((status) => ({
       id: status,
       label: t(status),

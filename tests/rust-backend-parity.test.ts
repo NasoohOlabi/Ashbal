@@ -31,7 +31,7 @@ parity(
     const publicCourseId = uuid()
     const publicEnrollmentId = uuid()
     const journeyStudents = [uuid(), uuid()].sort()
-    const nameChecks = Array.from({ length: 7 }, uuid)
+    const nameChecks = Array.from({ length: 10 }, uuid)
     const nameCheckEnrollment = uuid()
     const quickCourse = uuid()
     const quickLearner = uuid()
@@ -1065,17 +1065,27 @@ parity(
         ).rows[0].count,
       ).toBe(1)
 
-      const [legacyName, olderName, qualifiedId, enrolledName, rejectedName, raceA, raceB] =
-        nameChecks
+      const [
+        legacyName,
+        olderName,
+        qualifiedId,
+        enrolledName,
+        rejectedName,
+        raceA,
+        raceB,
+        distinctA,
+        distinctB,
+        distinctC,
+      ] = nameChecks
       await pool.query(
         `INSERT INTO students (id,name,active,birth_year)
-         VALUES ($1,' Synthetic   Name Check ',false,2005),($2,'Synthetic Name Check',false,2006)`,
+         VALUES ($1,' عبدُ اللّٰه   الاختباري ',false,2005),($2,'عبدالله الاختباري',false,2006)`,
         [legacyName, olderName],
       )
       const profile = {
         studentId: qualifiedId,
-        firstName: 'synthetic\u00a0name',
-        lastName: 'CHECK',
+        firstName: 'عبد\u00a0الله',
+        lastName: 'الاختباري',
         teacherId: null,
         active: true,
         group: '',
@@ -1084,10 +1094,17 @@ parity(
         fetch(`${rustOrigin}/api/admin/students${enroll ? '/enroll' : ''}`, jsonPost(admin, body))
       const rejects = async (response: Response, status: number, error: string) => {
         expect(response.status).toBe(status)
-        expect(await response.json()).toEqual({ error })
+        expect(await response.json()).toMatchObject({ error })
       }
       await rejects(await create({ ...profile, lastName: ' ' }), 400, 'student_last_name_required')
-      await rejects(await create(profile), 409, 'student_father_name_required')
+      const inactiveOnly = await create(profile)
+      expect(inactiveOnly.status).toBe(200)
+      expect(await inactiveOnly.json()).toMatchObject({
+        duplicateCandidates: expect.arrayContaining([
+          expect.objectContaining({ studentId: legacyName, active: false }),
+          expect.objectContaining({ studentId: olderName, active: false }),
+        ]),
+      })
       const named = { ...profile, fatherName: 'Synthetic Parent', birthYear: 2007 }
       expect((await create(named)).status).toBe(200)
       const edit = await create(profile)
@@ -1102,7 +1119,13 @@ parity(
         ]),
       )
       const enrollment = { id: nameCheckEnrollment, courseId: courseIds[0], level: 'Initial' }
-      const enrolling = { ...profile, studentId: enrolledName, fatherName: 'synthetic   parent' }
+      const enrolling = {
+        ...profile,
+        studentId: enrolledName,
+        firstName: 'عبدالله',
+        group: 'Other group',
+        fatherName: 'synthetic   parent',
+      }
       await rejects(
         await create({ student: enrolling, enrollment }, true),
         409,
@@ -1116,7 +1139,26 @@ parity(
       expect(
         (await pool.query('SELECT id FROM students WHERE id=$1', [enrolledName])).rowCount,
       ).toBe(0)
-      const combined = { student: { ...enrolling, birthYear: 2008 }, enrollment }
+      const differentYear = await create(
+        { student: { ...enrolling, birthYear: 2008 }, enrollment },
+        true,
+      )
+      expect(differentYear.status).toBe(409)
+      expect(await differentYear.json()).toMatchObject({
+        duplicateCandidates: expect.arrayContaining([
+          expect.objectContaining({
+            studentId: qualifiedId,
+            active: true,
+            fatherName: 'Synthetic Parent',
+            birthYear: 2007,
+          }),
+          expect.objectContaining({ studentId: legacyName, active: false }),
+        ]),
+      })
+      const combined = {
+        student: { ...enrolling, birthYear: 2008, allowDuplicate: true },
+        enrollment,
+      }
       expect((await create(combined, true)).status).toBe(200)
       expect((await create(combined, true)).status).toBe(200)
       expect(
@@ -1142,7 +1184,7 @@ parity(
           expect.objectContaining({ studentId: olderName, nameQualifier: '2006' }),
           expect.objectContaining({
             studentId: qualifiedId,
-            name: 'synthetic\u00a0name CHECK',
+            name: 'عبد\u00a0الله الاختباري',
             nameQualifier: 'Synthetic Parent, 2007',
           }),
           expect.objectContaining({
@@ -1160,13 +1202,23 @@ parity(
       })
       const racing = await Promise.all(
         [raceA, raceB].map((studentId) =>
-          create({ ...profile, studentId, firstName: 'Concurrent synthetic' }),
+          create({
+            ...profile,
+            studentId,
+            firstName: studentId === raceA ? 'عبدالرحمن' : 'عبد الرحمن',
+          }),
         ),
       )
       expect(racing.map((response) => response.status).sort()).toEqual([200, 409])
-      expect(await racing.find((response) => response.status === 409)?.json()).toEqual({
+      expect(await racing.find((response) => response.status === 409)?.json()).toMatchObject({
         error: 'student_father_name_required',
       })
+      for (const [studentId, firstName] of [
+        [distinctA, 'عمار'],
+        [distinctB, 'عمر'],
+        [distinctC, 'أحمد'],
+      ])
+        expect((await create({ ...profile, studentId, firstName })).status).toBe(200)
 
       await pool.query("INSERT INTO courses (id,name) VALUES ($1,'Quick attendance course')", [
         quickCourse,
@@ -1200,6 +1252,26 @@ parity(
 
       const saves = await Promise.all([addWithAttendance(admin), addWithAttendance(admin)])
       expect(saves.map((response) => response.status)).toEqual([200, 200])
+      const quickNamesake = {
+        student: { ...quick.student, studentId: rejectedQuickLearner },
+        enrollment: { ...quick.enrollment, id: uuid() },
+        attendance: { ...quick.attendance, id: uuid() },
+      }
+      const warning = await addWithAttendance(admin, quickNamesake)
+      expect(warning.status).toBe(409)
+      expect(await warning.json()).toMatchObject({
+        duplicateCandidates: [
+          expect.objectContaining({
+            studentId: quickLearner,
+            name: 'Quick Learner',
+            enrollments: [expect.objectContaining({ courseId: quickCourse, active: true })],
+            recentAttendance: [expect.objectContaining({ date, status: 'present' })],
+          }),
+        ],
+      })
+      expect(
+        (await pool.query('SELECT id FROM students WHERE id=$1', [rejectedQuickLearner])).rowCount,
+      ).toBe(0)
       const checkQuickMark = async () => {
         const { rows } = await pool.query(
           `SELECT e.id, e.actor, ce.course_id, ce.id AS enrollment_id,

@@ -114,9 +114,13 @@ pub(crate) async fn call(
                 ResponseMapping::Invitation => return invitation_result(value, origin),
                 ResponseMapping::Handoff => return text(value.as_str().unwrap_or_default(), false),
                 ResponseMapping::CourseExport(filter) => crate::mcp_courses::export(&value, filter),
-                mapping => {
-                    map_success(mapping, value, origin).map(|value| text(&value.to_string(), false))
-                }
+                mapping => map_success(mapping, value, origin).map(|value| {
+                    let mut response = text(&value.to_string(), false);
+                    if value.get("duplicateCandidates").is_some() {
+                        response["structuredContent"] = value;
+                    }
+                    response
+                }),
             };
             result.unwrap_or_else(|message| text(message, true))
         }
@@ -128,6 +132,12 @@ pub(crate) async fn call(
                 Error::Conflict => "Conflict",
                 Error::TooLarge => "Request too large",
                 Error::StudentName(problem) => return text(problem.message(), true),
+                Error::StudentDuplicate(problem, candidates) => {
+                    let warning = crate::writes::duplicate_warning(problem, candidates);
+                    let mut response = text(&warning.to_string(), true);
+                    response["structuredContent"] = warning;
+                    return response;
+                }
                 Error::Other(problem) if problem.is::<ledger::InvalidData>() => "Invalid request",
                 Error::NotFound | Error::Other(_) => "Server error",
             };
@@ -164,6 +174,14 @@ fn invitation_result(value: Value, origin: &str) -> Value {
         return text("Invitation link unavailable", true);
     };
     let mut result = text(&format!("Open the private invitation: {url}"), false);
+    if let Some(candidates) = value.get("duplicateCandidates") {
+        result["content"]
+            .as_array_mut()
+            .expect("MCP text content")
+            .push(
+                json!({"type":"text","text":json!({"duplicateCandidates":candidates}).to_string()}),
+            );
+    }
     result["structuredContent"] = json!({"requestId":request_id,"url":url});
     result
 }
@@ -260,7 +278,14 @@ async fn execute(
             json!({"notebook":snapshot,"admin":board})
         }
         ("POST", "/api/student/update") if staff && grant.can_write() => {
-            student_writes::apply(&tx, path, subject, &grant, input()?.clone()).await?
+            student_writes::apply(
+                &tx,
+                path,
+                &grant,
+                grant.can_read() && identity.has_scope("mcp:read"),
+                input()?.clone(),
+            )
+            .await?
         }
         ("POST", "/api/student/sync") if staff && grant.can_read() && grant.can_write() => {
             sync_student(&tx, subject, &grant, input()?).await?

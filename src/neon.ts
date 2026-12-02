@@ -6,8 +6,8 @@ import {
   neonAccountSchema,
   neonBatchSchema,
   neonSnapshotSchema,
-  studentNameErrorSchema,
-  type StudentNameError,
+  studentNameIssueSchema,
+  type StudentNameIssue,
 } from '../shared/neon'
 import type { LedgerEvent } from '../shared/ledger'
 import { notebookSummarySchema } from './notebookSummary'
@@ -41,7 +41,7 @@ export function resetWorkspace() {
 export class NeonRequestError extends Error {
   constructor(
     public status: number,
-    public readonly studentNameError?: StudentNameError,
+    public readonly studentNameIssue?: StudentNameIssue,
   ) {
     super(
       status === 403
@@ -160,12 +160,14 @@ export async function request(
       (endpoint === '/api/admin/students' ||
         endpoint === '/api/admin/students/enroll' ||
         endpoint === '/api/admin/students/attendance' ||
-        endpoint === '/api/admin/accounts/invite') &&
+        endpoint === '/api/admin/accounts/invite' ||
+        endpoint === '/api/student/sync' ||
+        endpoint === '/api/student/update') &&
       (response.status === 400 || response.status === 409)
     ) {
       const body = await response.json().catch(() => undefined)
-      const reason = z.object({ error: studentNameErrorSchema }).safeParse(body)
-      if (reason.success) throw new NeonRequestError(response.status, reason.data.error)
+      const reason = studentNameIssueSchema.safeParse(body)
+      if (reason.success) throw new NeonRequestError(response.status, reason.data)
     }
     throw new NeonRequestError(response.status)
   }

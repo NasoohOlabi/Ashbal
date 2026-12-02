@@ -398,10 +398,15 @@ pub(crate) fn operation(
         });
     }
     let input = arguments.as_object().ok_or(())?;
-    if input.len() != 8 + usize::from(input.contains_key("edit"))
+    if input.len()
+        != 8 + usize::from(input.contains_key("edit"))
+            + usize::from(input.contains_key("allowDuplicate"))
         || input.keys().any(|key| {
             !FIELDS.contains(&key.as_str())
-                && !matches!(key.as_str(), "studentId" | "expected" | "edit")
+                && !matches!(
+                    key.as_str(),
+                    "studentId" | "expected" | "edit" | "allowDuplicate"
+                )
         })
     {
         return Err(());
@@ -432,6 +437,9 @@ pub(crate) fn operation(
     }
     body["studentId"] = json!(id);
     body["expected"] = expected;
+    if let Some(flag) = input.get("allowDuplicate") {
+        body["allowDuplicate"] = json!(flag.as_bool().ok_or(())?);
+    }
     Ok(Operation {
         path,
         method: "POST",

@@ -38,6 +38,7 @@ export const invitationRequestSchema = z.strictObject({
         role,
         phone: phoneSchema,
         phoneConfirmed: z.literal(true),
+        allowDuplicate: z.boolean().optional(),
       }),
     )
     .min(1)

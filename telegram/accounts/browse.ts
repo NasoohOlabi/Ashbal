@@ -1,5 +1,5 @@
 import { neonAdminBoardSchema } from '../../shared/neon'
-import { rankStudents } from '../../shared/studentSearch'
+import { rankByText } from '../../shared/studentSearch'
 import { accounts } from '../accounts'
 import type { AccountContext } from './context'
 import type { Screen, Button } from '../types'
@@ -12,7 +12,7 @@ export async function browse(state: AccountContext): Promise<Screen> {
   const page = Math.max(0, Math.min(100000, Number.parseInt(ctx.args.page ?? '0', 10) || 0))
   if (ctx.route === 'ac.list') {
     const q = ctx.args.q ?? ''
-    const list = rankStudents(
+    const list = rankByText(
       board.accounts.map((item) => ({ ...item, name: item.profileName || item.name })),
       q,
     )

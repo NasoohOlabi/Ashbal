@@ -74,6 +74,7 @@ struct Person {
     last_name: String,
     father_name: Option<String>,
     birth_year: Option<i64>,
+    allow_duplicate: Option<bool>,
     role: Role,
     phone: String,
     phone_confirmed: bool,
@@ -296,6 +297,17 @@ async fn invite(
     {
         return Err(Error::Conflict);
     }
+    let mut name_keys = people
+        .iter()
+        .filter(|(_, _, person, _)| matches!(person.role, Role::Student))
+        .flat_map(|(first, last, _, _)| {
+            ashbal_common::student_name_keys(&format!("{first} {last}"), Some(first), Some(last))
+        })
+        .collect::<Vec<_>>();
+    name_keys.sort_unstable();
+    name_keys.dedup();
+    roster_admin::lock_name_keys(tx, &name_keys).await?;
+    let mut duplicate_candidates = Vec::new();
     let mut invitations = Vec::with_capacity(people.len());
     for (first, last, person, phone) in people {
         let role = person.role;
@@ -303,18 +315,29 @@ async fn invite(
         let (father, year) = if matches!(role, Role::Student) {
             let father = roster_admin::father_name(person.father_name.as_deref())?;
             let year = roster_admin::validate_birth_year(tx, person.birth_year).await?;
-            roster_admin::validate_new_student_name(
-                tx,
-                &name,
-                Some(first),
-                Some(last),
-                father,
-                year,
-            )
-            .await?;
+            duplicate_candidates.extend(
+                roster_admin::check_student_name(
+                    tx,
+                    roster_admin::StudentName {
+                        id: None,
+                        name: &name,
+                        first: Some(first),
+                        last: Some(last),
+                        father,
+                        year,
+                        allow_duplicate: person.allow_duplicate.unwrap_or(false),
+                    },
+                    None,
+                    true,
+                )
+                .await?,
+            );
             (father, year)
         } else {
-            if person.father_name.is_some() || person.birth_year.is_some() {
+            if person.father_name.is_some()
+                || person.birth_year.is_some()
+                || person.allow_duplicate.is_some()
+            {
                 return Err(Error::Invalid);
             }
             (None, None)
@@ -382,9 +405,15 @@ async fn invite(
             &[&receipt_id(subject, request), &sealed],
         )
         .await?;
-        Ok(json!({"requestId": request}))
+        Ok(crate::writes::with_duplicate_candidates(
+            json!({"requestId": request}),
+            duplicate_candidates,
+        ))
     } else {
-        Ok(json!(invitations))
+        Ok(crate::writes::with_duplicate_candidates(
+            json!(invitations),
+            duplicate_candidates,
+        ))
     }
 }
 

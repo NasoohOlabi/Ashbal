@@ -9,6 +9,7 @@ import {
   recordAttendanceOutcome,
   snapshotKey,
   syncResponseSchema,
+  type StudentOutcome,
 } from './offlineAttendanceStore'
 
 async function sendQueuedOperation(path: string, userId: string, body: unknown): Promise<unknown> {
@@ -95,11 +96,25 @@ export async function syncOfflineStudent(
           blocked.add(key)
         continue
       }
-      const result = await sendQueuedOperation('/api/student/sync', userId, {
-        accountId: userId,
-        operation,
-      })
-      const outcome = offlineStudentOutcomeSchema.parse(result)
+      const requestOutcome = async (): Promise<StudentOutcome> => {
+        try {
+          return offlineStudentOutcomeSchema.parse(
+            await sendQueuedOperation('/api/student/sync', userId, {
+              accountId: userId,
+              operation,
+            }),
+          )
+        } catch (cause) {
+          if (
+            operation.kind !== 'profile-v1' ||
+            !(cause instanceof NeonRequestError) ||
+            !cause.studentNameIssue
+          )
+            throw cause
+          return { id: operation.id, kind: 'duplicate', issue: cause.studentNameIssue }
+        }
+      }
+      const outcome = await requestOutcome()
       if (outcome.id !== studentOperationId(operation))
         throw new Error('The student sync response did not match the queued record.')
       if (

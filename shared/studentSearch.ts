@@ -1,4 +1,5 @@
 import Fuse from 'fuse.js'
+import { normalizeNameKey, studentNameKeys } from './studentNameKey'
 
 export function withNameQualifier(name: string, nameQualifier?: string | null) {
   return nameQualifier ? `${name} (${nameQualifier})` : name
@@ -37,7 +38,25 @@ export function matchesText(value: string, query: string): boolean {
   return Fuse.match(term, normalizeSearchText(value), studentSearchOptions(term)).isMatch
 }
 
-export function rankStudents<T extends Parameters<typeof studentDisplayName>[0]>(
+type NameSearchStudent = Parameters<typeof studentDisplayName>[0] & {
+  firstName?: string | null
+  lastName?: string | null
+}
+
+export function matchesStudentName(
+  value: string,
+  query: string,
+  firstName?: string | null,
+  lastName?: string | null,
+): boolean {
+  const key = normalizeNameKey(query)
+  return key
+    ? studentNameKeys(value, firstName, lastName).some((name) => name.includes(key)) ||
+        matchesText(value, query)
+    : matchesText(value, query)
+}
+
+export function rankByText<T extends Parameters<typeof studentDisplayName>[0]>(
   students: T[],
   query: string,
 ): T[] {
@@ -50,6 +69,22 @@ export function rankStudents<T extends Parameters<typeof studentDisplayName>[0]>
   return new Fuse(entries, { ...studentSearchOptions(term), keys: ['name'] })
     .search(term)
     .map(({ item }) => item.student)
+}
+
+export function rankStudents<T extends NameSearchStudent>(students: T[], query: string): T[] {
+  const key = normalizeNameKey(query)
+  if (!key) return query.trim() ? [] : students
+  const exact: T[] = []
+  const partial: T[] = []
+  const remaining: T[] = []
+  for (const student of students) {
+    const keys = studentNameKeys(student.name, student.firstName, student.lastName)
+    if (keys.includes(key) || normalizeNameKey(studentDisplayName(student)) === key)
+      exact.push(student)
+    else if (keys.some((name) => name.includes(key))) partial.push(student)
+    else remaining.push(student)
+  }
+  return [...exact, ...partial, ...rankByText(remaining, query)]
 }
 
 export function rankRosterStudents<

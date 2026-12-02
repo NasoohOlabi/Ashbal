@@ -1,5 +1,6 @@
 export {
   matchesText,
+  matchesStudentName,
   rankStudents,
   rankRosterStudents,
   studentDisplayName,

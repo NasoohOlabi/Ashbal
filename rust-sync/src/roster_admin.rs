@@ -1,8 +1,9 @@
 use crate::{
     access::Grant,
     ledger::{js_trim, valid_uuid},
-    writes::{Error, StudentNameError},
+    writes::{Error, StudentNameError, with_duplicate_candidates},
 };
+use ashbal_common::{normalize_name_key, student_name_keys};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
@@ -83,47 +84,111 @@ pub(crate) async fn lock_student_id(tx: &Transaction<'_>, id: &str) -> Result<()
     Ok(())
 }
 
-pub(crate) async fn validate_new_student_name(
-    tx: &Transaction<'_>,
-    name: &str,
-    first: Option<&str>,
-    last: Option<&str>,
-    father: Option<&str>,
-    year: Option<i32>,
-) -> Result<(), Error> {
-    if first.is_some() && last.is_none_or(str::is_empty) {
-        return Err(StudentNameError::LastNameRequired.into());
-    }
-
+pub(crate) async fn lock_name_keys(tx: &Transaction<'_>, keys: &[String]) -> Result<(), Error> {
     // Take the lock in a separate statement so the lookup sees the preceding commit.
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended(public.ashbal_student_name_key($1, $2, $3), 35))",
-        &[&name, &first, &last],
-    )
-    .await?;
-    let collisions = tx
-        .query_one(
-            "WITH matches AS (
-                SELECT public.ashbal_normalize_student_name(father_name) = public.ashbal_normalize_student_name($4) AS same_father,
-                       birth_year = $5 AS same_year
-                FROM public.ashbal_matching_student_names($1, $2, $3)
-             )
-             SELECT count(*) > 0, coalesce(bool_or(same_father), false),
-                    coalesce(bool_or(same_father AND same_year), false)
-             FROM matches",
-            &[&name, &first, &last, &father, &year],
+    for key in keys {
+        tx.query_one(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 35))",
+            &[key],
         )
         .await?;
-    if father.is_none() && collisions.get::<_, bool>(0) {
-        return Err(StudentNameError::FatherNameRequired.into());
-    }
-    if year.is_none() && collisions.get::<_, bool>(1) {
-        return Err(StudentNameError::BirthYearRequired.into());
-    }
-    if collisions.get::<_, bool>(2) {
-        return Err(StudentNameError::Duplicate.into());
     }
     Ok(())
+}
+
+pub(crate) fn allow_duplicate(value: &Value) -> Result<bool, Error> {
+    value
+        .get("allowDuplicate")
+        .map_or(Ok(false), |flag| flag.as_bool().ok_or(Error::Invalid))
+}
+
+pub(crate) struct StudentName<'a> {
+    pub id: Option<&'a str>,
+    pub name: &'a str,
+    pub first: Option<&'a str>,
+    pub last: Option<&'a str>,
+    pub father: Option<&'a str>,
+    pub year: Option<i32>,
+    pub allow_duplicate: bool,
+}
+
+pub(crate) async fn check_student_name(
+    tx: &Transaction<'_>,
+    student: StudentName<'_>,
+    grant: Option<&Grant>,
+    reveal: bool,
+) -> Result<Vec<Value>, Error> {
+    let keys = student_name_keys(student.name, student.first, student.last);
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    lock_name_keys(tx, &keys).await?;
+    let teacher = grant.filter(|grant| !grant.all_students()).map(Grant::id);
+    let rows = tx
+        .query(
+            "SELECT s.id::text, s.name, s.active,
+                COALESCE(NULLIF(g.name, ''), NULLIF(s.group_name, '')) AS group_name,
+                t.name AS teacher_name, s.father_name, s.birth_year
+         FROM students s LEFT JOIN groups g ON g.id = s.group_id
+         LEFT JOIN teachers t ON t.id = s.teacher_id
+         WHERE (s.name_key = ANY($1) OR s.split_name_key = ANY($1))
+           AND ($2::text IS NULL OR s.id <> $2::text::uuid)
+           AND ($3::text IS NULL OR s.teacher_id = $3::text::uuid)
+         ORDER BY s.active DESC, s.name, s.id",
+            &[&keys, &student.id, &teacher],
+        )
+        .await?;
+    let mut candidates = Vec::new();
+    if reveal {
+        for row in &rows {
+            let id: String = row.get(0);
+            let enrollments: Vec<Value> = tx.query(
+                "SELECT jsonb_build_object('courseId',c.id::text,'name',c.name,'active',ce.active)
+                 FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id
+                 WHERE ce.student_id = $1::text::uuid ORDER BY c.name,c.id",
+                &[&id],
+            ).await?.iter().map(|row| row.get(0)).collect();
+            let events: Vec<Value> = tx.query(
+                "SELECT jsonb_build_object('id',id::text,'payload',wartaq_event_payload(payload,payload_packed,student_id,enrollment_id))
+                 FROM events WHERE student_id = $1::text::uuid
+                 AND payload->>'kind' IN ('attendance','reversal') ORDER BY sequence",
+                &[&id],
+            ).await?.iter().map(|row| row.get(0)).collect();
+            let projection = crate::mcp_notebook::Projection::new(&events);
+            let mut marks: Vec<_> = projection.attendance().map(|(_, value)| value).collect();
+            marks.sort_by(|a, b| b["date"].as_str().cmp(&a["date"].as_str()));
+            let recent: Vec<_> = marks
+                .into_iter()
+                .take(5)
+                .map(|mark| json!({"date":mark["date"],"status":mark["status"]}))
+                .collect();
+            candidates.push(json!({
+                "studentId":id, "name":row.get::<_, String>(1), "active":row.get::<_, bool>(2),
+                "group":row.get::<_, Option<String>>(3), "teacher":row.get::<_, Option<String>>(4),
+                "fatherName":row.get::<_, Option<String>>(5), "birthYear":row.get::<_, Option<i32>>(6),
+                "enrollments":enrollments, "recentAttendance":recent
+            }));
+        }
+    }
+    let active = || rows.iter().filter(|row| row.get::<_, bool>(2));
+    if !student.allow_duplicate && active().next().is_some() {
+        let father = normalize_name_key(student.father.unwrap_or_default());
+        let same_father = active().any(|row| {
+            let other: Option<&str> = row.get(5);
+            other.is_some_and(|other| normalize_name_key(other) == father)
+        });
+        let problem = if !reveal || grant.is_some() {
+            StudentNameError::Duplicate
+        } else if father.is_empty() {
+            StudentNameError::FatherNameRequired
+        } else if same_father && student.year.is_none() {
+            StudentNameError::BirthYearRequired
+        } else {
+            StudentNameError::Duplicate
+        };
+        return Err(Error::StudentDuplicate(problem, candidates));
+    }
+    Ok(candidates)
 }
 
 struct AdminStudent<'a> {
@@ -143,6 +208,21 @@ struct AdminStudent<'a> {
     has_location: bool,
     has_year: bool,
     has_father: bool,
+    allow_duplicate: bool,
+}
+
+impl AdminStudent<'_> {
+    fn name_check<'a>(&'a self, father: Option<&'a str>, year: Option<i32>) -> StudentName<'a> {
+        StudentName {
+            id: Some(self.id),
+            name: &self.name,
+            first: self.first,
+            last: self.last,
+            father,
+            year,
+            allow_duplicate: self.allow_duplicate,
+        }
+    }
 }
 
 fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
@@ -156,6 +236,7 @@ fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
         "location",
         "birthYear",
         "fatherName",
+        "allowDuplicate",
     ];
     if split {
         keys.extend(["firstName", "lastName"]);
@@ -209,6 +290,7 @@ fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
         has_location: student.get("location").is_some(),
         has_year: student.get("birthYear").is_some(),
         has_father: student.get("fatherName").is_some(),
+        allow_duplicate: allow_duplicate(student)?,
     })
 }
 
@@ -249,23 +331,43 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
     lock_student_id(tx, student.id).await?;
     let current = tx
         .query_opt(
-            "SELECT teacher_id::text FROM students WHERE id = $1::text::uuid FOR UPDATE",
+            "SELECT teacher_id::text, name, first_name, last_name, active, father_name, birth_year
+             FROM students WHERE id = $1::text::uuid FOR UPDATE",
             &[&student.id],
         )
         .await?;
-    if current.is_none() {
-        validate_new_student_name(
-            tx,
-            &student.name,
-            student.first,
-            student.last,
-            student.father,
-            year,
-        )
-        .await?;
-    } else if student.split && student.last.is_none() {
+    if current.is_none() && student.first.is_some() && student.last.is_none_or(str::is_empty) {
+        return Err(StudentNameError::LastNameRequired.into());
+    }
+    if current.is_some() && student.split && student.last.is_none() {
         return Err(Error::Invalid);
     }
+    let mut name_changed = current.is_none();
+    let mut check = student.name_check(student.father, year);
+    if let Some(row) = &current {
+        let old_name: &str = row.get(1);
+        let old_first: Option<&str> = row.get(2);
+        let old_last: Option<&str> = row.get(3);
+        if !student.split && old_name == student.name {
+            check.first = old_first;
+            check.last = old_last;
+        }
+        name_changed = old_name != student.name
+            || check.first != old_first
+            || check.last != old_last
+            || (student.active && !row.get::<_, bool>(4));
+        if !student.has_father {
+            check.father = row.get(5);
+        }
+        if !student.has_year {
+            check.year = row.get(6);
+        }
+    }
+    let candidates = if name_changed {
+        check_student_name(tx, check, None, true).await?
+    } else {
+        Vec::new()
+    };
     if let Some(teacher) = student.teacher {
         let old = current
             .as_ref()
@@ -298,9 +400,10 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
         )
         .await?;
     }
-    crate::staff_reads::admin_board(tx)
+    let board = crate::staff_reads::admin_board(tx)
         .await
-        .map_err(Error::Other)
+        .map_err(Error::Other)?;
+    Ok(with_duplicate_candidates(board, candidates))
 }
 
 pub(crate) async fn apply_attendance(
@@ -381,15 +484,11 @@ pub(crate) async fn apply_attendance(
     if !student.active {
         return Err(Error::Invalid);
     }
-    validate_new_student_name(
-        tx,
-        &student.name,
-        student.first,
-        student.last,
-        student.father,
-        year,
-    )
-    .await?;
+    if student.first.is_some() && student.last.is_none_or(str::is_empty) {
+        return Err(StudentNameError::LastNameRequired.into());
+    }
+    let candidates =
+        check_student_name(tx, student.name_check(student.father, year), None, true).await?;
     if let Some(teacher) = student.teacher
         && !assigned_teacher(tx, teacher).await?
     {
@@ -439,7 +538,8 @@ pub(crate) async fn apply_attendance(
     )
     .await?;
     crate::ledger_writes::insert(tx, grant, &event, &payload, false, None).await?;
-    crate::staff_reads::admin_board(tx)
+    let board = crate::staff_reads::admin_board(tx)
         .await
-        .map_err(Error::Other)
+        .map_err(Error::Other)?;
+    Ok(with_duplicate_candidates(board, candidates))
 }

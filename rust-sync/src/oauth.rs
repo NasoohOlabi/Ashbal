@@ -1122,7 +1122,7 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
     if object.keys().any(|key| {
         !matches!(
             key.as_str(),
-            "studentId" | "name" | "fatherName" | "birthYear"
+            "studentId" | "name" | "fatherName" | "birthYear" | "allowDuplicate"
         )
     }) {
         return StatusCode::BAD_REQUEST.into_response();
@@ -1179,7 +1179,9 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
         return StatusCode::FORBIDDEN.into_response();
     }
     let prepare = async {
+        let allow_duplicate = roster_admin::allow_duplicate(&input)?;
         roster_admin::lock_student_id(&tx, id).await?;
+        let mut candidates = Vec::new();
         if tx
             .query_opt("SELECT 1 FROM students WHERE id=$1::text::uuid", &[&id])
             .await?
@@ -1191,7 +1193,21 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
                 roster_admin::optional_birth_year(input.get("birthYear"))?,
             )
             .await?;
-            roster_admin::validate_new_student_name(&tx, name, None, None, father, year).await?;
+            candidates = roster_admin::check_student_name(
+                &tx,
+                roster_admin::StudentName {
+                    id: Some(id),
+                    name,
+                    first: None,
+                    last: None,
+                    father,
+                    year,
+                    allow_duplicate,
+                },
+                None,
+                true,
+            )
+            .await?;
             tx.execute(
                 "INSERT INTO students (id, name, group_name, active, father_name, birth_year)
                  VALUES ($1::text::uuid, $2, '', true, $3, $4) ON CONFLICT (id) DO NOTHING",
@@ -1199,11 +1215,12 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
             )
             .await?;
         }
-        Ok(())
+        Ok(candidates)
     };
-    if let Err(problem) = prepare.await {
-        return crate::api::write_error(problem);
-    }
+    let candidates = match prepare.await {
+        Ok(candidates) => candidates,
+        Err(problem) => return crate::api::write_error(problem),
+    };
     match tx
         .query_one("SELECT name FROM students WHERE id=$1::text::uuid", &[&id])
         .await
@@ -1215,5 +1232,11 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
     if tx.commit().await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
-    json_response(StatusCode::OK, json!({"studentId": id, "name": name}))
+    json_response(
+        StatusCode::OK,
+        crate::writes::with_duplicate_candidates(
+            json!({"studentId": id, "name": name}),
+            candidates,
+        ),
+    )
 }

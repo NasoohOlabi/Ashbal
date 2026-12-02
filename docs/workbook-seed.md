@@ -31,4 +31,6 @@ bun run db:seed apply .local/ashbal-seed/seed.json
 
 The dry run exercises the writes and rolls back application rows. PostgreSQL sequence numbers may have gaps. Apply inserts the seed in one transaction. A target with roster, group, course or event data accepts a retry only when every seed record already exists. Replaying the same file preserves later edits and corrections. Historical teacher records preserve assignments and have no sign-in credentials. Grant access separately after verifying identity.
 
+The seed reports when multiple active students share a normalized name. Review the matching entries in the private seed and pass `--allow-duplicates` if they represent separate students. IDs still identify each imported record and its history.
+
 The version 1 file contains `teachers`, `groups`, `students`, `courses`, `enrollments` and `events`. Teacher contact fields and group course IDs are supported. Older seeds without group course IDs use the closed **Imported roster** course. Existing attendance and memorization records keep their original credit. Keep disputed matches in the private archive and reconciliation report. The workbook seed represents the original import.

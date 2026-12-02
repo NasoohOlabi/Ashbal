@@ -8,8 +8,9 @@ import {
   invitationRequestSchema,
   invitationResponseSchema,
 } from '../shared/invitations'
-import type { StudentNameError } from '../shared/neon'
-import { studentNameErrorMessage } from './studentNameErrors'
+import type { StudentNameIssue } from '../shared/neon'
+import { hasActiveDuplicate, studentNameErrorMessage } from './studentNameErrors'
+import { StudentDuplicateWarning, type StudentDuplicatePreview } from './StudentDuplicateWarning'
 import { pointDigits } from './pointPages'
 
 const personSchema = invitationRequestSchema.shape.people.element
@@ -27,18 +28,25 @@ export function InviteAccounts({
   done,
   onSendingChange,
   backLabel,
+  inactiveMatches,
 }: {
   userId: string
   ar: boolean
   done: () => void
   onSendingChange: (sending: boolean) => void
   backLabel: string
+  inactiveMatches: (
+    firstName: string,
+    lastName: string,
+    studentId: string | null,
+  ) => StudentDuplicatePreview[]
 }) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [fatherName, setFatherName] = useState('')
   const [birthYear, setBirthYear] = useState('')
-  const [nameError, setNameError] = useState<StudentNameError>()
+  const [nameIssue, setNameIssue] = useState<StudentNameIssue>()
+  const [nameError, setNameError] = useState<StudentNameIssue['error']>()
   const [requirement, setRequirement] = useState<'father' | 'year'>()
   const [phone, setPhone] = useState('')
   const [confirmed, setConfirmed] = useState(false)
@@ -61,6 +69,7 @@ export function InviteAccounts({
   }, [nameError])
   function resetNameDetails() {
     setNameError(undefined)
+    setNameIssue(undefined)
     setRequirement(undefined)
     setFatherName('')
     setBirthYear('')
@@ -82,12 +91,14 @@ export function InviteAccounts({
       if (!invitation || result.invitations.length !== 1) throw new Error('Unexpected response')
       setState({ kind: 'done', invitation })
     } catch (error) {
-      if (error instanceof NeonRequestError && error.studentNameError) {
-        setNameError(error.studentNameError)
-        if (error.studentNameError === 'student_father_name_required') setRequirement('father')
+      if (error instanceof NeonRequestError && error.studentNameIssue) {
+        setNameIssue(error.studentNameIssue)
+        setNameError(error.studentNameIssue.error)
+        if (error.studentNameIssue.error === 'student_father_name_required')
+          setRequirement('father')
         if (
-          error.studentNameError === 'student_birth_year_required' ||
-          error.studentNameError === 'student_name_duplicate'
+          error.studentNameIssue.error === 'student_birth_year_required' ||
+          error.studentNameIssue.error === 'student_name_duplicate'
         )
           setRequirement('year')
         setState({ kind: 'editing' })
@@ -96,6 +107,22 @@ export function InviteAccounts({
       sending.current = false
       onSendingChange(false)
     }
+  }
+  const ready = Boolean(firstName.trim() && lastName.trim() && confirmed)
+  function submitDraft(allowDuplicate = false) {
+    if (!ready) return
+    const person = personSchema.safeParse({
+      firstName,
+      lastName,
+      role,
+      phone,
+      phoneConfirmed: confirmed,
+      fatherName: needsFather && fatherName.trim() ? fatherName : undefined,
+      birthYear: role === 'student' && validYear ? year : undefined,
+      allowDuplicate: allowDuplicate || undefined,
+    })
+    if (person.success) void submit(person.data)
+    else setPhoneError(true)
   }
   if (state.kind === 'done') {
     return (
@@ -220,25 +247,9 @@ export function InviteAccounts({
             type="button"
             className="primary"
             disabled={
-              !firstName.trim() ||
-              !lastName.trim() ||
-              !confirmed ||
-              (needsFather && !fatherName.trim()) ||
-              (needsBirthYear && !validYear)
+              !ready || (needsFather && !fatherName.trim()) || (needsBirthYear && !validYear)
             }
-            onClick={() => {
-              const person = personSchema.safeParse({
-                firstName,
-                lastName,
-                role,
-                phone,
-                phoneConfirmed: confirmed,
-                fatherName: needsFather ? fatherName : undefined,
-                birthYear: needsBirthYear ? year : undefined,
-              })
-              if (person.success) void submit(person.data)
-              else setPhoneError(true)
-            }}
+            onClick={() => submitDraft()}
           >
             {ar ? 'إنشاء حساب' : 'Create account'}
           </button>
@@ -251,6 +262,13 @@ export function InviteAccounts({
             </p>
           )}
         </div>
+      )}
+      {state.kind === 'editing' && role === 'student' && (
+        <StudentDuplicateWarning
+          candidates={nameIssue?.duplicateCandidates ?? inactiveMatches(firstName, lastName, null)}
+          confirm={hasActiveDuplicate(nameIssue) ? () => submitDraft(true) : undefined}
+          disabled={!ready}
+        />
       )}
       {state.kind === 'sending' && (
         <p role="status">{ar ? 'جارٍ إنشاء الحساب…' : 'Creating account…'}</p>

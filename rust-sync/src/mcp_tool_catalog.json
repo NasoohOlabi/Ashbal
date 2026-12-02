@@ -246,6 +246,10 @@
         "group": { "type": "string", "maxLength": 100 },
         "whatsapp": { "anyOf": [{ "type": "string", "maxLength": 40 }, { "type": "null" }] },
         "location": { "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }] },
+        "allowDuplicate": {
+          "type": "boolean",
+          "description": "Confirm the separate record after reviewing matching active students."
+        },
         "birthYear": {
           "anyOf": [{ "type": "integer", "minimum": 1900, "maximum": 2026 }, { "type": "null" }]
         },
@@ -584,6 +588,10 @@
             {
               "type": "object",
               "properties": {
+                "allowDuplicate": {
+                  "type": "boolean",
+                  "description": "Confirm the separate record after reviewing matching active students."
+                },
                 "kind": { "type": "string", "const": "profile-v1" },
                 "editTime": {
                   "type": "string",
@@ -845,6 +853,10 @@
                     "description": "Student only. Required when another student has this first and last name.",
                     "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }]
                   },
+                  "allowDuplicate": {
+                    "type": "boolean",
+                    "description": "Confirm the separate record after reviewing matching active students."
+                  },
                   "birthYear": {
                     "description": "Student only. Required when another student also has this father's name.",
                     "anyOf": [
@@ -1054,7 +1066,7 @@
   },
   "save_student": {
     "name": "save_student",
-    "description": "Create or update a roster student. For a new student, provide a first and last name. If another student shares these names, include fatherName, then birthYear if the father's name also matches.",
+    "description": "Create or update a roster student. For a new student, provide a first and last name. Review duplicateCandidates before confirming a separate record with allowDuplicate. Use fatherName and birthYear to distinguish records.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1088,6 +1100,10 @@
                 },
                 "fatherName": {
                   "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }]
+                },
+                "allowDuplicate": {
+                  "type": "boolean",
+                  "description": "Confirm the separate record after reviewing matching active students."
                 },
                 "birthYear": {
                   "anyOf": [
@@ -1128,6 +1144,10 @@
                 },
                 "fatherName": {
                   "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }]
+                },
+                "allowDuplicate": {
+                  "type": "boolean",
+                  "description": "Confirm the separate record after reviewing matching active students."
                 },
                 "birthYear": {
                   "anyOf": [
@@ -1170,7 +1190,7 @@
   },
   "create_student_in_course": {
     "name": "create_student_in_course",
-    "description": "Atomically create a roster student and enrollment with stable IDs. Provide a first and last name, then fatherName and birthYear when needed to distinguish the student.",
+    "description": "Atomically create a roster student and enrollment with stable IDs. Review duplicateCandidates before confirming a separate record with allowDuplicate.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1207,6 +1227,10 @@
                     },
                     "fatherName": {
                       "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }]
+                    },
+                    "allowDuplicate": {
+                      "type": "boolean",
+                      "description": "Confirm the separate record after reviewing matching active students."
                     },
                     "birthYear": {
                       "anyOf": [
@@ -1247,6 +1271,10 @@
                     },
                     "fatherName": {
                       "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }]
+                    },
+                    "allowDuplicate": {
+                      "type": "boolean",
+                      "description": "Confirm the separate record after reviewing matching active students."
                     },
                     "birthYear": {
                       "anyOf": [
