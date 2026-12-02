@@ -3545,6 +3545,16 @@ A native HTTP check confirmed byte-identical decoded JSON, gzip refusal, private
 
 Docker stopped when the Windows system drive filled during the initial full-profile verification. After recovery, the original eight workloads ran serially against fresh synthetic fixture databases for each image, using the small 48-learner and large 480-learner datasets. Both passed 66 browser journey checks and 56 load reads. The comparable `runtime-base-all` and `runtime-zlib-all` cards cover all 24 benchmark metrics. The optimized image grew by 102,367 bytes and sampled peak working set increased by 2.20 MiB. Timing and resource deltas are single local observations. Windows browser verification overlapped part of the baseline. The H+ transfer result measures loopback Docker with an emulated phone.
 
+## 2026-12-02 07:48 Asia/Damascus (UTC+03:00) - Export attendance cards for the print shop
+
+The owner asked for one PDF, selection by course attendance, and print-shop settings. Manage QR Codes now treats at least one effective Present day as active for the selected course and keeps an option for all current enrollments. The PDF combines every validated card batch and offers six finished sizes, sheet or single-card pages, automatic text contrast, custom backgrounds, cut marks and bleed.
+
+The focused Playwright run passed six scenarios in desktop and emulated mobile Chromium, including a failed middle request followed by a single 29-page PDF for 514 synthetic students. The eight camera regression cases passed. Rendered English and Arabic wallet-card proofs measured 85.6 × 53.98 mm after trimming and decoded at 180 dpi with 3 mm bleed. This evidence uses synthetic records and digital proofs. Physical printing and authenticated live export require separate verification.
+
+Automatic enrollment candidates enter **All enrolled students** once a saved record creates their enrollment. The course browser fixture covers a candidate and a withdrawn student alongside current enrollments.
+
+The local release gate passed 160 unit tests and 363 browser tests, with 18 and nine optional cases skipped respectively. GitHub Verify passed at the original PR head. The merge from main reconciles this work-log entry with the benchmark entry below. It leaves the tested application and browser suite byte-identical.
+
 ## 2026-12-02 07:55 Asia/Damascus (UTC+03:00) - Benchmark offline user journeys
 
 The owner reported a stalled Save and asked for three offline cases per workflow. The opt-in Docker benchmark covers 50 workflows with cold offline entry, a held API connection and offline-to-online recovery. It times visible results, checks restart durability and reads back saves from an independent browser context. Attendance and note replay checks discard a successful response and compare the retry payload and server event count. The Markdown and JSON reports keep failures visible.
@@ -3555,8 +3565,22 @@ The production image reproduced the stalled Save in the pages, manual points and
 
 `bun run verify:release` passed with 357 browser tests and nine skips. The offline benchmark retains the network cut until each browser context closes, checks the initial state of enrollment and receipt controls, and requires a successful post-reconnect write alongside the independent readback.
 
+## 2026-12-02 07:55 Asia/Damascus (UTC+03:00) - Learn from student search choices
+
+The owner asked for faster fuzzy search that learns which results staff choose and uses attendance to break close matches. Attendance, Students, course membership, Points entry and roster transfers reuse indexed names. Exact names come first. Phone lookup stays literal. Attendance uses projected history and leaves the current session out of its ranking signal, so marking a student does not move the student mid-search.
+
+A short debounce records settled searches, result impressions and empty searches. Selecting a result records its rank immediately. Query conversion, per-result conversion and ranking signals use bounded, expiring browser storage scoped to the signed-in account and search screen. The notebook does not send search feedback over the network. The same browser can reuse it offline.
+
+Six new English desktop and Arabic mobile browser checks reproduced the ranking gap on `5fd90e3`. The candidate passed those six plus 28 existing searches and selection checks. A synthetic recall comparison kept all 13,799 old name and roster hits across 300 queries and found 412 additional candidates. The paired 480-student Chromium comparison put the selected fourth result first on return. The first run measured mobile p50/p95 of 134.6/331.0 ms before and 113.8/282.9 ms after, and desktop p50/p95 of 30.7/109.9 ms before and 27.7/37.5 ms after. These are local input-to-paint measurements using synthetic responses and a shared test host.
+
+A repeat measured desktop p95 at 72.3 ms before and 58.6 ms after. Mobile p95 varied in the opposite direction during the overlapping Docker baseline, from 372.2 to 772.3 ms. The two rounds establish the ranking result. The variable mobile timings do not establish an end-to-end speedup. A direct, repeated 480-record comparison measured name matcher p95 at 4.29 ms before and 1.51 ms after and roster matcher p95 at 9.54 ms before and 1.54 ms after.
+
+After the Docker and browser workloads finished, two phone runs used opposite build orders. Their p50 pairs were 108.6 to 108.3 ms and 91.0 to 94.1 ms. The p95 pairs rose from 252.7 to 335.8 ms and 224.2 to 266.1 ms when rendering broad result sets. Direct matcher timings repeated the improvement. The fourth-choice result returned first in all candidate runs. `bun run verify:release` passed with 363 browser tests and nine skips. The committed candidate passed all 11 Docker smoke stages. The full baseline includes two Arabic PDF filename failures and a final live-checkout fingerprint mismatch because the implementation was in progress while it ran from its captured source snapshot.
+
 ## 2026-12-02 08:24 Asia/Damascus (UTC+03:00) - Add students from attendance
 
 The owner asked to register a new arrival while taking attendance. The **Add student** icon on today's open course session opens the usual administrator form. Saving creates the active student and course enrollment, appends a Present mark for the selected date, and returns to the same attendance view. The Rust API commits those changes together and reuses the event identity on retry. The database schema is unchanged.
 
 `bun run verify:release` passed with 361 browser tests and nine skips. The new flow passed on desktop and a 320px phone viewport in English and Arabic. Five Rust parity and transport checks passed on disposable PostgreSQL. They covered Teacher denial, rollback, concurrent duplicate submissions and replay after a later edit. A local Chromium run against the production frontend and Rust server also dropped the first save response, retried and read back one Present mark after reload. Authenticated write checks used synthetic local accounts.
+
+After integrating the latest `main`, all 24 focused attendance and student search browser checks passed on desktop and emulated mobile.

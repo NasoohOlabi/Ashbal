@@ -336,6 +336,7 @@ export function AdminConsole({
                 onClick={() => {
                   cached?.reconnect()
                   void refresh()
+                  if (selectedSection === 'qr-cards') void ledger.refresh()
                 }}
               >
                 <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
@@ -448,13 +449,7 @@ export function AdminConsole({
               </section>
             )}
             {selectedSection === 'qr-cards' && board && !offline && (
-              <QrCards
-                students={board.students}
-                courses={ledger.courses}
-                enrollments={ledger.enrollments}
-                userId={userId}
-                ar={ar}
-              />
+              <QrCards students={board.students} userId={userId} ar={ar} />
             )}
             {selectedSection === 'qr-cards' && offline && <p role="status">{connectionRequired}</p>}
             {selectedSection === 'students' && (

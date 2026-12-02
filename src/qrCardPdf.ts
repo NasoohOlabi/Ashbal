@@ -2,65 +2,45 @@
 
 import { brandAsset } from './brand/assets'
 import { courseNameAr } from './brand/names'
+import { drawQrCardBackground, setQrCardPageBoxes } from './qrCardPage'
+import { qrCardColors, qrCardLayout, type QrCardPrintSettings } from './qrCardPrint'
 
 export const qrCardTitle = courseNameAr
 
 export type QrCard = { studentId: string; name: string; qr: string }
-export type QrCardSize = 'economy' | 'wallet' | 'compact' | 'large'
-export type QrCardPaper = 'a4' | 'letter' | 'card'
 
-const sizes: Record<QrCardSize, [number, number]> = {
-  economy: [60, 40],
-  wallet: [85.6, 54],
-  compact: [76, 48],
-  large: [100, 65],
-}
-
-export function qrCardLayout(size: QrCardSize, paper: QrCardPaper, count: number) {
-  const [width, height] = sizes[size]
-  const [pageWidth, pageHeight] =
-    paper === 'card' ? [width, height] : paper === 'a4' ? [210, 297] : [215.9, 279.4]
-  const columns = paper === 'card' ? 1 : Math.floor((pageWidth - 20 + 4) / (width + 4))
-  const rows = paper === 'card' ? 1 : Math.floor((pageHeight - 20 + 4) / (height + 4))
-  return {
-    width,
-    height,
-    pageWidth,
-    pageHeight,
-    columns,
-    rows,
-    pages: Math.ceil(count / (columns * rows)),
-  }
-}
-
-/** Generates one private PDF batch. Callers must revalidate access and activity for each batch. */
 export async function createQrCardPdf({
   cards,
-  size,
-  paper,
+  print,
   ar,
+  signal,
 }: {
   cards: QrCard[]
-  size: QrCardSize
-  paper: QrCardPaper
+  print: QrCardPrintSettings
   ar: boolean
+  signal?: AbortSignal
 }): Promise<Blob> {
-  if (!cards.length || cards.length > 250) throw new Error('A PDF must contain 1–250 cards')
+  if (!cards.length) throw new Error('A PDF must contain at least one card')
   const { jsPDF } = await import('jspdf')
-  const layout = qrCardLayout(size, paper, cards.length)
-  const { width, height, pageWidth, pageHeight, columns, rows } = layout
+  const { width, height, pageWidth, pageHeight, columns, rows, left, top, gap } = qrCardLayout(
+    print,
+    cards.length,
+  )
+  const { background, ink } = qrCardColors(print)
+  const orientation = pageWidth > pageHeight ? 'landscape' : 'portrait'
   const pdf = new jsPDF({
     unit: 'mm',
     format: [pageWidth, pageHeight],
-    orientation: pageWidth > pageHeight ? 'landscape' : 'portrait',
+    orientation,
     compress: true,
   })
+  pdf.viewerPreferences({ PrintScaling: 'None' })
   const sorted = [...cards].sort(
     (a, b) =>
       a.name.localeCompare(b.name, ar ? 'ar' : 'en') || a.studentId.localeCompare(b.studentId),
   )
   const logo = new Image()
-  logo.src = brandAsset('mark-light.png')
+  logo.src = brandAsset(ink === '#ffffff' ? 'mark-dark.png' : 'mark-light.png')
   await Promise.all([
     logo.decode(),
     document.fonts.load(
@@ -76,7 +56,9 @@ export async function createQrCardPdf({
   const logoScale = 330 / Math.max(logo.naturalWidth, logo.naturalHeight)
   const logoWidth = logo.naturalWidth * logoScale
   const logoHeight = logo.naturalHeight * logoScale
-  const textWidth = width * 0.51
+  const qrSize = Math.min(32, Math.max(24, height / 2))
+  const inset = Math.max(3, width * 0.05)
+  const textWidth = Math.min(width * 0.51, width - 2 * inset - qrSize - 2)
   const textHeight = height * 0.82
   const heightCorrection = (canvas.height * textWidth) / (canvas.width * textHeight)
   const drawText = (text: string, baseline: number) => {
@@ -87,44 +69,41 @@ export async function createQrCardPdf({
     ctx.restore()
   }
   const perPage = columns * rows
-  const left = (pageWidth - (columns * width + (columns - 1) * 4)) / 2
-  const top = (pageHeight - (rows * height + (rows - 1) * 4)) / 2
-  sorted.forEach((card, index) => {
-    if (index && index % perPage === 0)
-      pdf.addPage([pageWidth, pageHeight], pageWidth > pageHeight ? 'landscape' : 'portrait')
+  for (const [index, card] of sorted.entries()) {
+    // Let navigation and cancellation run during large exports.
+    if (index % 12 === 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      signal?.throwIfAborted()
+    }
+    if (index && index % perPage === 0) pdf.addPage([pageWidth, pageHeight], orientation)
     const position = index % perPage
-    const x = left + (position % columns) * (width + 4)
-    const y = top + Math.floor(position / columns) * (height + 4)
-    if (size !== 'economy') {
-      pdf.setFillColor(251, 247, 231)
-      pdf.rect(x, y, width, height, 'F')
-    }
-    pdf.setDrawColor(150, 140, 105)
-    pdf.rect(x, y, width, height)
-    if (paper !== 'card') {
-      pdf.setDrawColor(0)
-      pdf.setLineWidth(0.1)
-      for (const dx of [0, width])
-        for (const dy of [0, height]) {
-          const sx = dx === 0 ? -1 : 1
-          const sy = dy === 0 ? -1 : 1
-          pdf.line(x + dx + sx * 0.5, y + dy, x + dx + sx * 1.8, y + dy)
-          pdf.line(x + dx, y + dy + sy * 0.5, x + dx, y + dy + sy * 1.8)
-        }
-    }
+    const x = left + (position % columns) * (width + gap)
+    const y = top + Math.floor(position / columns) * (height + gap)
+    const bounds = { x, y, width, height }
+    if (print.paper === 'card') setQrCardPageBoxes(pdf, bounds, pageHeight, print.bleed)
+    drawQrCardBackground(pdf, bounds, print)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
     ctx.translate((canvas.width - logoWidth) / 2, (180 - logoHeight * heightCorrection) / 2)
     ctx.scale(1, heightCorrection)
     ctx.drawImage(logo, 0, 0, logoWidth, logoHeight)
     ctx.restore()
+    ctx.save()
+    if (print.style === 'mono') {
+      ctx.globalCompositeOperation = 'source-in'
+      ctx.fillStyle = ink
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+    }
+    ctx.globalCompositeOperation = 'destination-over'
+    ctx.fillStyle = background
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.restore()
     ctx.direction = 'rtl'
     ctx.textAlign = 'center'
-    ctx.fillStyle = '#414a2e'
+    ctx.fillStyle = ink
     ctx.font = '600 68px "Ashbal Plex Arabic", sans-serif'
     drawText(qrCardTitle, 260)
     ctx.direction = ar ? 'rtl' : 'ltr'
-    ctx.fillStyle = '#24281b'
     ctx.font = '600 76px "Ashbal Plex Arabic", sans-serif'
     const words = card.name.trim().split(/\s+/)
     const lines: string[] = []
@@ -137,17 +116,18 @@ export async function createQrCardPdf({
     const lineHeight = Math.min(88, 150 / lines.length)
     ctx.font = `600 ${Math.min(76, lineHeight * 0.9)}px "Ashbal Plex Arabic", sans-serif`
     lines.forEach((line, lineIndex) => drawText(line, 350 + lineIndex * lineHeight))
+    // Pre-encoded images keep the large PDF from retaining decoded PNG pixel buffers.
     pdf.addImage(
-      canvas.toDataURL('image/png'),
-      'PNG',
-      x + width * (ar ? 0.44 : 0.05),
+      canvas.toDataURL('image/jpeg', 0.96),
+      'JPEG',
+      ar ? x + width - inset - textWidth : x + inset,
       y + height * 0.09,
       textWidth,
       textHeight,
+      `card-label-${index}`,
     )
     const matrix = QRCode.create(card.qr, { errorCorrectionLevel: 'M' }).modules
-    const qrSize = size === 'wallet' ? 27 : size === 'large' ? 32 : 24
-    const qx = ar ? x + width * 0.05 : x + width - qrSize - width * 0.05
+    const qx = ar ? x + inset : x + width - qrSize - inset
     const qy = y + (height - qrSize) / 2
     const moduleSize = qrSize / (matrix.size + 8)
     pdf.setFillColor(255, 255, 255)
@@ -164,6 +144,6 @@ export async function createQrCardPdf({
             'F',
           )
       }
-  })
+  }
   return pdf.output('blob')
 }

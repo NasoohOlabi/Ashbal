@@ -119,6 +119,7 @@ export function useLedger(
   const [snapshotTeacher, setSnapshotTeacher] = useState<NeonTeacher>()
   const key = `halaqa-pending-neon:${apiUrl}:${snapshotTeacher?.id ?? neon.teacher.id}`
   const [events, setEvents] = useState<LedgerEvent[]>([])
+  const [confirmedEvents, setConfirmedEvents] = useState<LedgerEvent[]>([])
   const [roster, setRoster] = useState<NeonRosterStudent[]>([])
   const [courses, setCourses] = useState<Course[]>([])
   const [enrollments, setEnrollments] = useState<Enrollment[]>([])
@@ -168,14 +169,27 @@ export function useLedger(
     completeRead.current.controller.abort()
     completeRead.current = undefined
   }, [])
-  const applySnapshot = useCallback((snapshot: NeonSnapshot) => {
-    setSnapshotTeacher(snapshot.teacher)
-    setEvents(snapshot.events)
-    setRoster(snapshot.students)
-    setCourses(snapshot.courses)
-    setEnrollments(snapshot.enrollments)
-    setLoaded(true)
-  }, [])
+  const applySnapshot = useCallback(
+    (
+      snapshot: NeonSnapshot,
+      {
+        confirmation = snapshot,
+        viewKey,
+      }: { confirmation?: NotebookView | null; viewKey?: string } = {},
+    ) => {
+      setFocused(
+        confirmation?.focus && viewKey ? { key: viewKey, value: confirmation.focus } : undefined,
+      )
+      setSnapshotTeacher(snapshot.teacher)
+      setEvents(snapshot.events)
+      setConfirmedEvents(confirmation?.events ?? [])
+      setRoster(snapshot.students)
+      setCourses(snapshot.courses)
+      setEnrollments(snapshot.enrollments)
+      setLoaded(true)
+    },
+    [],
+  )
   useEffect(() => {
     try {
       const otherKey = hasForeignPending(key)
@@ -237,17 +251,19 @@ export function useLedger(
       const local = offlineNotebook(cached, lease?.teacher ?? neon.teacher, attendance, students)
       // Invitation profiles belong to the live response only.
       visibleScope.current = key
-      setFocused(undefined)
-      applySnapshot(base ? { ...local, teacher: base.teacher } : local)
+      applySnapshot(base ? { ...local, teacher: base.teacher } : local, {
+        confirmation: cached.notebook ?? null,
+      })
     } else if (
       base &&
       (!base.focus || currentFocus) &&
       (!offlineRef.current || hasAccess) &&
       visibleScope.current === key
     ) {
-      const focusKey = confirmedFocusKey.current
-      if (base.focus && focusKey) setFocused({ key: focusKey, value: base.focus })
-      applySnapshot(overlayNotebook(base, attendance, students))
+      applySnapshot(overlayNotebook(base, attendance, students), {
+        confirmation: base,
+        viewKey: confirmedFocusKey.current,
+      })
     }
     return Boolean(cached || (base && (!base.focus || currentFocus)))
   }, [neonUserId, neon.teacher, applySnapshot])
@@ -295,7 +311,6 @@ export function useLedger(
     setOffline(false)
     setOfflineExpired(false)
     setReadError('')
-    setFocused(snapshot.focus && viewKey ? { key: viewKey, value: snapshot.focus } : undefined)
     // Publish the authorized response even when browser storage is unavailable.
     try {
       const epoch = pendingEpoch.current
@@ -305,9 +320,12 @@ export function useLedger(
       ])
       if (!isCurrent()) return false
       if (epoch === pendingEpoch.current)
-        applySnapshot(overlayNotebook(snapshot, attendance, students))
+        applySnapshot(overlayNotebook(snapshot, attendance, students), {
+          confirmation: snapshot,
+          viewKey,
+        })
     } catch {
-      if (isCurrent()) applySnapshot(snapshot)
+      if (isCurrent()) applySnapshot(snapshot, { viewKey })
     }
     if (!isCurrent()) return false
     if (snapshot.focus) return true
@@ -706,7 +724,6 @@ export function useLedger(
         if (!isCurrent()) return false
         confirmed.current = snapshot
         confirmedFocusKey.current = undefined
-        setFocused(undefined)
         applySnapshot(snapshot)
         if (localGrant(neonUserId) || offlineAccess()?.userId === neonUserId)
           await cacheOfflineRoster(neonUserId, snapshot, cacheKey)
@@ -902,6 +919,7 @@ export function useLedger(
   )
   return {
     events: scopedEvents,
+    confirmedEvents,
     roster,
     courses,
     enrollments,

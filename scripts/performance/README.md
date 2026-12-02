@@ -36,6 +36,19 @@ Each of the three baseline and candidate samples uses a fresh Chromium context a
 
 The JSON includes build fingerprints, uncompressed asset sizes, startup and recovery times, HTTP requests by route, WebSocket upgrades and WebSocket frames reported by Chromium. Cold counts include service-worker installation. Warm counts include three seconds after the signed-in homepage and its worker controller are ready, which captures Chromium's startup worker check. The candidate fails if any HTTP request occurs during the idle window or the new homepage misses the recovery window. Recovery counts stop when the new homepage is visible or the window ends. This loopback test measures the built browser code against synthetic API and Socket.IO responses. Asset sizes describe the build on disk. Carrier traffic, provider cost and Railway rollout latency require separate measurements.
 
+## Student search
+
+Save a verification build before editing and build the candidate into a second directory.
+
+```powershell
+bun x --no-install vite build --mode verification --outDir .artifacts/search-baseline --emptyOutDir
+# Apply the candidate changes before this build.
+bun x --no-install vite build --mode verification --outDir .artifacts/search-candidate --emptyOutDir
+node --import tsx scripts/performance/student-search.mjs .artifacts/search-baseline .artifacts/search-candidate .artifacts/search-comparison.json
+```
+
+The runner alternates fresh Chromium contexts across both builds, each with a 480-student synthetic course. It measures input-to-paint p50 and p95 for seven queries and records how the fourth choice ranks on the next visit. It defaults to phone emulation and 4× CPU slowdown. Set `ASHBAL_SEARCH_MODEL=desktop` for unthrottled desktop measurements. Run without other browser or build workloads for comparable timing. The API responses are synthetic.
+
 ## Browser audit and fixture maintenance
 
 The audit follows administrator, teacher and student actions through real Rust handlers and PostgreSQL, using synthetic browser accounts. It records individual journeys for roster, assignment, courses, membership, attendance and corrections, notes, memorization, course points and QR card export. Check `audit.mjs` for the exact assertions. Existing Playwright specs still cover controls and edge cases such as simulated native prompts. Physical cameras and sensors, external OAuth providers and Telegram delivery have their own verification paths.
