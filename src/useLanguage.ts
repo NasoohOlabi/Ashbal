@@ -46,6 +46,11 @@ const arabic = {
   'Your students': 'طلابك',
   'Student name': 'اسم الطالب',
   'Add student': 'إضافة طالب',
+  'Back to attendance': 'العودة إلى الحضور',
+  'Choose a course and session date in Attendance to add a student.':
+    'اختر دورة وتاريخ الجلسة في صفحة الحضور لإضافة طالب.',
+  'The student will be marked Present on': 'سيُسجَّل الطالب حاضرًا بتاريخ',
+  'Student added and marked Present.': 'تمت إضافة الطالب وتسجيله حاضرًا.',
   'Open student': 'فتح الطالب',
   'No assigned students match this view.': 'لا يوجد طلاب معينون يطابقون هذا العرض.',
   'No students yet. Add a name and optional group above.':

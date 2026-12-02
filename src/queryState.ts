@@ -23,6 +23,7 @@ export function useQueryState() {
   const search = useSyncExternalStore(subscribe, () => window.location.search)
   const query = sanitizedSearch(search)
   const explicitTab = tabSchema.safeParse(query.get('tab')).data
+  const explicitDate = z.iso.date().safeParse(query.get('date')).data
   const view =
     z
       .enum([
@@ -30,6 +31,7 @@ export function useQueryState() {
         'settings',
         'administration',
         'add-student',
+        'add-attendance-student',
         'edit-student',
         'notebook',
         'qr-scanner',
@@ -59,9 +61,10 @@ export function useQueryState() {
       rosterTeacherViewSchema.safeParse(query.get('rosterTeacherView')).data ?? 'list',
     rosterStudentStatus:
       studentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
-    tab: explicitTab ?? 'dashboard',
+    tab: view === 'add-attendance-student' ? 'attendance' : (explicitTab ?? 'dashboard'),
     explicitTab,
-    date: z.iso.date().safeParse(query.get('date')).data ?? today(),
+    date: explicitDate ?? today(),
+    explicitDate,
     from: z.iso.date().safeParse(query.get('from')).data ?? today().slice(0, 7) + '-01',
     to: z.iso.date().safeParse(query.get('to')).data ?? today(),
     q: query.get('q') ?? '',

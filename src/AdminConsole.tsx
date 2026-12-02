@@ -56,26 +56,29 @@ type Board = z.infer<typeof neonAdminBoardSchema>
 type Account = Board['accounts'][number]
 type Student = Board['students'][number]
 const maximumBirthYear = new Date().getFullYear()
+export type NewStudentContext =
+  | { kind: 'roster' }
+  | { kind: 'course'; courseId: string }
+  | { kind: 'attendance'; courseId: string; date: string }
+
 export function AdminConsole({
   userId,
   signOut,
   profile,
   cached,
-  initialCreateStudent = false,
-  courseId = '',
+  newStudent,
 }: {
   userId: string
   signOut: () => void
   profile: Profile
   cached?: CachedAccess
-  initialCreateStudent?: boolean
-  courseId?: string
+  newStudent?: NewStudentContext
 }) {
   const { language, t, errorMessage } = useLanguage()
   const notify = useWorkspaceToast()
   const ar = language === 'ar'
   const createAccountsLabel = ar ? 'إنشاء حسابات' : 'Create accounts'
-  const addStudentLabel = ar ? 'إضافة طالب' : 'Add student'
+  const addStudentLabel = t('Add student')
   const searchLabel = t('Find a student')
   const editLabel = ar ? 'تعديل' : 'Edit'
   const query = useQueryState()
@@ -90,8 +93,19 @@ export function AdminConsole({
   const [inviting, setInviting] = useState(false)
   const [inviteSending, setInviteSending] = useState(false)
   const [editing, setEditing] = useState<Student | null>(null)
+  const initialCreateStudent = newStudent !== undefined
   const [creating, setCreating] = useState(initialCreateStudent)
+  const courseId = newStudent && newStudent.kind !== 'roster' ? newStudent.courseId : ''
+  const attendanceDate = newStudent?.kind === 'attendance' ? newStudent.date : undefined
   const courseName = ledger.courses.find((course) => course.id === courseId)?.name ?? ''
+  const attendanceUnavailable =
+    attendanceDate !== undefined && (!attendanceDate || !courseId || (ledger.loaded && !courseName))
+  const attendanceReadOnly =
+    attendanceDate !== undefined &&
+    (!ledger.loaded ||
+      ledger.offline ||
+      ledger.invalidSnapshot ||
+      !ledger.snapshotTeacher?.canWrite)
   const courseError = courseId && !courseName ? ledger.error : ''
   const loadError = boardError || courseError
   const loadMessage = loadError ? errorMessage(loadError) : ''
@@ -104,6 +118,9 @@ export function AdminConsole({
     if (loadMessage) notify({ kind: 'error', message: loadMessage })
   }, [loadMessage, notify])
   const [enrollmentId] = useState(() => crypto.randomUUID())
+  const [attendanceIdentity] = useState(() =>
+    attendanceDate ? { id: crypto.randomUUID(), clientTime: new Date().toISOString() } : undefined,
+  )
   const editingStudentId = initialCreateStudent || query.account ? '' : query.student
   const linkedStudent = editingStudentId
     ? board?.students.find((student) => student.studentId === editingStudentId)
@@ -146,7 +163,13 @@ export function AdminConsole({
   const studentFormOpen = creating || !!editingStudentId || !!editing
   const showStudentTable = !studentFormOpen
   const returnFromNewStudent = () =>
-    returnToParent(courseId ? { view: 'courses', courseView: 'students' } : { view: 'notebook' })
+    returnToParent(
+      attendanceDate !== undefined
+        ? { view: 'notebook', tab: 'attendance', courseView: '', student: '' }
+        : courseId
+          ? { view: 'courses', courseView: 'students' }
+          : { view: 'notebook' },
+    )
   const returnToStudent = () => returnToParent({ view: 'student' })
   const accountsBackLabel = ar
     ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u062d\u0633\u0627\u0628\u0627\u062a'
@@ -157,17 +180,20 @@ export function AdminConsole({
   }
   const back = initialCreateStudent
     ? {
-        label: courseId
-          ? ar
-            ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0637\u0644\u0627\u0628 \u0627\u0644\u062f\u0648\u0631\u0629'
-            : 'Back to course students'
-          : query.tab === 'roster'
-            ? ar
-              ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
-              : 'Back to students'
-            : ar
-              ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0631\u0626\u064a\u0633\u064a\u0629'
-              : 'Back to dashboard',
+        label:
+          attendanceDate !== undefined
+            ? t('Back to attendance')
+            : courseId
+              ? ar
+                ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0637\u0644\u0627\u0628 \u0627\u0644\u062f\u0648\u0631\u0629'
+                : 'Back to course students'
+              : query.tab === 'roster'
+                ? ar
+                  ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
+                  : 'Back to students'
+                : ar
+                  ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0631\u0626\u064a\u0633\u064a\u0629'
+                  : 'Back to dashboard',
         onClick: returnFromNewStudent,
       }
     : editingStudentId
@@ -248,8 +274,13 @@ export function AdminConsole({
     setBusy(true)
     try {
       await request(path, userId, body)
-      await refresh()
-      notify({ kind: 'success', message: ar ? 'تم الحفظ.' : 'Saved.' })
+      if (attendanceDate !== undefined) {
+        await Promise.all([refresh(), ledger.refreshAfterWrite()])
+        notify({ kind: 'success', message: t('Student added and marked Present.') })
+      } else {
+        await refresh()
+        notify({ kind: 'success', message: ar ? 'تم الحفظ.' : 'Saved.' })
+      }
       return true
     } catch (cause) {
       if (onStudentNameError && cause instanceof NeonRequestError && cause.studentNameError) {
@@ -281,9 +312,7 @@ export function AdminConsole({
           <WorkspacePageHeader
             title={
               initialCreateStudent || creating
-                ? ar
-                  ? '\u0625\u0636\u0627\u0641\u0629 \u0637\u0627\u0644\u0628'
-                  : 'Add student'
+                ? addStudentLabel
                 : editingStudentId || editing
                   ? ar
                     ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
@@ -486,14 +515,38 @@ export function AdminConsole({
                     student={activeEditing ?? null}
                     teachers={board.teachers}
                     busy={busy || offline || (!!courseId && !courseName)}
+                    attendance={
+                      attendanceDate === undefined
+                        ? undefined
+                        : {
+                            date: attendanceDate,
+                            unavailable: attendanceUnavailable,
+                            readOnly: attendanceReadOnly,
+                          }
+                    }
                     ar={ar}
                     courseName={courseId ? courseName : ''}
                     save={async (value, onStudentNameError) => {
                       const source = window.location.search
-                      const path = courseId ? '/api/admin/students/enroll' : '/api/admin/students'
-                      const body = courseId
-                        ? { student: value, enrollment: { id: enrollmentId, courseId } }
-                        : value
+                      const enrollmentBody = {
+                        student: value,
+                        enrollment: { id: enrollmentId, courseId },
+                      }
+                      if (attendanceUnavailable || attendanceReadOnly) return
+                      const attendance =
+                        attendanceIdentity && attendanceDate
+                          ? { ...attendanceIdentity, date: attendanceDate }
+                          : undefined
+                      const path = attendance
+                        ? '/api/admin/students/attendance'
+                        : courseId
+                          ? '/api/admin/students/enroll'
+                          : '/api/admin/students'
+                      const body = attendance
+                        ? { ...enrollmentBody, attendance }
+                        : courseId
+                          ? enrollmentBody
+                          : value
                       if (
                         (await save(path, body, onStudentNameError)) &&
                         window.location.search === source
@@ -998,6 +1051,7 @@ function StudentForm({
   save,
   cancel,
   courseName,
+  attendance,
 }: {
   student: Student | null
   teachers: Board['teachers']
@@ -1009,7 +1063,9 @@ function StudentForm({
   ) => Promise<void>
   cancel: () => void
   courseName: string
+  attendance?: { date: string; unavailable: boolean; readOnly: boolean }
 }) {
+  const { t } = useLanguage()
   const [studentId] = useState(() => student?.studentId ?? crypto.randomUUID())
   const [firstName, setFirstName] = useState(student?.firstName ?? '')
   const [lastName, setLastName] = useState(student?.lastName ?? '')
@@ -1032,6 +1088,7 @@ function StudentForm({
   const [birthYear, setBirthYear] = useState(student?.birthYear?.toString() ?? '')
   const [teacherId, setTeacherId] = useState(student?.teacherId ?? '')
   const [active, setActive] = useState(student?.active ?? true)
+  const submitDisabled = busy || attendance?.unavailable || attendance?.readOnly
   const firstNameInvalid = nameError === 'first_name_required' || nameError === 'name_length'
   const lastNameInvalid = nameError === 'student_last_name_required'
   const fatherNameInvalid = nameError === 'student_father_name_required'
@@ -1061,6 +1118,7 @@ function StudentForm({
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
+        if (submitDisabled) return
         if (!firstName.trim()) {
           setNameError('first_name_required')
           return
@@ -1101,7 +1159,7 @@ function StudentForm({
           location: location || null,
           birthYear: year ? Number(year) : null,
           teacherId: teacherId || null,
-          active,
+          active: attendance ? true : active,
         })
         if (value.success) void save(value.data, onStudentNameError)
       }}
@@ -1109,6 +1167,17 @@ function StudentForm({
       {courseName && (
         <p>
           {ar ? 'الدورة' : 'Course'}: <strong dir="auto">{courseName}</strong>
+        </p>
+      )}
+      {attendance && (
+        <p>
+          {attendance.unavailable ? (
+            t('Choose a course and session date in Attendance to add a student.')
+          ) : (
+            <>
+              {t('The student will be marked Present on')} <bdi>{attendance.date}</bdi>.
+            </>
+          )}
         </p>
       )}
       <div className="role-fields">
@@ -1216,7 +1285,12 @@ function StudentForm({
           </select>
         </label>
         <label className="min-h-11 flex-row items-center self-end">
-          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />{' '}
+          <input
+            type="checkbox"
+            checked={attendance ? true : active}
+            disabled={attendance !== undefined}
+            onChange={(e) => setActive(e.target.checked)}
+          />{' '}
           {ar ? 'نشط' : 'Active'}
         </label>
       </div>
@@ -1238,7 +1312,7 @@ function StudentForm({
         </p>
       )}
       <div className="role-actions">
-        <button className="primary" disabled={busy}>
+        <button className="primary" disabled={submitDisabled}>
           {ar ? 'حفظ الطالب' : 'Save student'}
         </button>
         <button className="secondary" type="button" onClick={cancel}>

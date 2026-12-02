@@ -30,6 +30,7 @@ import {
   RefreshCw,
   StickyNote,
   UserRound,
+  UserRoundPlus,
   X,
 } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
@@ -55,6 +56,7 @@ import {
   returnToParent,
   setQuery,
   studentStatusSchema,
+  today,
   useCoursePreference,
   useQueryState,
 } from './queryState'
@@ -75,7 +77,7 @@ import { GradeSyncNotice } from './gradeSyncNotice'
 import { NeonAuth } from './NeonAuth'
 import type { NotebookFocus } from './neon'
 import { WorkspaceLoading } from './WorkspaceLoading'
-import { AdminConsole } from './AdminConsole'
+import { AdminConsole, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
 import { StudentAttendance } from './StudentAttendance'
 import { CoursePageHeader, Courses, dawnCourseName } from './Courses'
@@ -119,6 +121,8 @@ function notebookFocus(
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
     return { kind: 'catalog' }
   if (query.view === 'courses') return { kind: 'catalog' }
+  if (query.view === 'add-attendance-student')
+    return { kind: 'session', date: query.date, course: query.course }
   if (query.view !== 'notebook' && query.view !== 'qr-scanner') return
   if (query.tab === 'summary' || (query.tab === 'roster' && query.course))
     return { kind: 'summary', course: query.course }
@@ -160,11 +164,21 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
             </div>
           )
         }
+        const newStudent: NewStudentContext | undefined =
+          query.view === 'add-attendance-student'
+            ? { kind: 'attendance', date: query.explicitDate ?? '', courseId: query.course }
+            : query.view === 'add-student'
+              ? query.courseView === 'students' && query.course
+                ? { kind: 'course', courseId: query.course }
+                : { kind: 'roster' }
+              : undefined
         const administratorSettings =
           administrator &&
-          ['settings', 'administration', 'add-student', 'edit-student'].includes(query.view)
-        const newStudentCourse =
-          query.view === 'add-student' && query.courseView === 'students' ? query.course : ''
+          (newStudent || ['settings', 'administration', 'edit-student'].includes(query.view))
+        const newStudentKey =
+          newStudent?.kind === 'attendance'
+            ? `attendance:${newStudent.courseId}:${newStudent.date}`
+            : newStudent?.kind
         const content = (
           <>
             <CopyViewLink />
@@ -204,12 +218,11 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
             ) : administratorSettings ? (
               <AdminConsole
                 cached={cached}
-                key={`${userId}:${account.id}:${query.view === 'add-student'}`}
+                key={`${userId}:${account.id}:${newStudentKey ?? ''}`}
                 userId={userId}
                 signOut={signOut}
                 profile={profile}
-                initialCreateStudent={query.view === 'add-student'}
-                courseId={newStudentCourse}
+                newStudent={newStudent}
               />
             ) : (
               <Notebook
@@ -230,7 +243,7 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
             cached={cached}
             notebookView={
               !administratorSettings ||
-              Boolean(newStudentCourse) ||
+              (newStudent !== undefined && newStudent.kind !== 'roster') ||
               (query.view === 'settings' && query.settingsSection === 'qr-cards')
             }
             focus={notebookFocus(query, administrator)}
@@ -277,6 +290,8 @@ function Notebook({
       else if (new URLSearchParams(window.location.search).get('tab') === 'history')
         setQuery({ view: 'history', tab: '' })
     }
+    if (!administrator && query.view === 'add-attendance-student')
+      setQuery({ view: 'notebook', tab: 'attendance' })
   }, [administrator, query.view])
   const [sessionMarks, setSessionMarks] = useState<Record<string, AttendanceMarks>>({})
   const sessionKey = `${query.courseScope}:${query.date}`
@@ -1094,6 +1109,28 @@ function Notebook({
                 save={ledger.save}
                 canCorrect={administrator && !ledger.offline}
                 onOpenStudent={openStudent}
+                onAddStudent={
+                  administrator &&
+                  query.view === 'notebook' &&
+                  !cached &&
+                  !disabled &&
+                  !ledger.offline &&
+                  selectedCourse?.open &&
+                  query.date === today()
+                    ? () => {
+                        if (query.date !== today()) return
+                        if (!query.explicitDate) setQuery({ date: query.date })
+                        openChildView({
+                          view: 'add-attendance-student',
+                          tab: 'attendance',
+                          course: selectedCourse.id,
+                          courseView: '',
+                          date: query.date,
+                          student: '',
+                        })
+                      }
+                    : undefined
+                }
               />
             )}
             {tab === 'roster' && (
@@ -1752,6 +1789,7 @@ function AttendanceView({
   saveError,
   canCorrect,
   onOpenStudent,
+  onAddStudent,
 }: {
   searchScope: string
   searchReady: boolean
@@ -1759,6 +1797,7 @@ function AttendanceView({
   onMark: (studentId: string, status: Status | null) => Promise<boolean>
   canCorrect: boolean
   onOpenStudent: (studentId: string, element: HTMLElement) => void
+  onAddStudent?: () => void
   disabled: boolean
   saveError: string
   courseSelected: boolean
@@ -1984,6 +2023,19 @@ function AttendanceView({
       </dialog>
       <TableToolbar
         model={candidates.length ? attendanceTable : undefined}
+        actions={
+          onAddStudent && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('Add student')}
+              title={t('Add student')}
+              onClick={onAddStudent}
+            >
+              <UserRoundPlus size={22} aria-hidden="true" />
+            </button>
+          )
+        }
         recording={{
           value: query.attendanceRecords,
           onChange: (value) =>

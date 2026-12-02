@@ -32,6 +32,9 @@ parity(
     const journeyStudents = [uuid(), uuid()].sort()
     const nameChecks = Array.from({ length: 7 }, uuid)
     const nameCheckEnrollment = uuid()
+    const quickCourse = uuid()
+    const quickLearner = uuid()
+    const rejectedQuickLearner = uuid()
     const users: string[] = []
     const receipts: string[] = []
     const telegramGrants: string[] = []
@@ -1082,6 +1085,90 @@ parity(
       expect(await racing.find((response) => response.status === 409)?.json()).toEqual({
         error: 'student_father_name_required',
       })
+
+      await pool.query("INSERT INTO courses (id,name) VALUES ($1,'Quick attendance course')", [
+        quickCourse,
+      ])
+      const quick = {
+        student: {
+          ...profile,
+          studentId: quickLearner,
+          firstName: 'Quick',
+          lastName: 'Learner',
+          teacherId,
+        },
+        enrollment: { id: uuid(), courseId: quickCourse },
+        attendance: { id: uuid(), date, clientTime: '2026-11-20T14:00:00.000Z' },
+      }
+      const addWithAttendance = (principal: typeof admin, body = quick) =>
+        fetch(`${rustOrigin}/api/admin/students/attendance`, jsonPost(principal, body))
+      expect((await addWithAttendance(teacher)).status).toBe(403)
+      const rejected = {
+        student: { ...quick.student, studentId: rejectedQuickLearner, lastName: 'Rejected' },
+        enrollment: { id: enrollmentIds[0], courseId: quickCourse },
+        attendance: { ...quick.attendance, id: uuid() },
+      }
+      expect((await addWithAttendance(admin, rejected)).status).toBe(409)
+      expect(
+        (await pool.query('SELECT id FROM students WHERE id=$1', [rejectedQuickLearner])).rowCount,
+      ).toBe(0)
+      expect(
+        (await pool.query('SELECT id FROM events WHERE id=$1', [rejected.attendance.id])).rowCount,
+      ).toBe(0)
+
+      const saves = await Promise.all([addWithAttendance(admin), addWithAttendance(admin)])
+      expect(saves.map((response) => response.status)).toEqual([200, 200])
+      const checkQuickMark = async () => {
+        const { rows } = await pool.query(
+          `SELECT e.id, e.actor, ce.course_id, ce.id AS enrollment_id,
+                  wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id) AS payload
+           FROM events e JOIN course_enrollments ce ON ce.id=e.enrollment_id WHERE e.student_id=$1`,
+          [quickLearner],
+        )
+        expect(rows).toEqual([
+          {
+            id: quick.attendance.id,
+            actor: 'Synthetic administrator',
+            course_id: quickCourse,
+            enrollment_id: quick.enrollment.id,
+            payload: { ...mark('present', quick.enrollment.id), studentId: quickLearner },
+          },
+        ])
+      }
+      await checkQuickMark()
+      expect(
+        (
+          await addWithAttendance(admin, {
+            ...quick,
+            attendance: { ...quick.attendance, date: '2026-11-21' },
+          })
+        ).status,
+      ).toBe(409)
+      await pool.query('UPDATE courses SET open=false WHERE id=$1', [quickCourse])
+      await pool.query('UPDATE course_enrollments SET active=false WHERE id=$1', [
+        quick.enrollment.id,
+      ])
+      await pool.query("UPDATE students SET location='Updated location' WHERE id=$1", [
+        quickLearner,
+      ])
+      expect(
+        (
+          await addWithAttendance(admin, {
+            ...rejected,
+            enrollment: { ...rejected.enrollment, id: uuid() },
+          })
+        ).ok,
+      ).toBe(false)
+      expect((await addWithAttendance(admin)).status).toBe(200)
+      await checkQuickMark()
+      expect(
+        (
+          await pool.query(
+            'SELECT s.location, ce.active FROM students s JOIN course_enrollments ce ON ce.student_id=s.id WHERE s.id=$1',
+            [quickLearner],
+          )
+        ).rows,
+      ).toEqual([{ location: 'Updated location', active: false }])
       await pool.query(
         "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Synthetic teacher',now(),$4)",
         [uuid(), teacherId, studentId, { kind: 'unknown' }],
@@ -1113,7 +1200,7 @@ parity(
     } finally {
       await Promise.all([node?.close(), rust?.close()])
       await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [
-        [studentId, ...journeyStudents],
+        [studentId, quickLearner, rejectedQuickLearner, ...journeyStudents],
       ])
       await pool.query('DELETE FROM telegram_conversation_turns WHERE trace = $1', [trace])
       await pool.query('DELETE FROM neon_auth.verification WHERE identifier = ANY($1::text[])', [
@@ -1127,14 +1214,21 @@ parity(
         [...enrollmentIds, publicEnrollmentId, nameCheckEnrollment],
       ])
       await pool.query('DELETE FROM course_enrollments WHERE student_id = ANY($1::uuid[])', [
-        journeyStudents,
+        [quickLearner, rejectedQuickLearner, ...journeyStudents],
       ])
       await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
-        [...courseIds, publicCourseId],
+        [...courseIds, publicCourseId, quickCourse],
       ])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
-        [studentId, historicalId, ...journeyStudents, ...nameChecks],
+        [
+          studentId,
+          historicalId,
+          quickLearner,
+          rejectedQuickLearner,
+          ...journeyStudents,
+          ...nameChecks,
+        ],
       ])
       await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
         [teacherId, adminId],
