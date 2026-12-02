@@ -24,6 +24,7 @@ import type { Profile } from './ProfileMenu'
 import { AshbalLogo } from './brand/components'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { AccountChoices } from './AccountChoices'
+import { TelegramSignIn } from './TelegramSignIn'
 import {
   authorizeLocalGrant,
   clearOfflineAccess,
@@ -165,6 +166,7 @@ export function NeonAuth({
   }, [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [telegramBusy, setTelegramBusy] = useState(false)
   const [stalled, setStalled] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [retrying, setRetrying] = useState(false)
@@ -472,6 +474,15 @@ export function NeonAuth({
       },
     })
   }
+  const signInBusy = busy || telegramBusy
+  const signedIn = async () => {
+    if (addingAccount) {
+      resetWorkspace()
+    } else {
+      announceSessionChange()
+      await session.refetch()
+    }
+  }
   return (
     <main id="main-content" tabIndex={-1} className="workspace-auth auth-welcome">
       <AuthHeader />
@@ -480,7 +491,7 @@ export function NeonAuth({
         <button
           type="button"
           className="secondary"
-          disabled={busy}
+          disabled={signInBusy}
           onClick={() => {
             setAddingAccount(false)
             setError('')
@@ -498,7 +509,7 @@ export function NeonAuth({
         className="panel space-y-3 auth-form"
         onSubmit={async (event) => {
           event.preventDefault()
-          if (session.isPending || session.error || busy) return
+          if (session.isPending || session.error || signInBusy) return
           const form = event.currentTarget
           const credentials = new FormData(form)
           const phone = credentials.get('username')
@@ -519,12 +530,7 @@ export function NeonAuth({
               return
             }
             form.reset()
-            if (addingAccount) {
-              resetWorkspace()
-            } else {
-              announceSessionChange()
-              await session.refetch()
-            }
+            await signedIn()
           } catch (cause) {
             const failure = z.object({ error: z.object({ status: z.number() }) }).safeParse(cause)
             setError(
@@ -540,6 +546,13 @@ export function NeonAuth({
         <h1 id="sign-in-title" className="title">
           {addingAccount ? t('Sign in to another account') : t('Sign in')}
         </h1>
+        <TelegramSignIn
+          busy={telegramBusy}
+          disabled={busy || offline}
+          setBusy={setTelegramBusy}
+          onSignIn={signedIn}
+          deviceLimitMessage={deviceLimitMessage}
+        />
         <label htmlFor="sign-in-phone">
           {language === 'ar' ? 'رقم الهاتف' : 'Phone number'}
           <input
@@ -583,7 +596,7 @@ export function NeonAuth({
         <button
           type="submit"
           className="primary auth-sign-in"
-          disabled={busy || session.isPending || Boolean(session.error)}
+          disabled={signInBusy || session.isPending || Boolean(session.error)}
         >
           {busy ? t('Please wait…') : t('Sign in')}
         </button>

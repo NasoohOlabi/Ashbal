@@ -406,15 +406,41 @@ impl Auth {
         Ok(false)
     }
 
-    pub(crate) async fn phone<T: DeserializeOwned>(&self, body: Value) -> Result<T> {
+    fn phone_request(&self, path: &str, body: Value) -> Result<reqwest::RequestBuilder> {
         let secret = self.secret.as_ref().ok_or("phone sign-in unavailable")?;
-        response(
-            self.http
-                .post(self.origin.join("/api/telegram/student")?)
-                .bearer_auth(secret)
-                .json(&body),
-        )
-        .await
+        Ok(self
+            .http
+            .post(self.origin.join(path)?)
+            .bearer_auth(secret)
+            .json(&body))
+    }
+
+    pub(crate) async fn phone<T: DeserializeOwned>(&self, body: Value) -> Result<T> {
+        response(self.phone_request("/api/telegram/student", body)?).await
+    }
+
+    pub(crate) async fn web_sign_in(
+        &self,
+        telegram_user_id: &str,
+        phone: &str,
+        message_date: i64,
+    ) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct WebSignIn {
+            accepted: bool,
+        }
+        let response = self
+            .phone_request(
+                "/api/telegram/web-sign-in",
+                json!({
+                    "telegramUserId": telegram_user_id,
+                    "phone": phone,
+                    "messageDate": message_date,
+                }),
+            )?
+            .send()
+            .await?;
+        Ok(response.status() == StatusCode::OK && response.json::<WebSignIn>().await?.accepted)
     }
 
     pub(crate) async fn login_phone(&self, chat: &str, phone: &str) -> Result<PhoneRole> {

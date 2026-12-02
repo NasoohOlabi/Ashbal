@@ -19,8 +19,8 @@ use ring::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use teloxide_core::types::{
-    ButtonRequest, ChatId, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
-    KeyboardMarkup, KeyboardRemove, Message, MessageId, ParseMode, Update, UpdateKind,
+    ButtonRequest, ChatId, Contact, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
+    KeyboardMarkup, KeyboardRemove, Message, MessageId, MessageKind, ParseMode, Update, UpdateKind,
 };
 use url::Url;
 
@@ -39,6 +39,7 @@ use crate::{
 };
 
 const PHONE_TTL: i64 = 5 * 60 * 1000;
+const WEB_CONTACT_CLOCK_SKEW_SECONDS: i64 = 5;
 const BUTTON_TTL: i64 = 15 * 60 * 1000;
 const LINK_PAGE: &str = include_str!("link.html");
 const DEFAULT_BOT_USERNAME: &str = "ashbalsybot";
@@ -606,6 +607,11 @@ impl Worker {
                 let Some(chat) = PrivateChat::new(&message.chat, user.id) else {
                     return Ok(());
                 };
+                if let Some(contact) = message.contact()
+                    && (user.is_bot || self.accept_web_contact(chat, &message, contact).await)
+                {
+                    return Ok(());
+                }
                 if self.auth.store.get(&chat.key("lang"))?.is_none()
                     && user
                         .language_code
@@ -618,6 +624,45 @@ impl Worker {
             }
             _ => Ok(()),
         }
+    }
+
+    async fn accept_web_contact(
+        &self,
+        chat: PrivateChat,
+        message: &Message,
+        contact: &Contact,
+    ) -> bool {
+        let MessageKind::Common(common) = &message.kind else {
+            return false;
+        };
+        if contact.user_id.map(|user| user.0) != Some(chat.user)
+            || common.forward_origin.is_some()
+            || common.is_automatic_forward
+            || message.via_bot.is_some()
+            || message.sender_business_bot.is_some()
+            || message.sender_chat.is_some()
+            || common.reply_to_message.is_some()
+            || common.external_reply.is_some()
+            || common.reply_to_story.is_some()
+        {
+            return false;
+        }
+        let message_date = message.date.timestamp();
+        if message_date <= 0
+            || !now().is_ok_and(|time| {
+                (-WEB_CONTACT_CLOCK_SKEW_SECONDS..=PHONE_TTL / 1000)
+                    .contains(&(time / 1000 - message_date))
+            })
+        {
+            return false;
+        }
+        let Some(phone) = normalize_phone(&contact.phone_number, true) else {
+            return false;
+        };
+        self.auth
+            .web_sign_in(&chat.name(), &phone, message_date)
+            .await
+            .unwrap_or(false)
     }
 
     async fn message(&self, chat: PrivateChat, lang: Language, message: Message) -> Result<()> {
@@ -983,7 +1028,7 @@ impl Worker {
         chat: PrivateChat,
         lang: Language,
         message: &Message,
-        contact: &teloxide_core::types::Contact,
+        contact: &Contact,
         pending: Option<PhonePrompt>,
     ) -> Result<()> {
         let chat_name = chat.name();

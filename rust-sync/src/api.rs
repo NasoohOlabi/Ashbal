@@ -6,7 +6,7 @@ use axum::{
     extract::{Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
-    routing::{any, get},
+    routing::{any, get, post},
 };
 use deadpool_postgres::{Manager, Pool, Runtime};
 use futures_util::StreamExt;
@@ -20,9 +20,9 @@ mod teacher_profiles;
 
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
-    catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization, notebook_focus,
-    notebook_history, notebook_student, notebook_summary, qr_cards, roster_admin, session_identity,
-    staff_reads, student_search, student_writes, telegram_conversations, telegram_student,
+    auth_telegram, catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization,
+    notebook_focus, notebook_history, notebook_student, notebook_summary, qr_cards, roster_admin,
+    session_identity, staff_reads, student_search, student_writes, telegram_conversations, telegram_student,
     writes::Error,
 };
 
@@ -73,6 +73,7 @@ pub(crate) struct Api {
     secret: Arc<str>,
     secure: bool,
     telegram_worker_secret: Option<Arc<str>>,
+    telegram_bot: Option<auth_telegram::Bot>,
     public_attendance: Arc<crate::public_attendance::Cache>,
 }
 
@@ -99,6 +100,7 @@ pub(crate) fn create(
         origin: origin.parse()?,
         secret,
         secure: origin.starts_with("https://"),
+        telegram_bot: auth_telegram::Bot::configured(telegram_worker_secret.as_deref()),
         telegram_worker_secret: telegram_worker_secret.map(Into::into),
         public_attendance: Arc::default(),
     })
@@ -107,6 +109,12 @@ pub(crate) fn create(
 impl Api {
     pub(crate) fn pool(&self) -> &Pool {
         &self.pool
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_telegram_bot(mut self, bot: auth_telegram::Bot) -> Self {
+        self.telegram_bot = Some(bot);
+        self
     }
 
     pub(crate) fn router(&self) -> Router {
@@ -140,6 +148,12 @@ impl Api {
             .route(TELEGRAM_CONVERSATIONS_PATH, any(handle))
             .route(TELEGRAM_TURNS_PATH, any(handle))
             .route("/api/telegram/student", any(telegram_student_request))
+            .route(
+                "/api/telegram/web-sign-in",
+                post(telegram_web_sign_in).fallback(|| async {
+                    error(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed")
+                }),
+            )
             .route(TELEGRAM_INGEST_PATH, any(telegram_ingest))
             .route("/api/auth/get-session", get(current_session));
         for path in WRITE_PATHS.iter().chain(admin_accounts::PATHS) {
@@ -152,6 +166,7 @@ impl Api {
                 self.origin.clone(),
                 self.secret.clone(),
                 self.secure,
+                self.telegram_bot,
             ))
             .merge(auth_profile::router(
                 self.pool.clone(),
@@ -373,6 +388,40 @@ async fn telegram_student_request(State(state): State<Api>, request: Request) ->
         state.telegram_worker_secret.as_deref(),
     )
     .await
+}
+
+async fn telegram_web_sign_in(State(state): State<Api>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    if let Err(status) = telegram_conversations::check_ingest(
+        &parts.method,
+        &parts.headers,
+        state.telegram_worker_secret.as_deref(),
+    ) {
+        let message = if status == StatusCode::UNAUTHORIZED {
+            "Unauthorized"
+        } else {
+            "Invalid request"
+        };
+        return error(status, message);
+    }
+    let Ok(bytes) = bounded_body(body, 4096).await else {
+        return error(StatusCode::BAD_REQUEST, "Invalid request");
+    };
+    let Ok(contact) = serde_json::from_slice::<auth_telegram::Contact>(&bytes) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid request");
+    };
+    let accepted = if let Some(bot) = state.telegram_bot {
+        let Ok(db) = state.pool.get().await else {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable");
+        };
+        let Ok(accepted) = auth_telegram::approve(&db, bot, contact).await else {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable");
+        };
+        accepted
+    } else {
+        false
+    };
+    json_reply(StatusCode::OK, json!({"accepted": accepted}))
 }
 
 fn error(status: StatusCode, message: &str) -> Response {

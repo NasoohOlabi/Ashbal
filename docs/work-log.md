@@ -3626,3 +3626,9 @@ The GitHub browser shard failed when Chromium committed its error document after
 ## 2026-12-02 09:33 Asia/Damascus (UTC+03:00) - Integrate the attendance heading
 
 Merged `main` at `490e1eb` after GitHub reported new conflicts. The merged specs verify the course-only title and the one-line Dawn title on a phone, alongside the offline reload and save assertions. `bun run verify` and the audit passed. The focused run passed 61 offline and 45 regular browser cases, with one desktop-only skip in each configuration for the phone date control.
+
+## 2026-12-02 10:26 Asia/Damascus (UTC+03:00) - Sign in to Ashbal through Telegram
+
+The owner asked for passwordless sign-in from the Telegram Mini App. **Sign in with Telegram** opens Telegram’s native phone-sharing prompt. Ashbal checks the signed launch data, matches the worker’s fresh self-contact to the pending browser attempt and issues the usual secure session for an active account with the same verified sign-in phone and completed invitation setup. The website supports its existing password form. Roster-only students retain their separate attendance path in the bot chat.
+
+All six focused browser checks passed on desktop and a 320px phone viewport, including English and Arabic, declined sharing, session restoration and password fallback. All 53 Rust web tests passed against disposable migrated PostgreSQL, including simultaneous completion, replay, revoked access, pending invitation setup and the issued session cookie. All 18 locked worker tests passed, including separation from regular bot chat sign-in. The public bot ID is set on Railway’s `albouti` service for the next deployment. Local verification uses synthetic Telegram responses. A native device with a synthetic Telegram identity is required to verify live contact delivery.

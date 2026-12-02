@@ -15,6 +15,18 @@
     ]
   },
   {
+    "reason": "Telegram sign-in needs both a live Ashbal session endpoint and confirmation from Telegram. An unprepared device keeps private pages locked and can retry after reconnecting.",
+    "tests": [
+      "offline-contracts.spec.ts :: an unprepared device keeps private pages locked and can retry when reconnected"
+    ],
+    "benchmark": ["fresh-sign-in"],
+    "cases": [
+      "telegram-sign-in.spec.ts :: Telegram signs in from the public landing page and refreshes the session",
+      "telegram-sign-in.spec.ts :: Telegram decline cancels the attempt and keeps password sign-in available",
+      "telegram-sign-in.spec.ts :: A missing Telegram bridge offers password fallback only for Mini App launches"
+    ]
+  },
+  {
     "reason": "An invitation capability must be validated by the server before private provisioning can open.",
     "tests": [
       "offline-contracts.spec.ts :: OAuth capability routes do not open from the cached public shell",
