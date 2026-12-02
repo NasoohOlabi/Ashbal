@@ -23,6 +23,8 @@ For rollback preserve existing receipt and ledger filters, IndexedDB pending IDs
 
 ## Reproducing the checks
 
+The [offline browser benchmark](../scripts/performance/README.md#offline-user-journeys) runs against the production Rust image and a disposable database. It checks cold offline entry, a connected but stalled API, and local saves through offline restart and independent server readback. Its per-case timings and failures show where the UI still depends on a response.
+
 Run `npm run verify:release` with the repository Node.js version. To exercise real database delivery, point `TEST_RAILWAY_DATABASE_URL` at a **disposable** Postgres with the Railway and notebook migrations applied. CI creates fresh databases and performs these migrations before testing.
 
 - `npm test -- tests/sync-transport.test.ts tests/grade-sync.test.ts` exercises actual socket transports, SQL transactions, listener recovery and grade receipts.
