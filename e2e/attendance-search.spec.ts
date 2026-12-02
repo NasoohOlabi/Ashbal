@@ -160,7 +160,7 @@ for (const language of ['en', 'ar']) {
     const search = page.getByRole('searchbox', { name: searchLabel })
     const heading = page.getByRole('heading', { level: 1 })
     await expect(search).toBeVisible()
-    await expect(heading).toHaveText(`${ar ? 'الحضور' : 'Attendance'} · Synthetic course`)
+    await expect(heading).toHaveText('Synthetic course')
     await expect(page.locator('.workspace-count')).toHaveCount(0)
     await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
     await expect(attendance(names[0])).toBeVisible()

@@ -3584,3 +3584,9 @@ The owner asked to register a new arrival while taking attendance. The **Add stu
 `bun run verify:release` passed with 361 browser tests and nine skips. The new flow passed on desktop and a 320px phone viewport in English and Arabic. Five Rust parity and transport checks passed on disposable PostgreSQL. They covered Teacher denial, rollback, concurrent duplicate submissions and replay after a later edit. A local Chromium run against the production frontend and Rust server also dropped the first save response, retried and read back one Present mark after reload. Authenticated write checks used synthetic local accounts.
 
 After integrating the latest `main`, all 24 focused attendance and student search browser checks passed on desktop and emulated mobile.
+
+## 2026-12-02 08:57 Asia/Damascus (UTC+03:00) - Shorten the session heading
+
+The owner asked to remove Attendance from the session heading because it wrapped on a phone. The heading now shows the selected course name. At 360px and below, the title and toolbar gaps are smaller so رجال الفجر fits beside the controls.
+
+All 20 focused Chromium cases passed, including online and offline attendance. The 320px administrator tests checked the one-line course title in English and Arabic with the Add student button visible. These checks used synthetic data.

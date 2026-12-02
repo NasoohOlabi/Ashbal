@@ -18,7 +18,10 @@ for (const language of ['en', 'ar']) {
       (locale) => localStorage.setItem('halaqa-language-preference', locale),
       language,
     )
-    const notebook = await mockSyntheticNotebook(page)
+    const courseName = 'رجال الفجر'
+    const notebook = await mockSyntheticNotebook(page, {
+      courses: [{ id: courseId, name: courseName, open: true }],
+    })
     type QuickAttendance = z.infer<typeof quickAttendance>
     const saves: QuickAttendance[] = []
     await page.route('**/api/admin/students/attendance', async (route) => {
@@ -65,6 +68,11 @@ for (const language of ['en', 'ar']) {
     })
     const session = `/?page=app&view=notebook&tab=attendance&course=${courseId}&date=${today()}`
     await page.goto(session + '&q=Omar')
+    const heading = page.getByRole('heading', { level: 1, name: courseName, exact: true })
+    await expect(heading).toBeVisible()
+    await expect
+      .poll(() => heading.locator('bdi').evaluate((name) => name.getClientRects().length))
+      .toBe(1)
     const add = page.getByRole('button', { name: label('Add student', 'إضافة طالب'), exact: true })
     await expect(add).toHaveAttribute('title', label('Add student', 'إضافة طالب'))
     const control = await add.boundingBox()
@@ -113,7 +121,7 @@ for (const language of ['en', 'ar']) {
       page.viewportSize()?.width,
     )
     await page.goto(session.replace(today(), '2020-01-01'))
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Synthetic course')
+    await expect(heading).toBeVisible()
     await expect(add).toHaveCount(0)
   })
 }
