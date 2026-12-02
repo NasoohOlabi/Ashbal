@@ -410,6 +410,86 @@ parity(
           studentName: 'Synthetic learner (Parent)',
         })
       }
+
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Damascus' })
+      const stationBase = `${rust.origin}/attendance-station`
+      const stationSchema = z.object({
+        sessionId: z.uuid(),
+        name: z.string().min(1),
+        enabled: z.boolean(),
+        paired: z.boolean(),
+        pairingCode: z.string().length(10),
+      })
+      const createStation = async () => {
+        const response = await postQr(qrSessions, {
+          courseId: publicCourseId,
+          date: today,
+          mode: 'mounted',
+        })
+        expect(response.status).toBe(200)
+        return stationSchema.parse(await response.json())
+      }
+      const [gate, hall] = await Promise.all([createStation(), createStation()])
+      expect(gate.sessionId).not.toBe(hall.sessionId)
+      const stationList = `${qrSessions}?courseId=${publicCourseId}&date=${today}`
+      const listed = await fetch(stationList, { headers: teacher })
+      expect(listed.status).toBe(200)
+      const stationRows = z.object({ stations: z.array(z.record(z.string(), z.unknown())) })
+      expect(stationRows.parse(await listed.json()).stations).toEqual(
+        expect.arrayContaining(
+          [gate, hall].map(({ sessionId, name }) =>
+            expect.objectContaining({ sessionId, name, enabled: true, paired: false }),
+          ),
+        ),
+      )
+      const otherList = await fetch(stationList, { headers: admin })
+      expect(await otherList.json()).toEqual({ stations: [] })
+      const updateGate = (action: object) =>
+        postQr(`${qrSessions}/${gate.sessionId}/station`, action)
+      const renamed = await updateGate({ action: 'rename', name: 'الباب الرئيسي' })
+      expect(renamed.status).toBe(200)
+      expect(await renamed.json()).toMatchObject({ name: 'الباب الرئيسي' })
+
+      const pairStation = (code: string) =>
+        fetch(`${stationBase}/pair`, {
+          method: 'POST',
+          headers: { origin, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code }),
+        })
+      const pairCookie = async (code: string) => {
+        const response = await pairStation(code)
+        expect(response.status).toBe(200)
+        return response.headers
+          .getSetCookie()
+          .map((item) => item.split(';')[0])
+          .join('; ')
+      }
+      const gateCookie = await pairCookie(gate.pairingCode)
+      const hallCookie = await pairCookie(hall.pairingCode)
+      expect((await pairStation(gate.pairingCode)).status).toBe(410)
+      expect((await updateGate({ action: 'set_enabled', enabled: false })).status).toBe(200)
+      const gateStatus = await fetch(`${stationBase}/status`, { headers: { cookie: gateCookie } })
+      expect(gateStatus.status).toBe(200)
+      expect(await gateStatus.json()).toMatchObject({ enabled: false, name: 'الباب الرئيسي' })
+      const scanStation = (cookie: string) =>
+        fetch(`${stationBase}/scan`, {
+          method: 'POST',
+          headers: { origin, cookie, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sequence: 1, qr }),
+        })
+      expect((await scanStation(gateCookie)).status).toBe(423)
+      const hallScan = await scanStation(hallCookie)
+      expect(hallScan.status).toBe(200)
+      expect(await hallScan.json()).toEqual({ outcome: 'saved' })
+      expect((await updateGate({ action: 'set_enabled', enabled: true })).status).toBe(200)
+      const gateScan = await scanStation(gateCookie)
+      expect(gateScan.status).toBe(200)
+      expect(await gateScan.json()).toEqual({ outcome: 'already_present' })
+      await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
+        publicEnrollmentId,
+        today,
+      ])
+
       const peerId = nameChecks[6]
       await pool.query(
         "UPDATE students SET active = true, first_name = 'Synthetic', last_name = 'learner' WHERE id = $1",
@@ -437,7 +517,7 @@ parity(
       expect(await exportCard(studentId)).toEqual({
         cards: [expect.objectContaining({ studentId, name: 'Synthetic learner', qr })],
       })
-      await pool.query('DELETE FROM qr_scan_sessions WHERE id = $1', [sessionId])
+      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
       await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
         publicEnrollmentId,
         '2026-11-21',

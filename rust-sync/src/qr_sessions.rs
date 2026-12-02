@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::Arc};
 use axum::{
     Json, Router,
     body::to_bytes,
-    extract::{ConnectInfo, Path, Request, State},
+    extract::{ConnectInfo, Path, Query, Request, State},
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -58,15 +58,37 @@ struct Scan {
     qr: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StationList {
+    course_id: String,
+    date: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum StationAction {
+    Rename { name: String },
+    SetEnabled { enabled: bool },
+    NewCode,
+}
+
 const COOKIE: &str = "ashbal_attendance_station";
-const SESSION_PROJECTION: &str = "q.*, q.id::text AS session_id, q.course_id::text AS course, q.session_date::text AS date, q.last_student_id::text AS last_student, to_char(q.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS expiry, c.name AS course_name, c.open AS course_open, (q.ended OR q.expires_at <= clock_timestamp()) AS expired";
+const PAIR_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const STATION_PROJECTION: &str = "q.id::text AS session_id, q.station_name, q.enabled, q.cookie_hash IS NOT NULL AS paired, to_char(q.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS expiry";
+const SESSION_PROJECTION: &str = "q.mode, q.owner_id, q.auth_session_id, q.course_id::text AS course, q.session_date::text AS date, q.last_student_id::text AS last_student, q.last_sequence, q.last_digest, q.last_outcome, q.last_status, c.name AS course_name, c.open AS course_open, (q.ended OR q.expires_at <= clock_timestamp()) AS expired, to_char(q.pair_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS pair_expiry";
+const STATION_LIMIT: i64 = 24;
 
 pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
     Router::new()
-        .route("/api/attendance/qr/sessions", post(create))
+        .route("/api/attendance/qr/sessions", get(stations).post(create))
         .route("/api/attendance/qr/sessions/{id}", get(staff_status))
         .route("/api/attendance/qr/sessions/{id}/end", post(end))
         .route("/api/attendance/qr/sessions/{id}/scan", post(staff_scan))
+        .route(
+            "/api/attendance/qr/sessions/{id}/station",
+            post(update_station),
+        )
         .route("/attendance-station/pair", post(pair))
         .route("/attendance-station/status", get(station_status))
         .route("/attendance-station/scan", post(station_scan))
@@ -188,11 +210,51 @@ fn bytes<const N: usize>() -> Result<[u8; N], StatusCode> {
     Ok(bytes)
 }
 
+fn pairing_code() -> Result<String, StatusCode> {
+    Ok(bytes::<10>()?
+        .into_iter()
+        .map(|byte| char::from(PAIR_ALPHABET[usize::from(byte & 31)]))
+        .collect())
+}
+
+fn station_name() -> Result<String, StatusCode> {
+    const COLORS: [&str; 8] = [
+        "Amber", "Blue", "Coral", "Gold", "Green", "Jade", "Rose", "Silver",
+    ];
+    const TREES: [&str; 8] = [
+        "Cedar", "Cypress", "Fig", "Olive", "Palm", "Pine", "Maple", "Willow",
+    ];
+    let [words, high, low] = bytes::<3>()?;
+    let color = COLORS[usize::from(words & 7)];
+    let tree = TREES[usize::from((words >> 3) & 7)];
+    let number = u16::from_be_bytes([high, low]) % 1000;
+    Ok(format!("{color} {tree} {number:03}"))
+}
+
+fn station_summary(row: &Row) -> Value {
+    json!({
+        "sessionId": row.get::<_, String>("session_id"),
+        "name": row.get::<_, String>("station_name"),
+        "enabled": row.get::<_, bool>("enabled"),
+        "paired": row.get::<_, bool>("paired"),
+        "expiresAt": row.get::<_, String>("expiry"),
+    })
+}
+
+fn add_pairing_details(value: &mut Value, row: &Row, code: String) {
+    value["pairingCode"] = json!(code);
+    value["pairingExpiresAt"] = json!(row.get::<_, String>("pair_expiry"));
+}
+
 fn status(row: &Row, mounted: bool) -> Value {
-    let mut value = json!({"courseName":row.get::<_, String>("course_name"),"date":row.get::<_, String>("date"),"expiresAt":row.get::<_, String>("expiry"),"nextSequence":row.get::<_, i32>("last_sequence") + 1,"paired":row.get::<_, Option<String>>("cookie_hash").is_some()});
+    let mut value = json!({"courseName":row.get::<_, String>("course_name"),"date":row.get::<_, String>("date"),"expiresAt":row.get::<_, String>("expiry"),"nextSequence":row.get::<_, i32>("last_sequence") + 1,"paired":row.get::<_, bool>("paired")});
     if !mounted {
         value["sessionId"] = json!(row.get::<_, String>("session_id"));
         value["courseId"] = json!(row.get::<_, String>("course"));
+    }
+    if row.get::<_, String>("mode") == "mounted" {
+        value["name"] = json!(row.get::<_, String>("station_name"));
+        value["enabled"] = json!(row.get::<_, bool>("enabled"));
     }
     value
 }
@@ -204,13 +266,61 @@ async fn session(
     lock: bool,
 ) -> Result<Row, StatusCode> {
     let sql = format!(
-        "SELECT {SESSION_PROJECTION} FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id WHERE {selector}{}",
+        "SELECT {STATION_PROJECTION}, {SESSION_PROJECTION} FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id WHERE {selector}{}",
         if lock { " FOR UPDATE OF q" } else { "" }
     );
     tx.query_opt(&sql, &[&value])
         .await
         .map_err(unavailable)?
         .ok_or(StatusCode::GONE)
+}
+
+async fn browser_session(
+    tx: &Transaction<'_>,
+    owner: &str,
+    token: &str,
+) -> Result<String, StatusCode> {
+    tx.query_opt(
+        "SELECT id::text FROM neon_auth.session WHERE token=$1 AND \"userId\"::text=$2 AND \"expiresAt\">clock_timestamp()",
+        &[&token, &owner],
+    )
+    .await
+    .map_err(unavailable)?
+    .map(|row| row.get(0))
+    .ok_or(StatusCode::UNAUTHORIZED)
+}
+
+async fn stations(
+    State(state): State<QrState>,
+    Query(input): Query<StationList>,
+    req: Request,
+) -> Response {
+    respond(list_stations(&state, input, req.headers()).await)
+}
+
+async fn list_stations(state: &QrState, input: StationList, headers: &HeaderMap) -> Reply {
+    let (owner, token) = browser(state, headers)?;
+    if !ledger::valid_uuid(&input.course_id) || !ledger::date(&input.date) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let mut db = state.pool.get().await.map_err(unavailable)?;
+    let tx = db.transaction().await.map_err(unavailable)?;
+    let auth_id = browser_session(&tx, &owner, &token).await?;
+    grant(&tx, &owner).await?;
+    let sql = format!(
+        "SELECT {STATION_PROJECTION} FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
+         WHERE q.owner_id=$1 AND q.auth_session_id=$2 AND q.course_id=$3::text::uuid
+           AND q.session_date=$4::text::date AND q.mode='mounted' AND NOT q.ended
+           AND q.expires_at>clock_timestamp() AND c.open
+         ORDER BY q.expires_at, q.id"
+    );
+    let rows = tx
+        .query(&sql, &[&owner, &auth_id, &input.course_id, &input.date])
+        .await
+        .map_err(unavailable)?;
+    let stations: Vec<Value> = rows.iter().map(station_summary).collect();
+    tx.commit().await.map_err(unavailable)?;
+    Ok((json!({"stations": stations}), None))
 }
 
 async fn create(State(state): State<QrState>, req: Request) -> Response {
@@ -226,33 +336,34 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
     }
     let mounted = input.mode == Mode::Mounted;
     let mode = if mounted { "mounted" } else { "handheld" };
-    let code = if mounted {
-        let alphabet = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-        Some(
-            bytes::<10>()?
-                .into_iter()
-                .map(|byte| char::from(alphabet[usize::from(byte & 31)]))
-                .collect::<String>(),
-        )
-    } else {
-        None
-    };
+    let code = mounted.then(pairing_code).transpose()?;
+    let name = mounted.then(station_name).transpose()?;
     let pair_hash = code.as_ref().map(|value| oauth::hash(value.as_bytes()));
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let auth = tx.query_opt("SELECT id::text FROM neon_auth.session WHERE token=$1 AND \"userId\"::text=$2 AND \"expiresAt\">clock_timestamp()", &[&token,&owner]).await.map_err(unavailable)?.ok_or(StatusCode::UNAUTHORIZED)?;
-    let auth_id: String = auth.get(0);
+    let auth_id = browser_session(&tx, &owner, &token).await?;
+    // The grant locks the staff account so concurrent creation shares one station limit.
     let grant = grant(&tx, &owner).await?;
     if mounted {
-        tx.execute("UPDATE qr_scan_sessions SET ended=true WHERE owner_id=$1 AND mode='mounted' AND NOT ended", &[&owner]).await.map_err(unavailable)?;
+        let count: i64 = tx
+            .query_one(
+                "SELECT count(*) FROM qr_scan_sessions WHERE owner_id=$1 AND auth_session_id=$2 AND mode='mounted' AND NOT ended AND expires_at>clock_timestamp()",
+                &[&owner, &auth_id],
+            )
+            .await
+            .map_err(unavailable)?
+            .get(0);
+        if count >= STATION_LIMIT {
+            return Err(StatusCode::CONFLICT);
+        }
     }
     tx.execute("DELETE FROM qr_scan_sessions WHERE id IN (SELECT id FROM qr_scan_sessions WHERE expires_at < clock_timestamp() - interval '1 day' LIMIT 100)", &[]).await.map_err(unavailable)?;
-    let row = tx.query_opt("INSERT INTO qr_scan_sessions (owner_id,auth_session_id,course_id,session_date,mode,expires_at,pair_hash,pair_expires_at) SELECT $1,$2,c.id,$4::text::date,$5,LEAST(clock_timestamp()+interval '4 hours',s.\"expiresAt\",$7::text::timestamptz,CASE WHEN $5='mounted' THEN (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Damascus')+interval '1 day') AT TIME ZONE 'Asia/Damascus' END),$6,CASE WHEN $5='mounted' THEN clock_timestamp()+interval '3 minutes' END FROM courses c JOIN neon_auth.session s ON s.id::text=$2 WHERE c.id=$3::text::uuid AND c.open AND ($5<>'mounted' OR $4::text::date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date) RETURNING id::text", &[&owner,&auth_id,&input.course_id,&input.date,&mode,&pair_hash,&grant.expires_at()]).await.map_err(unavailable)?.ok_or(StatusCode::FORBIDDEN)?;
+    let row = tx.query_opt("INSERT INTO qr_scan_sessions (owner_id,auth_session_id,course_id,session_date,mode,expires_at,pair_hash,pair_expires_at,station_name) SELECT $1,$2,c.id,$4::text::date,$5,LEAST(clock_timestamp()+interval '4 hours',s.\"expiresAt\",$7::text::timestamptz,CASE WHEN $5='mounted' THEN (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Damascus')+interval '1 day') AT TIME ZONE 'Asia/Damascus' END),$6,CASE WHEN $5='mounted' THEN clock_timestamp()+interval '3 minutes' END,COALESCE($8::text,'Station') FROM courses c JOIN neon_auth.session s ON s.id::text=$2 WHERE c.id=$3::text::uuid AND c.open AND ($5<>'mounted' OR $4::text::date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date) RETURNING id::text", &[&owner,&auth_id,&input.course_id,&input.date,&mode,&pair_hash,&grant.expires_at(),&name]).await.map_err(unavailable)?.ok_or(StatusCode::FORBIDDEN)?;
     let id: String = row.get(0);
     let row = session(&tx, "q.id=$1::text::uuid", &id, false).await?;
     let mut value = status(&row, false);
     if let Some(code) = code {
-        value["pairingCode"] = json!(code);
+        add_pairing_details(&mut value, &row, code);
     }
     tx.commit().await.map_err(unavailable)?;
     Ok((value, None))
@@ -267,6 +378,14 @@ enum Credential {
     Station {
         digest: String,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Scan,
+    Update,
+    End,
 }
 
 impl Credential {
@@ -315,15 +434,14 @@ async fn parent_grant(
 async fn authorize(
     tx: &Transaction<'_>,
     key: &Credential,
-    scan: bool,
-    ending: bool,
+    access: Access,
 ) -> Result<(Row, Grant), StatusCode> {
     let candidate = key.lookup(tx, false).await?;
     let staff_token = if let Credential::Staff { owner, token, .. } = key {
         if candidate.get::<_, String>("owner_id") != *owner {
             return Err(StatusCode::FORBIDDEN);
         }
-        if scan && candidate.get::<_, String>("mode") != "handheld" {
+        if access == Access::Scan && candidate.get::<_, String>("mode") != "handheld" {
             return Err(StatusCode::FORBIDDEN);
         }
         Some(token.as_str())
@@ -331,9 +449,14 @@ async fn authorize(
         None
     };
     let grant = parent_grant(tx, &candidate, staff_token).await?;
-    let row = key.lookup(tx, scan || ending).await?;
-    if !ending && (row.get::<_, bool>("expired") || !row.get::<_, bool>("course_open")) {
+    let row = key.lookup(tx, access != Access::Read).await?;
+    if access != Access::End
+        && (row.get::<_, bool>("expired") || !row.get::<_, bool>("course_open"))
+    {
         return Err(StatusCode::GONE);
+    }
+    if access == Access::Scan && !row.get::<_, bool>("enabled") {
+        return Err(StatusCode::LOCKED);
     }
     Ok((row, grant))
 }
@@ -365,8 +488,72 @@ async fn station_status(State(state): State<QrState>, req: Request) -> Response 
 async fn read_status(state: &QrState, key: Credential) -> Reply {
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let (row, _) = authorize(&tx, &key, false, false).await?;
+    let (row, _) = authorize(&tx, &key, Access::Read).await?;
     let value = status(&row, key.mounted());
+    tx.commit().await.map_err(unavailable)?;
+    Ok((value, None))
+}
+
+async fn update_station(
+    State(state): State<QrState>,
+    Path(id): Path<String>,
+    req: Request,
+) -> Response {
+    respond(update_station_session(&state, id, req).await)
+}
+
+async fn update_station_session(state: &QrState, id: String, req: Request) -> Reply {
+    validate_post(state, &req)?;
+    let key = Credential::staff(state, id.clone(), &req)?;
+    let action: StationAction = json_body(req).await?;
+    let mut db = state.pool.get().await.map_err(unavailable)?;
+    let tx = db.transaction().await.map_err(unavailable)?;
+    let (row, _) = authorize(&tx, &key, Access::Update).await?;
+    if row.get::<_, String>("mode") != "mounted" {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let mut code = None;
+    match action {
+        StationAction::Rename { name } => {
+            let trimmed = name.trim();
+            if !(1..=60).contains(&trimmed.chars().count()) || name.chars().any(char::is_control) {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            tx.execute(
+                "UPDATE qr_scan_sessions SET station_name=$2 WHERE id=$1::text::uuid",
+                &[&id, &trimmed],
+            )
+            .await
+            .map_err(unavailable)?;
+        }
+        StationAction::SetEnabled { enabled } => {
+            tx.execute(
+                "UPDATE qr_scan_sessions SET enabled=$2 WHERE id=$1::text::uuid",
+                &[&id, &enabled],
+            )
+            .await
+            .map_err(unavailable)?;
+        }
+        StationAction::NewCode => {
+            if row.get::<_, bool>("paired") || !row.get::<_, bool>("enabled") {
+                return Err(StatusCode::CONFLICT);
+            }
+            let generated = pairing_code()?;
+            let hash = oauth::hash(generated.as_bytes());
+            tx.execute(
+                "UPDATE qr_scan_sessions SET pair_hash=$2,pair_expires_at=clock_timestamp()+interval '3 minutes' WHERE id=$1::text::uuid",
+                &[&id, &hash],
+            )
+            .await
+            .map_err(unavailable)?;
+            code = Some(generated);
+        }
+    }
+    let row = key.lookup(&tx, false).await?;
+    let mut value = station_summary(&row);
+    if let Some(code) = code {
+        add_pairing_details(&mut value, &row, code);
+    }
     tx.commit().await.map_err(unavailable)?;
     Ok((value, None))
 }
@@ -378,7 +565,7 @@ async fn end(State(state): State<QrState>, Path(id): Path<String>, req: Request)
             let key = Credential::staff(&state, id.clone(), &req)?;
             let mut db = state.pool.get().await.map_err(unavailable)?;
             let tx = db.transaction().await.map_err(unavailable)?;
-            authorize(&tx, &key, false, true).await?;
+            authorize(&tx, &key, Access::End).await?;
             tx.execute(
                 "UPDATE qr_scan_sessions SET ended=true WHERE id=$1::text::uuid",
                 &[&id],
@@ -425,18 +612,15 @@ async fn pair_station(state: &QrState, req: Request) -> Reply {
     }
     db.execute("DELETE FROM qr_pair_limits WHERE bucket IN (SELECT bucket FROM qr_pair_limits WHERE window_start < clock_timestamp()-interval '1 day' LIMIT 50)", &[]).await.map_err(unavailable)?;
     let code = code.trim().to_ascii_uppercase();
-    if code.len() != 10
-        || !code
-            .bytes()
-            .all(|c| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&c))
-    {
+    if code.len() != 10 || !code.bytes().all(|c| PAIR_ALPHABET.contains(&c)) {
         return Err(StatusCode::GONE);
     }
     let hash = oauth::hash(code.as_bytes());
     let cookie_value = URL_SAFE_NO_PAD.encode(bytes::<32>()?);
     let cookie_digest = oauth::hash(cookie_value.as_bytes());
     let tx = db.transaction().await.map_err(unavailable)?;
-    let selector = "q.pair_hash=$1 AND q.pair_expires_at>clock_timestamp() AND q.mode='mounted'";
+    let selector =
+        "q.pair_hash=$1 AND q.pair_expires_at>clock_timestamp() AND q.mode='mounted' AND q.enabled";
     let candidate = session(&tx, selector, &hash, false).await?;
     parent_grant(&tx, &candidate, None).await?;
     let row = session(&tx, selector, &hash, true).await?;
@@ -492,7 +676,7 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
     let hash = oauth::hash(input.qr.as_bytes());
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let (row, grant) = authorize(&tx, &key, true, false).await?;
+    let (row, grant) = authorize(&tx, &key, Access::Scan).await?;
     let last: i32 = row.get("last_sequence");
     let course: String = row.get("course");
     let date: String = row.get("date");
