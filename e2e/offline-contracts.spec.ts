@@ -137,8 +137,11 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await page.goto('/')
     await expect(page.locator('.ashbal-home')).toBeVisible()
     await disconnect(page, 'public')
-    await expect(page.goto('/mcp/consent')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
-    await page.goto('/')
+    // Chromium can commit the error page after rejecting goto. Keep that navigation in its own tab.
+    const consent = await page.context().newPage()
+    await expect(consent.goto('/mcp/consent')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
+    await consent.close()
+    await page.reload()
     await expect(page.locator('.ashbal-home')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   })

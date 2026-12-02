@@ -3610,3 +3610,7 @@ The full phone benchmark passed 71 of 153 cases on the small synthetic database.
 Merged `main` at `e67d41e` into the offline validation branch after GitHub reported a conflict. Preserved both delivery records and the search endpoint in the offline attendance fixture. The cross-device search regression now runs in both configurations, including offline reload and replay after a lost response.
 
 `bun run verify` passed with 170 core tests and 18 skips. The audit accounts for 192 scenarios, with 69 shared and 123 mapped. All 151 applicable offline checks and 22 focused regular browser checks passed on desktop and emulated phones. Five offline project or database instances were skipped locally. The previous Docker benchmark used the earlier application build.
+
+## 2026-12-02 09:25 Asia/Damascus (UTC+03:00) - Isolate the offline OAuth navigation check
+
+The GitHub browser shard failed when Chromium committed its error document after rejecting the offline OAuth navigation. The test now checks the blocked route in a second tab of the same offline browser context, then reloads the cached homepage in the original tab. `bun run verify`, the coverage audit, 30 repetitions of the OAuth check, and all 53 cases in the affected offline shard passed locally.
