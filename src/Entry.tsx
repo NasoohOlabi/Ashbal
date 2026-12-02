@@ -18,10 +18,15 @@ const design = z.enum(['a', 'b']).safeParse(entryQuery.get('design')).data
 const search = sanitizedSearch(window.location.search)
 if (design) search.set('design', design)
 const telegramLaunch = captureTelegramLaunch(window.location.hash)
-const hash =
-  telegramLaunch || new URLSearchParams(window.location.hash.slice(1)).has('access')
-    ? ''
-    : window.location.hash
+const fragment = new URLSearchParams(window.location.hash.slice(1))
+const stationLink = window.location.pathname === '/attendance-station' && fragment.has('code')
+const stationCode = stationLink
+  ? z
+      .string()
+      .regex(/^[0-9A-HJKMNP-TV-Z]{10}$/)
+      .safeParse(fragment.get('code')).data
+  : undefined
+const hash = telegramLaunch || stationLink || fragment.has('access') ? '' : window.location.hash
 window.history.replaceState(
   null,
   '',
@@ -41,7 +46,7 @@ export function ApplicationEntry() {
   if (window.location.pathname === '/attendance-station')
     return (
       <LanguageProvider>
-        <QrStation />
+        <QrStation setupCode={stationCode} />
       </LanguageProvider>
     )
   if (import.meta.env.MODE === 'production' || !design || !DraftGallery) return <App />

@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { QrCamera } from './QrCamera'
+import { QrStationList } from './QrStationList'
 import { accountFetch } from './accountRequest'
 import { useLanguage } from './useLanguage'
 import './qr-scanner.css'
@@ -24,12 +25,12 @@ const statusSchema = z.object({
   date: z.string(),
   expiresAt: z.string(),
   nextSequence: z.number().int().positive(),
-  paired: z.boolean().optional(),
+  name: z.string().optional(),
+  enabled: z.boolean().optional(),
 })
 const createSchema = z.object({
   sessionId: z.string(),
   expiresAt: z.string(),
-  pairingCode: z.string().optional(),
 })
 const resultSchema = z.object({
   outcome: z.enum(['saved', 'already_present', 'already_marked', 'unavailable', 'ask_staff']),
@@ -82,8 +83,8 @@ export function QrScanner({
 }) {
   return <Scanner userId={userId} course={{ courseId, courseName, date }} />
 }
-export function QrStation() {
-  return <Scanner />
+export function QrStation({ setupCode }: { setupCode?: string }) {
+  return <Scanner setupCode={setupCode} />
 }
 
 function ScannerAction({
@@ -91,17 +92,20 @@ function ScannerAction({
   label,
   onClick,
   primary,
+  pressed,
 }: {
   icon: LucideIcon
   label: string
   onClick: () => void
   primary?: boolean
+  pressed?: boolean
 }) {
   return (
     <button
       type="button"
       className={`icon-button size-11 shrink-0 ${primary ? 'primary' : ''}`}
       aria-label={label}
+      aria-pressed={pressed}
       title={label}
       onClick={onClick}
     >
@@ -113,9 +117,11 @@ function ScannerAction({
 function Scanner({
   course,
   userId,
+  setupCode,
 }: {
   course?: { courseId: string; courseName: string; date: string }
   userId?: string
+  setupCode?: string
 }) {
   const { language, setLanguage } = useLanguage()
   const ar = language === 'ar'
@@ -132,13 +138,15 @@ function Scanner({
         : 'Switch to rear camera'
   const [active, setActive] = useState(false)
   const [session, setSession] = useState('')
-  const [mode, setMode] = useState<'handheld' | 'mounted'>('handheld')
-  const [pairingCode, setPairingCode] = useState('')
-  const [code, setCode] = useState('')
+  const [showStations, setShowStations] = useState(false)
+  const [code, setCode] = useState(setupCode ?? '')
+  const [pairingRequested, setPairingRequested] = useState(Boolean(setupCode))
   const [info, setInfo] = useState<Status | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [message, setMessage] = useState('')
   const [retryAvailable, setRetryAvailable] = useState(false)
+  const paused = station && info?.enabled === false
+  const cameraActive = active && !paused
   const sequence = useRef(1)
   const pending = useRef<{ sequence: number; qr: string } | null>(null)
   const inFlight = useRef(false)
@@ -162,11 +170,11 @@ function Scanner({
     paired.current = true
     setInfo(next)
     setMessage('')
-    if (next.paired) setPairingCode('')
+    if (next.enabled === false) setResult(null)
     if (!pending.current) sequence.current = next.nextSequence
   }, [endpoint, station, userId])
   useEffect(() => {
-    if (!station && !session) return
+    if (pairingRequested || (!station && !session)) return
     let cancelled = false
     const poll = async () => {
       if (document.hidden) return
@@ -197,9 +205,9 @@ function Scanner({
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [station, session, check, ar])
+  }, [station, session, check, ar, pairingRequested])
   useEffect(() => {
-    if (!station || !active || !('wakeLock' in navigator)) return
+    if (!station || !cameraActive || !('wakeLock' in navigator)) return
     let released = false
     let lock: WakeLockSentinel | undefined
     void navigator.wakeLock
@@ -226,7 +234,7 @@ function Scanner({
       released = true
       void lock?.release()
     }
-  }, [station, active, ar])
+  }, [station, cameraActive, ar])
   const send = async (item: { sequence: number; qr: string }, retry = false) => {
     if (inFlight.current) return
     inFlight.current = true
@@ -245,7 +253,15 @@ function Scanner({
         if (cardRemoved.current && nextAllowed.current === deadline) setResult(null)
       }, 1200)
       setMessage('')
-    } catch {
+    } catch (error) {
+      if (station && error instanceof RequestError && error.status === 423) {
+        if (!retry) pending.current = null
+        else setActive(false)
+        setRetryAvailable(retry)
+        setInfo((current) => current && { ...current, enabled: false })
+        setResult(null)
+        return
+      }
       if (!retry) {
         inFlight.current = false
         return send(item, true)
@@ -268,20 +284,19 @@ function Scanner({
     pending.current = item
     void send(item)
   }
-  async function start(mode: 'handheld' | 'mounted') {
+  async function start() {
     if (!course) return
     try {
       const next = createSchema.parse(
         await request(
           '/api/attendance/qr/sessions',
-          { courseId: course.courseId, date: course.date, mode },
+          { courseId: course.courseId, date: course.date, mode: 'handheld' },
           userId,
         ),
       )
-      setMode(mode)
+      setShowStations(false)
       openSession.current = next.sessionId
       setSession(next.sessionId)
-      setPairingCode(next.pairingCode ?? '')
       setInfo({
         courseName: course.courseName,
         date: course.date,
@@ -289,7 +304,7 @@ function Scanner({
         nextSequence: 1,
       })
       sequence.current = 1
-      if (mode === 'handheld') setActive(true)
+      setActive(true)
       setMessage('')
     } catch {
       setMessage(ar ? 'تعذر بدء الجلسة.' : 'Could not start session.')
@@ -299,6 +314,7 @@ function Scanner({
     try {
       await request('/attendance-station/pair', { code })
       setCode('')
+      setPairingRequested(false)
       await check()
       setMessage('')
     } catch {
@@ -326,7 +342,6 @@ function Scanner({
     }
     openSession.current = ''
     setSession('')
-    setPairingCode('')
     setInfo(null)
     setResult(null)
     pending.current = null
@@ -380,25 +395,24 @@ function Scanner({
                   primary
                   icon={ScanLine}
                   label={ar ? 'بدء المسح' : 'Start scanning'}
-                  onClick={() => void start('handheld')}
+                  onClick={() => void start()}
                 />
                 <ScannerAction
                   icon={Monitor}
                   label={ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout'}
-                  onClick={() => void start('mounted')}
+                  pressed={showStations}
+                  onClick={() => setShowStations((current) => !current)}
                 />
               </>
             )}
-            {(!session || mode === 'handheld') && (
-              <ScannerAction
-                icon={SwitchCamera}
-                label={flipCameraLabel}
-                onClick={() =>
-                  setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
-                }
-              />
-            )}
-            {session && mode === 'handheld' && (
+            <ScannerAction
+              icon={SwitchCamera}
+              label={flipCameraLabel}
+              onClick={() =>
+                setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
+              }
+            />
+            {session && (
               <>
                 {active ? (
                   <ScannerAction icon={Square} label={stopLabel} onClick={stop} />
@@ -429,7 +443,16 @@ function Scanner({
           </div>
         </header>
       )}
-      {station && !active && (
+      {showStations && course && userId && (
+        <QrStationList
+          key={`${userId}:${course.courseId}:${course.date}`}
+          courseId={course.courseId}
+          date={course.date}
+          userId={userId}
+          ar={ar}
+        />
+      )}
+      {station && !cameraActive && (
         <div className="qr-controls">
           <button onClick={() => setLanguage('ar')}>العربية</button>
           <button onClick={() => setLanguage('en')}>English</button>
@@ -437,6 +460,11 @@ function Scanner({
       )}
       {station && info && (
         <p>
+          {info.name && (
+            <>
+              <strong>{info.name}</strong> ·{' '}
+            </>
+          )}
           <strong>{info.courseName}</strong> · {info.date}
         </p>
       )}
@@ -454,7 +482,7 @@ function Scanner({
           <button onClick={() => void pair()}>{ar ? 'اقتران' : 'Pair'}</button>
         </div>
       )}
-      {station && !active && (
+      {station && !active && !paused && (
         <div className="qr-controls">
           <span>{cameraLabel}</span>
           <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
@@ -478,7 +506,7 @@ function Scanner({
           </DirectionProvider>
         </div>
       )}
-      {active && (
+      {cameraActive && (
         <QrCamera
           active
           facing={facing}
@@ -502,7 +530,8 @@ function Scanner({
         />
       )}
       <p role="status" aria-live="polite">
-        {message ||
+        {(paused && (ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused')) ||
+          message ||
           (result
             ? `${text}${!station && result.studentName ? ` · ${result.studentName}` : ''}`
             : station
@@ -511,7 +540,7 @@ function Scanner({
                 : 'Show your QR code'
               : '')}
       </p>
-      {station && info && (
+      {station && info && !paused && (
         <div className="qr-controls">
           {active ? (
             <button onClick={stop}>{stopLabel}</button>
@@ -520,21 +549,11 @@ function Scanner({
               {resumeLabel}
             </button>
           )}
-        </div>
-      )}
-      {!station && session && mode === 'mounted' && (
-        <div className="qr-controls">
-          {info?.paired && <p>{ar ? 'المحطة متصلة' : 'Station connected'}</p>}
-          {pairingCode && (
-            <p>
-              {ar ? 'رمز الإعداد' : 'Setup code'}: <strong>{pairingCode}</strong>
-            </p>
+          {retryAvailable && (
+            <button onClick={() => pending.current && void send(pending.current, true)}>
+              {ar ? 'إعادة المحاولة' : 'Retry'}
+            </button>
           )}
-          <ScannerAction
-            icon={Power}
-            label={ar ? 'إنهاء المحطة' : 'End station'}
-            onClick={() => void end()}
-          />
         </div>
       )}
     </Container>

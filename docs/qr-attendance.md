@@ -10,7 +10,9 @@ To display an individual card, open the student's profile and select the QR icon
 
 In **Attendance**, select an open course and the session date, then select the **QR** sub-tab. The course and date share a toolbar with the camera controls. Handheld scanning starts with the rear camera by default. Flipping or stopping the camera keeps the attendance session open. Use the power icon to end it. Attendance totals are available on the **Course summary** sub-tab. A successful scan marks an unmarked student Present. It preserves existing Present, Absent and Excused marks. Eligibility and automatic enrollment follow the usual course rules.
 
-For self-checkout, use today's Damascus session date and choose **Set up self-checkout**. Open `/attendance-station` on the same origin in a signed-out browser profile. Enter the setup code and start the camera. Students show their card and wait for the confirmation. Mounted results omit student names. Use **End station** in the staff scanner to revoke the station. Access also expires with the originating session or grant, after four hours, or at Damascus midnight, whichever comes first.
+For self-checkout, use today's Damascus session date and choose **Set up self-checkout**. Select **Add station** to create a station with a random name. Rename it to match its location. On the station device, scan its setup QR with the device's camera and open the link. The station fills in the one-time setup code. Select **Pair** within three minutes, then start the camera. You can also open `/attendance-station` on the same site and enter the displayed code by hand. Use a separate device or browser profile for each station.
+
+Each station has its own on/off switch. Switching off pauses scans and keeps the device paired so switching back on can resume scanning. Use **End station** to revoke the connection. Students show their card and wait for confirmation. Mounted results omit student names. Station access expires with the originating sign-in or grant, after four hours, or at Damascus midnight, whichever comes first.
 
 Align the card inside the green guide. On devices and browsers that support web vibration, the handheld scanner and self-checkout station give one 250 ms pulse when a scan records a new Present mark. Every scan still shows its result on screen.
 
@@ -20,6 +22,6 @@ Use `scripts/start-dev.ps1` to start the local Compose stack. Open `http://127.0
 
 ## Storage and rollout
 
-Apply migrations 033 and 034 before exposing QR routes. A code is issued on the student's first export. Codes and rotation retry fields are private student columns. Attendance remains in the existing ledger. The station credentials are scoped to one course and date and stored as hashes. The camera decoder processes images on the device.
+Apply migrations 033, 034 and 038 before exposing QR routes. A code is issued on the student's first export. Codes and rotation retry fields are private student columns. Attendance remains in the existing ledger. The station credentials are scoped to one course and date and stored as hashes. Station setup URLs carry their one-time code in the fragment, which the station clears when it opens. The camera decoder processes images on the device.
 
 Selective backup format 18 includes issued QR codes and rotation fields. Retain private full database archives and end restored stations before serving traffic. An existing imported-roster group and course conflict blocked a selective restore rehearsal with all migrations enabled. Resolve and verify that recovery path before production rollout.
