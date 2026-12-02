@@ -49,7 +49,7 @@ export function QrCards({
     for (const entry of enrollments) {
       if (scope === 'course' && entry.courseId !== course) continue
       if (byAttendance) membership.set(entry.id, entry.studentId)
-      else if (entry.active) ids.add(entry.studentId)
+      else if (entry.active && !entry.provisional) ids.add(entry.studentId)
     }
     if (byAttendance) {
       const attendance =

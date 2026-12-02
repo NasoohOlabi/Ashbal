@@ -166,7 +166,11 @@ for (const language of ['en', 'ar']) {
         json: {
           students,
           enrollments: [
-            ...enrollments.map((entry, index) => ({ ...entry, active: index !== 5 })),
+            ...enrollments.map((entry, index) => ({
+              ...entry,
+              active: index !== 5,
+              provisional: index === 6,
+            })),
             otherEnrollment,
           ],
           teacher,
@@ -187,7 +191,7 @@ for (const language of ['en', 'ar']) {
     await expect(count(2)).toBeVisible()
     const courseStudents = select(ar ? 'طلاب الدورة' : 'Course students')
     await courseStudents.selectOption('enrolled')
-    await expect(count(6)).toBeVisible()
+    await expect(count(5)).toBeVisible()
     await page.reload()
     await expect(courseStudents).toHaveValue('enrolled')
     await courseStudents.selectOption('active')
