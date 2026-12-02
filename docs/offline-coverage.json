@@ -370,7 +370,9 @@
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en dark",
-      "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar dark"
+      "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar dark",
+      "qr-camera.spec.ts :: pulses once when a QR scan saves Present",
+      "qr-camera.spec.ts :: keeps the Present confirmation when vibration is unavailable"
     ]
   },
   {
