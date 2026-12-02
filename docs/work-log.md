@@ -3652,3 +3652,9 @@ The owner asked for larger printed codes and sheets that are easier to cut. QR s
 The owner asked for visible lines between neighboring cards. **Show cut marks and lines** now draws thin guides at the finished edges, in the same contrasting color as the card text. A shared cut has one line. Bleed puts a line at each cut edge. Lines follow the occupied cards on partial sheets.
 
 All six QR-card browser cases passed, including a full A4 sheet with seven interior lines and a single-card export with the guides off. Rendered Arabic proofs verified light and dark guides, partial sheets, 3 mm bleed and hiding the guides. All 24 QR codes decoded at 150 DPI. Physical printing remains unverified.
+
+## 2026-12-02 12:49 Asia/Damascus (UTC+03:00) - Simplify the QR scanner controls
+
+The owner asked to remove the QR screen's summary card, use a small camera flip button and compare ways to scan without scrolling. The handheld scanner uses a 44 px square flip button beside its title. The working attendance session stays open when the camera changes. Course totals are available from the Course summary tab. The layout workshop compared fitting the camera inside Attendance with a dedicated scanning view.
+
+`bun run verify` and all eight focused Playwright cases passed on desktop and a 320 px phone viewport in Arabic and English, in light and dark themes. Synthetic camera streams covered switching before and during scanning, rapid reversal, front-camera mirroring and session continuity. Physical cameras and the proposed no-scroll layouts have no live verification.

@@ -1,7 +1,7 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
-import { Check } from 'lucide-react'
+import { Check, SwitchCamera } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { QrCamera } from './QrCamera'
@@ -79,6 +79,14 @@ function Scanner({
   const cameraLabel = ar ? 'الكاميرا' : 'Camera'
   const station = !course
   const [facing, setFacing] = useState<'user' | 'environment'>(station ? 'user' : 'environment')
+  const flipCameraLabel =
+    facing === 'environment'
+      ? ar
+        ? 'التبديل إلى الكاميرا الأمامية'
+        : 'Switch to front camera'
+      : ar
+        ? 'التبديل إلى الكاميرا الخلفية'
+        : 'Switch to rear camera'
   const [active, setActive] = useState(false)
   const [session, setSession] = useState('')
   const [mode, setMode] = useState<'handheld' | 'mounted'>('handheld')
@@ -312,6 +320,19 @@ function Scanner({
               ? 'ماسح الحضور'
               : 'Attendance scanner'}
         </h1>
+        {!station && (
+          <button
+            type="button"
+            className="icon-button size-11 shrink-0"
+            aria-label={flipCameraLabel}
+            title={flipCameraLabel}
+            onClick={() =>
+              setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
+            }
+          >
+            <SwitchCamera size={20} aria-hidden="true" focusable="false" />
+          </button>
+        )}
       </header>
       {station && !active && (
         <div className="qr-controls">
@@ -338,7 +359,7 @@ function Scanner({
           <button onClick={() => void pair()}>{ar ? 'اقتران' : 'Pair'}</button>
         </div>
       )}
-      {(!station || !active) && (
+      {station && !active && (
         <div className="qr-controls">
           <span>{cameraLabel}</span>
           <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>

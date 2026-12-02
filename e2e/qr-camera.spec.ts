@@ -72,34 +72,34 @@ for (const { language, theme } of [
     })
     await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
     await page.getByRole('link', { name: 'QR', exact: true }).click()
+    await expect(page.locator('.workspace-context')).toHaveCount(0)
+    const frontLabel = ar ? 'التبديل إلى الكاميرا الأمامية' : 'Switch to front camera'
+    const front = page.getByRole('button', { name: frontLabel, exact: true })
+    const rear = page.getByRole('button', {
+      name: ar ? 'التبديل إلى الكاميرا الخلفية' : 'Switch to rear camera',
+      exact: true,
+    })
+    await expect(front).toHaveAttribute('title', frontLabel)
+    await front.click()
+    await rear.click()
     await page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' }).click()
 
     const camera = page.locator('.qr-camera')
-    const front = page.getByRole('button', { name: ar ? 'أمامية' : 'Front', exact: true })
-    const rear = page.getByRole('button', { name: ar ? 'خلفية' : 'Rear', exact: true })
-    const fill = theme === 'dark' ? 'rgb(224, 200, 121)' : 'rgb(81, 86, 52)'
     await expect(camera).toHaveText('Synthetic rear camera')
-    await expect(rear).toHaveCSS('background-color', fill)
-    await expect(rear.locator('svg')).toBeVisible()
-    await expect(front.locator('svg')).toBeHidden()
-    await expect(front).toBeEnabled()
+    await expect(front.locator('svg')).toBeVisible()
     await front.click()
     await expect(camera).toHaveText('Synthetic front camera')
-    await expect(front).toHaveAttribute('aria-pressed', 'true')
-    await expect(front).toHaveCSS('background-color', fill)
-    await expect(front.locator('svg')).toBeVisible()
-    await expect(rear.locator('svg')).toBeHidden()
     await expect(camera.locator('video')).toHaveClass('qr-camera-mirrored')
-    const picker = page.getByRole('group', { name: ar ? 'الكاميرا' : 'Camera', exact: true })
-    await expect(picker).toBeInViewport({ ratio: 1 })
-    for (const choice of [front, rear]) {
-      const bounds = await choice.boundingBox()
-      expect(bounds?.width).toBeGreaterThanOrEqual(44)
-      expect(bounds?.height).toBeGreaterThanOrEqual(44)
-    }
+    await expect(rear).toBeInViewport({ ratio: 1 })
+    const bounds = await rear.boundingBox()
+    expect(bounds?.width).toBeGreaterThanOrEqual(44)
+    expect(bounds?.height).toBe(bounds?.width)
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true)
     if (testInfo.project.name === 'mobile') {
-      await testInfo.attach('Camera selection', {
-        body: await picker.screenshot(),
+      await testInfo.attach('Camera flip button', {
+        body: await rear.screenshot(),
         contentType: 'image/png',
       })
     }
@@ -107,14 +107,10 @@ for (const { language, theme } of [
     if (testInfo.project.name === 'mobile') {
       await rear.tap()
     } else {
-      await front.focus()
-      await page.keyboard.press(ar ? 'ArrowRight' : 'ArrowLeft')
-      await expect(rear).toBeFocused()
-      await page.keyboard.press('Space')
+      await rear.press('Space')
     }
     await expect(camera).toHaveText('Synthetic rear camera')
-    await expect(rear).toHaveAttribute('aria-pressed', 'true')
-    await expect(rear).toHaveCSS('background-color', fill)
+    if (testInfo.project.name !== 'mobile') await expect(front).toBeFocused()
     await expect(camera.locator('video')).not.toHaveClass('qr-camera-mirrored')
 
     await page.locator('body').evaluate((body) => body.setAttribute('data-camera-test', 'hold'))
