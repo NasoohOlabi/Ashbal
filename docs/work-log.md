@@ -3585,8 +3585,18 @@ The owner asked to register a new arrival while taking attendance. The **Add stu
 
 After integrating the latest `main`, all 24 focused attendance and student search browser checks passed on desktop and emulated mobile.
 
+## 2026-12-02 08:49 Asia/Damascus (UTC+03:00) - Share what student search learns
+
+The owner asked for choices made offline to improve searches for other staff, including on their first visit. The device keeps personal learning available immediately and queues new choices for sync. The private endpoint accepts normalized query digests and selected student IDs from staff. One current choice per account and query limits repeated votes. Expired and withdrawn grants stop contributing. The browser prefetches shared hints and keeps a short offline copy. These hints can promote an existing match while exact names and a staff member's own choices keep priority.
+
+Eight focused browser cases passed across desktop English and 320px Arabic. A choice survived offline reload, produced the same upload after a lost reply, and helped a different signed-in account in a fresh browser. The recipient retained the shared ranking after an offline reload. Both Rust parity cases passed on a disposable migrated Postgres instance. They covered role and origin denial, replay, stale votes and removal of a revoked contributor. The production database requires migration 036 through private Railway access before rollout.
+
+After integrating current `main`, the 22 focused search, notebook, offline attendance and quick registration browser cases passed. The older notebook fixtures now serve the search feedback endpoint while preserving their existing checks.
+
 ## 2026-12-02 08:57 Asia/Damascus (UTC+03:00) - Shorten the session heading
 
 The owner asked to remove Attendance from the session heading because it wrapped on a phone. The heading now shows the selected course name. At 360px and below, the title and toolbar gaps are smaller so رجال الفجر fits beside the controls.
 
 All 20 focused Chromium cases passed, including online and offline attendance. The 320px administrator tests checked the one-line course title in English and Arabic with the Add student button visible. These checks used synthetic data.
+
+The original branch passed `bun run verify:release` with 373 browser tests and nine skips. After merging `main` and incorporating the updated offline attendance fixture, `bun run verify` and 22 focused attendance and shared-search browser cases passed.

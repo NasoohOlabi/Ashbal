@@ -20,6 +20,8 @@ Update the PWA related application ID, Telegram's `ASHBAL_ORIGIN`, and external 
 
 ### Historical deployment and upgrades
 
+Apply `neon/036-student-search-votes.sql` through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying shared student search. Verify `public.student_search_votes` exists. The table keeps at most one recent choice per staff account and query. The existing app can run with the additive table during rollout or rollback. The selective transfer excludes this derived data.
+
 Apply `neon/035-student-father-name.sql` through private PostgreSQL before deploying student-name disambiguation. It adds a nullable father's name to existing student profiles and supports application-level matching. Selective backup version 19 preserves the field. Earlier backups can restore into an empty migrated target, and comparison rejects older backups when the database contains a father's name. An application rollback can leave the additive migration in place.
 
 Apply `neon/031-course-enrollment-mode.sql` before deploying course enrollment modes. Existing courses default to manual enrollment. Selective backup version 17 preserves the mode and rejects a comparison with older backups when the database contains an automatic course. Older backups can still restore to an empty migrated database, where their courses are manual.
