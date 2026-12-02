@@ -23,7 +23,7 @@ const copy = {
   title: ['Sign in with Telegram', 'تسجيل الدخول باستخدام تيليجرام'],
   cancel: ['Cancel Telegram sign-in', 'إلغاء تسجيل الدخول عبر تيليجرام'],
   consent: [
-    'Telegram will ask you to share the number on your Telegram account. It must match your verified Ashbal sign-in number.',
+    'Telegram will ask you to share your Telegram number. It must match the verified sign-in phone on your activated Ashbal account.',
     'سيطلب منك تيليجرام مشاركة رقم هاتفك الموثّق لديه. يجب أن يطابق رقم الهاتف الموثّق لتسجيل الدخول إلى حسابك المفعّل في أشبال.',
   ],
   unavailable: [
