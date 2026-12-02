@@ -15,6 +15,28 @@
 .qr-scanner header {
   justify-content: space-between;
 }
+.qr-scanner:not(.qr-station) {
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem 0.5rem;
+}
+.qr-scanner .qr-toolbar {
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+}
+.qr-session-context {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qr-session-context bdi {
+  white-space: nowrap;
+}
+.qr-toolbar-actions {
+  display: flex;
+  flex: none;
+}
+.qr-scanner:not(.qr-station) [role='status']:empty {
+  position: absolute;
+}
 .qr-station {
   background: #263021;
   color: #f9f2d6;
@@ -95,6 +117,25 @@
   width: 100%;
   max-height: 65vh;
   object-fit: contain;
+}
+.qr-scanner:not(.qr-station) .qr-camera {
+  width: 100%;
+  aspect-ratio: 15 / 16;
+  min-height: 0;
+  max-height: 52dvh;
+}
+.qr-scanner:not(.qr-station) .qr-camera video {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}
+.qr-scanner:not(.qr-station) .qr-camera-guide {
+  max-width: 45dvh;
+}
+.qr-scanner:not(.qr-station) .qr-camera small {
+  display: none;
 }
 .qr-camera-guide {
   position: absolute;
