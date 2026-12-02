@@ -3634,3 +3634,21 @@ The owner asked for passwordless sign-in from the Telegram Mini App. **Sign in w
 All six focused browser checks passed on desktop and a 320px phone viewport, including English and Arabic, declined sharing, session restoration and password fallback. All 53 Rust web tests passed against disposable migrated PostgreSQL, including simultaneous completion, replay, revoked access, pending invitation setup and the issued session cookie. All 18 locked worker tests passed, including separation from regular bot chat sign-in. The public bot ID is set on Railway’s `albouti` service for the next deployment. Local verification uses synthetic Telegram responses. A native device with a synthetic Telegram identity is required to verify live contact delivery.
 
 The full release command passed its core checks. Its regular browser run passed 379 cases and reported two older student-search failures. Both cases passed three focused repetitions on each browser project. The split release checks passed all 151 applicable offline cases, the offline coverage audit and both security checks. A final run of all six Telegram cases passed after the English consent wording was corrected.
+
+## 2026-12-02 11:36 Asia/Damascus (UTC+03:00) - Distinguish duplicate names on QR cards
+
+The owner reported two attendance cards with the same printed name. The export now uses the roster's existing name qualifier, which adds the recorded father's name for collisions and uses the roster's birth-year fallback. A student keeps the same label across batches and individual exports.
+
+The new HTTP regression failed on the previous Rust binary and passed on the fixed binary with disposable PostgreSQL. It checked separate requests, a unique name and an already issued QR code. All six QR-card browser checks passed on desktop and phone. A 320px browser downloaded an Arabic A4 proof and opened the matching profile card through the real local API. The rendered synthetic PDF showed both father names and a plain unique name. `bun run verify` passed. Production roster records and physical prints were outside this verification.
+
+## 2026-12-02 11:52 Asia/Damascus (UTC+03:00) - Enlarge QR codes and share cut edges
+
+The owner asked for larger printed codes and sheets that are easier to cut. QR squares now scale with card size, including 30 mm for Economy and 42.8 mm for Wallet. Cards share a cut edge when bleed is off. Adding bleed creates only the space needed for both cards' bleed, and cut marks identify the finished edges from the sheet perimeter.
+
+`bun run verify` and all six QR-card browser cases passed. The assertions checked QR dimensions, adjacent card spacing and perimeter mark count in the downloaded PDFs. A 320px browser exported Arabic proofs with long qualified names through the local Rust API. All 21 codes decoded at 150 DPI across six card sizes and a Wallet sheet with 3 mm bleed. Physical printing remains unverified.
+
+## 2026-12-02 12:02 Asia/Damascus (UTC+03:00) - Draw cut lines between cards
+
+The owner asked for visible lines between neighboring cards. **Show cut marks and lines** now draws thin guides at the finished edges, in the same contrasting color as the card text. A shared cut has one line. Bleed puts a line at each cut edge. Lines follow the occupied cards on partial sheets.
+
+All six QR-card browser cases passed, including a full A4 sheet with seven interior lines and a single-card export with the guides off. Rendered Arabic proofs verified light and dark guides, partial sheets, 3 mm bleed and hiding the guides. All 24 QR codes decoded at 150 DPI. Physical printing remains unverified.

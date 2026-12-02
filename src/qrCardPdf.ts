@@ -2,7 +2,7 @@
 
 import { brandAsset } from './brand/assets'
 import { courseNameAr } from './brand/names'
-import { drawQrCardBackground, setQrCardPageBoxes } from './qrCardPage'
+import { drawQrCardBackground, drawQrCardCutMarks, setQrCardPageBoxes } from './qrCardPage'
 import { qrCardColors, qrCardLayout, type QrCardPrintSettings } from './qrCardPrint'
 
 export const qrCardTitle = courseNameAr
@@ -56,9 +56,9 @@ export async function createQrCardPdf({
   const logoScale = 330 / Math.max(logo.naturalWidth, logo.naturalHeight)
   const logoWidth = logo.naturalWidth * logoScale
   const logoHeight = logo.naturalHeight * logoScale
-  const qrSize = Math.min(32, Math.max(24, height / 2))
-  const inset = Math.max(3, width * 0.05)
-  const textWidth = Math.min(width * 0.51, width - 2 * inset - qrSize - 2)
+  const qrSize = Math.min(width / 2, height * 0.8)
+  const inset = Math.max(2, width * 0.04)
+  const textWidth = width - 2 * inset - qrSize - 2
   const textHeight = height * 0.82
   const heightCorrection = (canvas.height * textWidth) / (canvas.width * textHeight)
   const drawText = (text: string, baseline: number) => {
@@ -144,6 +144,12 @@ export async function createQrCardPdf({
             'F',
           )
       }
+    if (print.trimMarks && (position === perPage - 1 || index === sorted.length - 1))
+      drawQrCardCutMarks(
+        pdf,
+        { x: left, y: top, width, height },
+        { columns, count: position + 1, gap, bleed: print.bleed, ink },
+      )
   }
   return pdf.output('blob')
 }

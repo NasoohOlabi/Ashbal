@@ -44,7 +44,7 @@ export function qrCardLayout(
   const margin = bleed + (trimMarks ? 2 : 0)
   const pageWidth = single ? width + 2 * margin : sheetSizes[paper].width
   const pageHeight = single ? height + 2 * margin : sheetSizes[paper].height
-  const gap = 2 * bleed + 4
+  const gap = 2 * bleed
   const columns = single ? 1 : Math.floor((pageWidth - 20 - 2 * bleed + gap) / (width + gap))
   const rows = single ? 1 : Math.floor((pageHeight - 20 - 2 * bleed + gap) / (height + gap))
   const left = (pageWidth - columns * width - (columns - 1) * gap) / 2

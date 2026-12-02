@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { inflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 import { makeEvent, type LedgerEvent } from '../shared/ledger'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
@@ -6,6 +7,19 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 const otherCourseId = '40000000-0000-4000-8000-000000000002'
 const qrSettings = '/?page=app&view=settings&settingsSection=qr-cards'
 const date = '2026-11-26'
+
+function firstPdfPage(pdf: string) {
+  const stream = /\/Length (\d+)\s*\/Filter \/FlateDecode\s*>>\s*stream\r?\n/.exec(pdf)
+  if (!stream) throw new Error('Missing PDF page content')
+  const start = stream.index + stream[0].length
+  return inflateSync(Buffer.from(pdf.slice(start, start + Number(stream[1])), 'latin1')).toString()
+}
+
+function printedQrSquares(content: string) {
+  return [...content.matchAll(/\n1\. g\n(\S+) (\S+) (\S+) -(\S+) re\nf\n0\. g/g)].map((square) =>
+    square.slice(1).map((points) => (Number(points) * 25.4) / 72),
+  )
+}
 
 async function qrRoster(page: Page, count: number) {
   const { students, enrollments, teacher } = await mockSyntheticNotebook(page, {
@@ -108,6 +122,19 @@ test('downloads all 514 attendance cards in one 29-page PDF', async ({ page }) =
   const pdf = await readFile(path, 'latin1')
   expect(pdf).toMatch(/^%PDF-/)
   expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(29)
+  const firstPage = firstPdfPage(pdf)
+  const squares = printedQrSquares(firstPage)
+  expect(squares).toHaveLength(18)
+  const [x, y, width, height] = squares[0]
+  expect(width).toBeCloseTo(30)
+  expect(height).toBeCloseTo(30)
+  expect(squares[1][0] - x).toBeCloseTo(60)
+  expect(y - squares[3][1]).toBeCloseTo(40)
+  const cutStrokes = [...firstPage.matchAll(/([\d.]+) ([\d.]+) m\n([\d.]+) ([\d.]+) l\nS/g)]
+  const strokeLengths = cutStrokes.map(([, x1, y1, x2, y2]) =>
+    Number(((Math.hypot(Number(x1) - Number(x2), Number(y1) - Number(y2)) * 25.4) / 72).toFixed(1)),
+  )
+  expect(strokeLengths).toEqual([...Array(22).fill(1.3), 240, 240, ...Array(5).fill(180)])
   expect(downloads).toEqual([file.suggestedFilename()])
   expect(requests.map((ids) => ids.length)).toEqual([250, 250, 14])
   expect(new Set(requests.flat())).toEqual(new Set(students.map((student) => student.studentId)))
@@ -207,7 +234,7 @@ for (const language of ['en', 'ar']) {
     await page.getByText(ar ? 'خيارات المطبعة' : 'Print shop options', { exact: true }).click()
     await select(ar ? 'امتداد الخلفية للقص' : 'Bleed').selectOption('3')
     await expect(
-      page.getByLabel(ar ? 'إظهار علامات القص' : 'Show cut marks', { exact: true }),
+      page.getByLabel(ar ? 'إظهار علامات وخطوط القص' : 'Show cut marks and lines', { exact: true }),
     ).not.toBeChecked()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       page.viewportSize()?.width ?? 0,
@@ -229,6 +256,11 @@ for (const language of ['en', 'ar']) {
     expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(2)
     expect(pdf.match(/\/TrimBox\b/g)).toHaveLength(2)
     expect(pdf.match(/\/BleedBox\b/g)).toHaveLength(2)
+    const firstPage = firstPdfPage(pdf)
+    expect(firstPage).not.toMatch(/\nS(?:\n|$)/)
+    const [[, , width, height]] = printedQrSquares(firstPage)
+    expect(width).toBeCloseTo(42.8)
+    expect(height).toBeCloseTo(42.8)
     expect(requests).toHaveLength(1)
     expect(new Set(requests[0])).toEqual(new Set([students[0].studentId, students[5].studentId]))
   })

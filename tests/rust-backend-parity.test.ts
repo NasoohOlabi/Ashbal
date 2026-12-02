@@ -410,6 +410,33 @@ parity(
           studentName: 'Synthetic learner (Parent)',
         })
       }
+      const peerId = nameChecks[6]
+      await pool.query(
+        "UPDATE students SET active = true, first_name = 'Synthetic', last_name = 'learner' WHERE id = $1",
+        [peerId],
+      )
+      const cardExport = `${rust.origin}/api/admin/qr-cards/export`
+      const exportCard = async (studentId: string): Promise<unknown> => {
+        const response = await fetch(cardExport, {
+          method: 'POST',
+          headers: { ...admin, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ studentIds: [studentId] }),
+        })
+        expect(response.status).toBe(200)
+        return response.json()
+      }
+      expect(await exportCard(studentId)).toEqual({
+        cards: [expect.objectContaining({ studentId, name: 'Synthetic learner (Parent)', qr })],
+      })
+      expect(await exportCard(peerId)).toEqual({
+        cards: [
+          expect.objectContaining({ studentId: peerId, name: 'Synthetic learner (Other parent)' }),
+        ],
+      })
+      await pool.query('DELETE FROM students WHERE id = $1', [peerId])
+      expect(await exportCard(studentId)).toEqual({
+        cards: [expect.objectContaining({ studentId, name: 'Synthetic learner', qr })],
+      })
       await pool.query('DELETE FROM qr_scan_sessions WHERE id = $1', [sessionId])
       await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
         publicEnrollmentId,
@@ -426,7 +453,6 @@ parity(
       await pool.query('UPDATE students SET father_name = NULL, qr_token = NULL WHERE id = $1', [
         studentId,
       ])
-      await pool.query('DELETE FROM students WHERE id = $1', [nameChecks[6]])
       await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM courses WHERE id = $1', [publicCourseId])

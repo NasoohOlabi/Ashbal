@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
-use crate::{ledger, writes::Error};
+use crate::{ledger, staff_reads::student_display_name, writes::Error};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -41,7 +41,14 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, input: Value) -> Res
             return Err(Error::Invalid);
         }
         // Lock all selected rows in deterministic order before checking or issuing any code.
-        let rows = tx.query("SELECT id::text, name, active, qr_token, qr_revision FROM students WHERE id::text = ANY($1) ORDER BY id FOR UPDATE", &[&request.student_ids]).await?;
+        let rows = tx
+            .query(
+                "SELECT id::text, name, active, qr_token, qr_revision,
+                        public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) AS name_qualifier
+                 FROM students WHERE id::text = ANY($1) ORDER BY id FOR UPDATE",
+                &[&request.student_ids],
+            )
+            .await?;
         if rows.len() != request.student_ids.len()
             || rows.iter().any(|row| !row.get::<_, bool>("active"))
         {
@@ -64,7 +71,8 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, input: Value) -> Res
                 .await?;
                 (qr, revision)
             };
-            cards.push(json!({"studentId":id,"name":row.get::<_, String>("name"),"qr":qr,"revision":revision.to_string()}));
+            let name = student_display_name(row.get("name"), row.get("name_qualifier"));
+            cards.push(json!({"studentId":id,"name":name,"qr":qr,"revision":revision.to_string()}));
         }
         Ok(json!({"cards":cards}))
     } else {
