@@ -6,7 +6,7 @@ The default fits 18 white Economy cards (60 × 40 mm) on one A4 sheet. Sizes inc
 
 Choose A4, A3, or Letter for laid-out sheets. Choose **One card per page** when the print shop wants to arrange the cards itself. **Print shop options** lets you add 2, 3, or 4 mm of bleed, which extends the background past the finished edge, or show cut marks. Ask the shop what bleed, marks, and file color profile it needs. The app produces an RGB PDF. Ask for a single proof on matte cardstock at actual size (100%), then scan its QR before printing the full run. [Adobe print production](https://helpx.adobe.com/illustrator/desktop/save-and-export/export-files-to-different-formats/pdf-marks-bleeds-and-color-output-options.html), [actual size printing](https://helpx.adobe.com/sg/acrobat/desktop/print-documents/set-up-and-print-pdfs/page-size.html)
 
-To display an individual card, open the student's profile and select the QR icon. Reprinting or reopening a card uses the same code.
+To display an individual card, open the student's profile and select the QR icon. When students share a first and last name in the roster, their cards show the recorded father's name, with the roster's birth-year fallback. Reprinting or reopening a card uses the same code.
 
 In **Attendance**, select an open course and the session date, then select the **QR** sub-tab. Choose Rear or Front before or during handheld scanning. A filled button with a checkmark shows the selected camera. Changing cameras keeps the current attendance session open. A successful scan marks an unmarked student Present. It preserves existing Present, Absent and Excused marks. Eligibility and automatic enrollment follow the usual course rules.
 
