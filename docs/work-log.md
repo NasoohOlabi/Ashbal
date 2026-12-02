@@ -3552,3 +3552,5 @@ The owner reported a stalled Save and asked for three offline cases per workflow
 The production image reproduced the stalled Save in the pages, manual points and Awqaf forms. The proxy withheld the write requests while Chromium still reported an online connection. These forms also failed direct cold offline navigation. The note case saved locally, survived page close, retried after a lost response and produced one matching server event. These are local results with a synthetic fixture and emulated devices. Physical Safari, native camera capture and external providers retain their dedicated checks.
 
 `bun run verify` passed. The desktop run also reproduced the pages form stall. Its Present mark missed the one-second pending confirmation, survived the offline reopen and produced one server event after retrying the same payload.
+
+`bun run verify:release` passed with 357 browser tests and nine skips. The offline benchmark retains the network cut until each browser context closes, checks the initial state of enrollment and receipt controls, and requires a successful post-reconnect write alongside the independent readback.

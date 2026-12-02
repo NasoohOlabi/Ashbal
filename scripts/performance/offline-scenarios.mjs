@@ -576,11 +576,18 @@ export const scenarios = [
       await verify(button(page, value)).toBeVisible()
     },
   })),
-  cached('history-review', 'administrator', `${workspace}&view=history`, async (page, verify) => {
-    await verify(heading(page, 'History & corrections')).toBeVisible()
-    await button(page, 'Older records').click()
-    await verify(button(page, 'Newest records')).toBeVisible()
-  }),
+  cached(
+    'history-review',
+    'administrator',
+    `${workspace}&view=history&q=0001`,
+    async (page, verify) => {
+      await verify(heading(page, 'History & corrections')).toBeVisible()
+      const record = page.locator('main ol > li').first()
+      await button(record, 'Actions for record').click()
+      await button(record, 'Record details').click()
+      await verify(record.locator('pre')).toContainText('"payload"')
+    },
+  ),
   mutation('attendance-correction', 'administrator', ({ index, open, value }) => {
     const url = attendance(`2026-10-${24 - (index % 3)}`)
     const correction = (page) => button(page, `Correct this mark: ${learner}`)

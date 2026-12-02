@@ -308,10 +308,13 @@ async function run({ scenario, mode, index }) {
       })
     }
   } finally {
-    network = 'online'
-    for (const response of suspended) response.destroy()
-    suspended.clear()
-    await context.close()
+    try {
+      await context.close()
+    } finally {
+      network = 'online'
+      for (const response of suspended) response.destroy()
+      suspended.clear()
+    }
     result.reopened = closed
     result.passed = result.steps.length > 1 && result.steps.every((item) => item.passed)
     const failure = result.steps.find((item) => !item.passed)
