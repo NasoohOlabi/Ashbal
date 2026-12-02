@@ -105,6 +105,16 @@
   }
 }
 
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .ashbal-site:has(.workspace-rail) .copy-view-link {
+    inset-block-end: max(8px, env(safe-area-inset-bottom));
+  }
+  .copy-view-link > button {
+    width: 48px;
+    height: 48px;
+  }
+}
+
 body:has(dialog[open]) .copy-view-link {
   visibility: hidden;
 }
