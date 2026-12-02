@@ -51,6 +51,14 @@ async function request(url: string, body?: object, userId?: string): Promise<unk
   if (!response.ok) throw new RequestError(response.status)
   return response.json()
 }
+function vibrateSavedPresent(outcome: Result['outcome']) {
+  if (outcome !== 'saved' || typeof navigator.vibrate !== 'function') return
+  try {
+    navigator.vibrate(100)
+  } catch {
+    // A blocked haptic must not retry or replace the saved confirmation.
+  }
+}
 export function QrScanner({
   userId,
   courseId,
@@ -193,6 +201,7 @@ function Scanner({
       setRetryAvailable(false)
       sequence.current = item.sequence + 1
       setResult(next)
+      vibrateSavedPresent(next.outcome)
       // Time is read only after a scan response, never while rendering.
       // oxlint-disable-next-line react/purity
       nextAllowed.current = Date.now() + 1200

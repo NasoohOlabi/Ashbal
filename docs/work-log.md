@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-02 12:59 Asia/Damascus (UTC+03:00) - Confirm QR attendance with vibration
+
+Handheld and self-checkout scanners request one 100 ms pulse when the server confirms a new Present mark. Duplicate or failed scans give no pulse. On browsers without vibration support, the on-screen confirmation still appears.
+
+`bun run verify` and all 12 QR camera cases passed on desktop and emulated mobile Chromium. The scanner decoded synthetic camera frames and exercised saved, duplicate, failed and unsupported-browser responses against synthetic routes. Physical phone vibration and authenticated Railway scans were outside this verification.
+
 ## 2026-11-28 07:24 Asia/Damascus (UTC+03:00) - Drain Socket.IO polling before shutdown
 
 The production-image job timed out in the Rust transport test. A disposable Linux container reproduced a shutdown hang with active long polls. Canceling those polls before Socket.IO closes can prevent Engine.IO from delivering its close packet. Rust now gives Socket.IO two seconds to close before releasing pending HTTP polls. The integration test keeps a polling client connected for the Linux shutdown assertion and bounds fixture cleanup.
