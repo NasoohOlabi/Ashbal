@@ -3680,3 +3680,9 @@ Migration 037 applied on disposable PostgreSQL and on Railway through the privat
 The owner asked to remove the QR screen's summary card, use a small camera flip button and compare ways to scan without scrolling. The handheld scanner uses a 44 px square flip button beside its title. The attendance session stays open when the camera changes. Course totals are available from the Course summary tab. The layout workshop compared fitting the camera inside Attendance with a dedicated scanning view.
 
 `bun run verify:release` passed with 381 online and 151 offline browser cases before merging the concurrent MCP change from `main`. All eight focused Playwright cases passed on desktop and a 320 px phone viewport in Arabic and English, in light and dark themes. Synthetic camera streams covered switching before and during scanning, rapid reversal, front-camera mirroring and session continuity. Physical cameras and the proposed no-scroll layouts have no live verification.
+
+## 2026-12-02 14:06 Asia/Damascus (UTC+03:00) - Compact the handheld QR scanner
+
+The owner asked to remove extra text, replace button text with icons and make the camera about 20% shorter. The course and date share a toolbar with the labeled 44 px controls. The viewfinder drops the device label and idle prompt, and the centered portrait preview is about 20% shorter at the same width. Scan results and errors still appear when relevant.
+
+All 12 focused Playwright cases passed. The preview and toolbar fit without scrolling at 320 × 720 in English and Arabic, in light and dark themes. The desktop and phone cases also covered camera switching, pause and resume, ending a session, real decoding of a synthetic QR frame, and the existing vibration feedback. Physical cameras remain unverified. The delivery PR tracks the release gate and exact Railway deployment.
