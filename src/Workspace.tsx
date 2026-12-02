@@ -979,7 +979,7 @@ function Notebook({
             query.view === 'student' ||
             (courseHistory && !selectedCourse)
           }
-          className={tab === 'attendance' ? 'workspace-content' : ''}
+          className={tab === 'attendance' && !qrAttendance ? 'workspace-content' : ''}
         >
           <fieldset
             disabled={disabled && (tab === 'roster' || tab === 'history')}
@@ -1180,7 +1180,7 @@ function Notebook({
               />
             )}
           </fieldset>
-          {tab === 'attendance' && query.course && !closedCourse && (
+          {tab === 'attendance' && !qrAttendance && query.course && !closedCourse && (
             <aside className="workspace-context" aria-label={t('Summary')}>
               <section className="panel">
                 <h2>{t('Summary')}</h2>

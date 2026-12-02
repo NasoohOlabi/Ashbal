@@ -3662,3 +3662,9 @@ The attached PDF contained 89 distinct cards. Each QR matched one current roster
 Migration 037 applied on disposable PostgreSQL and on Railway through the private database connection. Railway health passed after the migration. A single production transaction inserted all 89 assignments, and a fresh database connection read back 89. The Rust OAuth and MCP integration passed bulk add, retry, pagination, selective removal, named cleanup and role isolation. The PostgreSQL transfer integration passed version 20 restore and legacy comparison checks.
 
 `bun run verify` and all 55 locked Rust web tests passed. The release browser run passed 375 cases. Its six draft-gallery failures passed after a fresh verification build. The offline coverage audit and all 151 applicable offline browser cases passed, as did the security checks. The production flag rows were verified through PostgreSQL before the MCP rollout.
+
+## 2026-12-02 12:49 Asia/Damascus (UTC+03:00) - Simplify the QR scanner controls
+
+The owner asked to remove the QR screen's summary card, use a small camera flip button and compare ways to scan without scrolling. The handheld scanner uses a 44 px square flip button beside its title. The attendance session stays open when the camera changes. Course totals are available from the Course summary tab. The layout workshop compared fitting the camera inside Attendance with a dedicated scanning view.
+
+`bun run verify:release` passed with 381 online and 151 offline browser cases before merging the concurrent MCP change from `main`. All eight focused Playwright cases passed on desktop and a 320 px phone viewport in Arabic and English, in light and dark themes. Synthetic camera streams covered switching before and during scanning, rapid reversal, front-camera mirroring and session continuity. Physical cameras and the proposed no-scroll layouts have no live verification.
