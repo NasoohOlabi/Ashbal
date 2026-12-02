@@ -3692,3 +3692,5 @@ All 12 focused Playwright cases passed. The preview and toolbar fit without scro
 The owner asked to scan a one-time setup QR from the station device and run multiple named stations. The QR opens the station with the setup code filled in, then clears the URL fragment. Staff use the plus button to create a randomly named station, rename it, and switch it off or on without pairing again. Ending a station revokes only its own connection.
 
 All 16 focused Playwright cases passed on desktop and a 320 px phone in English and Arabic. The real Rust runtime and a disposable PostgreSQL 17 database verified concurrent creation, code rotation and consumption, independent pause and resume, and one ledger event when two stations scan the same student. Migration 038 ran twice on the disposable database, then applied through private Railway SSH. A fresh query confirmed both columns in production. Physical-camera pairing remains unverified.
+
+The full online verification passed all 389 applicable cases. The offline coverage audit maps the pairing cases to the cached manual attendance fallback because station management requires a connection.
