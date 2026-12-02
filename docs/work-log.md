@@ -3544,3 +3544,13 @@ The owner asked to measure every benchmark metric and reduce one by at least 50%
 A native HTTP check confirmed byte-identical decoded JSON, gzip refusal, private caching headers, conditional 304 responses and role denials. `bun run verify:release` passed with 357 browser tests and nine skips.
 
 Docker stopped when the Windows system drive filled during the initial full-profile verification. After recovery, the original eight workloads ran serially against fresh synthetic fixture databases for each image, using the small 48-learner and large 480-learner datasets. Both passed 66 browser journey checks and 56 load reads. The comparable `runtime-base-all` and `runtime-zlib-all` cards cover all 24 benchmark metrics. The optimized image grew by 102,367 bytes and sampled peak working set increased by 2.20 MiB. Timing and resource deltas are single local observations. Windows browser verification overlapped part of the baseline. The H+ transfer result measures loopback Docker with an emulated phone.
+
+## 2026-12-02 07:55 Asia/Damascus (UTC+03:00) - Benchmark offline user journeys
+
+The owner reported a stalled Save and asked for three offline cases per workflow. The opt-in Docker benchmark covers 50 workflows with cold offline entry, a held API connection and offline-to-online recovery. It times visible results, checks restart durability and reads back saves from an independent browser context. Attendance and note replay checks discard a successful response and compare the retry payload and server event count. The Markdown and JSON reports keep failures visible.
+
+The production image reproduced the stalled Save in the pages, manual points and Awqaf forms. The proxy withheld the write requests while Chromium still reported an online connection. These forms also failed direct cold offline navigation. The note case saved locally, survived page close, retried after a lost response and produced one matching server event. These are local results with a synthetic fixture and emulated devices. Physical Safari, native camera capture and external providers retain their dedicated checks.
+
+`bun run verify` passed. The desktop run also reproduced the pages form stall. Its Present mark missed the one-second pending confirmation, survived the offline reopen and produced one server event after retrying the same payload.
+
+`bun run verify:release` passed with 357 browser tests and nine skips. The offline benchmark retains the network cut until each browser context closes, checks the initial state of enrollment and receipt controls, and requires a successful post-reconnect write alongside the independent readback.

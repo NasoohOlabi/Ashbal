@@ -42,6 +42,51 @@ The audit follows administrator, teacher and student actions through real Rust h
 
 The small and large datasets exercise the same features at different volumes. To update their scale, run [workload-profile.sql](workload-profile.sql) with `psql -X -qAt -v ON_ERROR_STOP=1 -f` on an authorized private clone or a synthetic database. It returns aggregate counts, role and event mixes, and enrollment percentiles. Use those numbers to tune [fixture.sql](fixture.sql) and the sizes in [prepare.ps1](prepare.ps1). Keep any source archive private and share only aggregate shape; all benchmark names, identifiers, phones, credentials and events come from the synthetic generator. Follow the [Railway runbook](../../docs/railway-setup.md) when working with a private clone.
 
+## Offline user journeys
+
+Run the dedicated offline benchmark against the production image on a prepared synthetic database.
+
+```powershell
+bun install --frozen-lockfile
+bun x --no-install playwright install chromium
+./scripts/performance/prepare.ps1
+./scripts/performance/build.ps1 -Tag ashbal-perf:offline
+./scripts/performance/run.ps1 -Mode offline -Image ashbal-perf:offline -Label offline-phone
+
+$env:ASHBAL_PERF_OFFLINE_DEVICE = 'desktop'
+./scripts/performance/run.ps1 -Mode offline -Image ashbal-perf:offline -Label offline-desktop
+Remove-Item Env:ASHBAL_PERF_OFFLINE_DEVICE
+```
+
+The default phone is Chromium with iPhone 13 viewport and touch emulation. Use `-Fixture large` for the larger synthetic notebook. The runner clones the template into a network-local PostgreSQL container and removes the clone and web container even when checks fail. Keep the fixture template for repeat runs. To run alongside another lab, use a unique `-ResourcePrefix`, fixture password path, app port and proxy port. Use the same image, fixture, device and host load for timing comparisons.
+
+Every entry in [the executable catalogue](offline-scenarios.mjs) has three cases. Each case warms the browser through the real sign-in and service worker. Fresh browser contexts share only fixture sessions, and sign-out gets a separate session.
+
+| Case        | What the browser must show                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `offline`   | With Chromium disconnected, close the prepared page, open the feature again and complete its action within six seconds.                                                                                                                                                                                                                                                                             |
+| `stalled`   | Keep `navigator.onLine` true and withhold the private API requests. Verify a useful visible result within one second. For saves, check the projection or committed-save feedback while the request is still withheld.                                                                                                                                                                               |
+| `reconnect` | With the feature open, disconnect and check the interaction within one second. For saves, close and reopen the page offline and verify the saved result within six seconds. Restore the network and verify delivery from an independent browser context within twelve seconds. Attendance and notes also drop a successful write response, retry the same payload and count matching server events. |
+
+| Feature area      | Workflows in the catalogue                                                                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Public and access | Homepage, first sign-in, sign-out, student-only attendance, local language and theme, account settings, private QR export and Telegram diagnostics                                                                                                                 |
+| Teacher notebook  | Dashboard, attendance search, date and filters, Present, Absent, Excused, clear, summary, chart download, QR availability, student search and profile history, tagged note, contact fields and roster export                                                       |
+| Points            | Pages, manual points, Awqaf assessments, student memorization, course totals and Excel                                                                                                                                                                             |
+| Administration    | Course list, create/edit, close/reopen, add student with or without enrollment, roster edit/deactivation/assignment, enrollment/withdrawal, course teacher assignment, material receipts, groups, teacher directory, history, correction, workbook and own profile |
+
+Credential and provider-backed controls have explicit connection and privacy expectations. Normal data saves are checked for a visible local result, survival across restart, and confirmed server delivery. Physical Safari installation, native camera capture, operating-system sharing, external OAuth clients and Telegram delivery require their dedicated checks.
+
+Open `<label>-offline.md` for the timings and `<label>-offline.json` for assertions, API routes held, retry evidence and metered requests. A failed online preparation means the offline assertion was never reached. Any failed assertion exits nonzero after writing the reports, leaving verified behavior and gaps visible in the same run. The offline mode is opt-in. The regular benchmark and CI gates remain separate.
+
+To reproduce a single stalled-save case quickly:
+
+```powershell
+$env:ASHBAL_PERF_OFFLINE_FILTER = '^points-pages/stalled$'
+./scripts/performance/run.ps1 -Mode offline -Image ashbal-perf:offline -Label offline-stalled-pages
+Remove-Item Env:ASHBAL_PERF_OFFLINE_FILTER
+```
+
 ## Individual workloads and storage experiments
 
 The standalone lab commands use the named `ashbal-perf-lab` network by default. Each run clones one database template and drops its clone afterward. Pass `-Mode audit -IsolateDatabase` to run only the browser audit.
