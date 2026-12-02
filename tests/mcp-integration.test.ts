@@ -29,6 +29,54 @@ let peerUserId = ''
 
 const tokens = z.object({ access_token: z.string(), refresh_token: z.string() })
 const continuation = z.object({ url: z.string() })
+const studentFlagTools = ['list_student_flags', 'set_student_flag', 'clear_student_flag']
+
+async function checkStudentFlags(client: Client) {
+  expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(
+    expect.arrayContaining(studentFlagTools),
+  )
+  const flag = `Card بطاقة مطبوعة ${crypto.randomUUID()}`
+  const otherFlag = flag.toLowerCase()
+  const call = (name: string, args: Record<string, unknown>) =>
+    client.callTool({ name, arguments: args })
+  async function result(name: string, args: Record<string, unknown>): Promise<unknown> {
+    const reply = await call(name, args)
+    expect(reply.isError).not.toBe(true)
+    const { content } = z
+      .object({ content: z.tuple([z.object({ text: z.string() })]) })
+      .parse(reply)
+    return JSON.parse(content[0].text)
+  }
+  const set = (studentIds: string[], present: boolean, label = flag) =>
+    result('set_student_flag', { flag: label, studentIds, present })
+  const list = (filters: Record<string, unknown>) =>
+    result('list_student_flags', { flag, ...filters })
+
+  expect(
+    (
+      await call('set_student_flag', {
+        flag,
+        studentIds: [studentId, crypto.randomUUID()],
+        present: true,
+      })
+    ).isError,
+  ).toBe(true)
+  expect(await list({})).toEqual({ flags: [], hasMore: false })
+  expect(await set([studentId, peerId], true, ` ${flag} `)).toEqual({ flag, changed: 2 })
+  expect(await set([studentId, peerId], true)).toEqual({ flag, changed: 0 })
+  expect(await list({ limit: 1 })).toMatchObject({ flags: [expect.any(Object)], hasMore: true })
+  expect(await list({ studentId })).toEqual({ flags: [{ studentId, flag }], hasMore: false })
+  expect(await set([studentId], true, otherFlag)).toEqual({ flag: otherFlag, changed: 1 })
+  expect(await set([studentId], false)).toEqual({ flag, changed: 1 })
+  expect(await list({})).toEqual({ flags: [{ studentId: peerId, flag }], hasMore: false })
+  expect(await result('clear_student_flag', { flag })).toEqual({ flag, changed: 1 })
+  expect(await result('clear_student_flag', { flag })).toEqual({ flag, changed: 0 })
+  expect(await list({})).toEqual({ flags: [], hasMore: false })
+  expect(await result('list_student_flags', { studentId })).toEqual({
+    flags: [{ studentId, flag: otherFlag }],
+    hasMore: false,
+  })
+}
 
 afterAll(async () => {
   await server?.close()
@@ -249,6 +297,8 @@ integration(
       expect(tools).not.toContain('get_course_workflow')
       expect(tools).not.toContain('get_notebook_history')
       expect(tools).not.toContain('verify_account_phone')
+      for (const tool of studentFlagTools) expect(tools).not.toContain(tool)
+      expect((await client.callTool({ name: 'list_student_flags' })).isError).toBe(true)
       const matches = await client.callTool({
         name: 'find_students',
         arguments: { query: 'fixture' },
@@ -375,6 +425,10 @@ integration(
       await pool.query("UPDATE app_accounts SET role = 'administrator' WHERE auth_user_id = $1", [
         userId,
       ])
+      if (process.env.TEST_RUST_WEB_BINARY) {
+        await pool.query('UPDATE students SET active = false WHERE id = $1', [peerId])
+        await checkStudentFlags(client)
+      }
       const report = await client.callTool({
         name: 'export_course_report',
         arguments: { courseId, report: 'attendance' },
@@ -589,11 +643,13 @@ integration(
         'get_notebook_history',
         'verify_account_phone',
         'open_password_reset',
+        ...studentFlagTools,
       ])
         expect(studentTools).not.toContain(tool)
       const own = JSON.stringify((await client.callTool({ name: 'get_my_attendance' })).content)
       expect(own).toContain('MCP course')
       expect(own).not.toContain('Synthetic note')
+      expect(own).not.toContain('بطاقة مطبوعة')
     } finally {
       await client.close()
     }

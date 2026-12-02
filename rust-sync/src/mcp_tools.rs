@@ -117,6 +117,7 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("get_notebook_history", "/api/notebook"),
             ("get_admin_board", "/api/admin"),
             ("export_course_report", "/mcp/course-report"),
+            ("list_student_flags", crate::student_flags::LIST),
         ]);
     }
     if admin_write(access) {
@@ -137,6 +138,8 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("save_grades", "/api/admin/enrollments/grades"),
             ("save_grade_decision", "/api/admin/enrollments/decision"),
             ("set_handbook_received", "/api/admin/enrollments/handbook"),
+            ("set_student_flag", crate::student_flags::SET),
+            ("clear_student_flag", crate::student_flags::CLEAR),
         ]);
     }
     result
@@ -277,6 +280,9 @@ pub(crate) fn operation(
         .ok_or(())?;
     if !arguments.is_object() {
         return Err(());
+    }
+    if let Some(operation) = student_flag_operation(name, arguments)? {
+        return Ok(operation);
     }
     if path.starts_with("/mcp/handoff/") {
         if name == "open_password_reset"
@@ -433,6 +439,31 @@ pub(crate) fn operation(
         edit: edit_version(input.get("edit"))?,
         response: ResponseMapping::Direct,
     })
+}
+
+fn student_flag_operation(name: &str, arguments: &Value) -> Result<Option<Operation>, ()> {
+    let (path, body) = match name {
+        "list_student_flags" => (
+            crate::student_flags::LIST,
+            crate::student_flags::list_arguments(arguments)?,
+        ),
+        "set_student_flag" => (
+            crate::student_flags::SET,
+            crate::student_flags::set_arguments(arguments)?,
+        ),
+        "clear_student_flag" => (
+            crate::student_flags::CLEAR,
+            crate::student_flags::clear_arguments(arguments)?,
+        ),
+        _ => return Ok(None),
+    };
+    Ok(Some(Operation {
+        path,
+        method: "POST",
+        body: Some(body),
+        edit: None,
+        response: ResponseMapping::Direct,
+    }))
 }
 
 fn event(input: &Value, name: &str) -> Result<Value, ()> {
@@ -814,5 +845,27 @@ mod tests {
         assert_eq!(operation.body.unwrap()["location"], "Here");
         input["extra"] = json!(true);
         assert!(super::operation(&teacher, "update_student", &input, 2026).is_err());
+    }
+
+    #[test]
+    fn student_flags_follow_admin_scopes() {
+        for (role, read, write, can_list, can_change) in [
+            (Role::Administrator, true, true, true, true),
+            (Role::Administrator, true, false, true, false),
+            (Role::Administrator, false, true, false, false),
+            (Role::Teacher, true, true, false, false),
+            (Role::Student, true, true, false, false),
+        ] {
+            let access = access(role, read, write);
+            let listed = discovery(&access, 2026);
+            let has_tool = |name: &str| listed.iter().any(|tool| tool["name"] == name);
+            assert_eq!(has_tool("list_student_flags"), can_list);
+            assert_eq!(has_tool("set_student_flag"), can_change);
+            assert_eq!(has_tool("clear_student_flag"), can_change);
+        }
+
+        let mut pending = access(Role::Administrator, true, true);
+        pending.ready = false;
+        assert!(operation(&pending, "list_student_flags", &json!({}), 2026).is_err());
     }
 }
