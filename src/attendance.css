@@ -43,6 +43,15 @@
 .attendance-search input::-webkit-search-cancel-button {
   display: none;
 }
+@media (max-width: 360px) {
+  .attendance-session > .table-toolbar,
+  .attendance-session > .table-toolbar > .table-toolbar-actions {
+    gap: 0.25rem;
+  }
+  .attendance-session > .table-toolbar > .title {
+    font-size: 1.25rem;
+  }
+}
 @media (max-width: 700px) {
   .attendance-session {
     display: flex;
