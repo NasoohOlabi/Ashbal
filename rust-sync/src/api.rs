@@ -22,7 +22,8 @@ use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
     catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization, notebook_focus,
     notebook_history, notebook_student, notebook_summary, qr_cards, roster_admin, session_identity,
-    staff_reads, student_writes, telegram_conversations, telegram_student, writes::Error,
+    staff_reads, student_search, student_writes, telegram_conversations, telegram_student,
+    writes::Error,
 };
 
 const WRITE_PATHS: &[&str] = &[
@@ -121,6 +122,7 @@ impl Api {
             .route("/api/dawn-report", any(handle))
             .route("/api/admin/dawn-attendance-journey", any(handle))
             .route("/api/student/attendance", any(handle))
+            .route("/api/student-search", any(handle))
             .route("/api/public/dawn-attendance", get(public_dawn_attendance))
             .route(
                 "/api/public/dawn-attendance-trend",
@@ -237,6 +239,7 @@ enum Route {
     DawnReport,
     AdminDawnJourney,
     StudentAttendance,
+    StudentSearch,
     Admin,
     Write,
     Diagnostics,
@@ -306,18 +309,19 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/dawn-report" => Route::DawnReport,
             "/api/admin/dawn-attendance-journey" => Route::AdminDawnJourney,
             "/api/student/attendance" => Route::StudentAttendance,
+            "/api/student-search" => Route::StudentSearch,
             "/api/admin" => Route::Admin,
             path if WRITE_PATHS.contains(&path) || admin_accounts::PATHS.contains(&path) => {
                 Route::Write
             }
             _ => return error(StatusCode::NOT_FOUND, "Not found"),
         };
-        let required = if matches!(route, Route::Write) {
-            Method::POST
-        } else {
-            Method::GET
+        let allowed_method = match route {
+            Route::Write => *method == Method::POST,
+            Route::StudentSearch => matches!(*method, Method::GET | Method::POST),
+            _ => *method == Method::GET,
         };
-        if *method != required {
+        if !allowed_method {
             error(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed")
         } else {
             match authorized(&state, &parts, route, body).await {
@@ -611,7 +615,7 @@ async fn authorized(
             | Route::Admin
             | Route::StudentAttendance
             | Route::Groups
-    );
+    ) || (matches!(route, Route::StudentSearch) && parts.method == Method::GET);
     let tx = if snapshot_read {
         client
             .build_transaction()
@@ -742,6 +746,20 @@ async fn authorized(
         }
         Route::DawnReport if !grant.is_student() && grant.can_read() => {
             crate::public_attendance::report(&tx, &grant).await?
+        }
+        Route::StudentSearch if !grant.is_student() && grant.can_read() => {
+            if !student_search::installed(&tx).await? {
+                return Ok(error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Search feedback unavailable",
+                ));
+            }
+            if parts.method == Method::GET {
+                student_search::read(&tx, &grant).await?
+            } else {
+                let bytes = bounded_body(body, 16_384).await?;
+                student_search::write(&tx, &grant, &subject, &bytes).await?
+            }
         }
         Route::AdminDawnJourney if grant.is_admin() && grant.can_read() => {
             use crate::public_attendance::AdminJourney;
