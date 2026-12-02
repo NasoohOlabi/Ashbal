@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-02 20:10 Asia/Damascus (UTC+03:00) - Put the father's name in the middle on Attendance
+
+Session follows the Syrian order of given name, father's name and family name, including older roster entries that stored the father's name in parentheses. A birth year still distinguishes students when needed. The displayed full name works in search, and existing full-name search links still work.
+
+`bun run verify` and 22 synthetic Chromium cases passed, including English desktop and 320 px Arabic phone checks for name order, layout, search and profile navigation. These cases used synthetic data and emulated phones.
+
 ## 2026-12-02 14:23 Asia/Damascus (UTC+03:00) - Make QR scan feedback easier to see and feel
 
 Changed the camera guide to bright green with a dark edge and increased the single saved-mark vibration request from 100 to 250 ms. The device controls vibration intensity.

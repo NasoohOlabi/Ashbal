@@ -63,17 +63,21 @@ function bounded(value: number | undefined) {
 // Reuse the search while its input list and default order stay the same.
 export function createStudentSearch<T extends SearchStudent>(
   students: T[],
-  { roster = false }: { roster?: boolean } = {},
+  { roster = false, displayName }: { roster?: boolean; displayName?: (student: T) => string } = {},
 ) {
   let search: ReturnType<typeof indexStudents<T>> | undefined
   return (query: string, ranking?: Ranking): T[] => {
     if (!query.trim()) return students
-    search ??= indexStudents(students, roster)
+    search ??= indexStudents(students, roster, displayName)
     return search(query, ranking)
   }
 }
 
-function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) {
+function indexStudents<T extends SearchStudent>(
+  students: T[],
+  roster: boolean,
+  displayName?: (student: T) => string,
+) {
   const labels: string[] = []
   const indexes = new Map<string, number>()
   function indexOf(label: string) {
@@ -87,7 +91,10 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
 
   const entries = students.map((student, order) => {
     const name = normalizeSearchText(student.name)
-    const label = student.nameQualifier ? normalizeSearchText(studentDisplayName(student)) : name
+    const previousLabel = student.nameQualifier
+      ? normalizeSearchText(studentDisplayName(student))
+      : name
+    const label = displayName ? normalizeSearchText(displayName(student)) : previousLabel
     const group = roster && student.groupName ? normalizeSearchText(student.groupName) : ''
     return {
       student,
@@ -95,6 +102,7 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
       order,
       name,
       label,
+      previousLabel,
       words: wordsIn(label),
       labelIndex: indexOf(label),
       group,
@@ -125,8 +133,8 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
 
     const matches: Match[] = []
     for (const entry of entries) {
-      const { name, label, words, labelIndex, group, groupIndex } = entry
-      const exact = name === term || label === term
+      const { name, label, previousLabel, words, labelIndex, group, groupIndex } = entry
+      const exact = name === term || label === term || previousLabel === term
       const position = label.indexOf(term)
       let cost: number | undefined
       if (exact) cost = 0
