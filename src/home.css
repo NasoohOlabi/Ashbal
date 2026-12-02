@@ -327,3 +327,30 @@
     grid-template-columns: minmax(10rem, 0.35fr) minmax(0, 1fr);
   }
 }
+
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .home-wrap {
+    padding-left: max(0px, calc(env(safe-area-inset-left) - 1rem));
+    padding-right: max(0px, calc(env(safe-area-inset-right) - 1rem));
+  }
+  .home-header .home-wrap {
+    min-height: 56px;
+    padding-block-start: env(safe-area-inset-top);
+  }
+  .home-hero {
+    padding-block: 0.875rem 1rem;
+    gap: 1rem;
+  }
+  .home-hero h1 {
+    font-size: clamp(1.75rem, 3.8vw, 2.5rem);
+  }
+  .home-lede {
+    margin-block: 0.5rem 0.75rem;
+  }
+  .home-student-access {
+    margin-block-start: 0.75rem;
+  }
+  .home-sign-in {
+    min-height: 48px;
+  }
+}

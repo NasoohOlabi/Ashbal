@@ -1,0 +1,173 @@
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { clickAccountAction } from './profileActions'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+
+async function capture(page: Page, testInfo: TestInfo, name: string) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    (page.viewportSize()?.width ?? 0) + 1,
+  )
+  await testInfo.attach(name, {
+    body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+    contentType: 'image/png',
+  })
+}
+
+async function touchTarget(control: Locator, minimum = 44) {
+  await expect(control).toBeInViewport({ ratio: 0.99 })
+  const box = await control.boundingBox()
+  if (!box) throw new Error('Missing touch target')
+  expect(box.width).toBeGreaterThanOrEqual(minimum)
+  expect(box.height).toBeGreaterThanOrEqual(minimum)
+  return box
+}
+
+for (const language of ['en', 'ar'] as const) {
+  const ar = language === 'ar'
+
+  test(
+    `public homepage and sign-in fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page, isMobile, hasTouch }, testInfo) => {
+      expect(isMobile && hasTouch).toBe(true)
+      await page.route('**/api/auth/**', (route) => route.fulfill({ json: null }))
+      await page.route('**/api/device-accounts', (route) =>
+        route.fulfill({ json: { accounts: [] } }),
+      )
+      await page.goto('/')
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      if (ar) await clickAccountAction(page, 'العربية')
+      await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
+      await page.evaluate(() => scrollTo(0, 0))
+      await capture(page, testInfo, `home-${language}`)
+      await page.goto('/?page=app')
+      const form = page.locator('form[aria-busy]')
+      await expect(form.locator('input[type="tel"]')).toBeVisible()
+      await expect(form.locator('input[type="password"]')).toBeVisible()
+      const signIn = form.getByRole('button', {
+        name: ar ? 'تسجيل الدخول' : 'Sign in',
+        exact: true,
+      })
+      await signIn.scrollIntoViewIfNeeded()
+      await touchTarget(signIn)
+      await capture(page, testInfo, `sign-in-${language}`)
+    },
+  )
+
+  test(
+    `notebook controls and a draft survive Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockSyntheticNotebook(page)
+      await page.goto(`/?page=app&course=${courseId}`)
+      const controls = page.locator('.dashboard-actions')
+      await expect(controls).toBeVisible()
+      if (ar) await clickAccountAction(page, 'العربية')
+      await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
+
+      const nav = page.getByRole('navigation', { name: ar ? 'التنقل الرئيسي' : 'Main navigation' })
+      const home = nav.getByRole('button', { name: ar ? 'الرئيسية' : 'Dashboard', exact: true })
+      const homeBox = await touchTarget(home, 48)
+      const rail = await nav.boundingBox()
+      if (!rail) throw new Error('Missing navigation rail')
+      expect(rail.width).toBeLessThanOrEqual(112)
+      expect(ar ? homeBox.x > 400 : homeBox.x < 400).toBe(true)
+
+      const attend = controls.getByRole('button', {
+        name: ar ? /متابعة الحضور/ : /Continue attendance/,
+      })
+      const add = controls.getByRole('button', {
+        name: ar ? 'إضافة طالب' : 'Add student',
+        exact: true,
+      })
+      const date = controls.locator('input[type="date"]')
+      const [dateBox, attendBox] = await Promise.all([touchTarget(date), touchTarget(attend)])
+      expect(attendBox.y).toBeLessThan(dateBox.y + dateBox.height)
+      expect(attendBox.y + attendBox.height).toBeGreaterThan(dateBox.y)
+      await touchTarget(add)
+      await attend.tap()
+
+      const row = page.getByRole('row').filter({ hasText: 'Omar' })
+      const absent = row.getByRole('button', { name: ar ? 'غائب' : 'absent', exact: true })
+      await absent.scrollIntoViewIfNeeded()
+      await touchTarget(absent)
+      await capture(page, testInfo, `attendance-${language}`)
+      await absent.tap()
+      await expect(
+        page.locator('[data-workspace-toast][data-kind="success"]:visible'),
+      ).toBeVisible()
+
+      await page.getByRole('link', { name: 'QR', exact: true }).tap()
+      const start = page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' })
+      await start.scrollIntoViewIfNeeded()
+      await touchTarget(start)
+      await capture(page, testInfo, `qr-scanner-${language}`)
+
+      await home.tap()
+      await expect(controls).toBeVisible()
+      await page.evaluate(() => scrollTo(0, 0))
+      const followup = page.locator('.dashboard-followups').getByRole('button', { name: 'Omar' })
+      await touchTarget(followup)
+      const count = page.locator('.dashboard-followup-heading strong').first()
+      await expect(count).toBeInViewport()
+      expect(
+        await count.evaluate((element) => {
+          const { left, right, top, height } = element.getBoundingClientRect()
+          return [left + 1, right - 1].every((x) =>
+            element.contains(document.elementFromPoint(x, top + height / 2)),
+          )
+        }),
+      ).toBe(true)
+      await capture(page, testInfo, `dashboard-${language}`)
+      await followup.tap()
+      await page.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note', exact: true }).tap()
+      const note = page.getByRole('textbox', { name: ar ? 'الملاحظة' : 'Note', exact: true })
+      await note.fill('Synthetic draft مسودة تجريبية')
+      await page.setViewportSize({ width: 360, height: 800 })
+      await expect(note).toHaveValue('Synthetic draft مسودة تجريبية')
+      await page.setViewportSize({ width: 800, height: 360 })
+      await expect(note).toHaveValue('Synthetic draft مسودة تجريبية')
+      const save = page.getByRole('button', {
+        name: ar ? 'حفظ الملاحظة' : 'Save note',
+        exact: true,
+      })
+      await save.scrollIntoViewIfNeeded()
+      await touchTarget(save)
+      await capture(page, testInfo, `note-editor-${language}`)
+      await save.tap()
+      await expect(page.getByText('Synthetic draft مسودة تجريبية', { exact: true })).toBeVisible()
+    },
+  )
+
+  test(
+    `course controls fit a shorter Android landscape window in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockSyntheticNotebook(page)
+      await page.setViewportSize({ width: 640, height: 300 })
+      await page.goto('/?page=app&view=courses')
+      await expect(page.locator('.course-list-table').getByText('Synthetic course')).toBeVisible()
+      if (ar) await clickAccountAction(page, 'العربية')
+      const sortLabel = ar ? 'خيارات الفرز' : 'Sort options'
+      const sort = page.getByRole('button', { name: sortLabel, exact: true })
+      await sort.scrollIntoViewIfNeeded()
+      await touchTarget(sort)
+      await sort.tap()
+      const dialog = page.getByRole('dialog', { name: sortLabel })
+      await expect(dialog).toBeInViewport({ ratio: 0.99 })
+      await capture(page, testInfo, `course-sort-${language}`)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(sort).toBeFocused()
+
+      const create = page.getByRole('button', { name: ar ? 'إنشاء دورة' : 'Create course' })
+      await create.scrollIntoViewIfNeeded()
+      await touchTarget(create)
+      await create.tap()
+      await expect(page).toHaveURL(/courseView=create/)
+      await expect(
+        page.getByRole('heading', { name: ar ? 'إنشاء دورة' : 'Create course' }),
+      ).toBeVisible()
+      await capture(page, testInfo, `course-form-${language}`)
+    },
+  )
+}

@@ -318,16 +318,32 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-test('keeps the Present confirmation when vibration is unavailable', async ({ page }) => {
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  await mockSyntheticNotebook(page, { role: 'teacher' })
-  await installSyntheticCamera(page, 'missing')
-  const session = mockQrSession(page)
-  await session.install()
-  const status = await startHandheldScan(page)
+test(
+  'keeps the Present confirmation when vibration is unavailable',
+  { tag: '@landscape' },
+  async ({ page }, testInfo) => {
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await mockSyntheticNotebook(page, { role: 'teacher' })
+    await installSyntheticCamera(page, 'missing')
+    const session = mockQrSession(page)
+    await session.install()
+    const status = await startHandheldScan(page)
 
-  await expect(status).toHaveText('Present saved · Omar', { timeout: 10000 })
-  expect(session.scans).toEqual([{ sequence: 1, qr: qrPayload }])
-  expect(errors).toEqual([])
-})
+    await expect(status).toHaveText('Present saved · Omar', { timeout: 10000 })
+    if (testInfo.project.name === 'mobile-landscape') {
+      const camera = page.locator('.qr-camera')
+      await expect(camera).toBeInViewport({ ratio: 0.99 })
+      await expect(status).toBeInViewport({ ratio: 0.99 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        801,
+      )
+      await testInfo.attach('qr-active-landscape', {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
+    }
+    expect(session.scans).toEqual([{ sequence: 1, qr: qrPayload }])
+    expect(errors).toEqual([])
+  },
+)

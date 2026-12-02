@@ -21,6 +21,7 @@ Read root `AGENTS.md` and the affected entries in [features/README.md](features/
 ## Drive and preserve evidence
 
 1. Use the controls and assert the resulting state and side effects in the feature map. The historical `neon` and `roles` browser specs intercept synthetic same-origin Auth and API routes. Simulated install prompts, cameras and emulated phones cover browser behavior.
+   Run `bun run verify:ui --project=mobile-landscape` alongside the affected specs for UI design and optimization. Extend the `@landscape` cases in `e2e/mobile-landscape.spec.ts` when adding a screen or changing its controls. Check the English and Arabic screenshots attached to the HTML report for clipped controls, excess vertical space and horizontal overflow. Benchmark smoke and full profiles exercise landscape through the Docker browser audit.
 2. Check `.artifacts/verification/<label>/run.log`, `report.json` and `html/index.html`. The JSON report distinguishes passing, failed and skipped cases. Check coverage for the requested features and projects. Specs that write screenshots to fixed paths may replace those files on a rerun. Copy any screenshots needed as evidence into the run directory.
 3. Before retrying a failed drive, inspect its log and report. Check that the run's preview port was released. If it is still listening, identify the process and stop it only if this run started it. Keep the original evidence and use a fresh label and browser state. After a successful retry, confirm both runs' evidence remains readable.
 

@@ -145,12 +145,14 @@ export function NotebookDashboard({
         </div>
       </section>
       <section className="panel dashboard-insight">
-        <h2>{ar ? 'طلاب للمتابعة' : 'Students to follow up'}</h2>
-        <p className="muted">
-          {ar
-            ? 'أكثر الطلاب غياباً في آخر ست جلسات مسجلة حتى التاريخ المحدد. افتح اسم الطالب للاطلاع على بيانات التواصل وسجل الحضور.'
-            : 'Most recorded absences across the last six sessions through the selected date. Open a name for contact details and attendance history.'}
-        </p>
+        <div className="dashboard-insight-heading">
+          <h2>{ar ? 'طلاب للمتابعة' : 'Students to follow up'}</h2>
+          <p className="muted">
+            {ar
+              ? 'أكثر الغيابات في آخر ست جلسات حتى التاريخ المحدد.'
+              : 'Most absences in the last six sessions through this date.'}
+          </p>
+        </div>
         {!dates.length ? (
           <p className="muted">{ar ? 'لا توجد بيانات حضور بعد.' : 'No attendance data yet.'}</p>
         ) : !rows.length ? (
