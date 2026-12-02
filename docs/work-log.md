@@ -3686,3 +3686,11 @@ The owner asked to remove the QR screen's summary card, use a small camera flip 
 The owner asked to remove extra text, replace button text with icons and make the camera about 20% shorter. The course and date share a toolbar with the labeled 44 px controls. The viewfinder drops the device label and idle prompt, and the centered portrait preview is about 20% shorter at the same width. Scan results and errors still appear when relevant.
 
 All 12 focused Playwright cases passed. The preview and toolbar fit without scrolling at 320 × 720 in English and Arabic, in light and dark themes. The desktop and phone cases also covered camera switching, pause and resume, ending a session, real decoding of a synthetic QR frame, and the existing vibration feedback. Physical cameras remain unverified. The delivery PR tracks the release gate and exact Railway deployment.
+
+## 2026-12-02 20:27 Asia/Damascus (UTC+03:00) - Optimize mobile landscape
+
+The owner asked for an Android-friendly landscape layout and recurring screenshot coverage. Short landscape windows use a mirrored compact navigation rail, less vertical spacing, a shared dashboard controls row and a QR preview beside its controls and feedback. The first follow-up name and absence count fit above the fold at 800 × 360 in both languages.
+
+The standard Playwright suite exercises Android landscape at 800 × 360 and a shorter 640 × 300 course workflow, with synthetic English and Arabic screenshots. It checks touch targets, dashboard and form reachability, active QR scanning, and a note draft through rotation. The Docker browser audit covers real teacher writes, student readback and six landscape screenshots. The UI design and benchmark guides require these checks for affected work. Physical Android devices, keyboards and cameras remain unverified.
+
+`bun run verify` and all 33 focused Playwright cases passed across desktop, portrait and landscape. The final isolated Docker browser audit passed all 23 steps with no API errors. An earlier smoke run passed H+ but used an older source snapshot and stopped its audit at QR export. The audit now selects the enrolled-student export explicitly. The delivery PR tracks the release checks and Railway deployment.
