@@ -7,7 +7,7 @@ use crate::{
     admin_accounts, auth_invitation_profile, auth_profile, catalog, catalog_legacy, ledger,
     ledger_writes,
     mcp_tools::{Access, EditVersion, Operation, ResponseMapping, Role, map_failure, map_success},
-    oauth, roster_admin, staff_reads, student_writes, telegram_teacher,
+    oauth, roster_admin, staff_reads, student_flags, student_writes, telegram_teacher,
     writes::Error,
 };
 
@@ -196,6 +196,8 @@ async fn execute(
     let profile_pending = grant.requires_setup() && !identity.telegram();
     let staff = !grant.is_student() && !profile_pending;
     let admin = staff && grant.is_admin() && grant.can_read() && grant.can_write();
+    let flags_read = admin && identity.has_scope("mcp:read");
+    let flags_write = flags_read && identity.has_scope("mcp:write");
     let body = &operation.body;
     let input = || body.as_ref().ok_or(Error::Invalid);
     if let Some(edit) = &operation.edit {
@@ -288,6 +290,14 @@ async fn execute(
         }
         ("POST", path) if admin && path.starts_with("/api/admin/") => {
             catalog::apply(&tx, path, subject, input()?.clone()).await?
+        }
+        ("POST", path) if path == student_flags::LIST && flags_read => {
+            student_flags::list(&tx, input()?).await?
+        }
+        ("POST", path)
+            if (path == student_flags::SET || path == student_flags::CLEAR) && flags_write =>
+        {
+            student_flags::apply(&tx, path, input()?).await?
         }
         _ => return Err(Error::Forbidden),
     };

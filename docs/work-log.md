@@ -3652,3 +3652,13 @@ The owner asked for larger printed codes and sheets that are easier to cut. QR s
 The owner asked for visible lines between neighboring cards. **Show cut marks and lines** now draws thin guides at the finished edges, in the same contrasting color as the card text. A shared cut has one line. Bleed puts a line at each cut edge. Lines follow the occupied cards on partial sheets.
 
 All six QR-card browser cases passed, including a full A4 sheet with seven interior lines and a single-card export with the guides off. Rendered Arabic proofs verified light and dark guides, partial sheets, 3 mm bleed and hiding the guides. All 24 QR codes decoded at 150 DPI. Physical printing remains unverified.
+
+## 2026-12-02 12:31 Asia/Damascus (UTC+03:00) - Manage student flags through MCP
+
+The owner asked to mark the printed card batch and reuse the same mechanism for other temporary labels. Administrator MCP tools list flags, add or remove a flag for selected student IDs, and clear one named flag across the register. A separate table keeps flags independent of profile edits and attendance. Selective backup version 20 preserves the assignments.
+
+The attached PDF contained 89 distinct cards. Each QR matched one current roster record through a private lookup. The batch uses the label `card-printed`.
+
+Migration 037 applied on disposable PostgreSQL and on Railway through the private database connection. Railway health passed after the migration. A single production transaction inserted all 89 assignments, and a fresh database connection read back 89. The Rust OAuth and MCP integration passed bulk add, retry, pagination, selective removal, named cleanup and role isolation. The PostgreSQL transfer integration passed version 20 restore and legacy comparison checks.
+
+`bun run verify` and all 55 locked Rust web tests passed. The release browser run passed 375 cases. Its six draft-gallery failures passed after a fresh verification build. The offline coverage audit and all 151 applicable offline browser cases passed, as did the security checks. The production flag rows were verified through PostgreSQL before the MCP rollout.
