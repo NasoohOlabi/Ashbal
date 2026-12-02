@@ -2,6 +2,11 @@ use std::collections::HashMap;
 
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+mod student_name;
+pub use student_name::{
+    father_names_compatible, is_one_letter_apart, normalize_name_key, student_name_keys,
+};
+
 pub fn normalize_name(name: &str) -> String {
     let decomposed: String = name
         .nfkd()
@@ -33,6 +38,39 @@ pub fn rank_by_name<T>(
         .collect();
     matches.sort_by(|left, right| left.0.total_cmp(&right.0));
     matches.into_iter().map(|(_, value)| value).collect()
+}
+
+pub fn rank_students_by_name<T>(
+    values: impl IntoIterator<Item = T>,
+    query: &str,
+    name: impl Fn(&T) -> &str,
+    keys: impl Fn(&T) -> Vec<String>,
+) -> Vec<T> {
+    let values = values.into_iter();
+    let term = normalize_name_key(query);
+    if term.is_empty() {
+        return if query.trim().is_empty() {
+            values.collect()
+        } else {
+            Vec::new()
+        };
+    }
+    let mut exact = Vec::new();
+    let mut partial = Vec::new();
+    let mut remaining = Vec::new();
+    for value in values {
+        let keys = keys(&value);
+        if keys.contains(&term) {
+            exact.push(value);
+        } else if keys.iter().any(|key| key.contains(&term)) {
+            partial.push(value);
+        } else {
+            remaining.push(value);
+        }
+    }
+    exact.extend(partial);
+    exact.extend(rank_by_name(remaining, query, name));
+    exact
 }
 
 // Fuse's default Bitap scoring with ignoreLocation=true and a single name key.

@@ -308,17 +308,29 @@ fn members(state: &CourseScreen<'_>, roster: &[Value], enrollments: &[Value]) ->
                 name,
                 id,
                 enrollment.is_some_and(|entry| entry["active"] == true),
+                person,
             ))
         } else {
             None
         }
     });
-    let people = rank_by_name(people, query, |(name, _, _)| name);
+    let people = ashbal_common::rank_students_by_name(
+        people,
+        query,
+        |(name, ..)| name,
+        |(name, _, _, person)| {
+            ashbal_common::student_name_keys(
+                name,
+                person["firstName"].as_str(),
+                person["lastName"].as_str(),
+            )
+        },
+    );
     let mut rows: Vec<_> = people
         .iter()
         .skip(index * PAGE)
         .take(PAGE)
-        .map(|(name, student, active)| {
+        .map(|(name, student, active, _)| {
             vec![choice(
                 &format!("{}{}", name, if *active { " ✓" } else { "" }),
                 Action::new("co.student")

@@ -4,6 +4,7 @@ import { Pool, type PoolClient } from 'pg'
 import { z } from 'zod'
 import { phoneSchema } from '../shared/invitations'
 import { neonAdminGrantSchema } from '../shared/neon'
+import { fatherNamesCompatible, normalizeNameKey } from '../shared/studentNameKey'
 import { revokeTelegramGrants } from '../shared/telegram-grants'
 
 const teacherFields = {
@@ -62,9 +63,46 @@ const studentInput = z
       whatsapp: z.string().trim().max(40).nullable().optional(),
       location: z.string().trim().max(200).nullable().optional(),
       birthYear: z.number().int().min(1900).max(new Date().getFullYear()).nullable().optional(),
+      fatherName: z.string().trim().max(200).nullable().optional(),
+      allowDuplicate: z.boolean().optional(),
     }),
   )
   .max(10000)
+
+class StudentCollision extends Error {}
+
+async function lockStudentNames(client: PoolClient, students: z.infer<typeof studentInput>) {
+  const ids = [...new Set(students.map(({ id }) => id.toLowerCase()))].sort()
+  for (const id of ids)
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id])
+  const current = await client.query<{
+    id: string
+    name: string
+    active: boolean
+    split_name_key: string | null
+    father_name: string | null
+  }>(
+    'SELECT id::text, name, active, split_name_key, father_name FROM students WHERE id = ANY($1::uuid[])',
+    [ids],
+  )
+  const rows = new Map(current.rows.map((row) => [row.id, row]))
+  const keysFor = (student: (typeof students)[number]) => {
+    const existing = rows.get(student.id.toLowerCase())
+    return [
+      normalizeNameKey(student.name),
+      ...(existing?.name === student.name && existing.split_name_key
+        ? [existing.split_name_key]
+        : []),
+    ].filter(Boolean)
+  }
+  // Match Rust's UTF-8 order when transactions share more than one candidate key.
+  const keys = [...new Set(students.flatMap(keysFor))].sort((a, b) =>
+    Buffer.compare(Buffer.from(a), Buffer.from(b)),
+  )
+  for (const key of keys)
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 35))', [key])
+  return { rows, keysFor }
+}
 
 async function transaction<T>(pool: Pool, action: (client: PoolClient) => Promise<T>) {
   const client = await pool.connect()
@@ -248,16 +286,44 @@ async function main() {
       console.log('Teacher disabled')
     } else if (command === 'students' && args[0] === 'upsert' && args.length === 2) {
       const students = studentInput.parse(JSON.parse(await readFile(args[1], 'utf8')))
-      await transaction(pool, async (client) => {
-        for (const student of students)
+      const historicalMatches = await transaction(pool, async (client) => {
+        const { rows, keysFor } = await lockStudentNames(client, students)
+        let historical = 0
+        for (const [index, student] of students.entries()) {
+          const current = rows.get(student.id.toLowerCase())
+          const currentFather = normalizeNameKey(current?.father_name ?? '')
+          const fatherName =
+            student.fatherName === undefined ? current?.father_name : student.fatherName || null
+          const fatherKey = normalizeNameKey(fatherName ?? '')
+          if (
+            !current ||
+            current.name !== student.name ||
+            currentFather !== fatherKey ||
+            (!current.active && student.active)
+          ) {
+            const matches = await client.query<{ active: boolean; father_name: string | null }>(
+              'SELECT active, father_name FROM students WHERE id <> $1 AND (name_key = ANY($2) OR split_name_key = ANY($2))',
+              [student.id, keysFor(student)],
+            )
+            const compatible = matches.rows.filter((row) =>
+              fatherNamesCompatible(fatherKey, normalizeNameKey(row.father_name ?? '')),
+            )
+            const active = compatible.filter((row) => row.active).length
+            historical += compatible.length - active
+            if (active && !student.allowDuplicate)
+              throw new StudentCollision(
+                `Student input row ${index + 1} matches ${active} active records. Set allowDuplicate to true after reviewing the roster.`,
+              )
+          }
           await client.query(
-            `INSERT INTO students (id, teacher_id, name, group_name, active, whatsapp, location, birth_year) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            `INSERT INTO students (id, teacher_id, name, group_name, active, whatsapp, location, birth_year, father_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $12)
             ON CONFLICT (id) DO UPDATE SET teacher_id = EXCLUDED.teacher_id, name = EXCLUDED.name, group_name = EXCLUDED.group_name, active = EXCLUDED.active,
               first_name = CASE WHEN students.name = EXCLUDED.name THEN students.first_name ELSE NULL END,
               last_name = CASE WHEN students.name = EXCLUDED.name THEN students.last_name ELSE NULL END,
               whatsapp = CASE WHEN $9 THEN EXCLUDED.whatsapp ELSE students.whatsapp END,
               location = CASE WHEN $10 THEN EXCLUDED.location ELSE students.location END,
-              birth_year = CASE WHEN $11 THEN EXCLUDED.birth_year ELSE students.birth_year END`,
+              birth_year = CASE WHEN $11 THEN EXCLUDED.birth_year ELSE students.birth_year END,
+              father_name = CASE WHEN $13 THEN EXCLUDED.father_name ELSE students.father_name END`,
             [
               student.id,
               student.teacherId,
@@ -270,16 +336,25 @@ async function main() {
               student.whatsapp !== undefined,
               student.location !== undefined,
               student.birthYear !== undefined,
+              fatherName ?? null,
+              student.fatherName !== undefined,
             ],
           )
+        }
+        return historical
       })
+      if (historicalMatches) console.log(`${historicalMatches} inactive name matches found`)
       console.log('Students saved')
     } else throw new Error('Invalid command')
   } finally {
     await pool.end()
   }
 }
-main().catch(() => {
-  console.error('Command failed; check arguments, private input, and database access')
+main().catch((error: unknown) => {
+  console.error(
+    error instanceof StudentCollision
+      ? error.message
+      : 'Command failed; check arguments, private input, and database access',
+  )
   process.exitCode = 1
 })

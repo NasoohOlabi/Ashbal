@@ -228,6 +228,19 @@ test('student invitations request the missing name details before creating an ac
     role: 'student',
     phone: '+12025550101',
   }
+  const duplicateCandidates = [
+    {
+      studentId: crypto.randomUUID(),
+      name: `${person.firstName} ${person.lastName}`,
+      active: true,
+      group: 'Synthetic group',
+      teacher: null,
+      fatherName: 'Parent',
+      birthYear: 2005,
+      enrollments: [],
+      recentAttendance: [],
+    },
+  ]
   let posts = 0
   await page.route('**/api/**', async (route) => {
     switch (new URL(route.request().url()).pathname) {
@@ -237,19 +250,27 @@ test('student invitations request the missing name details before creating an ac
         return route.fulfill({
           json: { teacher: account, students: [], events: [], courses: [], enrollments: [] },
         })
+      case '/api/student/name-suggestions':
+        return route.fulfill({ json: { suggestions: [] } })
       case '/api/admin/accounts/invite': {
         const { people } = route.request().postDataJSON()
         posts++
         if (posts === 1) {
           expect(people).toEqual([{ ...person, phoneConfirmed: true }])
-          return route.fulfill({ status: 409, json: { error: 'student_father_name_required' } })
+          return route.fulfill({
+            status: 409,
+            json: { error: 'student_father_name_required', duplicateCandidates },
+          })
         }
         if (posts === 2) {
           expect(people).toEqual([{ ...person, phoneConfirmed: true, fatherName: 'Parent' }])
-          return route.fulfill({ status: 409, json: { error: 'student_birth_year_required' } })
+          return route.fulfill({
+            status: 409,
+            json: { error: 'student_birth_year_required', duplicateCandidates },
+          })
         }
         expect(people).toEqual([
-          { ...person, phoneConfirmed: true, fatherName: 'Parent', birthYear: 2005 },
+          { ...person, phoneConfirmed: true, fatherName: 'Different parent' },
         ])
         return route.fulfill({
           json: { invitations: [{ ...person, temporaryPassword: 'Synthetic-password-1' }] },
@@ -271,13 +292,22 @@ test('student invitations request the missing name details before creating an ac
   await page.getByLabel('First name').fill(person.firstName)
   await page.getByLabel('Last name').fill(person.lastName)
   await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption(person.role)
+  await expect(father).toBeVisible()
+  await expect(father).not.toHaveAttribute('required', '')
   await page.getByLabel('Phone number').fill(person.phone)
   await page.getByRole('button', { name: 'Confirm phone number after asking directly' }).click()
   await create.click()
+  await expect(father).toBeFocused()
   await father.fill('Parent')
   await expect(year).toHaveCount(0)
   await create.click()
-  await year.fill('2005')
+  await expect(year).toBeFocused()
+  const warning = page.getByRole('region', { name: 'Students already registered with this name' })
+  await expect(warning).toBeVisible()
+  await father.fill('Different parent')
+  await expect(year).toHaveCount(0)
+  await expect(warning).toHaveCount(0)
+  await expect(create).toBeEnabled()
   await create.click()
   await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
   expect(posts).toBe(3)

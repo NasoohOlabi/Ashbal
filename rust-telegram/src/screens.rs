@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use ashbal_common::{normalize_name, rank_by_name};
+use ashbal_common::{
+    normalize_name, normalize_name_key, rank_by_name, rank_students_by_name, student_name_keys,
+};
 use chrono::{FixedOffset, NaiveDate, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::json;
@@ -191,6 +193,16 @@ struct Student {
     last_name: Option<String>,
     location: Option<String>,
     birth_year: Option<i32>,
+}
+
+impl Student {
+    fn name_keys(&self) -> Vec<String> {
+        student_name_keys(
+            &self.name,
+            self.first_name.as_deref(),
+            self.last_name.as_deref(),
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -694,7 +706,12 @@ fn roster(
         );
     }
     let query = short(input.unwrap_or_else(|| action.value("query")).trim(), 200);
-    let students = rank_by_name(&notebook.students, &query, |student| &student.name);
+    let students = rank_students_by_name(
+        &notebook.students,
+        &query,
+        |student| &student.name,
+        |student| student.name_keys(),
+    );
     let index = page(action);
     let mut rows: Vec<_> = students
         .iter()
@@ -902,6 +919,7 @@ pub(crate) async fn direct_attendance(
         return Ok(None);
     }
     let query = normalize_name(text.trim());
+    let query_key = normalize_name_key(text);
     let words: Vec<_> = query.split_whitespace().collect();
     if words.is_empty()
         || words.len() > 6
@@ -958,12 +976,16 @@ pub(crate) async fn direct_attendance(
         .any(|student| {
             let name = normalize_name(&student.name);
             if query.chars().count() == 2 {
-                return name == query
-                    || name
-                        .strip_prefix(&query)
-                        .is_some_and(|rest| rest.starts_with(' '));
+                return name
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|word| normalize_name_key(word) == query_key);
             }
             name.starts_with(&query)
+                || student
+                    .name_keys()
+                    .iter()
+                    .any(|key| key.starts_with(&query_key))
                 || (query.chars().count() >= 4
                     && one_edit(
                         name.match_indices(' ')
@@ -1231,14 +1253,19 @@ async fn attendance(
         )
         .prompt(base("nb.attendance")));
     }
-    let query = normalize_name(query);
+    let query = query.trim();
     let eligible: HashSet<_> = entries.map(|entry| entry.student_id.as_str()).collect();
     let students: Vec<_> = active
         .filter(|student| eligible.contains(student.student_id.as_str()))
         .collect();
     let mut rows = Vec::new();
     if !query.is_empty() {
-        let matches = rank_by_name(&students, &short(&query, 200), |student| &student.name);
+        let matches = rank_students_by_name(
+            &students,
+            &short(query, 200),
+            |student| &student.name,
+            |student| student.name_keys(),
+        );
         rows.extend(matches.iter().take(PAGE).map(|student| {
             vec![choice(
                 &student.name,

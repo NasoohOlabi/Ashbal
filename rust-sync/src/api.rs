@@ -42,6 +42,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/events/correct",
     "/api/attendance/sync",
     "/api/student/update",
+    "/api/student/name-suggestions",
     "/api/student/sync",
     "/api/admin/courses",
     "/api/admin/courses/settings",
@@ -447,6 +448,13 @@ pub(crate) fn write_error(problem: Error) -> Response {
         Error::Conflict => (StatusCode::CONFLICT, "Conflict"),
         Error::NotFound => (StatusCode::NOT_FOUND, "Server error"),
         Error::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "Request too large"),
+        Error::StudentDuplicate(problem, candidates) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(crate::writes::duplicate_warning(problem, candidates)),
+            )
+                .into_response();
+        }
         Error::StudentName(problem) => (
             match problem {
                 crate::writes::StudentNameError::LastNameRequired => StatusCode::BAD_REQUEST,
@@ -949,8 +957,12 @@ async fn authorized(
                 }
                 "/api/events/correct" => ledger_writes::correct(&tx, &grant, input).await?,
                 "/api/student/update" => {
-                    student_writes::apply(&tx, path, &subject, &grant, input).await?
+                    student_writes::apply(&tx, path, &grant, grant.can_read(), input).await?
                 }
+                "/api/student/name-suggestions" if grant.can_read() => {
+                    roster_admin::name_suggestions(&tx, &grant, &input).await?
+                }
+                "/api/student/name-suggestions" => return Err(Error::Forbidden),
                 "/api/student/sync" => {
                     let result = match input["operation"]["kind"].as_str() {
                         Some("note") => {

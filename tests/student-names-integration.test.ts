@@ -78,9 +78,21 @@ integration(title, { timeout: 30_000 }, async () => {
       'neon/027-unassigned-roster-group-teachers.sql',
       'neon/029-course-owned-groups.sql',
       'neon/030-course-material-receipts.sql',
+      'neon/031-course-enrollment-mode.sql',
+      'neon/033-qr-cards.sql',
+      'neon/035-student-father-name.sql',
+      'neon/038-normalized-student-names.sql',
+      'neon/038-normalized-student-names.sql',
     ])
       await pool.query(await readFile(file, 'utf8'))
     migratedGroups = true
+    const derived = await pool.query(
+      'SELECT name, name_key, split_name_key FROM students WHERE id = $1',
+      [student],
+    )
+    expect(derived.rows).toEqual([
+      { name: 'Legacy Full Name', name_key: 'legacyfullname', split_name_key: null },
+    ])
     const handler = createHandler(pool, async () => admin, ['https://app.example'])
     const call = (body?: unknown) =>
       handler(
@@ -174,7 +186,7 @@ integration(title, { timeout: 30_000 }, async () => {
     ).toBe(0)
     const backup = z
       .object({
-        version: z.literal(16),
+        version: z.literal(19),
         tables: z.array(
           z.object({
             name: z.string(),

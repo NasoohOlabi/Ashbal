@@ -48,6 +48,7 @@
     "cases": [
       "invitations.spec.ts :: administrator creates one invitation and can safely retry it",
       "invitations.spec.ts :: student invitations request the missing name details before creating an account",
+      "student-names.spec.ts :: near-match review keeps the draft before invitation saves",
       "profile.spec.ts :: administrator can update their own profile and preferences",
       "profile.spec.ts :: teacher can update their own profile and preferences",
       "profile.spec.ts :: student can update their own profile and preferences"
@@ -417,7 +418,32 @@
       "roster-crud.spec.ts :: teacher contact profile can be created, edited and removed from Settings",
       "roster-crud.spec.ts :: groups belong to their course (en)",
       "roster-crud.spec.ts :: groups belong to their course (ar)",
-      "student-names.spec.ts :: student creation preserves the draft and qualifies only colliding names"
+      "student-names.spec.ts :: student creation reviews active and inactive records before an explicit override",
+      "student-names.spec.ts :: near-match review keeps the draft before add saves",
+      "student-names.spec.ts :: near-match review keeps the draft before edit saves",
+      "student-names.spec.ts :: near-match review keeps the draft before course saves"
+    ]
+  },
+  {
+    "reason": "A prepared device queues profile saves while the server is unreachable. The offline check holds both name lookup and sync, while the online teacher cases verify the warning choices and late duplicate review.",
+    "tests": [
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+    ],
+    "benchmark": ["student-contact"],
+    "cases": [
+      "student-names.spec.ts :: teacher rename holds a duplicate for explicit review after sync",
+      "student-names.spec.ts :: near-match review keeps the draft before teacher saves"
+    ]
+  },
+  {
+    "reason": "The online attendance form can preview an inactive namesake. The shared attendance case covers the same local add and mark while disconnected.",
+    "tests": [
+      "quick-attendance.spec.ts :: add a student and mark Present from attendance in en",
+      "quick-attendance.spec.ts :: add a student and mark Present from attendance in ar"
+    ],
+    "benchmark": ["attendance-add-student-present"],
+    "cases": [
+      "student-names.spec.ts :: inactive-only matches are visible before attendance adds and marks a student"
     ]
   },
   {

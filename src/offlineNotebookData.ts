@@ -35,8 +35,8 @@ export function overlayNotebook(
   const eligible = (event: { id: string; payload: { studentId?: string } }) =>
     !eventIds.has(event.id) && !!event.payload.studentId && rosterIds.has(event.payload.studentId)
   const profiles = new Map<string, Partial<EditableProfile>>()
-  for (const { operation } of students) {
-    if (operation.kind === 'note') continue
+  for (const { operation, outcome } of students) {
+    if (operation.kind === 'note' || outcome?.kind === 'duplicate') continue
     const patch =
       operation.kind === 'contact' ? { whatsapp: operation.whatsapp } : operation.changes
     profiles.set(operation.studentId, { ...profiles.get(operation.studentId), ...patch })

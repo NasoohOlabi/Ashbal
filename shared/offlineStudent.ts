@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { eventSchema } from './ledger'
-import { studentProfileVersionSchema } from './neon'
+import { studentNameIssueSchema, studentProfileVersionSchema } from './neon'
 
 const whatsapp = z
   .string()
@@ -38,6 +38,7 @@ export const offlineProfileOperationSchema = z
     clientTime: z.iso.datetime(),
     expected: editableProfileSchema.partial(),
     changes: profilePatchSchema,
+    allowDuplicate: z.boolean().optional(),
   })
   .refine(
     ({ expected, changes }) =>
@@ -90,10 +91,14 @@ export const offlineStudentSyncSchema = z
     operation: offlineStudentOperationSchema,
   })
   .strict()
-export const offlineStudentOutcomeSchema = z.object({
+const studentSyncOutcomeSchema = z.object({
   id: z.uuid(),
   kind: z.enum(['saved', 'conflict', 'forbidden', 'id_conflict']),
   currentWhatsapp: whatsapp,
   profile: editableProfileSchema.optional(),
   profileConflicts: z.array(profileFieldSchema).optional(),
 })
+export const offlineStudentOutcomeSchema = z.union([
+  studentSyncOutcomeSchema,
+  z.object({ id: z.uuid(), kind: z.literal('duplicate'), issue: studentNameIssueSchema }),
+])

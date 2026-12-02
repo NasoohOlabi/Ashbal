@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use ashbal_common::normalize_name_key;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -145,7 +146,7 @@ pub(super) async fn plan(
     )?;
     let question = normalize_digits(question);
     let request = en.captures(&question).or_else(|| ar.captures(&question))?;
-    let student = normalized(&request[1]);
+    let student = normalize_name_key(&request[1]);
     let status = match request[2].to_lowercase().as_str() {
         "present" | "حاضر" | "حاضرة" => "present",
         "absent" | "غائب" | "غائبة" | "غايب" => "absent",
@@ -186,7 +187,9 @@ pub(super) async fn plan(
         let raw = turn.read(view, args(course, date, lang)).await?;
         let session = Session::parse(&raw)?;
         check_session(&session, course, date)?;
-        let mut hits = session.session.iter().filter(|row| normalized(&row.name) == student);
+        let mut hits = session.session.iter().filter(|row| {
+            !student.is_empty() && normalize_name_key(&row.name) == student
+        });
         let Some(row) = hits.next().filter(|_| hits.next().is_none()) else {
             return Ok(reply(lang, "No change saved. The student is missing or ambiguous in this course; provide the exact name.", "لم يُحفظ أي تغيير. الطالب غير موجود أو اسمه غير محدد في الدورة؛ أدخل الاسم الكامل."));
         };

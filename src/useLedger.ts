@@ -47,6 +47,7 @@ import {
   listPendingStudent,
   queueNotebookOperations,
   queueStudentOperation,
+  resolveStudentDuplicate,
   subscribeOfflineQueue,
   snapshotKey,
 } from './offlineAttendanceStore'
@@ -65,12 +66,14 @@ import type {
   NeonTeacher,
   NeonRosterStudent,
   NeonSnapshot,
+  StudentNameIssue,
   teacherStudentUpdateSchema,
 } from '../shared/neon'
 
 export type SaveStudentProfile = (
   input: z.infer<typeof teacherStudentUpdateSchema>,
-) => Promise<boolean>
+  duplicateId?: string,
+) => Promise<boolean | { id: string; issue: StudentNameIssue }>
 
 const foreignPendingMessage =
   'A pending batch belongs to another account or an old link. Copy the pending batch from browser storage and contact your administrator to reconcile it before saving.'
@@ -856,7 +859,7 @@ export function useLedger(
     }
   }
 
-  const saveStudentProfile: SaveStudentProfile = async (input) => {
+  const saveStudentProfile: SaveStudentProfile = async (input, duplicateId) => {
     const session = active.current
     const cacheKey = snapshotKey(neonUserId)
     const isCurrent = () => active.current === session && snapshotKey(neonUserId) === cacheKey
@@ -871,17 +874,20 @@ export function useLedger(
     )
       return false
     const changed = profileFields.filter((field) => input[field] !== input.expected[field])
-    if (!changed.length) return true
+    if (!changed.length && !duplicateId) return true
     window.clearTimeout(savedToastTimer.current)
-    const operation = offlineProfileOperationSchema.parse({
-      kind: 'profile-v1',
-      editTime: new Date().toISOString(),
-      id: crypto.randomUUID(),
-      studentId: input.studentId,
-      clientTime: new Date().toISOString(),
-      expected: Object.fromEntries(changed.map((field) => [field, input.expected[field]])),
-      changes: Object.fromEntries(changed.map((field) => [field, input[field]])),
-    })
+    const operation = changed.length
+      ? offlineProfileOperationSchema.parse({
+          kind: 'profile-v1',
+          editTime: new Date().toISOString(),
+          id: crypto.randomUUID(),
+          studentId: input.studentId,
+          clientTime: new Date().toISOString(),
+          expected: Object.fromEntries(changed.map((field) => [field, input.expected[field]])),
+          changes: Object.fromEntries(changed.map((field) => [field, input[field]])),
+          allowDuplicate: input.allowDuplicate,
+        })
+      : undefined
     try {
       if (
         offline &&
@@ -898,13 +904,42 @@ export function useLedger(
           throw new Error('Offline access has expired or been withdrawn.')
         if (hasForeignPending(key) || localStorage.getItem(key))
           throw new Error(foreignPendingMessage)
-        await queueStudentOperation(neonUserId, operation)
+        if (duplicateId)
+          await resolveStudentDuplicate(neonUserId, duplicateId, operation ?? 'discard')
+        else if (operation) await queueStudentOperation(neonUserId, operation)
       })
       if (!isCurrent()) return true
       writeEpoch.current += 1
       setError('')
       await loadOffline().catch(() => false)
-      void drain()
+      if (
+        operation &&
+        connected.current &&
+        navigator.onLine &&
+        changed.some((field) => field === 'firstName' || field === 'lastName')
+      ) {
+        // Show a prompt on a fast response. A late conflict stays in My changes.
+        const sync = async () => {
+          await syncInFlight.current
+          if (isCurrent()) await drain()
+          return true
+        }
+        let timer: number | undefined
+        const settled = await Promise.race([
+          sync(),
+          new Promise<false>((resolve) => {
+            timer = window.setTimeout(() => resolve(false), 350)
+          }),
+        ]).finally(() => window.clearTimeout(timer))
+        if (settled && isCurrent()) {
+          const item = (await listPendingStudent(neonUserId)).find(
+            ({ operation: pending }) =>
+              pending.kind === 'profile-v1' && pending.id === operation.id,
+          )
+          if (isCurrent() && item?.outcome?.kind === 'duplicate')
+            return { id: operation.id, issue: item.outcome.issue }
+        }
+      } else void drain()
       return true
     } catch (cause) {
       if (isCurrent()) setError(errorText(cause))

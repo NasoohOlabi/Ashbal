@@ -5,10 +5,13 @@ import {
   studentDisplayName,
   studentSearchOptions,
 } from '../shared/studentSearch'
+import { normalizeNameKey, studentNameKeys } from '../shared/studentNameKey'
 
 type SearchStudent = Parameters<typeof studentDisplayName>[0] & {
   groupName?: string
   whatsapp?: string | null
+  firstName?: string | null
+  lastName?: string | null
 } & ({ studentId: string } | { id: string })
 
 type Ranking = {
@@ -95,6 +98,8 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
       order,
       name,
       label,
+      nameKeys: studentNameKeys(student.name, student.firstName, student.lastName),
+      labelKey: normalizeNameKey(studentDisplayName(student)),
       words: wordsIn(label),
       labelIndex: indexOf(label),
       group,
@@ -105,7 +110,7 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
   let fuse: Fuse<string> | undefined
 
   type Match = { entry: (typeof entries)[number]; kind: keyof typeof matchPriority; cost: number }
-  function textMatches(term: string, terms: string[]) {
+  function textMatches(term: string, terms: string[], key: string) {
     const shortest = term.length < 3
     const longestFirst = [...terms].sort((a, b) => b.length - a.length)
     const numericTerms = terms.filter((word) => /^\p{N}+$/u.test(word))
@@ -125,13 +130,15 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
 
     const matches: Match[] = []
     for (const entry of entries) {
-      const { name, label, words, labelIndex, group, groupIndex } = entry
-      const exact = name === term || label === term
+      const { name, label, nameKeys, labelKey, words, labelIndex, group, groupIndex } = entry
+      const exact = nameKeys.includes(key) || labelKey === key || name === term || label === term
       const position = label.indexOf(term)
       let cost: number | undefined
       if (exact) cost = 0
       else if (position === 0) cost = 0.025
       else if (position > 0) cost = label[position - 1] === ' ' ? 0.06 : 0.12
+      else if (nameKeys.some((name) => name.startsWith(key))) cost = 0.025
+      else if (nameKeys.some((name) => name.includes(key)) || labelKey.includes(key)) cost = 0.12
       else if (
         !shortest &&
         numericTerms.every((number) => words.some((word) => word.includes(number)))
@@ -148,7 +155,7 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
   }
 
   // Reuse text matches when an attendance mark or a selection changes the ranking signals.
-  let last: { term: string; matches: ReturnType<typeof textMatches> } | undefined
+  let last: { term: string; key: string; matches: ReturnType<typeof textMatches> } | undefined
   return (query: string, { preference, attendance }: Ranking = {}): T[] => {
     if (roster) {
       const number = phoneDigits(query)
@@ -157,8 +164,10 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
     }
     const term = normalizeSearchText(query)
     const terms = wordsIn(term)
-    if (!terms.length) return []
-    if (last?.term !== term) last = { term, matches: textMatches(term, terms) }
+    const key = normalizeNameKey(query)
+    if (!key || !terms.length) return []
+    if (last?.term !== term || last.key !== key)
+      last = { term, key, matches: textMatches(term, terms, key) }
     const ranked = last.matches.map(({ entry, kind, cost }) => ({
       entry,
       kind,

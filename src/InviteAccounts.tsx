@@ -8,8 +8,15 @@ import {
   invitationRequestSchema,
   invitationResponseSchema,
 } from '../shared/invitations'
-import type { StudentNameError } from '../shared/neon'
-import { studentNameErrorMessage } from './studentNameErrors'
+import type { StudentNameIssue } from '../shared/neon'
+import { normalizeNameKey } from '../shared/studentNameKey'
+import {
+  hasActiveDuplicate,
+  studentNameErrorMessage,
+  type InactiveStudentMatches,
+} from './studentNameErrors'
+import { StudentDuplicateWarning } from './StudentDuplicateWarning'
+import { useStudentNameSuggestions } from './StudentNameSuggestions'
 import { pointDigits } from './pointPages'
 
 const personSchema = invitationRequestSchema.shape.people.element
@@ -27,18 +34,21 @@ export function InviteAccounts({
   done,
   onSendingChange,
   backLabel,
+  inactiveMatches,
 }: {
   userId: string
   ar: boolean
   done: () => void
   onSendingChange: (sending: boolean) => void
   backLabel: string
+  inactiveMatches: InactiveStudentMatches
 }) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [fatherName, setFatherName] = useState('')
   const [birthYear, setBirthYear] = useState('')
-  const [nameError, setNameError] = useState<StudentNameError>()
+  const [nameIssue, setNameIssue] = useState<StudentNameIssue>()
+  const [nameError, setNameError] = useState<StudentNameIssue['error']>()
   const [requirement, setRequirement] = useState<'father' | 'year'>()
   const [phone, setPhone] = useState('')
   const [confirmed, setConfirmed] = useState(false)
@@ -47,8 +57,11 @@ export function InviteAccounts({
   const [state, setState] = useState<InviteState>({ kind: 'editing' })
   const sending = useRef(false)
   const requestId = useRef(crypto.randomUUID())
+  const firstNameField = useRef<HTMLInputElement>(null)
   const fatherField = useRef<HTMLInputElement>(null)
   const birthYearField = useRef<HTMLInputElement>(null)
+  const suggestions = useStudentNameSuggestions(userId, firstNameField)
+  const fatherKey = normalizeNameKey(fatherName)
   const needsFather = role === 'student' && Boolean(requirement)
   const needsBirthYear = needsFather && requirement === 'year'
   const digits = pointDigits(birthYear.trim())
@@ -59,11 +72,10 @@ export function InviteAccounts({
     if (nameError === 'student_birth_year_required' || nameError === 'student_name_duplicate')
       birthYearField.current?.focus()
   }, [nameError])
-  function resetNameDetails() {
+  function clearNameIssue() {
     setNameError(undefined)
+    setNameIssue(undefined)
     setRequirement(undefined)
-    setFatherName('')
-    setBirthYear('')
   }
   async function submit(person: Person) {
     if (sending.current) return
@@ -82,12 +94,14 @@ export function InviteAccounts({
       if (!invitation || result.invitations.length !== 1) throw new Error('Unexpected response')
       setState({ kind: 'done', invitation })
     } catch (error) {
-      if (error instanceof NeonRequestError && error.studentNameError) {
-        setNameError(error.studentNameError)
-        if (error.studentNameError === 'student_father_name_required') setRequirement('father')
+      if (error instanceof NeonRequestError && error.studentNameIssue) {
+        setNameIssue(error.studentNameIssue)
+        setNameError(error.studentNameIssue.error)
+        if (error.studentNameIssue.error === 'student_father_name_required')
+          setRequirement('father')
         if (
-          error.studentNameError === 'student_birth_year_required' ||
-          error.studentNameError === 'student_name_duplicate'
+          error.studentNameIssue.error === 'student_birth_year_required' ||
+          error.studentNameIssue.error === 'student_name_duplicate'
         )
           setRequirement('year')
         setState({ kind: 'editing' })
@@ -96,6 +110,30 @@ export function InviteAccounts({
       sending.current = false
       onSendingChange(false)
     }
+  }
+  const ready = Boolean(firstName.trim() && lastName.trim() && confirmed)
+  function submitDraft(allowDuplicate = false) {
+    if (!ready || suggestions.checking) return
+    const person = personSchema.safeParse({
+      firstName,
+      lastName,
+      role,
+      phone,
+      phoneConfirmed: confirmed,
+      fatherName: role === 'student' && fatherName.trim() ? fatherName : undefined,
+      birthYear: role === 'student' && validYear ? year : undefined,
+      allowDuplicate: allowDuplicate || undefined,
+    })
+    if (!person.success) {
+      setPhoneError(true)
+      return
+    }
+    const { firstName: first, lastName: last, fatherName: father } = person.data
+    void suggestions.check(
+      role === 'student' &&
+        !allowDuplicate && { firstName: first, lastName: last, fatherName: father },
+      () => void submit(person.data),
+    )
   }
   if (state.kind === 'done') {
     return (
@@ -115,16 +153,17 @@ export function InviteAccounts({
   return (
     <div className="role-editor">
       {state.kind === 'editing' && (
-        <div className="role-fields">
+        <fieldset className="role-fields" disabled={suggestions.checking}>
           <label>
             {ar ? 'الاسم الأول' : 'First name'}
             <input
+              ref={firstNameField}
               dir="auto"
               maxLength={49}
               value={firstName}
               onChange={(e) => {
                 setFirstName(e.target.value)
-                resetNameDetails()
+                clearNameIssue()
               }}
             />
           </label>
@@ -136,23 +175,22 @@ export function InviteAccounts({
               value={lastName}
               onChange={(e) => {
                 setLastName(e.target.value)
-                resetNameDetails()
+                clearNameIssue()
               }}
             />
           </label>
-          {needsFather && (
+          {role === 'student' && (
             <label>
               {ar ? 'اسم الأب' : 'Father’s name'}
               <input
                 ref={fatherField}
-                required
+                required={needsFather}
                 dir="auto"
                 maxLength={200}
                 value={fatherName}
                 onChange={(e) => {
                   setFatherName(e.target.value)
-                  setRequirement('father')
-                  setNameError(undefined)
+                  if (normalizeNameKey(e.target.value) !== fatherKey) clearNameIssue()
                 }}
               />
             </label>
@@ -180,7 +218,9 @@ export function InviteAccounts({
               value={role}
               onChange={(e) => {
                 setRole(personSchema.shape.role.parse(e.target.value))
-                resetNameDetails()
+                clearNameIssue()
+                setFatherName('')
+                setBirthYear('')
               }}
             >
               <option value="teacher">{ar ? 'معلم' : 'Teacher'}</option>
@@ -219,26 +259,8 @@ export function InviteAccounts({
           <button
             type="button"
             className="primary"
-            disabled={
-              !firstName.trim() ||
-              !lastName.trim() ||
-              !confirmed ||
-              (needsFather && !fatherName.trim()) ||
-              (needsBirthYear && !validYear)
-            }
-            onClick={() => {
-              const person = personSchema.safeParse({
-                firstName,
-                lastName,
-                role,
-                phone,
-                phoneConfirmed: confirmed,
-                fatherName: needsFather ? fatherName : undefined,
-                birthYear: needsBirthYear ? year : undefined,
-              })
-              if (person.success) void submit(person.data)
-              else setPhoneError(true)
-            }}
+            disabled={!ready || (needsFather && !fatherKey) || (needsBirthYear && !validYear)}
+            onClick={() => submitDraft()}
           >
             {ar ? 'إنشاء حساب' : 'Create account'}
           </button>
@@ -250,7 +272,16 @@ export function InviteAccounts({
                 : 'Enter a valid phone number with country code.'}
             </p>
           )}
-        </div>
+        </fieldset>
+      )}
+      {state.kind === 'editing' && role === 'student' && (
+        <StudentDuplicateWarning
+          candidates={
+            nameIssue?.duplicateCandidates ?? inactiveMatches({ firstName, lastName, fatherName })
+          }
+          confirm={hasActiveDuplicate(nameIssue) ? () => submitDraft(true) : undefined}
+          disabled={!ready || suggestions.checking}
+        />
       )}
       {state.kind === 'sending' && (
         <p role="status">{ar ? 'جارٍ إنشاء الحساب…' : 'Creating account…'}</p>
@@ -272,6 +303,7 @@ export function InviteAccounts({
           <WorkspaceBackButton label={backLabel} onClick={done} />
         </div>
       )}
+      {suggestions.dialog}
     </div>
   )
 }

@@ -41,6 +41,7 @@ pub(crate) enum ResponseMapping {
     History(Value),
     SavedCount(usize),
     FindStudents(Value),
+    StudentDuplicates(crate::student_duplicates::Page),
     StudentDetails(Value),
     AttendanceSummary,
     AttendanceView(Value),
@@ -94,6 +95,9 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("get_notebook", "/api/notebook"),
             ("get_attendance_summary", "/api/notebook"),
         ]);
+        if access.role == Role::Administrator {
+            result.push(("find_student_duplicates", crate::student_duplicates::PATH));
+        }
     }
     if access.write_scope && access.can_write {
         result.extend([
@@ -380,6 +384,9 @@ pub(crate) fn operation(
                 "find_students" => {
                     ResponseMapping::FindStudents(crate::mcp_notebook::directory_filter(arguments)?)
                 }
+                "find_student_duplicates" => ResponseMapping::StudentDuplicates(
+                    crate::student_duplicates::Page::parse(arguments)?,
+                ),
                 "get_student_details" => {
                     ResponseMapping::StudentDetails(crate::mcp_notebook::details_filter(arguments)?)
                 }
@@ -398,10 +405,15 @@ pub(crate) fn operation(
         });
     }
     let input = arguments.as_object().ok_or(())?;
-    if input.len() != 8 + usize::from(input.contains_key("edit"))
+    if input.len()
+        != 8 + usize::from(input.contains_key("edit"))
+            + usize::from(input.contains_key("allowDuplicate"))
         || input.keys().any(|key| {
             !FIELDS.contains(&key.as_str())
-                && !matches!(key.as_str(), "studentId" | "expected" | "edit")
+                && !matches!(
+                    key.as_str(),
+                    "studentId" | "expected" | "edit" | "allowDuplicate"
+                )
         })
     {
         return Err(());
@@ -432,6 +444,9 @@ pub(crate) fn operation(
     }
     body["studentId"] = json!(id);
     body["expected"] = expected;
+    if let Some(flag) = input.get("allowDuplicate") {
+        body["allowDuplicate"] = json!(flag.as_bool().ok_or(())?);
+    }
     Ok(Operation {
         path,
         method: "POST",
@@ -557,7 +572,7 @@ pub(crate) fn map_success(
     origin: &str,
 ) -> Result<Value, &'static str> {
     match mapping {
-        ResponseMapping::Direct => Ok(value),
+        ResponseMapping::Direct | ResponseMapping::StudentDuplicates(_) => Ok(value),
         ResponseMapping::SavedCount(count) => Ok(json!({"saved": count})),
         ResponseMapping::History(filter) => history(&value, filter),
         ResponseMapping::FindStudents(filter) => crate::mcp_notebook::find_students(&value, filter),
@@ -763,6 +778,11 @@ mod tests {
             ]
         );
         assert!(operation(&student, "get_notebook", &json!({}), 2026).is_err());
+        let mut admin = access(Role::Administrator, true, false);
+        admin.can_write = false;
+        assert!(operation(&admin, "find_student_duplicates", &json!({}), 2026).is_ok());
+        admin.read_scope = false;
+        assert!(operation(&admin, "find_student_duplicates", &json!({}), 2026).is_err());
         let mut teacher = access(Role::Teacher, true, false);
         assert!(operation(&teacher, "update_student", &json!({}), 2026).is_err());
         assert_eq!(

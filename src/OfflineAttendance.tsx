@@ -9,6 +9,7 @@ import {
   listPendingAttendance,
   listPendingStudent,
   resolveStudentConflict,
+  resolveStudentDuplicate,
   snapshotKey,
   studentOperationId,
   type PendingStudent,
@@ -18,6 +19,8 @@ import {
 } from './offlineAttendanceStore'
 import type { WorkspaceBack } from './WorkspaceNavigation'
 import { localGrant, offlineAccess } from './offlineAccess'
+import { StudentDuplicateWarning } from './StudentDuplicateWarning'
+import { hasActiveDuplicate, studentNameErrorMessage } from './studentNameErrors'
 
 const profileFieldLabels: Record<ProfileField, [string, string]> = {
   firstName: ['first name', 'الاسم الأول'],
@@ -118,10 +121,11 @@ export function OfflineAttendance({
       </section>
     )
   const changeStatus = (
-    kind?: 'conflict' | 'id_conflict' | 'forbidden' | 'saved' | 'unchanged',
+    kind?: 'conflict' | 'duplicate' | 'id_conflict' | 'forbidden' | 'saved' | 'unchanged',
   ) => {
     switch (kind) {
       case 'conflict':
+      case 'duplicate':
         return ar ? 'تعارض — يلزم المراجعة' : 'Conflict — review required'
       case 'id_conflict':
         return ar ? 'يلزم مراجعة المسؤول' : 'Needs administrator review'
@@ -240,6 +244,15 @@ export function OfflineAttendance({
             const latestContact = studentPending.findLast(
               ({ operation }) => operation.kind === 'contact' && operation.studentId === student,
             )?.operation
+            const duplicate = item.outcome?.kind === 'duplicate' ? item.outcome.issue : undefined
+            const conflict = item.outcome?.kind === 'conflict' ? item.outcome : undefined
+            const resolveDuplicate = (choice: 'confirm' | 'discard') =>
+              void resolveStudentDuplicate(userId, id, choice)
+                .then(async () => {
+                  await refresh()
+                  await sync()
+                })
+                .catch(() => setError(ar ? 'تعذّر حل التعارض.' : 'Could not resolve conflict.'))
             return (
               <div key={id} className="panel space-y-3">
                 <p className="font-semibold">
@@ -248,6 +261,28 @@ export function OfflineAttendance({
                       (ar ? 'طالب غير متاح' : 'Student unavailable')}
                   </bdi>
                 </p>
+                {duplicate && (
+                  <>
+                    <p>{studentNameErrorMessage(duplicate.error, ar)}</p>
+                    <StudentDuplicateWarning
+                      candidates={duplicate.duplicateCandidates ?? []}
+                      confirm={
+                        hasActiveDuplicate(duplicate)
+                          ? () => resolveDuplicate('confirm')
+                          : undefined
+                      }
+                      disabled={syncing}
+                      rename
+                    />
+                    <button
+                      className="secondary"
+                      disabled={syncing}
+                      onClick={() => resolveDuplicate('discard')}
+                    >
+                      {ar ? 'تجاهل التعديل' : 'Discard edit'}
+                    </button>
+                  </>
+                )}
                 <p className="muted">
                   {operation.kind === 'note'
                     ? ar
@@ -263,15 +298,14 @@ export function OfflineAttendance({
                   · {changeStatus(item.outcome?.kind)}
                 </p>
                 {operation.kind === 'profile-v1' &&
-                  item.outcome?.kind === 'conflict' &&
-                  item.outcome.profileConflicts?.map((field) => {
+                  conflict?.profileConflicts?.map((field) => {
                     const [en, arabic] = profileFieldLabels[field]
                     const label = ar ? arabic : en
                     return (
                       <div key={field} className="flex flex-wrap gap-2">
                         <p className="basis-full">
                           {ar ? `${label} المحفوظ` : `Saved ${label}`}:{' '}
-                          <bdi>{item.outcome?.profile?.[field] ?? '—'}</bdi> ·{' '}
+                          <bdi>{conflict.profile?.[field] ?? '—'}</bdi> ·{' '}
                           {ar ? `${label} الذي أدخلته` : `Your ${label}`}:{' '}
                           <bdi>{operation.changes[field] ?? '—'}</bdi>
                         </p>

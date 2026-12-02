@@ -110,6 +110,10 @@ test(
         return route.fulfill({
           json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
         })
+      if (path === '/api/student/name-suggestions') {
+        if (holdProfileWrite) await profileWrite
+        return route.fulfill({ json: { suggestions: [] } })
+      }
       if (path === '/api/notebook')
         return route.fulfill({
           json: {
@@ -333,7 +337,7 @@ test(
     await offlinePage
       .getByRole('textbox', { name: 'Location', exact: true })
       .fill('Synthetic location')
-    await offlinePage.getByRole('spinbutton', { name: 'Birth year' }).fill('2010')
+    await offlinePage.getByRole('textbox', { name: 'Birth year' }).fill('2010')
     await phone.fill(updatedPhone)
     await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(offlinePage.getByText(/5 pending changes/)).toBeVisible()
@@ -351,7 +355,7 @@ test(
     await expect(offlinePage.getByRole('textbox', { name: 'Location', exact: true })).toHaveValue(
       'Synthetic location',
     )
-    await expect(offlinePage.getByRole('spinbutton', { name: 'Birth year' })).toHaveValue('2010')
+    await expect(offlinePage.getByRole('textbox', { name: 'Birth year' })).toHaveValue('2010')
     await offlinePage.goto(courseUrl)
     await expect(firstRow.getByRole('button', { name: /present/i })).toHaveAttribute(
       'aria-pressed',
@@ -432,21 +436,26 @@ test(
       navigation.getByRole('button', { name: 'Attendance', exact: true }),
     ).toHaveAttribute('aria-current', 'page')
 
-    await test.step('closes the online profile form after local commit while the write is held', async () => {
+    await test.step('closes the profile form after local commit while name lookup and sync are held', async () => {
       await offlinePage.goto(`/?page=app&view=student&course=all&student=${unenrolledId}`)
       await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
+      const firstName = offlinePage.getByRole('textbox', { name: 'First name', exact: true })
       const location = offlinePage.getByRole('textbox', { name: 'Location', exact: true })
+      await firstName.fill('Slow link')
       await location.fill('Slow link location')
       holdProfileWrite = true
       try {
         await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
-        await expect(location).toHaveCount(0)
+        await expect(location).toHaveCount(0, { timeout: 1000 })
+        await expect(offlinePage.locator('.student-detail-name')).toHaveText('Slow link Student')
         await expect(offlinePage.getByText(/Slow link location/)).toBeVisible()
+        expect(serverProfile.firstName).toBe('Updated')
         expect(serverProfile.location).toBe('Other synthetic location')
       } finally {
         holdProfileWrite = false
         releaseProfileWrite()
       }
+      await expect.poll(() => serverProfile.firstName).toBe('Slow link')
       await expect.poll(() => serverProfile.location).toBe('Slow link location')
     })
 

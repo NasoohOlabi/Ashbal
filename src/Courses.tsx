@@ -677,9 +677,15 @@ export function Courses({
     },
   ] as const
   const membershipColumns: Parameters<typeof useDataTable<(typeof matching)[number]>>[2] = [
-    { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
+    {
+      id: 'first',
+      label: ar ? 'الاسم الأول' : 'First name',
+      value: (s) => s.firstName,
+      filterMode: 'studentName',
+    },
     {
       id: 'last',
+      filterMode: 'studentName',
       label: ar ? 'اسم العائلة' : 'Last name',
       value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
     },

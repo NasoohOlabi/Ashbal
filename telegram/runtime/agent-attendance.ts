@@ -1,5 +1,6 @@
 ﻿import { z } from 'zod'
 import { previewAgentWrite, validateAgentCall, type AgentTool } from './agent-tools'
+import { normalizeNameKey } from '../../shared/studentNameKey'
 
 type Language = 'en' | 'ar'
 type Request = {
@@ -136,8 +137,9 @@ export async function planAttendance(
       session.date !== request.date
     )
       throw new Error('Session changed')
+    const nameKey = normalizeNameKey(request.student)
     const students = session.session.filter(
-      (student) => normalize(student.name) === normalize(request.student),
+      (student) => nameKey && normalizeNameKey(student.name) === nameKey,
     )
     if (students.length !== 1)
       return fail(

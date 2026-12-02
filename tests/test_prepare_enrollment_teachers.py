@@ -15,7 +15,7 @@ class PreparationTest(unittest.TestCase):
     def test_match_and_conflicts(self):
         book = Workbook()
         book.active.cell(1, 1, 'الإسم الكامل')
-        book.active.cell(3, 1, 'Student')
+        book.active.cell(3, 1, 'عبدالله أحمد')
         book.active.cell(3, 8, 'Teacher')
         book.active.cell(4, 1, 'No teacher')
         plan = {
@@ -23,7 +23,7 @@ class PreparationTest(unittest.TestCase):
             'rows': [
                 {
                     'enrollmentId': 'enrollment',
-                    'student': {'id': 'student', 'name': 'Student', 'teacherId': 'teacher'},
+                    'student': {'id': 'student', 'name': 'عبد الله احمد', 'teacherId': 'teacher'},
                 }
             ],
         }
@@ -33,7 +33,7 @@ class PreparationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.prepare(book, plan, snapshot)
         book.active.cell(3, 8, 'Teacher')
-        book.active.cell(4, 1, 'Student')
+        book.active.cell(4, 1, 'عبدُ الله إِحمد')
         book.active.cell(4, 8, 'Teacher')
         with self.assertRaises(ValueError):
             module.prepare(book, plan, snapshot)

@@ -1,6 +1,7 @@
 ﻿import { readFile } from 'node:fs/promises'
 import { Pool, type PoolClient } from 'pg'
 import { z } from 'zod'
+import { normalizeNameKey } from '../shared/studentNameKey'
 
 const planSchema = z
   .object({
@@ -35,8 +36,15 @@ export async function importEnrollmentTeachers(client: PoolClient, raw: unknown)
     const result = await client.query(
       `SELECT e.teacher_id FROM course_enrollments e
       JOIN students s ON s.id = e.student_id JOIN teachers t ON t.id = $4
-      WHERE e.id = $1 AND e.course_id = $2 AND s.id = $3 AND s.name = $5 AND s.teacher_id = t.id`,
-      [row.enrollmentId, plan.courseId, row.student.id, row.student.teacherId, row.student.name],
+      WHERE e.id = $1 AND e.course_id = $2 AND s.id = $3
+        AND $5 IN (s.name_key, s.split_name_key) AND s.teacher_id = t.id`,
+      [
+        row.enrollmentId,
+        plan.courseId,
+        row.student.id,
+        row.student.teacherId,
+        normalizeNameKey(row.student.name),
+      ],
     )
     if (result.rows.length !== 1) throw new Error('Enrollment or roster changed')
     const existing = z.object({ teacher_id: z.uuid().nullable() }).parse(result.rows[0]).teacher_id

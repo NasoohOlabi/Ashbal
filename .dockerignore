@@ -22,8 +22,9 @@
 !rust-sync/src/**
 !rust-common/
 !rust-common/Cargo.toml
+!rust-common/student-name-rules.json
 !rust-common/src/
-!rust-common/src/lib.rs
+!rust-common/src/**
 !rust-telegram/
 !rust-telegram/Cargo.toml
 !rust-telegram/Cargo.lock

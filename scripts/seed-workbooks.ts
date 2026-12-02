@@ -2,6 +2,7 @@
 import { Client } from 'pg'
 import { z } from 'zod'
 import { payloadSchema } from '../shared/ledger'
+import { fatherNamesCompatible, normalizeNameKey, studentNameKeys } from '../shared/studentNameKey'
 
 const id = z.uuid().transform((value) => value.toLowerCase())
 const date = z.iso.date()
@@ -30,6 +31,7 @@ const student = z.strictObject({
   whatsapp: text(40).nullable(),
   location: text(200).nullable(),
   birthYear: z.number().int().min(1900).max(new Date().getFullYear()).nullable(),
+  fatherName: text(200).nullable().optional(),
 })
 const course = z.strictObject({ id, name: required(200), open: z.boolean() })
 const enrollment = z.strictObject({
@@ -100,6 +102,26 @@ const schema = z.strictObject({
 export type SeedPlan = z.infer<typeof schema>
 
 class SeedError extends Error {}
+
+function duplicateStudents(students: SeedPlan['students']) {
+  const activeByName = new Map<string, Set<string>>()
+  const duplicates = new Set<string>()
+  for (const student of students) {
+    if (!student.active) continue
+    const father = normalizeNameKey(student.fatherName ?? '')
+    for (const key of studentNameKeys(
+      `${student.firstName} ${student.lastName}`,
+      student.firstName,
+      student.lastName,
+    )) {
+      const fathers = activeByName.get(key) ?? new Set<string>()
+      if ([...fathers].some((other) => fatherNamesCompatible(other, father))) duplicates.add(key)
+      fathers.add(father)
+      activeByName.set(key, fathers)
+    }
+  }
+  return duplicates.size
+}
 
 function unique(values: string[]) {
   if (new Set(values).size !== values.length)
@@ -194,6 +216,7 @@ export async function saveSeed(
   client: Client,
   plan: SeedPlan,
   mode: 'dry-run' | 'apply' | 'reset-dev' | 'append-points' | 'append-groups',
+  allowDuplicates = false,
 ) {
   if (plan.teachers.some((teacher) => teacher.id === authorId))
     throw new SeedError('Reserved teacher identifier')
@@ -334,6 +357,11 @@ export async function saveSeed(
       await client.query('ROLLBACK')
       return { inserted: 0 }
     }
+    const duplicates = duplicateStudents(plan.students)
+    if (duplicates && !allowDuplicates)
+      throw new SeedError(
+        `${duplicates} normalized names match multiple active students. Review the private seed and use --allow-duplicates to continue.`,
+      )
     const teacherCollision = await client.query(
       `SELECT 1 FROM teachers WHERE id = ANY($1::uuid[])
        AND auth_user_id <> 'ashbal:workbook-seed:' || id::text LIMIT 1`,
@@ -364,7 +392,7 @@ export async function saveSeed(
       teacherId: s.groupId === null ? null : groupTeachers.get(s.groupId),
     }))
     await insert(
-      `INSERT INTO students(id,name,first_name,last_name,group_name,group_id,teacher_id,active,whatsapp,location,birth_year) SELECT id,trim("firstName" || ' ' || "lastName"),"firstName","lastName","group","groupId","teacherId",active,whatsapp,location,"birthYear" FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"firstName" text,"lastName" text,"group" text,"groupId" uuid,"teacherId" uuid,active boolean,whatsapp text,location text,"birthYear" int) ON CONFLICT(id) DO NOTHING`,
+      `INSERT INTO students(id,name,first_name,last_name,group_name,group_id,teacher_id,active,whatsapp,location,birth_year,father_name) SELECT id,trim("firstName" || ' ' || "lastName"),"firstName","lastName","group","groupId","teacherId",active,whatsapp,location,"birthYear",NULLIF("fatherName", '') FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,"firstName" text,"lastName" text,"group" text,"groupId" uuid,"teacherId" uuid,active boolean,whatsapp text,location text,"birthYear" int,"fatherName" text) ON CONFLICT(id) DO NOTHING`,
       students,
     )
     await insert(
@@ -394,14 +422,16 @@ async function main() {
       mode,
     ) ||
     !path ||
-    extra.length
+    (extra.length > 0 && (extra.length !== 1 || extra[0] !== '--allow-duplicates'))
   )
     throw new SeedError(
-      'Usage: seed-workbooks <validate|dry-run|apply|reset-dev|append-points|append-groups> <file>',
+      'Usage: seed-workbooks <validate|dry-run|apply|reset-dev|append-points|append-groups> <file> [--allow-duplicates]',
     )
   const plan = validateSeed(JSON.parse(await readFile(path, 'utf8')))
   if (mode === 'validate') {
     console.log('Seed plan valid')
+    const duplicates = duplicateStudents(plan.students)
+    if (duplicates) console.log(`${duplicates} normalized names match multiple active students`)
     return
   }
   let connectionString = process.env.DATABASE_URL_UNPOOLED
@@ -423,7 +453,7 @@ async function main() {
       mode !== 'append-groups'
     )
       throw new SeedError('Invalid mode')
-    const result = await saveSeed(client, plan, mode)
+    const result = await saveSeed(client, plan, mode, extra.includes('--allow-duplicates'))
     console.log(
       `${mode} complete: ${result.inserted} rows inserted${result.assigned === undefined ? '' : `, ${result.assigned} students assigned`}`,
     )

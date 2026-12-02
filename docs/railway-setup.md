@@ -26,6 +26,8 @@ Apply `neon/036-student-search-votes.sql` through private production PostgreSQL 
 
 Apply `neon/035-student-father-name.sql` through private PostgreSQL before deploying student-name disambiguation. It adds a nullable father's name to existing student profiles and supports application-level matching. Selective backup version 19 preserves the field. Earlier backups can restore into an empty migrated target, and comparison rejects older backups when the database contains a father's name. An application rollback can leave the additive migration in place.
 
+Apply `neon/038-normalized-student-names.sql` before deploying the Arabic name matcher. It backfills and indexes generated display and split name keys. PostgreSQL recomputes them on writes and restores from the original name fields. Existing records and attendance retain their IDs and content.
+
 Apply `neon/031-course-enrollment-mode.sql` before deploying course enrollment modes. Existing courses default to manual enrollment. Selective backup version 17 preserves the mode and rejects a comparison with older backups when the database contains an automatic course. Older backups can still restore to an empty migrated database, where their courses are manual.
 
 Apply `neon/030-course-material-receipts.sql` before deploying dated course materials. It adds two nullable enrollment date columns and keeps existing handbook flags available to legacy clients. Selective backup version 16 preserves both dates. Earlier backups can restore into an empty migrated target. Comparison rejects earlier backups when the target contains receipts.
@@ -122,6 +124,8 @@ npm run neon:admin teacher disable <teacher-uuid>
 ```
 
 A Teacher input contains `id`, an existing `authUserId`, `name`, and optional ISO `expiresAt`. Existing Teacher accounts use the role's standard permissions regardless of the stored legacy access mode. A Student grant uses `role: "student"`, an `authUserId`, an existing `studentId`, and optional `expiresAt`. A roster input is an array of objects with `id`, `teacherId`, `name`, `group`, and `active`. Preserve stable IDs and keep real identities and records in private files. The browser Settings screen manages other accounts and roster assignments. The acting Administrator manages their own contact details from Profile settings and their sign-in phone through the private CLI.
+
+Roster upserts accept optional `fatherName`. Omit it to preserve the saved value or use null to clear it. If an upsert reports an active name match, the father's names match or one is missing. Review the indicated input row and the existing register. Set `allowDuplicate: true` on that input row to confirm a separate record. The command reports inactive matches after saving.
 
 Apply `neon/007-student-profiles-handbooks.sql` before deploying this version. Version 6 backups preserve optional student profile fields and each enrollment handbook flag. Older backups restore blank profiles and false handbook flags; comparisons reject targets containing values older backups cannot represent. Private roster imports accept optional `whatsapp`, `location` and numeric `birthYear`; omitted fields are preserved. Null clears any profile field, and blank text clears WhatsApp or location. Test on a disposable database first.
 
