@@ -3646,3 +3646,9 @@ The new HTTP regression failed on the previous Rust binary and passed on the fix
 The owner asked for larger printed codes and sheets that are easier to cut. QR squares now scale with card size, including 30 mm for Economy and 42.8 mm for Wallet. Cards share a cut edge when bleed is off. Adding bleed creates only the space needed for both cards' bleed, and cut marks identify the finished edges from the sheet perimeter.
 
 `bun run verify` and all six QR-card browser cases passed. The assertions checked QR dimensions, adjacent card spacing and perimeter mark count in the downloaded PDFs. A 320px browser exported Arabic proofs with long qualified names through the local Rust API. All 21 codes decoded at 150 DPI across six card sizes and a Wallet sheet with 3 mm bleed. Physical printing remains unverified.
+
+## 2026-12-02 12:02 Asia/Damascus (UTC+03:00) - Draw cut lines between cards
+
+The owner asked for visible lines between neighboring cards. **Show cut marks and lines** now draws thin guides at the finished edges, in the same contrasting color as the card text. A shared cut has one line. Bleed puts a line at each cut edge. Lines follow the occupied cards on partial sheets.
+
+All six QR-card browser cases passed, including a full A4 sheet with seven interior lines and a single-card export with the guides off. Rendered Arabic proofs verified light and dark guides, partial sheets, 3 mm bleed and hiding the guides. All 24 QR codes decoded at 150 DPI. Physical printing remains unverified.

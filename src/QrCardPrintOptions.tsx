@@ -175,7 +175,7 @@ export function QrCardPrintOptions({
                 checked={value.trimMarks}
                 onChange={(event) => update({ trimMarks: event.currentTarget.checked })}
               />
-              {ar ? 'إظهار علامات القص' : 'Show cut marks'}
+              {ar ? 'إظهار علامات وخطوط القص' : 'Show cut marks and lines'}
             </label>
           </div>
           <p className="muted text-sm" id={bleedHintId}>

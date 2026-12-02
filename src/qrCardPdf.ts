@@ -77,19 +77,6 @@ export async function createQrCardPdf({
     }
     if (index && index % perPage === 0) pdf.addPage([pageWidth, pageHeight], orientation)
     const position = index % perPage
-    if (position === 0 && print.trimMarks) {
-      const count = Math.min(perPage, sorted.length - index)
-      drawQrCardCutMarks(
-        pdf,
-        { x: left, y: top, width, height },
-        {
-          columns: Math.min(columns, count),
-          rows: Math.ceil(count / columns),
-          gap,
-          bleed: print.bleed,
-        },
-      )
-    }
     const x = left + (position % columns) * (width + gap)
     const y = top + Math.floor(position / columns) * (height + gap)
     const bounds = { x, y, width, height }
@@ -157,6 +144,12 @@ export async function createQrCardPdf({
             'F',
           )
       }
+    if (print.trimMarks && (position === perPage - 1 || index === sorted.length - 1))
+      drawQrCardCutMarks(
+        pdf,
+        { x: left, y: top, width, height },
+        { columns, count: position + 1, gap, bleed: print.bleed, ink },
+      )
   }
   return pdf.output('blob')
 }

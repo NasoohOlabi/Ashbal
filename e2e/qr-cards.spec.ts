@@ -130,7 +130,11 @@ test('downloads all 514 attendance cards in one 29-page PDF', async ({ page }) =
   expect(height).toBeCloseTo(30)
   expect(squares[1][0] - x).toBeCloseTo(60)
   expect(y - squares[3][1]).toBeCloseTo(40)
-  expect(firstPage.match(/\nS\n/g)).toHaveLength(22)
+  const cutStrokes = [...firstPage.matchAll(/([\d.]+) ([\d.]+) m\n([\d.]+) ([\d.]+) l\nS/g)]
+  const strokeLengths = cutStrokes.map(([, x1, y1, x2, y2]) =>
+    Number(((Math.hypot(Number(x1) - Number(x2), Number(y1) - Number(y2)) * 25.4) / 72).toFixed(1)),
+  )
+  expect(strokeLengths).toEqual([...Array(22).fill(1.3), 240, 240, ...Array(5).fill(180)])
   expect(downloads).toEqual([file.suggestedFilename()])
   expect(requests.map((ids) => ids.length)).toEqual([250, 250, 14])
   expect(new Set(requests.flat())).toEqual(new Set(students.map((student) => student.studentId)))
@@ -230,7 +234,7 @@ for (const language of ['en', 'ar']) {
     await page.getByText(ar ? 'خيارات المطبعة' : 'Print shop options', { exact: true }).click()
     await select(ar ? 'امتداد الخلفية للقص' : 'Bleed').selectOption('3')
     await expect(
-      page.getByLabel(ar ? 'إظهار علامات القص' : 'Show cut marks', { exact: true }),
+      page.getByLabel(ar ? 'إظهار علامات وخطوط القص' : 'Show cut marks and lines', { exact: true }),
     ).not.toBeChecked()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       page.viewportSize()?.width ?? 0,
@@ -252,7 +256,9 @@ for (const language of ['en', 'ar']) {
     expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(2)
     expect(pdf.match(/\/TrimBox\b/g)).toHaveLength(2)
     expect(pdf.match(/\/BleedBox\b/g)).toHaveLength(2)
-    const [[, , width, height]] = printedQrSquares(firstPdfPage(pdf))
+    const firstPage = firstPdfPage(pdf)
+    expect(firstPage).not.toMatch(/\nS(?:\n|$)/)
+    const [[, , width, height]] = printedQrSquares(firstPage)
     expect(width).toBeCloseTo(42.8)
     expect(height).toBeCloseTo(42.8)
     expect(requests).toHaveLength(1)
