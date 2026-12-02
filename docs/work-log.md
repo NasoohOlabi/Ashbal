@@ -3593,6 +3593,14 @@ Eight focused browser cases passed across desktop English and 320px Arabic. A ch
 
 After integrating current `main`, the 22 focused search, notebook, offline attendance and quick registration browser cases passed. The older notebook fixtures now serve the search feedback endpoint while preserving their existing checks.
 
+## 2026-12-02 08:57 Asia/Damascus (UTC+03:00) - Shorten the session heading
+
+The owner asked to remove Attendance from the session heading because it wrapped on a phone. The heading now shows the selected course name. At 360px and below, the title and toolbar gaps are smaller so رجال الفجر fits beside the controls.
+
+All 20 focused Chromium cases passed, including online and offline attendance. The 320px administrator tests checked the one-line course title in English and Arabic with the Add student button visible. These checks used synthetic data.
+
+The original branch passed `bun run verify:release` with 373 browser tests and nine skips. After merging `main` and incorporating the updated offline attendance fixture, `bun run verify` and 22 focused attendance and shared-search browser cases passed.
+
 ## 2026-12-02 09:00 Asia/Damascus (UTC+03:00) - Run the browser suite offline
 
 The owner asked for regular offline tests as well as the production benchmark. The coverage audit accounts for 191 existing browser scenarios. Sixty-eight run in both configurations, and 123 link to offline checks for cached behavior or a connection requirement. Nine offline-only cases cover access, recovery, cached course enrollment and teacher assignments, QR fallback, and connection-dependent pages. The release gate and all three CI browser shards now run the offline suite on desktop and emulated mobile.
@@ -3614,3 +3622,7 @@ Merged `main` at `e67d41e` into the offline validation branch after GitHub repor
 ## 2026-12-02 09:25 Asia/Damascus (UTC+03:00) - Isolate the offline OAuth navigation check
 
 The GitHub browser shard failed when Chromium committed its error document after rejecting the offline OAuth navigation. The test now checks the blocked route in a second tab of the same offline browser context, then reloads the cached homepage in the original tab. `bun run verify`, the coverage audit, 30 repetitions of the OAuth check, and all 53 cases in the affected offline shard passed locally.
+
+## 2026-12-02 09:33 Asia/Damascus (UTC+03:00) - Integrate the attendance heading
+
+Merged `main` at `490e1eb` after GitHub reported new conflicts. The merged specs verify the course-only title and the one-line Dawn title on a phone, alongside the offline reload and save assertions. `bun run verify` and the audit passed. The focused run passed 61 offline and 45 regular browser cases, with one desktop-only skip in each configuration for the phone date control.

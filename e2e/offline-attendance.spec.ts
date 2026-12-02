@@ -211,7 +211,7 @@ test(
     await expect
       .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
       .toBe(true)
-    const onlineHeading = page.getByRole('heading', { name: 'Attendance · Offline Test Course' })
+    const onlineHeading = page.getByRole('heading', { name: 'Offline Test Course', exact: true })
     await expect(onlineHeading).toBeVisible()
     await expect
       .poll(() => page.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))))
@@ -251,9 +251,7 @@ test(
         sessionStorage.setItem('stale-offline-status', '1')
       })
       await page.reload()
-      await expect(
-        page.getByRole('heading', { name: 'الحضور · Offline Test Course' }),
-      ).toBeVisible()
+      await expect(onlineHeading).toBeVisible()
       await expect(page.getByText('غير متصل', { exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'حاول مجدداً' })).toBeInViewport()
       expect(
@@ -285,7 +283,7 @@ test(
     const navigation = offlinePage.getByRole('navigation', { name: 'Main navigation' })
     await expect(navigation).toBeVisible()
     await expect(
-      offlinePage.getByRole('heading', { name: 'Attendance · Offline Test Course' }),
+      offlinePage.getByRole('heading', { name: 'Offline Test Course', exact: true }),
     ).toBeVisible()
     await expect(offlinePage.getByText('Offline', { exact: true })).toBeVisible()
     const firstRow = offlinePage.getByRole('group', { name: `Attendance for ${names[0]}` })
@@ -457,7 +455,7 @@ test(
     await offlinePage.evaluate(() => localStorage.removeItem('halaqa-offline-access'))
     await offlinePage.goto(courseUrl)
     await expect(
-      offlinePage.getByRole('heading', { name: 'Attendance · Offline Test Course' }),
+      offlinePage.getByRole('heading', { name: 'Offline Test Course', exact: true }),
     ).toBeVisible()
     await expect
       .poll(() =>

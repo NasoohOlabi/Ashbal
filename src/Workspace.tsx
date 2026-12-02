@@ -2046,13 +2046,7 @@ function AttendanceView({
           {courseName === dawnCourseName && (
             <img className="attendance-dawn-lantern" src={dawnLantern} alt="" aria-hidden="true" />
           )}
-          {courseName ? (
-            <>
-              {t('Attendance')} · <bdi>{courseName}</bdi>
-            </>
-          ) : (
-            t('Who is here today?')
-          )}
+          {courseName ? <bdi>{courseName}</bdi> : t('Who is here today?')}
         </h1>
       </TableToolbar>
       <div className="attendance-session-controls mb-6 mt-2">
