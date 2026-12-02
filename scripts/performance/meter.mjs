@@ -9,7 +9,7 @@ function headerBlock(start, rawHeaders) {
   return lines + '\r\n'
 }
 
-export async function startMeter(listenPort, upstreamPort) {
+export async function startMeter(listenPort, upstreamPort, networkFault) {
   const samples = []
   const sockets = new Set()
   let phase = 'setup'
@@ -36,6 +36,10 @@ export async function startMeter(listenPort, upstreamPort) {
 
   const server = createServer((request, reply) => {
     const record = sample(request)
+    if (networkFault?.(record, reply)) {
+      request.resume()
+      return
+    }
     const upstream = httpRequest(
       {
         hostname: '127.0.0.1',
@@ -77,6 +81,7 @@ export async function startMeter(listenPort, upstreamPort) {
   })
   server.on('upgrade', (request, browser, head) => {
     const record = sample(request)
+    if (networkFault?.(record, browser)) return
     if (process.env.ASHBAL_PERF_BLACKHOLE_WS === '1') return
     const upstream = connect(upstreamPort, '127.0.0.1')
     upstream.on('error', () => browser.destroy())
