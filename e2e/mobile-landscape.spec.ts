@@ -57,7 +57,8 @@ for (const language of ['en', 'ar'] as const) {
     `notebook controls and a draft survive Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
-      await mockSyntheticNotebook(page)
+      const { events } = await mockSyntheticNotebook(page)
+      events[0].receivedAt = new Date(Date.now() + 2 * 86_400_000).toISOString()
       await page.goto(`/?page=app&course=${courseId}`)
       const controls = page.locator('.dashboard-actions')
       await expect(controls).toBeVisible()
@@ -95,6 +96,16 @@ for (const language of ['en', 'ar'] as const) {
       await expect(
         page.locator('[data-workspace-toast][data-kind="success"]:visible'),
       ).toBeVisible()
+
+      await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).tap()
+      const recordingChart = page.getByRole('region', {
+        name: ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time',
+      })
+      await expect(recordingChart.locator('.recording-chart-other-day')).toHaveCount(1)
+      await recordingChart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await touchTarget(recordingChart.getByLabel(ar ? 'يوم الجلسة' : 'Session day'))
+      await expect(recordingChart.locator('.recording-chart-stamp')).toBeInViewport()
+      await capture(page, testInfo, `attendance-recording-time-${language}`)
 
       await page.getByRole('link', { name: 'QR', exact: true }).tap()
       const start = page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' })

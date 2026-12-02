@@ -2770,18 +2770,21 @@ function Summary({
   const totals = new Map(
     students.map((student) => [student.studentId, { present: 0, absent: 0, excused: 0, notes: 0 }]),
   )
-  const attendance = summary
-    ? new Map(summary.attendance.map((record) => [attendanceScopeKey(record.value), record]))
-    : undefined
-  if (attendance) {
-    for (const [key, { value }] of projected.attendanceVersions) {
-      if (value) attendance.set(key, { value })
-      else attendance.delete(key)
-    }
-  }
-  const records = (attendance ? [...attendance.values()] : projected.attendance).filter(
-    ({ value }) => totals.has(value.studentId),
+  const attendance = new Map(
+    summary?.attendance.map((record) => [attendanceScopeKey(record.value), record]),
   )
+  for (const [key, { value, event }] of projected.attendanceVersions) {
+    if (value) {
+      const receivedTime = Date.parse(event.receivedAt)
+      attendance.set(key, {
+        value,
+        receivedAtMinute: Number.isFinite(receivedTime)
+          ? Math.floor(receivedTime / 60_000)
+          : undefined,
+      })
+    } else attendance.delete(key)
+  }
+  const records = [...attendance.values()].filter(({ value }) => totals.has(value.studentId))
   for (const { value } of records) {
     const counts = totals.get(value.studentId)
     if (counts) counts[value.status]++

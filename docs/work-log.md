@@ -3703,6 +3703,14 @@ The standard Playwright suite exercises Android landscape at 800 × 360 and a sh
 
 `bun run verify` and all 33 focused Playwright cases passed across desktop, portrait and landscape. The final isolated Docker browser audit passed all 23 steps with no API errors. An earlier smoke run passed H+ but used an older source snapshot and stopped its audit at QR export. The audit now selects the enrolled-student export explicitly. The delivery PR tracks the release checks and Railway deployment.
 
+## 2026-12-02 20:41 Asia/Damascus (UTC+03:00) - Show when attendance was recorded
+
+The owner asked to see when effective marks were entered for a course session and identify retrospective entries. Course Summary keeps the current course, opens on its latest recorded session and saves the day selection in the link. One stacked bar per occupied server recording minute shows Present in green, Absent in red and Excused in blue. A timestamp outside the selected Damascus calendar day has a small highlighted date label. The compact notebook summary carries the same effective server minutes as the full ledger.
+
+All 16 Course Summary browser cases passed, including full and compact notebook reads in English and Arabic on desktop and at 320 px. A synthetic PostgreSQL fixture crossed the compact-read threshold with 8,002 events and verified that the native Rust HTTP summary and full ledger agree on the replacement mark and its server recording minute. The register response retained its existing format. Railway rollout and authenticated production behavior are tracked in the delivery PR.
+
+At 21:05 Asia/Damascus, the release audit exposed missing offline coverage. The service worker now recognizes the recording-day filter, so prepared notebooks can reload the selected chart offline. The coverage audit passed, all six offline Course Summary cases passed, and 22 focused online cases passed, including the 800 × 360 Android landscape journey in both languages.
+
 ## 2026-12-02 20:52 Asia/Damascus (UTC+03:00) - Reconcile QR stations with landscape
 
 Merged the landscape layout from main, preserving both work-log entries. All 25 focused QR and landscape browser cases passed, including setup QR decoding and independent switches in both languages. The previous CI run found that the parity test deleted its course before cleaning up the new station rows. The test now clears all QR sessions belonging to that synthetic course first.
