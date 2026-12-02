@@ -433,6 +433,17 @@
     ]
   },
   {
+    "reason": "The compact summary tests exercise the server response shape. The full-ledger counterparts show the same recording minutes from the prepared offline notebook, including after reload.",
+    "tests": [
+      "summary.spec.ts :: attendance recording minutes in English (full)",
+      "summary.spec.ts :: attendance recording minutes in Arabic (full)"
+    ],
+    "cases": [
+      "summary.spec.ts :: attendance recording minutes in English (compact)",
+      "summary.spec.ts :: attendance recording minutes in Arabic (compact)"
+    ]
+  },
+  {
     "reason": "This read-only teacher fixture has no writable staff offline lease. The prepared staff summary covers cached graph and image export. The online case retains read-only scope and native-share assertions.",
     "tests": [
       "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters"

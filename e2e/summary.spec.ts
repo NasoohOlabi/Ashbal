@@ -279,9 +279,9 @@ async function openSummary(
 
 for (const ar of [false, true]) {
   for (const recording of ['full', 'compact'] as const) {
-    test(`attendance recording minutes in ${ar ? 'Arabic' : 'English'} (${recording})`, async ({
-      page,
-    }, testInfo) => {
+    const title = `attendance recording minutes in ${ar ? 'Arabic' : 'English'} (${recording})`
+    const tag = recording === 'full' ? '@offline' : []
+    test(title, { tag }, async ({ page }, testInfo) => {
       if (testInfo.project.name === 'mobile')
         await page.setViewportSize({ width: 320, height: 800 })
       await page.addInitScript(
@@ -302,6 +302,7 @@ for (const ar of [false, true]) {
       const picker = chart.getByLabel(ar ? 'يوم الجلسة' : 'Session day')
       await expect(picker).toHaveValue('2020-01-02')
       await expect(chart.getByText('06:14', { exact: true })).toBeVisible()
+      if (recording === 'full') await offlineCheckpoint(page)
       await picker.selectOption('2020-01-01')
       await expect(page).toHaveURL(/recordingDay=2020-01-01/)
       await expect(chart.getByText('06:12', { exact: true })).toBeVisible()
@@ -335,6 +336,7 @@ for (const ar of [false, true]) {
       )
       await page.reload()
       await expect(picker).toHaveValue('2020-01-01')
+      await expect(laterDayBar.getByText('00:01', { exact: true })).toBeVisible()
       await chart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       await chart.screenshot({ path: testInfo.outputPath('attendance-recording-time.png') })
       await picker.selectOption('2020-01-02')
