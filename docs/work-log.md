@@ -3577,8 +3577,18 @@ A repeat measured desktop p95 at 72.3 ms before and 58.6 ms after. Mobile p95 va
 
 After the Docker and browser workloads finished, two phone runs used opposite build orders. Their p50 pairs were 108.6 to 108.3 ms and 91.0 to 94.1 ms. The p95 pairs rose from 252.7 to 335.8 ms and 224.2 to 266.1 ms when rendering broad result sets. Direct matcher timings repeated the improvement. The fourth-choice result returned first in all candidate runs. `bun run verify:release` passed with 363 browser tests and nine skips. The committed candidate passed all 11 Docker smoke stages. The full baseline includes two Arabic PDF filename failures and a final live-checkout fingerprint mismatch because the implementation was in progress while it ran from its captured source snapshot.
 
+## 2026-12-02 08:24 Asia/Damascus (UTC+03:00) - Add students from attendance
+
+The owner asked to register a new arrival while taking attendance. The **Add student** icon on today's open course session opens the usual administrator form. Saving creates the active student and course enrollment, appends a Present mark for the selected date, and returns to the same attendance view. The Rust API commits those changes together and reuses the event identity on retry. The database schema is unchanged.
+
+`bun run verify:release` passed with 361 browser tests and nine skips. The new flow passed on desktop and a 320px phone viewport in English and Arabic. Five Rust parity and transport checks passed on disposable PostgreSQL. They covered Teacher denial, rollback, concurrent duplicate submissions and replay after a later edit. A local Chromium run against the production frontend and Rust server also dropped the first save response, retried and read back one Present mark after reload. Authenticated write checks used synthetic local accounts.
+
+After integrating the latest `main`, all 24 focused attendance and student search browser checks passed on desktop and emulated mobile.
+
 ## 2026-12-02 08:49 Asia/Damascus (UTC+03:00) - Share what student search learns
 
 The owner asked for choices made offline to improve searches for other staff, including on their first visit. The device keeps personal learning available immediately and queues new choices for sync. The private endpoint accepts normalized query digests and selected student IDs from staff. One current choice per account and query limits repeated votes. Expired and withdrawn grants stop contributing. The browser prefetches shared hints and keeps a short offline copy. These hints can promote an existing match while exact names and a staff member's own choices keep priority.
 
 Eight focused browser cases passed across desktop English and 320px Arabic. A choice survived offline reload, produced the same upload after a lost reply, and helped a different signed-in account in a fresh browser. The recipient retained the shared ranking after an offline reload. Both Rust parity cases passed on a disposable migrated Postgres instance. They covered role and origin denial, replay, stale votes and removal of a revoked contributor. The production database requires migration 036 through private Railway access before rollout.
+
+After integrating current `main`, the 22 focused search, notebook, offline attendance and quick registration browser cases passed. The older notebook fixtures now serve the search feedback endpoint while preserving their existing checks.

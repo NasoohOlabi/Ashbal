@@ -106,6 +106,10 @@ test('the full roster, attendance, notes and profile edits survive a cold offlin
     if (path === '/api/device-accounts') return route.fulfill({ json: { accounts: [] } })
     expect(route.request().headers()['x-user-id']).toBe(accountId)
     if (path === '/api/me') return route.fulfill({ json: { account: teacher, teacher } })
+    if (path === '/api/student-search')
+      return route.fulfill({
+        json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
+      })
     if (path === '/api/notebook')
       return route.fulfill({
         json: {

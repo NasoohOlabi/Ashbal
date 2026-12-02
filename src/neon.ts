@@ -159,6 +159,7 @@ export async function request(
     if (
       (endpoint === '/api/admin/students' ||
         endpoint === '/api/admin/students/enroll' ||
+        endpoint === '/api/admin/students/attendance' ||
         endpoint === '/api/admin/accounts/invite') &&
       (response.status === 400 || response.status === 409)
     ) {

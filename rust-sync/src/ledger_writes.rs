@@ -151,6 +151,15 @@ pub(crate) async fn insert(
         .await?)
 }
 
+pub(crate) async fn same_stored_event(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    event: &Value,
+    payload: &Value,
+) -> Result<bool, Error> {
+    same_event(tx, grant, event, payload, true, None).await
+}
+
 async fn same_event(
     tx: &Transaction<'_>,
     grant: &Grant,

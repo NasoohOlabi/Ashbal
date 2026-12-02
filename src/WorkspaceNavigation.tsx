@@ -50,6 +50,7 @@ export function WorkspaceNavigation({
   const query = useQueryState()
   const ar = language === 'ar'
   const points = query.view === 'points'
+  const addAttendanceStudent = query.view === 'add-attendance-student'
   const roster = query.view === 'notebook' && query.tab === 'roster'
   const generalCourse = points
     ? { id: 'all', name: ar ? 'كل النقاط' : 'All points' }
@@ -59,6 +60,7 @@ export function WorkspaceNavigation({
   const notebookCourse =
     query.view === 'notebook' ||
     query.view === 'qr-scanner' ||
+    addAttendanceStudent ||
     query.view === 'history' ||
     query.view === 'student' ||
     query.view === 'memorization' ||
@@ -81,6 +83,7 @@ export function WorkspaceNavigation({
   const notebookActive =
     query.view === 'notebook' ||
     query.view === 'qr-scanner' ||
+    addAttendanceStudent ||
     (studentSubview && !query.courseView) ||
     (memorization && !courseMemorization)
   const courseNumber = courseName?.match(

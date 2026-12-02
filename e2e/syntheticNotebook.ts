@@ -132,6 +132,10 @@ export async function mockSyntheticNotebook(
         return route.fulfill({ json: { accounts: [] } })
       case '/api/me':
         return route.fulfill({ json: { account: teacher } })
+      case '/api/student-search':
+        return route.fulfill({
+          json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
+        })
       case '/api/admin':
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
       case '/api/dawn-attendance':
