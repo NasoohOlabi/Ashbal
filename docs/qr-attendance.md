@@ -12,7 +12,7 @@ In **Attendance**, select an open course and the session date, then select the *
 
 For self-checkout, use today's Damascus session date and choose **Set up self-checkout**. Open `/attendance-station` on the same origin in a signed-out browser profile. Enter the setup code and start the camera. Students show their card and wait for the confirmation. Mounted results omit student names. Use **End station** in the staff scanner to revoke the station. Access also expires with the originating session or grant, after four hours, or at Damascus midnight, whichever comes first.
 
-On devices and browsers that support web vibration, the handheld scanner and self-checkout station give a short pulse when a scan records a new Present mark. Every scan still shows its result on screen.
+Align the card inside the green guide. On devices and browsers that support web vibration, the handheld scanner and self-checkout station give one 250 ms pulse when a scan records a new Present mark. Every scan still shows its result on screen.
 
 ## Local development
 
