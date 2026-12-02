@@ -1681,5 +1681,81 @@
     "inputSchema": { "type": "object", "properties": {} },
     "annotations": { "readOnlyHint": true },
     "execution": { "taskSupport": "forbidden" }
+  },
+  "list_student_flags": {
+    "name": "list_student_flags",
+    "description": "List administrator flags on roster students. Filter by student, flag, or both. Labels are trimmed and matched case-sensitively. Results are ordered by flag, then student, and hasMore is true when another page exists.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "studentId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "flag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Label with surrounding spaces removed. Empty labels and control characters are rejected. Matching is case-sensitive."
+        },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 250, "default": 100 },
+        "offset": { "type": "integer", "minimum": 0, "default": 0 }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": { "readOnlyHint": true },
+    "execution": { "taskSupport": "forbidden" }
+  },
+  "set_student_flag": {
+    "name": "set_student_flag",
+    "description": "Add or remove one flag for 1 to 1,000 students, including inactive students. present true adds the flag and present false removes it. An unknown student rejects the whole batch. changed is the number of rows inserted or deleted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "flag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Label with surrounding spaces removed. Empty labels and control characters are rejected. Matching is case-sensitive."
+        },
+        "studentIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "present": { "type": "boolean" }
+      },
+      "required": ["flag", "studentIds", "present"],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": { "taskSupport": "forbidden" }
+  },
+  "clear_student_flag": {
+    "name": "clear_student_flag",
+    "description": "Remove one flag from every student who has it. changed is the number of rows deleted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "flag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Label with surrounding spaces removed. Empty labels and control characters are rejected. Matching is case-sensitive."
+        }
+      },
+      "required": ["flag"],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": { "taskSupport": "forbidden" }
   }
 }

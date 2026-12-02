@@ -10,12 +10,12 @@ const url = process.env.TEST_STUDENT_TRANSFER_DATABASE_URL
 const integration = url ? test : test.skip
 
 integration(
-  'versioned backups round-trip domain records, receipts and edit versions',
+  'versioned backups round-trip domain records, receipts, edit versions and student flags',
   async () => {
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
     const names = Array.from(
-      { length: 20 },
+      { length: 21 },
       () => `transfer_${crypto.randomUUID().replaceAll('-', '')}`,
     )
     const pools: Pool[] = []
@@ -272,6 +272,19 @@ integration(
       await source.query('UPDATE students SET father_name = $2 WHERE id = $1', [student, 'Parent'])
       run('compare', files[17], urls[0], false)
       run('export', files[18], urls[0])
+      await source.query('CREATE TABLE public.student_flags (flag text NOT NULL)')
+      run('compare', files[18], urls[0], false)
+      await source.query('DROP TABLE public.student_flags')
+      await migrate(source, 'neon/037-student-flags.sql')
+      run('compare', files[18], urls[0])
+      const flag = 'بطاقة مطبوعة'
+      await source.query('INSERT INTO student_flags (flag, student_id) VALUES ($1, $2), ($1, $3)', [
+        flag,
+        student,
+        unassigned,
+      ])
+      run('compare', files[18], urls[0], false)
+      run('export', files[19], urls[0])
       for (let index = 0; index < targets.length; index++) {
         await migrate(targets[index], 'neon/003-courses.sql')
         await migrate(targets[index], 'neon/004-student-names.sql')
@@ -327,6 +340,10 @@ integration(
           if (index === 18) run('import', files[index], urls[index + 1], false)
           await migrate(targets[index], 'neon/035-student-father-name.sql')
         }
+        if (index >= 18) {
+          if (index === 19) run('import', files[index], urls[index + 1], false)
+          await migrate(targets[index], 'neon/037-student-flags.sql')
+        }
         run('import', files[index], urls[index + 1])
         run('compare', files[index], urls[index + 1])
       }
@@ -338,7 +355,14 @@ integration(
                 .version,
           ),
         ),
-      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
+      ).toEqual(Array.from({ length: 20 }, (_, index) => index + 1))
+      const flags = async (pool: Pool) =>
+        (await pool.query('SELECT flag, student_id FROM student_flags ORDER BY student_id')).rows
+      expect(await flags(targets[18])).toEqual([])
+      expect(await flags(targets[19])).toEqual(
+        [student, unassigned].sort().map((student_id) => ({ flag, student_id })),
+      )
+      run('compare', files[18], urls[20], false)
       const fatherName = async (pool: Pool) =>
         (await pool.query('SELECT father_name FROM students WHERE id = $1', [student])).rows[0]
       expect(await fatherName(targets[17])).toEqual({ father_name: null })

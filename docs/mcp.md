@@ -38,6 +38,16 @@ For example, ask “Who still needs attendance for this course on November 21?�
 
 Use the browser for device account switching, password entry, appearance, installation, sharing and unsent offline drafts. The original direct-client tools `update_invitation_profile` and `reset_account_password` still accept explicitly supplied credentials for trusted programmatic clients. Use the private browser links for interactive password changes.
 
+## Student flags
+
+Administrators can attach named labels to any roster student, including inactive students. A flag is a case-sensitive label of 1–100 characters. The server trims surrounding whitespace and rejects control characters in the label. Flags stay in place until an administrator removes them.
+
+- Use `list_student_flags` with an optional `studentId`, `flag`, or both. Results contain `{ studentId, flag }` pairs and `hasMore` for paging with `limit` and `offset`.
+- Use `set_student_flag` with `flag`, 1–1,000 distinct `studentIds`, and `present: true` to add it or `present: false` to remove it. Resolve names with `find_students` before submitting IDs. An unknown ID rejects the entire batch. Repeating a completed batch returns zero changes.
+- Use `clear_student_flag` with a flag name to remove that label from every student who has it. Both write tools return the number of student records changed.
+
+Listing requires `mcp:read`. Changing flags requires both `mcp:read` and `mcp:write`. Administrators manage flags through MCP, separately from student profiles, attendance and notes.
+
 ## Private invitation messages
 
 Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Ashbal link returned by the tool. On your phone or desktop browser, sign in as the same Ashbal administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only a link and its reference. Ashbal delivers the message directly to your signed-in browser.

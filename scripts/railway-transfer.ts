@@ -55,6 +55,10 @@ const gradeReceiptTable = {
   name: 'public.grade_sync_receipts',
   columns: ['request_id', 'fingerprint'],
 } as const
+const studentFlagTable = {
+  name: 'public.student_flags',
+  columns: ['flag', 'student_id'],
+} as const
 const materialReceiptColumns = ['folder_received_on', 'quran_juz_received_on']
 const qrColumns = ['qr_token', 'qr_revision', 'qr_rotation_id', 'qr_rotation_previous']
 type Version = Backup['version']
@@ -65,6 +69,7 @@ function tablesFor(version: Version) {
     ...courseTables,
     baseTables[baseTables.length - 1],
     ...(version >= 14 ? [gradeReceiptTable] : []),
+    ...(version >= 20 ? [studentFlagTable] : []),
   ]
 }
 function columnsFor(
@@ -129,6 +134,7 @@ const backupSchema = z.strictObject({
     z.literal(17),
     z.literal(18),
     z.literal(19),
+    z.literal(20),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -252,6 +258,9 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND ((column_name='qr_token' AND data_type='text' AND is_nullable='YES') OR (column_name='qr_revision' AND data_type='bigint' AND is_nullable='NO' AND column_default='0') OR (column_name='qr_rotation_id' AND data_type='uuid' AND is_nullable='YES') OR (column_name='qr_rotation_previous' AND data_type='bigint' AND is_nullable='YES'))) AS qr_fields,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND column_name = 'father_name') AS father_name_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND column_name = 'father_name' AND data_type='text' AND is_nullable='YES' AND column_default IS NULL) AS father_name_field,
+    to_regclass('public.student_flags') IS NOT NULL AS student_flags,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'student_flags') AS student_flag_columns,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'student_flags' AND is_nullable = 'NO' AND column_default IS NULL AND ((column_name = 'flag' AND data_type = 'text') OR (column_name = 'student_id' AND data_type = 'uuid'))) AS student_flag_fields,
     to_regclass('public.grade_sync_receipts') IS NOT NULL AS grade_receipts,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'grade_sync_receipts') AS grade_receipt_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'grade_sync_receipts' AND is_nullable = 'NO' AND ((column_name = 'request_id' AND data_type = 'uuid') OR (column_name = 'fingerprint' AND data_type = 'text'))) AS grade_receipt_fields,
@@ -295,6 +304,9 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     qr_fields,
     father_name_column,
     father_name_field,
+    student_flags,
+    student_flag_columns,
+    student_flag_fields,
     grade_receipts,
     grade_receipt_columns,
     grade_receipt_fields,
@@ -332,6 +344,9 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       qr_fields: z.number(),
       father_name_column: z.number(),
       father_name_field: z.number(),
+      student_flags: z.boolean(),
+      student_flag_columns: z.number(),
+      student_flag_fields: z.number(),
       grade_receipts: z.boolean(),
       grade_receipt_columns: z.number(),
       grade_receipt_fields: z.number(),
@@ -417,9 +432,17 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     throw new Error('Incomplete QR identity migration')
   if (father_name_column !== father_name_field || (father_name_column && !qr_columns))
     throw new Error('Incomplete student father name migration')
+  if (
+    student_flags &&
+    (student_flag_columns !== studentFlagTable.columns.length ||
+      student_flag_fields !== studentFlagTable.columns.length ||
+      !father_name_column)
+  )
+    throw new Error('Incomplete student flag migration')
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
+    if (student_flags) return 20
     if (father_name_column) return 19
     if (qr_columns) return 18
     if (enrollment_mode) return 17
@@ -620,6 +643,10 @@ async function main() {
       if (backup.version < 19 && targetVersion >= 19) {
         const names = await db.query('SELECT 1 FROM students WHERE father_name IS NOT NULL LIMIT 1')
         if (names.rowCount) throw new Error('Legacy backup cannot represent student father names')
+      }
+      if (backup.version < 20 && targetVersion >= 20) {
+        const flags = await db.query('SELECT 1 FROM public.student_flags LIMIT 1')
+        if (flags.rowCount) throw new Error('Legacy backup cannot represent student flags')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {
