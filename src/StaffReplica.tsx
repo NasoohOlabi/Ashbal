@@ -4,6 +4,7 @@ import type { CachedAccess } from './offlineAccess'
 import type { NotebookFocus } from './neon'
 import { useLanguage } from './useLanguage'
 import { useLedger } from './useLedger'
+import { useStudentSearchSync } from './useStudentSearchLearning'
 import { useWorkspaceToastManager } from './useWorkspaceToast'
 
 import { openStaffChanges, StaffLedgerContext } from './staffReplicaContext'
@@ -23,6 +24,7 @@ export function StaffReplicaProvider({
 }) {
   const [started, setStarted] = useState(notebookView)
   const ledger = useLedger(neon, cached?.offline ?? false, started || notebookView, focus)
+  useStudentSearchSync(neon.teacher.canRead ? neon.userId : '')
   const { language } = useLanguage()
   const { show, dismiss } = useWorkspaceToastManager()
   const hasOnlinePending = !ledger.offline && ledger.offlinePendingCount > 0

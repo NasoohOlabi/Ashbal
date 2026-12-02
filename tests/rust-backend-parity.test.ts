@@ -25,6 +25,7 @@ parity(
     const adminId = uuid()
     const studentId = uuid()
     const historicalId = uuid()
+    const searchAlternate = uuid()
     const courseIds = Array.from({ length: 3 }, uuid)
     const enrollmentIds = Array.from({ length: 3 }, uuid)
     const publicCourseId = uuid()
@@ -158,6 +159,61 @@ parity(
       const teacher = await signIn('+12025550181', users[0])
       const admin = await signIn('+12025550182', users[1])
       const student = await signIn('+12025550183', users[2])
+      const search = `${rust.origin}/api/student-search`
+      const queryHash = createHash('sha256').update(`synthetic-search-${trace}`).digest('hex')
+      const vote = { queryHash, studentId, observedAt: Date.now() }
+      const submit = (headers: typeof teacher, votes: unknown) =>
+        fetch(search, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ votes }),
+        })
+      const hintSchema = z.object({
+        hints: z.array(
+          z.strictObject({
+            queryHash: z.string(),
+            studentId: z.uuid(),
+            weight: z.number().gt(0).max(1),
+          }),
+        ),
+      })
+      const sharedHints = async () => {
+        const response = await fetch(search, { headers: admin })
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toContain('no-store')
+        return hintSchema
+          .parse(await response.json())
+          .hints.filter((hint) => hint.queryHash === queryHash)
+      }
+      expect((await fetch(search)).status).toBe(401)
+      expect((await fetch(search, { headers: student })).status).toBe(403)
+      expect((await submit(student, [vote])).status).toBe(403)
+      expect((await submit({ ...teacher, origin: 'https://foreign.invalid' }, [vote])).status).toBe(
+        403,
+      )
+      expect((await submit(teacher, [{ ...vote, queryHash: 'raw name' }])).status).toBe(400)
+      expect(await sharedHints()).toEqual([])
+
+      const firstVote = await submit(teacher, [vote, { ...vote, studentId: uuid() }])
+      expect(firstVote.status).toBe(200)
+      expect(await firstVote.json()).toEqual({ accepted: true })
+      const learned = await sharedHints()
+      expect(learned).toEqual([{ queryHash, studentId, weight: expect.any(Number) }])
+      expect((await submit(teacher, [vote])).status).toBe(200)
+      expect(await sharedHints()).toEqual(learned)
+      await pool.query("INSERT INTO students (id,name) VALUES ($1,'Synthetic search alternate')", [
+        searchAlternate,
+      ])
+      const later = { ...vote, studentId: searchAlternate, observedAt: vote.observedAt + 1 }
+      expect((await submit(teacher, [later])).status).toBe(200)
+      expect((await submit(teacher, [vote])).status).toBe(200)
+      expect(await sharedHints()).toEqual([
+        { queryHash, studentId: searchAlternate, weight: learned[0].weight },
+      ])
+      await pool.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [users[0]])
+      expect(await sharedHints()).toEqual([])
+      await pool.query('UPDATE app_accounts SET active = true WHERE auth_user_id = $1', [users[0]])
+      await pool.query('DELETE FROM students WHERE id = $1', [searchAlternate])
       const namedRace = `${rust.origin}/api/dawn-attendance`
       const dawnReport = `${rust.origin}/api/dawn-report`
       expect((await fetch(namedRace)).status).toBe(401)
@@ -1134,7 +1190,7 @@ parity(
         [...courseIds, publicCourseId],
       ])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
-        [studentId, historicalId, ...journeyStudents, ...nameChecks],
+        [studentId, historicalId, searchAlternate, ...journeyStudents, ...nameChecks],
       ])
       await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
         [teacherId, adminId],
