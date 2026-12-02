@@ -64,7 +64,7 @@ Choose the course and date in **Attendance**, then select the **QR** sub-tab. Ch
 
 Choose **Set up self-checkout** and enter the setup code in a signed-out browser at `/attendance-station`. Check the fixed course and date, Front default, and generic results without student names. Check invalid and consumed codes, remote End, independent browser profiles, network and permission failures, and manual resume after backgrounding. Use English and Arabic at 320px and on desktop. A synthetic video stream can prove decoding and persistence. Test physical cameras and printed cards separately.
 
-Verify a short vibration request after a scan saves a new Present mark. An already marked card or a failed scan should give no pulse. On a browser without the Vibration API, verify that the confirmation still appears. Test the physical pulse on a supported phone separately.
+Check that the camera guide is green in both themes and verify a single 250 ms vibration request after a scan saves a new Present mark. An already marked card or a failed scan should give no pulse. On a browser without the Vibration API, verify that the confirmation still appears. Test the physical pulse on a supported phone separately.
 
 ## Offline attendance
 

@@ -216,6 +216,7 @@ for (const { language, theme } of [
     await page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' }).click()
 
     const camera = page.locator('.qr-camera')
+    await expect(camera.locator('.qr-camera-guide')).toHaveCSS('border-color', 'rgb(74, 222, 128)')
     const video = camera.locator('video')
     const cameraLabel = () =>
       video.evaluate((element) => {
@@ -296,7 +297,7 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
 
   await expect(status).toHaveText('Present saved · Omar', { timeout: 10000 })
   const body = page.locator('body')
-  await expect(body).toHaveAttribute('data-qr-pulses', '100')
+  await expect(body).toHaveAttribute('data-qr-pulses', '250')
   expect(session.scans).toEqual([{ sequence: 1, qr: qrPayload }])
 
   session.setOutcome('already_present')
@@ -304,14 +305,14 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
   await showCard(page)
   await expect(status).toHaveText('Already present · Omar', { timeout: 10000 })
   expect(session.scans.map((scan) => scan.sequence)).toEqual([1, 2])
-  await expect(body).toHaveAttribute('data-qr-pulses', '100')
+  await expect(body).toHaveAttribute('data-qr-pulses', '250')
 
   session.setOutcome('fail')
   await removeCard(page, status)
   await showCard(page)
   await expect(status).toHaveText('Connection lost. Ask staff or retry.', { timeout: 10000 })
   expect(session.scans.map((scan) => scan.sequence)).toEqual([1, 2, 3, 3])
-  await expect(body).toHaveAttribute('data-qr-pulses', '100')
+  await expect(body).toHaveAttribute('data-qr-pulses', '250')
   await expect(page.locator('.qr-camera')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
   expect(errors).toEqual([])

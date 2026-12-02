@@ -141,7 +141,10 @@
   position: absolute;
   width: min(45%, 14rem);
   aspect-ratio: 1;
-  border: 3px solid #ebd79c;
+  border: 3px solid #4ade80;
+  box-shadow:
+    0 0 0 1px #14532d,
+    inset 0 0 0 1px #14532d;
   border-radius: 0.5rem;
   pointer-events: none;
 }

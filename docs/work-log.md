@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-02 14:23 Asia/Damascus (UTC+03:00) - Make QR scan feedback easier to see and feel
+
+Changed the camera guide to bright green with a dark edge and increased the single saved-mark vibration request from 100 to 250 ms. The device controls vibration intensity.
+
+All 12 QR camera tests passed on desktop and emulated mobile Chromium. They checked the green outline in both languages and themes, the longer pulse on a saved mark, and continued silence for duplicate and failed scans. Physical vibration was untested.
+
 ## 2026-12-02 12:59 Asia/Damascus (UTC+03:00) - Confirm QR attendance with vibration
 
 Handheld and self-checkout scanners request one 100 ms pulse when the server confirms a new Present mark. Duplicate or failed scans give no pulse. On browsers without vibration support, the on-screen confirmation still appears.
