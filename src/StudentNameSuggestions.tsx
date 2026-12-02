@@ -17,6 +17,7 @@ type Suggestion = z.infer<typeof suggestionsResponse>['suggestions'][number]
 export function useStudentNameSuggestions(
   userId: string,
   editField: RefObject<HTMLInputElement | null>,
+  timeoutMs = 3000,
 ) {
   const { language } = useLanguage()
   const ar = language === 'ar'
@@ -37,7 +38,7 @@ export function useStudentNameSuggestions(
     setChecking(true)
     let suggestions: Suggestion[] = []
     try {
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(3000)])
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])
       const value = await request(
         '/api/student/name-suggestions',
         userId,

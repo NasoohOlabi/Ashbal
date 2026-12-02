@@ -280,7 +280,7 @@ test('inactive-only matches are visible before attendance adds and marks a stude
   expect(added).toBe(1)
 })
 
-test('teacher rename requires confirmation and retains the original profile until approved', async ({
+test('teacher rename holds a duplicate for explicit review after sync', async ({
   page,
 }, testInfo) => {
   const ar = testInfo.project.name === 'mobile'
@@ -300,6 +300,7 @@ test('teacher rename requires confirmation and retains the original profile unti
   const [existing, editing] = students
   students[2].active = false
   const submitted: string[] = []
+  const releaseDuplicate = Promise.withResolvers<void>()
   let lookups = 0
   await page.route('**/api/student/name-suggestions', (route) => {
     lookups++
@@ -317,13 +318,14 @@ test('teacher rename requires confirmation and retains the original profile unti
     location: null,
     birthYear: null,
   }
-  await page.route('**/api/student/sync', (route) => {
+  await page.route('**/api/student/sync', async (route) => {
     const { operation } = offlineStudentSyncSchema.parse(route.request().postDataJSON())
     if (operation.kind !== 'profile-v1') throw new Error('Expected profile edit')
     submitted.push(operation.id)
     if (operation.changes.firstName)
       expect(operation.changes).toMatchObject({ firstName: 'احمد', lastName: 'علي' })
-    if (operation.changes.firstName && !operation.allowDuplicate)
+    if (operation.changes.firstName && !operation.allowDuplicate) {
+      if (ar) await releaseDuplicate.promise
       return route.fulfill({
         status: 409,
         json: {
@@ -343,6 +345,7 @@ test('teacher rename requires confirmation and retains the original profile unti
           ],
         },
       })
+    }
     expect(operation.expected).toMatchObject(
       Object.fromEntries(
         profileFields
@@ -366,10 +369,15 @@ test('teacher rename requires confirmation and retains the original profile unti
   const confirm = form.getByRole('button', {
     name: ar ? 'حفظ الاسم رغم التطابق' : 'Save name anyway',
   })
-  await expect(confirm).toBeVisible()
-  await expect(page.locator('.student-detail-name')).toHaveText('Zayd Ali')
-  expect(submitted).toHaveLength(1)
   if (ar) {
+    try {
+      await expect(form).toHaveCount(0, { timeout: 1000 })
+      await expect(page.locator('.student-detail-name')).toHaveText('احمد علي')
+    } finally {
+      releaseDuplicate.resolve()
+    }
+    await expect(page.locator('.student-detail-name')).toHaveText('Zayd Ali')
+    expect(submitted).toHaveLength(1)
     await page.reload()
     await page.getByRole('button', { name: 'تعديل الطالب' }).click()
     await form.getByLabel('المنطقة').fill('Newer draft')
@@ -381,7 +389,12 @@ test('teacher rename requires confirmation and retains the original profile unti
     await page.getByRole('button', { name: 'حفظ الاسم رغم التطابق' }).click()
     await expect(page.getByText('لا توجد تغييرات بانتظار المزامنة.')).toBeVisible()
     await page.goto(`/?page=app&view=student&student=${editing.studentId}`)
-  } else await confirm.click()
+  } else {
+    await expect(confirm).toBeVisible()
+    await expect(page.locator('.student-detail-name')).toHaveText('Zayd Ali')
+    expect(submitted).toHaveLength(1)
+    await confirm.click()
+  }
   await expect(form).toHaveCount(0)
   await expect(page.locator('.student-detail-name')).toHaveText('احمد علي')
   if (ar) await expect(page.getByText('Newer draft', { exact: true })).toBeVisible()

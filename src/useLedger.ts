@@ -915,13 +915,23 @@ export function useLedger(
       if (
         operation &&
         connected.current &&
-        changed.some(
-          (field) => field === 'firstName' || field === 'lastName' || field === 'birthYear',
-        )
+        navigator.onLine &&
+        changed.some((field) => field === 'firstName' || field === 'lastName')
       ) {
-        await syncInFlight.current
-        await drain()
-        if (isCurrent()) {
+        // Show a prompt on a fast response. A late conflict stays in My changes.
+        const sync = async () => {
+          await syncInFlight.current
+          if (isCurrent()) await drain()
+          return true
+        }
+        let timer: number | undefined
+        const settled = await Promise.race([
+          sync(),
+          new Promise<false>((resolve) => {
+            timer = window.setTimeout(() => resolve(false), 350)
+          }),
+        ]).finally(() => window.clearTimeout(timer))
+        if (settled && isCurrent()) {
           const item = (await listPendingStudent(neonUserId)).find(
             ({ operation: pending }) =>
               pending.kind === 'profile-v1' && pending.id === operation.id,

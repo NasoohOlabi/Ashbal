@@ -2648,7 +2648,8 @@ function TeacherStudentForm({
   const { language } = useLanguage()
   const ar = language === 'ar'
   const firstNameField = useRef<HTMLInputElement>(null)
-  const suggestions = useStudentNameSuggestions(userId, firstNameField)
+  // Keep the advisory lookup from delaying an offline-capable profile save on a slow link.
+  const suggestions = useStudentNameSuggestions(userId, firstNameField, 250)
   const [expected] = useState(() => ({
     firstName: student.firstName ?? student.name,
     lastName: student.lastName ?? '',
