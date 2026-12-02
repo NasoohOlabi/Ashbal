@@ -3720,3 +3720,9 @@ At 21:05 Asia/Damascus, the release audit exposed missing offline coverage. The 
 ## 2026-12-02 20:52 Asia/Damascus (UTC+03:00) - Reconcile QR stations with landscape
 
 Merged the landscape layout from main, preserving both work-log entries. All 25 focused QR and landscape browser cases passed, including setup QR decoding and independent switches in both languages. The previous CI run found that the parity test deleted its course before cleaning up the new station rows. The test now clears all QR sessions belonging to that synthetic course first.
+
+## 2026-12-02 22:14 Asia/Damascus (UTC+03:00) - Remove sideways scrolling from attendance charts
+
+The owner reported that the Course Summary charts hid bars off the side of a 360 px phone. The date and recording-time charts now wrap into rows with a single scale per chart. Each minute and date stays readable, including the highlighted date for retrospective marks. On phones the bars use a shorter plot area to keep wrapped sessions compact.
+
+A 12-minute synthetic fixture reproduced the clipped labels before the fix. All 22 focused online cases and six offline Course Summary cases passed afterward. Coverage included 320 and 360 px phone layouts, desktop, and 800 × 360 Android landscape in English and Arabic. Railway rollout and the check against production assets are tracked in the delivery PR.

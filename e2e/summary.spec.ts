@@ -1,11 +1,25 @@
 import { offlineCheckpoint } from './offlineCheckpoint'
 import { clickAccountAction } from './profileActions'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { unzipSync } from 'fflate'
 
 test.use({ trace: 'off' })
+
+async function expectChartLabelsToFit(chart: Locator) {
+  await expect
+    .poll(() =>
+      chart.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect()
+        return [...element.querySelectorAll('time')].every((label) => {
+          const labelBox = label.getBoundingClientRect()
+          return labelBox.left >= left - 1 && labelBox.right <= right + 1
+        })
+      }),
+    )
+    .toBe(true)
+}
 
 async function expectSummaryLayout(page: Page, ar: boolean, wide: boolean) {
   const sessions = await page
@@ -179,6 +193,26 @@ async function openSummary(
         event(id * 10 + 1, mark(studentId, enrollmentId, id === 3 ? 'absent' : null), laterDay),
       )
     }
+    for (let index = 0; index < 12; index++) {
+      const suffix = String(100 + index).padStart(12, '0')
+      const studentId = `20000000-0000-4000-8000-${suffix}`
+      const enrollmentId = `40000000-0000-4000-8000-${suffix}`
+      students.push({
+        kind: 'student',
+        studentId,
+        name: `Synthetic peer ${index}`,
+        group: 'A',
+        active: true,
+      })
+      enrollments.push({ ...enrollments[1], id: enrollmentId, studentId })
+      events.push(
+        event(
+          100 + index,
+          { ...mark(studentId, enrollmentId, 'present'), date: '2021-01-06' },
+          index === 11 ? '2021-01-06T22:41:00Z' : `2021-01-06T07:${30 + index}:00Z`,
+        ),
+      )
+    }
   }
   if (role === 'teacher') {
     for (let i = 3; i <= 24; i++) {
@@ -345,6 +379,21 @@ for (const ar of [false, true]) {
       await expect(page).toHaveURL(new RegExp(`course=${courseB}`))
       await expect(picker).toHaveValue('2021-01-06')
       await expect(chart.getByText('06:12', { exact: true })).toHaveCount(0)
+      await expect(bars).toHaveCount(12)
+      await expect(bars.last().getByText('2021-01-07', { exact: true })).toBeVisible()
+      await expectChartLabelsToFit(chart)
+      if (testInfo.project.name === 'mobile') {
+        const first = await bars.first().boundingBox()
+        const last = await bars.last().boundingBox()
+        if (!first || !last) throw new Error('Expected the first and last recording minutes')
+        expect(last.y).toBeGreaterThan(first.y)
+        await page.setViewportSize({ width: 360, height: 800 })
+        await expectChartLabelsToFit(chart)
+      }
+      await chart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await chart.screenshot({
+        path: testInfo.outputPath('attendance-recording-time-many-bars.png'),
+      })
     })
   }
 
@@ -511,12 +560,12 @@ test(
     await expect(trend.locator('time')).toHaveCount(6)
     await expect(trend.locator('time').first()).toHaveAttribute('datetime', '2021-01-01')
     await expect(trend.locator('time').last()).toHaveAttribute('datetime', '2021-01-06')
+    await expectChartLabelsToFit(trend)
     if (!wide) {
-      expect(
-        await trend
-          .locator('[tabindex="0"]')
-          .evaluate((scroll) => scroll.scrollWidth > scroll.clientWidth),
-      ).toBe(true)
+      const first = await trend.locator('time').first().boundingBox()
+      const last = await trend.locator('time').last().boundingBox()
+      if (!first || !last) throw new Error('Expected the first and last trend dates')
+      expect(last.y).toBeGreaterThan(first.y)
       await trend.locator('time').last().scrollIntoViewIfNeeded()
       await expect(trend.locator('time').last()).toBeInViewport()
     }
