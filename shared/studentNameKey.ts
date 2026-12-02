@@ -1,4 +1,4 @@
-import rules from '../rust-common/student-name-rules.json'
+import rules from '../rust-common/student-name-rules.json' with { type: 'json' }
 
 const replacements = new Map(Object.entries(rules.replace))
 const removed = new Set(rules.remove)
@@ -18,4 +18,8 @@ export function studentNameKeys(name: string, firstName?: string | null, lastNam
   return [...new Set([normalizeNameKey(name), first && last ? first + last : ''])]
     .filter(Boolean)
     .sort()
+}
+
+export function fatherNamesCompatible(leftKey: string, rightKey: string) {
+  return !leftKey || !rightKey || leftKey === rightKey
 }

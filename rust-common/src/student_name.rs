@@ -42,3 +42,62 @@ pub fn student_name_keys(display: &str, first: Option<&str>, last: Option<&str>)
     keys.dedup();
     keys
 }
+
+pub fn father_names_compatible(left_key: &str, right_key: &str) -> bool {
+    left_key.is_empty() || right_key.is_empty() || left_key == right_key
+}
+
+pub fn is_one_letter_apart(left: &str, right: &str) -> bool {
+    let left_length = left.chars().count();
+    let right_length = right.chars().count();
+    if left_length.abs_diff(right_length) > 1 {
+        return false;
+    }
+    let same_length = left_length == right_length;
+    let (short, long) = if left_length <= right_length {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    let mut short = short.chars();
+    let mut long = long.chars();
+    while let Some(letter) = short.next() {
+        let next = long.next();
+        if next != Some(letter) {
+            return next.is_some_and(char::is_alphabetic)
+                && (if same_length {
+                    letter.is_alphabetic()
+                } else {
+                    long.next() == Some(letter)
+                })
+                && short.eq(long);
+        }
+    }
+    long.next().is_some_and(char::is_alphabetic)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_single_unicode_insertion_deletion_or_substitution_is_a_near_match() {
+        for (one, other) in [
+            ("محمد التجريبي", "محمد السجريبي"),
+            ("محود خيالي", "محمود خيالي"),
+            ("أنس اختباري", "أنس ختباري"),
+            ("موس نهري", "موسى نهري"),
+            ("محمد عمر التجري", "محمد عمر التجربي"),
+            ("اختباري", "اختباريب"),
+        ] {
+            let one = normalize_name_key(one);
+            let other = normalize_name_key(other);
+            assert!(is_one_letter_apart(&one, &other));
+            assert!(is_one_letter_apart(&other, &one));
+        }
+        assert!(!is_one_letter_apart("عبدالله", "عبدالله"));
+        assert!(!is_one_letter_apart("محمد", "عمر"));
+        assert!(!is_one_letter_apart("محمد", "محمودا"));
+        assert!(!is_one_letter_apart("محمد2", "محمد3"));
+    }
+}

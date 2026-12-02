@@ -1,13 +1,14 @@
 use deadpool_postgres::Pool;
 use serde_json::{Value, json};
-use tokio_postgres::Transaction;
+use tokio_postgres::{IsolationLevel, Transaction};
 
 use crate::{
     access::{self, Grant},
     admin_accounts, auth_invitation_profile, auth_profile, catalog, catalog_legacy, ledger,
     ledger_writes,
     mcp_tools::{Access, EditVersion, Operation, ResponseMapping, Role, map_failure, map_success},
-    oauth, roster_admin, staff_reads, student_flags, student_writes, telegram_teacher,
+    oauth, roster_admin, staff_reads, student_duplicates, student_flags, student_writes,
+    telegram_teacher,
     writes::Error,
 };
 
@@ -29,14 +30,14 @@ impl Identity<'_> {
         matches!(self, Self::Telegram(_))
     }
 
-    async fn authorize(&self, tx: &Transaction<'_>) -> Result<Option<Grant>, Error> {
+    async fn authorize(&self, tx: &Transaction<'_>, lock: bool) -> Result<Option<Grant>, Error> {
         match self {
             Self::Telegram(credential) => Ok(telegram_teacher::authorize(tx, credential).await?),
             Self::OAuth(credential) => {
                 if !credential.still_active(tx).await? {
                     return Ok(None);
                 }
-                Ok(access::load(tx, self.subject()).await?)
+                Ok(access::load_with_lock(tx, self.subject(), lock).await?)
             }
         }
     }
@@ -60,7 +61,7 @@ pub(crate) async fn open(pool: &Pool, identity: Identity<'_>) -> Result<Option<S
         .await
         .map_err(|error| Error::Other(error.into()))?;
     let tx = db.transaction().await?;
-    let Some(grant) = identity.authorize(&tx).await? else {
+    let Some(grant) = identity.authorize(&tx, true).await? else {
         return Ok(None);
     };
     let year = tx
@@ -197,9 +198,18 @@ async fn execute(
         .get()
         .await
         .map_err(|error| Error::Other(error.into()))?;
-    let tx = db.transaction().await?;
     let subject = identity.subject();
     let path = operation.path;
+    let snapshot_read = path == student_duplicates::PATH && !identity.telegram();
+    let tx = if snapshot_read {
+        db.build_transaction()
+            .isolation_level(IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .await?
+    } else {
+        db.transaction().await?
+    };
     if path == "/api/me/invitation-profile" {
         tx.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))",
@@ -210,7 +220,10 @@ async fn execute(
     if admin_accounts::PATHS.contains(&path) {
         admin_accounts::lock_auth(&tx, path).await?;
     }
-    let grant = identity.authorize(&tx).await?.ok_or(Error::Forbidden)?;
+    let grant = identity
+        .authorize(&tx, !snapshot_read)
+        .await?
+        .ok_or(Error::Forbidden)?;
     let profile_pending = grant.requires_setup() && !identity.telegram();
     let staff = !grant.is_student() && !profile_pending;
     let admin = staff && grant.is_admin() && grant.can_read() && grant.can_write();
@@ -269,6 +282,18 @@ async fn execute(
         }
         ("GET", "/api/admin") if admin => {
             staff_reads::admin_board(&tx).await.map_err(Error::Other)?
+        }
+        ("GET", student_duplicates::PATH)
+            if !identity.telegram()
+                && staff
+                && grant.is_admin()
+                && grant.can_read()
+                && identity.has_scope("mcp:read") =>
+        {
+            let ResponseMapping::StudentDuplicates(page) = &operation.response else {
+                return Err(Error::Invalid);
+            };
+            student_duplicates::find(&tx, page).await?
         }
         ("GET", "/mcp/course-workflow" | "/mcp/course-report") if admin => {
             let snapshot = staff_reads::snapshot(&tx, &grant, true)

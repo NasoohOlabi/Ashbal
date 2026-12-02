@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 mod student_name;
-pub use student_name::{normalize_name_key, student_name_keys};
+pub use student_name::{
+    father_names_compatible, is_one_letter_apart, normalize_name_key, student_name_keys,
+};
 
 pub fn normalize_name(name: &str) -> String {
     let decomposed: String = name

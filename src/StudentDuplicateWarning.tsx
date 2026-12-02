@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import type { StudentDuplicateCandidate } from '../shared/neon'
-import { openChildView, queryHref } from './queryState'
+import { openChildView, queryHref, studentRecordView } from './queryState'
 import { useLanguage } from './useLanguage'
 
 export type StudentDuplicatePreview = Pick<
@@ -44,13 +44,7 @@ export function StudentDuplicateWarning({
       <ul className="grid gap-3 md:grid-cols-2">
         {candidates.map((candidate) => {
           const recordId = `${titleId}-${candidate.studentId}`
-          const destination = {
-            view: 'student',
-            student: candidate.studentId,
-            course: 'all',
-            courseView: '',
-            tab: 'roster',
-          }
+          const destination = studentRecordView(candidate.studentId)
           return (
             <li
               key={candidate.studentId}

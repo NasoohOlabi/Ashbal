@@ -42,6 +42,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/events/correct",
     "/api/attendance/sync",
     "/api/student/update",
+    "/api/student/name-suggestions",
     "/api/student/sync",
     "/api/admin/courses",
     "/api/admin/courses/settings",
@@ -958,6 +959,10 @@ async fn authorized(
                 "/api/student/update" => {
                     student_writes::apply(&tx, path, &grant, grant.can_read(), input).await?
                 }
+                "/api/student/name-suggestions" if grant.can_read() => {
+                    roster_admin::name_suggestions(&tx, &grant, &input).await?
+                }
+                "/api/student/name-suggestions" => return Err(Error::Forbidden),
                 "/api/student/sync" => {
                     let result = match input["operation"]["kind"].as_str() {
                         Some("note") => {

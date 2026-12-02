@@ -1,4 +1,4 @@
-import rules from '../rust-common/student-name-rules.json'
+import rules from '../rust-common/student-name-rules.json' with { type: 'json' }
 
 // Generate the immutable translation expression used by the stored Postgres keys.
 export function studentNameSql() {

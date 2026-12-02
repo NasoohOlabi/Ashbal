@@ -31,6 +31,7 @@ import {
   type StudentNameError,
   type StudentNameIssue,
 } from '../shared/neon'
+import { normalizeNameKey } from '../shared/studentNameKey'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import type { Profile } from './ProfileMenu'
@@ -43,8 +44,10 @@ import {
   hasActiveDuplicate,
   inactiveStudentMatches,
   studentNameErrorMessage,
+  type InactiveStudentMatches,
 } from './studentNameErrors'
-import { StudentDuplicateWarning, type StudentDuplicatePreview } from './StudentDuplicateWarning'
+import { StudentDuplicateWarning } from './StudentDuplicateWarning'
+import { useStudentNameSuggestions } from './StudentNameSuggestions'
 import type { CachedAccess } from './offlineAccess'
 import { useAdminBoardReplica } from './useRoleReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
@@ -282,32 +285,26 @@ export function AdminConsole({
         : []),
     ],
   )
-  function inactiveMatches(firstName: string, lastName: string, studentId: string | null) {
-    return inactiveStudentMatches(
-      board?.students ?? [],
-      firstName,
-      lastName,
-      studentId,
-      (student) => ({
-        studentId: student.studentId,
-        name: student.name,
-        active: student.active,
-        group: student.groupName || student.group,
-        teacher:
-          board?.teachers.find((teacher) => teacher.teacherId === student.teacherId)?.name ?? null,
-        fatherName: student.fatherName ?? null,
-        birthYear: student.birthYear,
-        enrollments: ledger.loaded
-          ? ledger.enrollments.flatMap((enrollment) => {
-              if (enrollment.studentId !== student.studentId) return []
-              const course = ledger.courses.find(({ id }) => id === enrollment.courseId)
-              return course
-                ? [{ courseId: course.id, name: course.name, active: enrollment.active }]
-                : []
-            })
-          : undefined,
-      }),
-    )
+  const inactiveMatches: InactiveStudentMatches = (name) => {
+    return inactiveStudentMatches(board?.students ?? [], name, (student) => ({
+      studentId: student.studentId,
+      name: student.name,
+      active: student.active,
+      group: student.groupName || student.group,
+      teacher:
+        board?.teachers.find((teacher) => teacher.teacherId === student.teacherId)?.name ?? null,
+      fatherName: student.fatherName ?? null,
+      birthYear: student.birthYear,
+      enrollments: ledger.loaded
+        ? ledger.enrollments.flatMap((enrollment) => {
+            if (enrollment.studentId !== student.studentId) return []
+            const course = ledger.courses.find(({ id }) => id === enrollment.courseId)
+            return course
+              ? [{ courseId: course.id, name: course.name, active: enrollment.active }]
+              : []
+          })
+        : undefined,
+    }))
   }
   async function save(
     path: string,
@@ -557,6 +554,7 @@ export function AdminConsole({
                 {(creating || activeEditing) && (
                   <StudentForm
                     key={activeEditing?.studentId ?? 'new'}
+                    userId={userId}
                     student={activeEditing ?? null}
                     inactiveMatches={inactiveMatches}
                     teachers={board.teachers}
@@ -1090,22 +1088,20 @@ function PasswordResetMessage({
 }
 
 function StudentForm({
+  userId,
   student,
   inactiveMatches,
   teachers,
-  busy,
+  busy: saving,
   ar,
   save,
   cancel,
   courseName,
   attendance,
 }: {
+  userId: string
   student: Student | null
-  inactiveMatches: (
-    firstName: string,
-    lastName: string,
-    studentId: string | null,
-  ) => StudentDuplicatePreview[]
+  inactiveMatches: InactiveStudentMatches
   teachers: Board['teachers']
   busy: boolean
   ar: boolean
@@ -1132,7 +1128,8 @@ function StudentForm({
   const lastNameInput = useRef<HTMLInputElement>(null)
   const fatherNameInput = useRef<HTMLInputElement>(null)
   const birthYearInput = useRef<HTMLInputElement>(null)
-  const showFather = Boolean(student || requirement)
+  const suggestions = useStudentNameSuggestions(userId, firstNameInput)
+  const busy = saving || suggestions.checking
   const needsLastName = !student || nameError === 'student_last_name_required'
   const needsYear = requirement === 'year'
   const group = student?.group ?? ''
@@ -1141,6 +1138,8 @@ function StudentForm({
   const [birthYear, setBirthYear] = useState(student?.birthYear?.toString() ?? '')
   const [teacherId, setTeacherId] = useState(student?.teacherId ?? '')
   const [active, setActive] = useState(student?.active ?? true)
+  const rename =
+    !student || firstName.trim() !== student.firstName || lastName.trim() !== student.lastName
   const submitDisabled = busy || attendance?.unavailable || attendance?.readOnly
   const firstNameInvalid = nameError === 'first_name_required' || nameError === 'name_length'
   const lastNameInvalid = nameError === 'student_last_name_required'
@@ -1180,8 +1179,8 @@ function StudentForm({
       setNameError('name_length')
       return
     }
-    const father = showFather ? fatherName.trim() : ''
-    if (!allowDuplicate && requirement && !father) {
+    const father = fatherName.trim()
+    if (!allowDuplicate && requirement && !normalizeNameKey(father)) {
       onStudentNameError('student_father_name_required')
       return
     }
@@ -1195,11 +1194,12 @@ function StudentForm({
       return
     }
     setNameError(null)
+    const fatherWrite = father || (student?.fatherName ? null : undefined)
     const value = neonAdminStudentSchema.safeParse({
       studentId,
       firstName,
       lastName,
-      fatherName: father || (student?.fatherName ? null : undefined),
+      fatherName: fatherWrite,
       group,
       whatsapp: whatsapp || null,
       location: location || null,
@@ -1208,17 +1208,26 @@ function StudentForm({
       active: attendance ? true : active,
       allowDuplicate: allowDuplicate || undefined,
     })
-    if (value.success)
-      void save(value.data, (issue) => {
-        setDuplicateIssue(issue)
-        onStudentNameError(issue.error)
-      })
+    if (!value.success) return
+    void suggestions.check(
+      rename &&
+        !allowDuplicate && {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          studentId: student?.studentId,
+          fatherName: father !== (student?.fatherName ?? '') ? fatherWrite : undefined,
+        },
+      () => {
+        void save(value.data, (issue) => {
+          setDuplicateIssue(issue)
+          onStudentNameError(issue.error)
+        })
+      },
+    )
   }
-  const rename =
-    !student || firstName.trim() !== student.firstName || lastName.trim() !== student.lastName
   const candidates =
     duplicateIssue?.duplicateCandidates ??
-    (rename ? inactiveMatches(firstName, lastName, studentId) : [])
+    (rename ? inactiveMatches({ firstName, lastName, studentId, fatherName }) : [])
   return (
     <form
       className="role-editor"
@@ -1279,26 +1288,23 @@ function StudentForm({
             }}
           />
         </label>
-        {showFather && (
-          <label>
-            {ar ? 'اسم الأب' : 'Father’s name'}
-            <input
-              ref={fatherNameInput}
-              required={requirement !== null}
-              maxLength={200}
-              dir="auto"
-              readOnly={busy}
-              aria-invalid={fatherNameInvalid || undefined}
-              aria-describedby={fatherNameInvalid ? errorId : undefined}
-              value={fatherName}
-              onChange={(e) => {
-                setFatherName(e.target.value)
-                if (needsYear) setRequirement('father')
-                setNameError(null)
-              }}
-            />
-          </label>
-        )}
+        <label>
+          {ar ? 'اسم الأب' : 'Father’s name'}
+          <input
+            ref={fatherNameInput}
+            required={requirement !== null}
+            maxLength={200}
+            dir="auto"
+            readOnly={busy}
+            aria-invalid={fatherNameInvalid || undefined}
+            aria-describedby={fatherNameInvalid ? errorId : undefined}
+            value={fatherName}
+            onChange={(e) => {
+              setFatherName(e.target.value)
+              if (normalizeNameKey(e.target.value) !== normalizeNameKey(fatherName)) changeName()
+            }}
+          />
+        </label>
         <label>
           {ar ? 'سنة الميلاد' : 'Birth year'}
           <input
@@ -1391,6 +1397,7 @@ function StudentForm({
           {ar ? 'إلغاء' : 'Cancel'}
         </button>
       </div>
+      {suggestions.dialog}
     </form>
   )
 }

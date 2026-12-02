@@ -3,7 +3,9 @@ use crate::{
     ledger::{js_trim, valid_uuid},
     writes::{Error, StudentNameError, with_duplicate_candidates},
 };
-use ashbal_common::{normalize_name_key, student_name_keys};
+use ashbal_common::{
+    father_names_compatible, is_one_letter_apart, normalize_name_key, student_name_keys,
+};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
@@ -123,6 +125,7 @@ pub(crate) async fn check_student_name(
         return Ok(Vec::new());
     }
     lock_name_keys(tx, &keys).await?;
+    let father = father_key(student.father);
     let teacher = grant.filter(|grant| !grant.all_students()).map(Grant::id);
     let rows = tx
         .query(
@@ -137,7 +140,10 @@ pub(crate) async fn check_student_name(
          ORDER BY s.active DESC, s.name, s.id",
             &[&keys, &student.id, &teacher],
         )
-        .await?;
+        .await?
+        .into_iter()
+        .filter(|row| father_names_compatible(&father, &father_key(row.get(5))))
+        .collect::<Vec<_>>();
     let mut candidates = Vec::new();
     if reveal {
         for row in &rows {
@@ -172,11 +178,7 @@ pub(crate) async fn check_student_name(
     }
     let active = || rows.iter().filter(|row| row.get::<_, bool>(2));
     if !student.allow_duplicate && active().next().is_some() {
-        let father = normalize_name_key(student.father.unwrap_or_default());
-        let same_father = active().any(|row| {
-            let other: Option<&str> = row.get(5);
-            other.is_some_and(|other| normalize_name_key(other) == father)
-        });
+        let same_father = active().any(|row| father_key(row.get(5)) == father);
         let problem = if !reveal || grant.is_some() {
             StudentNameError::Duplicate
         } else if father.is_empty() {
@@ -189,6 +191,95 @@ pub(crate) async fn check_student_name(
         return Err(Error::StudentDuplicate(problem, candidates));
     }
     Ok(candidates)
+}
+
+fn father_key(father: Option<&str>) -> String {
+    normalize_name_key(father.unwrap_or_default())
+}
+
+pub(crate) async fn name_suggestions(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    body: &Value,
+) -> Result<Value, Error> {
+    strict(body, &["studentId", "firstName", "lastName", "fatherName"])?;
+    let first = string(body, "firstName", 1, 200)?;
+    let last = string(body, "lastName", 0, 200)?;
+    let name = if last.is_empty() {
+        first.to_owned()
+    } else {
+        format!("{first} {last}")
+    };
+    if name.encode_utf16().count() > 200 {
+        return Err(Error::Invalid);
+    }
+    let student = body
+        .get("studentId")
+        .map(|_| uuid(body, "studentId"))
+        .transpose()?;
+    let teacher = (!grant.all_students()).then(|| grant.id());
+    let current_father: Option<String> = match student {
+        Some(id) => tx
+            .query_opt(
+                "SELECT father_name FROM students WHERE id = $1::text::uuid
+             AND ($2::text IS NULL OR (active AND teacher_id = $2::text::uuid))",
+                &[&id, &teacher],
+            )
+            .await?
+            .ok_or(Error::Forbidden)?
+            .get(0),
+        None if grant.is_admin() => None,
+        None => return Err(Error::Forbidden),
+    };
+    let father = if grant.is_admin() && body.get("fatherName").is_some() {
+        optional_father_name(body.get("fatherName"))?
+    } else {
+        current_father.as_deref()
+    };
+    let father = father_key(father);
+    let keys = student_name_keys(&name, Some(first), Some(last));
+    const MIN_LENGTH: usize = 6;
+    const MAX_SUGGESTIONS: usize = 5;
+    if !keys.iter().any(|key| key.chars().count() >= MIN_LENGTH) {
+        return Ok(json!({"suggestions":[]}));
+    }
+    let rows = tx
+        .query(
+            "SELECT s.id::text, s.name, COALESCE(NULLIF(g.name, ''), NULLIF(s.group_name, '')),
+                s.name_key, s.split_name_key, s.father_name
+         FROM students s LEFT JOIN groups g ON g.id = s.group_id
+         WHERE s.active AND ($1::text IS NULL OR s.id <> $1::text::uuid)
+           AND ($2::text IS NULL OR s.teacher_id = $2::text::uuid)
+         ORDER BY s.name, s.id",
+            &[&student, &teacher],
+        )
+        .await?;
+    let mut suggestions = Vec::new();
+    for row in rows {
+        let candidate_keys = [row.get::<_, Option<&str>>(3), row.get(4)];
+        let exact = candidate_keys
+            .iter()
+            .flatten()
+            .any(|candidate| keys.iter().any(|key| key == candidate));
+        let near = !exact
+            && suggestions.len() < MAX_SUGGESTIONS
+            && candidate_keys.iter().flatten().any(|candidate| {
+                candidate.chars().count() >= MIN_LENGTH
+                    && keys.iter().any(|key| {
+                        key.chars().count() >= MIN_LENGTH && is_one_letter_apart(key, candidate)
+                    })
+            });
+        if (exact || near) && father_names_compatible(&father, &father_key(row.get(5))) {
+            if exact {
+                return Ok(json!({"suggestions":[]}));
+            }
+            suggestions.push(json!({
+                "studentId": row.get::<_, &str>(0), "name": row.get::<_, &str>(1),
+                "group": row.get::<_, Option<&str>>(2)
+            }));
+        }
+    }
+    Ok(json!({"suggestions":suggestions}))
 }
 
 struct AdminStudent<'a> {
@@ -342,7 +433,7 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
     if current.is_some() && student.split && student.last.is_none() {
         return Err(Error::Invalid);
     }
-    let mut name_changed = current.is_none();
+    let mut identity_changed = current.is_none();
     let mut check = student.name_check(student.father, year);
     if let Some(row) = &current {
         let old_name: &str = row.get(1);
@@ -352,18 +443,20 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
             check.first = old_first;
             check.last = old_last;
         }
-        name_changed = old_name != student.name
+        let old_father = row.get(5);
+        if !student.has_father {
+            check.father = old_father;
+        }
+        identity_changed = old_name != student.name
             || check.first != old_first
             || check.last != old_last
+            || father_key(check.father) != father_key(old_father)
             || (student.active && !row.get::<_, bool>(4));
-        if !student.has_father {
-            check.father = row.get(5);
-        }
         if !student.has_year {
             check.year = row.get(6);
         }
     }
-    let candidates = if name_changed {
+    let candidates = if identity_changed {
         check_student_name(tx, check, None, true).await?
     } else {
         Vec::new()

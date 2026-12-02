@@ -62,8 +62,14 @@ test('student creation reviews active and inactive records before an explicit ov
   const fathers = new Map([
     [students[0].studentId, fatherName],
     [students[1].studentId, unshownFather],
+    [students[2].studentId, fatherName],
   ])
   const calls: string[] = []
+  let lookups = 0
+  await page.route('**/api/student/name-suggestions', (route) => {
+    lookups++
+    return route.fulfill({ json: { suggestions: [] } })
+  })
   await page.route('**/api/admin', (route) =>
     route.fulfill({
       json: {
@@ -112,7 +118,8 @@ test('student creation reviews active and inactive records before an explicit ov
   const warning = form.getByRole('region', {
     name: label('Students already registered with this name', 'يوجد طلاب مسجلون بهذا الاسم'),
   })
-  await expect(father).toHaveCount(0)
+  await expect(father).toBeVisible()
+  await expect(father).not.toHaveAttribute('required', '')
   await expect(year).not.toHaveAttribute('required', '')
   await first.fill(firstName)
   await save.click()
@@ -146,7 +153,8 @@ test('student creation reviews active and inactive records before an explicit ov
   await expect(alert).toContainText(label('Enter the birth year.', 'أدخل سنة الميلاد.'))
   await father.fill(label('Revised father', 'اسم أب آخر'))
   await expect(year).not.toHaveAttribute('required', '')
-  await expect(father).toHaveAttribute('required', '')
+  await expect(father).not.toHaveAttribute('required', '')
+  await expect(form.getByRole('region')).toHaveCount(0)
   await expect(alert).toHaveCount(0)
   await father.fill(fatherName)
   await year.fill(label('2010', '٢٠١٠'))
@@ -172,6 +180,7 @@ test('student creation reviews active and inactive records before an explicit ov
     .click()
   await expect(form).toHaveCount(0)
   expect(calls).toHaveLength(5)
+  expect(lookups).toBe(4)
   expect(new Set(calls).size).toBe(1)
   const studentId = calls[0]
   const display = `${name} (${fatherName}, 2011)`
@@ -225,13 +234,22 @@ test('inactive-only matches are visible before attendance adds and marks a stude
   students[0].active = false
   await page.route('**/api/admin', (route) =>
     route.fulfill({
-      json: { accounts: [], teachers: [], students: [{ ...students[0], teacherId: null }] },
+      json: {
+        accounts: [],
+        teachers: [],
+        students: [{ ...students[0], teacherId: null, fatherName: 'إبراهيم' }],
+      },
     }),
   )
   let added = 0
   await page.route('**/api/admin/students/attendance', (route) => {
     const value = neonAdminStudentSchema.parse(route.request().postDataJSON().student)
-    expect(value).toMatchObject({ firstName: 'احمد', lastName: 'علي', active: true })
+    expect(value).toMatchObject({
+      firstName: 'احمد',
+      lastName: 'علي',
+      fatherName: 'خالد',
+      active: true,
+    })
     expect(value.allowDuplicate).toBeUndefined()
     added += 1
     return route.fulfill({ json: { ok: true } })
@@ -250,6 +268,11 @@ test('inactive-only matches are visible before attendance adds and marks a stude
   await page.goBack()
   await form.getByLabel(ar ? 'الاسم الأول' : 'First name').fill('احمد')
   await form.getByLabel(ar ? 'اسم العائلة' : 'Last name').fill('علي')
+  const father = form.getByLabel(ar ? 'اسم الأب' : 'Father’s name')
+  await father.fill('ابراهيم')
+  await expect(warning).toBeVisible()
+  await father.fill('خالد')
+  await expect(warning).toHaveCount(0)
   const save = form.getByRole('button', { name: ar ? 'حفظ الطالب' : 'Save student' })
   await expect(save).toBeEnabled()
   await save.click()
@@ -266,15 +289,27 @@ test('teacher rename requires confirmation and retains the original profile unti
     ar ? 'ar' : 'en',
   )
   const { students } = await mockSyntheticNotebook(page, {
-    names: ['أحمد علي', 'Zayd Ali'],
+    names: ['أحمد علي', 'Zayd Ali', 'احمد علي'],
     studentDetails: [
       { firstName: 'أحمد', lastName: 'علي' },
       { firstName: 'Zayd', lastName: 'Ali' },
+      { firstName: 'احمد', lastName: 'علي' },
     ],
     role: 'teacher',
   })
   const [existing, editing] = students
+  students[2].active = false
   const submitted: string[] = []
+  let lookups = 0
+  await page.route('**/api/student/name-suggestions', (route) => {
+    lookups++
+    expect(route.request().postDataJSON()).toEqual({
+      studentId: editing.studentId,
+      firstName: 'احمد',
+      lastName: 'علي',
+    })
+    return route.fulfill({ json: { suggestions: [] } })
+  })
   let profile: EditableProfile = {
     firstName: 'Zayd',
     lastName: 'Ali',
@@ -326,6 +361,7 @@ test('teacher rename requires confirmation and retains the original profile unti
   const form = page.locator('form.role-editor')
   await form.getByLabel(ar ? 'الاسم الأول' : 'First name').fill('احمد')
   await form.getByLabel(ar ? 'اسم العائلة' : 'Last name').fill('علي')
+  await expect(form.getByRole('region')).toHaveCount(0)
   await form.getByRole('button', { name: ar ? 'حفظ' : 'Save', exact: true }).click()
   const confirm = form.getByRole('button', {
     name: ar ? 'حفظ الاسم رغم التطابق' : 'Save name anyway',
@@ -350,4 +386,164 @@ test('teacher rename requires confirmation and retains the original profile unti
   await expect(page.locator('.student-detail-name')).toHaveText('احمد علي')
   if (ar) await expect(page.getByText('Newer draft', { exact: true })).toBeVisible()
   expect(new Set(submitted).size).toBe(ar ? 3 : 2)
+  expect(lookups).toBe(1)
 })
+
+for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) {
+  test(`near-match review keeps the draft before ${flow} saves`, async ({ page }, testInfo) => {
+    const ar = testInfo.project.name === 'mobile'
+    const label = (en: string, arabic: string) => (ar ? arabic : en)
+    if (ar) await page.setViewportSize({ width: 320, height: 720 })
+    await page.addInitScript(
+      (language) => localStorage.setItem('halaqa-language-preference', language),
+      label('en', 'ar'),
+    )
+    const firstName = label('Ahma', 'أحم')
+    const existingFirstName = label('Ahmad', 'أحمد')
+    const lastName = label('Hassan', 'حسن')
+    const fatherName = label('Parent', 'والد')
+    const { students } = await mockSyntheticNotebook(page, {
+      names: [`${existingFirstName} ${lastName}`, `Zayd ${lastName}`],
+      studentDetails: [
+        { firstName: existingFirstName, lastName },
+        { firstName: 'Zayd', lastName },
+      ],
+      role: flow === 'teacher' ? 'teacher' : 'administrator',
+    })
+    const [existing, editing] = students
+    await page.route('**/api/admin', (route) =>
+      route.fulfill({
+        json: {
+          accounts: [],
+          teachers: [],
+          students: students.map((student) => ({ ...student, teacherId: null, fatherName })),
+        },
+      }),
+    )
+    let checks = 0
+    let writes = 0
+    const isEditing = flow === 'edit' || flow === 'teacher'
+    await page.route('**/api/student/name-suggestions', (route) => {
+      checks++
+      expect(route.request().postDataJSON()).toEqual({
+        firstName,
+        lastName,
+        ...(isEditing ? { studentId: editing.studentId } : { fatherName }),
+      })
+      return route.fulfill({
+        json: {
+          suggestions: [
+            { studentId: existing.studentId, name: existing.name, group: existing.groupName },
+          ],
+        },
+      })
+    })
+    const writePath = {
+      add: '/api/admin/students',
+      edit: '/api/admin/students',
+      course: '/api/admin/students/enroll',
+      invitation: '/api/admin/accounts/invite',
+      teacher: '/api/student/sync',
+    }[flow]
+    await page.route(`**${writePath}`, (route) => {
+      writes++
+      const body = route.request().postDataJSON()
+      if (flow === 'teacher') {
+        const { operation } = offlineStudentSyncSchema.parse(body)
+        if (operation.kind !== 'profile-v1') throw new Error('Expected profile edit')
+        expect(operation.changes).toEqual({ firstName })
+        const profile = { firstName, lastName, whatsapp: null, location: null, birthYear: null }
+        Object.assign(editing, profile, { name: `${firstName} ${lastName}` })
+        return route.fulfill({
+          json: { id: operation.id, kind: 'saved', profile, currentWhatsapp: null },
+        })
+      }
+      if (flow === 'invitation') {
+        expect(body.people).toEqual([
+          {
+            firstName,
+            lastName,
+            fatherName,
+            phone: '+12025550101',
+            phoneConfirmed: true,
+            role: 'student',
+          },
+        ])
+        return route.fulfill({
+          json: { invitations: [{ ...body.people[0], temporaryPassword: 'Synthetic-password-1' }] },
+        })
+      }
+      const saved = neonAdminStudentSchema.parse(flow === 'course' ? body.student : body)
+      expect(saved).toMatchObject({ firstName, lastName, fatherName })
+      expect(saved.allowDuplicate).toBeUndefined()
+      return route.fulfill({ json: { ok: true } })
+    })
+    const view = {
+      add: 'add-student',
+      edit: `edit-student&student=${editing.studentId}`,
+      course: `add-student&courseView=students&course=${courseId}`,
+      invitation: 'settings',
+      teacher: `student&student=${editing.studentId}`,
+    }[flow]
+    await page.goto(`/?page=app&view=${view}`)
+    if (flow === 'teacher')
+      await page.getByRole('button', { name: label('Edit student', 'تعديل الطالب') }).click()
+    if (flow === 'invitation') {
+      await page
+        .getByRole('button', { name: label('Create accounts', 'إنشاء حسابات'), exact: true })
+        .click()
+      await page.getByRole('combobox', { name: label('Role', 'الدور') }).selectOption('student')
+      await page
+        .getByLabel(label('Phone number', 'رقم الهاتف'), { exact: true })
+        .fill('+12025550101')
+      await page
+        .getByRole('button', {
+          name: label(
+            'Confirm phone number after asking directly',
+            'أكد رقم الهاتف بعد السؤال مباشرة',
+          ),
+        })
+        .click()
+    }
+    const first = page.getByLabel(label('First name', 'الاسم الأول'), { exact: true })
+    const save = page.getByRole('button', {
+      name:
+        flow === 'teacher'
+          ? label('Save', 'حفظ')
+          : flow === 'invitation'
+            ? label('Create account', 'إنشاء حساب')
+            : label('Save student', 'حفظ الطالب'),
+      exact: true,
+    })
+    await first.fill(firstName)
+    await page.getByLabel(label('Last name', 'اسم العائلة'), { exact: true }).fill(lastName)
+    if (!isEditing)
+      await page.getByLabel(label('Father’s name', 'اسم الأب'), { exact: true }).fill(fatherName)
+    expect(checks).toBe(0)
+    const popup = page.getByRole('alertdialog', {
+      name: label('Is this name a typo?', 'هل يوجد خطأ إملائي في الاسم؟'),
+    })
+    await save.click()
+    await expect(popup.getByRole('link', { name: existing.name })).toHaveAttribute(
+      'href',
+      new RegExp(`student=${existing.studentId}`),
+    )
+    await expect(popup.getByText(existing.groupName ?? '', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(writes).toBe(0)
+    await popup
+      .getByRole('button', { name: label('Yes, it’s a typo', 'نعم، يوجد خطأ إملائي') })
+      .click()
+    await expect(popup).toHaveCount(0)
+    await expect(first).toBeFocused()
+    await expect(first).toHaveValue(firstName)
+    expect(writes).toBe(0)
+    await save.click()
+    await popup
+      .getByRole('button', { name: label('No, it’s a different person', 'لا، هذا طالب آخر') })
+      .click()
+    await expect(save).toHaveCount(0)
+    expect(checks).toBe(2)
+    expect(writes).toBe(1)
+  })
+}

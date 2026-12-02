@@ -4,7 +4,7 @@ import { Pool, type PoolClient } from 'pg'
 import { z } from 'zod'
 import { phoneSchema } from '../shared/invitations'
 import { neonAdminGrantSchema } from '../shared/neon'
-import { normalizeNameKey } from '../shared/studentNameKey'
+import { fatherNamesCompatible, normalizeNameKey } from '../shared/studentNameKey'
 import { revokeTelegramGrants } from '../shared/telegram-grants'
 
 const teacherFields = {
@@ -63,6 +63,7 @@ const studentInput = z
       whatsapp: z.string().trim().max(40).nullable().optional(),
       location: z.string().trim().max(200).nullable().optional(),
       birthYear: z.number().int().min(1900).max(new Date().getFullYear()).nullable().optional(),
+      fatherName: z.string().trim().max(200).nullable().optional(),
       allowDuplicate: z.boolean().optional(),
     }),
   )
@@ -79,9 +80,11 @@ async function lockStudentNames(client: PoolClient, students: z.infer<typeof stu
     name: string
     active: boolean
     split_name_key: string | null
-  }>('SELECT id::text, name, active, split_name_key FROM students WHERE id = ANY($1::uuid[])', [
-    ids,
-  ])
+    father_name: string | null
+  }>(
+    'SELECT id::text, name, active, split_name_key, father_name FROM students WHERE id = ANY($1::uuid[])',
+    [ids],
+  )
   const rows = new Map(current.rows.map((row) => [row.id, row]))
   const keysFor = (student: (typeof students)[number]) => {
     const existing = rows.get(student.id.toLowerCase())
@@ -288,26 +291,39 @@ async function main() {
         let historical = 0
         for (const [index, student] of students.entries()) {
           const current = rows.get(student.id.toLowerCase())
-          if (!current || current.name !== student.name || (!current.active && student.active)) {
-            const matches = await client.query<{ active: boolean }>(
-              'SELECT active FROM students WHERE id <> $1 AND (name_key = ANY($2) OR split_name_key = ANY($2))',
+          const currentFather = normalizeNameKey(current?.father_name ?? '')
+          const fatherName =
+            student.fatherName === undefined ? current?.father_name : student.fatherName || null
+          const fatherKey = normalizeNameKey(fatherName ?? '')
+          if (
+            !current ||
+            current.name !== student.name ||
+            currentFather !== fatherKey ||
+            (!current.active && student.active)
+          ) {
+            const matches = await client.query<{ active: boolean; father_name: string | null }>(
+              'SELECT active, father_name FROM students WHERE id <> $1 AND (name_key = ANY($2) OR split_name_key = ANY($2))',
               [student.id, keysFor(student)],
             )
-            const active = matches.rows.filter((row) => row.active).length
-            historical += matches.rows.length - active
+            const compatible = matches.rows.filter((row) =>
+              fatherNamesCompatible(fatherKey, normalizeNameKey(row.father_name ?? '')),
+            )
+            const active = compatible.filter((row) => row.active).length
+            historical += compatible.length - active
             if (active && !student.allowDuplicate)
               throw new StudentCollision(
                 `Student input row ${index + 1} matches ${active} active records. Set allowDuplicate to true after reviewing the roster.`,
               )
           }
           await client.query(
-            `INSERT INTO students (id, teacher_id, name, group_name, active, whatsapp, location, birth_year) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            `INSERT INTO students (id, teacher_id, name, group_name, active, whatsapp, location, birth_year, father_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $12)
             ON CONFLICT (id) DO UPDATE SET teacher_id = EXCLUDED.teacher_id, name = EXCLUDED.name, group_name = EXCLUDED.group_name, active = EXCLUDED.active,
               first_name = CASE WHEN students.name = EXCLUDED.name THEN students.first_name ELSE NULL END,
               last_name = CASE WHEN students.name = EXCLUDED.name THEN students.last_name ELSE NULL END,
               whatsapp = CASE WHEN $9 THEN EXCLUDED.whatsapp ELSE students.whatsapp END,
               location = CASE WHEN $10 THEN EXCLUDED.location ELSE students.location END,
-              birth_year = CASE WHEN $11 THEN EXCLUDED.birth_year ELSE students.birth_year END`,
+              birth_year = CASE WHEN $11 THEN EXCLUDED.birth_year ELSE students.birth_year END,
+              father_name = CASE WHEN $13 THEN EXCLUDED.father_name ELSE students.father_name END`,
             [
               student.id,
               student.teacherId,
@@ -320,6 +336,8 @@ async function main() {
               student.whatsapp !== undefined,
               student.location !== undefined,
               student.birthYear !== undefined,
+              fatherName ?? null,
+              student.fatherName !== undefined,
             ],
           )
         }

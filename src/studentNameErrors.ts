@@ -1,5 +1,5 @@
 import type { StudentNameError, StudentNameIssue } from '../shared/neon'
-import { studentNameKeys } from '../shared/studentNameKey'
+import { fatherNamesCompatible, normalizeNameKey, studentNameKeys } from '../shared/studentNameKey'
 import type { StudentDuplicatePreview } from './StudentDuplicateWarning'
 
 const messages = {
@@ -26,6 +26,15 @@ export function hasActiveDuplicate(issue?: StudentNameIssue) {
   return issue?.duplicateCandidates?.some((candidate) => candidate.active) === true
 }
 
+export type StudentNameInput = {
+  firstName: string
+  lastName: string
+  studentId?: string
+  fatherName?: string | null
+}
+
+export type InactiveStudentMatches = (name: StudentNameInput) => StudentDuplicatePreview[]
+
 export function inactiveStudentMatches<
   T extends {
     studentId: string
@@ -33,21 +42,22 @@ export function inactiveStudentMatches<
     active: boolean
     firstName?: string
     lastName?: string
+    fatherName?: string | null
   },
 >(
   students: T[],
-  firstName: string,
-  lastName: string,
-  studentId: string | null,
+  { firstName, lastName, studentId, fatherName }: StudentNameInput,
   describe: (student: T) => StudentDuplicatePreview,
 ) {
   const keys = studentNameKeys([firstName, lastName].filter(Boolean).join(' '), firstName, lastName)
   if (!firstName.trim() || !keys.length) return []
+  const fatherKey = normalizeNameKey(fatherName ?? '')
   return students
     .filter(
       (student) =>
         !student.active &&
         student.studentId !== studentId &&
+        fatherNamesCompatible(fatherKey, normalizeNameKey(student.fatherName ?? '')) &&
         studentNameKeys(student.name, student.firstName, student.lastName).some((key) =>
           keys.includes(key),
         ),

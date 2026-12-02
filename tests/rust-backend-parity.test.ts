@@ -31,7 +31,7 @@ parity(
     const publicCourseId = uuid()
     const publicEnrollmentId = uuid()
     const journeyStudents = [uuid(), uuid()].sort()
-    const nameChecks = Array.from({ length: 10 }, uuid)
+    const nameChecks = Array.from({ length: 12 }, uuid)
     const nameCheckEnrollment = uuid()
     const quickCourse = uuid()
     const quickLearner = uuid()
@@ -1076,6 +1076,8 @@ parity(
         distinctA,
         distinctB,
         distinctC,
+        groupedNamesake,
+        ungroupedNamesake,
       ] = nameChecks
       await pool.query(
         `INSERT INTO students (id,name,active,birth_year)
@@ -1096,6 +1098,75 @@ parity(
         expect(response.status).toBe(status)
         expect(await response.json()).toMatchObject({ error })
       }
+      const sharedName = { ...profile, firstName: 'أحمد', lastName: 'النهري' }
+      const groupedStudent = {
+        ...sharedName,
+        studentId: groupedNamesake,
+        group: 'Synthetic group',
+        fatherName: 'أكرم',
+      }
+      const ungroupedStudent = {
+        ...sharedName,
+        studentId: ungroupedNamesake,
+        birthYear: 2011,
+        fatherName: 'ناصر',
+      }
+      for (const student of [groupedStudent, ungroupedStudent]) {
+        const saved = await create(student)
+        expect(saved.status).toBe(200)
+        expect(await saved.json()).not.toHaveProperty('duplicateCandidates')
+      }
+      await rejects(
+        await create({ ...ungroupedStudent, fatherName: 'اكرم' }),
+        409,
+        'student_name_duplicate',
+      )
+      const missingFather = await create({ ...sharedName, studentId: rejectedName })
+      expect(missingFather.status).toBe(409)
+      expect(await missingFather.json()).toMatchObject({
+        duplicateCandidates: expect.arrayContaining([
+          expect.objectContaining({ studentId: groupedNamesake }),
+          expect.objectContaining({ studentId: ungroupedNamesake }),
+        ]),
+      })
+      await pool.query('UPDATE students SET father_name = NULL WHERE id = $1', [ungroupedNamesake])
+      const missingExistingFather = await create({
+        ...sharedName,
+        studentId: rejectedName,
+        fatherName: 'مروان',
+      })
+      expect(missingExistingFather.status).toBe(409)
+      expect(await missingExistingFather.json()).toMatchObject({
+        duplicateCandidates: [expect.objectContaining({ studentId: ungroupedNamesake })],
+      })
+      await pool.query('UPDATE students SET father_name = $2 WHERE id = $1', [
+        ungroupedNamesake,
+        ungroupedStudent.fatherName,
+      ])
+      const suggest = (principal: typeof admin, name: Record<string, unknown>) =>
+        fetch(`${rustOrigin}/api/student/name-suggestions`, jsonPost(principal, name))
+      const typo = { firstName: 'أحمد', lastName: 'النهريي' }
+      const similar = await suggest(admin, { ...typo, fatherName: 'اكرم' })
+      expect(similar.status).toBe(200)
+      expect(await similar.json()).toEqual({
+        suggestions: [
+          { studentId: groupedNamesake, name: 'أحمد النهري', group: 'Synthetic group' },
+        ],
+      })
+      for (const input of [
+        { ...typo, fatherName: 'مروان' },
+        { firstName: 'احمد', lastName: 'النهري' },
+        { firstName: 'أحمد', lastName: '' },
+      ]) {
+        const response = await suggest(admin, input)
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({ suggestions: [] })
+      }
+      expect((await suggest(teacher, typo)).status).toBe(403)
+      expect(
+        await (await suggest(teacher, { ...typo, studentId: ungroupedNamesake })).json(),
+      ).toEqual({ suggestions: [] })
+
       await rejects(await create({ ...profile, lastName: ' ' }), 400, 'student_last_name_required')
       const inactiveOnly = await create(profile)
       expect(inactiveOnly.status).toBe(200)

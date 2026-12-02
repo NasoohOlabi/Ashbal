@@ -96,11 +96,8 @@ import { TelegramConversationsPage } from './TelegramConversationsPage'
 import { StudentMemorization } from './Memorization'
 import { TeacherStudentScope } from './TeacherStudentScope'
 import { StudentDuplicateWarning } from './StudentDuplicateWarning'
-import {
-  hasActiveDuplicate,
-  inactiveStudentMatches,
-  studentNameErrorMessage,
-} from './studentNameErrors'
+import { useStudentNameSuggestions } from './StudentNameSuggestions'
+import { hasActiveDuplicate, studentNameErrorMessage } from './studentNameErrors'
 import { pointDigits } from './pointPages'
 
 type Projection = ReturnType<typeof projectEvents>
@@ -1384,8 +1381,10 @@ function StudentDetails({
         {userId && editing && (
           <TeacherStudentForm
             key={student.studentId}
+            userId={userId}
             student={student}
             disabled={!canWrite}
+            offline={offline}
             saveStudentProfile={saveStudentProfile}
             cancel={() => setEditing(false)}
           />
@@ -2632,19 +2631,24 @@ function RosterView({
   )
 }
 function TeacherStudentForm({
+  userId,
   student,
   disabled,
+  offline,
   saveStudentProfile,
   cancel,
 }: {
+  userId: string
   student: import('../shared/neon').NeonRosterStudent
   disabled: boolean
+  offline: boolean
   saveStudentProfile: SaveStudentProfile
   cancel: () => void
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
-  const ledger = useStaffReplica()
+  const firstNameField = useRef<HTMLInputElement>(null)
+  const suggestions = useStudentNameSuggestions(userId, firstNameField)
   const [expected] = useState(() => ({
     firstName: student.firstName ?? student.name,
     lastName: student.lastName ?? '',
@@ -2659,7 +2663,8 @@ function TeacherStudentForm({
   const [whatsapp, setWhatsapp] = useState(student.whatsapp ?? '')
   const [location, setLocation] = useState(student.location ?? '')
   const [birthYear, setBirthYear] = useState(student.birthYear?.toString() ?? '')
-  const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const busy = saving || suggestions.checking
   const [error, setError] = useState('')
   const [duplicate, setDuplicate] =
     useState<Exclude<Awaited<ReturnType<SaveStudentProfile>>, boolean>>()
@@ -2668,28 +2673,7 @@ function TeacherStudentForm({
   const changedName =
     firstName.trim() !== expected.firstName || lastName.trim() !== expected.lastName
   const candidates =
-    (reviewedName === name ? duplicate?.issue.duplicateCandidates : undefined) ??
-    (changedName
-      ? inactiveStudentMatches(ledger.roster, firstName, lastName, student.studentId, (match) => ({
-          studentId: match.studentId,
-          name: match.name,
-          active: match.active,
-          group: match.groupName || match.group,
-          teacher:
-            match.teacherId === ledger.snapshotTeacher?.id
-              ? ledger.snapshotTeacher?.name
-              : undefined,
-          birthYear: match.birthYear ?? null,
-          fatherName: null,
-          enrollments: ledger.enrollments.flatMap((enrollment) => {
-            if (enrollment.studentId !== match.studentId) return []
-            const course = ledger.courses.find(({ id }) => id === enrollment.courseId)
-            return course
-              ? [{ courseId: course.id, name: course.name, active: enrollment.active }]
-              : []
-          }),
-        }))
-      : [])
+    (reviewedName === name ? duplicate?.issue.duplicateCandidates : undefined) ?? []
   const saveError = ar ? 'تعذّر الحفظ. حاول مجدداً.' : 'Could not save. Please try again.'
   function submit(allowDuplicate = false) {
     if (disabled || busy) return
@@ -2710,32 +2694,38 @@ function TeacherStudentForm({
       return
     }
     setError('')
-    setBusy(true)
-    void saveStudentProfile(input.data, duplicate?.id)
-      .then((result) => {
-        if (typeof result === 'object') {
-          setDuplicate(result)
-          setReviewedName(name)
-          setError(studentNameErrorMessage(result.issue.error, ar))
-        } else if (result) cancel()
-        else setError(saveError)
-      })
-      .catch(() => setError(saveError))
-      .finally(() => setBusy(false))
+    const { studentId, firstName: first, lastName: last } = input.data
+    void suggestions.check(
+      !offline && changedName && !allowDuplicate && { studentId, firstName: first, lastName: last },
+      () => {
+        setSaving(true)
+        void saveStudentProfile(input.data, duplicate?.id)
+          .then((result) => {
+            if (typeof result === 'object') {
+              setDuplicate(result)
+              setReviewedName(name)
+              setError(studentNameErrorMessage(result.issue.error, ar))
+            } else if (result) cancel()
+            else setError(saveError)
+          })
+          .catch(() => setError(saveError))
+          .finally(() => setSaving(false))
+      },
+    )
   }
   function cancelEdit() {
     if (!duplicate) {
       cancel()
       return
     }
-    setBusy(true)
+    setSaving(true)
     void saveStudentProfile({ ...expected, studentId: student.studentId, expected }, duplicate.id)
       .then((result) => {
         if (result === true) cancel()
         else setError(saveError)
       })
       .catch(() => setError(saveError))
-      .finally(() => setBusy(false))
+      .finally(() => setSaving(false))
   }
   return (
     <form
@@ -2749,6 +2739,7 @@ function TeacherStudentForm({
         <label>
           {ar ? '\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0623\u0648\u0644' : 'First name'}
           <input
+            ref={firstNameField}
             required
             maxLength={200}
             dir="auto"
@@ -2822,6 +2813,7 @@ function TeacherStudentForm({
       <button className="secondary" type="button" disabled={busy} onClick={cancelEdit}>
         {ar ? '\u0625\u0644\u063a\u0627\u0621' : 'Cancel'}
       </button>
+      {suggestions.dialog}
     </form>
   )
 }

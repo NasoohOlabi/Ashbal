@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from 'vitest-runner'
 import { Pool } from 'pg'
 import { studentNameSql } from '../scripts/student-name-sql'
-import { normalizeNameKey, studentNameKeys } from '../shared/studentNameKey'
+import { fatherNamesCompatible, normalizeNameKey, studentNameKeys } from '../shared/studentNameKey'
 import { rankStudents } from '../shared/studentSearch'
 import { createStudentSearch } from '../src/rankedStudentSearch'
 
@@ -51,6 +51,16 @@ test('compares both the display name and combined parts without depending on whe
   expect(studentNameKeys('سجل تجريبي', 'عبد الله', 'الخيالي')).toEqual(
     ['سجل تجريبي', 'عبدالله الخيالي'].map(normalizeNameKey).sort(),
   )
+})
+
+test('only different known father names distinguish an exact namesake', () => {
+  const compatible = (left: string, right: string) =>
+    fatherNamesCompatible(normalizeNameKey(left), normalizeNameKey(right))
+  expect(compatible('أكرم', 'اكرم')).toBe(true)
+  expect(compatible('أكرم', 'ناصر')).toBe(false)
+  expect(compatible('أكرم', '')).toBe(true)
+  expect(compatible(' ', 'ناصر')).toBe(true)
+  expect(compatible('', '')).toBe(true)
 })
 
 test('finds spelling variants in both roster and attendance search', () => {
