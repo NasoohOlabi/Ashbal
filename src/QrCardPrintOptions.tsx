@@ -150,8 +150,8 @@ export function QrCardPrintOptions({
       </div>
       <p className="muted text-sm" id={layoutHintId}>
         {ar
-          ? 'تضم أوراق A4 وA3 وLetter عدة بطاقات. اختر بطاقة واحدة لكل صفحة لتتولى المطبعة ترتيب البطاقات على الورق.'
-          : 'A4, A3 and Letter fit several cards per sheet. Choose one card per page to let the print shop arrange the sheets.'}
+          ? 'تتلاصق البطاقات على أوراق A4 وA3 وLetter عند إيقاف امتداد القص. اختر بطاقة واحدة لكل صفحة لتتولى المطبعة ترتيب البطاقات على الورق.'
+          : 'A4, A3 and Letter place cards edge to edge when bleed is off. Choose one card per page to let the print shop arrange the sheets.'}
       </p>
       <details>
         <summary className="min-h-11 py-3 text-sm font-medium">

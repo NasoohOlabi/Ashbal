@@ -2,7 +2,7 @@
 
 import { brandAsset } from './brand/assets'
 import { courseNameAr } from './brand/names'
-import { drawQrCardBackground, setQrCardPageBoxes } from './qrCardPage'
+import { drawQrCardBackground, drawQrCardCutMarks, setQrCardPageBoxes } from './qrCardPage'
 import { qrCardColors, qrCardLayout, type QrCardPrintSettings } from './qrCardPrint'
 
 export const qrCardTitle = courseNameAr
@@ -56,9 +56,9 @@ export async function createQrCardPdf({
   const logoScale = 330 / Math.max(logo.naturalWidth, logo.naturalHeight)
   const logoWidth = logo.naturalWidth * logoScale
   const logoHeight = logo.naturalHeight * logoScale
-  const qrSize = Math.min(32, Math.max(24, height / 2))
-  const inset = Math.max(3, width * 0.05)
-  const textWidth = Math.min(width * 0.51, width - 2 * inset - qrSize - 2)
+  const qrSize = Math.min(width / 2, height * 0.8)
+  const inset = Math.max(2, width * 0.04)
+  const textWidth = width - 2 * inset - qrSize - 2
   const textHeight = height * 0.82
   const heightCorrection = (canvas.height * textWidth) / (canvas.width * textHeight)
   const drawText = (text: string, baseline: number) => {
@@ -77,6 +77,19 @@ export async function createQrCardPdf({
     }
     if (index && index % perPage === 0) pdf.addPage([pageWidth, pageHeight], orientation)
     const position = index % perPage
+    if (position === 0 && print.trimMarks) {
+      const count = Math.min(perPage, sorted.length - index)
+      drawQrCardCutMarks(
+        pdf,
+        { x: left, y: top, width, height },
+        {
+          columns: Math.min(columns, count),
+          rows: Math.ceil(count / columns),
+          gap,
+          bleed: print.bleed,
+        },
+      )
+    }
     const x = left + (position % columns) * (width + gap)
     const y = top + Math.floor(position / columns) * (height + gap)
     const bounds = { x, y, width, height }
