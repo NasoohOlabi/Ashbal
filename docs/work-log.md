@@ -3536,3 +3536,11 @@ The candidate passed all 26 stages. Two baseline Arabic PDF filename checks fail
 ## 2026-12-02 00:00 Asia/Damascus (UTC+03:00) - Clear the web image release audit
 
 The release audit flagged the Socket.IO client's nested `ws` 8.21.3 dependency. Pinning `ws` to the already locked 8.23.1 removes the vulnerable nested copy. Fresh Windows and Linux installs resolve the client to 8.23.1, and `bun run verify` and `bun run security:audit` passed. The rebuilt release image stays at 45,213,533 bytes, and all 91 packaged application files match the benchmarked image by SHA-256.
+
+## 2026-12-02 05:41 Asia/Damascus (UTC+03:00) - Halve warm notebook download bytes
+
+The owner asked to measure every benchmark metric and reduce one by at least 50% within 20 measurements. The web server uses flate2's locked zlib-rs backend and gzip level 7 for notebook snapshots. The H+ warm-reload HTTP download fell from 177,311 to 87,394 bytes (50.71%). An independent H+ pair reproduced the reduction from 177,322 to 87,393 bytes (50.72%).
+
+A native HTTP check confirmed byte-identical decoded JSON, gzip refusal, private caching headers, conditional 304 responses and role denials. `bun run verify:release` passed with 357 browser tests and nine skips.
+
+Docker stopped when the Windows system drive filled during the initial full-profile verification. After recovery, the original eight workloads ran serially against fresh synthetic fixture databases for each image, using the small 48-learner and large 480-learner datasets. Both passed 66 browser journey checks and 56 load reads. The comparable `runtime-base-all` and `runtime-zlib-all` cards cover all 24 benchmark metrics. The optimized image grew by 102,367 bytes and sampled peak working set increased by 2.20 MiB. Timing and resource deltas are single local observations. Windows browser verification overlapped part of the baseline. The H+ transfer result measures loopback Docker with an emulated phone.
