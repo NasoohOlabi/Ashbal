@@ -452,6 +452,127 @@ async fn phone_sign_in_directs_administrators_to_browser_linking() -> Result<()>
 }
 
 #[tokio::test]
+async fn mini_app_contact_is_consumed_only_when_web_accepts() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    let server = Router::new()
+        .route("/bottest/{method}", post(telegram))
+        .route("/api/telegram/student", post(student))
+        .route(
+            "/api/telegram/web-sign-in",
+            post(
+                |State(mock): State<Arc<Fixtures>>,
+                 headers: axum::http::HeaderMap,
+                 Json(body): Json<Value>| async move {
+                    assert_eq!(headers["authorization"], format!("Bearer {SECRET}"));
+                    mock.record("web-sign-in", body.clone());
+                    match body["telegramUserId"].as_str().unwrap() {
+                        "1" => Json(json!({"accepted": true})).into_response(),
+                        "2" => Json(json!({"accepted": false})).into_response(),
+                        "3" => StatusCode::NOT_FOUND.into_response(),
+                        _ => panic!("unexpected web sign-in attempt"),
+                    }
+                },
+            ),
+        );
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
+    let worker = test_worker(&url, &url)?;
+    let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
+    mock.update(message(1, 1, "/sharephone"));
+    poll(&worker, &mut poller).await?;
+    let messages = mock.count("SendMessage");
+    let prompt = worker.auth.store.get("phone:1")?;
+    assert!(prompt.is_some());
+    worker
+        .auth
+        .store
+        .set("assistant-epoch:1", &json!("existing"), 0)?;
+
+    let date = now()? / 1000;
+    let standalone = |update, who| {
+        let mut own = contact(update, who, who, json!(messages));
+        own["message"]["date"] = json!(date);
+        own["message"]
+            .as_object_mut()
+            .unwrap()
+            .remove("reply_to_message");
+        own
+    };
+    let mut own = standalone(2, 1);
+    own["message"]["from"]["language_code"] = json!("ar");
+    mock.update(own);
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("web-sign-in"), 1);
+    assert_eq!(
+        mock.last("web-sign-in"),
+        json!({
+            "telegramUserId":"1", "phone":"+963912345678", "messageDate":date,
+        })
+    );
+    assert_eq!(mock.count("SendMessage"), messages);
+    assert_eq!(mock.count("login-phone"), 0);
+    assert_eq!(worker.auth.store.get("phone:1")?, prompt);
+    assert_eq!(
+        worker.auth.store.get("assistant-epoch:1")?,
+        Some(json!("existing"))
+    );
+    assert!(worker.auth.store.get("lang:1")?.is_none());
+    assert!(!worker.auth.linked("1")?);
+
+    let mut reply = contact(3, 1, 1, json!(messages));
+    reply["message"]["date"] = json!(date);
+    mock.update(reply);
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("web-sign-in"), 1);
+    assert_eq!(mock.count("login-phone"), 1);
+    assert!(worker.auth.linked("1")?);
+
+    let messages = mock.count("SendMessage");
+    mock.update(standalone(4, 2));
+    mock.update(standalone(5, 3));
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("web-sign-in"), 3);
+    assert_eq!(mock.count("SendMessage"), messages + 2);
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Use /sharephone")
+    );
+
+    for (index, (field, value)) in [
+        ("forward_date", json!(date)),
+        (
+            "via_bot",
+            json!({"id":9,"is_bot":true,"first_name":"Another Bot"}),
+        ),
+        ("date", json!(date - PHONE_TTL / 1000 - 1)),
+        ("date", json!(date + 60)),
+        (
+            "from",
+            json!({"id":4,"is_bot":true,"first_name":"Another Bot"}),
+        ),
+        (
+            "contact",
+            json!({"first_name":"Another User","user_id":5,"phone_number":"963912345678"}),
+        ),
+        ("chat", json!({"id":4,"type":"group"})),
+        ("chat", private(5)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut invalid = standalone(6 + index as i32, 4);
+        invalid["message"][field] = value;
+        mock.update(invalid);
+    }
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("web-sign-in"), 3);
+    assert_eq!(mock.count("login-phone"), 1);
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
 async fn poller_enforces_phone_ownership_and_attendance_replay() -> Result<()> {
     let mock = Arc::new(Fixtures::default());
     let server = Router::new()

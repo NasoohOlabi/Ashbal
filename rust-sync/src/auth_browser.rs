@@ -1,6 +1,7 @@
 use crate::{
     auth_get_session,
     auth_sign_in::{self, SignInOutcome},
+    auth_telegram::{self, Action, Attempt, Finish},
     device_sessions::{self, Account, SwitchOutcome},
     ledger::js_trim,
     session_identity,
@@ -31,6 +32,7 @@ struct App {
     origin: HeaderValue,
     secret: Arc<str>,
     secure: bool,
+    telegram_bot: Option<auth_telegram::Bot>,
     rate_limit: Arc<Mutex<RateLimit>>,
     rate_limit_enabled: bool,
     use_loopback_ip: bool,
@@ -41,10 +43,16 @@ pub(crate) fn router(
     origin: HeaderValue,
     secret: Arc<str>,
     secure: bool,
+    telegram_bot: Option<auth_telegram::Bot>,
 ) -> Router {
     let node_env = std::env::var("NODE_ENV");
     Router::new()
         .route("/api/auth/sign-in/phone", post(sign_in))
+        .route(
+            "/api/auth/sign-in/telegram",
+            post(sign_in_telegram)
+                .fallback(|| async { err(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed") }),
+        )
         .route("/api/device-accounts", get(list))
         .route("/api/device-accounts/switch", post(switch))
         .route("/api/auth/sign-out", post(sign_out))
@@ -53,6 +61,7 @@ pub(crate) fn router(
             origin,
             secret,
             secure,
+            telegram_bot,
             rate_limit: Arc::new(Mutex::new(RateLimit::default())),
             rate_limit_enabled: node_env.as_deref() == Ok("production"),
             use_loopback_ip: matches!(node_env.as_deref(), Ok("dev" | "development" | "test"))
@@ -91,6 +100,7 @@ fn unavailable() -> Response {
 enum AuthRoute {
     SignIn,
     SignOut,
+    Telegram,
 }
 
 // Better Auth counts per route and IP in a rolling inactivity window.
@@ -105,6 +115,7 @@ impl RateLimit {
         let max = match route {
             AuthRoute::SignIn => 3, // The legacy handler rewrites phone sign-in to /sign-in/email.
             AuthRoute::SignOut => 100,
+            AuthRoute::Telegram => 100,
         };
         self.entries
             .retain(|_, (_, last, _)| now.duration_since(*last) < WINDOW);
@@ -437,18 +448,13 @@ async fn sign_in(State(app): State<App>, request: Request) -> Response {
         return unavailable();
     };
     let remember = input.remember_me.unwrap_or(true);
-    let agent = parts
-        .headers
-        .get(header::USER_AGENT)
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("");
     let Ok(result) = auth_sign_in::sign_in(
         &mut db,
         &phone,
         &input.password,
         remember,
         ip.as_deref().unwrap_or_default(),
-        agent,
+        user_agent(&parts.headers),
         &before,
     )
     .await
@@ -467,6 +473,142 @@ async fn sign_in(State(app): State<App>, request: Request) -> Response {
         SignInOutcome::DeviceLimitReached => {
             return err(StatusCode::CONFLICT, "Device account limit reached");
         }
+    };
+    signed_in(
+        &app,
+        &parts.headers,
+        session,
+        phone,
+        (active, before),
+        SignInMethod::Phone { remember, oauth },
+    )
+}
+
+fn user_agent(headers: &HeaderMap) -> &str {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("")
+}
+
+async fn sign_in_telegram(State(app): State<App>, request: Request) -> Response {
+    let invalid = || err(StatusCode::UNAUTHORIZED, "Telegram sign-in unavailable");
+    if !allowed(request.headers(), &app) {
+        return err(StatusCode::FORBIDDEN, "Forbidden");
+    }
+    let Some(bot) = app.telegram_bot else {
+        return invalid();
+    };
+    let (parts, body) = request.into_parts();
+    if !parts
+        .headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
+    {
+        return err(StatusCode::BAD_REQUEST, "Invalid request");
+    }
+    let Ok(bytes) = to_bytes(body, 12_288).await else {
+        return err(StatusCode::BAD_REQUEST, "Invalid request");
+    };
+    let Ok(action) = serde_json::from_slice::<Action>(&bytes) else {
+        return err(StatusCode::BAD_REQUEST, "Invalid request");
+    };
+    let ip = request_ip(&app, &parts.headers);
+    if let Some(response) = throttled(&app, AuthRoute::Telegram, ip.clone()) {
+        return response;
+    }
+    match action {
+        Action::Begin { init_data } => {
+            let Some(actor) = bot.actor(&init_data) else {
+                return invalid();
+            };
+            let Ok(mut db) = app.pool.get().await else {
+                return unavailable();
+            };
+            match auth_telegram::begin(&mut db, bot, actor).await {
+                Ok(Some(attempt)) => response(StatusCode::OK, json!({"attempt":attempt}), &[]),
+                Ok(None) => err(StatusCode::CONFLICT, "Telegram sign-in already pending"),
+                Err(_) => unavailable(),
+            }
+        }
+        Action::Finish { attempt } => {
+            let Some(attempt) = Attempt::parse(bot, &attempt) else {
+                return invalid();
+            };
+            let Ok(mut db) = app.pool.get().await else {
+                return unavailable();
+            };
+            let Ok((active, before)) = accounts(&db, &parts.headers, &app).await else {
+                return unavailable();
+            };
+            match auth_telegram::finish(
+                &mut db,
+                &attempt,
+                ip.as_deref().unwrap_or_default(),
+                user_agent(&parts.headers),
+                &before,
+            )
+            .await
+            {
+                Ok(Finish::Pending) => response(StatusCode::ACCEPTED, json!({"pending":true}), &[]),
+                Ok(Finish::Invalid | Finish::Completed(SignInOutcome::InvalidCredentials, _)) => {
+                    invalid()
+                }
+                Ok(Finish::Completed(SignInOutcome::DeviceLimitReached, _)) => {
+                    err(StatusCode::CONFLICT, "Device account limit reached")
+                }
+                Ok(Finish::Completed(SignInOutcome::SignedIn(session), phone)) => signed_in(
+                    &app,
+                    &parts.headers,
+                    session,
+                    phone,
+                    (active, before),
+                    SignInMethod::Telegram,
+                ),
+                Err(_) => unavailable(),
+            }
+        }
+        Action::Cancel { attempt } => {
+            let Some(attempt) = Attempt::parse(bot, &attempt) else {
+                return invalid();
+            };
+            let Ok(mut db) = app.pool.get().await else {
+                return unavailable();
+            };
+            match auth_telegram::cancel(&mut db, &attempt).await {
+                Ok(true) => response(StatusCode::OK, json!({"ok":true}), &[]),
+                Ok(false) => invalid(),
+                Err(_) => unavailable(),
+            }
+        }
+    }
+}
+
+enum SignInMethod {
+    Phone {
+        remember: bool,
+        oauth: Option<SignedOAuthQuery>,
+    },
+    Telegram,
+}
+
+fn signed_in(
+    app: &App,
+    headers: &HeaderMap,
+    session: auth_sign_in::Session,
+    phone: String,
+    (active, before): (Option<Account>, Vec<Account>),
+    method: SignInMethod,
+) -> Response {
+    let (remember, oauth, body) = match method {
+        SignInMethod::Phone { remember, oauth } => (
+            remember,
+            oauth,
+            json!({"redirect":false,"token":session.token,"user":session.user}),
+        ),
+        SignInMethod::Telegram => (true, None, json!({"ok":true})),
     };
     let session_cookie = auth_get_session::signed_cookie(
         "session_token",
@@ -497,11 +639,11 @@ async fn sign_in(State(app): State<App>, request: Request) -> Response {
         identifier: phone,
         expires_http: session.expires_http,
     };
-    let slots = device_sessions::slot_cookies(&parts.headers, app.secure);
+    let slots = device_sessions::slot_cookies(headers, app.secure);
     let mut cookies = vec![session_cookie];
     if let Some(marker_cookie) = marker_cookie {
         cookies.push(marker_cookie);
-    } else if auth_get_session::marker(&parts.headers, &app.secret, app.secure) {
+    } else if auth_get_session::marker(headers, &app.secret, app.secure) {
         cookies.push(device_sessions::remove_cookie(
             &auth_get_session::cookie_name(app.secure, "dont_remember"),
             app.secure,
@@ -528,11 +670,7 @@ async fn sign_in(State(app): State<App>, request: Request) -> Response {
             cookies.push(device_sessions::remove_cookie(&name, app.secure));
         }
     }
-    let mut response = response(
-        StatusCode::OK,
-        json!({"redirect":false,"token":session.token,"user":session.user}),
-        &cookies,
-    );
+    let mut response = response(StatusCode::OK, body, &cookies);
     if let Some(continuation) = continuation {
         response.extensions_mut().insert(continuation);
     }
@@ -667,6 +805,14 @@ mod tests {
         assert_eq!(
             limit.consume(AuthRoute::SignOut, None, now + Duration::from_secs(3)),
             None
+        );
+        let telegram_now = now + Duration::from_secs(3);
+        for _ in 0..100 {
+            assert_eq!(limit.consume(AuthRoute::Telegram, None, telegram_now), None);
+        }
+        assert_eq!(
+            limit.consume(AuthRoute::Telegram, None, telegram_now),
+            Some(10)
         );
         assert_eq!(
             limit.consume(

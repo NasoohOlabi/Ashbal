@@ -1,5 +1,6 @@
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
+use tokio_postgres::{Row, Transaction};
 
 use crate::{credentials, device_sessions};
 
@@ -50,7 +51,15 @@ pub(crate) fn session_token() -> Result<String, SignInError> {
     Ok(token)
 }
 
-// The transaction shares the auth-mutations lock with password changes and resets.
+pub(crate) async fn lock_auth_mutations(tx: &Transaction<'_>) -> Result<(), SignInError> {
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))",
+        &[],
+    )
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn sign_in(
     db: &mut tokio_postgres::Client,
     phone: &str,
@@ -61,25 +70,8 @@ pub(crate) async fn sign_in(
     held_accounts: &[device_sessions::Account],
 ) -> Result<SignInOutcome, SignInError> {
     let tx = db.transaction().await?;
-    tx.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))",
-        &[],
-    )
-    .await?;
-    let row = tx.query_opt(r#"
-        SELECT u.id::text, c.password, jsonb_build_object(
-          'id', u.id::text, 'name', u.name, 'email', u.email, 'emailVerified', u."emailVerified", 'image', u.image,
-          'createdAt', to_char(u."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-          'updatedAt', to_char(u."updatedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')), u.name
-        FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
-        LEFT JOIN LATERAL (SELECT password FROM neon_auth.account
-          WHERE "userId" = u.id AND "providerId" = 'credential' AND "accountId" = u.id::text LIMIT 1) c ON true
-        WHERE a.verified_phone = $1 AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
-          AND ((a.role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active))
-            OR (a.role IN ('teacher', 'administrator') AND EXISTS (SELECT 1 FROM teachers t
-              WHERE t.id = a.teacher_id AND t.active AND (t.expires_at IS NULL OR t.expires_at > now()))))
-        LIMIT 1
-    "#, &[&phone]).await?;
+    lock_auth_mutations(&tx).await?;
+    let row = eligible_account(&tx, phone, true).await?;
     // Perform the same expensive derivation when no eligible credential exists.
     const DUMMY: &str = "195481588d82f3a3f1c05d7546f5fddf:2b0f4f9a0f46e3a7ec5cf693db034684e395b98a0eac74c88d0c6aaa6e9f4b168677cd6c09aff9e2cc6863c3ac68d3f08c9a3b80e9da2ee4219deabdd21cc0a6";
     let stored = row.as_ref().and_then(|r| r.get::<_, Option<String>>(1));
@@ -88,16 +80,64 @@ pub(crate) async fn sign_in(
     let valid = tokio::task::spawn_blocking(move || credentials::verify_password(&password, &hash))
         .await
         .map_err(|_| SignInError::Worker)?;
-    let Some(row) = row.filter(|_| valid && stored.is_some()) else {
-        tx.commit().await?;
-        return Ok(SignInOutcome::InvalidCredentials);
+    let outcome = match row.filter(|_| valid && stored.is_some()) {
+        Some(row) => {
+            issue_session(&tx, row, remember, ip_address, user_agent, held_accounts).await?
+        }
+        None => SignInOutcome::InvalidCredentials,
     };
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+pub(crate) async fn sign_in_with_telegram_contact(
+    tx: &Transaction<'_>,
+    phone: &str,
+    ip_address: &str,
+    user_agent: &str,
+    held_accounts: &[device_sessions::Account],
+) -> Result<SignInOutcome, SignInError> {
+    match eligible_account(tx, phone, false).await? {
+        Some(row) => issue_session(tx, row, true, ip_address, user_agent, held_accounts).await,
+        None => Ok(SignInOutcome::InvalidCredentials),
+    }
+}
+
+async fn eligible_account(
+    tx: &Transaction<'_>,
+    phone: &str,
+    with_password: bool,
+) -> Result<Option<Row>, SignInError> {
+    Ok(tx.query_opt(r#"
+        SELECT u.id::text, c.password, jsonb_build_object(
+          'id', u.id::text, 'name', u.name, 'email', u.email, 'emailVerified', u."emailVerified", 'image', u.image,
+          'createdAt', to_char(u."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'updatedAt', to_char(u."updatedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')), u.name
+        FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+        LEFT JOIN LATERAL (SELECT password FROM neon_auth.account
+          WHERE $2::boolean AND "userId" = u.id AND "providerId" = 'credential' AND "accountId" = u.id::text LIMIT 1) c ON true
+        WHERE a.verified_phone = $1 AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
+          AND ($2 OR NOT a.invitation_requires_setup)
+          AND ((a.role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active))
+            OR (a.role IN ('teacher', 'administrator') AND EXISTS (SELECT 1 FROM teachers t
+              WHERE t.id = a.teacher_id AND t.active AND (t.expires_at IS NULL OR t.expires_at > now()))))
+        LIMIT 1
+    "#, &[&phone, &with_password]).await?)
+}
+
+async fn issue_session(
+    tx: &Transaction<'_>,
+    row: Row,
+    remember: bool,
+    ip_address: &str,
+    user_agent: &str,
+    held_accounts: &[device_sessions::Account],
+) -> Result<SignInOutcome, SignInError> {
     let user_id: String = row.get(0);
     let other_accounts = held_accounts
         .iter()
         .filter(|account| account.user_id != user_id);
     if other_accounts.count() >= device_sessions::SLOT_COUNT {
-        tx.commit().await?;
         return Ok(SignInOutcome::DeviceLimitReached);
     }
     let user: Value = row.get(2);
@@ -110,7 +150,6 @@ pub(crate) async fn sign_in(
         RETURNING (extract(epoch FROM "createdAt") * 1000)::bigint,
           to_char("expiresAt" AT TIME ZONE 'UTC', 'Dy, DD Mon YYYY HH24:MI:SS "GMT"')
     "#, &[&user_id, &token, &lifetime, &ip_address, &user_agent]).await?;
-    tx.commit().await?;
     Ok(SignInOutcome::SignedIn(Session {
         token,
         user,

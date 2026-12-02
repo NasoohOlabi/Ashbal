@@ -4,6 +4,7 @@ import { App } from './App'
 import { LanguageProvider } from './i18n'
 import { QrStation } from './QrScanner'
 import { sanitizedSearch } from './queryState'
+import { captureTelegramLaunch } from './telegramMiniApp'
 
 const DraftGallery =
   import.meta.env.MODE === 'production'
@@ -16,9 +17,11 @@ const entryQuery = new URLSearchParams(window.location.search)
 const design = z.enum(['a', 'b']).safeParse(entryQuery.get('design')).data
 const search = sanitizedSearch(window.location.search)
 if (design) search.set('design', design)
-const hash = new URLSearchParams(window.location.hash.slice(1)).has('access')
-  ? ''
-  : window.location.hash
+const telegramLaunch = captureTelegramLaunch(window.location.hash)
+const hash =
+  telegramLaunch || new URLSearchParams(window.location.hash.slice(1)).has('access')
+    ? ''
+    : window.location.hash
 window.history.replaceState(
   null,
   '',

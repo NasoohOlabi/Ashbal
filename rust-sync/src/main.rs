@@ -7,6 +7,7 @@ mod auth_get_session;
 mod auth_invitation_profile;
 mod auth_profile;
 mod auth_sign_in;
+mod auth_telegram;
 mod automatic_enrollment;
 mod catalog;
 mod catalog_legacy;
