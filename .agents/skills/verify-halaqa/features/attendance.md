@@ -46,6 +46,8 @@ In رجال الفجر Course summary, use the PDF icon in the title row. At 320
 
 ## Gotchas
 
+In **Attendance by recording time**, check that **Session day** defaults to the latest recorded session and stays selected after reload. A minute can stack green Present and blue Excused. A replacement Absent recorded after midnight appears in red with its actual Damascus date and a subtle highlight under the original session day. Verify empty minutes, superseded and cleared marks, and reversal events have no bars. Switch courses and confirm the selector and marks follow the course. The full and compact notebook cases in `e2e/summary.spec.ts` exercise both languages at phone and desktop widths.
+
 Same student/date uses last surviving event in database sequence, never device clock. A clear makes the session unmarked and excludes it from totals. Reversing the newest event in history reveals the prior surviving status. Summary ignores saved date ranges, including reversed bounds.
 
 Keep a legacy raw mark in projection/API tests, reverse a newer mark to reveal it as Present, and verify the original status remains in the raw event. An identical legacy retry stays idempotent; reusing its ID for a different raw status still conflicts even if both statuses project to Present. Course enrollment scopes remain independent.

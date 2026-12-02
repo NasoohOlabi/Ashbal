@@ -27,7 +27,12 @@ async function expectSummaryLayout(page: Page, ar: boolean, wide: boolean) {
   }
 }
 
-async function openSummary(page: Page, role: 'administrator' | 'teacher', courseName = 'Course A') {
+async function openSummary(
+  page: Page,
+  role: 'administrator' | 'teacher',
+  courseName = 'Course A',
+  recording?: 'full' | 'compact',
+) {
   const teacherId = '10000000-0000-4000-8000-000000000001'
   const studentId = '20000000-0000-4000-8000-000000000001'
   const secondId = '20000000-0000-4000-8000-000000000002'
@@ -37,6 +42,10 @@ async function openSummary(page: Page, role: 'administrator' | 'teacher', course
   const enrollA = '40000000-0000-4000-8000-000000000001'
   const enrollB = '40000000-0000-4000-8000-000000000002'
   const enrollInactive = '40000000-0000-4000-8000-000000000003'
+  const sessionDay = '2020-01-01'
+  const sameDay = '2020-01-01T04:12:00Z'
+  const laterDay = '2020-01-01T22:01:00Z'
+  const secondSession = '2020-01-02T04:14:00Z'
   const now = new Date().toISOString()
   const teacher = {
     role,
@@ -66,40 +75,56 @@ async function openSummary(page: Page, role: 'administrator' | 'teacher', course
     theory: null,
     handbookReceived: false,
   }))
-  const event = (number: number, payload: object) => ({
+  const event = (number: number, payload: object, receivedAt = '') => ({
     id: `50000000-0000-4000-8000-${String(number).padStart(12, '0')}`,
     actor: 'Admin',
     clientTime: now,
-    receivedAt: '',
+    receivedAt,
     payload,
   })
   const events = [
-    event(1, {
-      kind: 'attendance',
-      studentId,
-      enrollmentId: enrollA,
-      date: '2020-01-01',
-      status: 'late',
-    }),
-    event(2, {
-      kind: 'attendance',
-      studentId,
-      enrollmentId: enrollA,
-      date: '2020-01-01',
-      status: 'absent',
-    }),
-    event(3, {
-      kind: 'reversal',
-      targetId: '50000000-0000-4000-8000-000000000002',
-      reason: 'Correction',
-    }),
-    event(4, {
-      kind: 'attendance',
-      studentId: secondId,
-      enrollmentId: enrollInactive,
-      date: '2026-11-01',
-      status: 'excused',
-    }),
+    event(
+      1,
+      {
+        kind: 'attendance',
+        studentId,
+        enrollmentId: enrollA,
+        date: sessionDay,
+        status: 'late',
+      },
+      recording ? sameDay : '',
+    ),
+    event(
+      2,
+      {
+        kind: 'attendance',
+        studentId,
+        enrollmentId: enrollA,
+        date: sessionDay,
+        status: 'absent',
+      },
+      recording ? '2020-01-01T04:13:00Z' : '',
+    ),
+    event(
+      3,
+      {
+        kind: 'reversal',
+        targetId: '50000000-0000-4000-8000-000000000002',
+        reason: 'Correction',
+      },
+      recording ? '2020-01-02T10:00:00Z' : '',
+    ),
+    event(
+      4,
+      {
+        kind: 'attendance',
+        studentId: secondId,
+        enrollmentId: enrollInactive,
+        date: recording ? sessionDay : '2026-11-01',
+        status: 'excused',
+      },
+      recording ? '2020-01-01T04:12:42Z' : '',
+    ),
     event(5, {
       kind: 'attendance',
       studentId,
@@ -110,13 +135,17 @@ async function openSummary(page: Page, role: 'administrator' | 'teacher', course
     event(6, { kind: 'attendance', studentId, date: '2019-01-01', status: 'present' }),
     event(7, { kind: 'note', studentId, date: '2020-01-01', tags: ['old'], text: 'Old note' }),
     event(8, { kind: 'note', studentId, date: '2026-11-01', tags: ['new'], text: 'New note' }),
-    event(9, {
-      kind: 'attendance',
-      studentId,
-      enrollmentId: enrollA,
-      date: '2020-01-02',
-      status: 'present',
-    }),
+    event(
+      9,
+      {
+        kind: 'attendance',
+        studentId,
+        enrollmentId: enrollA,
+        date: '2020-01-02',
+        status: 'present',
+      },
+      recording ? secondSession : '',
+    ),
     ...Array.from({ length: 6 }, (_, index) =>
       event(10 + index, {
         kind: 'attendance',
@@ -127,6 +156,30 @@ async function openSummary(page: Page, role: 'administrator' | 'teacher', course
       }),
     ),
   ]
+  const minute = (iso: string) => Date.parse(iso) / 60_000
+  if (recording) {
+    const mark = (studentId: string, enrollmentId: string, status: string | null) => ({
+      kind: 'attendance',
+      studentId,
+      enrollmentId,
+      date: sessionDay,
+      status,
+    })
+    for (const [id, name] of [
+      [3, 'Corrected Student'],
+      [4, 'Cleared Student'],
+    ] as const) {
+      const suffix = String(id).padStart(12, '0')
+      const studentId = `20000000-0000-4000-8000-${suffix}`
+      const enrollmentId = `40000000-0000-4000-8000-00000000001${id}`
+      students.push({ kind: 'student', studentId, name, group: 'A', active: true })
+      enrollments.push({ ...enrollments[0], id: enrollmentId, studentId })
+      events.push(
+        event(id * 10, mark(studentId, enrollmentId, 'present'), '2020-01-01T04:15:00Z'),
+        event(id * 10 + 1, mark(studentId, enrollmentId, id === 3 ? 'absent' : null), laterDay),
+      )
+    }
+  }
   if (role === 'teacher') {
     for (let i = 3; i <= 24; i++) {
       const suffix = String(i).padStart(12, '0')
@@ -178,9 +231,44 @@ async function openSummary(page: Page, role: 'administrator' | 'teacher', course
     }),
   )
   await page.route('**/api/**', (route) => {
-    if (new URL(route.request().url()).pathname.startsWith('/api/auth/')) return route.fallback()
-    if (new URL(route.request().url()).pathname === '/api/me')
-      return route.fulfill({ json: { account: teacher } })
+    const url = new URL(route.request().url())
+    if (url.pathname.startsWith('/api/auth/')) return route.fallback()
+    if (url.pathname === '/api/me') return route.fulfill({ json: { account: teacher } })
+    if (
+      recording === 'compact' &&
+      url.pathname === '/api/notebook' &&
+      url.searchParams.get('focusView') === 'summary' &&
+      url.searchParams.get('focusCourse') === courseA
+    ) {
+      return route.fulfill({
+        json: {
+          teacher,
+          students,
+          courses,
+          enrollments,
+          events: [],
+          focus: {
+            kind: 'summary',
+            summary: {
+              dates: [sessionDay, '2020-01-02'],
+              students: students.map((student) => student.studentId),
+              enrollments: [enrollA, enrollInactive, enrollments[3].id],
+              marks: [
+                [0, 0, [0, 3]],
+                [1, 1, [2]],
+                [2, 2, [1]],
+              ],
+              receivedMinutes: [
+                [minute(sameDay), minute(secondSession)],
+                [minute(sameDay)],
+                [minute(laterDay)],
+              ],
+              notes: [],
+            },
+          },
+        },
+      })
+    }
     return route.fulfill({ json: { teacher, students, courses, enrollments, events } })
   })
   await page.goto(
@@ -190,6 +278,76 @@ async function openSummary(page: Page, role: 'administrator' | 'teacher', course
 }
 
 for (const ar of [false, true]) {
+  for (const recording of ['full', 'compact'] as const) {
+    const title = `attendance recording minutes in ${ar ? 'Arabic' : 'English'} (${recording})`
+    const tag = recording === 'full' ? '@offline' : []
+    test(title, { tag }, async ({ page }, testInfo) => {
+      if (testInfo.project.name === 'mobile')
+        await page.setViewportSize({ width: 320, height: 800 })
+      await page.addInitScript(
+        ({ ar, recording }) => {
+          if (ar) {
+            localStorage.setItem('halaqa-language-preference', 'ar')
+            localStorage.setItem('halaqa-theme', 'dark')
+          }
+          if (recording === 'compact')
+            Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
+        },
+        { ar, recording },
+      )
+      const { courseB } = await openSummary(page, 'administrator', 'Course A', recording)
+      const chart = page.getByRole('region', {
+        name: ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time',
+      })
+      const picker = chart.getByLabel(ar ? 'يوم الجلسة' : 'Session day')
+      await expect(picker).toHaveValue('2020-01-02')
+      await expect(chart.getByText('06:14', { exact: true })).toBeVisible()
+      if (recording === 'full') await offlineCheckpoint(page)
+      await picker.selectOption('2020-01-01')
+      await expect(page).toHaveURL(/recordingDay=2020-01-01/)
+      await expect(chart.getByText('06:12', { exact: true })).toBeVisible()
+      await expect(chart.getByText('00:01', { exact: true })).toBeVisible()
+      const bars = chart
+        .getByRole('group', { name: ar ? 'دقائق التسجيل' : 'Recording minutes' })
+        .getByRole('listitem')
+      await expect(bars).toHaveCount(2)
+      const sameDayBar = bars.nth(0)
+      const laterDayBar = bars.nth(1)
+      await expect(sameDayBar.getByText('2', { exact: true })).toBeVisible()
+      await expect(laterDayBar.getByText('1', { exact: true })).toBeVisible()
+      await expect(laterDayBar.getByText('2020-01-02', { exact: true })).toBeVisible()
+      await expect(laterDayBar).toHaveClass(/recording-chart-other-day/)
+      await expect(sameDayBar).not.toHaveClass(/recording-chart-other-day/)
+      for (const [bar, statuses] of [
+        [sameDayBar, ['present', 'excused']],
+        [laterDayBar, ['absent']],
+      ] as const) {
+        await expect(bar.locator('.recording-chart-segment')).toHaveCount(statuses.length)
+        for (const status of statuses)
+          await expect(
+            bar.locator(`.recording-chart-segment.recording-chart-${status}`),
+          ).toBeVisible()
+      }
+      await expect(chart.getByText('06:13', { exact: true })).toHaveCount(0)
+      await expect(chart.getByText('06:15', { exact: true })).toHaveCount(0)
+      await expect(chart.getByText('12:00', { exact: true })).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await page.reload()
+      await expect(picker).toHaveValue('2020-01-01')
+      await expect(laterDayBar.getByText('00:01', { exact: true })).toBeVisible()
+      await chart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await chart.screenshot({ path: testInfo.outputPath('attendance-recording-time.png') })
+      await picker.selectOption('2020-01-02')
+      await page.getByLabel(ar ? 'تغيير الدورة' : 'Change course').click()
+      await page.getByRole('button', { name: 'Course B', exact: true }).click()
+      await expect(page).toHaveURL(new RegExp(`course=${courseB}`))
+      await expect(picker).toHaveValue('2021-01-06')
+      await expect(chart.getByText('06:12', { exact: true })).toHaveCount(0)
+    })
+  }
+
   test(`dawn ranking filters and downloads PDF in ${ar ? 'Arabic' : 'English'}`, async ({
     page,
   }, testInfo) => {

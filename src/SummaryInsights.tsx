@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
+import { AttendanceRecordingChart } from './AttendanceRecordingChart'
 import { AttendanceTrend } from './AttendanceTrend'
+import { setQuery, useQueryState } from './queryState'
 import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import './SummaryInsights.css'
 
-type Record = { value: Attendance }
+type Record = { value: Attendance; receivedAtMinute?: number }
 
 export function SummaryInsights({
   students,
@@ -17,6 +19,7 @@ export function SummaryInsights({
   records: Record[]
 }) {
   const { language, t } = useLanguage()
+  const { recordingDay } = useQueryState()
   const [openDates, setOpenDates] = useState<string[]>([])
   const [showRemaining, setShowRemaining] = useState(false)
   const ar = language === 'ar'
@@ -133,6 +136,11 @@ export function SummaryInsights({
   return (
     <div className="space-y-6">
       <AttendanceTrend days={dates} />
+      <AttendanceRecordingChart
+        days={dates}
+        selectedDay={recordingDay}
+        onDayChange={(day) => setQuery({ recordingDay: day })}
+      />
       {absences}
     </div>
   )
