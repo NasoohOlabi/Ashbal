@@ -46,7 +46,7 @@ Open **Filters** beside the Attendance heading to choose **All**, **Marked**, or
 
 **Summary** shows all recorded dates for the selected course and every student available in that course's authorized history, including inactive memberships. Course selection is its only filter; saved date ranges, student search, group and student filters from other pages do not narrow these totals. Student note counts cover all dates and remain student-scoped. **Previous / no course** summarizes unscoped attendance. Open the student's profile from Attendance to add a note or read saved notes across dates. Use History & corrections to review original records.
 
-**Attendance by date** charts the selected course's effective Present counts in chronological order. Each bar gives the date and the number of students present. The date arrow points toward newer dates and the connecting line follows the bar heights. Dates with no Present marks are omitted.
+**Attendance by date** charts the selected course's effective Present counts in chronological order. Each bar gives the date and the number of students present. The date arrow points toward newer dates and the connecting line follows the bar heights within each row. Dates with no Present marks are omitted.
 
 **Absences by session** ranks all recorded course dates by the number of explicit absences, newest first when tied. Each date shows recorded and excused counts for context. Expand a date to see each recorded student and mark. Five dates appear initially, with the rest available below. The table retains each student's exact totals.
 
@@ -55,6 +55,8 @@ On **Dashboard**, the session date sets the end of a six-recorded-session window
 From **Summary**, choose **Export attendance chart** to compare the students in the selected course across all recorded dates. The bars run from highest attendance to lowest. Each percentage includes the number present out of recorded sessions (Present, Absent and Excused). Students with no recorded sessions appear last with **No records**.
 
 In **Course summary → Attendance by recording time**, choose a session day for the current course. Each occupied minute shows the effective Present, Absent and Excused marks received by the server, in Damascus time. A mark recorded on a different calendar day is highlighted with its actual date. Superseded, reversed and cleared marks are excluded. Entries awaiting sync and older offline records without a server timestamp have no bar.
+
+Both Course Summary charts wrap into rows when space is limited. Within each chart, the rows share one height scale, and all dates and times remain visible with normal vertical page scrolling.
 
 For a conversation with one student, use **Highlight one student by name**. Their classmates keep numbered labels. **Show all names** includes the whole group's names in the image. Check the preview, then download the PNG or use **Share image** on a device that supports sharing image files. Large groups span multiple images. Choose a single page to send or use **Download all images (ZIP)** to save the whole group. Images are generated on your device and contain attendance only.
 

@@ -114,23 +114,22 @@ export function AttendanceRecordingChart({
             ))}
           </ul>
           <div
-            className="overflow-x-auto pt-6 pb-2"
-            tabIndex={0}
+            className="pt-6 pb-2"
             role="group"
             aria-label={ar ? 'دقائق التسجيل' : 'Recording minutes'}
           >
-            <ol className="flex w-max min-w-full" role="list">
+            <ol className="flex flex-wrap gap-y-6" role="list">
               {bars.map((bar) => (
                 <li
                   key={bar.minute}
                   title={statusText(bar)}
                   className={
                     bar.otherDay
-                      ? 'recording-chart-other-day min-w-24 flex-1 text-center'
-                      : 'min-w-24 flex-1 text-center'
+                      ? 'recording-chart-other-day min-w-0 flex-[1_1_5rem] text-center'
+                      : 'min-w-0 flex-[1_1_5rem] text-center'
                   }
                 >
-                  <div className="summary-trend-plot box-content flex h-24 items-end justify-center">
+                  <div className="summary-trend-plot box-content flex h-16 items-end justify-center sm:h-24">
                     <div
                       className="relative min-h-px w-8"
                       style={{ height: `${(bar.total / maxTotal) * 100}%` }}

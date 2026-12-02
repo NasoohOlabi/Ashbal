@@ -105,6 +105,10 @@ for (const language of ['en', 'ar'] as const) {
       await recordingChart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       await touchTarget(recordingChart.getByLabel(ar ? 'يوم الجلسة' : 'Session day'))
       await expect(recordingChart.locator('.recording-chart-stamp')).toBeInViewport()
+      const minutes = recordingChart.getByRole('group', {
+        name: ar ? 'دقائق التسجيل' : 'Recording minutes',
+      })
+      expect(await minutes.evaluate((plot) => plot.scrollWidth <= plot.clientWidth)).toBe(true)
       await capture(page, testInfo, `attendance-recording-time-${language}`)
 
       await page.getByRole('link', { name: 'QR', exact: true }).tap()
