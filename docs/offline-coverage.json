@@ -361,12 +361,14 @@
     ]
   },
   {
-    "reason": "The camera test provides a synthetic stream to the online scanner. The offline fallback retains manual attendance and delivers it after reconnect.",
+    "reason": "QR scanning and station pairing require an online scanner session. The offline fallback retains manual attendance and delivers it after reconnect.",
     "tests": [
       "offline-contracts.spec.ts :: QR attendance degrades to a cached session with manual marking"
     ],
     "benchmark": ["qr-scanner", "attendance-present"],
     "cases": [
+      "qr-camera.spec.ts :: pairs named self-checkout stations from their setup QRs in en",
+      "qr-camera.spec.ts :: pairs named self-checkout stations from their setup QRs in ar",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en dark",

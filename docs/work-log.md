@@ -3687,6 +3687,14 @@ The owner asked to remove extra text, replace button text with icons and make th
 
 All 12 focused Playwright cases passed. The preview and toolbar fit without scrolling at 320 × 720 in English and Arabic, in light and dark themes. The desktop and phone cases also covered camera switching, pause and resume, ending a session, real decoding of a synthetic QR frame, and the existing vibration feedback. Physical cameras remain unverified. The delivery PR tracks the release gate and exact Railway deployment.
 
+## 2026-12-02 20:05 Asia/Damascus (UTC+03:00) - Pair and manage multiple QR stations
+
+The owner asked to scan a one-time setup QR from the station device and run multiple named stations. The QR opens the station with the setup code filled in, then clears the URL fragment. Staff use the plus button to create a randomly named station, rename it, and switch it off or on without pairing again. Ending a station revokes only its own connection.
+
+All 16 focused Playwright cases passed on desktop and a 320 px phone in English and Arabic. The real Rust runtime and a disposable PostgreSQL 17 database verified concurrent creation, code rotation and consumption, independent pause and resume, and one ledger event when two stations scan the same student. Migration 038 ran twice on the disposable database, then applied through private Railway SSH. A fresh query confirmed both columns in production. Physical-camera pairing remains unverified.
+
+The full online verification passed all 389 applicable cases. The offline coverage audit maps the pairing cases to the cached manual attendance fallback because station management requires a connection.
+
 ## 2026-12-02 20:27 Asia/Damascus (UTC+03:00) - Optimize mobile landscape
 
 The owner asked for an Android-friendly landscape layout and recurring screenshot coverage. Short landscape windows use a mirrored compact navigation rail, less vertical spacing, a shared dashboard controls row and a QR preview beside its controls and feedback. The first follow-up name and absence count fit above the fold at 800 × 360 in both languages.
@@ -3702,3 +3710,7 @@ The owner asked to see when effective marks were entered for a course session an
 All 16 Course Summary browser cases passed, including full and compact notebook reads in English and Arabic on desktop and at 320 px. A synthetic PostgreSQL fixture crossed the compact-read threshold with 8,002 events and verified that the native Rust HTTP summary and full ledger agree on the replacement mark and its server recording minute. The register response retained its existing format. Railway rollout and authenticated production behavior are tracked in the delivery PR.
 
 At 21:05 Asia/Damascus, the release audit exposed missing offline coverage. The service worker now recognizes the recording-day filter, so prepared notebooks can reload the selected chart offline. The coverage audit passed, all six offline Course Summary cases passed, and 22 focused online cases passed, including the 800 × 360 Android landscape journey in both languages.
+
+## 2026-12-02 20:52 Asia/Damascus (UTC+03:00) - Reconcile QR stations with landscape
+
+Merged the landscape layout from main, preserving both work-log entries. All 25 focused QR and landscape browser cases passed, including setup QR decoding and independent switches in both languages. The previous CI run found that the parity test deleted its course before cleaning up the new station rows. The test now clears all QR sessions belonging to that synthetic course first.
