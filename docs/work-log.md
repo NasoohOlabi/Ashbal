@@ -3545,6 +3545,16 @@ A native HTTP check confirmed byte-identical decoded JSON, gzip refusal, private
 
 Docker stopped when the Windows system drive filled during the initial full-profile verification. After recovery, the original eight workloads ran serially against fresh synthetic fixture databases for each image, using the small 48-learner and large 480-learner datasets. Both passed 66 browser journey checks and 56 load reads. The comparable `runtime-base-all` and `runtime-zlib-all` cards cover all 24 benchmark metrics. The optimized image grew by 102,367 bytes and sampled peak working set increased by 2.20 MiB. Timing and resource deltas are single local observations. Windows browser verification overlapped part of the baseline. The H+ transfer result measures loopback Docker with an emulated phone.
 
+## 2026-12-02 07:48 Asia/Damascus (UTC+03:00) - Export attendance cards for the print shop
+
+The owner asked for one PDF, selection by course attendance, and print-shop settings. Manage QR Codes now treats at least one effective Present day as active for the selected course and keeps an option for all current enrollments. The PDF combines every validated card batch and offers six finished sizes, sheet or single-card pages, automatic text contrast, custom backgrounds, cut marks and bleed.
+
+The focused Playwright run passed six scenarios in desktop and emulated mobile Chromium, including a failed middle request followed by a single 29-page PDF for 514 synthetic students. The eight camera regression cases passed. Rendered English and Arabic wallet-card proofs measured 85.6 × 53.98 mm after trimming and decoded at 180 dpi with 3 mm bleed. This evidence uses synthetic records and digital proofs. Physical printing and authenticated live export require separate verification.
+
+Automatic enrollment candidates enter **All enrolled students** once a saved record creates their enrollment. The course browser fixture covers a candidate and a withdrawn student alongside current enrollments.
+
+The local release gate passed 160 unit tests and 363 browser tests, with 18 and nine optional cases skipped respectively. GitHub Verify passed at the original PR head. The merge from main reconciles this work-log entry with the benchmark entry below. It leaves the tested application and browser suite byte-identical.
+
 ## 2026-12-02 07:55 Asia/Damascus (UTC+03:00) - Benchmark offline user journeys
 
 The owner reported a stalled Save and asked for three offline cases per workflow. The opt-in Docker benchmark covers 50 workflows with cold offline entry, a held API connection and offline-to-online recovery. It times visible results, checks restart durability and reads back saves from an independent browser context. Attendance and note replay checks discard a successful response and compare the retry payload and server event count. The Markdown and JSON reports keep failures visible.
