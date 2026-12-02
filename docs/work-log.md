@@ -3600,3 +3600,29 @@ The owner asked to remove Attendance from the session heading because it wrapped
 All 20 focused Chromium cases passed, including online and offline attendance. The 320px administrator tests checked the one-line course title in English and Arabic with the Add student button visible. These checks used synthetic data.
 
 The original branch passed `bun run verify:release` with 373 browser tests and nine skips. After merging `main` and incorporating the updated offline attendance fixture, `bun run verify` and 22 focused attendance and shared-search browser cases passed.
+
+## 2026-12-02 09:00 Asia/Damascus (UTC+03:00) - Run the browser suite offline
+
+The owner asked for regular offline tests as well as the production benchmark. The coverage audit accounts for 191 existing browser scenarios. Sixty-eight run in both configurations, and 123 link to offline checks for cached behavior or a connection requirement. Nine offline-only cases cover access, recovery, cached course enrollment and teacher assignments, QR fallback, and connection-dependent pages. The release gate and all three CI browser shards now run the offline suite on desktop and emulated mobile.
+
+The production Docker benchmark now defines three cases each for 51 workflows. The new Add student and mark Present workflow completed online preparation. The cold offline case had no Add student control, the held POST prevented the Present mark from appearing, and disconnecting an open form disabled Save. The targeted benchmark also reproduced the pages, manual points and Awqaf save gaps. Notes passed all three cases. Attendance survived restart, replayed with the same request after a lost response, and reached the server once, with the pending confirmation missing its one-second deadline in one targeted case. The tests use local synthetic records and emulated phones.
+
+The teacher's inactive roster is usable in an already open offline workspace. Reloading its filtered URL failed because the worker excludes the `studentScope` query parameter. The offline case checks the in-page filter and student details, while the connected case retains the reload assertion.
+
+The full phone benchmark passed 71 of 153 cases on the small synthetic database. Cold offline and stalled network each passed 25 of 51, and reconnect passed 21 of 51. The report retains individual failures, including the three reproduced Add student and mark Present gaps. The benchmark shared the host with browser verification, so these timings characterize this run.
+
+`bun run verify:release` passed with 169 core tests, 373 regular browser checks and 149 offline browser checks. Eighteen optional core checks and nine regular and five offline browser instances were skipped locally. CI runs the existing real-server checks with disposable PostgreSQL. The delivery PR tracks GitHub validation and Railway rollout.
+
+## 2026-12-02 09:20 Asia/Damascus (UTC+03:00) - Integrate shared search coverage
+
+Merged `main` at `e67d41e` into the offline validation branch after GitHub reported a conflict. Preserved both delivery records and the search endpoint in the offline attendance fixture. The cross-device search regression now runs in both configurations, including offline reload and replay after a lost response.
+
+`bun run verify` passed with 170 core tests and 18 skips. The audit accounts for 192 scenarios, with 69 shared and 123 mapped. All 151 applicable offline checks and 22 focused regular browser checks passed on desktop and emulated phones. Five offline project or database instances were skipped locally. The previous Docker benchmark used the earlier application build.
+
+## 2026-12-02 09:25 Asia/Damascus (UTC+03:00) - Isolate the offline OAuth navigation check
+
+The GitHub browser shard failed when Chromium committed its error document after rejecting the offline OAuth navigation. The test now checks the blocked route in a second tab of the same offline browser context, then reloads the cached homepage in the original tab. `bun run verify`, the coverage audit, 30 repetitions of the OAuth check, and all 53 cases in the affected offline shard passed locally.
+
+## 2026-12-02 09:33 Asia/Damascus (UTC+03:00) - Integrate the attendance heading
+
+Merged `main` at `490e1eb` after GitHub reported new conflicts. The merged specs verify the course-only title and the one-line Dawn title on a phone, alongside the offline reload and save assertions. `bun run verify` and the audit passed. The focused run passed 61 offline and 45 regular browser cases, with one desktop-only skip in each configuration for the phone date control.

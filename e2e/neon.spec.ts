@@ -609,37 +609,39 @@ async function mockTeacher(page: Page, post: () => Promise<void>) {
   await expect(page.getByLabel('Attendance for Alpha Student')).toBeVisible()
 }
 
-test('a warm notebook opens during a held read and coalesces a foreground burst', async ({
-  page,
-}) => {
-  await mockTeacher(page, async () => {})
-  await expect
-    .poll(() => page.evaluate(() => !!localStorage.getItem('halaqa-offline-access')))
-    .toBe(true)
-  let release = () => {}
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  let reads = 0
-  await page.route(`${api}/notebook*`, async (route) => {
-    reads += 1
-    if (reads === 1) await held
-    return route.fallback()
-  })
-  try {
-    await page.reload()
-    await expect.poll(() => reads).toBe(1)
-    await expect(page.getByLabel('Attendance for Alpha Student')).toBeVisible()
-    await page.evaluate(() => {
-      for (let i = 0; i < 5; i += 1) window.dispatchEvent(new Event('focus'))
+test(
+  'a warm notebook opens during a held read and coalesces a foreground burst',
+  { tag: '@offline' },
+  async ({ page }) => {
+    await mockTeacher(page, async () => {})
+    await expect
+      .poll(() => page.evaluate(() => !!localStorage.getItem('halaqa-offline-access')))
+      .toBe(true)
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
     })
-    expect(reads).toBe(1)
-    release()
-    await expect.poll(() => reads).toBe(2)
-  } finally {
-    release()
-  }
-})
+    let reads = 0
+    await page.route(`${api}/notebook*`, async (route) => {
+      reads += 1
+      if (reads === 1) await held
+      return route.fallback()
+    })
+    try {
+      await page.reload()
+      await expect.poll(() => reads).toBe(1)
+      await expect(page.getByLabel('Attendance for Alpha Student')).toBeVisible()
+      await page.evaluate(() => {
+        for (let i = 0; i < 5; i += 1) window.dispatchEvent(new Event('focus'))
+      })
+      expect(reads).toBe(1)
+      release()
+      await expect.poll(() => reads).toBe(2)
+    } finally {
+      release()
+    }
+  },
+)
 
 test('unconfirmed sign-out hides private records and offers a retry', async ({ page }) => {
   await mockTeacher(page, async () => {})
@@ -772,84 +774,89 @@ test('corrupted pending storage blocks authenticated writes', async ({ page }) =
   expect(posts).toBe(0)
 })
 
-test('successive marks queue individually while the first delivery is held', async ({ page }) => {
-  let release = () => {}
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const requests: Array<ReturnType<typeof offlineAttendanceSyncSchema.parse>> = []
-  page.on('request', (request) => {
-    if (request.method() === 'POST' && request.url() === `${api}/attendance/sync`)
-      requests.push(offlineAttendanceSyncSchema.parse(request.postDataJSON()))
-  })
-  try {
-    await mockTeacher(page, async () => await gate)
-    await saveAttendance(page)
-    await expect.poll(() => requests.length).toBe(1)
-    await saveAttendance(page, 'absent')
-    await saveAttendance(page, 'absent')
-    await saveAttendance(page, 'present')
-    await expect(
-      page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
-    ).toHaveAccessibleName('present')
-    await expect(page.getByRole('button', { name: 'My changes', exact: true })).toBeVisible()
-    const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
-    await expect(toast).toHaveCount(0)
-    expect(requests).toHaveLength(1)
-    release()
-    await expect.poll(() => requests.length).toBe(4)
-    const records = requests.flatMap(({ records }) => records)
-    expect(requests.every(({ records }) => records.length === 1)).toBe(true)
-    expect(records.map(({ event }) => event.payload.status)).toEqual([
-      'present',
-      'absent',
-      null,
-      'present',
-    ])
-    expect(records.map(({ expectedEventId }) => expectedEventId)).toEqual([
-      null,
-      records[0].event.id,
-      records[1].event.id,
-      records[2].event.id,
-    ])
-    await expect(toast).toHaveText('Changes saved.')
-    await page.reload()
-    await expect(
-      page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
-    ).toHaveAccessibleName('present')
-  } finally {
-    release()
-  }
-})
+test(
+  'successive marks queue individually while the first delivery is held',
+  { tag: '@offline' },
+  async ({ page }) => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const requests: Array<ReturnType<typeof offlineAttendanceSyncSchema.parse>> = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url() === `${api}/attendance/sync`)
+        requests.push(offlineAttendanceSyncSchema.parse(request.postDataJSON()))
+    })
+    try {
+      await mockTeacher(page, async () => await gate)
+      await saveAttendance(page)
+      await expect.poll(() => requests.length).toBe(1)
+      await saveAttendance(page, 'absent')
+      await saveAttendance(page, 'absent')
+      await saveAttendance(page, 'present')
+      await expect(
+        page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
+      ).toHaveAccessibleName('present')
+      await expect(page.getByRole('button', { name: 'My changes', exact: true })).toBeVisible()
+      const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
+      await expect(toast).toHaveCount(0)
+      expect(requests).toHaveLength(1)
+      release()
+      await expect.poll(() => requests.length).toBe(4)
+      const records = requests.flatMap(({ records }) => records)
+      expect(requests.every(({ records }) => records.length === 1)).toBe(true)
+      expect(records.map(({ event }) => event.payload.status)).toEqual([
+        'present',
+        'absent',
+        null,
+        'present',
+      ])
+      expect(records.map(({ expectedEventId }) => expectedEventId)).toEqual([
+        null,
+        records[0].event.id,
+        records[1].event.id,
+        records[2].event.id,
+      ])
+      await expect(toast).toHaveText('Changes saved.')
+      await page.reload()
+      await expect(
+        page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
+      ).toHaveAccessibleName('present')
+    } finally {
+      release()
+    }
+  },
+)
 
-test('a second tab can queue locally while the first tab holds network delivery', async ({
-  context,
-  page,
-}) => {
-  let release = () => {}
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  let posts = 0
-  const write = async () => {
-    posts++
-    await gate
-  }
-  const second = await context.newPage()
-  try {
-    await mockTeacher(page, write)
-    await mockTeacher(second, write)
-    await saveAttendance(page)
-    await expect.poll(() => posts).toBe(1)
-    await saveAttendance(second, 'absent')
-    await expect(second.getByText('Saved on this device. Waiting to sync.')).toBeVisible()
-    expect(posts).toBe(1)
-    release()
-    await expect.poll(() => posts).toBe(2)
-  } finally {
-    release()
-  }
-})
+test(
+  'a second tab can queue locally while the first tab holds network delivery',
+  { tag: '@offline' },
+  async ({ context, page }) => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let posts = 0
+    const write = async () => {
+      posts++
+      await gate
+    }
+    const second = await context.newPage()
+    try {
+      await mockTeacher(page, write)
+      await mockTeacher(second, write)
+      await saveAttendance(page)
+      await expect.poll(() => posts).toBe(1)
+      await saveAttendance(second, 'absent')
+      await expect(second.getByText('Saved on this device. Waiting to sync.')).toBeVisible()
+      expect(posts).toBe(1)
+      release()
+      await expect.poll(() => posts).toBe(2)
+    } finally {
+      release()
+    }
+  },
+)
 
 test('a legacy account lock prevents a new client from sending', async ({ context, page }) => {
   let posts = 0

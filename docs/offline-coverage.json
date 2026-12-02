@@ -1,0 +1,473 @@
+[
+  {
+    "reason": "Switching or provisioning identities requires a live session. A disconnected device only uses its existing grant, and cold access can resume after reconnect.",
+    "tests": [
+      "offline-contracts.spec.ts :: an unprepared device keeps private pages locked and can retry when reconnected",
+      "offline-contracts.spec.ts :: identity and account provisioning controls require a live session",
+      "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
+    ],
+    "benchmark": ["fresh-sign-in", "account-settings", "own-profile"],
+    "cases": [
+      "account-switching.spec.ts :: account chooser preserves the current session on failed login and cancel",
+      "invite-profile.spec.ts :: invited teacher completes setup and edits contact details without a birthday",
+      "invite-profile.spec.ts :: invited student completes setup and edits contact details without a birthday",
+      "invite-profile.spec.ts :: phone sign-in is available in Arabic"
+    ]
+  },
+  {
+    "reason": "An invitation capability must be validated by the server before private provisioning can open.",
+    "tests": [
+      "offline-contracts.spec.ts :: OAuth capability routes do not open from the cached public shell",
+      "offline-contracts.spec.ts :: private messages and Telegram diagnostics show a connection requirement"
+    ],
+    "benchmark": ["fresh-sign-in"],
+    "cases": [
+      "invitations.spec.ts :: MCP invitation opens and reveals privately in en",
+      "invitations.spec.ts :: MCP invitation opens and reveals privately in ar"
+    ]
+  },
+  {
+    "reason": "Issuing invitations and writing one’s account details require a live session. The cached workspace protects those controls while keeping existing data available.",
+    "tests": [
+      "offline-contracts.spec.ts :: identity and account provisioning controls require a live session",
+      "offline-contracts.spec.ts :: private messages and Telegram diagnostics show a connection requirement"
+    ],
+    "benchmark": ["own-profile", "account-settings"],
+    "cases": [
+      "invitations.spec.ts :: administrator creates one invitation and can safely retry it",
+      "invitations.spec.ts :: student invitations request the missing name details before creating an account",
+      "profile.spec.ts :: administrator can update their own profile and preferences",
+      "profile.spec.ts :: teacher can update their own profile and preferences",
+      "profile.spec.ts :: student can update their own profile and preferences"
+    ]
+  },
+  {
+    "reason": "Consent, login and token exchange require the live OAuth endpoint. The worker keeps capability routes outside the cached shell.",
+    "tests": [
+      "offline-contracts.spec.ts :: OAuth capability routes do not open from the cached public shell",
+      "offline-contracts.spec.ts :: an unprepared device keeps private pages locked and can retry when reconnected"
+    ],
+    "benchmark": ["fresh-sign-in"],
+    "cases": [
+      "attendance-oauth.spec.ts :: the desktop app can sign in through browser consent and fetch only Ashbal identity",
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/login 320px en",
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/consent 320px en",
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/login 320px ar",
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/consent 320px ar",
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/login 1440px en",
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/consent 1440px en",
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/login 1440px ar",
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/consent 1440px ar"
+    ]
+  },
+  {
+    "reason": "A saved workbook is assembled by the server. Cached course controls keep Excel unavailable during a disconnect, while locally generated contact files remain available.",
+    "tests": [
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
+      "course-contacts.spec.ts :: exports the active course roster as CSV, Excel and contacts"
+    ],
+    "benchmark": ["course-workbook", "course-roster-export"],
+    "cases": [
+      "course-export.spec.ts :: downloads saved course workbook at 320px English",
+      "course-export.spec.ts :: downloads saved course workbook at 320px Arabic",
+      "course-export.spec.ts :: downloads saved course workbook at 390px English",
+      "course-export.spec.ts :: downloads saved course workbook at 390px Arabic",
+      "course-export.spec.ts :: downloads saved course workbook at 1280px English",
+      "course-export.spec.ts :: downloads saved course workbook at 1280px Arabic"
+    ]
+  },
+  {
+    "reason": "The tally and export depend on server Points records. The cached notebook shows the connection requirement and keeps attendance usable.",
+    "tests": [
+      "offline-contracts.spec.ts :: uncached points and memorization show a connection requirement beside cached attendance"
+    ],
+    "benchmark": ["points-tally-export"],
+    "cases": [
+      "course-points.spec.ts :: course Points opens the tally, changes its weights and exports totals"
+    ]
+  },
+  {
+    "reason": "Cached courses keep list controls available on desktop and phones. Management controls that need server state show their offline restriction.",
+    "tests": [
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
+      "table-pages.spec.ts :: course list controls share the heading row at the opposite edge"
+    ],
+    "benchmark": ["course-list", "course-edit"],
+    "cases": [
+      "courses.spec.ts :: Dawn course artwork keeps course controls usable in en",
+      "courses.spec.ts :: Dawn course artwork keeps course controls usable in ar",
+      "courses.spec.ts :: course sections and Settings keep their place in the workspace",
+      "courses.spec.ts :: mobile course subpages put All courses in the app bar",
+      "courses.spec.ts :: course name opts out of autofill in both languages"
+    ]
+  },
+  {
+    "reason": "The cached membership list retains current enrollment and teacher assignments. Its write controls require a connection. The benchmark applies the local-first expectation to each write.",
+    "tests": [
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+    ],
+    "benchmark": [
+      "course-enroll",
+      "course-withdraw",
+      "course-teacher-assignment",
+      "folder-receipt",
+      "juz-receipt"
+    ],
+    "cases": [
+      "courses.spec.ts :: course assignment sends a second edit while readback is slow",
+      "courses.spec.ts :: course enrollment and same-day attendance stay separate",
+      "courses.spec.ts :: course management updates an existing enrollment for an inactive roster student",
+      "courses.spec.ts :: membership switch shows pending changes and retries safely",
+      "courses.spec.ts :: automatic enrollment settings and provisional membership",
+      "courses.spec.ts :: a provisional material receipt creates membership"
+    ]
+  },
+  {
+    "reason": "Cached course teacher assignments remain visible. Editing those assignments and opening the separate course group manager require a connection.",
+    "tests": [
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
+      "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar"
+    ],
+    "benchmark": ["course-group-list", "course-group-create"],
+    "cases": [
+      "courses.spec.ts :: course group move modal cancels and retries one enrollment assignment",
+      "courses.spec.ts :: course groups accept a student drag onto a collapsed group",
+      "courses.spec.ts :: course drag scrolls to a populated teacher below the phone viewport",
+      "courses.spec.ts :: course roster modes focus the table and save a group across searches"
+    ]
+  },
+  {
+    "reason": "Course creation requires a live write. A disconnected administrator can reach the form, with Save disabled.",
+    "tests": [
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
+    ],
+    "benchmark": ["course-create"],
+    "cases": ["courses.spec.ts :: course creation keeps retry and navigation identities separate"]
+  },
+  {
+    "reason": "Cached course history and recorded attendance remain available. Closing, withdrawal and reopening require server state.",
+    "tests": [
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
+      "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters",
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+    ],
+    "benchmark": ["course-close", "course-reopen", "course-withdraw"],
+    "cases": [
+      "courses.spec.ts :: attendance and withdrawal preserve course history through closing and reopening"
+    ]
+  },
+  {
+    "reason": "Saved student details and the inactive register can be read from the prepared roster. Access to further live records still requires a connection.",
+    "tests": [
+      "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
+      "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
+      "teacher-student-scope.spec.ts :: teachers start with their students and can reach other groups and former students (en)"
+    ],
+    "benchmark": ["roster-search", "student-profile-history"],
+    "cases": [
+      "courses.spec.ts :: student profiles explain missing enrollment and open general information",
+      "courses.spec.ts :: administrator no-course Students includes the complete inactive register"
+    ]
+  },
+  {
+    "reason": "The review switch uses a development preview route. Each loaded draft has its own offline attendance and notes check, and the public app shell has its own cache check.",
+    "tests": [
+      "ashbal.spec.ts :: Ashbal a draft supports local bilingual attendance and notes",
+      "ashbal.spec.ts :: Ashbal b draft supports local bilingual attendance and notes",
+      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the public shell offline"
+    ],
+    "cases": [
+      "ashbal.spec.ts :: Ashbal review switch keeps language and isolates the real notebook"
+    ]
+  },
+  {
+    "reason": "Cached dashboard layout, attendance changes, and follow-up are covered offline. Adding an enrolled student from attendance also has a strict benchmark for the server transaction.",
+    "tests": [
+      "dashboard.spec.ts :: follow-up uses recorded absences through the selected date",
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
+    ],
+    "benchmark": ["dashboard", "attendance-add-student-present"],
+    "cases": [
+      "dashboard.spec.ts :: dashboard fits the session controls and add-student icon in both directions"
+    ]
+  },
+  {
+    "reason": "Socket connection counts require an online network. The public shell runs during an outage, and the signed-in deployment case checks the socket and asset update on reconnect.",
+    "tests": [
+      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the public shell offline",
+      "deployment-sync.spec.ts :: a deployment reconnect loads the new signed-in homepage assets"
+    ],
+    "benchmark": ["public-home"],
+    "cases": ["deployment-sync.spec.ts :: the anonymous homepage skips the authenticated socket"]
+  },
+  {
+    "reason": "The grouped view’s separate server data and move transaction require network access. The prepared roster still provides searchable student profiles and the course list.",
+    "tests": [
+      "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
+    ],
+    "benchmark": ["course-group-list", "course-teacher-assignment"],
+    "cases": [
+      "grouped-roster.spec.ts :: administrator sees scoped roster groups",
+      "grouped-roster.spec.ts :: teacher sees scoped roster groups"
+    ]
+  },
+  {
+    "reason": "The live identity form needs a session check. A cold offline visit remains locked and recovers when the connection returns.",
+    "tests": [
+      "offline-contracts.spec.ts :: an unprepared device keeps private pages locked and can retry when reconnected",
+      "home.spec.ts :: opens in light Arabic and remembers explicit Dark and English choices"
+    ],
+    "benchmark": ["fresh-sign-in"],
+    "cases": ["home.spec.ts :: phone sign-in fits both languages and themes"]
+  },
+  {
+    "reason": "Public layouts, language, appearance, and the home shell remain available. The private profile and sign-in state depend on server access.",
+    "tests": [
+      "home.spec.ts :: opens in light Arabic and remembers explicit Dark and English choices",
+      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the public shell offline",
+      "offline-contracts.spec.ts :: private messages and Telegram diagnostics show a connection requirement"
+    ],
+    "benchmark": ["public-home", "own-profile"],
+    "cases": [
+      "home.spec.ts :: public Ashbal homepage is bilingual, phone friendly and separate from the app",
+      "home.spec.ts :: course links share a row at 320px with larger fallback text",
+      "home.spec.ts :: signed-in profile returns through homepage (en)",
+      "home.spec.ts :: signed-in profile returns through homepage (ar)"
+    ]
+  },
+  {
+    "reason": "The public journey and administrator export depend on attendance fetched from the server. An uncached offline visit shows the unavailable state and leaves the homepage usable.",
+    "tests": [
+      "offline-contracts.spec.ts :: uncached public attendance has an unavailable state and leaves the homepage usable",
+      "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters"
+    ],
+    "benchmark": ["public-home", "attendance-chart-download"],
+    "cases": [
+      "home.spec.ts :: homepage attendance journey handles empty, malformed and unavailable results",
+      "home.spec.ts :: homepage attendance journey reveals each stop before advancing anonymous dots",
+      "home.spec.ts :: reduced motion steps the attendance journey without automatic playback",
+      "home.spec.ts :: signed-in homepage uses the same anonymous attendance journey",
+      "home.spec.ts :: administrator can open one Dawn student and session changes clear private details",
+      "home.spec.ts :: administrator can export more dates than the homepage shows"
+    ]
+  },
+  {
+    "reason": "Cached phone surfaces and local appearance have offline journeys. The aggregate layout test also visits Points and administration pages that require server data.",
+    "tests": [
+      "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
+      "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
+      "offline-contracts.spec.ts :: uncached points and memorization show a connection requirement beside cached attendance",
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
+    ],
+    "benchmark": ["attendance-filters", "roster-search"],
+    "cases": [
+      "mobile.spec.ts :: phone layouts keep every notebook view usable in English and Arabic"
+    ]
+  },
+  {
+    "reason": "Live session checks and account decisions require the server. The disconnected checks cover access, retained scope, sign-out and recovery.",
+    "tests": [
+      "offline-contracts.spec.ts :: an unprepared device keeps private pages locked and can retry when reconnected",
+      "offline-contracts.spec.ts :: offline sign-out hides private records before the server confirms",
+      "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal",
+      "neon.spec.ts :: a warm notebook opens during a held read and coalesces a foreground burst"
+    ],
+    "benchmark": ["fresh-sign-in", "sign-out"],
+    "cases": [
+      "neon.spec.ts :: Arabic authentication keeps mobile input semantics and localized feedback",
+      "neon.spec.ts :: sign in, reload and switch teacher without mixing notebook data",
+      "neon.spec.ts :: session restoration shows a neutral placeholder until signed out",
+      "neon.spec.ts :: Arabic session placeholder fits a narrow screen",
+      "neon.spec.ts :: failed session check offers retry",
+      "neon.spec.ts :: stalled session check times out and can recover",
+      "neon.spec.ts :: account retry ignores stale denial and notebook waits for its snapshot",
+      "neon.spec.ts :: unconfirmed sign-out hides private records and offers a retry"
+    ]
+  },
+  {
+    "reason": "Legacy storage, server rejection, malformed responses, and competing tabs need their original fault fixtures. The related offline tests assert durable queue, replay, and isolation on reconnect.",
+    "tests": [
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile",
+      "neon.spec.ts :: a second tab can queue locally while the first tab holds network delivery",
+      "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
+    ],
+    "benchmark": ["attendance-present", "student-note"],
+    "cases": [
+      "neon.spec.ts :: storage write failure prevents authenticated writes",
+      "neon.spec.ts :: old pending batches block authenticated writes",
+      "neon.spec.ts :: foreign pending storage also blocks retry of a restored batch",
+      "neon.spec.ts :: a foreign batch appearing after load blocks a new save",
+      "neon.spec.ts :: corrupted pending storage blocks authenticated writes",
+      "neon.spec.ts :: a legacy account lock prevents a new client from sending",
+      "neon.spec.ts :: a stale retry cannot recreate a batch cleared in another tab",
+      "neon.spec.ts :: malformed notebook snapshots block saving",
+      "neon.spec.ts :: pending retry rejects a student who became inactive"
+    ]
+  },
+  {
+    "reason": "Editing staff contact records requires the server. Cached student contact display and generated contact downloads remain usable offline.",
+    "tests": [
+      "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
+      "course-contacts.spec.ts :: exports the active course roster as CSV, Excel and contacts"
+    ],
+    "benchmark": ["teacher-directory-save", "course-roster-export"],
+    "cases": ["phone-number.spec.ts :: staff phone links remain usable in both languages"]
+  },
+  {
+    "reason": "Uncached Points and memorization queries need a connection. Local attendance remains available. The benchmark reports the offline-save expectations for the separate Points write paths.",
+    "tests": [
+      "offline-contracts.spec.ts :: uncached points and memorization show a connection requirement beside cached attendance",
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+    ],
+    "benchmark": ["points-pages", "points-manual", "points-cst", "student-memorization"],
+    "cases": [
+      "page-ranges.spec.ts :: course and student page ranges in English",
+      "page-ranges.spec.ts :: course and student page ranges in Arabic",
+      "points.spec.ts :: records pages through the keyboard in English",
+      "points.spec.ts :: selects and switches Points courses in English",
+      "points.spec.ts :: records pages through the keyboard in Arabic",
+      "points.spec.ts :: selects and switches Points courses in Arabic",
+      "points.spec.ts :: keeps Points usable when all courses are closed",
+      "points.spec.ts :: records manual points with exact retry and an Awqaf assessment with a blank mark",
+      "points.spec.ts :: lists saved pages with pagination and back refreshes the records after saving",
+      "points.spec.ts :: workspace sections keep labels separate in English",
+      "points.spec.ts :: workspace sections keep labels separate in Arabic"
+    ]
+  },
+  {
+    "reason": "A replacement worker needs the network to download new assets. The cache and reconnect cases check navigation during the gap and activation afterward.",
+    "tests": [
+      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the public shell offline",
+      "deployment-sync.spec.ts :: a deployment reconnect loads the new signed-in homepage assets"
+    ],
+    "benchmark": ["public-home"],
+    "cases": [
+      "pwa.spec.ts :: replacement workers update the public page while preserving a notebook draft",
+      "pwa.spec.ts :: an open tab checks for updates and opening sign-in defers the refresh"
+    ]
+  },
+  {
+    "reason": "The camera test provides a synthetic stream to the online scanner. The offline fallback retains manual attendance and delivers it after reconnect.",
+    "tests": [
+      "offline-contracts.spec.ts :: QR attendance degrades to a cached session with manual marking"
+    ],
+    "benchmark": ["qr-scanner", "attendance-present"],
+    "cases": [
+      "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en light",
+      "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar light",
+      "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en dark",
+      "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar dark"
+    ]
+  },
+  {
+    "reason": "Private printable cards rely on authenticated roster and account data. Their protected download is unavailable during a disconnect.",
+    "tests": [
+      "offline-contracts.spec.ts :: identity and account provisioning controls require a live session"
+    ],
+    "benchmark": ["private-qr-card-export"],
+    "cases": [
+      "qr-cards.spec.ts :: downloads all 514 attendance cards in one 29-page PDF",
+      "qr-cards.spec.ts :: filters active course students and exports print-shop settings in en",
+      "qr-cards.spec.ts :: filters active course students and exports print-shop settings in ar"
+    ]
+  },
+  {
+    "reason": "A prepared student can read their own cached attendance. The access replica removes the visible data following confirmed withdrawal.",
+    "tests": [
+      "table-pages.spec.ts :: student portal dates sort chronologically and combine course/status filters",
+      "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
+    ],
+    "benchmark": ["student-portal"],
+    "cases": [
+      "roles.spec.ts :: student sees only their attendance and loses it after access is denied"
+    ]
+  },
+  {
+    "reason": "Role approval, new accounts, teacher records and course group changes need authoritative server writes. The offline checks verify the available roster and protected settings controls.",
+    "tests": [
+      "offline-contracts.spec.ts :: identity and account provisioning controls require a live session",
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
+      "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar"
+    ],
+    "benchmark": [
+      "account-settings",
+      "course-group-list",
+      "teacher-directory-save",
+      "roster-add-student"
+    ],
+    "cases": [
+      "roles.spec.ts :: Settings Teachers lists imported instructors and distinguishes approved access",
+      "roles.spec.ts :: administrator assigns roles and creates an assigned student",
+      "roster-crud.spec.ts :: teacher contact profile can be created, edited and removed from Settings",
+      "roster-crud.spec.ts :: groups belong to their course (en)",
+      "roster-crud.spec.ts :: groups belong to their course (ar)",
+      "student-names.spec.ts :: student creation preserves the draft and qualifies only colliding names"
+    ]
+  },
+  {
+    "reason": "Server ranking and PDF depend on private Dawn records. The offline public journey has an unavailable state and cached course summaries still support chart export.",
+    "tests": [
+      "offline-contracts.spec.ts :: uncached public attendance has an unavailable state and leaves the homepage usable",
+      "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters"
+    ],
+    "benchmark": ["attendance-summary", "attendance-chart-download"],
+    "cases": [
+      "summary.spec.ts :: dawn ranking filters and downloads PDF in English",
+      "summary.spec.ts :: dawn ranking filters and downloads PDF in Arabic"
+    ]
+  },
+  {
+    "reason": "This read-only teacher fixture has no writable staff offline lease. The prepared staff summary covers cached graph and image export. The online case retains read-only scope and native-share assertions.",
+    "tests": [
+      "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters"
+    ],
+    "benchmark": ["attendance-summary", "attendance-chart-download"],
+    "cases": [
+      "summary.spec.ts :: read-only teacher previews, downloads and shares the selected attendance chart"
+    ]
+  },
+  {
+    "reason": "The table cases include server-only course management panes. The offline checks cover cached roster, course list and portal filtering, layout, and scoped navigation.",
+    "tests": [
+      "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
+      "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
+      "table-pages.spec.ts :: student portal dates sort chronologically and combine course/status filters",
+      "table-controls.spec.ts :: table filtering preserves marks on hidden students",
+      "table-pages.spec.ts :: course list controls share the heading row at the opposite edge"
+    ],
+    "benchmark": ["course-list", "roster-search", "attendance-filters"],
+    "cases": [
+      "table-pages.spec.ts :: course roster ignores old birth-year sorting and filters",
+      "table-pages.spec.ts :: assigned group displays consistently across student and course views",
+      "table-pages.spec.ts :: every staff table column sorts and filters without writes",
+      "table-pages.spec.ts :: attendance displays full student names with compact group and teacher details",
+      "table-pages.spec.ts :: multi-sort priority, URL state, and reset"
+    ]
+  },
+  {
+    "reason": "Account linking and conversation diagnostics need Telegram and an authenticated server session. Protected diagnostics show their connection requirement while disconnected.",
+    "tests": [
+      "offline-contracts.spec.ts :: private messages and Telegram diagnostics show a connection requirement",
+      "offline-contracts.spec.ts :: identity and account provisioning controls require a live session"
+    ],
+    "benchmark": ["telegram-diagnostics"],
+    "cases": [
+      "telegram-conversations.spec.ts :: Telegram conversations en 320",
+      "telegram-conversations.spec.ts :: Telegram conversations en 1280",
+      "telegram-conversations.spec.ts :: Telegram conversations ar 320",
+      "telegram-conversations.spec.ts :: Telegram conversations ar 1280",
+      "telegram-conversations.spec.ts :: teacher cannot open Telegram diagnostics",
+      "telegram-link.spec.ts :: link page fits the viewport and copies the code under the worker CSP"
+    ]
+  },
+  {
+    "reason": "The original startup test delays the application module so it can observe early paint. The offline home reload checks the persisted colors and language from the cached shell.",
+    "tests": [
+      "home.spec.ts :: opens in light Arabic and remembers explicit Dark and English choices"
+    ],
+    "benchmark": ["local-language-theme"],
+    "cases": ["theme.spec.ts :: saved dark colors apply before the application module runs"]
+  }
+]

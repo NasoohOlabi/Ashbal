@@ -12,6 +12,7 @@ const origin = `http://127.0.0.1:${port}`
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: '**/offline-contracts.spec.ts',
   // Bound browser and child-server load on Windows and CI.
   workers: 2,
   outputDir: '.artifacts/test-results',

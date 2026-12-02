@@ -92,6 +92,8 @@ Credential and provider-backed controls have explicit connection and privacy exp
 
 Open `<label>-offline.md` for the timings and `<label>-offline.json` for assertions, API routes held, retry evidence and metered requests. A failed online preparation means the offline assertion was never reached. Any failed assertion exits nonzero after writing the reports, leaving verified behavior and gaps visible in the same run. The offline mode is opt-in. The regular benchmark and CI gates remain separate.
 
+Run `bun run verify:offline` for the browser regression gate covering supported local behavior and connection requirements. The [coverage audit](../../docs/sync-verification.md) maps regular browser cases to these checks and the corresponding production benchmark scenarios.
+
 To reproduce a single stalled-save case quickly:
 
 ```powershell

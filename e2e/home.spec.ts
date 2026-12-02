@@ -1,3 +1,4 @@
+import { offlineCheckpoint } from './offlineCheckpoint'
 import { clickAccountAction } from './profileActions'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
@@ -10,44 +11,49 @@ test.describe('Default appearance', () => {
     storageState: { cookies: [], origins: [] },
   })
 
-  test('opens in light Arabic and remembers explicit Dark and English choices', async ({
-    page,
-  }) => {
-    await page.route('**/api/auth/**', (route) => route.fulfill({ json: null }))
-    await page.route('**/api/device-accounts', (route) => route.fulfill({ json: { accounts: [] } }))
-    await page.goto('/')
-    const html = page.locator('html')
-    const heading = page.getByRole('heading', { name: 'تلاوة بعناية، ونمو مع كل آية.' })
-    await expect(heading).toBeVisible()
-    await expect(html).toHaveAttribute('lang', 'ar')
-    await expect(html).toHaveAttribute('dir', 'rtl')
-    await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('light')
-    const home = page.locator('.ashbal-home')
-    const lightBackground = await home.evaluate(
-      (element) => getComputedStyle(element).backgroundColor,
-    )
+  test(
+    'opens in light Arabic and remembers explicit Dark and English choices',
+    { tag: '@offline' },
+    async ({ page }) => {
+      await page.route('**/api/auth/**', (route) => route.fulfill({ json: null }))
+      await page.route('**/api/device-accounts', (route) =>
+        route.fulfill({ json: { accounts: [] } }),
+      )
+      await page.goto('/')
+      const html = page.locator('html')
+      const heading = page.getByRole('heading', { name: 'تلاوة بعناية، ونمو مع كل آية.' })
+      await expect(heading).toBeVisible()
+      await expect(html).toHaveAttribute('lang', 'ar')
+      await expect(html).toHaveAttribute('dir', 'rtl')
+      await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('light')
+      const home = page.locator('.ashbal-home')
+      const lightBackground = await home.evaluate(
+        (element) => getComputedStyle(element).backgroundColor,
+      )
 
-    await page.evaluate(() => localStorage.setItem('halaqa-language', 'en'))
-    await page.reload()
-    await expect(heading).toBeVisible()
-    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'تسجيل الدخول', exact: true })).toBeVisible()
-    await expect(html).toHaveAttribute('data-theme', 'light')
+      await page.evaluate(() => localStorage.setItem('halaqa-language', 'en'))
+      await page.reload()
+      await expect(heading).toBeVisible()
+      await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'تسجيل الدخول', exact: true })).toBeVisible()
+      await expect(html).toHaveAttribute('data-theme', 'light')
 
-    await page.getByRole('button', { name: 'English', exact: true }).click()
-    const theme = page.getByRole('combobox', { name: 'Color theme' })
-    await theme.selectOption('dark')
-    await page.emulateMedia({ colorScheme: 'light' })
-    await page.reload()
-    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
-    await expect(html).toHaveAttribute('lang', 'en')
-    await expect(html).toHaveAttribute('dir', 'ltr')
-    await expect(html).toHaveAttribute('data-theme', 'dark')
-    await expect(theme).toHaveValue('dark')
-    await page.goto('/')
-    await expect(html).toHaveAttribute('data-theme', 'dark')
-    await expect(home).not.toHaveCSS('background-color', lightBackground)
-  })
+      await page.getByRole('button', { name: 'English', exact: true }).click()
+      const theme = page.getByRole('combobox', { name: 'Color theme' })
+      await theme.selectOption('dark')
+      await page.emulateMedia({ colorScheme: 'light' })
+      await page.reload()
+      await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+      await expect(html).toHaveAttribute('lang', 'en')
+      await expect(html).toHaveAttribute('dir', 'ltr')
+      await expect(html).toHaveAttribute('data-theme', 'dark')
+      await expect(theme).toHaveValue('dark')
+      await offlineCheckpoint(page, 'public')
+      await page.goto('/')
+      await expect(html).toHaveAttribute('data-theme', 'dark')
+      await expect(home).not.toHaveCSS('background-color', lightBackground)
+    },
+  )
 })
 
 async function mobileLayout(page: Page) {
@@ -706,80 +712,87 @@ for (const { language, width, home, app, studentAccess } of [
   })
 }
 
-test('plays the three public dawn animations on demand and keeps their stills on failure', async ({
-  page,
-}) => {
-  const motionRequests: string[] = []
-  page.on('request', (request) => {
-    if (request.url().endsWith('-motion.webp')) motionRequests.push(request.url())
-  })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/')
-  const section = page.getByRole('region', { name: 'Between dawn gatherings' })
-  const titles = [
-    'We continue from here',
-    'The tower of steady practice',
-    'There’s a place for you',
-  ]
-  const artwork = ['kite', 'tower', 'tea']
-  await expect(section.getByRole('heading', { level: 3 })).toHaveText(titles)
-  await expect(section.locator('input, form')).toHaveCount(0)
+test(
+  'plays the three public dawn animations on demand and keeps their stills on failure',
+  { tag: '@offline' },
+  async ({ page }) => {
+    const motionRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().endsWith('-motion.webp')) motionRequests.push(request.url())
+    })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/')
+    const section = page.getByRole('region', { name: 'Between dawn gatherings' })
+    const titles = [
+      'We continue from here',
+      'The tower of steady practice',
+      'There’s a place for you',
+    ]
+    const artwork = ['kite', 'tower', 'tea']
+    await expect(section.getByRole('heading', { level: 3 })).toHaveText(titles)
+    await expect(section.locator('input, form')).toHaveCount(0)
 
-  for (const [index, title] of titles.entries()) {
-    const card = section
-      .getByRole('article')
-      .filter({ has: page.getByRole('heading', { name: title }) })
-    const image = card.getByRole('img')
-    await image.scrollIntoViewIfNeeded()
-    await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}\\.webp$`))
-    await expect
-      .poll(() =>
-        image.evaluate((element) =>
-          element instanceof HTMLImageElement ? element.naturalWidth : 0,
+    for (const [index, title] of titles.entries()) {
+      const card = section
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: title }) })
+      const image = card.getByRole('img')
+      await image.scrollIntoViewIfNeeded()
+      await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}\\.webp$`))
+      await expect
+        .poll(() =>
+          image.evaluate((element) =>
+            element instanceof HTMLImageElement ? element.naturalWidth : 0,
+          ),
+        )
+        .toBe(680)
+    }
+    expect(motionRequests).toEqual([])
+
+    for (const [index, title] of titles.entries()) {
+      const card = section
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: title }) })
+      const image = card.getByRole('img')
+      const play = card.getByRole('button', { name: `Play animation for «${title}»` })
+      const [response] = await Promise.all([
+        page.waitForResponse((response) =>
+          response.url().endsWith(`/${artwork[index]}-motion.webp`),
         ),
-      )
-      .toBe(680)
-  }
-  expect(motionRequests).toEqual([])
+        play.press('Enter'),
+      ])
+      expect(response.ok()).toBe(true)
+      expect(response.headers()['content-type']).toContain('image/webp')
+      await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}-motion\\.webp$`))
+      const stop = card.getByRole('button', { name: `Stop animation for «${title}»` })
+      await expect(stop).toBeFocused()
+      await stop.press('Enter')
+      await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}\\.webp$`))
+    }
+    expect(motionRequests.map((url) => new URL(url).pathname.split('/').pop())).toEqual(
+      artwork.map((key) => `${key}-motion.webp`),
+    )
 
-  for (const [index, title] of titles.entries()) {
-    const card = section
-      .getByRole('article')
-      .filter({ has: page.getByRole('heading', { name: title }) })
-    const image = card.getByRole('img')
-    const play = card.getByRole('button', { name: `Play animation for «${title}»` })
-    const [response] = await Promise.all([
-      page.waitForResponse((response) => response.url().endsWith(`/${artwork[index]}-motion.webp`)),
-      play.press('Enter'),
+    await page.route('**/brand/ashbal/dawn-callouts/kite-motion.webp', (route) => route.abort())
+    await offlineCheckpoint(page, 'public')
+    const kitePlay = section.getByRole('button', {
+      name: 'Play animation for «We continue from here»',
+    })
+    await kitePlay.click()
+    await expect(kitePlay).toBeVisible()
+    await expect(section.getByRole('img').first()).toHaveAttribute('src', /\/kite\.webp$/)
+
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.getByRole('button', { name: 'العربية', exact: true }).click()
+    const arabic = page.getByRole('region', { name: 'بين لقاءات الفجر' })
+    await expect(arabic.getByRole('heading', { level: 3 })).toHaveText([
+      'من هنا نكمل',
+      'برج المواظبة',
+      'مكانك بيننا',
     ])
-    expect(response.ok()).toBe(true)
-    expect(response.headers()['content-type']).toContain('image/webp')
-    await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}-motion\\.webp$`))
-    const stop = card.getByRole('button', { name: `Stop animation for «${title}»` })
-    await expect(stop).toBeFocused()
-    await stop.press('Enter')
-    await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}\\.webp$`))
-  }
-  expect(motionRequests.map((url) => new URL(url).pathname.split('/').pop())).toEqual(
-    artwork.map((key) => `${key}-motion.webp`),
-  )
-
-  await page.route('**/brand/ashbal/dawn-callouts/kite-motion.webp', (route) => route.abort())
-  const kitePlay = section.getByRole('button', {
-    name: 'Play animation for «We continue from here»',
-  })
-  await kitePlay.click()
-  await expect(kitePlay).toBeVisible()
-  await expect(section.getByRole('img').first()).toHaveAttribute('src', /\/kite\.webp$/)
-
-  await page.setViewportSize({ width: 320, height: 740 })
-  await page.getByRole('button', { name: 'العربية', exact: true }).click()
-  const arabic = page.getByRole('region', { name: 'بين لقاءات الفجر' })
-  await expect(arabic.getByRole('heading', { level: 3 })).toHaveText([
-    'من هنا نكمل',
-    'برج المواظبة',
-    'مكانك بيننا',
-  ])
-  await expect(arabic.getByRole('button', { name: 'تشغيل الحركة في «من هنا نكمل»' })).toBeVisible()
-  await mobileLayout(page)
-})
+    await expect(
+      arabic.getByRole('button', { name: 'تشغيل الحركة في «من هنا نكمل»' }),
+    ).toBeVisible()
+    await mobileLayout(page)
+  },
+)

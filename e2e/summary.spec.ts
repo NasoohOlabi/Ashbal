@@ -1,3 +1,4 @@
+import { offlineCheckpoint } from './offlineCheckpoint'
 import { clickAccountAction } from './profileActions'
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -261,132 +262,140 @@ for (const ar of [false, true]) {
   })
 }
 
-test('summary counts all dates for the selected course and ignores saved filters', async ({
-  page,
-}, testInfo) => {
-  const wide = testInfo.project.name === 'chromium'
-  await page.setViewportSize(wide ? { width: 1920, height: 1000 } : { width: 320, height: 800 })
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'canShare', { value: () => false })
-  })
-  await openSummary(page, 'administrator')
-  await expectSummaryLayout(page, false, wide)
-  const trend = page.getByRole('region', { name: 'Attendance by date' })
-  await expect(trend).toBeVisible()
-  await expect(
-    trend.locator('.summary-trend-direction').getByText('Later', { exact: true }),
-  ).toBeVisible()
-  await expect(trend.locator('svg.summary-trend-line line[marker-end]')).toHaveCount(1)
-  await expect(trend.getByRole('listitem').getByText('1', { exact: true })).toHaveCount(2)
-  expect(
-    await trend
-      .locator('time')
-      .evaluateAll((days) => days.map((day) => day.getAttribute('datetime'))),
-  ).toEqual(['2020-01-01', '2020-01-02'])
-  const row = page.getByRole('row', { name: /Synthetic Student/ })
-  await expect(row).toContainText('Synthetic Student')
-  await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
-  await expect(row.locator('td').first()).toHaveCSS('text-align', wide ? 'center' : 'start')
-  await expect(page.getByRole('row', { name: /Former Student/ }).locator('td')).toHaveText([
-    '0',
-    '0',
-    '1',
-    '0',
-  ])
-  await expect(page.getByText('No explicit absences recorded.')).toBeVisible()
-  await page.getByText('2026-11-01 \u00b7 Absent: 0, Excused: 1, Recorded: 1').click()
-  await expect(page.getByText('Former Student', { exact: true }).first()).toBeVisible()
-  await expect(page.getByLabel('Find a student')).toBeHidden()
-  await expect(page.locator('label').filter({ hasText: 'All groups' })).toBeHidden()
-  await expect(page.getByLabel('From', { exact: true })).toHaveCount(0)
-  await expect(page.getByLabel('To', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  await page.reload()
-  await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
-  await mkdir('.artifacts/verification', { recursive: true })
-  await page.screenshot({
-    path: `.artifacts/verification/summary-absences-${testInfo.project.name}-en.png`,
-    fullPage: true,
-  })
-  await clickAccountAction(page, '\u0627\u0644\u0639\u0631\u0628\u064a\u0629')
-  await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
-  const arabicTrend = page.getByRole('region', { name: 'الحضور حسب التاريخ' })
-  await expect(arabicTrend).toBeVisible()
-  const firstArabicDate = await arabicTrend.locator('time').first().boundingBox()
-  const lastArabicDate = await arabicTrend.locator('time').last().boundingBox()
-  if (!firstArabicDate || !lastArabicDate) throw new Error('Expected the Arabic trend dates')
-  expect(firstArabicDate.x).toBeGreaterThan(lastArabicDate.x)
-  await expectSummaryLayout(page, true, wide)
-  await expect(
-    page
-      .getByText(
-        '\u0627\u0644\u063a\u064a\u0627\u0628 \u062d\u0633\u0628 \u0627\u0644\u062c\u0644\u0633\u0629',
-        { exact: true },
-      )
-      .first(),
-  ).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({
-    path: `.artifacts/verification/summary-absences-${testInfo.project.name}-ar.png`,
-    fullPage: true,
-  })
-  await page.getByRole('button', { name: 'تصدير مخطط الحضور' }).click()
-  await expect(page.getByRole('img', { name: /مخطط الحضور/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /مشاركة الصورة/ })).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  const arabicDownload = page.waitForEvent('download')
-  await page.getByRole('link', { name: /تنزيل.*PNG/ }).click()
-  await (
-    await arabicDownload
-  ).saveAs(`.artifacts/verification/group-attendance-${testInfo.project.name}-ar.png`)
-  await page.getByRole('button', { name: 'إغلاق', exact: true }).click()
-  await clickAccountAction(page, 'English')
-  await page.getByRole('button', { name: 'Attendance', exact: true }).click()
-  await page.getByLabel('Change course').click()
-  await page.getByRole('button', { name: 'Course B', exact: true }).click()
-  await page.getByRole('button', { name: 'Summary', exact: true }).click()
-  await expect(row.locator('td')).toHaveText(['6', '1', '0', '2'])
-  await expect(trend.locator('time')).toHaveCount(6)
-  await expect(trend.locator('time').first()).toHaveAttribute('datetime', '2021-01-01')
-  await expect(trend.locator('time').last()).toHaveAttribute('datetime', '2021-01-06')
-  if (!wide) {
+test(
+  'summary counts all dates for the selected course and ignores saved filters',
+  { tag: '@offline' },
+  async ({ page }, testInfo) => {
+    const wide = testInfo.project.name === 'chromium'
+    await page.setViewportSize(wide ? { width: 1920, height: 1000 } : { width: 320, height: 800 })
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'canShare', { value: () => false })
+    })
+    await openSummary(page, 'administrator')
+    await expect(page.getByRole('region', { name: 'Attendance by date' })).toBeVisible()
+    await offlineCheckpoint(page)
+    await expectSummaryLayout(page, false, wide)
+    const trend = page.getByRole('region', { name: 'Attendance by date' })
+    await expect(trend).toBeVisible()
+    await expect(
+      trend.locator('.summary-trend-direction').getByText('Later', { exact: true }),
+    ).toBeVisible()
+    await expect(trend.locator('svg.summary-trend-line line[marker-end]')).toHaveCount(1)
+    await expect(trend.getByRole('listitem').getByText('1', { exact: true })).toHaveCount(2)
     expect(
       await trend
-        .locator('[tabindex="0"]')
-        .evaluate((scroll) => scroll.scrollWidth > scroll.clientWidth),
-    ).toBe(true)
-    await trend.locator('time').last().scrollIntoViewIfNeeded()
-    await expect(trend.locator('time').last()).toBeInViewport()
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await expect(page.getByRole('row', { name: /Former Student/ })).toHaveCount(0)
-  await expect(page.getByText('2020-01-01 \u00b7 Absent: 1, Excused: 0, Recorded: 1')).toBeVisible()
-  await page.getByText('Show remaining dates').click()
-  await expect(page.getByText('2021-01-01 \u00b7 Absent: 0, Excused: 0, Recorded: 1')).toBeVisible()
-  await page.getByRole('button', { name: 'Attendance', exact: true }).click()
-  await page.getByLabel('Change course').click()
-  await page.getByRole('button', { name: 'Empty Course', exact: true }).click()
-  await page.getByRole('button', { name: 'Summary', exact: true }).click()
-  await expect(page.getByText('No attendance records yet.')).toBeVisible()
-  await expect(trend).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Export attendance chart' })).toBeDisabled()
-  await expect(page.getByRole('meter')).toHaveCount(0)
-  await clickAccountAction(page, 'العربية')
-  await expect(page.getByText('لا توجد سجلات حضور بعد.')).toBeVisible()
-  await clickAccountAction(page, 'English')
-  await page.getByRole('button', { name: 'Attendance', exact: true }).click()
-  await page.getByLabel('Change course').click()
-  await page.getByRole('button', { name: 'Previous / no course', exact: true }).click()
-  await page.getByRole('button', { name: 'Summary', exact: true }).click()
-  await expect(row.locator('td')).toHaveText(['1', '0', '0', '2'])
-  await expect(trend.locator('time')).toHaveCount(1)
-  await expect(trend.locator('time')).toHaveAttribute('datetime', '2019-01-01')
-  await page.getByRole('button', { name: 'Attendance', exact: true }).click()
-  await expect(page.getByLabel('Find a student')).toBeHidden()
-  await expect(page.getByRole('combobox', { name: 'Group', exact: true })).toBeHidden()
-  await expect(page.getByLabel('Session date')).toBeHidden()
-  await expect(page.getByText('Choose an open course to take attendance.')).toBeVisible()
-})
+        .locator('time')
+        .evaluateAll((days) => days.map((day) => day.getAttribute('datetime'))),
+    ).toEqual(['2020-01-01', '2020-01-02'])
+    const row = page.getByRole('row', { name: /Synthetic Student/ })
+    await expect(row).toContainText('Synthetic Student')
+    await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
+    await expect(row.locator('td').first()).toHaveCSS('text-align', wide ? 'center' : 'start')
+    await expect(page.getByRole('row', { name: /Former Student/ }).locator('td')).toHaveText([
+      '0',
+      '0',
+      '1',
+      '0',
+    ])
+    await expect(page.getByText('No explicit absences recorded.')).toBeVisible()
+    await page.getByText('2026-11-01 \u00b7 Absent: 0, Excused: 1, Recorded: 1').click()
+    await expect(page.getByText('Former Student', { exact: true }).first()).toBeVisible()
+    await expect(page.getByLabel('Find a student')).toBeHidden()
+    await expect(page.locator('label').filter({ hasText: 'All groups' })).toBeHidden()
+    await expect(page.getByLabel('From', { exact: true })).toHaveCount(0)
+    await expect(page.getByLabel('To', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await page.reload()
+    await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
+    await mkdir('.artifacts/verification', { recursive: true })
+    await page.screenshot({
+      path: `.artifacts/verification/summary-absences-${testInfo.project.name}-en.png`,
+      fullPage: true,
+    })
+    await clickAccountAction(page, '\u0627\u0644\u0639\u0631\u0628\u064a\u0629')
+    await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
+    const arabicTrend = page.getByRole('region', { name: 'الحضور حسب التاريخ' })
+    await expect(arabicTrend).toBeVisible()
+    const firstArabicDate = await arabicTrend.locator('time').first().boundingBox()
+    const lastArabicDate = await arabicTrend.locator('time').last().boundingBox()
+    if (!firstArabicDate || !lastArabicDate) throw new Error('Expected the Arabic trend dates')
+    expect(firstArabicDate.x).toBeGreaterThan(lastArabicDate.x)
+    await expectSummaryLayout(page, true, wide)
+    await expect(
+      page
+        .getByText(
+          '\u0627\u0644\u063a\u064a\u0627\u0628 \u062d\u0633\u0628 \u0627\u0644\u062c\u0644\u0633\u0629',
+          { exact: true },
+        )
+        .first(),
+    ).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({
+      path: `.artifacts/verification/summary-absences-${testInfo.project.name}-ar.png`,
+      fullPage: true,
+    })
+    await page.getByRole('button', { name: 'تصدير مخطط الحضور' }).click()
+    await expect(page.getByRole('img', { name: /مخطط الحضور/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /مشاركة الصورة/ })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    const arabicDownload = page.waitForEvent('download')
+    await page.getByRole('link', { name: /تنزيل.*PNG/ }).click()
+    await (
+      await arabicDownload
+    ).saveAs(`.artifacts/verification/group-attendance-${testInfo.project.name}-ar.png`)
+    await page.getByRole('button', { name: 'إغلاق', exact: true }).click()
+    await clickAccountAction(page, 'English')
+    await page.getByRole('button', { name: 'Attendance', exact: true }).click()
+    await page.getByLabel('Change course').click()
+    await page.getByRole('button', { name: 'Course B', exact: true }).click()
+    await page.getByRole('button', { name: 'Summary', exact: true }).click()
+    await expect(row.locator('td')).toHaveText(['6', '1', '0', '2'])
+    await expect(trend.locator('time')).toHaveCount(6)
+    await expect(trend.locator('time').first()).toHaveAttribute('datetime', '2021-01-01')
+    await expect(trend.locator('time').last()).toHaveAttribute('datetime', '2021-01-06')
+    if (!wide) {
+      expect(
+        await trend
+          .locator('[tabindex="0"]')
+          .evaluate((scroll) => scroll.scrollWidth > scroll.clientWidth),
+      ).toBe(true)
+      await trend.locator('time').last().scrollIntoViewIfNeeded()
+      await expect(trend.locator('time').last()).toBeInViewport()
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await expect(page.getByRole('row', { name: /Former Student/ })).toHaveCount(0)
+    await expect(
+      page.getByText('2020-01-01 \u00b7 Absent: 1, Excused: 0, Recorded: 1'),
+    ).toBeVisible()
+    await page.getByText('Show remaining dates').click()
+    await expect(
+      page.getByText('2021-01-01 \u00b7 Absent: 0, Excused: 0, Recorded: 1'),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Attendance', exact: true }).click()
+    await page.getByLabel('Change course').click()
+    await page.getByRole('button', { name: 'Empty Course', exact: true }).click()
+    await page.getByRole('button', { name: 'Summary', exact: true }).click()
+    await expect(page.getByText('No attendance records yet.')).toBeVisible()
+    await expect(trend).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Export attendance chart' })).toBeDisabled()
+    await expect(page.getByRole('meter')).toHaveCount(0)
+    await clickAccountAction(page, 'العربية')
+    await expect(page.getByText('لا توجد سجلات حضور بعد.')).toBeVisible()
+    await clickAccountAction(page, 'English')
+    await page.getByRole('button', { name: 'Attendance', exact: true }).click()
+    await page.getByLabel('Change course').click()
+    await page.getByRole('button', { name: 'Previous / no course', exact: true }).click()
+    await page.getByRole('button', { name: 'Summary', exact: true }).click()
+    await expect(row.locator('td')).toHaveText(['1', '0', '0', '2'])
+    await expect(trend.locator('time')).toHaveCount(1)
+    await expect(trend.locator('time')).toHaveAttribute('datetime', '2019-01-01')
+    await page.getByRole('button', { name: 'Attendance', exact: true }).click()
+    await expect(page.getByLabel('Find a student')).toBeHidden()
+    await expect(page.getByRole('combobox', { name: 'Group', exact: true })).toBeHidden()
+    await expect(page.getByLabel('Session date')).toBeHidden()
+    await expect(page.getByText('Choose an open course to take attendance.')).toBeVisible()
+  },
+)
 
 test('read-only teacher previews, downloads and shares the selected attendance chart', async ({
   page,

@@ -185,15 +185,26 @@ jobs:
           # Chromium uses Ubuntu packages. Keep the unrelated runner feed out of apt update.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           bun x --no-install playwright install --with-deps chromium
+      - run: bun run verify:offline:coverage
+        if: matrix.shard == 1
       - name: Run Playwright shard
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: bun run verify:ui --shard="$SHARD" --trace=retain-on-failure
+      - name: Run offline Playwright shard
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: bun x --no-install playwright test --config playwright.offline.config.ts --shard="$SHARD"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: verification-${{ github.sha }}-shard-${{ matrix.shard }}
-          path: .artifacts/playwright-report/
+          path: |
+            .artifacts/playwright-report/
+            .artifacts/offline-playwright-report/
+            .artifacts/offline-playwright.json
+            .artifacts/offline-coverage.md
           retention-days: 7
 
   verify:
