@@ -3686,3 +3686,9 @@ The owner asked to remove the QR screen's summary card, use a small camera flip 
 The owner asked to remove extra text, replace button text with icons and make the camera about 20% shorter. The course and date share a toolbar with the labeled 44 px controls. The viewfinder drops the device label and idle prompt, and the centered portrait preview is about 20% shorter at the same width. Scan results and errors still appear when relevant.
 
 All 12 focused Playwright cases passed. The preview and toolbar fit without scrolling at 320 × 720 in English and Arabic, in light and dark themes. The desktop and phone cases also covered camera switching, pause and resume, ending a session, real decoding of a synthetic QR frame, and the existing vibration feedback. Physical cameras remain unverified. The delivery PR tracks the release gate and exact Railway deployment.
+
+## 2026-12-02 20:05 Asia/Damascus (UTC+03:00) - Pair and manage multiple QR stations
+
+The owner asked to scan a one-time setup QR from the station device and run multiple named stations. The QR opens the station with the setup code filled in, then clears the URL fragment. Staff use the plus button to create a randomly named station, rename it, and switch it off or on without pairing again. Ending a station revokes only its own connection.
+
+All 16 focused Playwright cases passed on desktop and a 320 px phone in English and Arabic. The real Rust runtime and a disposable PostgreSQL 17 database verified concurrent creation, code rotation and consumption, independent pause and resume, and one ledger event when two stations scan the same student. Migration 038 ran twice on the disposable database, then applied through private Railway SSH. A fresh query confirmed both columns in production. Physical-camera pairing remains unverified.

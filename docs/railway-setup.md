@@ -20,6 +20,8 @@ Update the PWA related application ID, Telegram's `ASHBAL_ORIGIN`, and external 
 
 ### Historical deployment and upgrades
 
+Apply `neon/038-named-qr-stations.sql` through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying multiple QR stations. Verify the added columns on `public.qr_scan_sessions`. They can stay in place during an application rollback. End mounted stations before a rollback if their paused state must remain enforced by the older image.
+
 Apply `neon/037-student-flags.sql` through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying student flags. Verify `public.student_flags` exists. The additive table can stay in place during an application rollback. Selective backup version 20 retains flags. Older backups can restore into a migrated empty target, and comparison rejects older backups when the target contains flags.
 
 Apply `neon/036-student-search-votes.sql` through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying shared student search. Verify `public.student_search_votes` exists. The table keeps at most one recent choice per staff account and query. The existing app can run with the additive table during rollout or rollback. The selective transfer excludes this derived data.
