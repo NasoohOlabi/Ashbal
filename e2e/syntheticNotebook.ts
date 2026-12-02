@@ -143,7 +143,12 @@ export async function mockSyntheticNotebook(
         return route.fallback()
     }
   })
-  return { students: snapshot.students, enrollments: snapshot.enrollments, teacher }
+  return {
+    students: snapshot.students,
+    enrollments: snapshot.enrollments,
+    events: snapshot.events,
+    teacher,
+  }
 }
 
 export async function openNotebookHistory(page: Page, language: 'en' | 'ar' = 'en') {

@@ -13,13 +13,9 @@ import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import {
-  matchesText,
-  rankStudents,
-  rankRosterStudents,
-  studentDisplayName,
-  withNameQualifier,
-} from './studentSearch'
+import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
+import { createStudentSearch } from './rankedStudentSearch'
+import { useStudentSearchLearning } from './useStudentSearchLearning'
 import {
   ArrowRightLeft,
   BookOpen,
@@ -37,7 +33,7 @@ import {
   X,
 } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { attendanceExitDuration, AttendanceRows } from './AttendanceRows'
 import {
   attendanceScopeKey,
@@ -357,7 +353,10 @@ function Notebook({
     () => ledger.enrollments.filter((entry) => entry.courseId === query.course),
     [ledger.enrollments, query.course],
   )
-  const activeEnrollments = selectedEnrollments.filter((entry) => entry.active)
+  const activeEnrollments = useMemo(
+    () => selectedEnrollments.filter((entry) => entry.active),
+    [selectedEnrollments],
+  )
   const scopedProjection = useMemo(() => {
     if (historyPage)
       return { ...baseProjection, reversed: new Set(historyPage.reversedIds), invalidReversals: 0 }
@@ -375,31 +374,47 @@ function Notebook({
     })
     return projectEvents(events)
   }, [baseProjection, historyPage, selectedEnrollments, query.course])
-  const activeStudents = new Set(activeEnrollments.map((entry) => entry.studentId))
-  const enrolledStudents = new Set(selectedEnrollments.map((entry) => entry.studentId))
-  const courseStudents = ledger.roster.filter((student) => {
-    if (inactiveStudents && student.active) return false
-    if (!query.course) return includeInactive || student.active
-    if (tab === 'dashboard' || tab === 'attendance' || (tab === 'roster' && !inactiveStudents))
-      return student.active && activeStudents.has(student.studentId)
-    return (
-      (administrator || includeInactive || student.active) &&
-      enrolledStudents.has(student.studentId)
-    )
-  })
-  const scopedStudents = courseStudents.filter(
-    (student) =>
-      administrator ||
-      inactiveStudents ||
-      query.studentScope === 'all' ||
-      student.teacherId === undefined ||
-      student.teacherId === access.id,
+  const courseStudents = useMemo(() => {
+    const activeStudents = new Set(activeEnrollments.map((entry) => entry.studentId))
+    const enrolledStudents = new Set(selectedEnrollments.map((entry) => entry.studentId))
+    return ledger.roster.filter((student) => {
+      if (inactiveStudents && student.active) return false
+      if (!query.course) return includeInactive || student.active
+      if (tab === 'dashboard' || tab === 'attendance' || (tab === 'roster' && !inactiveStudents))
+        return student.active && activeStudents.has(student.studentId)
+      return (
+        (administrator || includeInactive || student.active) &&
+        enrolledStudents.has(student.studentId)
+      )
+    })
+  }, [
+    activeEnrollments,
+    selectedEnrollments,
+    ledger.roster,
+    inactiveStudents,
+    query.course,
+    includeInactive,
+    tab,
+    administrator,
+  ])
+  const scopedStudents = useMemo(
+    () =>
+      courseStudents.filter(
+        (student) =>
+          administrator ||
+          inactiveStudents ||
+          query.studentScope === 'all' ||
+          student.teacherId === undefined ||
+          student.teacherId === access.id,
+      ),
+    [courseStudents, administrator, inactiveStudents, query.studentScope, access.id],
   )
   const searchBeyondGroup =
     !administrator && (tab === 'roster' || tab === 'attendance') && !!query.q.trim()
+  const projectedStudents = searchBeyondGroup ? courseStudents : scopedStudents
   const projected = {
     ...scopedProjection,
-    students: searchBeyondGroup ? courseStudents : scopedStudents,
+    students: projectedStudents,
   }
   const rosterStudentCount =
     administrator && tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
@@ -428,15 +443,22 @@ function Notebook({
   const groups = [
     ...new Set(projected.students.map((student) => student.groupName ?? '').filter(Boolean)),
   ].sort()
-  const students = projected.students.filter(
-    (student) =>
-      (includeInactive || query.all || student.active) &&
-      (tab === 'attendance' || !query.student || student.studentId === query.student) &&
-      (tab === 'attendance' || !query.group || student.groupName === query.group) &&
-      (tab === 'attendance' ||
-        tab === 'roster' ||
-        matchesText(studentDisplayName(student), query.q)),
+  const listStudent = tab === 'attendance' ? '' : query.student
+  const listGroup = tab === 'attendance' ? '' : query.group
+  const listText = tab === 'attendance' || tab === 'roster' ? '' : query.q
+  const students = useMemo(
+    () =>
+      projectedStudents.filter(
+        (student) =>
+          (includeInactive || query.all || student.active) &&
+          (!listStudent || student.studentId === listStudent) &&
+          (!listGroup || student.groupName === listGroup) &&
+          (!listText || matchesText(studentDisplayName(student), listText)),
+      ),
+    [projectedStudents, includeInactive, query.all, listStudent, listGroup, listText],
   )
+  const searchScope = JSON.stringify([userId, access.id, access.role, tab, query.course])
+  const searchReady = ledger.loaded && !ledger.invalidSnapshot && !ledger.offlineExpired
   const visibleIds = new Set(students.map((student) => student.studentId))
   const markedToday = projected.attendance.filter(
     ({ value }) => value.date === query.date && visibleIds.has(value.studentId),
@@ -1049,19 +1071,14 @@ function Notebook({
             {tab === 'attendance' && !qrAttendance && query.course && !closedCourse && (
               <AttendanceView
                 key={`${query.date}:${query.course}`}
+                searchScope={searchScope}
+                searchReady={searchReady}
                 pendingMarks={sessionMarks[sessionKey] ?? {}}
                 onMark={markAttendance}
                 enrollments={activeEnrollments}
                 courseSelected={!!query.course}
                 courseName={selectedCourse?.name}
-                students={students.filter(
-                  (student) =>
-                    student.active &&
-                    (!query.course ||
-                      ledger.courses.some((course) => course.id === query.course && course.open)) &&
-                    (query.course ||
-                      !ledger.enrollments.some((entry) => entry.studentId === student.studentId)),
-                )}
+                students={selectedCourse?.open ? students : []}
                 projected={projected}
                 disabled={disabled}
                 saveError={
@@ -1077,6 +1094,8 @@ function Notebook({
             )}
             {tab === 'roster' && (
               <RosterView
+                searchScope={searchScope}
+                searchReady={searchReady}
                 students={students}
                 exportStudents={scopedStudents}
                 selectedCourse={selectedCourse}
@@ -1697,7 +1716,26 @@ function studentGroup(student: Student) {
 
 type AttendanceMarks = Partial<Record<string, { status: Status | null }>>
 
+function countAttendance(records: { value: Attendance }[], dates?: Set<string>) {
+  const counts = new Map<string, { present: number; total: number }>()
+  for (const { value } of records) {
+    if (dates && !dates.has(value.date)) continue
+    const count = counts.get(value.studentId) ?? { present: 0, total: 0 }
+    count.total++
+    if (value.status === 'present') count.present++
+    counts.set(value.studentId, count)
+  }
+  return counts
+}
+
+function attendancePrior(counts: ReturnType<typeof countAttendance>, studentId: string) {
+  const count = counts.get(studentId)
+  return count ? (count.present + 1) / (count.total + 2) : 0.5
+}
+
 function AttendanceView({
+  searchScope,
+  searchReady,
   pendingMarks,
   onMark,
   students,
@@ -1711,6 +1749,8 @@ function AttendanceView({
   canCorrect,
   onOpenStudent,
 }: {
+  searchScope: string
+  searchReady: boolean
   pendingMarks: AttendanceMarks
   onMark: (studentId: string, status: Status | null) => Promise<boolean>
   canCorrect: boolean
@@ -1747,23 +1787,48 @@ function AttendanceView({
     if (top > 16) window.scrollBy({ top: top - 8, behavior: 'instant' })
   }
   const clearSearch = language === 'ar' ? 'مسح البحث' : 'Clear search'
-  const current = new Map(
-    projected.attendance
-      .filter(({ value }) => value.date === date)
-      .map(({ value }) => [value.studentId, value.status]),
+  const current = useMemo(
+    () =>
+      new Map(
+        projected.attendance
+          .filter(({ value }) => value.date === date)
+          .map(({ value }) => [value.studentId, value.status]),
+      ),
+    [projected.attendance, date],
   )
   function effectiveStatus(id: string) {
     const pending = pendingMarks[id]
     return pending ? pending.status : (current.get(id) ?? null)
   }
-  const candidates = [...students].sort((a, b) =>
-    studentDisplayName(a).localeCompare(studentDisplayName(b), language),
+  const candidates = useMemo(() => {
+    const collator = new Intl.Collator(language)
+    return [...students].sort((a, b) =>
+      collator.compare(studentDisplayName(a), studentDisplayName(b)),
+    )
+  }, [students, language])
+  const teacherNames = useMemo(
+    () => new Map(enrollments.map((entry) => [entry.studentId, entry.teacherName ?? ''])),
+    [enrollments],
   )
-  const teacherName = (student: Student) =>
-    enrollments.find((entry) => entry.studentId === student.studentId)?.teacherName ?? ''
+  const teacherName = (student: Student) => teacherNames.get(student.studentId) ?? ''
   const showGroupName = candidates.some(studentGroup)
   const showTeacher = candidates.some(teacherName)
-  const attendanceTable = useDataTable('attendance', rankStudents(candidates, query.q), [
+  const rank = useMemo(() => createStudentSearch(candidates), [candidates])
+  const counts = useMemo(() => {
+    const days = new Set<string>()
+    for (const { value } of projected.attendance) if (value.date < date) days.add(value.date)
+    // Focused online reads have at most six session dates, including the selected date.
+    const recent = new Set([...days].sort().slice(-5))
+    return countAttendance(projected.attendance, recent)
+  }, [projected.attendance, date])
+  const learning = useStudentSearchLearning(searchScope, searchReady ? query.q : '')
+  const { preference } = learning
+  const matches = useMemo(
+    () =>
+      rank(query.q, { preference, attendance: (studentId) => attendancePrior(counts, studentId) }),
+    [rank, query.q, preference, counts],
+  )
+  const attendanceTable = useDataTable('attendance', matches, [
     { id: 'student', label: t('Student'), value: studentDisplayName },
     ...(showGroupName
       ? [
@@ -1842,6 +1907,9 @@ function AttendanceView({
           const hasRecord = effectiveStatus(studentId) !== null
           return showWithoutRecords ? !hasRecord || !!retainedRows[studentId] : hasRecord
         })
+  useLayoutEffect(() => {
+    if (searchReady && query.q.trim()) learning.observe(visible.map((student) => student.studentId))
+  })
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
     name: studentDisplayName(student),
@@ -1998,9 +2066,13 @@ function AttendanceView({
               showTeacher={showTeacher}
               canCorrect={canCorrect}
               disabled={disabled}
-              onOpenStudent={onOpenStudent}
+              onOpenStudent={(id, element) => {
+                learning.select(id)
+                onOpenStudent(id, element)
+              }}
               onMark={(id, value) => {
                 const status = statusSchema.safeParse(value[0]).data
+                if (status) learning.select(id)
                 if (status || value.length === 0) void markRow(id, status ?? null)
               }}
               onCorrect={(id) => {
@@ -2008,6 +2080,7 @@ function AttendanceView({
                   ({ value }) => value.date === date && value.studentId === id,
                 )
                 const student = visible.find((item) => item.studentId === id)
+                if (record && student) learning.select(id)
                 if (record && student) {
                   setCorrection({ id: record.event.id, name: studentDisplayName(student) })
                   correctionDialog.current?.showModal()
@@ -2045,6 +2118,8 @@ function RosterStudentStatus({
 }
 
 function RosterView({
+  searchScope,
+  searchReady,
   students,
   exportStudents,
   selectedCourse,
@@ -2058,6 +2133,8 @@ function RosterView({
   disabled,
   refresh,
 }: {
+  searchScope: string
+  searchReady: boolean
   userId: string
   administrator: boolean
   disabled: boolean
@@ -2075,29 +2152,38 @@ function RosterView({
   const ar = language === 'ar'
   const query = useQueryState()
   const showStatus = courseSelected || query.rosterStudentStatus === 'all'
-  const visibleStudents = rankRosterStudents(
-    !administrator || courseSelected || query.rosterStudentStatus === 'all'
-      ? students
-      : students.filter((student) => student.active === (query.rosterStudentStatus === 'active')),
-    query.q,
+  const candidates = useMemo(
+    () =>
+      !administrator || courseSelected || query.rosterStudentStatus === 'all'
+        ? students
+        : students.filter((student) => student.active === (query.rosterStudentStatus === 'active')),
+    [students, administrator, courseSelected, query.rosterStudentStatus],
   )
-  const contacts = selectedCourse ? courseContacts(exportStudents) : []
+  const rank = useMemo(() => createStudentSearch(candidates, { roster: true }), [candidates])
+  const contacts = useMemo(
+    () => (selectedCourse ? courseContacts(exportStudents) : []),
+    [selectedCourse, exportStudents],
+  )
   const omitted = exportStudents.length - contacts.length
   const exportLabel = ar ? 'تصدير الطلاب' : 'Export students'
   const exportId = useId()
   const exportPopup = useRef<HTMLDivElement>(null)
   const exportTrigger = useRef<HTMLButtonElement>(null)
   const [exportErrorCourse, setExportErrorCourse] = useState<string | null>(null)
-  const attendanceCounts = useMemo(() => {
-    const counts = new Map<string, { present: number; total: number }>()
-    for (const { value } of attendance) {
-      const count = counts.get(value.studentId) ?? { present: 0, total: 0 }
-      count.total++
-      if (value.status === 'present') count.present++
-      counts.set(value.studentId, count)
-    }
-    return counts
-  }, [attendance])
+  const attendanceCounts = useMemo(() => countAttendance(attendance), [attendance])
+  const learning = useStudentSearchLearning(
+    searchScope,
+    searchReady && query.rosterView !== 'groups' ? query.q : '',
+  )
+  const { preference } = learning
+  const visibleStudents = useMemo(
+    () =>
+      rank(query.q, {
+        preference,
+        attendance: (studentId) => attendancePrior(attendanceCounts, studentId),
+      }),
+    [rank, query.q, preference, attendanceCounts],
+  )
   const exportRoster = async (download: () => void | Promise<void>) => {
     if (!selectedCourse) return
     exportPopup.current?.hidePopover()
@@ -2174,6 +2260,14 @@ function RosterView({
         ]
       : []),
   ])
+  useLayoutEffect(() => {
+    if (searchReady && query.q.trim() && query.rosterView !== 'groups')
+      learning.observe(rosterTable.rows.map((student) => student.studentId))
+  })
+  const openResult = (id: string, element: HTMLElement) => {
+    learning.select(id)
+    onOpenStudent(id, element)
+  }
   return (
     <section className="panel">
       {selectedCourse && (
@@ -2302,7 +2396,7 @@ function RosterView({
                         type="button"
                         className="roster-first-name student-name-link"
                         aria-label={student.nameQualifier ? studentDisplayName(student) : undefined}
-                        onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
+                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
                       >
                         <bdi>{student.firstName ?? student.name}</bdi>
                       </button>
@@ -2335,7 +2429,7 @@ function RosterView({
                         className="icon-button roster-mobile-open"
                         aria-label={`${t('Open student')}: ${studentDisplayName(student)}`}
                         title={t('Open student')}
-                        onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
+                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
                       >
                         <bdi>{studentDisplayName(student)}</bdi>
                         <ChevronRight
@@ -2437,7 +2531,7 @@ function RosterView({
                         className="icon-button"
                         aria-label={t('Open student')}
                         title={t('Open student')}
-                        onClick={(event) => onOpenStudent(student.studentId, event.currentTarget)}
+                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
                       >
                         <UserRound
                           size={20}

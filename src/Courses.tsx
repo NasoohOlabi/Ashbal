@@ -7,7 +7,7 @@ import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { RowActions } from './RowActions'
 import { TableControls, TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { pointerIntersection } from '@dnd-kit/collision'
 import { Accessibility } from '@dnd-kit/dom'
 import {
@@ -52,7 +52,9 @@ import {
 } from './queryState'
 import { CourseMemorization } from './Memorization'
 import { CoursePoints } from './CoursePoints'
-import { rankStudents, studentDisplayName, withNameQualifier } from './studentSearch'
+import { studentDisplayName, withNameQualifier } from './studentSearch'
+import { createStudentSearch } from './rankedStudentSearch'
+import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { RosterGroups } from './RosterGroups'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
@@ -647,7 +649,16 @@ export function Courses({
       setExporting(false)
     }
   }
-  const matching = board ? rankStudents(board.students, query.q) : []
+  const searchStudents = useMemo(
+    () => createStudentSearch(board?.students ?? []),
+    [board?.students],
+  )
+  const membershipQuery = board && course && query.courseView === 'students' ? query.q : ''
+  const membershipLearning = useStudentSearchLearning(
+    JSON.stringify([userId, 'administrator', 'course-members', course?.id ?? '']),
+    membershipQuery,
+  )
+  const matching = searchStudents(membershipQuery, { preference: membershipLearning.preference })
   const courseTable = useDataTable('courses', courses, [
     { id: 'name', label: ar ? 'الدورة' : 'Course', value: (item) => item.name },
     {
@@ -721,6 +732,10 @@ export function Courses({
           : ['first', 'last', 'enrolled', 'folder', 'quranJuz'].includes(column.id)),
     ),
   )
+  useLayoutEffect(() => {
+    if (membershipQuery.trim())
+      membershipLearning.observe(membershipTable.rows.map(({ studentId }) => studentId))
+  })
   const selectedIds = selected[course?.id ?? ''] ?? []
   const visibleIds = membershipTable.rows.flatMap((student) => {
     const entry = courseEntries.find(
@@ -1025,10 +1040,7 @@ export function Courses({
                     eligible: rosterOnly || approvedAccess,
                   }),
                 )}
-                students={board.students.map((student) => ({
-                  id: student.studentId,
-                  name: studentDisplayName(student),
-                }))}
+                students={board.students}
               />
             )
           )}
@@ -1290,6 +1302,7 @@ export function Courses({
                                   checked={selectedIds.includes(entry.id)}
                                   onChange={(event) => {
                                     const checked = event.target.checked
+                                    if (checked) membershipLearning.select(student.studentId)
                                     setSelected((current) => {
                                       const ids = current[course.id] ?? []
                                       return {
@@ -1309,6 +1322,7 @@ export function Courses({
                                   href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
                                   onClick={(event) => {
                                     event.preventDefault()
+                                    membershipLearning.select(student.studentId)
                                     openChildView({ view: 'student', student: student.studentId })
                                   }}
                                 >
@@ -1324,6 +1338,7 @@ export function Courses({
                                 href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
                                 onClick={(event) => {
                                   event.preventDefault()
+                                  membershipLearning.select(student.studentId)
                                   openChildView({ view: 'student', student: student.studentId })
                                 }}
                               >
@@ -1384,7 +1399,10 @@ export function Courses({
                               aria-label={`${ar ? 'مسجل' : 'Enrolled'}: ${studentDisplayName(student)}`}
                               checked={pendingMembership[draftKey] ?? entry?.active ?? false}
                               disabled={busy || offline}
-                              onChange={(event) => saveMembership(event.target.checked)}
+                              onChange={(event) => {
+                                membershipLearning.select(student.studentId)
+                                saveMembership(event.target.checked)
+                              }}
                             />
                             {entry?.provisional && (
                               <span className="muted block text-sm">
