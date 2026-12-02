@@ -2,6 +2,8 @@
 import { Button } from '@base-ui/react/button'
 import {
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -19,6 +21,8 @@ import { PointsRecords } from './PointsRecords'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import type { WorkspaceBack } from './WorkspaceNavigation'
 import { rankStudents, studentDisplayName } from './studentSearch'
+import { createStudentSearch } from './rankedStudentSearch'
+import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -44,6 +48,7 @@ const optionsSchema = z.object({
 })
 type Options = z.infer<typeof optionsSchema>
 type Person = { id: string; name: string; nameQualifier?: string | null }
+const emptyPeople: Person[] = []
 const entryId = { id: z.uuid(), studentId: z.uuid() }
 const positivePoints = z.number().int().min(1).max(2147483647)
 const pageNumber = z.number().int().min(1).max(604)
@@ -112,6 +117,7 @@ function Choice({
   onChoose,
   inputRef,
   next,
+  studentSearchScope,
 }: {
   id: string
   label: string
@@ -120,14 +126,31 @@ function Choice({
   onChoose: (id: string) => void
   inputRef: RefObject<HTMLInputElement | null>
   next: () => void
+  studentSearchScope?: string
 }) {
   const selected = people.find((person) => person.id === value)
   const [text, setText] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState<number | null>(null)
-  const matches = rankStudents(people, text ?? '').slice(0, 30)
+  const searchStudents = useMemo(
+    () => (studentSearchScope ? createStudentSearch(people) : undefined),
+    [people, studentSearchScope],
+  )
+  const query = text ?? ''
+  const learning = useStudentSearchLearning(
+    studentSearchScope ?? '',
+    studentSearchScope && open ? query : '',
+  )
+  const matches = (
+    searchStudents
+      ? searchStudents(query, { preference: learning.preference })
+      : rankStudents(people, query)
+  ).slice(0, 30)
   if (selected && text === null && !matches.some((person) => person.id === value))
     matches.unshift(selected)
+  useLayoutEffect(() => {
+    if (studentSearchScope && open && query.trim()) learning.observe(matches.map(({ id }) => id))
+  })
   const active =
     cursor ??
     Math.max(
@@ -135,6 +158,7 @@ function Choice({
       matches.findIndex((person) => person.id === value),
     )
   function choose(person: Person) {
+    if (studentSearchScope && query.trim()) learning.select(person.id)
     onChoose(person.id)
     setText(null)
     setCursor(null)
@@ -234,8 +258,10 @@ export function Points({
   const [mark, setMark] = useState('')
   const [date, setDate] = useState(today)
   const [busy, setBusy] = useState(false)
-  const availableStudents = options?.students.filter(
-    (item) => !mine || item.teacherId === teacherId,
+  const students = options?.students
+  const availableStudents = useMemo(
+    () => (mine ? students?.filter((item) => item.teacherId === teacherId) : students),
+    [mine, students, teacherId],
   )
   const selectedStudent = availableStudents?.find((item) => item.id === student)
   const key = `ashbal-points-pending:${userId}`
@@ -486,7 +512,13 @@ export function Points({
                   <Choice
                     id="points-student"
                     label={tr('Student', 'الطالب')}
-                    people={availableStudents ?? []}
+                    people={availableStudents ?? emptyPeople}
+                    studentSearchScope={JSON.stringify([
+                      userId,
+                      teacherId ?? 'administrator',
+                      'points-student',
+                      course,
+                    ])}
                     value={selectedStudent?.id ?? ''}
                     onChoose={(id) => {
                       setStudent(id)
@@ -505,7 +537,7 @@ export function Points({
                     <Choice
                       id="points-teacher"
                       label={tr('Teacher', 'المعلم')}
-                      people={options?.teachers ?? []}
+                      people={options?.teachers ?? emptyPeople}
                       value={teacher}
                       onChoose={setTeacher}
                       inputRef={teacherRef}

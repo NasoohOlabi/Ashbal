@@ -1,0 +1,183 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { makeEvent } from '../shared/ledger'
+import { today } from '../src/queryState'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+
+const attendanceUrl = `/?page=app&tab=attendance&course=${courseId}`
+const rosterUrl = `/?page=app&tab=roster&course=${courseId}`
+
+async function useSearchLanguage(page: Page, mobile: boolean) {
+  if (mobile) await page.setViewportSize({ width: 320, height: 720 })
+  await page.addInitScript(
+    (language) => localStorage.setItem('halaqa-language-preference', language),
+    mobile ? 'ar' : 'en',
+  )
+  return (en: string, ar: string) => (mobile ? ar : en)
+}
+
+function studentRows(page: Page, regionName: string) {
+  return page.getByRole('region', { name: regionName }).locator('tbody tr[data-student-id]')
+}
+
+function rowOrder(rows: Locator) {
+  return rows.evaluateAll((elements) => elements.map((row) => row.getAttribute('data-student-id')))
+}
+
+test('attendance uses prior presence in similar-name results and keeps rows still during marking', async ({
+  page,
+}, testInfo) => {
+  const label = await useSearchLanguage(page, testInfo.project.name === 'mobile')
+  const attended = label('Nora Amine', 'نور أمينة')
+  const other = label('Nora Amin', 'نور أمين')
+  const { students, enrollments, events, teacher } = await mockSyntheticNotebook(page, {
+    names: [attended, other],
+  })
+  events.push(
+    makeEvent(teacher.name, {
+      kind: 'attendance',
+      studentId: students[1].studentId,
+      enrollmentId: enrollments[1].id,
+      date: today(),
+      status: 'absent',
+    }),
+  )
+  // Open the following session so the fixture's Present and Absent marks are prior attendance.
+  const nextSession = new Date()
+  nextSession.setDate(nextSession.getDate() + 1)
+  await page.goto(`${attendanceUrl}&date=${nextSession.toLocaleDateString('sv-SE')}`)
+
+  const rows = studentRows(page, label('Attendance list', 'قائمة الحضور'))
+  const search = page.getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[1].studentId)
+
+  await search.fill(label('Nora', 'نور'))
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[0].studentId)
+
+  await search.fill(other)
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[1].studentId)
+  await search.fill(label('Nora', 'نور'))
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[0].studentId)
+
+  const absent = rows
+    .filter({ has: page.getByRole('button', { name: attended, exact: true }) })
+    .getByRole('button', { name: label('absent', 'غائب'), exact: true })
+  await expect(absent).toHaveAttribute('aria-pressed', 'false')
+  await absent.click()
+  await expect(absent).toHaveAttribute('aria-pressed', 'true')
+
+  const present = rows
+    .filter({ has: page.getByRole('button', { name: other, exact: true }) })
+    .getByRole('button', { name: label('present', 'حاضر'), exact: true })
+  await expect(present).toHaveAttribute('aria-pressed', 'false')
+  await present.click()
+  await expect(present).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-workspace-toast][data-kind="success"]:visible')).toBeVisible()
+  expect(await rowOrder(rows)).toEqual(students.map((student) => student.studentId))
+
+  await search.fill('')
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[1].studentId)
+})
+
+test('opening the fourth attendance search result promotes it for the same query after returning and reloading', async ({
+  page,
+}, testInfo) => {
+  const label = await useSearchLanguage(page, testInfo.project.name === 'mobile')
+  const [unrelated, first, second, third, fourth] =
+    testInfo.project.name === 'mobile'
+      ? ['طالب تجريبي', 'ميرا أمل', 'ميرا بدر', 'ميرا جاد', 'ميرا دال']
+      : ['Sample Student', 'Mira Abel', 'Mira Bell', 'Mira Cole', 'Mira Dale']
+  const { students } = await mockSyntheticNotebook(page, {
+    names: [unrelated, first, second, third, fourth],
+  })
+  await page.goto(attendanceUrl)
+
+  const rows = studentRows(page, label('Attendance list', 'قائمة الحضور'))
+  const search = page.getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
+  await expect(rows).toHaveCount(5)
+  const defaultOrder = await rowOrder(rows)
+  const term = label('Mira', 'ميرا')
+  await search.fill(term)
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(3)).toHaveAttribute('data-student-id', students[4].studentId)
+  await rows.nth(3).getByRole('button', { name: fourth, exact: true }).click()
+  await expect(page.locator('.student-detail-name')).toHaveText(fourth)
+  await page
+    .getByRole('button', { name: label('Back to attendance', 'العودة إلى الحضور'), exact: true })
+    .filter({ visible: true })
+    .click()
+
+  await search.fill('')
+  await expect(rows).toHaveCount(5)
+  expect(await rowOrder(rows)).toEqual(defaultOrder)
+  await search.fill(term)
+  await expect(rows).toHaveCount(4)
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[4].studentId)
+  await page.reload()
+  await expect(search).toHaveValue(term)
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[4].studentId)
+})
+
+test('the Students list learns its own result choice and keeps it through an offline reload', async ({
+  context,
+  page,
+}, testInfo) => {
+  const mobile = testInfo.project.name === 'mobile'
+  const label = await useSearchLanguage(page, mobile)
+  const unrelated = label('Sample Student', 'طالب تجريبي')
+  const first = label('Mira Abel', 'ميرا أمل')
+  const other = label('Mira Bell', 'ميرا بدر')
+  const { students } = await mockSyntheticNotebook(page, { names: [unrelated, first, other] })
+  await page.goto(rosterUrl)
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await expect
+    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true)
+  await expect
+    .poll(() => page.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))))
+    .toBe(true)
+
+  const rows = studentRows(page, label('Student list', 'قائمة الطلاب'))
+  const search = page.getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
+  const term = label('Mira', 'ميرا')
+  await expect(rows).toHaveCount(3)
+  const defaultOrder = await rowOrder(rows)
+  await search.fill(term)
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(1)).toHaveAttribute('data-student-id', students[2].studentId)
+  const openStudent = label('Open student', 'فتح الطالب')
+  await rows
+    .nth(1)
+    .getByRole('button', {
+      name: mobile ? `${openStudent}: ${other}` : openStudent,
+      exact: true,
+    })
+    .click()
+  await expect(page.locator('.student-detail-name')).toHaveText(other)
+  await page
+    .getByRole('button', { name: label('Back to students', 'العودة إلى الطلاب'), exact: true })
+    .filter({ visible: true })
+    .click()
+  await search.fill('')
+  await expect(rows).toHaveCount(3)
+  expect(await rowOrder(rows)).toEqual(defaultOrder)
+
+  await page.route('**/api/**', (route) => route.abort('internetdisconnected'))
+  await context.setOffline(true)
+  const offline = page.getByText(label('Offline', 'غير متصل'), { exact: true })
+  await expect(offline).toBeVisible()
+  await search.fill(term)
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[2].studentId)
+  await page.reload()
+  await expect(offline).toBeVisible()
+  await expect(search).toHaveValue(term)
+  await expect(rows.first()).toHaveAttribute('data-student-id', students[2].studentId)
+
+  await page.goto(`${attendanceUrl}&q=${encodeURIComponent(term)}`)
+  const attendance = studentRows(page, label('Attendance list', 'قائمة الحضور'))
+  await expect(attendance).toHaveCount(2)
+  await expect(attendance.first()).toHaveAttribute('data-student-id', students[1].studentId)
+})

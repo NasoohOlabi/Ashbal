@@ -1,10 +1,12 @@
 import { ArrowRightLeft, RefreshCw, Save, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import type { Course } from '../shared/neon'
 import { accountFetch } from './accountRequest'
 import type { RosterGroupView } from './queryState'
 import { readRosterGroupCatalog, type RosterGroup } from './rosterGroupCatalog'
-import { rankStudents } from './studentSearch'
+import { createStudentSearch } from './rankedStudentSearch'
+import { studentDisplayName } from './studentSearch'
+import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { useLanguage } from './useLanguage'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -29,7 +31,7 @@ export function RosterGroups({
   onNavigate: (mode: RosterGroupView, groupId?: string) => void
   onChanged: () => void
   teachers: (Person & { eligible: boolean })[]
-  students: Person[]
+  students: (Parameters<typeof studentDisplayName>[0] & { studentId: string })[]
 }) {
   const { language } = useLanguage()
   const courseId = course.id
@@ -46,6 +48,18 @@ export function RosterGroups({
   const [search, setSearch] = useState('')
   const group = groups.find((item) => item.id === groupId)
   const showTransfer = mode === 'transfer' && !!group
+  const searchStudents = useMemo(() => createStudentSearch(students), [students])
+  const transferQuery = showTransfer ? search : ''
+  const learning = useStudentSearchLearning(
+    JSON.stringify([userId, 'administrator', 'roster-transfer', courseId]),
+    transferQuery,
+  )
+  const matches = transferQuery.trim()
+    ? searchStudents(transferQuery, { preference: learning.preference })
+    : []
+  useLayoutEffect(() => {
+    if (transferQuery.trim()) learning.observe(matches.map(({ studentId }) => studentId))
+  })
   const currentForm = `${mode}:${groupId ?? ''}`
   const [form, setForm] = useState(currentForm)
   const [draftId, setDraftId] = useState(() => crypto.randomUUID())
@@ -353,14 +367,15 @@ export function RosterGroups({
                 value={studentId}
                 onChange={(event) => {
                   const id = event.target.value
+                  if (id) learning.select(id)
                   setStudentId(id)
                   setDestination(group.studentIds.includes(id) ? '' : group.id)
                 }}
               >
                 <option value="">{t('Choose a student', 'اختر طالباً')}</option>
-                {(search.trim() ? rankStudents(students, search) : []).map((student) => (
-                  <option value={student.id} key={student.id}>
-                    {student.name}
+                {matches.map((student) => (
+                  <option value={student.studentId} key={student.studentId}>
+                    {studentDisplayName(student)}
                   </option>
                 ))}
               </select>
