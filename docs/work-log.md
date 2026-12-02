@@ -3584,3 +3584,15 @@ The owner asked to register a new arrival while taking attendance. The **Add stu
 `bun run verify:release` passed with 361 browser tests and nine skips. The new flow passed on desktop and a 320px phone viewport in English and Arabic. Five Rust parity and transport checks passed on disposable PostgreSQL. They covered Teacher denial, rollback, concurrent duplicate submissions and replay after a later edit. A local Chromium run against the production frontend and Rust server also dropped the first save response, retried and read back one Present mark after reload. Authenticated write checks used synthetic local accounts.
 
 After integrating the latest `main`, all 24 focused attendance and student search browser checks passed on desktop and emulated mobile.
+
+## 2026-12-02 09:00 Asia/Damascus (UTC+03:00) - Run the browser suite offline
+
+The owner asked for regular offline tests as well as the production benchmark. The coverage audit accounts for 191 existing browser scenarios. Sixty-eight run in both configurations, and 123 link to offline checks for cached behavior or a connection requirement. Nine offline-only cases cover access, recovery, cached course enrollment and teacher assignments, QR fallback, and connection-dependent pages. The release gate and all three CI browser shards now run the offline suite on desktop and emulated mobile.
+
+The production Docker benchmark now defines three cases each for 51 workflows. The new Add student and mark Present workflow completed online preparation. The cold offline case had no Add student control, the held POST prevented the Present mark from appearing, and disconnecting an open form disabled Save. The targeted benchmark also reproduced the pages, manual points and Awqaf save gaps. Notes passed all three cases. Attendance survived restart, replayed with the same request after a lost response, and reached the server once, with the pending confirmation missing its one-second deadline in one targeted case. The tests use local synthetic records and emulated phones.
+
+The teacher's inactive roster is usable in an already open offline workspace. Reloading its filtered URL failed because the worker excludes the `studentScope` query parameter. The offline case checks the in-page filter and student details, while the connected case retains the reload assertion.
+
+The full phone benchmark passed 71 of 153 cases on the small synthetic database. Cold offline and stalled network each passed 25 of 51, and reconnect passed 21 of 51. The report retains individual failures, including the three reproduced Add student and mark Present gaps. The benchmark shared the host with browser verification, so these timings characterize this run.
+
+`bun run verify:release` passed with 169 core tests, 373 regular browser checks and 149 offline browser checks. Eighteen optional core checks and nine regular and five offline browser instances were skipped locally. CI runs the existing real-server checks with disposable PostgreSQL. The delivery PR tracks GitHub validation and Railway rollout.

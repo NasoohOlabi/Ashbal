@@ -1,87 +1,97 @@
+import { expectQueued, offlineCheckpoint } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 for (const locale of ['en', 'ar']) {
-  test(`teachers start with their students and can reach other groups and former students (${locale})`, async ({
-    page,
-  }, info) => {
-    const ar = locale === 'ar'
-    const names = ['Amina Stone', 'Bilal River', 'Yusuf Hill', 'Maryam Vale']
-    const [own, other, unassigned, former] = names
-    await page.addInitScript((language) => {
-      localStorage.setItem('halaqa-language-preference', language)
-    }, locale)
-    if (info.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
-    const { students, teacher } = await mockSyntheticNotebook(page, { names, role: 'teacher' })
-    students[0].teacherId = teacher.id
-    students[1].teacherId = crypto.randomUUID()
-    students[2].teacherId = null
-    students[3].teacherId = null
-    students[3].active = false
-    await page.route('**/api/memorization?*', (route) =>
-      route.fulfill({ json: { pages: [], enrollments: [] } }),
-    )
+  test(
+    `teachers start with their students and can reach other groups and former students (${locale})`,
+    { tag: '@offline' },
+    async ({ page }, info) => {
+      const ar = locale === 'ar'
+      const names = ['Amina Stone', 'Bilal River', 'Yusuf Hill', 'Maryam Vale']
+      const [own, other, unassigned, former] = names
+      await page.addInitScript((language) => {
+        localStorage.setItem('halaqa-language-preference', language)
+      }, locale)
+      if (info.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
+      const { students, teacher } = await mockSyntheticNotebook(page, { names, role: 'teacher' })
+      students[0].teacherId = teacher.id
+      students[1].teacherId = crypto.randomUUID()
+      students[2].teacherId = null
+      students[3].teacherId = null
+      students[3].active = false
+      await page.route('**/api/memorization?*', (route) =>
+        route.fulfill({ json: { pages: [], enrollments: [] } }),
+      )
 
-    await page.goto(`/?page=app&tab=roster&course=${courseId}`)
-    const scope = page.getByRole('combobox', { name: ar ? 'نطاق الطلاب' : 'Student scope' })
-    const roster = page.locator('.roster-students-table tbody')
-    const row = (name: string) => roster.getByRole('row').filter({ hasText: name })
-    const open = (name: string) =>
-      row(name)
-        .getByRole('button', { name: ar ? /^فتح الطالب/ : /^Open student/ })
+      await page.goto(`/?page=app&tab=roster&course=${courseId}`)
+      const offline = await offlineCheckpoint(page)
+      const scope = page.getByRole('combobox', { name: ar ? 'نطاق الطلاب' : 'Student scope' })
+      const roster = page.locator('.roster-students-table tbody')
+      const row = (name: string) => roster.getByRole('row').filter({ hasText: name })
+      const open = (name: string) =>
+        row(name)
+          .getByRole('button', { name: ar ? /^فتح الطالب/ : /^Open student/ })
+          .click()
+      await expect(scope).toHaveValue('')
+      await expect(row(own)).toBeVisible()
+      await expect(row(other)).toHaveCount(0)
+      const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
+      await search.fill(other)
+      await expect(row(other)).toBeVisible()
+      await open(other)
+      await page.reload()
+      await expect(page.locator('.student-detail-profile')).toContainText(other)
+      const memorization = page.getByRole('button', {
+        name: ar ? 'فتح سجل الحفظ' : 'Open memorization',
+      })
+      if (offline) await expect(memorization).toHaveCount(0)
+      else await expect(memorization).toBeEnabled()
+      await page
+        .getByRole('button', { name: ar ? 'تسجيل الحضور' : 'Take attendance', exact: true })
         .click()
-    await expect(scope).toHaveValue('')
-    await expect(row(own)).toBeVisible()
-    await expect(row(other)).toHaveCount(0)
-    const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
-    await search.fill(other)
-    await expect(row(other)).toBeVisible()
-    await open(other)
-    await page.reload()
-    await expect(page.locator('.student-detail-profile')).toContainText(other)
-    await expect(
-      page.getByRole('button', { name: ar ? 'فتح سجل الحفظ' : 'Open memorization' }),
-    ).toBeEnabled()
-    await page
-      .getByRole('button', { name: ar ? 'تسجيل الحضور' : 'Take attendance', exact: true })
-      .click()
-    const present = page.getByRole('button', { name: ar ? 'حاضر' : 'present', exact: true })
-    await expect(present).toHaveAttribute('aria-pressed', 'false')
-    const saved = page.waitForResponse(
-      (response) => response.url().endsWith('/api/attendance/sync') && response.ok(),
-    )
-    await present.click()
-    await expect(present).toHaveAttribute('aria-pressed', 'true')
-    await saved
-    await page.reload()
-    await expect(present).toHaveAttribute('aria-pressed', 'true')
-    await search.clear()
-    await expect(page.locator('.attendance-table tbody')).toContainText(own)
-    await expect(page.locator('.attendance-table tbody')).not.toContainText(other)
-    await scope.selectOption('all')
-    await expect(page.locator('.attendance-table tbody')).toContainText(unassigned)
-    await expect(page.locator('.attendance-table tbody')).not.toContainText(former)
+      const present = page.getByRole('button', { name: ar ? 'حاضر' : 'present', exact: true })
+      await expect(present).toHaveAttribute('aria-pressed', 'false')
+      const saved = offline
+        ? undefined
+        : page.waitForResponse(
+            (response) => response.url().endsWith('/api/attendance/sync') && response.ok(),
+          )
+      await present.click()
+      await expect(present).toHaveAttribute('aria-pressed', 'true')
+      if (offline) await expectQueued(page, 1)
+      else await saved
+      await page.reload()
+      await expect(present).toHaveAttribute('aria-pressed', 'true')
+      await search.clear()
+      await expect(page.locator('.attendance-table tbody')).toContainText(own)
+      await expect(page.locator('.attendance-table tbody')).not.toContainText(other)
+      await scope.selectOption('all')
+      await expect(page.locator('.attendance-table tbody')).toContainText(unassigned)
+      await expect(page.locator('.attendance-table tbody')).not.toContainText(former)
 
-    await page
-      .getByRole('navigation', { name: ar ? 'التنقل الرئيسي' : 'Main navigation' })
-      .getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true })
-      .click()
-    await scope.selectOption('inactive')
-    await page.reload()
-    await expect(scope).toHaveValue('inactive')
-    await expect(row(former)).toBeVisible()
-    await expect(row(own)).toHaveCount(0)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-      page.viewportSize()?.width,
-    )
-    await open(former)
-    await expect(page.locator('.student-detail-profile')).toContainText(former)
-    await expect(
-      page.getByRole('button', { name: ar ? 'تسجيل الحضور' : 'Take attendance', exact: true }),
-    ).toHaveCount(0)
-    await page.getByRole('button', { name: ar ? 'فتح سجل الحفظ' : 'Open memorization' }).click()
-    await expect(
-      page.getByRole('button', { name: ar ? 'تسجيل صفحات' : 'Record pages', exact: true }),
-    ).toHaveCount(0)
-  })
+      await page
+        .getByRole('navigation', { name: ar ? 'التنقل الرئيسي' : 'Main navigation' })
+        .getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true })
+        .click()
+      await scope.selectOption('inactive')
+      if (!offline) await page.reload()
+      await expect(scope).toHaveValue('inactive')
+      await expect(row(former)).toBeVisible()
+      await expect(row(own)).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+        page.viewportSize()?.width,
+      )
+      await open(former)
+      await expect(page.locator('.student-detail-profile')).toContainText(former)
+      await expect(
+        page.getByRole('button', { name: ar ? 'تسجيل الحضور' : 'Take attendance', exact: true }),
+      ).toHaveCount(0)
+      if (offline) await expect(memorization).toHaveCount(0)
+      else await memorization.click()
+      await expect(
+        page.getByRole('button', { name: ar ? 'تسجيل صفحات' : 'Record pages', exact: true }),
+      ).toHaveCount(0)
+    },
+  )
 }

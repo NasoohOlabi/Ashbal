@@ -25,450 +25,459 @@ const conflictingId = '30000000-0000-4000-8000-000000000001'
 const date = '2026-11-18'
 const courseUrl = `/?page=app&tab=attendance&course=${courseId}&date=${date}`
 
-test('the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile', async ({
-  context,
-  page,
-}, testInfo) => {
-  test.setTimeout(60_000)
-  const teacher = {
-    role: 'teacher',
-    id: '10000000-0000-4000-8000-000000000001',
-    name: 'Offline Teacher',
-    canRead: true,
-    canWrite: true,
-    expiresAt: null,
-  }
-  const now = new Date().toISOString()
-  const snapshot = {
-    teacher,
-    students: [...studentIds, unenrolledId].map((studentId, index) => ({
-      kind: 'student',
-      studentId,
-      name: names[index] ?? unenrolledName,
-      group: '',
-      active: true,
-      whatsapp: studentId === unenrolledId ? oldPhone : null,
-    })),
-    courses: [{ id: courseId, name: 'Offline Test Course', open: true }],
-    enrollments: studentIds.map((studentId) => ({
-      id: studentId,
-      courseId,
-      studentId,
-      level: '',
-      practical: null,
-      theory: null,
-      active: true,
-    })),
-  }
-  const session = {
-    user: {
-      id: accountId,
-      name: teacher.name,
-      email: 'offline@example.test',
-      emailVerified: true,
-      createdAt: now,
-      updatedAt: now,
-    },
-    session: {
-      id: 'synthetic-session',
-      userId: accountId,
-      token: 'opaque-session',
-      expiresAt: new Date(Date.now() + 3600000).toISOString(),
-      createdAt: now,
-      updatedAt: now,
-    },
-  }
-  const attempts: string[] = []
-  const accepted = new Map<string, z.infer<typeof offlineAttendanceRecordSchema>['event']>()
-  const notes = new Map<string, LedgerEvent>()
-  const contactReceipts = new Set<string>()
-  const studentAttempts: string[] = []
-  let holdProfileWrite = false
-  let releaseProfileWrite = () => {}
-  const profileWrite = new Promise<void>((resolve) => {
-    releaseProfileWrite = resolve
-  })
-  let serverProfile: EditableProfile = {
-    firstName: unenrolledName,
-    lastName: '',
-    whatsapp: oldPhone,
-    location: null,
-    birthYear: null,
-  }
-  let lostReply = false
-  let lostNoteReply = false
-  let rejectFirstStudent = true
-  let networkAvailable = true
-  await context.route('**/api/**', async (route) => {
-    if (!networkAvailable) return route.abort('internetdisconnected')
-    const path = new URL(route.request().url()).pathname
-    if (path === '/api/auth/get-session') return route.fulfill({ json: session })
-    if (path === '/api/device-accounts') return route.fulfill({ json: { accounts: [] } })
-    expect(route.request().headers()['x-user-id']).toBe(accountId)
-    if (path === '/api/me') return route.fulfill({ json: { account: teacher, teacher } })
-    if (path === '/api/notebook')
-      return route.fulfill({
-        json: {
-          ...snapshot,
-          students: snapshot.students.map((student) =>
-            student.studentId === unenrolledId
-              ? {
-                  ...student,
-                  ...serverProfile,
-                  name: [serverProfile.firstName, serverProfile.lastName].filter(Boolean).join(' '),
-                }
-              : student,
-          ),
-          events: [...accepted.values(), ...notes.values()],
-        },
-      })
-    if (path === '/api/student/sync') {
-      const { operation } = offlineStudentSyncSchema.parse(route.request().postDataJSON())
-      if (operation.kind === 'note') {
-        const { id } = operation.event
-        studentAttempts.push(id)
-        notes.set(id, { ...operation.event, receivedAt: now })
-        if (!lostNoteReply) {
-          lostNoteReply = true
-          return route.abort('connectionreset')
+test(
+  'the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile',
+  { tag: '@offline' },
+  async ({ context, page }, testInfo) => {
+    test.setTimeout(60_000)
+    const teacher = {
+      role: 'teacher',
+      id: '10000000-0000-4000-8000-000000000001',
+      name: 'Offline Teacher',
+      canRead: true,
+      canWrite: true,
+      expiresAt: null,
+    }
+    const now = new Date().toISOString()
+    const snapshot = {
+      teacher,
+      students: [...studentIds, unenrolledId].map((studentId, index) => ({
+        kind: 'student',
+        studentId,
+        name: names[index] ?? unenrolledName,
+        group: '',
+        active: true,
+        whatsapp: studentId === unenrolledId ? oldPhone : null,
+      })),
+      courses: [{ id: courseId, name: 'Offline Test Course', open: true }],
+      enrollments: studentIds.map((studentId) => ({
+        id: studentId,
+        courseId,
+        studentId,
+        level: '',
+        practical: null,
+        theory: null,
+        active: true,
+      })),
+    }
+    const session = {
+      user: {
+        id: accountId,
+        name: teacher.name,
+        email: 'offline@example.test',
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      session: {
+        id: 'synthetic-session',
+        userId: accountId,
+        token: 'opaque-session',
+        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        createdAt: now,
+        updatedAt: now,
+      },
+    }
+    const attempts: string[] = []
+    const accepted = new Map<string, z.infer<typeof offlineAttendanceRecordSchema>['event']>()
+    const notes = new Map<string, LedgerEvent>()
+    const contactReceipts = new Set<string>()
+    const studentAttempts: string[] = []
+    let holdProfileWrite = false
+    let releaseProfileWrite = () => {}
+    const profileWrite = new Promise<void>((resolve) => {
+      releaseProfileWrite = resolve
+    })
+    let serverProfile: EditableProfile = {
+      firstName: unenrolledName,
+      lastName: '',
+      whatsapp: oldPhone,
+      location: null,
+      birthYear: null,
+    }
+    let lostReply = false
+    let lostNoteReply = false
+    let rejectFirstStudent = true
+    let networkAvailable = true
+    await context.route('**/api/**', async (route) => {
+      if (!networkAvailable) return route.abort('internetdisconnected')
+      const path = new URL(route.request().url()).pathname
+      if (path === '/api/auth/get-session') return route.fulfill({ json: session })
+      if (path === '/api/device-accounts') return route.fulfill({ json: { accounts: [] } })
+      expect(route.request().headers()['x-user-id']).toBe(accountId)
+      if (path === '/api/me') return route.fulfill({ json: { account: teacher, teacher } })
+      if (path === '/api/notebook')
+        return route.fulfill({
+          json: {
+            ...snapshot,
+            students: snapshot.students.map((student) =>
+              student.studentId === unenrolledId
+                ? {
+                    ...student,
+                    ...serverProfile,
+                    name: [serverProfile.firstName, serverProfile.lastName]
+                      .filter(Boolean)
+                      .join(' '),
+                  }
+                : student,
+            ),
+            events: [...accepted.values(), ...notes.values()],
+          },
+        })
+      if (path === '/api/student/sync') {
+        const { operation } = offlineStudentSyncSchema.parse(route.request().postDataJSON())
+        if (operation.kind === 'note') {
+          const { id } = operation.event
+          studentAttempts.push(id)
+          notes.set(id, { ...operation.event, receivedAt: now })
+          if (!lostNoteReply) {
+            lostNoteReply = true
+            return route.abort('connectionreset')
+          }
+          return route.fulfill({
+            json: { id, kind: 'saved', currentWhatsapp: serverProfile.whatsapp },
+          })
+        }
+        expect(operation.kind).toBe('profile-v1')
+        if (operation.kind !== 'profile-v1') throw new Error('Expected queued profile edit')
+        if (holdProfileWrite) await profileWrite
+        const { id, changes } = operation
+        if (!contactReceipts.has(id)) {
+          const conflicts = profileConflicts(serverProfile, operation)
+          if (conflicts.length)
+            return route.fulfill({
+              json: {
+                id,
+                kind: 'conflict',
+                currentWhatsapp: serverProfile.whatsapp,
+                profile: serverProfile,
+                profileConflicts: conflicts,
+              },
+            })
+          serverProfile = { ...serverProfile, ...changes }
+          contactReceipts.add(id)
         }
         return route.fulfill({
-          json: { id, kind: 'saved', currentWhatsapp: serverProfile.whatsapp },
+          json: {
+            id,
+            kind: 'saved',
+            currentWhatsapp: serverProfile.whatsapp,
+            profile: serverProfile,
+          },
         })
       }
-      expect(operation.kind).toBe('profile-v1')
-      if (operation.kind !== 'profile-v1') throw new Error('Expected queued profile edit')
-      if (holdProfileWrite) await profileWrite
-      const { id, changes } = operation
-      if (!contactReceipts.has(id)) {
-        const conflicts = profileConflicts(serverProfile, operation)
-        if (conflicts.length)
-          return route.fulfill({
-            json: {
-              id,
-              kind: 'conflict',
-              currentWhatsapp: serverProfile.whatsapp,
-              profile: serverProfile,
-              profileConflicts: conflicts,
-            },
-          })
-        serverProfile = { ...serverProfile, ...changes }
-        contactReceipts.add(id)
-      }
-      return route.fulfill({
-        json: {
-          id,
-          kind: 'saved',
-          currentWhatsapp: serverProfile.whatsapp,
-          profile: serverProfile,
-        },
-      })
-    }
-    expect(path).toBe('/api/attendance/sync')
-    const body = offlineAttendanceSyncSchema.parse(route.request().postDataJSON())
-    expect(body.accountId).toBe(accountId)
-    let drop = false
-    const outcomes = body.records.map(({ event, expectedEventId }) => {
-      attempts.push(event.id)
-      if (rejectFirstStudent && event.payload.studentId === studentIds[0])
-        return { id: event.id, kind: 'forbidden', current: null }
-      if (accepted.has(event.id))
+      expect(path).toBe('/api/attendance/sync')
+      const body = offlineAttendanceSyncSchema.parse(route.request().postDataJSON())
+      expect(body.accountId).toBe(accountId)
+      let drop = false
+      const outcomes = body.records.map(({ event, expectedEventId }) => {
+        attempts.push(event.id)
+        if (rejectFirstStudent && event.payload.studentId === studentIds[0])
+          return { id: event.id, kind: 'forbidden', current: null }
+        if (accepted.has(event.id))
+          return {
+            id: event.id,
+            kind: 'saved',
+            current: { eventId: event.id, status: event.payload.status },
+          }
+        if (event.payload.studentId === studentIds[1] && expectedEventId !== conflictingId)
+          return {
+            id: event.id,
+            kind: 'conflict',
+            current: { eventId: conflictingId, status: 'excused' },
+          }
+        accepted.set(event.id, { ...event, receivedAt: now })
+        if (event.payload.studentId === studentIds[0] && !lostReply) {
+          lostReply = true
+          drop = true
+        }
         return {
           id: event.id,
           kind: 'saved',
           current: { eventId: event.id, status: event.payload.status },
         }
-      if (event.payload.studentId === studentIds[1] && expectedEventId !== conflictingId)
-        return {
-          id: event.id,
-          kind: 'conflict',
-          current: { eventId: conflictingId, status: 'excused' },
-        }
-      accepted.set(event.id, { ...event, receivedAt: now })
-      if (event.payload.studentId === studentIds[0] && !lostReply) {
-        lostReply = true
-        drop = true
-      }
-      return {
-        id: event.id,
-        kind: 'saved',
-        current: { eventId: event.id, status: event.payload.status },
-      }
+      })
+      if (drop) return route.abort('connectionreset')
+      return route.fulfill({ json: { outcomes } })
     })
-    if (drop) return route.abort('connectionreset')
-    return route.fulfill({ json: { outcomes } })
-  })
 
-  await page.goto(courseUrl)
-  await page.evaluate(() => navigator.serviceWorker.ready)
-  await page.reload()
-  await expect
-    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
-    .toBe(true)
-  const onlineHeading = page.getByRole('heading', { name: 'Attendance · Offline Test Course' })
-  await expect(onlineHeading).toBeVisible()
-  await expect
-    .poll(() => page.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))))
-    .toBe(true)
-
-  await test.step('keeps the student note draft during a stale offline signal', async () => {
-    await page.addInitScript(() => {
-      if (sessionStorage.getItem('stale-offline-status'))
-        Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
-    })
-    await page.getByRole('button', { name: names[0], exact: true }).click()
-    await page.getByRole('button', { name: 'Add note', exact: true }).click()
-    const draft = page.getByRole('textbox', { name: 'Note', exact: true })
-    await draft.fill('Unsaved draft')
-    networkAvailable = false
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
-      window.dispatchEvent(new Event('offline'))
-    })
-    await expect(page.getByText('Offline', { exact: true })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
-    await expect(draft).toHaveValue('Unsaved draft')
-    networkAvailable = true
-    await expect(page.getByText('Offline', { exact: true })).toHaveCount(0, { timeout: 15_000 })
-    await expect(draft).toHaveValue('Unsaved draft')
-    expect(await page.evaluate(() => navigator.onLine)).toBe(false)
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-    await page.goBack()
-
-    networkAvailable = false
-    await page.evaluate(() => {
-      localStorage.setItem('halaqa-language-preference', 'ar')
-      const key = 'halaqa-offline-access'
-      const access = JSON.parse(localStorage.getItem(key) ?? 'null')
-      delete access.teacher
-      localStorage.setItem(key, JSON.stringify(access))
-      sessionStorage.setItem('stale-offline-status', '1')
-    })
+    await page.goto(courseUrl)
+    await page.evaluate(() => navigator.serviceWorker.ready)
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'الحضور · Offline Test Course' })).toBeVisible()
-    await expect(page.getByText('غير متصل', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'حاول مجدداً' })).toBeInViewport()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
-      true,
-    )
-    networkAvailable = true
-    await expect(page.getByText('غير متصل', { exact: true })).toHaveCount(0, { timeout: 15_000 })
-    expect(await page.evaluate(() => navigator.onLine)).toBe(false)
-    await page.evaluate(() => {
-      sessionStorage.removeItem('stale-offline-status')
-      Reflect.deleteProperty(navigator, 'onLine')
+    await expect
+      .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+      .toBe(true)
+    const onlineHeading = page.getByRole('heading', { name: 'Attendance · Offline Test Course' })
+    await expect(onlineHeading).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))))
+      .toBe(true)
+
+    await test.step('keeps the student note draft during a stale offline signal', async () => {
+      await page.addInitScript(() => {
+        if (sessionStorage.getItem('stale-offline-status'))
+          Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+      })
+      await page.getByRole('button', { name: names[0], exact: true }).click()
+      await page.getByRole('button', { name: 'Add note', exact: true }).click()
+      const draft = page.getByRole('textbox', { name: 'Note', exact: true })
+      await draft.fill('Unsaved draft')
+      networkAvailable = false
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+        window.dispatchEvent(new Event('offline'))
+      })
+      await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
+      await expect(draft).toHaveValue('Unsaved draft')
+      networkAvailable = true
+      await expect(page.getByText('Offline', { exact: true })).toHaveCount(0, { timeout: 15_000 })
+      await expect(draft).toHaveValue('Unsaved draft')
+      expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await page.goBack()
+
+      networkAvailable = false
+      await page.evaluate(() => {
+        localStorage.setItem('halaqa-language-preference', 'ar')
+        const key = 'halaqa-offline-access'
+        const access = JSON.parse(localStorage.getItem(key) ?? 'null')
+        delete access.teacher
+        localStorage.setItem(key, JSON.stringify(access))
+        sessionStorage.setItem('stale-offline-status', '1')
+      })
+      await page.reload()
+      await expect(
+        page.getByRole('heading', { name: 'الحضور · Offline Test Course' }),
+      ).toBeVisible()
+      await expect(page.getByText('غير متصل', { exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'حاول مجدداً' })).toBeInViewport()
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true)
+      networkAvailable = true
+      await expect(page.getByText('غير متصل', { exact: true })).toHaveCount(0, { timeout: 15_000 })
+      expect(await page.evaluate(() => navigator.onLine)).toBe(false)
+      await page.evaluate(() => {
+        sessionStorage.removeItem('stale-offline-status')
+        Reflect.deleteProperty(navigator, 'onLine')
+      })
+      await page.getByRole('button', { name: 'الملف الشخصي', exact: true }).click()
+      await page.getByRole('button', { name: 'English', exact: true }).click()
+      await page.keyboard.press('Escape')
     })
-    await page.getByRole('button', { name: 'الملف الشخصي', exact: true }).click()
-    await page.getByRole('button', { name: 'English', exact: true }).click()
-    await page.keyboard.press('Escape')
-  })
 
-  networkAvailable = false
-  await context.setOffline(true)
-  await expect(page.getByText('Offline', { exact: true })).toBeVisible()
-  const offlinePage = await context.newPage()
-  await offlinePage.addInitScript(() => {
-    const actual = Date.now
-    Date.now = () => actual() + 25 * 60 * 60 * 1000
-  })
-  await page.close()
-  await offlinePage.goto(courseUrl)
-  expect(await offlinePage.evaluate(() => navigator.onLine)).toBe(false)
-  const navigation = offlinePage.getByRole('navigation', { name: 'Main navigation' })
-  await expect(navigation).toBeVisible()
-  await expect(
-    offlinePage.getByRole('heading', { name: 'Attendance · Offline Test Course' }),
-  ).toBeVisible()
-  await expect(offlinePage.getByText('Offline', { exact: true })).toBeVisible()
-  const firstRow = offlinePage.getByRole('group', { name: `Attendance for ${names[0]}` })
-  const secondRow = offlinePage.getByRole('group', { name: `Attendance for ${names[1]}` })
-  await firstRow.getByRole('button', { name: /present/i }).click()
-  await expect(offlinePage.getByText(/1 pending changes/)).toBeVisible()
-  await secondRow.getByRole('button', { name: /absent/i }).click()
-  await expect(offlinePage.getByText(/2 pending changes/)).toBeVisible()
-
-  const rosterUrl = '/?page=app&tab=roster&course=all'
-  const openUnenrolledStudent = async () => {
-    await offlinePage.goto(rosterUrl)
-    const mobileOpen = offlinePage.getByRole('button', {
-      name: `Open student: ${unenrolledName}`,
+    networkAvailable = false
+    await context.setOffline(true)
+    await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+    const offlinePage = await context.newPage()
+    await offlinePage.addInitScript(() => {
+      const actual = Date.now
+      Date.now = () => actual() + 25 * 60 * 60 * 1000
     })
-    const desktopOpen = offlinePage
-      .getByRole('row')
-      .filter({ hasText: unenrolledName })
-      .getByRole('button', { name: 'Open student', exact: true })
-    await mobileOpen.or(desktopOpen).filter({ visible: true }).click()
-  }
-  await offlinePage.goto('/?page=app&view=profile')
-  await expect(navigation).toBeVisible()
-  await expect(
-    offlinePage.getByText('Connect to the Al-Bouti Mosque Youth Course to open this page.'),
-  ).toBeVisible()
-  await expect(offlinePage).toHaveURL(/view=profile/)
-  await openUnenrolledStudent()
-  const profile = offlinePage.getByRole('button', { name: 'Profile', exact: true })
-  await profile.click()
-  await expect(offlinePage.getByRole('button', { name: 'Profile settings' })).toBeDisabled()
-  await offlinePage.keyboard.press('Escape')
-  const noteField = offlinePage.getByRole('textbox', { name: 'Note', exact: true })
-  const savedNotes = offlinePage.getByRole('list', { name: 'Student notes' })
-  const phone = offlinePage.getByRole('textbox', { name: 'WhatsApp number' })
-  for (const note of ['First offline note', 'Second offline note']) {
-    await offlinePage.getByRole('button', { name: 'Add note', exact: true }).click()
-    await noteField.fill(note)
-    await offlinePage.getByRole('button', { name: 'Save note' }).click()
-    await expect(savedNotes.getByText(note, { exact: true })).toBeVisible()
-    await expect(noteField).toHaveCount(0)
-  }
-  await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
-  await expect(phone).toHaveValue(oldPhone)
-  await offlinePage.getByRole('textbox', { name: 'First name', exact: true }).fill('Updated')
-  await offlinePage.getByRole('textbox', { name: 'Last name', exact: true }).fill('Student')
-  await offlinePage
-    .getByRole('textbox', { name: 'Location', exact: true })
-    .fill('Synthetic location')
-  await offlinePage.getByRole('spinbutton', { name: 'Birth year' }).fill('2010')
-  await phone.fill(updatedPhone)
-  await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(offlinePage.getByText(/5 pending changes/)).toBeVisible()
-  expect(
-    await offlinePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-  ).toBe(true)
-  await offlinePage.reload()
-  await expect(savedNotes.getByText('First offline note', { exact: true })).toHaveCount(1)
-  await expect(savedNotes.getByText('Second offline note', { exact: true })).toHaveCount(1)
-  await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
-  await expect(phone).toHaveValue(updatedPhone)
-  await expect(offlinePage.getByRole('textbox', { name: 'Last name', exact: true })).toHaveValue(
-    'Student',
-  )
-  await expect(offlinePage.getByRole('textbox', { name: 'Location', exact: true })).toHaveValue(
-    'Synthetic location',
-  )
-  await expect(offlinePage.getByRole('spinbutton', { name: 'Birth year' })).toHaveValue('2010')
-  await offlinePage.goto(courseUrl)
-  await expect(firstRow.getByRole('button', { name: /present/i })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  await expect(secondRow.getByRole('button', { name: /absent/i })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  expect(attempts).toEqual([])
-  expect(studentAttempts).toEqual([])
+    await page.close()
+    await offlinePage.goto(courseUrl)
+    expect(await offlinePage.evaluate(() => navigator.onLine)).toBe(false)
+    const navigation = offlinePage.getByRole('navigation', { name: 'Main navigation' })
+    await expect(navigation).toBeVisible()
+    await expect(
+      offlinePage.getByRole('heading', { name: 'Attendance · Offline Test Course' }),
+    ).toBeVisible()
+    await expect(offlinePage.getByText('Offline', { exact: true })).toBeVisible()
+    const firstRow = offlinePage.getByRole('group', { name: `Attendance for ${names[0]}` })
+    const secondRow = offlinePage.getByRole('group', { name: `Attendance for ${names[1]}` })
+    await firstRow.getByRole('button', { name: /present/i }).click()
+    await expect(offlinePage.getByText(/1 pending changes/)).toBeVisible()
+    await secondRow.getByRole('button', { name: /absent/i }).click()
+    await expect(offlinePage.getByText(/2 pending changes/)).toBeVisible()
 
-  serverProfile.whatsapp = otherPhone
-  serverProfile.location = 'Other synthetic location'
-  networkAvailable = true
-  await context.setOffline(false)
-  const changesMenuItem = offlinePage.getByRole('button', { name: 'My changes', exact: true })
-  const changesHeading = offlinePage.getByRole('heading', { name: 'My changes', exact: true })
-  await expect(offlinePage.getByText(/Offline.*pending changes/)).toHaveCount(0)
-  await profile.click()
-  await expect(changesMenuItem).toBeVisible()
-  await offlinePage.getByRole('button', { name: 'العربية', exact: true }).click()
-  await offlinePage.getByRole('button', { name: 'تغييراتي', exact: true }).click()
-  await expect(offlinePage.getByRole('heading', { name: 'تغييراتي', exact: true })).toBeVisible()
-  if (testInfo.project.name === 'mobile') await expectMobileBack(offlinePage, 'رجوع')
-  await expect(offlinePage.locator('.workspace-rail nav')).toBeVisible()
-  await expect(offlinePage.locator('.workspace-auth')).toHaveCount(0)
-  await expect(offlinePage.getByRole('region', { name: 'التغييرات المنتظرة' })).toBeVisible()
-  expect(
-    await offlinePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-  ).toBe(true)
-  await testInfo.attach('Arabic pending changes', {
-    body: await offlinePage.screenshot({ animations: 'disabled' }),
-    contentType: 'image/png',
-  })
-  await offlinePage.getByRole('button', { name: 'الملف الشخصي', exact: true }).click()
-  await offlinePage.getByRole('button', { name: 'English', exact: true }).click()
-  await offlinePage.keyboard.press('Escape')
-  await expect(changesHeading).toBeVisible()
-  await expect(offlinePage.getByRole('button', { name: 'Use my phone' })).toBeVisible()
-  await expect(offlinePage.getByRole('button', { name: 'Keep saved location' })).toBeVisible()
-  await expect(offlinePage.getByText(otherPhone, { exact: true })).toBeVisible()
-  await expect(offlinePage.getByText(updatedPhone, { exact: true })).toBeVisible()
-  await expect(offlinePage.getByText('3 pending sync')).toBeVisible()
-  expect(notes.size).toBe(2)
-  expect(new Set(studentAttempts).size).toBe(2)
-  expect(studentAttempts).toHaveLength(3)
-
-  rejectFirstStudent = false
-  await offlinePage.getByRole('button', { name: 'Sync now' }).click()
-  await expect(offlinePage.getByText('2 pending sync')).toBeVisible()
-  expect(accepted.size).toBe(1)
-  expect(attempts.filter((id) => id === [...accepted.keys()][0]).length).toBeGreaterThanOrEqual(2)
-  await offlinePage.getByRole('button', { name: 'Use my mark' }).click()
-  await expect(offlinePage.getByText('1 pending sync')).toBeVisible()
-  await offlinePage.getByRole('button', { name: 'Keep saved location' }).click()
-  await expect(offlinePage.getByRole('button', { name: 'Keep saved location' })).toHaveCount(0)
-  await expect(offlinePage.getByRole('button', { name: 'Use my phone' })).toBeVisible()
-  expect(contactReceipts.size).toBe(0)
-  await offlinePage.getByRole('button', { name: 'Use my phone' }).click()
-  await expect(offlinePage.getByText('No changes waiting to sync.')).toBeVisible()
-  expect([...accepted.values()].map(({ payload }) => payload.status)).toEqual(['present', 'absent'])
-  expect(serverProfile).toEqual({
-    firstName: 'Updated',
-    lastName: 'Student',
-    whatsapp: updatedPhone,
-    location: 'Other synthetic location',
-    birthYear: 2010,
-  })
-  expect(contactReceipts.size).toBe(1)
-  await expect(offlinePage.getByRole('button', { name: 'Sync now' })).toHaveCount(0)
-  await expect(navigation).toBeVisible()
-  await offlinePage.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(navigation.getByRole('button', { name: 'Attendance', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  )
-
-  await test.step('closes the online profile form after local commit while the write is held', async () => {
-    await offlinePage.goto(`/?page=app&view=student&course=all&student=${unenrolledId}`)
-    await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
-    const location = offlinePage.getByRole('textbox', { name: 'Location', exact: true })
-    await location.fill('Slow link location')
-    holdProfileWrite = true
-    try {
-      await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
-      await expect(location).toHaveCount(0)
-      await expect(offlinePage.getByText(/Slow link location/)).toBeVisible()
-      expect(serverProfile.location).toBe('Other synthetic location')
-    } finally {
-      holdProfileWrite = false
-      releaseProfileWrite()
+    const rosterUrl = '/?page=app&tab=roster&course=all'
+    const openUnenrolledStudent = async () => {
+      await offlinePage.goto(rosterUrl)
+      const mobileOpen = offlinePage.getByRole('button', {
+        name: `Open student: ${unenrolledName}`,
+      })
+      const desktopOpen = offlinePage
+        .getByRole('row')
+        .filter({ hasText: unenrolledName })
+        .getByRole('button', { name: 'Open student', exact: true })
+      await mobileOpen.or(desktopOpen).filter({ visible: true }).click()
     }
-    await expect.poll(() => serverProfile.location).toBe('Slow link location')
-  })
+    await offlinePage.goto('/?page=app&view=profile')
+    await expect(navigation).toBeVisible()
+    await expect(
+      offlinePage.getByText('Connect to the Al-Bouti Mosque Youth Course to open this page.'),
+    ).toBeVisible()
+    await expect(offlinePage).toHaveURL(/view=profile/)
+    await openUnenrolledStudent()
+    const profile = offlinePage.getByRole('button', { name: 'Profile', exact: true })
+    await profile.click()
+    await expect(offlinePage.getByRole('button', { name: 'Profile settings' })).toBeDisabled()
+    await offlinePage.keyboard.press('Escape')
+    const noteField = offlinePage.getByRole('textbox', { name: 'Note', exact: true })
+    const savedNotes = offlinePage.getByRole('list', { name: 'Student notes' })
+    const phone = offlinePage.getByRole('textbox', { name: 'WhatsApp number' })
+    for (const note of ['First offline note', 'Second offline note']) {
+      await offlinePage.getByRole('button', { name: 'Add note', exact: true }).click()
+      await noteField.fill(note)
+      await offlinePage.getByRole('button', { name: 'Save note' }).click()
+      await expect(savedNotes.getByText(note, { exact: true })).toBeVisible()
+      await expect(noteField).toHaveCount(0)
+    }
+    await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
+    await expect(phone).toHaveValue(oldPhone)
+    await offlinePage.getByRole('textbox', { name: 'First name', exact: true }).fill('Updated')
+    await offlinePage.getByRole('textbox', { name: 'Last name', exact: true }).fill('Student')
+    await offlinePage
+      .getByRole('textbox', { name: 'Location', exact: true })
+      .fill('Synthetic location')
+    await offlinePage.getByRole('spinbutton', { name: 'Birth year' }).fill('2010')
+    await phone.fill(updatedPhone)
+    await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(offlinePage.getByText(/5 pending changes/)).toBeVisible()
+    expect(
+      await offlinePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+    ).toBe(true)
+    await offlinePage.reload()
+    await expect(savedNotes.getByText('First offline note', { exact: true })).toHaveCount(1)
+    await expect(savedNotes.getByText('Second offline note', { exact: true })).toHaveCount(1)
+    await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
+    await expect(phone).toHaveValue(updatedPhone)
+    await expect(offlinePage.getByRole('textbox', { name: 'Last name', exact: true })).toHaveValue(
+      'Student',
+    )
+    await expect(offlinePage.getByRole('textbox', { name: 'Location', exact: true })).toHaveValue(
+      'Synthetic location',
+    )
+    await expect(offlinePage.getByRole('spinbutton', { name: 'Birth year' })).toHaveValue('2010')
+    await offlinePage.goto(courseUrl)
+    await expect(firstRow.getByRole('button', { name: /present/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(secondRow.getByRole('button', { name: /absent/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(attempts).toEqual([])
+    expect(studentAttempts).toEqual([])
 
-  snapshot.students.shift()
-  snapshot.enrollments.shift()
-  await offlinePage.evaluate(() => localStorage.removeItem('halaqa-offline-access'))
-  await offlinePage.goto(courseUrl)
-  await expect(
-    offlinePage.getByRole('heading', { name: 'Attendance · Offline Test Course' }),
-  ).toBeVisible()
-  await expect
-    .poll(() => offlinePage.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))))
-    .toBe(true)
-  networkAvailable = false
-  await context.setOffline(true)
-  await expect(offlinePage.getByText('Offline', { exact: true })).toBeVisible()
-  await expect(firstRow).toHaveCount(0)
-  const clockStart = Date.now()
-  await offlinePage.clock.install({ time: clockStart })
-  await offlinePage.clock.pauseAt(clockStart + 1_000)
-  await offlinePage.goto(`/?page=app&view=student&course=all&student=${unenrolledId}`)
-  await offlinePage.clock.runFor(500)
-  await expect(offlinePage.getByText('First offline note', { exact: true })).toHaveCount(1)
-  await offlinePage.evaluate(() => {
-    localStorage.removeItem('halaqa-offline-access')
-    localStorage.removeItem('ashbal-local-grant')
-  })
-  await offlinePage.clock.runFor(1_000)
-  await expect(offlinePage.getByRole('alert')).toHaveText(
-    'Offline access expired. Connect and sign in again.',
-  )
-  await expect(offlinePage.getByText('First offline note', { exact: true })).toHaveCount(0)
-})
+    serverProfile.whatsapp = otherPhone
+    serverProfile.location = 'Other synthetic location'
+    networkAvailable = true
+    await context.setOffline(false)
+    const changesMenuItem = offlinePage.getByRole('button', { name: 'My changes', exact: true })
+    const changesHeading = offlinePage.getByRole('heading', { name: 'My changes', exact: true })
+    await expect(offlinePage.getByText(/Offline.*pending changes/)).toHaveCount(0)
+    await profile.click()
+    await expect(changesMenuItem).toBeVisible()
+    await offlinePage.getByRole('button', { name: 'العربية', exact: true }).click()
+    await offlinePage.getByRole('button', { name: 'تغييراتي', exact: true }).click()
+    await expect(offlinePage.getByRole('heading', { name: 'تغييراتي', exact: true })).toBeVisible()
+    if (testInfo.project.name === 'mobile') await expectMobileBack(offlinePage, 'رجوع')
+    await expect(offlinePage.locator('.workspace-rail nav')).toBeVisible()
+    await expect(offlinePage.locator('.workspace-auth')).toHaveCount(0)
+    await expect(offlinePage.getByRole('region', { name: 'التغييرات المنتظرة' })).toBeVisible()
+    expect(
+      await offlinePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+    ).toBe(true)
+    await testInfo.attach('Arabic pending changes', {
+      body: await offlinePage.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    })
+    await offlinePage.getByRole('button', { name: 'الملف الشخصي', exact: true }).click()
+    await offlinePage.getByRole('button', { name: 'English', exact: true }).click()
+    await offlinePage.keyboard.press('Escape')
+    await expect(changesHeading).toBeVisible()
+    await expect(offlinePage.getByRole('button', { name: 'Use my phone' })).toBeVisible()
+    await expect(offlinePage.getByRole('button', { name: 'Keep saved location' })).toBeVisible()
+    await expect(offlinePage.getByText(otherPhone, { exact: true })).toBeVisible()
+    await expect(offlinePage.getByText(updatedPhone, { exact: true })).toBeVisible()
+    await expect(offlinePage.getByText('3 pending sync')).toBeVisible()
+    expect(notes.size).toBe(2)
+    expect(new Set(studentAttempts).size).toBe(2)
+    expect(studentAttempts).toHaveLength(3)
+
+    rejectFirstStudent = false
+    await offlinePage.getByRole('button', { name: 'Sync now' }).click()
+    await expect(offlinePage.getByText('2 pending sync')).toBeVisible()
+    expect(accepted.size).toBe(1)
+    expect(attempts.filter((id) => id === [...accepted.keys()][0]).length).toBeGreaterThanOrEqual(2)
+    await offlinePage.getByRole('button', { name: 'Use my mark' }).click()
+    await expect(offlinePage.getByText('1 pending sync')).toBeVisible()
+    await offlinePage.getByRole('button', { name: 'Keep saved location' }).click()
+    await expect(offlinePage.getByRole('button', { name: 'Keep saved location' })).toHaveCount(0)
+    await expect(offlinePage.getByRole('button', { name: 'Use my phone' })).toBeVisible()
+    expect(contactReceipts.size).toBe(0)
+    await offlinePage.getByRole('button', { name: 'Use my phone' }).click()
+    await expect(offlinePage.getByText('No changes waiting to sync.')).toBeVisible()
+    expect([...accepted.values()].map(({ payload }) => payload.status)).toEqual([
+      'present',
+      'absent',
+    ])
+    expect(serverProfile).toEqual({
+      firstName: 'Updated',
+      lastName: 'Student',
+      whatsapp: updatedPhone,
+      location: 'Other synthetic location',
+      birthYear: 2010,
+    })
+    expect(contactReceipts.size).toBe(1)
+    await expect(offlinePage.getByRole('button', { name: 'Sync now' })).toHaveCount(0)
+    await expect(navigation).toBeVisible()
+    await offlinePage.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(
+      navigation.getByRole('button', { name: 'Attendance', exact: true }),
+    ).toHaveAttribute('aria-current', 'page')
+
+    await test.step('closes the online profile form after local commit while the write is held', async () => {
+      await offlinePage.goto(`/?page=app&view=student&course=all&student=${unenrolledId}`)
+      await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
+      const location = offlinePage.getByRole('textbox', { name: 'Location', exact: true })
+      await location.fill('Slow link location')
+      holdProfileWrite = true
+      try {
+        await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(location).toHaveCount(0)
+        await expect(offlinePage.getByText(/Slow link location/)).toBeVisible()
+        expect(serverProfile.location).toBe('Other synthetic location')
+      } finally {
+        holdProfileWrite = false
+        releaseProfileWrite()
+      }
+      await expect.poll(() => serverProfile.location).toBe('Slow link location')
+    })
+
+    snapshot.students.shift()
+    snapshot.enrollments.shift()
+    await offlinePage.evaluate(() => localStorage.removeItem('halaqa-offline-access'))
+    await offlinePage.goto(courseUrl)
+    await expect(
+      offlinePage.getByRole('heading', { name: 'Attendance · Offline Test Course' }),
+    ).toBeVisible()
+    await expect
+      .poll(() =>
+        offlinePage.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))),
+      )
+      .toBe(true)
+    networkAvailable = false
+    await context.setOffline(true)
+    await expect(offlinePage.getByText('Offline', { exact: true })).toBeVisible()
+    await expect(firstRow).toHaveCount(0)
+    const clockStart = Date.now()
+    await offlinePage.clock.install({ time: clockStart })
+    await offlinePage.clock.pauseAt(clockStart + 1_000)
+    await offlinePage.goto(`/?page=app&view=student&course=all&student=${unenrolledId}`)
+    await offlinePage.clock.runFor(500)
+    await expect(offlinePage.getByText('First offline note', { exact: true })).toHaveCount(1)
+    await offlinePage.evaluate(() => {
+      localStorage.removeItem('halaqa-offline-access')
+      localStorage.removeItem('ashbal-local-grant')
+    })
+    await offlinePage.clock.runFor(1_000)
+    await expect(offlinePage.getByRole('alert')).toHaveText(
+      'Offline access expired. Connect and sign in again.',
+    )
+    await expect(offlinePage.getByText('First offline note', { exact: true })).toHaveCount(0)
+  },
+)

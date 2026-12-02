@@ -1,3 +1,4 @@
+import { offlineCheckpoint } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
@@ -137,172 +138,175 @@ async function activateWorkerUpdate(page: Page, serveUpdate: () => void) {
   }
 }
 
-test('repository-scoped PWA installs its real manifest and opens the public shell offline', async ({
-  page,
-  context,
-}) => {
-  await page.goto(origin + prefix)
-  await page.evaluate(() => navigator.serviceWorker.ready)
-  await page.reload()
-  await expect
-    .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL))
-    .toBe(origin + prefix + 'sw.js')
-  const mark = page.locator('.home-header .ashbal-mark-dark')
-  await expect(mark).toBeVisible()
-  await expect
-    .poll(() =>
-      mark.evaluate((image) => (image instanceof HTMLImageElement ? image.naturalWidth : 0)),
+test(
+  'repository-scoped PWA installs its real manifest and opens the public shell offline',
+  { tag: '@offline' },
+  async ({ page, context }) => {
+    await page.goto(origin + prefix)
+    await page.evaluate(() => navigator.serviceWorker.ready)
+    await page.reload()
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL))
+      .toBe(origin + prefix + 'sw.js')
+    const mark = page.locator('.home-header .ashbal-mark-dark')
+    await expect(mark).toBeVisible()
+    await expect
+      .poll(() =>
+        mark.evaluate((image) => (image instanceof HTMLImageElement ? image.naturalWidth : 0)),
+      )
+      .toBeGreaterThan(0)
+    const attendance = page.locator('[data-dawn-attendance-journey]')
+    await expect(attendance.getByRole('heading', { name: 'مسار الحضور' })).toBeVisible()
+    await expect(attendance.locator('[data-journey-dot]')).toHaveCount(3)
+    const manifestUrl = await page
+      .locator('link[rel=manifest]')
+      .evaluate((element) => element.getAttribute('href'))
+    const response = await page.request.get(new URL(manifestUrl ?? '', origin + prefix).href)
+    const manifest = z
+      .object({
+        name: z.string(),
+        short_name: z.string(),
+        scope: z.string(),
+        id: z.string(),
+        start_url: z.string(),
+        display: z.string(),
+        theme_color: z.string(),
+        background_color: z.string(),
+        related_applications: z.array(
+          z.object({ platform: z.string(), url: z.string(), id: z.string() }),
+        ),
+        icons: z.array(z.object({ src: z.string(), sizes: z.string(), purpose: z.string() })),
+      })
+      .parse(await response.json())
+    expect(manifest.name).toBe('دورة الناشئة في جامع البوطي')
+    expect(manifest.short_name).toBe('دورة الناشئة')
+    expect(manifest.id).toBe('./')
+    expect(new URL(manifest.start_url, origin + prefix + 'manifest.webmanifest').href).toBe(
+      origin + prefix + '?page=app',
     )
-    .toBeGreaterThan(0)
-  const attendance = page.locator('[data-dawn-attendance-journey]')
-  await expect(attendance.getByRole('heading', { name: 'مسار الحضور' })).toBeVisible()
-  await expect(attendance.locator('[data-journey-dot]')).toHaveCount(3)
-  const manifestUrl = await page
-    .locator('link[rel=manifest]')
-    .evaluate((element) => element.getAttribute('href'))
-  const response = await page.request.get(new URL(manifestUrl ?? '', origin + prefix).href)
-  const manifest = z
-    .object({
-      name: z.string(),
-      short_name: z.string(),
-      scope: z.string(),
-      id: z.string(),
-      start_url: z.string(),
-      display: z.string(),
-      theme_color: z.string(),
-      background_color: z.string(),
-      related_applications: z.array(
-        z.object({ platform: z.string(), url: z.string(), id: z.string() }),
-      ),
-      icons: z.array(z.object({ src: z.string(), sizes: z.string(), purpose: z.string() })),
+    expect(new URL(manifest.scope, origin + prefix).href).toBe(origin + prefix)
+    expect(manifest.display).toBe('standalone')
+    expect(manifest.theme_color).toBe('#393d28')
+    expect(manifest.background_color).toBe('#211e15')
+    expect(manifest.related_applications).toContainEqual({
+      platform: 'webapp',
+      url: './manifest.webmanifest',
+      id: 'https://albouti.up.railway.app/',
     })
-    .parse(await response.json())
-  expect(manifest.name).toBe('دورة الناشئة في جامع البوطي')
-  expect(manifest.short_name).toBe('دورة الناشئة')
-  expect(manifest.id).toBe('./')
-  expect(new URL(manifest.start_url, origin + prefix + 'manifest.webmanifest').href).toBe(
-    origin + prefix + '?page=app',
-  )
-  expect(new URL(manifest.scope, origin + prefix).href).toBe(origin + prefix)
-  expect(manifest.display).toBe('standalone')
-  expect(manifest.theme_color).toBe('#393d28')
-  expect(manifest.background_color).toBe('#211e15')
-  expect(manifest.related_applications).toContainEqual({
-    platform: 'webapp',
-    url: './manifest.webmanifest',
-    id: 'https://albouti.up.railway.app/',
-  })
-  for (const icon of manifest.icons) {
-    const size = Number(icon.sizes.split('x')[0])
-    const dimensions = await page.evaluate(
-      async (src) => {
-        const image = new Image()
-        image.src = src
-        await image.decode()
-        return { width: image.naturalWidth, height: image.naturalHeight }
-      },
-      new URL(icon.src, origin + prefix).href,
-    )
-    expect(dimensions).toEqual({ width: size, height: size })
-  }
-  expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true)
-  const cdp = await context.newCDPSession(page)
-  const browserManifest = await cdp.send('Page.getAppManifest')
-  expect(browserManifest.errors).toEqual([])
-  expect(browserManifest.url).toBe(origin + prefix + 'manifest.webmanifest')
-  await cdp.detach()
-  await page.evaluate(async () => {
-    await fetch('./api/private', { headers: { Authorization: 'Bearer synthetic-private-token' } })
-    await fetch('./api/private', { method: 'POST', body: 'synthetic-write' })
-  })
-  const cachedUrls = await page.evaluate(async () => {
-    const entries = await Promise.all(
-      (await caches.keys()).map(async (name) =>
-        (await (await caches.open(name)).keys()).map((request) => request.url),
-      ),
-    )
-    return entries.flat()
-  })
-  expect(cachedUrls.every((url) => url.startsWith(origin + prefix))).toBe(true)
-  expect(cachedUrls.some((url) => /private|token=|page=|api\//.test(url))).toBe(false)
-  for (const icon of [
-    'maskable-icon-512x512.png',
-    'favicon.ico',
-    'pwa-192x192.png',
-    'pwa-512x512.png',
-    'pwa-64x64.png',
-  ]) {
-    expect(cachedUrls).not.toContain(origin + prefix + icon)
-    expect((await page.request.get(origin + prefix + icon)).ok()).toBe(true)
-  }
-  await page.getByRole('combobox', { name: 'المظهر' }).selectOption('dark')
-  await context.setOffline(true)
-  const bypasses = await page.evaluate(async () =>
-    Promise.all(
-      [
-        fetch('./api/private'),
-        fetch('./favicon.svg', { headers: { Authorization: 'Bearer synthetic-private-token' } }),
-        fetch('./favicon.svg?token=synthetic-private-token'),
-        fetch('./api/private', { method: 'POST', body: 'synthetic-write' }),
-      ].map((request) =>
-        request.then(
-          () => false,
-          () => true,
+    for (const icon of manifest.icons) {
+      const size = Number(icon.sizes.split('x')[0])
+      const dimensions = await page.evaluate(
+        async (src) => {
+          const image = new Image()
+          image.src = src
+          await image.decode()
+          return { width: image.naturalWidth, height: image.naturalHeight }
+        },
+        new URL(icon.src, origin + prefix).href,
+      )
+      expect(dimensions).toEqual({ width: size, height: size })
+    }
+    expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true)
+    const cdp = await context.newCDPSession(page)
+    const browserManifest = await cdp.send('Page.getAppManifest')
+    expect(browserManifest.errors).toEqual([])
+    expect(browserManifest.url).toBe(origin + prefix + 'manifest.webmanifest')
+    await cdp.detach()
+    await page.evaluate(async () => {
+      await fetch('./api/private', { headers: { Authorization: 'Bearer synthetic-private-token' } })
+      await fetch('./api/private', { method: 'POST', body: 'synthetic-write' })
+    })
+    const cachedUrls = await page.evaluate(async () => {
+      const entries = await Promise.all(
+        (await caches.keys()).map(async (name) =>
+          (await (await caches.open(name)).keys()).map((request) => request.url),
+        ),
+      )
+      return entries.flat()
+    })
+    expect(cachedUrls.every((url) => url.startsWith(origin + prefix))).toBe(true)
+    expect(cachedUrls.some((url) => /private|token=|page=|api\//.test(url))).toBe(false)
+    for (const icon of [
+      'maskable-icon-512x512.png',
+      'favicon.ico',
+      'pwa-192x192.png',
+      'pwa-512x512.png',
+      'pwa-64x64.png',
+    ]) {
+      expect(cachedUrls).not.toContain(origin + prefix + icon)
+      expect((await page.request.get(origin + prefix + icon)).ok()).toBe(true)
+    }
+    await page.getByRole('combobox', { name: 'المظهر' }).selectOption('dark')
+    await context.setOffline(true)
+    const bypasses = await page.evaluate(async () =>
+      Promise.all(
+        [
+          fetch('./api/private'),
+          fetch('./favicon.svg', { headers: { Authorization: 'Bearer synthetic-private-token' } }),
+          fetch('./favicon.svg?token=synthetic-private-token'),
+          fetch('./api/private', { method: 'POST', body: 'synthetic-write' }),
+        ].map((request) =>
+          request.then(
+            () => false,
+            () => true,
+          ),
         ),
       ),
-    ),
-  )
-  expect(bypasses).toEqual([true, true, true, true])
-  await page.reload()
-  await expect(page.locator('.ashbal-home h1')).toBeVisible()
-  await expect(attendance.getByRole('status')).toHaveText('بيانات الحضور غير متاحة الآن.')
-  await expect(attendance.locator('[data-journey-dot]')).toHaveCount(0)
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
-  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#211f1a')
-  await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('dark')
-  await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
-  await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()
-  await expect(page.locator('.workspace')).toHaveCount(0)
-  await page.goto(
-    origin + prefix + '?page=app&tab=attendance&date=2026-11-18&attendanceRecords=with',
-  )
-  await expect(page.locator('.workspace-loading, .workspace-auth, .workspace')).toBeVisible()
-  await page.goto(origin + prefix + '?page=app&view=settings&settingsSection=students')
-  await expect(page.locator('.workspace-loading, .workspace-auth, .workspace')).toBeVisible()
-  await expect(
-    page.goto(origin + prefix + '?page=app&token=synthetic-private-token'),
-  ).rejects.toThrow()
-  await context.setOffline(false)
-})
-
-test('cached public shell opens without waiting for a stalled navigation', async ({
-  page,
-}, testInfo) => {
-  await page.goto(origin + prefix)
-  await page.evaluate(() => navigator.serviceWorker.ready)
-  await page.reload()
-  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
-  delayNavigation = true
-  try {
-    for (const path of ['', '?page=app', '?page=home', 'index.html']) {
-      await page.goto(origin + prefix + path, { timeout: 2000 })
-      await expect(
-        path === '?page=app'
-          ? page.locator('.workspace-loading, .workspace-auth')
-          : page.locator('main h1'),
-      ).toBeVisible({ timeout: 2000 })
-    }
-    await mkdir('.artifacts/pwa', { recursive: true })
-    await page.screenshot({ path: `.artifacts/pwa/cached-shell-${testInfo.project.name}.png` })
+    )
+    expect(bypasses).toEqual([true, true, true, true])
+    await page.reload()
+    await expect(page.locator('.ashbal-home h1')).toBeVisible()
+    await expect(attendance.getByRole('status')).toHaveText('بيانات الحضور غير متاحة الآن.')
+    await expect(attendance.locator('[data-journey-dot]')).toHaveCount(0)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#211f1a')
+    await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('dark')
+    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
+    await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()
+    await expect(page.locator('.workspace')).toHaveCount(0)
+    await page.goto(
+      origin + prefix + '?page=app&tab=attendance&date=2026-11-18&attendanceRecords=with',
+    )
+    await expect(page.locator('.workspace-loading, .workspace-auth, .workspace')).toBeVisible()
+    await page.goto(origin + prefix + '?page=app&view=settings&settingsSection=students')
+    await expect(page.locator('.workspace-loading, .workspace-auth, .workspace')).toBeVisible()
     await expect(
-      page.goto(origin + prefix + '?token=synthetic-private-token', { timeout: 1000 }),
+      page.goto(origin + prefix + '?page=app&token=synthetic-private-token'),
     ).rejects.toThrow()
-  } finally {
-    delayNavigation = false
-  }
-})
+    await context.setOffline(false)
+  },
+)
+
+test(
+  'cached public shell opens without waiting for a stalled navigation',
+  { tag: '@offline' },
+  async ({ page }, testInfo) => {
+    await page.goto(origin + prefix)
+    await page.evaluate(() => navigator.serviceWorker.ready)
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    delayNavigation = true
+    try {
+      for (const path of ['', '?page=app', '?page=home', 'index.html']) {
+        await page.goto(origin + prefix + path, { timeout: 2000 })
+        await expect(
+          path === '?page=app'
+            ? page.locator('.workspace-loading, .workspace-auth')
+            : page.locator('main h1'),
+        ).toBeVisible({ timeout: 2000 })
+      }
+      await mkdir('.artifacts/pwa', { recursive: true })
+      await page.screenshot({ path: `.artifacts/pwa/cached-shell-${testInfo.project.name}.png` })
+      await expect(
+        page.goto(origin + prefix + '?token=synthetic-private-token', { timeout: 1000 }),
+      ).rejects.toThrow()
+    } finally {
+      delayNavigation = false
+    }
+  },
+)
 
 test('replacement workers update the public page while preserving a notebook draft', async ({
   page,
@@ -412,157 +416,177 @@ test('an open tab checks for updates and opening sign-in defers the refresh', as
 })
 
 for (const field of ['id', 'url']) {
-  test(`installed web app with matching ${field} hides install on a fresh deep link`, async ({
-    page,
-  }) => {
-    await page.addInitScript((field) => {
-      Object.defineProperty(navigator, 'getInstalledRelatedApps', {
-        value: () =>
-          new Promise((resolve) => {
-            document.documentElement.dataset.lookupStarted = 'true'
-            const app =
-              field === 'id'
-                ? { platform: 'webapp', id: location.origin + '/' }
-                : { platform: 'webapp', url: new URL('./manifest.webmanifest', location.href).href }
-            window.addEventListener('resolve-related-apps', () => resolve([app]), { once: true })
-          }),
+  test(
+    `installed web app with matching ${field} hides install on a fresh deep link`,
+    { tag: '@offline' },
+    async ({ page }) => {
+      await page.addInitScript((field) => {
+        Object.defineProperty(navigator, 'getInstalledRelatedApps', {
+          value: () =>
+            new Promise((resolve) => {
+              document.documentElement.dataset.lookupStarted = 'true'
+              const app =
+                field === 'id'
+                  ? { platform: 'webapp', id: location.origin + '/' }
+                  : {
+                      platform: 'webapp',
+                      url: new URL('./manifest.webmanifest', location.href).href,
+                    }
+              window.addEventListener('resolve-related-apps', () => resolve([app]), { once: true })
+            }),
+        })
+      }, field)
+      const link = origin + prefix + '?page=app'
+      await page.goto(link)
+      await offlineCheckpoint(page, 'public')
+      await expect(page.locator('html')).toHaveAttribute('data-lookup-started', 'true')
+      await expect(page.locator('.install-strip')).toHaveCount(0)
+      await page.evaluate(async () => {
+        window.dispatchEvent(new Event('resolve-related-apps'))
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       })
-    }, field)
-    const link = origin + prefix + '?page=app'
-    await page.goto(link)
-    await expect(page.locator('html')).toHaveAttribute('data-lookup-started', 'true')
-    await expect(page.locator('.install-strip')).toHaveCount(0)
-    await page.evaluate(async () => {
-      window.dispatchEvent(new Event('resolve-related-apps'))
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-    })
-    await expect(page.locator('.install-strip')).toHaveCount(0)
-    await expect(page).toHaveURL(link)
-  })
+      await expect(page.locator('.install-strip')).toHaveCount(0)
+      await expect(page).toHaveURL(link)
+    },
+  )
 }
 
 for (const outcome of ['empty', 'rejected', 'unrelated']) {
-  test(`install help remains available after an ${outcome} installed-app lookup`, async ({
-    page,
-  }) => {
-    await page.addInitScript((result) => {
-      Object.defineProperty(navigator, 'install', { value: undefined })
-      Object.defineProperty(navigator, 'getInstalledRelatedApps', {
-        value: () =>
-          result === 'rejected'
-            ? Promise.reject(new Error('unavailable'))
-            : Promise.resolve(
-                result === 'unrelated'
-                  ? [{ platform: 'webapp', id: location.origin + '/other' }]
-                  : [],
-              ),
+  test(
+    `install help remains available after an ${outcome} installed-app lookup`,
+    { tag: '@offline' },
+    async ({ page }) => {
+      await page.addInitScript((result) => {
+        Object.defineProperty(navigator, 'install', { value: undefined })
+        Object.defineProperty(navigator, 'getInstalledRelatedApps', {
+          value: () =>
+            result === 'rejected'
+              ? Promise.reject(new Error('unavailable'))
+              : Promise.resolve(
+                  result === 'unrelated'
+                    ? [{ platform: 'webapp', id: location.origin + '/other' }]
+                    : [],
+                ),
+        })
+      }, outcome)
+      await openInEnglish(page)
+      await offlineCheckpoint(page, 'public')
+      await page
+        .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+        .click()
+      await expect(page.getByRole('button', { name: 'Close install help' })).toBeVisible()
+    },
+  )
+}
+
+test(
+  'install button uses the Web Install API without a deferred prompt and handles cancellation',
+  { tag: '@offline' },
+  async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'install', {
+        value: () => {
+          const root = document.documentElement
+          root.dataset.installActivation = String(navigator.userActivation.isActive)
+          root.dataset.installCalls = String(Number(root.dataset.installCalls ?? 0) + 1)
+          if (root.dataset.installCalls === '1')
+            return Promise.reject(new DOMException('', 'AbortError'))
+          return Promise.resolve({})
+        },
       })
-    }, outcome)
+    })
     await openInEnglish(page)
+    await offlineCheckpoint(page, 'public')
+    const installStatus = page.locator('.install-strip').getByRole('status')
     await page
       .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
       .click()
-    await expect(page.getByRole('button', { name: 'Close install help' })).toBeVisible()
-  })
-}
+    await expect(page.locator('html')).toHaveAttribute('data-install-calls', '1')
+    await expect(page.locator('html')).toHaveAttribute('data-install-activation', 'true')
+    await expect(installStatus).toContainText('canceled or could not complete')
+    await expect(page.getByRole('button', { name: 'Close install help' })).toHaveCount(0)
+    await page
+      .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+      .click()
+    await expect(page.locator('html')).toHaveAttribute('data-install-calls', '2')
+    await expect(installStatus).toContainText('installed or opened')
+  },
+)
 
-test('install button uses the Web Install API without a deferred prompt and handles cancellation', async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'install', {
-      value: () => {
-        const root = document.documentElement
-        root.dataset.installActivation = String(navigator.userActivation.isActive)
-        root.dataset.installCalls = String(Number(root.dataset.installCalls ?? 0) + 1)
-        if (root.dataset.installCalls === '1')
-          return Promise.reject(new DOMException('', 'AbortError'))
-        return Promise.resolve({})
-      },
-    })
-  })
-  await openInEnglish(page)
-  const installStatus = page.locator('.install-strip').getByRole('status')
-  await page
-    .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
-    .click()
-  await expect(page.locator('html')).toHaveAttribute('data-install-calls', '1')
-  await expect(page.locator('html')).toHaveAttribute('data-install-activation', 'true')
-  await expect(installStatus).toContainText('canceled or could not complete')
-  await expect(page.getByRole('button', { name: 'Close install help' })).toHaveCount(0)
-  await page
-    .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
-    .click()
-  await expect(page.locator('html')).toHaveAttribute('data-install-calls', '2')
-  await expect(installStatus).toContainText('installed or opened')
-})
-
-test('install button calls the deferred native prompt once and localizes dismissal feedback', async ({
-  page,
-}) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'install', { value: undefined }))
-  await openInEnglish(page)
-  await page.evaluate(() => {
-    const event = new Event('beforeinstallprompt', { cancelable: true })
-    Object.defineProperties(event, {
-      prompt: {
-        value: () => {
-          document.documentElement.dataset.promptCalls = String(
-            Number(document.documentElement.dataset.promptCalls ?? 0) + 1,
-          )
-          return Promise.resolve()
+test(
+  'install button calls the deferred native prompt once and localizes dismissal feedback',
+  { tag: '@offline' },
+  async ({ page }) => {
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, 'install', { value: undefined }),
+    )
+    await openInEnglish(page)
+    await offlineCheckpoint(page, 'public')
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true })
+      Object.defineProperties(event, {
+        prompt: {
+          value: () => {
+            document.documentElement.dataset.promptCalls = String(
+              Number(document.documentElement.dataset.promptCalls ?? 0) + 1,
+            )
+            return Promise.resolve()
+          },
         },
-      },
-      userChoice: { value: Promise.resolve({ outcome: 'dismissed' }) },
+        userChoice: { value: Promise.resolve({ outcome: 'dismissed' }) },
+      })
+      window.dispatchEvent(event)
     })
-    window.dispatchEvent(event)
-  })
-  await page
-    .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
-    .click()
-  await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
-  const installStatus = page.locator('.install-strip').getByRole('status')
-  await expect(installStatus).toContainText('dismissed')
-  await page.getByRole('button', { name: 'العربية', exact: true }).click()
-  await expect(installStatus).toContainText('تم إغلاق طلب التثبيت.')
-  await page.getByRole('button', { name: 'تثبيت دورة الناشئة', exact: true }).click()
-  await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
-  await expect(page.getByRole('button', { name: 'إغلاق إرشادات التثبيت' })).toBeVisible()
-  await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')))
-  await expect(page.locator('.install-strip')).toHaveCount(0)
-})
+    await page
+      .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+      .click()
+    await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
+    const installStatus = page.locator('.install-strip').getByRole('status')
+    await expect(installStatus).toContainText('dismissed')
+    await page.getByRole('button', { name: 'العربية', exact: true }).click()
+    await expect(installStatus).toContainText('تم إغلاق طلب التثبيت.')
+    await page.getByRole('button', { name: 'تثبيت دورة الناشئة', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-prompt-calls', '1')
+    await expect(page.getByRole('button', { name: 'إغلاق إرشادات التثبيت' })).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')))
+    await expect(page.locator('.install-strip')).toHaveCount(0)
+  },
+)
 
-test('phone install help preserves language and is hidden when already standalone', async ({
-  page,
-}, testInfo) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'install', { value: undefined })
-    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' })
-    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
-  })
-  await page.setViewportSize({ width: 320, height: 568 })
-  await openInEnglish(page)
-  await page
-    .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
-    .click()
-  await expect(page.locator('.install-guidance')).toContainText(
-    'In Safari, tap Share, then Add to Home Screen.',
-  )
-  await page.getByRole('button', { name: 'العربية', exact: true }).click()
-  await expect(page.locator('.install-guidance')).toContainText('في سفاري')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
-    true,
-  )
-  await mkdir('.artifacts/pwa', { recursive: true })
-  await page.screenshot({
-    path: `.artifacts/pwa/install-phone-${testInfo.project.name}.png`,
-    fullPage: false,
-  })
-  await page.getByRole('button', { name: 'إغلاق إرشادات التثبيت' }).click()
-  await expect(page.locator('.install-guidance')).toHaveCount(0)
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'standalone', { value: true })
-  })
-  await page.reload()
-  await expect(page.locator('.install-strip')).toHaveCount(0)
-})
+test(
+  'phone install help preserves language and is hidden when already standalone',
+  { tag: '@offline' },
+  async ({ page }, testInfo) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'install', { value: undefined })
+      Object.defineProperty(navigator, 'platform', { value: 'MacIntel' })
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+    })
+    await page.setViewportSize({ width: 320, height: 568 })
+    await openInEnglish(page)
+    await offlineCheckpoint(page, 'public')
+    await page
+      .getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course', exact: true })
+      .click()
+    await expect(page.locator('.install-guidance')).toContainText(
+      'In Safari, tap Share, then Add to Home Screen.',
+    )
+    await page.getByRole('button', { name: 'العربية', exact: true }).click()
+    await expect(page.locator('.install-guidance')).toContainText('في سفاري')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    )
+    await mkdir('.artifacts/pwa', { recursive: true })
+    await page.screenshot({
+      path: `.artifacts/pwa/install-phone-${testInfo.project.name}.png`,
+      fullPage: false,
+    })
+    await page.getByRole('button', { name: 'إغلاق إرشادات التثبيت' }).click()
+    await expect(page.locator('.install-guidance')).toHaveCount(0)
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { value: true })
+    })
+    await page.reload()
+    await expect(page.locator('.install-strip')).toHaveCount(0)
+  },
+)

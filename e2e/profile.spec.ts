@@ -1,37 +1,50 @@
+import { offlineCheckpoint } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 import { clickAccountAction } from './profileActions'
 import { expect, test } from '@playwright/test'
 import { expectMobileBack } from './headerLayout'
 import { mkdir } from 'node:fs/promises'
 
-test('profile menu preserves the attendance mark and dismisses', async ({ page }) => {
-  await mockSyntheticNotebook(page)
-  await page.goto('/?page=app')
-  await page.getByRole('button', { name: 'Attendance', exact: true }).click()
-  const attendance = page.getByRole('group', { name: / Omar$/ })
-  await attendance.getByRole('button', { name: 'absent', exact: true }).click()
-  const trigger = page.locator('.profile-trigger')
-  await expect(trigger.locator('svg')).toBeVisible()
-  await trigger.click()
-  await page
-    .getByRole('button', { name: '\u0627\u0644\u0639\u0631\u0628\u064a\u0629', exact: true })
-    .click()
-  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
-  const menu = await page.locator('.profile-panel').boundingBox()
-  expect(menu?.x).toBeGreaterThanOrEqual(0)
-  expect(menu ? menu.x + menu.width : Infinity).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0)
-  await expect(attendance.getByRole('button', { pressed: true })).toHaveAccessibleName('غائب')
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.profile-panel')).toHaveCount(0)
-  await expect(trigger).toBeFocused()
-  await trigger.click()
-  await page.locator('main').click({ position: { x: 5, y: 5 } })
-  await expect(page.locator('.profile-panel')).toHaveCount(0)
-  await trigger.click()
-  await clickAccountAction(page, 'English')
-  await clickAccountAction(page, 'Sign out')
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-})
+test(
+  'profile menu preserves the attendance mark and dismisses',
+  { tag: '@offline' },
+  async ({ page }) => {
+    await mockSyntheticNotebook(page)
+    await page.goto('/?page=app')
+    const offline = await offlineCheckpoint(page)
+    await page.getByRole('button', { name: 'Attendance', exact: true }).click()
+    const attendance = page.getByRole('group', { name: / Omar$/ })
+    await attendance.getByRole('button', { name: 'absent', exact: true }).click()
+    const trigger = page.locator('.profile-trigger')
+    await expect(trigger.locator('svg')).toBeVisible()
+    await trigger.click()
+    await page
+      .getByRole('button', { name: '\u0627\u0644\u0639\u0631\u0628\u064a\u0629', exact: true })
+      .click()
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    const menu = await page.locator('.profile-panel').boundingBox()
+    expect(menu?.x).toBeGreaterThanOrEqual(0)
+    expect(menu ? menu.x + menu.width : Infinity).toBeLessThanOrEqual(
+      page.viewportSize()?.width ?? 0,
+    )
+    await expect(attendance.getByRole('button', { pressed: true })).toHaveAccessibleName('غائب')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.profile-panel')).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    await trigger.click()
+    await page.locator('main').click({ position: { x: 5, y: 5 } })
+    await expect(page.locator('.profile-panel')).toHaveCount(0)
+    await trigger.click()
+    await clickAccountAction(page, 'English')
+    await clickAccountAction(page, 'Sign out')
+    if (offline) {
+      await expect(page.getByRole('alert')).toContainText('Could not confirm sign-out')
+      await expect(attendance).toHaveCount(0)
+    } else {
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    }
+  },
+)
 
 for (const role of ['administrator', 'teacher', 'student']) {
   test(`${role} can update their own profile and preferences`, async ({ page }) => {

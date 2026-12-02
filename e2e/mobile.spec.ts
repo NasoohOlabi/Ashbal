@@ -1,3 +1,4 @@
+import { offlineCheckpoint } from './offlineCheckpoint'
 import { mockSyntheticNotebook, openNotebookHistory } from './syntheticNotebook'
 import { clickAccountAction } from './profileActions'
 import { clickRecordAction } from './recordActions'
@@ -194,15 +195,20 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
   expect(errors).toEqual([])
 })
 
-test('language switching works when preference storage is unavailable', async ({ page }) => {
-  await page.addInitScript(() => {
-    Storage.prototype.setItem = () => {
-      throw new Error('Synthetic storage denial')
-    }
-  })
-  await page.goto('/')
-  await clickAccountAction(page, 'العربية')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
-  await clickAccountAction(page, 'English')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-})
+test(
+  'language switching works when preference storage is unavailable',
+  { tag: '@offline' },
+  async ({ page }) => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new Error('Synthetic storage denial')
+      }
+    })
+    await page.goto('/')
+    await offlineCheckpoint(page, 'public')
+    await clickAccountAction(page, 'العربية')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
+    await clickAccountAction(page, 'English')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  },
+)

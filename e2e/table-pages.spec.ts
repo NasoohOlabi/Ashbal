@@ -1,3 +1,4 @@
+import { offlineCheckpoint } from './offlineCheckpoint'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { makeEvent } from '../shared/ledger'
@@ -413,402 +414,416 @@ test('every staff table column sorts and filters without writes', async ({ page 
   expect(writes).toEqual([])
 })
 
-test('wide student details align profile fields, attendance and notes', async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'chromium')
-  const { writes, snapshot } = await syntheticTables(page)
-  snapshot.events.push(
-    makeEvent('synthetic-table-check', {
-      kind: 'note',
-      studentId: studentIds[0],
-      date: '2026-11-14',
-      tags: ['revision'],
-      text: 'Review the next passage.',
-    }),
-  )
-  await page.setViewportSize({ width: 1920, height: 560 })
-  await page.goto(`/?page=app&tab=roster&course=${courseId}`)
-  const student = page.locator('.roster-students-table tbody tr').filter({ hasText: 'Zulu' })
-  await student.getByRole('button', { name: 'Open student', exact: true }).click()
-  const details = page.locator('.student-details')
-  await mkdir('.artifacts/verification', { recursive: true })
-  for (const ar of [false, true]) {
-    if (ar) await clickAccountAction(page, 'العربية')
-    const overview = details.getByRole('heading', {
-      name: ar ? 'معلومات الطالب' : 'Student information',
-    })
-    const edit = details.getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student' })
-    const backLabel = ar ? 'العودة إلى الطلاب' : 'Back to students'
-    const back = details.getByRole('button', { name: backLabel, exact: true })
-    await expect(back).toHaveText('')
-    await expect(back).toHaveAttribute('title', backLabel)
-    const attendance = details.getByRole('button', {
-      name: ar ? 'تسجيل الحضور' : 'Take attendance',
-    })
-    const excused = details.getByRole('button', { name: ar ? 'معذور' : 'excused', exact: true })
-    const sessionDate = details.locator('input[type="date"]')
-    const note = details.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note' })
-    const history = details.getByRole('region', {
-      name: ar ? 'سجل الحضور' : 'Attendance history',
-    })
-    const rows = history.locator('tbody tr')
-    const results = details.locator('.student-course-results')
-    await expect(
-      results.getByRole('heading', {
-        name: ar ? 'الحضور في الدورات' : 'Course attendance',
+test(
+  'wide student details align profile fields, attendance and notes',
+  { tag: '@offline' },
+  async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'chromium')
+    const { writes, snapshot } = await syntheticTables(page)
+    snapshot.events.push(
+      makeEvent('synthetic-table-check', {
+        kind: 'note',
+        studentId: studentIds[0],
+        date: '2026-11-14',
+        tags: ['revision'],
+        text: 'Review the next passage.',
       }),
-    ).toBeVisible()
-    await expect(results.locator('th').first()).toHaveText(
-      ar ? '\u0627\u0644\u062f\u0648\u0631\u0629' : 'Course',
     )
-    const profile = details.locator('.student-detail-profile')
-    await expect(profile.locator('.student-detail-name')).toHaveText('Zulu Family')
-    await expect(profile.getByRole('link', { name: 'Alpha course' })).toBeVisible()
-    const notes = details.getByRole('region', { name: ar ? 'ملاحظات الطالب' : 'Student notes' })
-    await expect(notes.getByText('Review the next passage.')).toBeVisible()
-    await expect(notes.locator('time')).toHaveAttribute('datetime', '2026-11-14')
-    await expect(rows).toHaveCount(3)
-    for (const width of [1624, 1920, 2560]) {
-      await page.setViewportSize({ width, height: 560 })
-      await page.evaluate(() => window.scrollTo(0, 0))
-      await expect(excused).toBeInViewport({ ratio: 1 })
-      await expect(results.locator('tbody tr').first()).toBeVisible()
-      const profileBounds = await details.locator('.student-details-overview').boundingBox()
-      const memorizationBounds = await details
-        .locator('.student-details-memorization')
-        .boundingBox()
-      const historyBounds = await history.boundingBox()
-      const notesBounds = await notes.boundingBox()
-      const attendanceBounds = await details.locator('.student-details-attendance').boundingBox()
-      if (
-        !profileBounds ||
-        !memorizationBounds ||
-        !historyBounds ||
-        !notesBounds ||
-        !attendanceBounds
-      )
-        throw new Error('Student detail sections are hidden')
-      expect(memorizationBounds.y - profileBounds.y - profileBounds.height).toBeGreaterThanOrEqual(
-        16,
-      )
-      expect(attendanceBounds.y).toBeGreaterThan(profileBounds.y + profileBounds.height)
-      expect(notesBounds.y).toBe(attendanceBounds.y)
-      expect(historyBounds.width).toBeGreaterThan(notesBounds.width)
-      if (ar) expect(notesBounds.x + notesBounds.width).toBeLessThan(attendanceBounds.x)
-      else expect(notesBounds.x).toBeGreaterThan(attendanceBounds.x + attendanceBounds.width)
-    }
-    const sort = history.getByRole('button', { name: ar ? 'ترتيب حسب التاريخ' : 'Sort by Date' })
-    await sort.click()
-    await expect(rows.first().locator('td').first()).toHaveText('2026-11-12')
-    await sort.click()
-    await expect(rows.first().locator('td').first()).toHaveText('2026-11-14')
-    await sort.click()
-    await page.setViewportSize({ width: 1624, height: 900 })
-    await clickAccountAction(page, ar ? 'داكن' : 'Light')
-    await page.screenshot({
-      path: `.artifacts/verification/student-detail-wide-${ar ? 'ar' : 'en'}.png`,
-    })
-    await page.setViewportSize({ width: 894, height: 759 })
-    for (const button of [edit, back, attendance, note]) {
-      await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible()
-      expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44)
-    }
-    const titleBounds = await overview.boundingBox()
-    const editBounds = await edit.boundingBox()
-    if (!titleBounds || !editBounds) throw new Error('Student heading or edit button is hidden')
-    expect(editBounds.y).toBeLessThan(titleBounds.y + titleBounds.height)
-    expect(editBounds.y + editBounds.height).toBeGreaterThan(titleBounds.y)
-    if (ar) expect(editBounds.x + editBounds.width).toBeLessThan(titleBounds.x)
-    else expect(editBounds.x).toBeGreaterThan(titleBounds.x + titleBounds.width)
-    await page.setViewportSize({ width: 320, height: 844 })
-    for (const control of [sessionDate, excused]) {
-      const bounds = await control.boundingBox()
-      if (!bounds) throw new Error('Student attendance control is hidden')
-      expect(bounds.height).toBeGreaterThanOrEqual(44)
-      expect(bounds.x).toBeGreaterThanOrEqual(0)
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
-    }
-    for (const [label, action] of [
-      [ar ? 'الحضور' : 'Attendance', attendance],
-      [ar ? 'ملاحظات الطالب' : 'Student notes', note],
-    ] as const) {
-      const heading = await details.getByRole('heading', { name: label, exact: true }).boundingBox()
-      const button = await action.boundingBox()
-      if (!heading || !button) throw new Error('Student activity heading or action is hidden')
-      expect(button.y + button.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0)
-    }
-    await page.setViewportSize({ width: 894, height: 759 })
-    await note.click()
-    await expect(
-      notes.getByRole('textbox', { name: ar ? 'الملاحظة' : 'Note', exact: true }),
-    ).toBeVisible()
-    await notes.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel', exact: true }).click()
-  }
-  await details
-    .getByRole('button', {
-      name: '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628',
-      exact: true,
-    })
-    .click()
-  await expect(student).toBeVisible()
-  await page.setViewportSize({ width: 1624, height: 900 })
-  await page.goto('/?page=app&view=student&student=20000000-0000-4000-8000-000000000007')
-  await details.locator('.student-details-history summary').click()
-  await expect(details.getByText('لا توجد سجلات حضور')).toBeVisible()
-  await expect(details.getByText('لا توجد ملاحظات')).toBeVisible()
-  await page.screenshot({ path: '.artifacts/verification/student-detail-empty-ar.png' })
-  expect(writes).toEqual([])
-})
-
-test('compact roster opens by student name and sorts from its toolbar', async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile')
-  const courseName = 'أشبال 5'
-  const { writes, snapshot } = await syntheticTables(page, 'administrator', courseName)
-  const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
-  if (!profileStudent) throw new Error('Synthetic profile student is missing')
-  profileStudent.whatsapp = '0912345678'
-  profileStudent.location = 'حمص'
-  await page.goto('/?page=app&tab=roster')
-  const table = page.locator('.roster-students-table')
-  const rows = table.locator('tbody tr')
-  for (const ar of [false, true]) {
-    if (ar) await clickAccountAction(page, 'العربية')
-    const title = page.getByRole('heading', { name: ar ? 'طلابك' : 'Your students' })
-    const sort = page.getByRole('button', { name: ar ? 'خيارات الفرز' : 'Sort options' })
-    const filter = page.getByRole('button', { name: ar ? 'خيارات التصفية' : 'Filter options' })
-    await expect(table.locator('thead')).toBeHidden()
-    await expect(table.locator('caption')).toHaveCount(0)
-    const first = rows.first()
-    const open = first.getByRole('button', {
-      name: ar ? 'فتح الطالب: Zulu Family' : 'Open student: Zulu Family',
-    })
-    await expect(open).toHaveText('Zulu Family')
-    for (const width of [320, 390, 430]) {
-      await page.setViewportSize({ width, height: 844 })
-      const heading = await title.boundingBox()
-      const name = await open.boundingBox()
-      const attendance = await first.locator('td[data-label]').nth(3).boundingBox()
-      const phone = await first.locator('td').nth(2).boundingBox()
-      const group = await first.locator('td').nth(4).boundingBox()
-      const courses = await first.locator('td').nth(5).boundingBox()
-      if (!phone || !group || !courses) throw new Error('Roster fields are hidden')
-      expect(phone.y).toBe(attendance?.y)
-      expect(group.y).toBe(courses.y)
-      await expect(
-        first.locator('td[data-label="Birth year"],td[data-label="سنة الميلاد"]'),
-      ).toHaveCount(0)
-      if (!heading || !name || !attendance)
-        throw new Error('Roster title or student fields are hidden')
-      expect(name.height).toBeGreaterThanOrEqual(44)
-      expect(name.y + name.height).toBeLessThanOrEqual(attendance.y)
-      for (const control of [sort, filter]) {
-        const button = await control.boundingBox()
-        if (!button) throw new Error('Roster toolbar control is hidden')
-        expect(button.height).toBeGreaterThanOrEqual(44)
-        expect(button.width).toBeGreaterThanOrEqual(44)
-        expect(button.y).toBeLessThan(heading.y + heading.height)
-        if (ar) expect(button.x + button.width).toBeLessThanOrEqual(heading.x)
-        else expect(button.x).toBeGreaterThanOrEqual(heading.x + heading.width)
-      }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        width,
-      )
-    }
-    if (ar) {
-      await page.setViewportSize({ width: 390, height: 844 })
-      await clickAccountAction(page, 'داكن')
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-      await title.evaluate((heading) => heading.closest('section')?.scrollIntoView())
-      await mkdir('.artifacts/verification', { recursive: true })
-      await page.screenshot({ path: '.artifacts/verification/compact-roster-ar.png' })
-    }
-    await open.click()
+    await page.setViewportSize({ width: 1920, height: 560 })
+    await page.goto(`/?page=app&tab=roster&course=${courseId}`)
+    const offline = await offlineCheckpoint(page)
+    const student = page.locator('.roster-students-table tbody tr').filter({ hasText: 'Zulu' })
+    await student.getByRole('button', { name: 'Open student', exact: true }).click()
     const details = page.locator('.student-details')
-    const profileTitle = details.getByRole('heading', {
-      name: ar ? 'معلومات الطالب' : 'Student information',
-    })
-    await expect(profileTitle).toBeVisible()
-    const profile = details.locator('.student-detail-profile')
-    const name = profile.locator('.student-detail-name')
-    const level = profile.locator('.student-detail-group')
-    const chat = profile.getByRole('link', { name: ar ? /محادثة واتساب/ : /WhatsApp chat/ })
-    const dial = profile.getByRole('link', { name: '0912 345 678', exact: true })
-    const location = profile.getByText('حمص', { exact: true })
-    const birthYear = profile.getByText('2000', { exact: true })
-    const course = profile.getByRole('link', { name: courseName })
-    const edit = details.getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student' })
-    const refresh = details.getByRole('button', { name: ar ? 'تحديث' : 'Refresh' })
-    await expect(edit).toHaveText('')
-    await expect(edit).toHaveAttribute('title', ar ? 'تعديل الطالب' : 'Edit student')
-    const backName = ar ? 'العودة إلى الطلاب' : 'Back to students'
-    const back = page.getByRole('button', { name: backName, exact: true })
-    const appBar = page.locator('.workspace-brand')
-    const logo = appBar.locator('.ashbal-logo')
-    await expect(appBar.getByRole('button', { name: backName, exact: true })).toBeVisible()
-    await expect(back).toHaveCount(1)
-    await expect(back).toHaveAttribute('title', backName)
-    await expect(back.locator('svg')).toHaveCSS(
-      'transform',
-      ar ? 'matrix(-1, 0, 0, 1, 0, 0)' : 'none',
-    )
-    const history = details.getByRole('region', { name: ar ? 'سجل الحضور' : 'Attendance history' })
-    const addNote = details.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note' })
-    await expect(name).toHaveText('Zulu Family')
-    await expect(level).toHaveText('Assigned A')
-    await expect(chat).toHaveAttribute('href', 'https://wa.me/963912345678')
-    await expect(dial).toHaveAttribute('href', 'tel:0912345678')
-    await expect(dial).toHaveAttribute('dir', 'ltr')
-    const historyDisclosure = details.locator('.student-details-history details')
-    await expect(historyDisclosure).not.toHaveAttribute('open', '')
-    await historyDisclosure.locator('summary').click()
-    await back.scrollIntoViewIfNeeded()
-    await expect(history.locator('tbody tr')).toHaveCount(3)
-    await expect(history.locator('thead')).toBeHidden()
-    for (const width of [320, 360, 390, 430]) {
-      await page.setViewportSize({ width, height: 844 })
-      const backBounds = await back.boundingBox()
-      const logoBounds = await logo.boundingBox()
-      if (!backBounds || !logoBounds) throw new Error('Top app bar controls are hidden')
-      expect(backBounds.width).toBeGreaterThanOrEqual(48)
-      expect(backBounds.height).toBeGreaterThanOrEqual(48)
-      if (ar) expect(backBounds.x).toBeGreaterThanOrEqual(logoBounds.x + logoBounds.width)
-      else expect(backBounds.x + backBounds.width).toBeLessThanOrEqual(logoBounds.x)
-      await expect(back).toBeInViewport({ ratio: 1 })
-      await expect(edit.locator('svg[aria-hidden="true"]')).toBeVisible()
-      await expect(edit).toBeInViewport()
-      const titleBounds = await profileTitle.boundingBox()
-      if (!titleBounds) throw new Error('Student information heading is hidden')
-      for (const control of [edit, refresh]) {
+    await mkdir('.artifacts/verification', { recursive: true })
+    for (const ar of [false, true]) {
+      if (ar) await clickAccountAction(page, 'العربية')
+      const overview = details.getByRole('heading', {
+        name: ar ? 'معلومات الطالب' : 'Student information',
+      })
+      const edit = details.getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student' })
+      const backLabel = ar ? 'العودة إلى الطلاب' : 'Back to students'
+      const back = details.getByRole('button', { name: backLabel, exact: true })
+      await expect(back).toHaveText('')
+      await expect(back).toHaveAttribute('title', backLabel)
+      const attendance = details.getByRole('button', {
+        name: ar ? 'تسجيل الحضور' : 'Take attendance',
+      })
+      const excused = details.getByRole('button', { name: ar ? 'معذور' : 'excused', exact: true })
+      const sessionDate = details.locator('input[type="date"]')
+      const note = details.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note' })
+      const history = details.getByRole('region', {
+        name: ar ? 'سجل الحضور' : 'Attendance history',
+      })
+      const rows = history.locator('tbody tr')
+      const results = details.locator('.student-course-results')
+      await expect(
+        results.getByRole('heading', {
+          name: ar ? 'الحضور في الدورات' : 'Course attendance',
+        }),
+      ).toBeVisible()
+      await expect(results.locator('th').first()).toHaveText(
+        ar ? '\u0627\u0644\u062f\u0648\u0631\u0629' : 'Course',
+      )
+      const profile = details.locator('.student-detail-profile')
+      await expect(profile.locator('.student-detail-name')).toHaveText('Zulu Family')
+      await expect(profile.getByRole('link', { name: 'Alpha course' })).toBeVisible()
+      const notes = details.getByRole('region', { name: ar ? 'ملاحظات الطالب' : 'Student notes' })
+      await expect(notes.getByText('Review the next passage.')).toBeVisible()
+      await expect(notes.locator('time')).toHaveAttribute('datetime', '2026-11-14')
+      await expect(rows).toHaveCount(3)
+      for (const width of [1624, 1920, 2560]) {
+        await page.setViewportSize({ width, height: 560 })
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await expect(excused).toBeInViewport({ ratio: 1 })
+        await expect(results.locator('tbody tr').first()).toBeVisible()
+        const profileBounds = await details.locator('.student-details-overview').boundingBox()
+        const memorization = details.locator('.student-details-memorization')
+        const historyBounds = await history.boundingBox()
+        const notesBounds = await notes.boundingBox()
+        const attendanceBounds = await details.locator('.student-details-attendance').boundingBox()
+        if (!profileBounds || !historyBounds || !notesBounds || !attendanceBounds)
+          throw new Error('Student detail sections are hidden')
+        if (offline) await expect(memorization).toHaveCount(0)
+        else {
+          const bounds = await memorization.boundingBox()
+          if (!bounds) throw new Error('Student memorization is hidden')
+          expect(bounds.y - profileBounds.y - profileBounds.height).toBeGreaterThanOrEqual(16)
+        }
+        expect(attendanceBounds.y).toBeGreaterThan(profileBounds.y + profileBounds.height)
+        expect(notesBounds.y).toBe(attendanceBounds.y)
+        expect(historyBounds.width).toBeGreaterThan(notesBounds.width)
+        if (ar) expect(notesBounds.x + notesBounds.width).toBeLessThan(attendanceBounds.x)
+        else expect(notesBounds.x).toBeGreaterThan(attendanceBounds.x + attendanceBounds.width)
+      }
+      const sort = history.getByRole('button', { name: ar ? 'ترتيب حسب التاريخ' : 'Sort by Date' })
+      await sort.click()
+      await expect(rows.first().locator('td').first()).toHaveText('2026-11-12')
+      await sort.click()
+      await expect(rows.first().locator('td').first()).toHaveText('2026-11-14')
+      await sort.click()
+      await page.setViewportSize({ width: 1624, height: 900 })
+      await clickAccountAction(page, ar ? 'داكن' : 'Light')
+      await page.screenshot({
+        path: `.artifacts/verification/student-detail-wide-${ar ? 'ar' : 'en'}.png`,
+      })
+      await page.setViewportSize({ width: 894, height: 759 })
+      for (const button of [edit, back, attendance, note]) {
+        await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible()
+        expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+      }
+      const titleBounds = await overview.boundingBox()
+      const editBounds = await edit.boundingBox()
+      if (!titleBounds || !editBounds) throw new Error('Student heading or edit button is hidden')
+      expect(editBounds.y).toBeLessThan(titleBounds.y + titleBounds.height)
+      expect(editBounds.y + editBounds.height).toBeGreaterThan(titleBounds.y)
+      if (ar) expect(editBounds.x + editBounds.width).toBeLessThan(titleBounds.x)
+      else expect(editBounds.x).toBeGreaterThan(titleBounds.x + titleBounds.width)
+      await page.setViewportSize({ width: 320, height: 844 })
+      for (const control of [sessionDate, excused]) {
         const bounds = await control.boundingBox()
-        if (!bounds) throw new Error('Student information action is hidden')
-        expect(bounds.width).toBeGreaterThanOrEqual(44)
+        if (!bounds) throw new Error('Student attendance control is hidden')
         expect(bounds.height).toBeGreaterThanOrEqual(44)
-        expect(bounds.y + bounds.height / 2).toBeCloseTo(titleBounds.y + titleBounds.height / 2, 0)
-        if (ar) expect(bounds.x + bounds.width).toBeLessThanOrEqual(titleBounds.x)
-        else expect(bounds.x).toBeGreaterThanOrEqual(titleBounds.x + titleBounds.width)
+        expect(bounds.x).toBeGreaterThanOrEqual(0)
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
       }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        width,
-      )
-      const [profileBounds, nameBounds, levelBounds, chatBounds, dialBounds] = await Promise.all(
-        [profile, name, level, chat, dial].map((element) => element.boundingBox()),
-      )
-      const addNoteBounds = await addNote.boundingBox()
-      const historyBounds = await history.boundingBox()
-      if (
-        !profileBounds ||
-        !nameBounds ||
-        !levelBounds ||
-        !chatBounds ||
-        !dialBounds ||
-        !addNoteBounds ||
-        !historyBounds
-      )
-        throw new Error('Student details are hidden')
-      expect(chatBounds.width).toBeGreaterThanOrEqual(44)
-      expect(chatBounds.height).toBeGreaterThanOrEqual(44)
-      expect(dialBounds.height).toBeGreaterThanOrEqual(44)
-      for (const bounds of [nameBounds, levelBounds]) {
-        expect(bounds.y).toBeLessThan(chatBounds.y + chatBounds.height)
-        expect(bounds.y + bounds.height).toBeGreaterThan(chatBounds.y)
+      for (const [label, action] of [
+        [ar ? 'الحضور' : 'Attendance', attendance],
+        [ar ? 'ملاحظات الطالب' : 'Student notes', note],
+      ] as const) {
+        const heading = await details
+          .getByRole('heading', { name: label, exact: true })
+          .boundingBox()
+        const button = await action.boundingBox()
+        if (!heading || !button) throw new Error('Student activity heading or action is hidden')
+        expect(button.y + button.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0)
       }
-      if (ar) expect(chatBounds.x).toBeCloseTo(profileBounds.x, 0)
-      else
-        expect(chatBounds.x + chatBounds.width).toBeCloseTo(
-          profileBounds.x + profileBounds.width,
-          0,
-        )
-      expect(dialBounds.y).toBeGreaterThanOrEqual(chatBounds.y + chatBounds.height)
-      for (const item of [location, birthYear, course]) {
-        const bounds = await item.boundingBox()
-        if (!bounds) throw new Error('A profile detail is hidden')
-        expect(bounds.y).toBeLessThan(dialBounds.y + dialBounds.height)
-        expect(bounds.y + bounds.height).toBeGreaterThan(dialBounds.y)
-      }
-      expect(addNoteBounds.height).toBeGreaterThanOrEqual(44)
-      expect(addNoteBounds.y).toBeGreaterThan(profileBounds.y + profileBounds.height)
-      expect(historyBounds.y).toBeGreaterThan(addNoteBounds.y + addNoteBounds.height)
-      expect(await history.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
-        historyBounds.width + 1,
-      )
-      if (width === 390)
-        await page.screenshot({
-          path: `.artifacts/verification/student-profile-actions-phone-${ar ? 'ar' : 'en'}.png`,
-          scale: 'css',
-        })
+      await page.setViewportSize({ width: 894, height: 759 })
+      await note.click()
+      await expect(
+        notes.getByRole('textbox', { name: ar ? 'الملاحظة' : 'Note', exact: true }),
+      ).toBeVisible()
+      await notes.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel', exact: true }).click()
     }
-    await back.click()
-    await expect(open).toBeFocused()
-    await sort.click()
-    const columns = page.getByLabel(ar ? 'إضافة عمود' : 'Add column', { exact: true })
-    await expect(columns.locator('option:not([disabled])')).toHaveCount(6)
-    await columns.selectOption('first')
-    await page.keyboard.press('Escape')
-    await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Alpha Family')
-    await page.reload()
-    await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Alpha Family')
-    await filter.click()
-    const filters = page.getByLabel(ar ? 'إضافة تصفية' : 'Add filter', { exact: true })
-    await expect(filters.locator('option:not([disabled])')).toHaveCount(6)
-    await filters.selectOption('first')
-    await page
-      .getByRole('searchbox', { name: ar ? 'تصفية الاسم الأول' : 'Filter First name' })
-      .fill('Zlu')
-    await page.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click()
-    await expect(rows).toHaveCount(1)
-    await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Zulu Family')
-    if (ar) {
-      await filter.click()
-      const search = page.getByRole('dialog').getByRole('searchbox')
-      const value = '"طالب"'
-      const previousUrl = page.url()
-      await search.fill(value)
-      await expect(page).not.toHaveURL(previousUrl)
-      await page.reload()
-      await filter.click()
-      await expect(search).toHaveValue(value)
-      await page.keyboard.press('Escape')
-    }
-    await sort.click()
-    await page
-      .getByRole('button', { name: ar ? 'مسح الفرز والتصفية' : 'Clear sort and filters' })
+    await details
+      .getByRole('button', {
+        name: '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628',
+        exact: true,
+      })
       .click()
-    await page.keyboard.press('Escape')
-    await expect(rows).toHaveCount(5)
-  }
-  await page.setViewportSize({ width: 360, height: 800 })
-  await clickAccountAction(page, 'فاتح')
-  await page.goto(`/?page=app&view=student&tab=roster&course=${courseId}&student=${studentIds[0]}`)
-  const appBar = page.locator('.workspace-brand')
-  const back = appBar.getByRole('button', { name: 'العودة إلى الطلاب', exact: true })
-  const course = appBar.getByLabel('تغيير الدورة')
-  await expect(course).toHaveText('5')
-  await expect(course).toBeInViewport({ ratio: 1 })
-  await expect(back).toBeInViewport({ ratio: 1 })
-  const reloaded = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === '/api/notebook',
-  )
-  await page.locator('.student-details').getByRole('button', { name: 'تحديث', exact: true }).click()
-  expect((await reloaded).ok()).toBe(true)
-  await expect(page).toHaveURL((url) => url.searchParams.get('student') === studentIds[0])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
-  await page.screenshot({
-    path: '.artifacts/verification/student-profile-numbered-course-ar.png',
-    scale: 'css',
-  })
-  await back.click()
-  await expect(page).toHaveURL(
-    (url) =>
-      url.searchParams.get('tab') === 'roster' &&
-      url.searchParams.get('course') === courseId &&
-      !url.searchParams.has('student'),
-  )
-  await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Zulu Family')
-  expect(writes).toEqual([])
-})
+    await expect(student).toBeVisible()
+    await page.setViewportSize({ width: 1624, height: 900 })
+    await page.goto('/?page=app&view=student&student=20000000-0000-4000-8000-000000000007')
+    await details.locator('.student-details-history summary').click()
+    await expect(details.getByText('لا توجد سجلات حضور')).toBeVisible()
+    await expect(details.getByText('لا توجد ملاحظات')).toBeVisible()
+    await page.screenshot({ path: '.artifacts/verification/student-detail-empty-ar.png' })
+    expect(writes).toEqual([])
+  },
+)
+
+test(
+  'compact roster opens by student name and sorts from its toolbar',
+  { tag: '@offline' },
+  async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile')
+    const courseName = 'أشبال 5'
+    const { writes, snapshot } = await syntheticTables(page, 'administrator', courseName)
+    const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
+    if (!profileStudent) throw new Error('Synthetic profile student is missing')
+    profileStudent.whatsapp = '0912345678'
+    profileStudent.location = 'حمص'
+    await page.goto('/?page=app&tab=roster')
+    const offline = await offlineCheckpoint(page)
+    const table = page.locator('.roster-students-table')
+    const rows = table.locator('tbody tr')
+    for (const ar of [false, true]) {
+      if (ar) await clickAccountAction(page, 'العربية')
+      const title = page.getByRole('heading', { name: ar ? 'طلابك' : 'Your students' })
+      const sort = page.getByRole('button', { name: ar ? 'خيارات الفرز' : 'Sort options' })
+      const filter = page.getByRole('button', { name: ar ? 'خيارات التصفية' : 'Filter options' })
+      await expect(table.locator('thead')).toBeHidden()
+      await expect(table.locator('caption')).toHaveCount(0)
+      const first = rows.first()
+      const open = first.getByRole('button', {
+        name: ar ? 'فتح الطالب: Zulu Family' : 'Open student: Zulu Family',
+      })
+      await expect(open).toHaveText('Zulu Family')
+      for (const width of [320, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 })
+        const heading = await title.boundingBox()
+        const name = await open.boundingBox()
+        const attendance = await first.locator('td[data-label]').nth(3).boundingBox()
+        const phone = await first.locator('td').nth(2).boundingBox()
+        const group = await first.locator('td').nth(4).boundingBox()
+        const courses = await first.locator('td').nth(5).boundingBox()
+        if (!phone || !group || !courses) throw new Error('Roster fields are hidden')
+        expect(phone.y).toBe(attendance?.y)
+        expect(group.y).toBe(courses.y)
+        await expect(
+          first.locator('td[data-label="Birth year"],td[data-label="سنة الميلاد"]'),
+        ).toHaveCount(0)
+        if (!heading || !name || !attendance)
+          throw new Error('Roster title or student fields are hidden')
+        expect(name.height).toBeGreaterThanOrEqual(44)
+        expect(name.y + name.height).toBeLessThanOrEqual(attendance.y)
+        for (const control of [sort, filter]) {
+          const button = await control.boundingBox()
+          if (!button) throw new Error('Roster toolbar control is hidden')
+          expect(button.height).toBeGreaterThanOrEqual(44)
+          expect(button.width).toBeGreaterThanOrEqual(44)
+          expect(button.y).toBeLessThan(heading.y + heading.height)
+          if (ar) expect(button.x + button.width).toBeLessThanOrEqual(heading.x)
+          else expect(button.x).toBeGreaterThanOrEqual(heading.x + heading.width)
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        )
+      }
+      if (ar) {
+        await page.setViewportSize({ width: 390, height: 844 })
+        await clickAccountAction(page, 'داكن')
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+        await title.evaluate((heading) => heading.closest('section')?.scrollIntoView())
+        await mkdir('.artifacts/verification', { recursive: true })
+        await page.screenshot({ path: '.artifacts/verification/compact-roster-ar.png' })
+      }
+      await open.click()
+      const details = page.locator('.student-details')
+      const profileTitle = details.getByRole('heading', {
+        name: ar ? 'معلومات الطالب' : 'Student information',
+      })
+      await expect(profileTitle).toBeVisible()
+      const profile = details.locator('.student-detail-profile')
+      const name = profile.locator('.student-detail-name')
+      const level = profile.locator('.student-detail-group')
+      const chat = profile.getByRole('link', { name: ar ? /محادثة واتساب/ : /WhatsApp chat/ })
+      const dial = profile.getByRole('link', { name: '0912 345 678', exact: true })
+      const location = profile.getByText('حمص', { exact: true })
+      const birthYear = profile.getByText('2000', { exact: true })
+      const course = profile.getByRole('link', { name: courseName })
+      const edit = details.getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student' })
+      const refresh = details.getByRole('button', { name: ar ? 'تحديث' : 'Refresh' })
+      await expect(edit).toHaveText('')
+      await expect(edit).toHaveAttribute('title', ar ? 'تعديل الطالب' : 'Edit student')
+      const backName = ar ? 'العودة إلى الطلاب' : 'Back to students'
+      const back = page.getByRole('button', { name: backName, exact: true })
+      const appBar = page.locator('.workspace-brand')
+      const logo = appBar.locator('.ashbal-logo')
+      await expect(appBar.getByRole('button', { name: backName, exact: true })).toBeVisible()
+      await expect(back).toHaveCount(1)
+      await expect(back).toHaveAttribute('title', backName)
+      await expect(back.locator('svg')).toHaveCSS(
+        'transform',
+        ar ? 'matrix(-1, 0, 0, 1, 0, 0)' : 'none',
+      )
+      const history = details.getByRole('region', {
+        name: ar ? 'سجل الحضور' : 'Attendance history',
+      })
+      const addNote = details.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note' })
+      await expect(name).toHaveText('Zulu Family')
+      await expect(level).toHaveText('Assigned A')
+      await expect(chat).toHaveAttribute('href', 'https://wa.me/963912345678')
+      await expect(dial).toHaveAttribute('href', 'tel:0912345678')
+      await expect(dial).toHaveAttribute('dir', 'ltr')
+      const historyDisclosure = details.locator('.student-details-history details')
+      await expect(historyDisclosure).not.toHaveAttribute('open', '')
+      await historyDisclosure.locator('summary').click()
+      await back.scrollIntoViewIfNeeded()
+      await expect(history.locator('tbody tr')).toHaveCount(3)
+      await expect(history.locator('thead')).toBeHidden()
+      for (const width of [320, 360, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 })
+        const backBounds = await back.boundingBox()
+        const logoBounds = await logo.boundingBox()
+        if (!backBounds || !logoBounds) throw new Error('Top app bar controls are hidden')
+        expect(backBounds.width).toBeGreaterThanOrEqual(48)
+        expect(backBounds.height).toBeGreaterThanOrEqual(48)
+        if (ar) expect(backBounds.x).toBeGreaterThanOrEqual(logoBounds.x + logoBounds.width)
+        else expect(backBounds.x + backBounds.width).toBeLessThanOrEqual(logoBounds.x)
+        await expect(back).toBeInViewport({ ratio: 1 })
+        await expect(edit.locator('svg[aria-hidden="true"]')).toBeVisible()
+        await expect(edit).toBeInViewport()
+        const titleBounds = await profileTitle.boundingBox()
+        if (!titleBounds) throw new Error('Student information heading is hidden')
+        for (const control of [edit, refresh]) {
+          const bounds = await control.boundingBox()
+          if (!bounds) throw new Error('Student information action is hidden')
+          expect(bounds.width).toBeGreaterThanOrEqual(44)
+          expect(bounds.height).toBeGreaterThanOrEqual(44)
+          expect(bounds.y + bounds.height / 2).toBeCloseTo(
+            titleBounds.y + titleBounds.height / 2,
+            0,
+          )
+          if (ar) expect(bounds.x + bounds.width).toBeLessThanOrEqual(titleBounds.x)
+          else expect(bounds.x).toBeGreaterThanOrEqual(titleBounds.x + titleBounds.width)
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        )
+        const [profileBounds, nameBounds, levelBounds, chatBounds, dialBounds] = await Promise.all(
+          [profile, name, level, chat, dial].map((element) => element.boundingBox()),
+        )
+        const addNoteBounds = await addNote.boundingBox()
+        const historyBounds = await history.boundingBox()
+        if (
+          !profileBounds ||
+          !nameBounds ||
+          !levelBounds ||
+          !chatBounds ||
+          !dialBounds ||
+          !addNoteBounds ||
+          !historyBounds
+        )
+          throw new Error('Student details are hidden')
+        expect(chatBounds.width).toBeGreaterThanOrEqual(44)
+        expect(chatBounds.height).toBeGreaterThanOrEqual(44)
+        expect(dialBounds.height).toBeGreaterThanOrEqual(44)
+        for (const bounds of [nameBounds, levelBounds]) {
+          expect(bounds.y).toBeLessThan(chatBounds.y + chatBounds.height)
+          expect(bounds.y + bounds.height).toBeGreaterThan(chatBounds.y)
+        }
+        if (ar) expect(chatBounds.x).toBeCloseTo(profileBounds.x, 0)
+        else
+          expect(chatBounds.x + chatBounds.width).toBeCloseTo(
+            profileBounds.x + profileBounds.width,
+            0,
+          )
+        expect(dialBounds.y).toBeGreaterThanOrEqual(chatBounds.y + chatBounds.height)
+        for (const item of [location, birthYear, course]) {
+          const bounds = await item.boundingBox()
+          if (!bounds) throw new Error('A profile detail is hidden')
+          expect(bounds.y).toBeLessThan(dialBounds.y + dialBounds.height)
+          expect(bounds.y + bounds.height).toBeGreaterThan(dialBounds.y)
+        }
+        expect(addNoteBounds.height).toBeGreaterThanOrEqual(44)
+        expect(addNoteBounds.y).toBeGreaterThan(profileBounds.y + profileBounds.height)
+        expect(historyBounds.y).toBeGreaterThan(addNoteBounds.y + addNoteBounds.height)
+        expect(await history.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
+          historyBounds.width + 1,
+        )
+        if (width === 390)
+          await page.screenshot({
+            path: `.artifacts/verification/student-profile-actions-phone-${ar ? 'ar' : 'en'}.png`,
+            scale: 'css',
+          })
+      }
+      await back.click()
+      await expect(open).toBeFocused()
+      await sort.click()
+      const columns = page.getByLabel(ar ? 'إضافة عمود' : 'Add column', { exact: true })
+      await expect(columns.locator('option:not([disabled])')).toHaveCount(6)
+      await columns.selectOption('first')
+      await page.keyboard.press('Escape')
+      await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Alpha Family')
+      await page.reload()
+      await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Alpha Family')
+      await filter.click()
+      const filters = page.getByLabel(ar ? 'إضافة تصفية' : 'Add filter', { exact: true })
+      await expect(filters.locator('option:not([disabled])')).toHaveCount(6)
+      await filters.selectOption('first')
+      await page
+        .getByRole('searchbox', { name: ar ? 'تصفية الاسم الأول' : 'Filter First name' })
+        .fill('Zlu')
+      await page.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click()
+      await expect(rows).toHaveCount(1)
+      await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Zulu Family')
+      if (ar) {
+        await filter.click()
+        const search = page.getByRole('dialog').getByRole('searchbox')
+        const value = '"طالب"'
+        const previousUrl = page.url()
+        await search.fill(value)
+        await expect(page).not.toHaveURL(previousUrl)
+        await page.reload()
+        await filter.click()
+        await expect(search).toHaveValue(value)
+        await page.keyboard.press('Escape')
+      }
+      await sort.click()
+      await page
+        .getByRole('button', { name: ar ? 'مسح الفرز والتصفية' : 'Clear sort and filters' })
+        .click()
+      await page.keyboard.press('Escape')
+      await expect(rows).toHaveCount(5)
+    }
+    await page.setViewportSize({ width: 360, height: 800 })
+    await clickAccountAction(page, 'فاتح')
+    await page.goto(
+      `/?page=app&view=student&tab=roster&course=${courseId}&student=${studentIds[0]}`,
+    )
+    const appBar = page.locator('.workspace-brand')
+    const back = appBar.getByRole('button', { name: 'العودة إلى الطلاب', exact: true })
+    const course = appBar.getByLabel('تغيير الدورة')
+    await expect(course).toHaveText('5')
+    await expect(course).toBeInViewport({ ratio: 1 })
+    await expect(back).toBeInViewport({ ratio: 1 })
+    const reloaded = offline
+      ? undefined
+      : page.waitForResponse((response) => new URL(response.url()).pathname === '/api/notebook')
+    await page
+      .locator('.student-details')
+      .getByRole('button', { name: 'تحديث', exact: true })
+      .click()
+    if (reloaded) expect((await reloaded).ok()).toBe(true)
+    else await expect(page.locator('.student-detail-profile')).toContainText(profileStudent.name)
+    await expect(page).toHaveURL((url) => url.searchParams.get('student') === studentIds[0])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+    await page.screenshot({
+      path: '.artifacts/verification/student-profile-numbered-course-ar.png',
+      scale: 'css',
+    })
+    await back.click()
+    await expect(page).toHaveURL(
+      (url) =>
+        url.searchParams.get('tab') === 'roster' &&
+        url.searchParams.get('course') === courseId &&
+        !url.searchParams.has('student'),
+    )
+    await expect(rows.first().locator('.roster-mobile-open')).toHaveText('Zulu Family')
+    expect(writes).toEqual([])
+  },
+)
 
 test('attendance displays full student names with compact group and teacher details', async ({
   page,
@@ -969,120 +984,129 @@ test('attendance displays full student names with compact group and teacher deta
   expect(writes).toEqual([])
 })
 
-test('course list controls share the heading row at the opposite edge', async ({
-  page,
-}, testInfo) => {
-  const { writes } = await syntheticTables(page)
-  await page.goto('/?page=app&view=courses')
-  const table = page.locator('.course-list-table')
-  const widths = testInfo.project.name === 'mobile' ? [320, 390, 430] : [1280]
-  for (const ar of [false, true]) {
-    if (ar) await clickAccountAction(page, 'العربية')
-    const title = page.getByRole('heading', { name: ar ? 'الدورات' : 'Courses', exact: true })
-    const filter = page.getByRole('button', { name: ar ? 'خيارات التصفية' : 'Filter options' })
-    const sort = page.getByRole('button', { name: ar ? 'خيارات الفرز' : 'Sort options' })
-    const create = page.getByRole('button', { name: ar ? 'إنشاء دورة' : 'Create course' })
-    await expect(title).toBeVisible()
-    for (const width of widths) {
-      await page.setViewportSize({ width, height: 844 })
-      const heading = await title.boundingBox()
-      const createButton = await create.boundingBox()
-      if (!heading || !createButton) throw new Error('Courses heading or Create course is hidden')
-      for (const trigger of [filter, sort]) {
-        const button = await trigger.boundingBox()
-        if (!button) throw new Error('Course table control is hidden')
-        expect(button.width).toBeGreaterThanOrEqual(44)
-        expect(button.height).toBeGreaterThanOrEqual(44)
-        expect(button.y).toBeLessThan(heading.y + heading.height)
-        expect(button.y + button.height).toBeLessThanOrEqual(createButton.y)
-        if (ar) expect(button.x + button.width).toBeLessThanOrEqual(heading.x)
-        else expect(button.x).toBeGreaterThanOrEqual(heading.x + heading.width)
+test(
+  'course list controls share the heading row at the opposite edge',
+  { tag: '@offline' },
+  async ({ page }, testInfo) => {
+    const { writes } = await syntheticTables(page)
+    await page.goto('/?page=app&view=courses')
+    const table = page.locator('.course-list-table')
+    await expect(table).toBeVisible()
+    await offlineCheckpoint(page)
+    const widths = testInfo.project.name === 'mobile' ? [320, 390, 430] : [1280]
+    for (const ar of [false, true]) {
+      if (ar) await clickAccountAction(page, 'العربية')
+      const title = page.getByRole('heading', { name: ar ? 'الدورات' : 'Courses', exact: true })
+      const filter = page.getByRole('button', { name: ar ? 'خيارات التصفية' : 'Filter options' })
+      const sort = page.getByRole('button', { name: ar ? 'خيارات الفرز' : 'Sort options' })
+      const create = page.getByRole('button', { name: ar ? 'إنشاء دورة' : 'Create course' })
+      await expect(title).toBeVisible()
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 844 })
+        const heading = await title.boundingBox()
+        const createButton = await create.boundingBox()
+        if (!heading || !createButton) throw new Error('Courses heading or Create course is hidden')
+        for (const trigger of [filter, sort]) {
+          const button = await trigger.boundingBox()
+          if (!button) throw new Error('Course table control is hidden')
+          expect(button.width).toBeGreaterThanOrEqual(44)
+          expect(button.height).toBeGreaterThanOrEqual(44)
+          expect(button.y).toBeLessThan(heading.y + heading.height)
+          expect(button.y + button.height).toBeLessThanOrEqual(createButton.y)
+          if (ar) expect(button.x + button.width).toBeLessThanOrEqual(heading.x)
+          else expect(button.x).toBeGreaterThanOrEqual(heading.x + heading.width)
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        )
       }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        width,
-      )
+      await expect(table.locator('caption')).toHaveCount(0)
+      await sort.click()
+      await expect(
+        page.getByRole('dialog', { name: ar ? 'خيارات الفرز' : 'Sort options' }),
+      ).toBeVisible()
+      await page.keyboard.press('Escape')
+      await filter.click()
+      await page.getByLabel(ar ? 'إضافة تصفية' : 'Add filter').selectOption('status')
+      await page
+        .getByLabel(ar ? 'تصفية الحالة' : 'Filter Status', { exact: true })
+        .selectOption('2')
+      await expect(table.locator('tbody tr')).toHaveText(/Zebra course/)
+      await page.reload()
+      await expect(table.locator('tbody tr')).toHaveCount(1)
+      await expect(filter.locator('.table-control-count')).toHaveText('1')
+      await filter.click()
+      await page.getByRole('button', { name: ar ? 'مسح التصفية' : 'Clear filters' }).click()
+      await expect(table.locator('tbody tr')).toHaveCount(2)
+      await page.keyboard.press('Escape')
     }
-    await expect(table.locator('caption')).toHaveCount(0)
-    await sort.click()
+    expect(writes).toEqual([])
+  },
+)
+
+test(
+  'student portal dates sort chronologically and combine course/status filters',
+  { tag: '@offline' },
+  async ({ page }) => {
+    const { writes } = await syntheticTables(page, 'student')
+    await page.goto('/?page=app')
     await expect(
-      page.getByRole('dialog', { name: ar ? 'خيارات الفرز' : 'Sort options' }),
-    ).toBeVisible()
-    await page.keyboard.press('Escape')
-    await filter.click()
-    await page.getByLabel(ar ? 'إضافة تصفية' : 'Add filter').selectOption('status')
-    await page.getByLabel(ar ? 'تصفية الحالة' : 'Filter Status', { exact: true }).selectOption('2')
-    await expect(table.locator('tbody tr')).toHaveText(/Zebra course/)
+      page
+        .locator('dl div')
+        .filter({ has: page.locator('dt', { hasText: /^Group name$/ }) })
+        .locator('dd'),
+    ).toHaveText('Assigned A')
+    await offlineCheckpoint(page, 'signed-in')
+    const table = page.locator('table')
+    for (const ar of [false, true]) {
+      if (ar) await clickAccountAction(page, 'العربية')
+      const title = page.getByRole('heading', { name: ar ? 'حضوري' : 'My attendance' })
+      const refresh = page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true })
+      await expect(table.locator('tbody tr')).toHaveCount(3)
+      for (const width of [320, 360, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 })
+        const heading = await title.boundingBox()
+        const button = await refresh.boundingBox()
+        if (!heading || !button) throw new Error('Student portal heading or refresh is hidden')
+        expect(button.y + button.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        )
+      }
+    }
+    await clickAccountAction(page, 'English')
+    await everyColumn(table, 3)
+    await sortFromToolbar(page, { column: 'date' })
+    await expect(table.locator('tbody tr td:nth-child(2)')).toHaveText([
+      '2026-11-12',
+      '2026-11-13',
+      '2026-11-14',
+    ])
+    await page.getByRole('button', { name: 'Filter options' }).click()
+    await page.getByLabel('Add filter').selectOption({ label: 'Course' })
+    await page.getByLabel('Filter Course', { exact: true }).fill('Alpha')
+    await page.getByLabel('Add filter').selectOption({ label: 'Status' })
+    await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'present' })
+    await page.getByRole('button', { name: 'Remove filter Status' }).click()
+    await page.getByLabel('Add filter').selectOption({ label: 'Status' })
+    await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'present' })
+    await expect(table.locator('tbody tr')).toHaveCount(1)
+    await expect(table.locator('tbody')).toContainText('2026-11-12')
     await page.reload()
     await expect(table.locator('tbody tr')).toHaveCount(1)
-    await expect(filter.locator('.table-control-count')).toHaveText('1')
-    await filter.click()
-    await page.getByRole('button', { name: ar ? 'مسح التصفية' : 'Clear filters' }).click()
-    await expect(table.locator('tbody tr')).toHaveCount(2)
-    await page.keyboard.press('Escape')
-  }
-  expect(writes).toEqual([])
-})
-
-test('student portal dates sort chronologically and combine course/status filters', async ({
-  page,
-}) => {
-  const { writes } = await syntheticTables(page, 'student')
-  await page.goto('/?page=app')
-  await expect(
-    page
-      .locator('dl div')
-      .filter({ has: page.locator('dt', { hasText: /^Group name$/ }) })
-      .locator('dd'),
-  ).toHaveText('Assigned A')
-  const table = page.locator('table')
-  for (const ar of [false, true]) {
-    if (ar) await clickAccountAction(page, 'العربية')
-    const title = page.getByRole('heading', { name: ar ? 'حضوري' : 'My attendance' })
-    const refresh = page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true })
+    await page.getByRole('button', { name: 'Sort options' }).click()
+    await page.getByRole('button', { name: 'Reset sort', exact: true }).click()
+    await page.getByRole('button', { name: 'Filter options' }).click()
+    await expect(page.getByLabel('Filter Course', { exact: true })).toHaveValue('Alpha')
+    await expect(
+      page.getByLabel('Filter Status', { exact: true }).locator('option:checked'),
+    ).toHaveText('present')
+    await expect(table.locator('tbody tr')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Clear filters' }).click()
     await expect(table.locator('tbody tr')).toHaveCount(3)
-    for (const width of [320, 360, 390, 1280]) {
-      await page.setViewportSize({ width, height: 844 })
-      const heading = await title.boundingBox()
-      const button = await refresh.boundingBox()
-      if (!heading || !button) throw new Error('Student portal heading or refresh is hidden')
-      expect(button.y + button.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        width,
-      )
-    }
-  }
-  await clickAccountAction(page, 'English')
-  await everyColumn(table, 3)
-  await sortFromToolbar(page, { column: 'date' })
-  await expect(table.locator('tbody tr td:nth-child(2)')).toHaveText([
-    '2026-11-12',
-    '2026-11-13',
-    '2026-11-14',
-  ])
-  await page.getByRole('button', { name: 'Filter options' }).click()
-  await page.getByLabel('Add filter').selectOption({ label: 'Course' })
-  await page.getByLabel('Filter Course', { exact: true }).fill('Alpha')
-  await page.getByLabel('Add filter').selectOption({ label: 'Status' })
-  await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'present' })
-  await page.getByRole('button', { name: 'Remove filter Status' }).click()
-  await page.getByLabel('Add filter').selectOption({ label: 'Status' })
-  await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'present' })
-  await expect(table.locator('tbody tr')).toHaveCount(1)
-  await expect(table.locator('tbody')).toContainText('2026-11-12')
-  await page.reload()
-  await expect(table.locator('tbody tr')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Sort options' }).click()
-  await page.getByRole('button', { name: 'Reset sort', exact: true }).click()
-  await page.getByRole('button', { name: 'Filter options' }).click()
-  await expect(page.getByLabel('Filter Course', { exact: true })).toHaveValue('Alpha')
-  await expect(
-    page.getByLabel('Filter Status', { exact: true }).locator('option:checked'),
-  ).toHaveText('present')
-  await expect(table.locator('tbody tr')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Clear filters' }).click()
-  await expect(table.locator('tbody tr')).toHaveCount(3)
-  expect(writes).toEqual([])
-})
+    expect(writes).toEqual([])
+  },
+)
 
 test('multi-sort priority, URL state, and reset', async ({ page }, testInfo) => {
   const { writes } = await syntheticTables(page)

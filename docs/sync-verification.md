@@ -25,6 +25,10 @@ For rollback preserve existing receipt and ledger filters, IndexedDB pending IDs
 
 The [offline browser benchmark](../scripts/performance/README.md#offline-user-journeys) runs against the production Rust image and a disposable database. It checks cold offline entry, a connected but stalled API, and local saves through offline restart and independent server readback. Its per-case timings and failures show where the UI still depends on a response.
 
+Run `bun run verify:offline` for the desktop and phone Playwright regression suite. It uses the built service worker and disconnects Chromium after preparing the appropriate signed-in or public session. Shared cases exercise the same workflow in both configurations. The offline-only cases assert recovery and the visible behavior of features that need a connection. Local writes check the pending UI and saved data, with restart or delivery checks where the workflow calls for them.
+
+`bun run verify:offline:coverage` audits each regular Playwright case and generates `.artifacts/offline-coverage.md`. A new case needs a shared `@offline` check or an entry in [the coverage map](offline-coverage.json) linking its relevant offline behavior to executable checks. The map also identifies applicable production benchmark scenarios. CI runs both browser configurations and retains their reports. Native devices and live providers have separate verification.
+
 Run `npm run verify:release` with the repository Node.js version. To exercise real database delivery, point `TEST_RAILWAY_DATABASE_URL` at a **disposable** Postgres with the Railway and notebook migrations applied. CI creates fresh databases and performs these migrations before testing.
 
 - `npm test -- tests/sync-transport.test.ts tests/grade-sync.test.ts` exercises actual socket transports, SQL transactions, listener recovery and grade receipts.

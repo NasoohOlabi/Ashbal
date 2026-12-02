@@ -267,6 +267,29 @@ function rosterCreate(inCourse) {
   )
 }
 
+function addStudentAndMarkPresent() {
+  return mutation('attendance-add-student-present', 'administrator', ({ value, open }) => {
+    const name = `${value} Learner`
+    const mark = (page) => button(page.getByLabel(`Attendance for ${name}`), 'present')
+    return {
+      async setup(page, verify) {
+        await open(page, `${workspace}&tab=attendance&course=${courseId}`)
+        await button(page, 'Add student').click()
+        await field(page, 'First name').fill(value)
+        await field(page, 'Last name').fill('Learner')
+        await verify(button(page, 'Save student')).toBeEnabled()
+      },
+      submit: (page) => button(page, 'Save student').click(),
+      local: (page, verify) => verify(mark(page)).toHaveAttribute('aria-pressed', 'true'),
+      async read(page, verify) {
+        await open(page, `${workspace}&tab=attendance&course=${courseId}`)
+        await findStudent(page).fill(name)
+        await verify(mark(page)).toHaveAttribute('aria-pressed', 'true')
+      },
+    }
+  })
+}
+
 function enrollmentMutation(id, control, submit, verifyValue, studentName = learner) {
   return mutation(id, 'administrator', ({ open }) => {
     const assert = (page, verify) => verifyValue(verify(control(page)))
@@ -494,6 +517,7 @@ export const scenarios = [
   courseStatus(false),
   rosterCreate(false),
   rosterCreate(true),
+  addStudentAndMarkPresent(),
   studentEditor(
     'roster-edit',
     (page, value) => field(page, 'First name').fill(value),

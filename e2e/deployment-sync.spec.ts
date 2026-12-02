@@ -23,58 +23,64 @@ async function openSignedInHome(
   await expect.poll(() => fixture.connections).toBe(1)
 }
 
-test('a deployment reconnect loads the new signed-in homepage assets', async ({
-  page,
-}, testInfo) => {
-  test.setTimeout(60_000)
-  const fixture = await startDeploymentFixture(directory)
-  try {
-    const mobile = testInfo.project.name === 'mobile'
-    if (mobile) await page.setViewportSize({ width: 320, height: 568 })
-    await openSignedInHome(page, fixture, mobile ? 'ar' : 'en')
-    const app = page.getByRole('button', { name: mobile ? 'الذهاب إلى التطبيق' : 'Go to app' })
-    await expect(app).toBeVisible()
-    fixture.deploy()
-    await expect(page.locator('html')).toHaveAttribute('data-deployment-asset-version', 'two', {
-      timeout: activationTimeout,
-    })
-    await expect(page.locator('meta[name="test-version"]')).toHaveAttribute('content', 'two')
-    await expect(app).toBeVisible()
-  } finally {
-    await fixture.close()
-  }
-})
+test(
+  'a deployment reconnect loads the new signed-in homepage assets',
+  { tag: '@offline' },
+  async ({ page }, testInfo) => {
+    test.setTimeout(60_000)
+    const fixture = await startDeploymentFixture(directory)
+    try {
+      const mobile = testInfo.project.name === 'mobile'
+      if (mobile) await page.setViewportSize({ width: 320, height: 568 })
+      await openSignedInHome(page, fixture, mobile ? 'ar' : 'en')
+      const app = page.getByRole('button', { name: mobile ? 'الذهاب إلى التطبيق' : 'Go to app' })
+      await expect(app).toBeVisible()
+      fixture.deploy()
+      await expect(page.locator('html')).toHaveAttribute('data-deployment-asset-version', 'two', {
+        timeout: activationTimeout,
+      })
+      await expect(page.locator('meta[name="test-version"]')).toHaveAttribute('content', 'two')
+      await expect(app).toBeVisible()
+    } finally {
+      await fixture.close()
+    }
+  },
+)
 
-test('a reconnect to the same worker checks once and keeps the current page', async ({ page }) => {
-  test.setTimeout(60_000)
-  const fixture = await startDeploymentFixture(directory)
-  try {
-    await page.addInitScript(() => {
-      const update = ServiceWorkerRegistration.prototype.update
-      ServiceWorkerRegistration.prototype.update = function () {
-        const { dataset } = document.documentElement
-        dataset.workerChecks = String(Number(dataset.workerChecks ?? 0) + 1)
-        return update.call(this)
-      }
-    })
-    await openSignedInHome(page, fixture)
-    await expect(page.getByRole('button', { name: 'Go to app' })).toBeVisible()
-    const root = page.locator('html')
-    const expectedChecks = String(Number(await root.getAttribute('data-worker-checks')) + 1)
-    fixture.reconnect()
-    await expect(root).toHaveAttribute('data-worker-checks', expectedChecks)
-    await expect(
-      page.waitForEvent('framenavigated', {
-        predicate: (frame) => frame === page.mainFrame(),
-        timeout: 3500,
-      }),
-    ).rejects.toThrow('Timeout')
-    await expect(root).toHaveAttribute('data-worker-checks', expectedChecks)
-    await expect(root).toHaveAttribute('data-deployment-asset-version', 'one')
-  } finally {
-    await fixture.close()
-  }
-})
+test(
+  'a reconnect to the same worker checks once and keeps the current page',
+  { tag: '@offline' },
+  async ({ page }) => {
+    test.setTimeout(60_000)
+    const fixture = await startDeploymentFixture(directory)
+    try {
+      await page.addInitScript(() => {
+        const update = ServiceWorkerRegistration.prototype.update
+        ServiceWorkerRegistration.prototype.update = function () {
+          const { dataset } = document.documentElement
+          dataset.workerChecks = String(Number(dataset.workerChecks ?? 0) + 1)
+          return update.call(this)
+        }
+      })
+      await openSignedInHome(page, fixture)
+      await expect(page.getByRole('button', { name: 'Go to app' })).toBeVisible()
+      const root = page.locator('html')
+      const expectedChecks = String(Number(await root.getAttribute('data-worker-checks')) + 1)
+      fixture.reconnect()
+      await expect(root).toHaveAttribute('data-worker-checks', expectedChecks)
+      await expect(
+        page.waitForEvent('framenavigated', {
+          predicate: (frame) => frame === page.mainFrame(),
+          timeout: 3500,
+        }),
+      ).rejects.toThrow('Timeout')
+      await expect(root).toHaveAttribute('data-worker-checks', expectedChecks)
+      await expect(root).toHaveAttribute('data-deployment-asset-version', 'one')
+    } finally {
+      await fixture.close()
+    }
+  },
+)
 
 test('the anonymous homepage skips the authenticated socket', async ({ page }) => {
   test.setTimeout(60_000)
