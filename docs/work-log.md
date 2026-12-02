@@ -3585,6 +3585,14 @@ The owner asked to register a new arrival while taking attendance. The **Add stu
 
 After integrating the latest `main`, all 24 focused attendance and student search browser checks passed on desktop and emulated mobile.
 
+## 2026-12-02 08:49 Asia/Damascus (UTC+03:00) - Share what student search learns
+
+The owner asked for choices made offline to improve searches for other staff, including on their first visit. The device keeps personal learning available immediately and queues new choices for sync. The private endpoint accepts normalized query digests and selected student IDs from staff. One current choice per account and query limits repeated votes. Expired and withdrawn grants stop contributing. The browser prefetches shared hints and keeps a short offline copy. These hints can promote an existing match while exact names and a staff member's own choices keep priority.
+
+Eight focused browser cases passed across desktop English and 320px Arabic. A choice survived offline reload, produced the same upload after a lost reply, and helped a different signed-in account in a fresh browser. The recipient retained the shared ranking after an offline reload. Both Rust parity cases passed on a disposable migrated Postgres instance. They covered role and origin denial, replay, stale votes and removal of a revoked contributor. The production database requires migration 036 through private Railway access before rollout.
+
+After integrating current `main`, the 22 focused search, notebook, offline attendance and quick registration browser cases passed. The older notebook fixtures now serve the search feedback endpoint while preserving their existing checks.
+
 ## 2026-12-02 09:00 Asia/Damascus (UTC+03:00) - Run the browser suite offline
 
 The owner asked for regular offline tests as well as the production benchmark. The coverage audit accounts for 191 existing browser scenarios. Sixty-eight run in both configurations, and 123 link to offline checks for cached behavior or a connection requirement. Nine offline-only cases cover access, recovery, cached course enrollment and teacher assignments, QR fallback, and connection-dependent pages. The release gate and all three CI browser shards now run the offline suite on desktop and emulated mobile.
@@ -3596,3 +3604,9 @@ The teacher's inactive roster is usable in an already open offline workspace. Re
 The full phone benchmark passed 71 of 153 cases on the small synthetic database. Cold offline and stalled network each passed 25 of 51, and reconnect passed 21 of 51. The report retains individual failures, including the three reproduced Add student and mark Present gaps. The benchmark shared the host with browser verification, so these timings characterize this run.
 
 `bun run verify:release` passed with 169 core tests, 373 regular browser checks and 149 offline browser checks. Eighteen optional core checks and nine regular and five offline browser instances were skipped locally. CI runs the existing real-server checks with disposable PostgreSQL. The delivery PR tracks GitHub validation and Railway rollout.
+
+## 2026-12-02 09:20 Asia/Damascus (UTC+03:00) - Integrate shared search coverage
+
+Merged `main` at `e67d41e` into the offline validation branch after GitHub reported a conflict. Preserved both delivery records and the search endpoint in the offline attendance fixture. The cross-device search regression now runs in both configurations, including offline reload and replay after a lost response.
+
+`bun run verify` passed with 170 core tests and 18 skips. The audit accounts for 192 scenarios, with 69 shared and 123 mapped. All 151 applicable offline checks and 22 focused regular browser checks passed on desktop and emulated phones. Five offline project or database instances were skipped locally. The previous Docker benchmark used the earlier application build.

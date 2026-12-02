@@ -1,11 +1,16 @@
 import type { Page } from '@playwright/test'
 import { makeEvent } from '../shared/ledger'
-import { neonBatchSchema, neonSnapshotSchema, type NeonRosterStudent } from '../shared/neon'
+import {
+  neonBatchSchema,
+  neonSnapshotSchema,
+  type NeonRosterStudent,
+  type NeonSnapshot,
+} from '../shared/neon'
 import { today } from '../src/queryState'
 import { clickAccountAction } from './profileActions'
 import { acceptSyntheticSync } from './syntheticSync'
 
-const userId = '10000000-0000-4000-8000-000000000001'
+const defaultUserId = '10000000-0000-4000-8000-000000000001'
 export const courseId = '40000000-0000-4000-8000-000000000001'
 const course = { id: courseId, name: 'Synthetic course', open: true }
 
@@ -18,12 +23,16 @@ export async function mockSyntheticNotebook(
     includeGroupNames = true,
     courses = [course],
     studentDetails = [],
+    userId = defaultUserId,
+    sharedRoster,
   }: {
     phone?: string | null
     names?: string[]
     role?: 'administrator' | 'teacher'
     includeGroupNames?: boolean
     courses?: (typeof course)[]
+    userId?: string
+    sharedRoster?: Pick<NeonSnapshot, 'students' | 'enrollments'>
     studentDetails?: Pick<
       NeonRosterStudent,
       'firstName' | 'lastName' | 'nameQualifier' | 'birthYear'
@@ -38,24 +47,28 @@ export async function mockSyntheticNotebook(
     canWrite: true,
     expiresAt: null,
   }
-  const students = names.map((name, index) => ({
-    kind: 'student',
-    studentId: crypto.randomUUID(),
-    name,
-    group: 'Retired roster value',
-    groupName: includeGroupNames && index < 2 ? 'الحلقة الأولى' : '',
-    active: true,
-    whatsapp: index === 0 ? phone : null,
-    ...studentDetails[index],
-  }))
-  const enrollments = students.map((student) => ({
-    id: crypto.randomUUID(),
-    courseId,
-    studentId: student.studentId,
-    level: 'Retired enrollment value',
-    practical: null,
-    theory: null,
-  }))
+  const students =
+    sharedRoster?.students ??
+    names.map((name, index) => ({
+      kind: 'student',
+      studentId: crypto.randomUUID(),
+      name,
+      group: 'Retired roster value',
+      groupName: includeGroupNames && index < 2 ? 'الحلقة الأولى' : '',
+      active: true,
+      whatsapp: index === 0 ? phone : null,
+      ...studentDetails[index],
+    }))
+  const enrollments =
+    sharedRoster?.enrollments ??
+    students.map((student) => ({
+      id: crypto.randomUUID(),
+      courseId,
+      studentId: student.studentId,
+      level: 'Retired enrollment value',
+      practical: null,
+      theory: null,
+    }))
   const snapshot = neonSnapshotSchema.parse({
     teacher,
     students,
@@ -119,6 +132,10 @@ export async function mockSyntheticNotebook(
         return route.fulfill({ json: { accounts: [] } })
       case '/api/me':
         return route.fulfill({ json: { account: teacher } })
+      case '/api/student-search':
+        return route.fulfill({
+          json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
+        })
       case '/api/admin':
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
       case '/api/dawn-attendance':
