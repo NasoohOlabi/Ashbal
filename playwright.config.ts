@@ -9,6 +9,7 @@ const port = z.coerce
   .max(65535)
   .parse(process.env.PLAYWRIGHT_PORT ?? 4173)
 const origin = `http://127.0.0.1:${port}`
+const standardSpecs = /(?<!mobile-landscape)\.spec\.ts$/
 
 export default defineConfig({
   testDir: './e2e',
@@ -28,8 +29,26 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'mobile', use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } },
+    {
+      name: 'chromium',
+      testMatch: standardSpecs,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'mobile',
+      testMatch: standardSpecs,
+      use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' },
+    },
+    {
+      name: 'mobile-landscape',
+      testMatch: ['**/mobile-landscape.spec.ts', '**/qr-camera.spec.ts'],
+      grep: /@landscape\b/,
+      use: {
+        ...devices['Pixel 7 landscape'],
+        viewport: { width: 800, height: 360 },
+        screen: { width: 800, height: 360 },
+      },
+    },
   ],
   webServer: {
     command: `bun run preview --mode verification --port ${port} --strictPort`,

@@ -20,7 +20,7 @@ The orchestrator scopes tasks, reviews diffs, runs gates and owns final commits 
 
 Prefer mobile-first, page-oriented navigation: list pages open on saved records, and add/edit, membership and grading actions lead to separate destinations. Keep each page focused, avoid repeated role labels and generic introductory text, and keep the course list's row actions visible on phones.
 
-Use available horizontal space for related controls and panels. Share a row when they fit naturally, then wrap on narrow screens. During UI verification, check wide desktop and narrow phone widths in English and Arabic for stranded controls, wasted rows, and horizontal overflow.
+Use available horizontal space for related controls and panels. Share a row when they fit naturally, then wrap on narrow screens. For UI design, optimization and benchmarking, exercise wide desktop, narrow phone portrait and 800 × 360 Android landscape in English and Arabic. Add or update the affected landscape journey and keep synthetic screenshots using [Halaqa verification](.agents/skills/verify-halaqa/SKILL.md).
 
 Use familiar icon-only buttons by default, including Back and Export. Give each icon button a localized accessible name, a localized tooltip, and a touch target of at least 44 by 44 pixels. Mirror directional icons in right-to-left layouts. Show text inside a button when the owner explicitly asks for it. Keep names visible on links and controls that identify a record or destination.
 

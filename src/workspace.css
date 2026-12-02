@@ -857,12 +857,7 @@
 }
 @media (min-width: 701px) {
   .workspace-rail .profile-panel {
-    left: 0;
-    right: auto;
-  }
-  [dir='rtl'] .workspace-rail .profile-panel {
-    right: 0;
-    left: auto;
+    inset-inline: 0 auto;
   }
 }
 
@@ -1258,6 +1253,10 @@
   gap: 0.5rem;
   margin-block-end: 1.25rem;
 }
+.workspace-page-header:has(> .workspace-page-toolbar) {
+  gap: 1.25rem;
+  margin-block-end: 0.75rem;
+}
 .student-details-overview .workspace-page-header {
   margin-block-end: 0;
 }
@@ -1377,4 +1376,183 @@
 :root[data-theme='dark'] .student-attendance-mark button[aria-pressed='true'] {
   color: var(--dark-excused);
   background: color-mix(in srgb, currentColor 15%, var(--dark-raised));
+}
+
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .workspace,
+  .workspace-loading {
+    --landscape-rail-width: 5rem;
+    --landscape-leading-inset: env(safe-area-inset-left);
+    --landscape-trailing-inset: env(safe-area-inset-right);
+  }
+  :is(.workspace, .workspace-loading):dir(rtl) {
+    --landscape-leading-inset: env(safe-area-inset-right);
+    --landscape-trailing-inset: env(safe-area-inset-left);
+  }
+  .workspace {
+    display: grid;
+    grid-template-columns:
+      calc(var(--landscape-rail-width) + var(--landscape-leading-inset))
+      minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .workspace-rail,
+  .workspace-course-controls {
+    display: contents;
+  }
+  .workspace-brand {
+    grid-area: 1 / 2;
+    grid-template-rows: auto auto;
+    min-width: 0;
+    margin: 0;
+    padding-block: max(4px, env(safe-area-inset-top)) 4px;
+    padding-inline: 12px max(12px, var(--landscape-trailing-inset));
+    background: var(--dark-navigation, #393d28);
+    z-index: 36;
+  }
+  .workspace-brand .ashbal-mark,
+  .workspace-brand .profile-trigger {
+    width: 48px;
+    height: 48px;
+  }
+  .workspace-up {
+    display: inline-flex;
+  }
+  .workspace:has(.workspace-up) .workspace-page-back {
+    display: none;
+  }
+  .workspace-course-switcher {
+    min-width: 0;
+    font-size: 1rem;
+  }
+  .workspace-course-switcher summary {
+    min-height: 48px;
+  }
+  .workspace-course-switcher summary span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .workspace-course-menu {
+    inset-inline-start: 12px;
+    max-height: min(60dvh, calc(100dvh - 8rem - env(safe-area-inset-bottom)));
+  }
+  .workspace-rail .profile-panel {
+    inset-inline: auto 0;
+    max-height: calc(100dvh - 4.5rem - env(safe-area-inset-bottom));
+  }
+  .workspace-rail > nav {
+    grid-area: 1 / 1 / span 2;
+    position: sticky;
+    inset: 0;
+    align-self: start;
+    z-index: 35;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
+    padding-inline: calc(4px + var(--landscape-leading-inset)) 4px;
+    background: var(--dark-navigation, #393d28);
+    border: 0;
+  }
+  .workspace-rail > nav button {
+    flex: none;
+    min-height: 48px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 2px;
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  .workspace-rail > nav button:focus-visible {
+    outline-offset: -3px;
+  }
+  .workspace-rail > nav button.active {
+    box-shadow: inset 3px 0 #d5b85f;
+  }
+  .workspace-rail:dir(rtl) > nav button.active {
+    box-shadow: inset -3px 0 #d5b85f;
+  }
+  .workspace-tab-long,
+  .workspace-identity {
+    display: none;
+  }
+  .workspace-tab-short {
+    display: inline;
+  }
+  .workspace-main {
+    grid-area: 2 / 2;
+    padding-block: 10px max(20px, env(safe-area-inset-bottom));
+    padding-inline: 12px max(12px, var(--landscape-trailing-inset));
+  }
+  .workspace-page-header {
+    margin-block-end: 0.5rem;
+  }
+  .workspace-page-header:has(> .workspace-page-toolbar) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-end: 0.5rem;
+  }
+  .workspace-page-header:has(> .workspace-page-toolbar) .workspace-page-title {
+    flex: 1 1 19rem;
+    width: auto;
+  }
+  .workspace .workspace-page-toolbar select {
+    min-height: 48px;
+  }
+  .workspace-page-title:has(.workspace-page-context > button) {
+    display: flex;
+  }
+  .workspace-page-context {
+    display: flex;
+  }
+  .workspace-count {
+    padding: 0.25rem 0.75rem;
+  }
+  .workspace-count strong {
+    font-size: 1.25rem;
+    line-height: 1.2;
+  }
+  .workspace .panel {
+    padding-block: 0.75rem;
+  }
+  .workspace :is(.role-fields, .role-actions) {
+    gap: 0.75rem;
+  }
+  .workspace :is(.role-editor, .role-section) {
+    margin-block: 0.75rem;
+  }
+  .workspace-loading aside {
+    display: block;
+    flex-basis: calc(var(--landscape-rail-width) + var(--landscape-leading-inset));
+    padding-block: 0.75rem;
+    padding-inline: calc(0.75rem + var(--landscape-leading-inset)) 0.75rem;
+  }
+  .workspace-loading aside .loading-brand,
+  .loading-mobile-nav {
+    display: none;
+  }
+  .workspace-loading main {
+    padding: 0 12px 20px;
+  }
+  .workspace-loading p {
+    min-height: 56px;
+    margin-block-end: 10px;
+  }
+  .ashbal-site .workspace-auth {
+    padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+    padding-left: max(1.5rem, env(safe-area-inset-left));
+    padding-right: max(1.5rem, env(safe-area-inset-right));
+    gap: 0.75rem;
+    justify-content: start;
+  }
 }
