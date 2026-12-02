@@ -1,0 +1,231 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
+import { makeEvent, type LedgerEvent } from '../shared/ledger'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+
+const otherCourseId = '40000000-0000-4000-8000-000000000002'
+const qrSettings = '/?page=app&view=settings&settingsSection=qr-cards'
+const date = '2026-11-26'
+
+async function qrRoster(page: Page, count: number) {
+  const { students, enrollments, teacher } = await mockSyntheticNotebook(page, {
+    names: Array.from({ length: count }, (_, index) =>
+      index % 2 ? `Synthetic Student ${index + 1}` : `طالب تجريبي ${index + 1}`,
+    ),
+  })
+  await page.route('**/api/admin', (route) =>
+    route.fulfill({
+      json: {
+        accounts: [],
+        teachers: [],
+        students: students.map((student, index) => ({
+          ...student,
+          firstName: 'Synthetic',
+          lastName: `Student ${index + 1}`,
+          teacherId: null,
+        })),
+      },
+    }),
+  )
+  const requests: string[][] = []
+  await page.route('**/api/admin/qr-cards/export', (route) => {
+    const { studentIds } = route.request().postDataJSON()
+    requests.push(studentIds)
+    return route.fulfill({
+      json: {
+        cards: students
+          .filter((student) => studentIds.includes(student.studentId))
+          .map(({ studentId, name }) => ({
+            studentId,
+            name,
+            qr: `ABQ1.${Buffer.from(studentId.replaceAll('-', ''), 'hex').toString('base64url')}`,
+            revision: '1',
+          })),
+      },
+    })
+  })
+  return { students, enrollments, teacher, requests }
+}
+
+test('downloads all 514 attendance cards in one 29-page PDF', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { students, enrollments, teacher, requests } = await qrRoster(page, 514)
+  const events = students.map((student, index) =>
+    makeEvent(teacher.name, {
+      kind: 'attendance',
+      studentId: student.studentId,
+      enrollmentId: enrollments[index].id,
+      date,
+      status: 'present',
+    }),
+  )
+  await page.route('**/api/notebook*', (route) =>
+    route.fulfill({
+      json: {
+        students,
+        enrollments,
+        teacher,
+        events,
+        courses: [{ id: courseId, name: 'Synthetic course', open: true }],
+        ...(new URL(route.request().url()).searchParams.get('focusView') === 'register'
+          ? {
+              events: [],
+              focus: {
+                kind: 'register',
+                summary: {
+                  dates: [date],
+                  students: students.map((student) => student.studentId),
+                  enrollments: enrollments.map((entry) => entry.id),
+                  marks: students.map((_, index) => [index, index, [0]]),
+                  notes: [],
+                },
+              },
+            }
+          : {}),
+      },
+    }),
+  )
+  await page.goto(qrSettings)
+  await expect(page.getByText('514 students', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^29 pages/)).toBeVisible()
+  const button = page.getByRole('button', { name: 'Download PDF', exact: true })
+  await expect(button).toHaveCount(1)
+  const downloads: string[] = []
+  page.on('download', (file) => downloads.push(file.suggestedFilename()))
+  let batch = 0
+  await page.route('**/api/admin/qr-cards/export', (route) =>
+    ++batch === 2 ? route.fulfill({ status: 409, json: {} }) : route.fallback(),
+  )
+  await button.click()
+  await expect(page.getByRole('alert')).toContainText('Could not export cards')
+  expect(downloads).toEqual([])
+  requests.length = 0
+  const [file] = await Promise.all([
+    page.waitForEvent('download', { timeout: 100_000 }),
+    button.click(),
+  ])
+  const path = await file.path()
+  const pdf = await readFile(path, 'latin1')
+  expect(pdf).toMatch(/^%PDF-/)
+  expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(29)
+  expect(downloads).toEqual([file.suggestedFilename()])
+  expect(requests.map((ids) => ids.length)).toEqual([250, 250, 14])
+  expect(new Set(requests.flat())).toEqual(new Set(students.map((student) => student.studentId)))
+})
+
+for (const language of ['en', 'ar']) {
+  test(`filters active course students and exports print-shop settings in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const ar = language === 'ar'
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 800 })
+    await page.addInitScript(
+      (locale) => localStorage.setItem('halaqa-language-preference', locale),
+      language,
+    )
+    const { students, enrollments, teacher, requests } = await qrRoster(page, 7)
+    const courses = [
+      { id: courseId, name: 'Synthetic course', open: true },
+      { id: otherCourseId, name: 'Second course', open: true },
+    ]
+    const otherEnrollment = {
+      ...enrollments[3],
+      courseId: otherCourseId,
+      id: crypto.randomUUID(),
+    }
+    const mark = (index: number, status: 'present' | 'absent' | 'excused' | 'early') =>
+      makeEvent(teacher.name, {
+        kind: 'attendance',
+        studentId: students[index].studentId,
+        enrollmentId: enrollments[index].id,
+        date,
+        status,
+      })
+    const reversed = mark(4, 'present')
+    const events: LedgerEvent[] = [
+      mark(0, 'present'),
+      mark(1, 'absent'),
+      mark(2, 'excused'),
+      reversed,
+      makeEvent(teacher.name, {
+        kind: 'reversal',
+        targetId: reversed.id,
+        reason: 'Synthetic undo',
+      }),
+      mark(5, 'early'),
+      makeEvent(teacher.name, {
+        kind: 'attendance',
+        studentId: students[3].studentId,
+        enrollmentId: otherEnrollment.id,
+        date,
+        status: 'present',
+      }),
+    ]
+    await page.route('**/api/notebook*', (route) =>
+      route.fulfill({
+        json: {
+          students,
+          enrollments: [
+            ...enrollments.map((entry, index) => ({ ...entry, active: index !== 5 })),
+            otherEnrollment,
+          ],
+          teacher,
+          courses,
+          events,
+        },
+      }),
+    )
+    await page.goto(qrSettings)
+    const select = (name: string) => page.getByRole('combobox', { name, exact: true })
+    await select(ar ? 'الطلاب' : 'Students').selectOption('course')
+    const course = select(ar ? 'الدورة' : 'Course')
+    await course.selectOption(courseId)
+    const count = (number: number) =>
+      page.getByText(`${number} ${ar ? 'طالب' : number === 1 ? 'student' : 'students'}`, {
+        exact: true,
+      })
+    await expect(count(2)).toBeVisible()
+    const courseStudents = select(ar ? 'طلاب الدورة' : 'Course students')
+    await courseStudents.selectOption('enrolled')
+    await expect(count(6)).toBeVisible()
+    await page.reload()
+    await expect(courseStudents).toHaveValue('enrolled')
+    await courseStudents.selectOption('active')
+    await expect(count(2)).toBeVisible()
+    await course.selectOption(otherCourseId)
+    await expect(count(1)).toBeVisible()
+    await course.selectOption(courseId)
+    await expect(count(2)).toBeVisible()
+    await select(ar ? 'مقاس البطاقة' : 'Card size').selectOption('wallet')
+    await select(ar ? 'الخلفية' : 'Background').selectOption(ar ? 'dark' : 'custom')
+    if (!ar) await page.getByLabel('Custom background color', { exact: true }).fill('#183951')
+    await select(ar ? 'تخطيط PDF' : 'PDF layout').selectOption('card')
+    await page.getByText(ar ? 'خيارات المطبعة' : 'Print shop options', { exact: true }).click()
+    await select(ar ? 'امتداد الخلفية للقص' : 'Bleed').selectOption('3')
+    await expect(
+      page.getByLabel(ar ? 'إظهار علامات القص' : 'Show cut marks', { exact: true }),
+    ).not.toBeChecked()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      page.viewportSize()?.width ?? 0,
+    )
+    await testInfo.attach('Print settings', {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: 'image/png',
+    })
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF', exact: true }).click(),
+    ])
+    const path = await file.path()
+    const pdf = await readFile(path, 'latin1')
+    await testInfo.attach('Synthetic wallet proof with bleed', {
+      path,
+      contentType: 'application/pdf',
+    })
+    expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(2)
+    expect(pdf.match(/\/TrimBox\b/g)).toHaveLength(2)
+    expect(pdf.match(/\/BleedBox\b/g)).toHaveLength(2)
+    expect(requests).toHaveLength(1)
+    expect(new Set(requests[0])).toEqual(new Set([students[0].studentId, students[5].studentId]))
+  })
+}

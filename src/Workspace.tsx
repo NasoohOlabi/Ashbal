@@ -108,8 +108,12 @@ function notebookFocus(
   query: ReturnType<typeof useQueryState>,
   administrator: boolean,
 ): NotebookFocus | undefined {
-  if (administrator && query.view === 'settings' && query.settingsSection === 'qr-cards')
+  if (administrator && query.view === 'settings' && query.settingsSection === 'qr-cards') {
+    if (query.qrScope === 'all') return { kind: 'register' }
+    if (query.qrScope === 'course' && query.qrCourse && query.qrCourseStudents === 'active')
+      return { kind: 'summary', course: query.qrCourse }
     return { kind: 'catalog' }
+  }
   if (query.view === 'history' || (query.view === 'courses' && query.courseView === 'history'))
     return administrator
       ? { kind: 'history', course: query.course, student: query.student, before: query.before }

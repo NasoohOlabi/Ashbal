@@ -1,49 +1,85 @@
-import { useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
+import { projectEvents } from '../shared/ledger'
+import type { neonAdminBoardSchema } from '../shared/neon'
 import { request } from './neon'
+import { QrCardPrintOptions } from './QrCardPrintOptions'
+import { createQrCardPdf } from './qrCardPdf'
+import { defaultQrCardPrintSettings, qrCardLayout, type QrCardPrintSettings } from './qrCardPrint'
 import { setQuery, useQueryState } from './queryState'
-import { createQrCardPdf, qrCardLayout, type QrCardPaper, type QrCardSize } from './qrCardPdf'
+import { useStaffReplica } from './staffReplicaContext'
 
 const cardSchema = z.object({
-  studentId: z.string(),
+  studentId: z.uuid(),
   name: z.string(),
   qr: z.string().regex(/^ABQ1\.[A-Za-z0-9_-]{22}$/),
   revision: z.string(),
 })
 const responseSchema = z.object({ cards: z.array(cardSchema) })
-type Student = { studentId: string; name: string; active: boolean; groupName?: string }
+const exportBatchSize = 250
+type Student = Pick<
+  z.infer<typeof neonAdminBoardSchema>['students'][number],
+  'studentId' | 'active' | 'groupName'
+>
 
 export function QrCards({
   students,
-  courses,
-  enrollments,
   userId,
   ar,
 }: {
   students: Student[]
-  courses: { id: string; name: string }[]
-  enrollments: { studentId: string; courseId: string; active: boolean }[]
   userId: string
   ar: boolean
 }) {
-  const { qrScope: scope, qrGroup: group, qrCourse: course } = useQueryState()
-  const [size, setSize] = useState<QrCardSize>('economy')
-  const [paper, setPaper] = useState<QrCardPaper>('a4')
+  const { qrScope: scope, qrGroup: group, qrCourse, qrCourseStudents } = useQueryState()
+  const ledger = useStaffReplica()
+  const { courses, enrollments, focus, confirmedEvents } = ledger
+  const course = courses.some((item) => item.id === qrCourse) ? qrCourse : ''
+  const [print, setPrint] = useState<QrCardPrintSettings>(defaultQrCardPrintSettings)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const selected = students
-    .filter(
-      (student) =>
-        student.active &&
-        (scope !== 'group' || (group !== '' && student.groupName === group)) &&
-        (scope !== 'course' ||
-          (course !== '' &&
-            enrollments.some(
-              (entry) =>
-                entry.active && entry.courseId === course && entry.studentId === student.studentId,
-            ))),
-    )
-    .map((student) => student.studentId)
+  const pendingExport = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => pendingExport.current?.abort(), [])
+  const ready = scope === 'group' || (ledger.loaded && !ledger.offline && !ledger.invalidSnapshot)
+  const byAttendance = scope === 'all' || (scope === 'course' && qrCourseStudents === 'active')
+  const eligible = useMemo(() => {
+    const ids = new Set<string>()
+    if (!ready || scope === 'group' || (scope === 'course' && !course)) return ids
+    const membership = new Map<string, string>()
+    for (const entry of enrollments) {
+      if (scope === 'course' && entry.courseId !== course) continue
+      if (byAttendance) membership.set(entry.id, entry.studentId)
+      else if (entry.active) ids.add(entry.studentId)
+    }
+    if (byAttendance) {
+      const attendance =
+        focus?.kind === 'summary' || focus?.kind === 'register'
+          ? focus.summary.attendance
+          : projectEvents(confirmedEvents).attendance
+      for (const { value } of attendance) {
+        if (
+          value.status === 'present' &&
+          value.enrollmentId &&
+          membership.get(value.enrollmentId) === value.studentId
+        )
+          ids.add(value.studentId)
+      }
+    }
+    return ids
+  }, [byAttendance, confirmedEvents, course, enrollments, focus, ready, scope])
+  const selected = [
+    ...new Set(
+      students
+        .filter(
+          (student) =>
+            student.active &&
+            (scope === 'group'
+              ? group !== '' && student.groupName === group
+              : eligible.has(student.studentId)),
+        )
+        .map((student) => student.studentId),
+    ),
+  ]
   const groups = [
     ...new Set(
       students
@@ -51,36 +87,53 @@ export function QrCards({
         .filter((value): value is string => Boolean(value)),
     ),
   ].sort()
-  const parts = Math.ceil(selected.length / 250)
-  async function download(part: number) {
+  const { pages } = qrCardLayout(print, selected.length)
+  async function download() {
+    if (pendingExport.current || !ready || !selected.length) return
+    const controller = new AbortController()
+    const { signal } = controller
+    pendingExport.current = controller
     setBusy(true)
     setError('')
     try {
-      const studentIds = selected.slice(part * 250, (part + 1) * 250)
-      const data = responseSchema.parse(
-        await request('/api/admin/qr-cards/export', userId, { studentIds }),
-      )
-      if (
-        data.cards.length !== studentIds.length ||
-        data.cards.some((card) => !studentIds.includes(card.studentId))
-      )
-        throw new Error('Selection changed')
-      const blob = await createQrCardPdf({ cards: data.cards, size, paper, ar })
+      const cards: z.infer<typeof cardSchema>[] = []
+      for (let offset = 0; offset < selected.length; offset += exportBatchSize) {
+        const studentIds = selected.slice(offset, offset + exportBatchSize)
+        const expected = new Set(studentIds)
+        const batch = responseSchema.parse(
+          await request(
+            '/api/admin/qr-cards/export',
+            userId,
+            { studentIds },
+            true,
+            undefined,
+            signal,
+          ),
+        ).cards
+        if (batch.some((card) => !expected.delete(card.studentId)) || expected.size)
+          throw new Error('Selection changed')
+        cards.push(...batch)
+      }
+      signal.throwIfAborted()
+      const blob = await createQrCardPdf({ cards, print, ar, signal })
+      signal.throwIfAborted()
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
       const timestamp = new Date().toISOString().replace('T', '_').replaceAll(':', '-')
-      link.download = `al-bouti-mosque-youth-course-cards-${timestamp}-${part + 1}.pdf`
+      link.download = `al-bouti-mosque-youth-course-cards-${timestamp}.pdf`
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {
-      setError(
-        ar
-          ? 'تعذر تصدير البطاقات. تحقق من اختيار الطلاب وحاول مجدداً.'
-          : 'Could not export cards. Check the selected students and try again.',
-      )
+      if (!signal.aborted)
+        setError(
+          ar
+            ? 'تعذر تصدير البطاقات. تحقق من اختيار الطلاب وحاول مجدداً.'
+            : 'Could not export cards. Check the selected students and try again.',
+        )
     } finally {
-      setBusy(false)
+      pendingExport.current = null
+      if (!signal.aborted) setBusy(false)
     }
   }
   return (
@@ -90,41 +143,27 @@ export function QrCards({
           ? '\u0628\u0637\u0627\u0642\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
           : 'Attendance cards'}
       </h2>
-      <label>
-        {ar ? '\u0627\u0644\u0637\u0644\u0627\u0628' : 'Students'}
-        <select
-          value={scope}
-          onChange={(event) => {
-            const value = event.target.value
-            if (value === 'all' || value === 'group' || value === 'course')
-              setQuery({ qrScope: value === 'all' ? '' : value })
-          }}
-        >
-          <option value="all">
-            {ar
-              ? '\u0643\u0644 \u0627\u0644\u0637\u0644\u0627\u0628 \u0627\u0644\u0646\u0634\u0637\u064a\u0646'
-              : 'All active students'}
-          </option>
-          <option value="course">
-            {ar ? '\u0637\u0644\u0627\u0628 \u062f\u0648\u0631\u0629' : 'Students in a course'}
-          </option>
-          <option value="group">
-            {ar
-              ? '\u0637\u0644\u0627\u0628 \u0645\u062c\u0645\u0648\u0639\u0629'
-              : 'Students in a group'}
-          </option>
-        </select>
-      </label>
-      <div className="flex flex-wrap gap-3">
+      <fieldset disabled={busy} className="flex min-w-0 flex-wrap gap-3">
+        <label className="max-w-full">
+          {ar ? 'الطلاب' : 'Students'}
+          <select
+            value={scope}
+            onChange={(event) => {
+              const value = event.target.value
+              if (value === 'all' || value === 'group' || value === 'course')
+                setQuery({ qrScope: value === 'all' ? '' : value })
+            }}
+          >
+            <option value="all">{ar ? 'كل الطلاب النشطين' : 'All active students'}</option>
+            <option value="course">{ar ? 'طلاب دورة' : 'Students in a course'}</option>
+            <option value="group">{ar ? 'طلاب مجموعة' : 'Students in a group'}</option>
+          </select>
+        </label>
         {scope === 'group' && (
-          <label>
-            {ar ? '\u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0629' : 'Group'}
+          <label className="max-w-full">
+            {ar ? 'المجموعة' : 'Group'}
             <select value={group} onChange={(event) => setQuery({ qrGroup: event.target.value })}>
-              <option value="">
-                {ar
-                  ? '\u0627\u062e\u062a\u0631 \u0645\u062c\u0645\u0648\u0639\u0629'
-                  : 'Choose a group'}
-              </option>
+              <option value="">{ar ? 'اختر مجموعة' : 'Choose a group'}</option>
               {groups.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -134,12 +173,10 @@ export function QrCards({
           </label>
         )}
         {scope === 'course' && (
-          <label>
-            {ar ? '\u0627\u0644\u062f\u0648\u0631\u0629' : 'Course'}
+          <label className="max-w-full">
+            {ar ? 'الدورة' : 'Course'}
             <select value={course} onChange={(event) => setQuery({ qrCourse: event.target.value })}>
-              <option value="">
-                {ar ? '\u0627\u062e\u062a\u0631 \u062f\u0648\u0631\u0629' : 'Choose a course'}
-              </option>
+              <option value="">{ar ? 'اختر دورة' : 'Choose a course'}</option>
               {courses.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -148,64 +185,69 @@ export function QrCards({
             </select>
           </label>
         )}
-      </div>
-      <p>
-        {selected.length} {ar ? '\u0637\u0627\u0644\u0628' : 'students'}
-      </p>
-      <div className="flex flex-wrap gap-3">
-        <label>
-          {ar ? 'مقاس البطاقة' : 'Card size'}
-          <select
-            value={size}
-            onChange={(event) => {
-              const value = event.target.value
-              if (
-                value === 'economy' ||
-                value === 'wallet' ||
-                value === 'compact' ||
-                value === 'large'
-              )
-                setSize(value)
-            }}
-          >
-            <option value="economy">{ar ? 'اقتصادية' : 'Economy'} · 60 × 40 mm</option>
-            <option value="wallet">Wallet · 85.6 × 54 mm</option>
-            <option value="compact">Compact · 76 × 48 mm</option>
-            <option value="large">Large · 100 × 65 mm</option>
-          </select>
-        </label>
-        <label>
-          {ar ? 'تخطيط PDF' : 'PDF layout'}
-          <select
-            value={paper}
-            onChange={(event) => {
-              const value = event.target.value
-              if (value === 'a4' || value === 'letter' || value === 'card') setPaper(value)
-            }}
-          >
-            <option value="a4">A4</option>
-            <option value="letter">Letter</option>
-            <option value="card">{ar ? 'بطاقة في كل صفحة' : 'One card per page'}</option>
-          </select>
-        </label>
-      </div>
-      <p>
-        {qrCardLayout(size, paper, selected.length).pages}{' '}
-        {ar ? 'صفحات. اطبع بالحجم الفعلي 100٪.' : 'pages. Print at actual size / 100%.'}
-      </p>
+        {scope === 'course' && course && (
+          <label className="max-w-full">
+            {ar ? 'طلاب الدورة' : 'Course students'}
+            <select
+              value={qrCourseStudents}
+              onChange={(event) =>
+                setQuery({ qrCourseStudents: event.target.value === 'enrolled' ? 'enrolled' : '' })
+              }
+            >
+              <option value="active">{ar ? 'الطلاب النشطون' : 'Active students'}</option>
+              <option value="enrolled">
+                {ar ? 'كل الطلاب المسجلين' : 'All enrolled students'}
+              </option>
+            </select>
+          </label>
+        )}
+      </fieldset>
+      {(scope === 'all' || (course && byAttendance)) && (
+        <p>
+          {scope === 'all'
+            ? ar
+              ? 'يشمل الطلاب النشطين في السجل ممن سُجّل لهم حضور يوم واحد على الأقل في إحدى الدورات.'
+              : 'Includes students on the active roster with at least one day marked Present in any course.'
+            : ar
+              ? 'يشمل الطلاب النشطين في السجل ممن سُجّل لهم حضور يوم واحد على الأقل في هذه الدورة.'
+              : 'Includes students on the active roster with at least one day marked Present in this course.'}
+        </p>
+      )}
+      {ready ? (
+        <p aria-live="polite">
+          {selected.length} {ar ? 'طالب' : selected.length === 1 ? 'student' : 'students'}
+        </p>
+      ) : ledger.error ? (
+        <p role="alert">
+          {ar
+            ? 'تعذر تحميل سجلات الطلاب. اضغط على تحديث للمحاولة مجدداً.'
+            : 'Could not load student records. Use Refresh to try again.'}
+        </p>
+      ) : (
+        <p role="status">{ar ? 'جارٍ تحميل سجلات الطلاب…' : 'Loading student records…'}</p>
+      )}
+      <fieldset disabled={busy} className="min-w-0">
+        <QrCardPrintOptions value={print} onChange={setPrint} ar={ar} />
+      </fieldset>
+      {ready && (
+        <p>
+          {pages}{' '}
+          {ar
+            ? 'صفحة. اطبع بالحجم الفعلي 100٪.'
+            : `${pages === 1 ? 'page' : 'pages'}. Print at actual size (100%).`}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        {Array.from({ length: parts }, (_, part) => (
-          <button
-            key={part}
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => void download(part)}
-          >
-            {ar ? 'تنزيل PDF' : 'Download PDF'} {parts > 1 ? `${part + 1}/${parts}` : ''}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || !ready || !selected.length}
+          onClick={() => void download()}
+        >
+          {ar ? 'تنزيل PDF' : 'Download PDF'}
+        </button>
+        {busy && <p role="status">{ar ? 'جارٍ إعداد PDF…' : 'Preparing PDF…'}</p>}
       </div>
     </section>
   )
