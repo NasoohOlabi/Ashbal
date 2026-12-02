@@ -1,0 +1,104 @@
+.recording-chart {
+  --recording-present: #166534;
+  --recording-absent: #dc2626;
+  --recording-excused: #1d4ed8;
+  max-width: 100%;
+}
+
+:root[data-theme='dark'] .recording-chart {
+  --recording-present: var(--dark-present);
+  --recording-absent: var(--dark-absent);
+  --recording-excused: #93c5fd;
+}
+
+.recording-chart-day {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.recording-chart-day select {
+  width: auto;
+  max-width: 100%;
+}
+
+.recording-chart-present {
+  background: var(--recording-present);
+}
+
+.recording-chart-absent {
+  background: var(--recording-absent);
+}
+
+.recording-chart-excused {
+  background: var(--recording-excused);
+}
+
+.recording-chart-segment {
+  flex-basis: 0;
+  min-height: 1px;
+}
+
+.recording-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  color: var(--attendance-trend-muted, var(--dark-muted, #696d59));
+}
+
+.recording-chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.recording-chart-swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  flex: none;
+  border-radius: 0.125rem;
+}
+
+.recording-chart-other-day .recording-chart-stamp {
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, #a16207 16%, transparent);
+  padding: 0.125rem 0.25rem;
+}
+
+:root[data-theme='dark'] .recording-chart-other-day .recording-chart-stamp {
+  background: color-mix(in srgb, var(--dark-excused, #efc17e) 28%, transparent);
+}
+
+@media (forced-colors: active) {
+  .recording-chart-present,
+  .recording-chart-absent,
+  .recording-chart-excused {
+    forced-color-adjust: none;
+  }
+
+  .recording-chart-present {
+    background: CanvasText;
+  }
+
+  .recording-chart-absent {
+    background: LinkText;
+  }
+
+  .recording-chart-excused {
+    background: Highlight;
+  }
+
+  .recording-chart-other-day .recording-chart-stamp {
+    outline: 1px solid CanvasText;
+    background: transparent;
+  }
+}

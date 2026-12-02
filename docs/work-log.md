@@ -3686,3 +3686,9 @@ The owner asked to remove the QR screen's summary card, use a small camera flip 
 The owner asked to remove extra text, replace button text with icons and make the camera about 20% shorter. The course and date share a toolbar with the labeled 44 px controls. The viewfinder drops the device label and idle prompt, and the centered portrait preview is about 20% shorter at the same width. Scan results and errors still appear when relevant.
 
 All 12 focused Playwright cases passed. The preview and toolbar fit without scrolling at 320 × 720 in English and Arabic, in light and dark themes. The desktop and phone cases also covered camera switching, pause and resume, ending a session, real decoding of a synthetic QR frame, and the existing vibration feedback. Physical cameras remain unverified. The delivery PR tracks the release gate and exact Railway deployment.
+
+## 2026-12-02 20:41 Asia/Damascus (UTC+03:00) - Show when attendance was recorded
+
+The owner asked to see when effective marks were entered for a course session and identify retrospective entries. Course Summary keeps the current course, opens on its latest recorded session and saves the day selection in the link. One stacked bar per occupied server recording minute shows Present in green, Absent in red and Excused in blue. A timestamp outside the selected Damascus calendar day has a small highlighted date label. The compact notebook summary carries the same effective server minutes as the full ledger.
+
+All 16 Course Summary browser cases passed, including full and compact notebook reads in English and Arabic on desktop and at 320 px. A synthetic PostgreSQL fixture crossed the compact-read threshold with 8,002 events and verified that the native Rust HTTP summary and full ledger agree on the replacement mark and its server recording minute. The register response retained its existing format. Railway rollout and authenticated production behavior are tracked in the delivery PR.
