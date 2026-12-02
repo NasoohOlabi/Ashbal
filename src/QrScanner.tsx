@@ -1,7 +1,17 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
-import { Check, SwitchCamera } from 'lucide-react'
+import {
+  Check,
+  Monitor,
+  Power,
+  RotateCcw,
+  ScanLine,
+  Square,
+  SwitchCamera,
+  Video,
+  type LucideIcon,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { QrCamera } from './QrCamera'
@@ -75,6 +85,31 @@ export function QrScanner({
 export function QrStation() {
   return <Scanner />
 }
+
+function ScannerAction({
+  icon: Icon,
+  label,
+  onClick,
+  primary,
+}: {
+  icon: LucideIcon
+  label: string
+  onClick: () => void
+  primary?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      className={`icon-button size-11 shrink-0 ${primary ? 'primary' : ''}`}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      <Icon size={20} aria-hidden="true" focusable="false" />
+    </button>
+  )
+}
+
 function Scanner({
   course,
   userId,
@@ -313,45 +348,96 @@ function Scanner({
             ? 'اطلب المساعدة من المشرف'
             : 'Ask staff for help'
   const Container = station ? 'main' : 'section'
+  const stop = () => {
+    setActive(false)
+    setResult(null)
+  }
+  const stopLabel = ar ? 'إيقاف' : 'Stop'
+  const resumeLabel = ar ? 'تشغيل الكاميرا' : 'Start camera'
+  const context = info ?? course
   return (
     <Container
       id={station ? 'main-content' : undefined}
       className={station ? 'qr-scanner qr-station' : 'qr-scanner'}
       dir={ar ? 'rtl' : 'ltr'}
     >
-      <header>
-        <h1>
-          {station
-            ? ar
-              ? 'تسجيل الحضور الذاتي'
-              : 'Self-checkout'
-            : ar
-              ? 'ماسح الحضور'
-              : 'Attendance scanner'}
-        </h1>
-        {!station && (
-          <button
-            type="button"
-            className="icon-button size-11 shrink-0"
-            aria-label={flipCameraLabel}
-            title={flipCameraLabel}
-            onClick={() =>
-              setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
-            }
-          >
-            <SwitchCamera size={20} aria-hidden="true" focusable="false" />
-          </button>
-        )}
-      </header>
+      {station ? (
+        <header>
+          <h1>{ar ? 'تسجيل الحضور الذاتي' : 'Self-checkout'}</h1>
+        </header>
+      ) : (
+        <header className="qr-toolbar">
+          <h1 className="sr-only">{ar ? 'ماسح الحضور' : 'Attendance scanner'}</h1>
+          {context && (
+            <p className="qr-session-context">
+              <strong>{context.courseName}</strong> <bdi>{context.date}</bdi>
+            </p>
+          )}
+          <div className="qr-toolbar-actions">
+            {!session && (
+              <>
+                <ScannerAction
+                  primary
+                  icon={ScanLine}
+                  label={ar ? 'بدء المسح' : 'Start scanning'}
+                  onClick={() => void start('handheld')}
+                />
+                <ScannerAction
+                  icon={Monitor}
+                  label={ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout'}
+                  onClick={() => void start('mounted')}
+                />
+              </>
+            )}
+            {(!session || mode === 'handheld') && (
+              <ScannerAction
+                icon={SwitchCamera}
+                label={flipCameraLabel}
+                onClick={() =>
+                  setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
+                }
+              />
+            )}
+            {session && mode === 'handheld' && (
+              <>
+                {active ? (
+                  <ScannerAction icon={Square} label={stopLabel} onClick={stop} />
+                ) : (
+                  info && (
+                    <ScannerAction
+                      primary
+                      icon={Video}
+                      label={resumeLabel}
+                      onClick={() => void resume()}
+                    />
+                  )
+                )}
+                {retryAvailable && !active && (
+                  <ScannerAction
+                    icon={RotateCcw}
+                    label={ar ? 'إعادة المحاولة' : 'Retry'}
+                    onClick={() => pending.current && void send(pending.current, true)}
+                  />
+                )}
+                <ScannerAction
+                  icon={Power}
+                  label={ar ? 'إنهاء الجلسة' : 'End session'}
+                  onClick={() => void end()}
+                />
+              </>
+            )}
+          </div>
+        </header>
+      )}
       {station && !active && (
         <div className="qr-controls">
           <button onClick={() => setLanguage('ar')}>العربية</button>
           <button onClick={() => setLanguage('en')}>English</button>
         </div>
       )}
-      {(info || course) && (
+      {station && info && (
         <p>
-          <strong>{info?.courseName ?? course?.courseName}</strong> · {info?.date ?? course?.date}
+          <strong>{info.courseName}</strong> · {info.date}
         </p>
       )}
       {station && !info && (
@@ -419,61 +505,38 @@ function Scanner({
         {message ||
           (result
             ? `${text}${!station && result.studentName ? ` · ${result.studentName}` : ''}`
-            : ar
-              ? 'اعرض رمز البطاقة أمام الكاميرا'
-              : 'Show your QR code')}
-      </p>
-      <div className="qr-controls">
-        {course && !session && (
-          <>
-            <button className="primary" onClick={() => void start('handheld')}>
-              {ar ? 'بدء المسح' : 'Start scanning'}
-            </button>
-            <button onClick={() => void start('mounted')}>
-              {ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout'}
-            </button>
-          </>
-        )}
-        {!station && mode === 'mounted' && info?.paired && (
-          <p>{ar ? 'المحطة متصلة' : 'Station connected'}</p>
-        )}
-        {pairingCode && (
-          <p>
-            {ar ? 'رمز الإعداد' : 'Setup code'}: <strong>{pairingCode}</strong>
-          </p>
-        )}
-        {info && !pairingCode && !active && (station || mode === 'handheld') && (
-          <button className="primary" onClick={() => void resume()}>
-            {ar ? 'تشغيل الكاميرا' : 'Start camera'}
-          </button>
-        )}
-        {active && (
-          <button
-            onClick={() => {
-              setActive(false)
-              setResult(null)
-            }}
-          >
-            {ar ? 'إيقاف' : 'Stop'}
-          </button>
-        )}
-        {retryAvailable && !active && !station && (
-          <button onClick={() => pending.current && void send(pending.current, true)}>
-            {ar ? 'إعادة المحاولة' : 'Retry'}
-          </button>
-        )}
-        {session && (
-          <button onClick={() => void end()}>
-            {mode === 'mounted'
+            : station
               ? ar
-                ? 'إنهاء المحطة'
-                : 'End station'
-              : ar
-                ? 'إنهاء الجلسة'
-                : 'End session'}
-          </button>
-        )}
-      </div>
+                ? 'اعرض رمز البطاقة أمام الكاميرا'
+                : 'Show your QR code'
+              : '')}
+      </p>
+      {station && info && (
+        <div className="qr-controls">
+          {active ? (
+            <button onClick={stop}>{stopLabel}</button>
+          ) : (
+            <button className="primary" onClick={() => void resume()}>
+              {resumeLabel}
+            </button>
+          )}
+        </div>
+      )}
+      {!station && session && mode === 'mounted' && (
+        <div className="qr-controls">
+          {info?.paired && <p>{ar ? 'المحطة متصلة' : 'Station connected'}</p>}
+          {pairingCode && (
+            <p>
+              {ar ? 'رمز الإعداد' : 'Setup code'}: <strong>{pairingCode}</strong>
+            </p>
+          )}
+          <ScannerAction
+            icon={Power}
+            label={ar ? 'إنهاء المحطة' : 'End station'}
+            onClick={() => void end()}
+          />
+        </div>
+      )}
     </Container>
   )
 }

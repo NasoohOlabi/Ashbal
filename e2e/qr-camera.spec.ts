@@ -121,7 +121,7 @@ async function removeCard(page: Page, status: Locator) {
   await page.locator('body').evaluate((body) => {
     body.dataset.qrFrame = 'clear'
   })
-  await expect(status).toHaveText('Show your QR code', { timeout: 10_000 })
+  await expect(status).toBeEmpty({ timeout: 10_000 })
 }
 
 async function showCard(page: Page) {
@@ -164,6 +164,8 @@ for (const { language, theme } of [
               opening = false
             }
             const canvas = document.createElement('canvas')
+            canvas.width = 300
+            canvas.height = 400
             const context = canvas.getContext('2d')
             const stream = canvas.captureStream()
             const [track] = stream.getVideoTracks()
@@ -214,11 +216,33 @@ for (const { language, theme } of [
     await page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' }).click()
 
     const camera = page.locator('.qr-camera')
-    await expect(camera).toHaveText('Synthetic rear camera')
+    const video = camera.locator('video')
+    const cameraLabel = () =>
+      video.evaluate((element) => {
+        if (element instanceof HTMLVideoElement && element.srcObject instanceof MediaStream) {
+          return element.srcObject.getVideoTracks()[0]?.label
+        }
+      })
+    const stop = page.getByRole('button', { name: ar ? 'إيقاف' : 'Stop', exact: true })
+    const end = page.getByRole('button', { name: ar ? 'إنهاء الجلسة' : 'End session' })
+    await expect.poll(cameraLabel).toBe('Synthetic rear camera')
+    await expect(camera.getByText('Synthetic rear camera')).toBeHidden()
+    await expect(page.locator('.qr-scanner [role="status"]')).toBeEmpty()
+    await expect(stop).toBeEmpty()
+    await expect(end).toBeEmpty()
+    await expect(stop).toBeInViewport({ ratio: 1 })
+    await expect(end).toBeInViewport({ ratio: 1 })
+    const preview = await camera.boundingBox()
+    expect(preview).not.toBeNull()
+    if (preview) expect(preview.height).toBeLessThanOrEqual((preview.width * 4 * 0.8) / 3 + 1)
+    if (testInfo.project.name === 'mobile') {
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      await expect(camera).toBeInViewport({ ratio: 1 })
+    }
     await expect(front.locator('svg')).toBeVisible()
     await front.click()
-    await expect(camera).toHaveText('Synthetic front camera')
-    await expect(camera.locator('video')).toHaveClass('qr-camera-mirrored')
+    await expect.poll(cameraLabel).toBe('Synthetic front camera')
+    await expect(video).toHaveClass('qr-camera-mirrored')
     await expect(rear).toBeInViewport({ ratio: 1 })
     const bounds = await rear.boundingBox()
     expect(bounds?.width).toBeGreaterThanOrEqual(44)
@@ -227,8 +251,8 @@ for (const { language, theme } of [
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true)
     if (testInfo.project.name === 'mobile') {
-      await testInfo.attach('Camera flip button', {
-        body: await rear.screenshot(),
+      await testInfo.attach('Compact QR scanner', {
+        body: await page.screenshot(),
         contentType: 'image/png',
       })
     }
@@ -238,27 +262,24 @@ for (const { language, theme } of [
     } else {
       await rear.press('Space')
     }
-    await expect(camera).toHaveText('Synthetic rear camera')
+    await expect.poll(cameraLabel).toBe('Synthetic rear camera')
     if (testInfo.project.name !== 'mobile') await expect(front).toBeFocused()
-    await expect(camera.locator('video')).not.toHaveClass('qr-camera-mirrored')
+    await expect(video).not.toHaveClass('qr-camera-mirrored')
 
     await page.locator('body').evaluate((body) => body.setAttribute('data-camera-test', 'hold'))
     await front.click()
     await expect(page.locator('body')).toHaveAttribute('data-camera-test', 'opening')
     await rear.click()
     await page.evaluate(() => window.dispatchEvent(new Event('release-test-camera')))
-    await expect
-      .poll(() =>
-        camera.locator('video').evaluate((video) => {
-          if (video instanceof HTMLVideoElement && video.srcObject instanceof MediaStream) {
-            return video.srcObject.getVideoTracks()[0]?.label
-          }
-        }),
-      )
-      .toBe('Synthetic rear camera')
+    await expect.poll(cameraLabel).toBe('Synthetic rear camera')
+    await stop.click()
+    await expect(camera).toHaveCount(0)
+    expect(ended).toBe(0)
+    await page.getByRole('button', { name: ar ? 'تشغيل الكاميرا' : 'Start camera' }).click()
+    await expect.poll(cameraLabel).toBe('Synthetic rear camera')
     expect(sessions).toBe(1)
     expect(ended).toBe(0)
-    await page.getByRole('button', { name: ar ? 'إنهاء الجلسة' : 'End session' }).click()
+    await end.click()
     await expect(camera).toHaveCount(0)
     expect(ended).toBe(1)
   })
