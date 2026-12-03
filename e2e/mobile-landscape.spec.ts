@@ -85,6 +85,21 @@ for (const language of ['en', 'ar'] as const) {
       await chart.scrollIntoViewIfNeeded()
       await capture(page, testInfo, `home-dawn-journey-${language}`)
 
+      const { teacher } = await mockSyntheticNotebook(page)
+      const savedAccount = { userId: teacher.id, name: teacher.name, identifier: '+12025550121' }
+      let selected = false
+      await page.route('**/api/auth/get-session', (route) =>
+        selected ? route.fallback() : route.fulfill({ json: null }),
+      )
+      await page.route('**/api/device-accounts', (route) =>
+        route.fulfill({ json: { accounts: [savedAccount] } }),
+      )
+      await page.route('**/api/device-accounts/switch', (route) => {
+        expect(route.request().method()).toBe('POST')
+        expect(route.request().postDataJSON()).toEqual({ userId: savedAccount.userId })
+        selected = true
+        return route.fulfill({ json: { ok: true } })
+      })
       await page.goto('/?page=app')
       const form = page.locator('form[aria-busy]')
       await expect(form.locator('input[type="tel"]')).toBeVisible()
@@ -96,6 +111,14 @@ for (const language of ['en', 'ar'] as const) {
       await signIn.scrollIntoViewIfNeeded()
       await touchTarget(signIn)
       await capture(page, testInfo, `sign-in-${language}`)
+      const savedSignIn = page.getByRole('button', {
+        name: ar ? /Synthetic User.*تسجيل الدخول/ : /Synthetic User.*Sign in/,
+      })
+      await savedSignIn.scrollIntoViewIfNeeded()
+      await touchTarget(savedSignIn)
+      await capture(page, testInfo, `saved-account-sign-in-${language}`)
+      await savedSignIn.tap()
+      await expect(page.locator('.dashboard-actions')).toBeVisible()
     },
   )
 

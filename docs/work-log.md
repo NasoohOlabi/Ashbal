@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-03 11:31 Asia/Damascus (UTC+03:00) - Make saved accounts easy to sign in with
+
+The sign-in page gives each saved account a full-width button with its name, phone and a localized sign-in action. Selecting it opens the workspace through the existing device session. The password form remains available for another account.
+
+`bun run verify` and the four focused Chromium cases passed. The browser checks covered desktop, phone portrait and English and Arabic Android landscape with synthetic sessions. Authenticated Railway sign-in was outside local verification.
+
 ## 2026-12-02 20:10 Asia/Damascus (UTC+03:00) - Put the father's name in the middle on Attendance
 
 Session follows the Syrian order of given name, father's name and family name, including older roster entries that stored the father's name in parentheses. A birth year still distinguishes students when needed. The displayed full name works in search, and existing full-name search links still work.
