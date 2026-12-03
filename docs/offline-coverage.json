@@ -365,9 +365,11 @@
     ]
   },
   {
-    "reason": "QR scanning, station links and station history require a connection. The offline fallback retains manual attendance and delivers it after reconnect.",
+    "reason": "Prepared mounted stations preserve scans through offline reload. Pairing, station management, review and handheld QR delivery need a connection. The staff notebook also supports manual offline attendance.",
     "tests": [
-      "offline-contracts.spec.ts :: QR attendance degrades to a cached session with manual marking"
+      "offline-contracts.spec.ts :: QR attendance degrades to a cached session with manual marking",
+      "qr-camera.spec.ts :: reopens the mounted station shell offline and bypasses station API routes",
+      "qr-camera.spec.ts :: keeps mounted scans across an offline reload and retries delivery without duplicates"
     ],
     "benchmark": ["qr-scanner", "attendance-present"],
     "cases": [

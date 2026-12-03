@@ -9,7 +9,7 @@ function headerBlock(start, rawHeaders) {
   return lines + '\r\n'
 }
 
-export async function startMeter(listenPort, upstreamPort, networkFault) {
+export async function startMeter(listenPort, upstreamPort, networkFault, dropResponse) {
   const samples = []
   const sockets = new Set()
   let phase = 'setup'
@@ -36,7 +36,7 @@ export async function startMeter(listenPort, upstreamPort, networkFault) {
 
   const server = createServer((request, reply) => {
     const record = sample(request)
-    if (networkFault?.(record, reply)) {
+    if (networkFault?.(record, reply, request.headers)) {
       request.resume()
       return
     }
@@ -56,6 +56,12 @@ export async function startMeter(listenPort, upstreamPort, networkFault) {
             response.rawHeaders,
           ),
         )
+        if (dropResponse?.(record)) {
+          record.responseDropped = true
+          response.on('end', () => reply.destroy())
+          response.resume()
+          return
+        }
         reply.writeHead(response.statusCode, response.rawHeaders)
         response.on('data', (chunk) => (record.received += chunk.length))
         response.on('error', () => reply.destroy())
