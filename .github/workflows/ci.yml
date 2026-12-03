@@ -153,12 +153,16 @@ jobs:
         run: |
           docker cp ashbal-web:/usr/local/bin/ashbal-web "$RUNNER_TEMP/ashbal-web"
           docker cp ashbal-web:/app/dist ./dist
+          docker cp ashbal-web:/app/qr-card-pdf.js "$RUNNER_TEMP/qr-card-pdf.js"
           docker stop ashbal-web
-          export TEST_RUST_SYNC_BINARY="$RUNNER_TEMP/ashbal-web" TEST_RUST_BROWSER_BINARY="$RUNNER_TEMP/ashbal-web"
-          bun run test tests/rust-backend-parity.test.ts tests/sync-transport.test.ts
-          TEST_RUST_WEB_BINARY="$RUNNER_TEMP/ashbal-web" bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           bun x --no-install playwright install --with-deps chromium
+          export TEST_RUST_SYNC_BINARY="$RUNNER_TEMP/ashbal-web" TEST_RUST_BROWSER_BINARY="$RUNNER_TEMP/ashbal-web"
+          export ASHBAL_QR_PDF_RENDERER="$RUNNER_TEMP/qr-card-pdf.js"
+          export ASHBAL_QR_PDF_CHROMIUM="$(node -p "require('playwright').chromium.executablePath()")"
+          export TEST_MCP_QR_PDF=1
+          bun run test tests/rust-backend-parity.test.ts tests/sync-transport.test.ts
+          TEST_RUST_WEB_BINARY="$RUNNER_TEMP/ashbal-web" bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
           bun x --no-install playwright test e2e/workspace-sync.spec.ts e2e/attendance-oauth.spec.ts --project=chromium --trace=off
 
   browser:

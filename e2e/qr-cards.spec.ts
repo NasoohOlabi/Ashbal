@@ -140,6 +140,100 @@ test('downloads all 514 attendance cards in one 29-page PDF', async ({ page }) =
   expect(new Set(requests.flat())).toEqual(new Set(students.map((student) => student.studentId)))
 })
 
+test('exports only explicitly selected attendance cards', async ({ page }, testInfo) => {
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 800 })
+  const { students, requests } = await qrRoster(page, 4)
+  const statusStudents = students.map(({ studentId, name }, index) => ({
+    studentId,
+    displayName: index === 0 ? `${name} (Synthetic qualifier)` : name,
+    active: index !== 3,
+    presentDays: index === 3 ? 0 : 1,
+    cardPrinted: index === 1,
+    hasQrToken: index === 1,
+    inactiveTwinHasCard: index === 0,
+  }))
+  let first = true
+  await page.route('**/api/admin/qr-cards/status', (route) => {
+    if (first) {
+      first = false
+      return route.fulfill({ status: 500, json: {} })
+    }
+    const filter = route.request().postDataJSON()
+    expect(route.request().method()).toBe('POST')
+    expect(filter.language).toBe('en')
+    return route.fulfill({
+      json: {
+        students: statusStudents.filter(
+          (student, index) =>
+            (!filter.courseId || (filter.courseId === courseId && index !== 2)) &&
+            (!filter.activeOnly || student.active) &&
+            (!filter.missingCardOnly || !student.cardPrinted),
+        ),
+      },
+    })
+  })
+  await page.goto(qrSettings)
+  const scope = page.getByRole('combobox', { name: 'Students', exact: true })
+  await scope.selectOption('selection')
+  const download = page.getByRole('button', { name: 'Download PDF', exact: true })
+  await expect(page.getByRole('alert')).toHaveText('Could not load student card status.')
+  await expect(download).toBeDisabled()
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  const student = (index: number) =>
+    page.getByRole('checkbox', { name: statusStudents[index].displayName, exact: true })
+  await expect(student(2)).toBeVisible()
+  await expect(student(3)).toHaveCount(0)
+  await expect(student(0)).not.toBeChecked()
+  await expect(student(0)).toHaveAccessibleDescription(/inactive record with the same name/)
+  await expect(student(1)).toHaveAccessibleDescription('Card marked as printed')
+  await student(0).check()
+  await expect(download).toBeEnabled()
+  await expect(page.getByText('Selected students 1', { exact: true })).toBeVisible()
+
+  const course = page.getByRole('combobox', { name: 'Course', exact: true })
+  await course.selectOption(courseId)
+  await expect(student(2)).toHaveCount(0)
+  await expect(download).toBeDisabled()
+  const missing = page.getByRole('checkbox', { name: 'Missing printed-card flag' })
+  const active = page.getByRole('checkbox', { name: 'Active students only' })
+  await missing.check()
+  await expect(student(0)).toBeVisible()
+  await expect(student(1)).toHaveCount(0)
+  await active.uncheck()
+  await expect(student(3)).toBeDisabled()
+  const selectAll = page.getByRole('button', { name: 'Select all filtered' })
+  await selectAll.click()
+  await expect(student(0)).toBeChecked()
+  await expect(student(3)).not.toBeChecked()
+  await page.getByRole('button', { name: 'Clear selection' }).click()
+  await expect(download).toBeDisabled()
+
+  await page.reload()
+  await expect(scope).toHaveValue('selection')
+  await expect(course).toHaveValue(courseId)
+  await expect(missing).toBeChecked()
+  await expect(active).not.toBeChecked()
+  await missing.uncheck()
+  await selectAll.click()
+  await expect(student(0)).toBeChecked()
+  await student(1).uncheck()
+  await expect(student(3)).not.toBeChecked()
+  await expect(page.getByText(/Printed cards exist for inactive records/)).toBeVisible()
+  await expect(page.getByText('Selected students 1', { exact: true })).toBeVisible()
+  expect(requests).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()?.width ?? 0,
+  )
+  await testInfo.attach('Explicit QR card selection', {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: 'image/png',
+  })
+  const [file] = await Promise.all([page.waitForEvent('download'), download.click()])
+  const pdf = await readFile(await file.path(), 'latin1')
+  expect(printedQrSquares(firstPdfPage(pdf))).toHaveLength(1)
+  expect(requests).toEqual([[students[0].studentId]])
+})
+
 for (const language of ['en', 'ar']) {
   test(`filters active course students and exports print-shop settings in ${language}`, async ({
     page,

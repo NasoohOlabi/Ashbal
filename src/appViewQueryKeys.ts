@@ -19,6 +19,8 @@ export const appViewQueryKeys = [
   'qrGroup',
   'qrCourse',
   'qrCourseStudents',
+  'qrIncludeInactive',
+  'qrMissingCard',
   'group',
   'student',
   'studentStatus',

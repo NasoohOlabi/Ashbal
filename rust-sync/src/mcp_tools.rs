@@ -46,6 +46,7 @@ pub(crate) enum ResponseMapping {
     AttendanceView(Value),
     CourseWorkflow(Value),
     CourseExport(Value),
+    QrCardPdf { ar: bool },
     Invitation,
     Handoff,
 }
@@ -118,6 +119,8 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("get_admin_board", "/api/admin"),
             ("export_course_report", "/mcp/course-report"),
             ("list_student_flags", crate::student_flags::LIST),
+            ("list_qr_card_status", "/api/admin/qr-cards/status"),
+            ("lookup_student_by_qr", "/api/admin/qr-cards/lookup"),
         ]);
     }
     if admin_write(access) {
@@ -140,6 +143,7 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("set_handbook_received", "/api/admin/enrollments/handbook"),
             ("set_student_flag", crate::student_flags::SET),
             ("clear_student_flag", crate::student_flags::CLEAR),
+            ("export_qr_cards", "/api/admin/qr-cards/export"),
         ]);
     }
     result
@@ -283,6 +287,40 @@ pub(crate) fn operation(
     }
     if let Some(operation) = student_flag_operation(name, arguments)? {
         return Ok(operation);
+    }
+    if path.starts_with("/api/admin/qr-cards/") {
+        let mut body = arguments.clone();
+        let response = match name {
+            "export_qr_cards" => {
+                if !body["studentIds"]
+                    .as_array()
+                    .is_some_and(|ids| (1..=200).contains(&ids.len()))
+                {
+                    return Err(());
+                }
+                let language = body.as_object_mut().ok_or(())?.remove("language");
+                let ar = match language.as_ref().map(Value::as_str) {
+                    None | Some(Some("ar")) => true,
+                    Some(Some("en")) => false,
+                    _ => return Err(()),
+                };
+                ResponseMapping::QrCardPdf { ar }
+            }
+            "list_qr_card_status" => {
+                if !arguments["courseId"].as_str().is_some_and(valid_uuid) {
+                    return Err(());
+                }
+                ResponseMapping::Direct
+            }
+            _ => ResponseMapping::Direct,
+        };
+        return Ok(Operation {
+            path,
+            method: "POST",
+            body: Some(body),
+            edit: None,
+            response,
+        });
     }
     if path.starts_with("/mcp/handoff/") {
         if name == "open_password_reset"
@@ -570,6 +608,7 @@ pub(crate) fn map_success(
         }
         ResponseMapping::CourseWorkflow(filter) => crate::mcp_courses::workflow(&value, filter),
         ResponseMapping::CourseExport(_)
+        | ResponseMapping::QrCardPdf { .. }
         | ResponseMapping::Invitation
         | ResponseMapping::Handoff => Ok(value),
         ResponseMapping::Courses => {
@@ -744,6 +783,35 @@ mod tests {
             user_id: "user-1".into(),
             name: "Teacher".into(),
         }
+    }
+
+    #[test]
+    fn qr_cards_require_admin_scope_and_bounded_selection() {
+        let admin = access(Role::Administrator, true, true);
+        let read_only = access(Role::Administrator, true, false);
+        let teacher = access(Role::Teacher, true, true);
+        let id = "01000000-0000-4000-8000-000000000001";
+        let export = json!({"studentIds":[id], "language":"en"});
+        let request = operation(&admin, "export_qr_cards", &export, 2026).unwrap();
+        assert_eq!(request.body.unwrap(), json!({"studentIds":[id]}));
+        assert!(request.response == ResponseMapping::QrCardPdf { ar: false });
+        assert!(operation(&read_only, "export_qr_cards", &export, 2026).is_err());
+        assert!(operation(&admin, "export_qr_cards", &json!({"studentIds":[]}), 2026).is_err());
+        assert!(
+            operation(
+                &admin,
+                "export_qr_cards",
+                &json!({"studentIds":vec![id; 201]}),
+                2026
+            )
+            .is_err()
+        );
+        let course = json!({"courseId":id, "activeOnly":true, "missingCardOnly":true});
+        assert!(operation(&read_only, "list_qr_card_status", &course, 2026).is_ok());
+        assert!(operation(&teacher, "list_qr_card_status", &course, 2026).is_err());
+        let lookup = json!({"qrPayload":"ABQ1.AAAAAAAAAAAAAAAAAAAAAA"});
+        assert!(operation(&read_only, "lookup_student_by_qr", &lookup, 2026).is_ok());
+        assert!(operation(&teacher, "lookup_student_by_qr", &lookup, 2026).is_err());
     }
 
     #[test]

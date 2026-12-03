@@ -71,13 +71,18 @@ export function useQueryState() {
     to: z.iso.date().safeParse(query.get('to')).data ?? today(),
     q: query.get('q') ?? '',
     adminStudentSearch: query.get('adminStudentSearch') ?? '',
-    qrScope: z.enum(['all', 'group', 'course']).catch('all').parse(query.get('qrScope')),
+    qrScope: z
+      .enum(['all', 'group', 'course', 'selection'])
+      .catch('all')
+      .parse(query.get('qrScope')),
     qrGroup: query.get('qrGroup') ?? '',
     qrCourse: z.uuid().safeParse(query.get('qrCourse')).data ?? '',
     qrCourseStudents: z
       .enum(['active', 'enrolled'])
       .catch('active')
       .parse(query.get('qrCourseStudents')),
+    qrIncludeInactive: query.get('qrIncludeInactive') === '1',
+    qrMissingCard: query.get('qrMissingCard') === '1',
     group: query.get('group') ?? '',
     student: query.get('student') ?? '',
     studentScope: z.enum(['all', 'inactive']).safeParse(query.get('studentScope')).data ?? '',
@@ -177,7 +182,15 @@ export function queryHref(values: Record<string, string>) {
     else query.delete(key)
   }
   if (query.get('settingsSection') !== 'qr-cards') {
-    for (const key of ['qrScope', 'qrGroup', 'qrCourse', 'qrCourseStudents']) query.delete(key)
+    for (const key of [
+      'qrScope',
+      'qrGroup',
+      'qrCourse',
+      'qrCourseStudents',
+      'qrIncludeInactive',
+      'qrMissingCard',
+    ])
+      query.delete(key)
   }
   const search = query.toString()
   return window.location.pathname + (search ? `?${search}` : '')

@@ -189,6 +189,60 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `explicit QR card selection fits Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const { students } = await mockSyntheticNotebook(page)
+      await page.addInitScript(
+        (locale) => localStorage.setItem('halaqa-language-preference', locale),
+        language,
+      )
+      await page.route('**/api/admin/qr-cards/status', (route) => {
+        expect(route.request().postDataJSON().language).toBe(language)
+        return route.fulfill({
+          json: {
+            students: students.map((student, index) => ({
+              studentId: student.studentId,
+              displayName: student.name,
+              active: true,
+              presentDays: 1,
+              cardPrinted: index === 1,
+              hasQrToken: index === 1,
+              inactiveTwinHasCard: index === 0,
+            })),
+          },
+        })
+      })
+      await page.goto('/?page=app&view=settings&settingsSection=qr-cards')
+      await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
+      const scope = page.getByRole('combobox', { name: ar ? 'الطلاب' : 'Students', exact: true })
+      await scope.selectOption('selection')
+      const course = page.getByRole('combobox', { name: ar ? 'الدورة' : 'Course', exact: true })
+      await course.scrollIntoViewIfNeeded()
+      await touchTarget(course)
+      await capture(page, testInfo, `qr-card-filters-${language}`)
+      const selectAll = page.getByRole('button', {
+        name: ar ? 'تحديد كل النتائج' : 'Select all filtered',
+      })
+      await selectAll.scrollIntoViewIfNeeded()
+      await touchTarget(selectAll)
+      await selectAll.tap()
+      const student = page.getByRole('checkbox', { name: 'Omar', exact: true })
+      await expect(student).toBeChecked()
+      const row = page.locator('label').filter({ has: student })
+      await row.scrollIntoViewIfNeeded()
+      await touchTarget(row)
+      await row.tap()
+      await expect(student).not.toBeChecked()
+      await capture(page, testInfo, `qr-card-selection-${language}`)
+      const download = page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF' })
+      await download.scrollIntoViewIfNeeded()
+      await touchTarget(download)
+      await expect(download).toBeEnabled()
+    },
+  )
+
+  test(
     `course controls fit a shorter Android landscape window in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

@@ -30,6 +30,103 @@ let peerUserId = ''
 const tokens = z.object({ access_token: z.string(), refresh_token: z.string() })
 const continuation = z.object({ url: z.string() })
 const studentFlagTools = ['list_student_flags', 'set_student_flag', 'clear_student_flag']
+const qrCardTools = ['list_qr_card_status', 'lookup_student_by_qr', 'export_qr_cards']
+
+async function checkQrCards(client: Client, pool: Pool) {
+  const call = (name: string, args: Record<string, unknown>) =>
+    client.callTool({ name, arguments: args })
+  expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(
+    expect.arrayContaining(qrCardTools),
+  )
+  const filters = {
+    courseId,
+    activeOnly: true,
+    minPresentDays: 1,
+    missingCardOnly: true,
+  }
+  const stubQr = `ABQ1.${randomBytes(16).toString('base64url')}`
+  await pool.query(
+    "UPDATE students SET name = (SELECT replace(name, ' ', '') FROM students WHERE id = $1), qr_token = $3 WHERE id = $2",
+    [studentId, peerId, stubQr],
+  )
+  expect(
+    (
+      await call('set_student_flag', {
+        studentIds: [peerId],
+        flag: 'card-printed',
+        present: true,
+      })
+    ).isError,
+  ).not.toBe(true)
+  const list = async () => {
+    const status = await call('list_qr_card_status', filters)
+    expect(status.isError).not.toBe(true)
+    const statusText = z.tuple([z.object({ text: z.string() })]).parse(status.content)[0].text
+    return JSON.parse(statusText)
+  }
+  expect(await list()).toMatchObject({
+    students: [
+      {
+        studentId,
+        active: true,
+        presentDays: 1,
+        cardPrinted: false,
+        hasQrToken: false,
+        inactiveTwinHasCard: true,
+      },
+    ],
+  })
+  expect((await call('list_qr_card_status', { courseId: crypto.randomUUID() })).isError).toBe(true)
+  const printed = { studentIds: [studentId], flag: 'card-printed' }
+  expect((await call('set_student_flag', { ...printed, present: true })).isError).not.toBe(true)
+  expect(await list()).toEqual({ students: [] })
+  expect((await call('set_student_flag', { ...printed, present: false })).isError).not.toBe(true)
+  const unknown = await call('export_qr_cards', { studentIds: [studentId, crypto.randomUUID()] })
+  expect(unknown.isError).toBe(true)
+  expect(JSON.stringify(unknown.content)).toContain('studentIds were not found')
+  expect(
+    (await pool.query('SELECT qr_token FROM students WHERE id = $1', [studentId])).rows,
+  ).toEqual([{ qr_token: null }])
+  expect((await call('lookup_student_by_qr', { qrPayload: studentId })).isError).toBe(true)
+  const stubLookup = await call('lookup_student_by_qr', { qrPayload: stubQr })
+  expect(stubLookup.isError).not.toBe(true)
+  const stubText = z.tuple([z.object({ text: z.string() })]).parse(stubLookup.content)[0].text
+  expect(JSON.parse(stubText)).toMatchObject({
+    studentId: peerId,
+    active: false,
+    cardPrinted: true,
+    hasQrToken: true,
+  })
+
+  if (!process.env.TEST_MCP_QR_PDF) return
+  const exportOnce = async () => {
+    const reply = await call('export_qr_cards', { studentIds: [studentId] })
+    expect(reply.isError).not.toBe(true)
+    const { cards } = z
+      .object({ cards: z.array(z.object({ studentId: z.string(), qrPayload: z.string() })) })
+      .parse(reply.structuredContent)
+    expect(cards.map((card) => card.studentId)).toEqual([studentId])
+    const resource = z
+      .object({ resource: z.object({ mimeType: z.literal('application/pdf'), blob: z.string() }) })
+      .parse(z.array(z.unknown()).parse(reply.content)[1]).resource
+    const pdf = Buffer.from(resource.blob, 'base64').toString('latin1')
+    expect(pdf.startsWith('%PDF-')).toBe(true)
+    expect(pdf.match(/\/Subtype \/Image\b/g)).toHaveLength(1)
+    return cards[0].qrPayload
+  }
+  const payload = await exportOnce()
+  expect(payload).toMatch(/^ABQ1\.[A-Za-z0-9_-]{22}$/)
+  expect(await exportOnce()).toBe(payload)
+  expect(await list()).toMatchObject({
+    students: [{ studentId, hasQrToken: true, cardPrinted: false }],
+  })
+  expect((await pool.query('SELECT qr_token FROM students WHERE id = $1', [peerId])).rows).toEqual([
+    { qr_token: stubQr },
+  ])
+  const lookup = await call('lookup_student_by_qr', { qrPayload: payload })
+  expect(lookup.isError).not.toBe(true)
+  expect(JSON.stringify(lookup.content)).toContain(studentId)
+}
 
 async function checkStudentFlags(client: Client) {
   expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(
@@ -297,7 +394,7 @@ integration(
       expect(tools).not.toContain('get_course_workflow')
       expect(tools).not.toContain('get_notebook_history')
       expect(tools).not.toContain('verify_account_phone')
-      for (const tool of studentFlagTools) expect(tools).not.toContain(tool)
+      for (const tool of [...studentFlagTools, ...qrCardTools]) expect(tools).not.toContain(tool)
       expect((await client.callTool({ name: 'list_student_flags' })).isError).toBe(true)
       const matches = await client.callTool({
         name: 'find_students',
@@ -428,6 +525,7 @@ integration(
       if (process.env.TEST_RUST_WEB_BINARY) {
         await pool.query('UPDATE students SET active = false WHERE id = $1', [peerId])
         await checkStudentFlags(client)
+        await checkQrCards(client, pool)
       }
       const report = await client.callTool({
         name: 'export_course_report',
