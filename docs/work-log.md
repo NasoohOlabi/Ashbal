@@ -3748,3 +3748,11 @@ The owner reported that the fifth date dropped below the chart on a phone. The d
 The five-date regression reproduced two rows before the fix. All 22 focused browser cases passed afterward, including 320 px portrait, desktop, and 800 × 360 Android landscape in English and Arabic. Synthetic screenshots are saved in the Halaqa report. The delivery PR tracks the release checks and Railway verification.
 
 A 30-date Arabic check at 360 px exposed an edge label extending past the card. Visible dates now center above the space for each bar. The 30-date check and all 22 focused cases passed again.
+
+## 2026-12-03 08:09 Asia/Damascus (UTC+03:00) - Sort the Dawn journey by attendance days
+
+The owner spotted a light-green student near the top of the Dawn grid. The grid used arrival order with a fixed spread within each group. The chart and video now rank the students present on each date by their total attendance through that date, highest first. Arrival order and the fixed spread break ties. Dot colors still describe consecutive attendance and returns.
+
+A synthetic fixture reproduced mixed attendance counts in the original layout. The same fixture now puts all five-day attendees first, then three-day, two-day and one-day attendees. A layout check covered all 31 nonempty five-day patterns and verified that absent dots held their prior positions. All 34 focused Chromium cases passed, including the video export and the sorted grid in English and Arabic on desktop, phone portrait and 800 × 360 landscape. The delivery PR tracks Railway verification.
+
+`bun run verify` passed. The local run skipped cases that require a disposable database or a Rust browser server.
