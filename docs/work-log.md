@@ -3749,6 +3749,26 @@ The five-date regression reproduced two rows before the fix. All 22 focused brow
 
 A 30-date Arabic check at 360 px exposed an edge label extending past the card. Visible dates now center above the space for each bar. The 30-date check and all 22 focused cases passed again.
 
+## 2026-12-03 07:41 Asia/Damascus (UTC+03:00) - Animate the Dawn attendance journey on scroll
+
+The owner asked for the homepage attendance dots to animate on scroll. In the baseline phone test, jumping straight to the last date left all seven synthetic dots missing. The same jump reproduced the issue on the deployed homepage with a synthetic response. Desktop playback and both 800 × 360 Android landscape checks passed on the local baseline.
+
+On narrow phones, a date now opens when the center of its grid enters the viewport. The dots move after a short reveal. A jump to a later date leaves the dots at their previous positions during the reveal, then advances them to the new date or their last attendance. Desktop and Android landscape keep the timed sequence. Replay, Stop and reduced-motion stepping remain available.
+
+All 17 focused Chromium cases passed, including phone dot transitions, the Arabic jump to the last date, and English and Arabic Android landscape. Synthetic screenshots are in the Halaqa report. The delivery PR tracks Railway verification. Physical devices were outside the browser checks.
+
+## 2026-12-03 08:09 Asia/Damascus (UTC+03:00) - Sort the Dawn journey by attendance days
+
+The owner spotted a light-green student near the top of the Dawn grid. The grid used arrival order with a fixed spread within each group. The chart and video now rank the students present on each date by their total attendance through that date, highest first. Arrival order and the fixed spread break ties. Dot colors still describe consecutive attendance and returns.
+
+A synthetic fixture reproduced mixed attendance counts in the original layout. The same fixture now puts all five-day attendees first, then three-day, two-day and one-day attendees. A layout check covered all 31 nonempty five-day patterns and verified that absent dots held their prior positions. All 34 focused Chromium cases passed, including the video export and the sorted grid in English and Arabic on desktop, phone portrait and 800 × 360 landscape. The delivery PR tracks Railway verification.
+
+`bun run verify` passed. The local run skipped cases that require a disposable database or a Rust browser server.
+
+At 08:24 Asia/Damascus, the full browser suite passed 414 cases with nine skips. The next release step flagged the new regression's missing offline coverage entry. It now maps to the existing check that an uncached Dawn journey shows an unavailable state offline.
+
+At 08:40 Asia/Damascus, merged the attendance sorting and scroll changes, keeping both work-log entries. All 19 focused browser cases passed, including scroll catch-up, sorting, exports, and Android landscape in both languages. The combined offline coverage audit also passed.
+
 ## 2026-12-03 08:38 Asia/Damascus (UTC+03:00) - Open attendance records by recording time
 
 The owner asked to see the students behind each minute's count and reported that the wrapped recording-time bars filled the phone screen. Course Summary now displays six recording minutes at a time in a compact table. Opening a time reveals each student's name and mark. Longer sessions use the arrows below the table. The session day stays in the link, and recordings made on another day show their actual Damascus date.
