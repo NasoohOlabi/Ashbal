@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { inflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
+import jsQR from 'jsqr'
 import { makeEvent, type LedgerEvent } from '../shared/ledger'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -19,6 +20,10 @@ function printedQrSquares(content: string) {
   return [...content.matchAll(/\n1\. g\n(\S+) (\S+) (\S+) -(\S+) re\nf\n0\. g/g)].map((square) =>
     square.slice(1).map((points) => (Number(points) * 25.4) / 72),
   )
+}
+
+function syntheticQr(studentId: string) {
+  return `ABQ1.${Buffer.from(studentId.replaceAll('-', ''), 'hex').toString('base64url')}`
 }
 
 async function qrRoster(page: Page, count: number) {
@@ -52,7 +57,7 @@ async function qrRoster(page: Page, count: number) {
           .map(({ studentId, name }) => ({
             studentId,
             name,
-            qr: `ABQ1.${Buffer.from(studentId.replaceAll('-', ''), 'hex').toString('base64url')}`,
+            qr: syntheticQr(studentId),
             revision: '1',
           })),
       },
@@ -60,6 +65,76 @@ async function qrRoster(page: Page, count: number) {
   })
   return { students, enrollments, teacher, requests }
 }
+
+test('retries and reopens the student profile QR card with the same code', async ({
+  page,
+}, testInfo) => {
+  const ar = testInfo.project.name === 'mobile'
+  if (ar) {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+  }
+  const { students, requests } = await qrRoster(page, 2)
+  const student = students[0]
+  let first = true
+  await page.route('**/api/admin/qr-cards/export', (route) => {
+    if (!first) return route.fallback()
+    first = false
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ studentIds: [student.studentId] })
+    return route.fulfill({ status: 503, json: {} })
+  })
+
+  await page.goto(
+    `/?page=app&view=student&tab=roster&course=${courseId}&student=${student.studentId}`,
+  )
+  const label = ar ? 'بطاقة رمز الطالب' : 'Student QR card'
+  const open = page.getByRole('button', { name: label, exact: true })
+  const dialog = page.getByRole('dialog', { name: label, exact: true })
+  const code = dialog.getByRole('img', { name: label, exact: true })
+  await expect(open).toBeVisible()
+  expect(first).toBe(true)
+  await open.click()
+  const alert = dialog.getByRole('alert')
+  await expect(
+    alert.getByText(ar ? 'تعذر تحميل البطاقة.' : 'Could not load the card.', { exact: true }),
+  ).toBeVisible()
+  await expect(code).toHaveCount(0)
+  await alert.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry' }).click()
+  await expect(dialog.getByText(student.name, { exact: true })).toBeVisible()
+  await expect(dialog.getByText(students[1].name, { exact: true })).toHaveCount(0)
+
+  const drawnCode = await code.screenshot({ scale: 'css' })
+  const { pixels, width, height } = await page.evaluate(
+    async (dataUrl) => {
+      const image = new Image()
+      image.src = dataUrl
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('QR decoding requires a canvas context')
+      context.drawImage(image, 0, 0)
+      return {
+        pixels: Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data),
+        width: canvas.width,
+        height: canvas.height,
+      }
+    },
+    `data:image/png;base64,${drawnCode.toString('base64')}`,
+  )
+  expect(jsQR(new Uint8ClampedArray(pixels), width, height)?.data).toBe(
+    syntheticQr(student.studentId),
+  )
+  const modules = await code.innerHTML()
+
+  await dialog.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await open.click()
+  await expect(code).toHaveJSProperty('innerHTML', modules)
+  expect(requests).toEqual([[student.studentId], [student.studentId]])
+})
 
 test('downloads all 514 attendance cards in one 29-page PDF', async ({ page }) => {
   test.setTimeout(120_000)

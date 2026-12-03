@@ -28,6 +28,7 @@ Use Base UI and the existing workspace components for interaction. Reuse `src/Wo
 
 ## Validation and safety
 
+- Update `docs/user-journey-sitemap.md` in the same change whenever you add, remove, or change a route, role, workflow, recovery path, or its test coverage. Record the entry point, observable outcome, executable check and any device or provider limit. Reuse an existing journey test when it can prove the new outcome.
 - Use the local development environment, including the local dev container, only for testing and fuzzing when needed.
 - Run `bun run verify` before completing any repository change. For UI changes use `.agents/skills/verify-halaqa/SKILL.md` and the affected feature map. Run `bun run verify:release` before stable promotion/publication. Fix failed checks; document provider checks that cannot run locally.
 - Append events only. Teacher transport permits GET and POST. Corrections reference existing event IDs. Projection uses database sequence order, never device clocks.
