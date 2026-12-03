@@ -3831,4 +3831,4 @@ The owner asked for a station link that stays usable and a record of what each s
 
 The Android landscape screenshot showed that loading older activity could scroll the Close button out of view. The header now stays visible while activity scrolls. A browser assertion checks Close after paging. The original full release run was stopped before completion so the corrected build could be verified. Hosted release checks are tracked in the draft PR.
 
-The corrected Halaqa run passed all 20 focused QR cases. The paging assertion now waits for the final page before comparing the timestamp order. Evidence is under `.artifacts/verification/station-links-sticky-final`.
+The corrected Halaqa run passed all 20 focused QR cases. The paging assertion now waits for the final page before comparing the timestamp order. Evidence is under `.artifacts/verification/station-links-sticky-final`. The offline coverage audit passed all 209 mappings after updating the renamed QR journeys.
