@@ -3859,6 +3859,12 @@ The owner asked for scan results that are easy to see, a stronger vibration and 
 
 `bun run verify` and the focused Halaqa station journeys passed. Synthetic English and Arabic fixtures exercised submitted, already present and ask-staff results on desktop, 320px portrait and 800 × 360 Android landscape. Four mobile cases passed again after enlarging the portrait check and text. A separate scan gave the same receipt and sent one request with vibration and audio unavailable. Synthetic screenshots are in `.artifacts/verification/station-feedback-release`. The PR tracks the release suite and Railway deployment. A physical phone and printed card were unavailable.
 
+## 2026-12-03 22:51 Asia/Damascus (UTC+03:00) - Explain Ashbal's architecture in the README
+
+The owner asked for a shareable repository introduction that explains how nonprofit hosting costs shaped the project. The README now leads with the course and the Rust decision, then explains Socket.IO change signals, offline saves, event history, role checks and Telegram. It illustrates administrator MCP batch work with the QR card workflow and links to the early local Rust and Bun comparison.
+
+GitHub rendered the Markdown with the bilingual heading and course mark. All 21 README targets were checked, including the three public links. `bun run verify` passed with 170 tests and 18 skips. The first release run passed 430 browser cases. The push hook replaced the verification build during that run, and the three affected mobile cases passed twice after the build was restored. The offline suite passed 157 cases and the security checks passed. The delivery PR tracks hosted validation and Railway rollout. The benchmark figures describe a local pilot.
+
 ## 2026-12-03 22:54 Asia/Damascus (UTC+03:00) - Keep mounted QR stations scanning through outages
 
 The owner needs four self-check-in stations for the same account on a flaky H+ connection. An already paired station now saves scans to IndexedDB before showing a local receipt. It restores the queue after an offline reload and sends in order with the same sequence on retry. Revocation, a replacement pairing or a new date keeps stale scans out of the server queue and displays a count for manual follow-up. A confirmed pause preserves pending scans for the same date and pairing.
@@ -3872,3 +3878,5 @@ The opt-in `qr-stations` benchmark drives four Chromium device profiles and two 
 Merged the offline station update into the scan feedback branch. The camera view shows the large receipt for 1.6 seconds after an outcome. The accepted response cues play while the camera is active. Locally queued scans show the waiting receipt, and delivery while the camera is stopped stays silent.
 
 All 45 focused QR and Android landscape browser cases passed, including offline reload and retry after a lost response. The updated station also showed the confirmation with both feedback APIs unavailable. The synthetic screenshots and report are under `.artifacts/verification/station-feedback-offline-integration`. Physical hardware remains unverified.
+
+At 23:26 Asia/Damascus, merged the README update from main and retained both work-log entries. Hosted shard 3 timed out waiting for the replacement service worker on the phone project. The station and offline queue cases passed in that shard. The same worker update case passed five consecutive local phone runs against the verification build. The new head reruns hosted validation.
