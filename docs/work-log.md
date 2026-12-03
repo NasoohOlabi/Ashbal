@@ -3852,3 +3852,9 @@ The owner chose draft C. The station opens with an inactive viewfinder and a set
 `bun run verify` and 41 focused Halaqa browser cases passed with synthetic fixtures in English and Arabic on desktop, 320px phone portrait, and 800 × 360 Android landscape. Six station journeys passed again after keeping the session date together and increasing the setup toggle to 44px. Synthetic setup, paired and scanning captures are in `.artifacts/verification/mounted-station-c-final`. Hosted checks, Railway deployment and physical-camera verification remain pending.
 
 The local release gate passed on `6ba5711` with 433 browser cases and 157 offline cases passing. Fifteen cases were skipped across the two suites. Merging the later Dawn homepage update required retaining both work-log entries.
+
+## 2026-12-03 22:51 Asia/Damascus (UTC+03:00) - Explain Ashbal's architecture in the README
+
+The owner asked for a shareable repository introduction that explains how nonprofit hosting costs shaped the project. The README now leads with the course and the Rust decision, then explains Socket.IO change signals, offline saves, event history, role checks and Telegram. It illustrates administrator MCP batch work with the QR card workflow and links to the early local Rust and Bun comparison.
+
+GitHub rendered the Markdown with the bilingual heading and course mark. All 21 README targets were checked, including the three public links. `bun run verify` passed with 170 tests and 18 skips. The delivery PR tracks the release suite and Railway rollout. The benchmark figures describe a local pilot.
