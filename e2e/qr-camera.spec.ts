@@ -69,13 +69,21 @@ function mockMountedStations() {
         else station.enabled = action.enabled
         return route.fulfill({ json: stationSummary(station) })
       })
+      await page.route(`**${sessionsPath}/*/end`, (route) => {
+        expect(route.request().method()).toBe('POST')
+        const id = new URL(route.request().url()).pathname.split('/').at(-2)
+        const index = stations.findIndex(({ sessionId }) => sessionId === id)
+        if (index < 0) return route.fulfill({ status: 404, json: {} })
+        stations.splice(index, 1)
+        return route.fulfill({ json: { ended: true } })
+      })
     },
     async installDevice(page: Page, stationUrl: URL) {
       let connected: MountedStation | undefined
       const attempts: string[] = []
       await page.route('**/attendance-station/status', (route) =>
         route.fulfill(
-          connected
+          connected && stations.includes(connected)
             ? {
                 json: { ...stationStatus, enabled: connected.enabled, name: connected.name },
               }
@@ -298,6 +306,16 @@ for (const language of ['en', 'ar']) {
       const secondRow = panel.getByRole('listitem', { name: secondName, exact: true })
       const secondQr = secondRow.getByRole('img', { name: qrName, exact: true })
       await expect(secondQr).toBeVisible()
+      const deleteLabel = ar ? 'حذف المحطة' : 'Delete station'
+      const deleteStation = secondRow.getByRole('button', { name: deleteLabel, exact: true })
+      await expect(deleteStation).toHaveAttribute('title', deleteLabel)
+      const deleteTarget = await deleteStation.boundingBox()
+      expect(deleteTarget?.width).toBeGreaterThanOrEqual(44)
+      expect(deleteTarget?.height).toBeGreaterThanOrEqual(44)
+      await testInfo.attach(`station-controls-${language}`, {
+        body: await secondRow.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         await page.evaluate(() => window.innerWidth),
       )
@@ -403,6 +421,15 @@ for (const language of ['en', 'ar']) {
         await station.clock.fastForward(15000)
         await expect(paused(station)).toHaveCount(0)
         await expect(input(station)).toHaveCount(0)
+
+        await page.bringToFront()
+        await deleteStation.click()
+        await expect(secondRow).toHaveCount(0)
+        await expect(enabled(firstRow)).toBeChecked()
+        expect(mounted.stations).toEqual([first])
+        await secondStation.bringToFront()
+        await secondStation.clock.fastForward(15000)
+        await expect(input(secondStation)).toBeVisible()
       } finally {
         await Promise.all([stationContext.close(), secondContext.close()])
       }

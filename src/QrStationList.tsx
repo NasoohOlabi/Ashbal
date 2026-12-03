@@ -1,6 +1,6 @@
 import { Button } from '@base-ui/react/button'
 import { Switch } from '@base-ui/react/switch'
-import { Check, Pencil, Plus, Power, QrCode, X } from 'lucide-react'
+import { Check, Pencil, Plus, QrCode, Trash2, X } from 'lucide-react'
 import QRCode from 'qrcode'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
@@ -109,7 +109,7 @@ function StationRow({
   const cancelLabel = ar ? 'إلغاء' : 'Cancel'
   const switchLabel = ar ? 'تشغيل المحطة' : 'Station enabled'
   const setupLabel = ar ? 'رمز إعداد جديد' : 'New setup QR'
-  const endLabel = ar ? 'إنهاء المحطة' : 'End station'
+  const deleteLabel = ar ? 'حذف المحطة' : 'Delete station'
   const status = station.enabled
     ? station.paired
       ? ar
@@ -177,12 +177,12 @@ function StationRow({
           )}
           <Button
             className={iconButton}
-            aria-label={endLabel}
-            title={endLabel}
+            aria-label={deleteLabel}
+            title={deleteLabel}
             disabled={busy}
             onClick={() => void change({ kind: 'end', sessionId: station.sessionId })}
           >
-            <Power size={18} aria-hidden="true" />
+            <Trash2 size={18} aria-hidden="true" />
           </Button>
         </div>
       </div>
