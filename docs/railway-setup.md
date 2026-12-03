@@ -20,6 +20,12 @@ Update the PWA related application ID, Telegram's `ASHBAL_ORIGIN`, and external 
 
 ### Historical deployment and upgrades
 
+Apply `neon/041-qr-station-review.sql` after 040 through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1`. The current web image requires the review schema. Keep 041 and the saved review records during rollback. Images from before 041 can write Present directly from a station scan. Pause self-checkout before deploying such an image and leave it off until the review workflow is restored.
+
+Apply `neon/040-qr-station-links.sql` through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before merging the reusable station release. The web readiness check requires the link columns and `public.qr_station_activity`. Full private PostgreSQL backups preserve station history. Selective notebook transfers omit station credentials and activity. End restored stations before accepting station traffic from a full archive.
+
+Keep migration 040 and the station cleanup guard when reverting this feature. If a rollback must use an image from before 040, pause the persistent stations and temporarily set their `expires_at` to `'infinity'::timestamptz` over the private connection. Older images prune expired station rows during creation. Once the current runtime is back, expire the temporary windows so enabling a station starts a fresh window. Rotating the server signing secret also invalidates existing station URLs. Staff can open **Station link** to retrieve the regenerated URL.
+
 Apply `neon/039-global-default-course.sql` through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying the global course default. The migration starts with no global choice and can remain in place on rollback. A full PostgreSQL backup preserves the choice. After a selective notebook restore, set it again in **Settings → Courses**.
 
 Apply `neon/038-named-qr-stations.sql` through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying multiple QR stations. Verify the added columns on `public.qr_scan_sessions`. They can stay in place during an application rollback. End mounted stations before a rollback if their paused state must remain enforced by the older image.

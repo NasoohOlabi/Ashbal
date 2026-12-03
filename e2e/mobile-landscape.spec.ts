@@ -240,6 +240,128 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `station link, history and review controls fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await page.addInitScript(
+        (locale) => localStorage.setItem('halaqa-language-preference', locale),
+        language,
+      )
+      const sessionsPath = '/api/attendance/qr/sessions'
+      const station = {
+        sessionId: '4d184490-978f-47dd-ac83-07433ec313f0',
+        name: ar ? 'محطة المدخل الجانبي للقاعة' : 'Side entrance to the main hall',
+        enabled: true,
+        paired: true,
+        ended: false,
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }
+      await page.route(
+        (url) => url.pathname === sessionsPath,
+        (route) => route.fulfill({ json: { stations: [station] } }),
+      )
+      await page.route(`**${sessionsPath}/${station.sessionId}/station`, (route) => {
+        expect(route.request().postDataJSON()).toEqual({ action: 'get_link' })
+        return route.fulfill({ json: { ...station, magicCode: 'L'.repeat(43) } })
+      })
+      await page.route(`**${sessionsPath}/${station.sessionId}/activity`, (route) =>
+        route.fulfill({
+          json: {
+            entries: [
+              {
+                id: '1',
+                at: '2026-12-01T04:30:00.000Z',
+                date: '2026-12-01',
+                kind: 'saved',
+                studentName: ar ? 'أحمد' : 'Omar',
+              },
+            ],
+            nextBefore: null,
+          },
+        }),
+      )
+      const studentName = ar ? 'طالب تجريبي من المجموعة الثانية' : 'Synthetic student in group two'
+      await page.route(`**${sessionsPath}/${station.sessionId}/review`, (route) => {
+        expect(route.request().method()).toBe('GET')
+        return route.fulfill({
+          json: {
+            entries: [{ id: '2', at: '2026-12-01T04:30:00.000Z', date: '2026-12-01', studentName }],
+            nextBefore: null,
+            through: '2',
+            pendingCount: 1,
+          },
+        })
+      })
+      await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+      await page.getByRole('link', { name: 'QR', exact: true }).tap()
+      await page
+        .getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' })
+        .tap()
+      const row = page.getByRole('listitem', { name: station.name, exact: true })
+      const link = row.getByRole('button', {
+        name: ar ? 'رابط المحطة' : 'Station link',
+        exact: true,
+      })
+      const history = row.getByRole('button', {
+        name: ar ? 'نشاط المحطة' : 'Station activity',
+        exact: true,
+      })
+      const reviewLabel = ar ? 'مراجعة الحضور' : 'Review attendance'
+      const reviewTrigger = row.getByRole('button', { name: reviewLabel, exact: true })
+      await link.scrollIntoViewIfNeeded()
+      await touchTarget(link)
+      await touchTarget(history)
+      await touchTarget(reviewTrigger)
+      await capture(page, testInfo, `station-control-row-${language}`)
+      await link.tap()
+      const copy = page.getByRole('button', { name: ar ? 'نسخ رابط المحطة' : 'Copy station link' })
+      await copy.scrollIntoViewIfNeeded()
+      await touchTarget(copy)
+      await capture(page, testInfo, `station-link-dialog-${language}`)
+      await page.keyboard.press('Escape')
+      await history.tap()
+      const activity = page.getByRole('dialog')
+      await expect(activity.getByText(ar ? 'أحمد' : 'Omar', { exact: true })).toBeVisible()
+      const refresh = activity.getByRole('button', {
+        name: ar ? 'تحديث النشاط' : 'Refresh activity',
+      })
+      await touchTarget(refresh)
+      await capture(page, testInfo, `station-history-dialog-${language}`)
+      await page.keyboard.press('Escape')
+      await reviewTrigger.tap()
+      const review = page.getByRole('dialog', { name: reviewLabel })
+      await expect(review.getByText(studentName, { exact: true })).toBeVisible()
+      const approve = review.getByRole('button', { name: ar ? 'موافقة' : 'Approve', exact: true })
+      const reject = review.getByRole('button', { name: ar ? 'رفض' : 'Reject', exact: true })
+      const approveAll = review.getByRole('button', {
+        name: ar ? 'الموافقة على الكل' : 'Approve all',
+        exact: true,
+      })
+      const rejectAll = review.getByRole('button', {
+        name: ar ? 'رفض الكل' : 'Reject all',
+        exact: true,
+      })
+      for (const control of [approve, reject, approveAll, rejectAll]) {
+        await control.scrollIntoViewIfNeeded()
+        await touchTarget(control)
+      }
+      await capture(page, testInfo, `station-review-dialog-${language}`)
+      await rejectAll.tap()
+      const confirm = page.getByRole('button', { name: ar ? 'تأكيد الرفض' : 'Confirm rejection' })
+      await confirm.scrollIntoViewIfNeeded()
+      await touchTarget(confirm)
+      await capture(page, testInfo, `station-review-confirmation-${language}`)
+      const cancel = page.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel', exact: true })
+      await cancel.scrollIntoViewIfNeeded()
+      await touchTarget(cancel)
+      await cancel.tap()
+      await expect(confirm).toBeHidden()
+      await expect(review.getByText(studentName, { exact: true })).toBeVisible()
+    },
+  )
+
+  test(
     `explicit QR card selection fits Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

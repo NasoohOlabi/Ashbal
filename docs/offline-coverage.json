@@ -365,14 +365,16 @@
     ]
   },
   {
-    "reason": "QR scanning and station pairing require an online scanner session. The offline fallback retains manual attendance and delivers it after reconnect.",
+    "reason": "QR scanning, station links and station history require a connection. The offline fallback retains manual attendance and delivers it after reconnect.",
     "tests": [
       "offline-contracts.spec.ts :: QR attendance degrades to a cached session with manual marking"
     ],
     "benchmark": ["qr-scanner", "attendance-present"],
     "cases": [
-      "qr-camera.spec.ts :: pairs named self-checkout stations from their setup QRs in en",
-      "qr-camera.spec.ts :: pairs named self-checkout stations from their setup QRs in ar",
+      "qr-camera.spec.ts :: reuses a station link and reviews station activity in en",
+      "qr-camera.spec.ts :: reuses a station link and reviews station activity in ar",
+      "qr-camera.spec.ts :: approves and rejects individual and bulk station attendance in en",
+      "qr-camera.spec.ts :: approves and rejects individual and bulk station attendance in ar",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en dark",

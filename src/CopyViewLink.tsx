@@ -1,28 +1,11 @@
 import { Check, Link2, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { writeClipboard } from './clipboard'
 import { currentViewLink } from './queryState'
 import { useLanguage } from './useLanguage'
 import './copyViewLink.css'
 
 type CopyState = { kind: 'idle' } | { kind: 'copied' } | { kind: 'manual'; href: string }
-
-function writeClipboard(value: string) {
-  const write = navigator.clipboard?.writeText(value)
-  if (!write) return Promise.reject(new Error('clipboard-unavailable'))
-  return new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error('clipboard-timeout')), 1500)
-    write.then(
-      () => {
-        window.clearTimeout(timer)
-        resolve()
-      },
-      (error: unknown) => {
-        window.clearTimeout(timer)
-        reject(error instanceof Error ? error : new Error('clipboard-failed'))
-      },
-    )
-  })
-}
 
 export function CopyViewLink() {
   const { t } = useLanguage()
