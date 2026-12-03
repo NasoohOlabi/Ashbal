@@ -5,6 +5,7 @@ import {
   Check,
   Monitor,
   Power,
+  QrCode,
   RotateCcw,
   ScanLine,
   Square,
@@ -433,87 +434,237 @@ function Scanner({
             : ar
               ? 'اطلب المساعدة من المشرف'
               : 'Ask staff for help'
-  const Container = station ? 'main' : 'section'
   const stop = () => {
     setActive(false)
     setResult(null)
   }
   const stopLabel = ar ? 'إيقاف' : 'Stop'
   const resumeLabel = ar ? 'تشغيل الكاميرا' : 'Start camera'
-  const context = info ?? course
-  return (
-    <Container
-      id={station ? 'main-content' : undefined}
-      className={station ? 'qr-scanner qr-station' : 'qr-scanner'}
-      dir={ar ? 'rtl' : 'ltr'}
-    >
-      {station ? (
-        <header>
-          <h1>{ar ? 'تسجيل الحضور الذاتي' : 'Self-checkout'}</h1>
-        </header>
-      ) : (
-        <header className="qr-toolbar">
-          <h1 className="sr-only">{ar ? 'ماسح الحضور' : 'Attendance scanner'}</h1>
-          {context && (
-            <p className="qr-session-context">
-              <strong>{context.courseName}</strong> <bdi>{context.date}</bdi>
-            </p>
+  const retryLabel = ar ? 'إعادة المحاولة' : 'Retry'
+  const camera = cameraActive ? (
+    <QrCamera
+      active
+      facing={facing}
+      onCode={scan}
+      onClear={() => {
+        cardRemoved.current = true
+        if (Date.now() >= nextAllowed.current && !pending.current) setResult(null)
+      }}
+      onError={() => {
+        setActive(false)
+        setMessage(
+          ar
+            ? 'تعذر فتح الكاميرا. تحقق من الإذن.'
+            : 'Camera unavailable. Check permission and try again.',
+        )
+      }}
+      onPause={() => {
+        setActive(false)
+        setMessage(ar ? 'استأنف الكاميرا للمتابعة.' : 'Resume the camera to continue.')
+      }}
+    />
+  ) : null
+  if (station) {
+    return (
+      <main id="main-content" className="qr-scanner qr-station" dir={ar ? 'rtl' : 'ltr'}>
+        <header className="qr-station-header">
+          <h1>{ar ? 'الحضور الذاتي' : 'Self check-in'}</h1>
+          {!cameraActive && (
+            <button
+              type="button"
+              lang={ar ? 'en' : 'ar'}
+              onClick={() => setLanguage(ar ? 'en' : 'ar')}
+            >
+              {ar ? 'English' : 'العربية'}
+            </button>
           )}
-          <div className="qr-toolbar-actions">
-            {!session && (
+        </header>
+        <div className="qr-station-layout">
+          <div className="qr-station-view">
+            {camera ?? (
               <>
-                <ScannerAction
-                  primary
-                  icon={ScanLine}
-                  label={ar ? 'بدء المسح' : 'Start scanning'}
-                  onClick={() => void start()}
-                />
-                <ScannerAction
-                  icon={Monitor}
-                  label={ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout'}
-                  pressed={showStations}
-                  onClick={() => setShowStations((current) => !current)}
-                />
+                <h2>{ar ? 'الكاميرا متوقفة' : 'Camera off'}</h2>
+                {!info && !magicCode && (
+                  <p>
+                    {ar ? 'اربط الجهاز لتشغيل الكاميرا.' : 'Pair this device to enable the camera.'}
+                  </p>
+                )}
+                <div className="qr-station-viewfinder" aria-hidden="true">
+                  <span>
+                    <QrCode size={28} />
+                  </span>
+                </div>
               </>
             )}
-            <ScannerAction
-              icon={SwitchCamera}
-              label={flipCameraLabel}
-              onClick={() =>
-                setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
-              }
-            />
-            {session && (
+          </div>
+          <div className="qr-station-actions">
+            {info ? (
+              <p className="qr-station-context">
+                {info.name && (
+                  <>
+                    <strong>
+                      <bdi>{info.name}</bdi>
+                    </strong>{' '}
+                    ·{' '}
+                  </>
+                )}
+                <strong>
+                  <bdi>{info.courseName}</bdi>
+                </strong>{' '}
+                · <bdi>{info.date}</bdi>
+              </p>
+            ) : magicCode ? (
+              <button
+                type="button"
+                className="primary"
+                disabled={pairing}
+                onClick={() => void pair()}
+              >
+                {ar ? 'توصيل المحطة' : 'Connect station'}
+              </button>
+            ) : (
+              <details className="qr-station-setup" open>
+                <summary>{ar ? 'إعداد المحطة' : 'Station setup'}</summary>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void pair()
+                  }}
+                >
+                  <label>
+                    {ar ? 'رمز الإعداد' : 'Setup code'}
+                    <input
+                      dir="ltr"
+                      value={code}
+                      onChange={(event) => setCode(event.target.value.toUpperCase())}
+                      maxLength={10}
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      required
+                    />
+                  </label>
+                  <button type="submit" className="primary" disabled={pairing}>
+                    {ar ? 'ربط الجهاز' : 'Pair device'}
+                  </button>
+                </form>
+              </details>
+            )}
+            {cameraActive && <h2>{ar ? 'اعرض رمز البطاقة أمام الكاميرا' : 'Show your QR code'}</h2>}
+            <p className="qr-station-status" role="status" aria-live="polite">
+              {(paused && (ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused')) ||
+                message ||
+                (result ? text : '')}
+            </p>
+            {info && !paused && (
               <>
                 {active ? (
                   <ScannerAction icon={Square} label={stopLabel} onClick={stop} />
                 ) : (
-                  info && (
-                    <ScannerAction
-                      primary
-                      icon={Video}
-                      label={resumeLabel}
-                      onClick={() => void resume()}
-                    />
-                  )
+                  <>
+                    <span className="qr-station-camera-label">{cameraLabel}</span>
+                    <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
+                      <ToggleGroup
+                        className="qr-camera-options"
+                        aria-label={cameraLabel}
+                        value={[facing]}
+                        onValueChange={([next]) => {
+                          if (next === 'user' || next === 'environment') setFacing(next)
+                        }}
+                      >
+                        <Toggle value="environment">
+                          <Check size={16} aria-hidden="true" />
+                          {ar ? 'خلفية' : 'Rear'}
+                        </Toggle>
+                        <Toggle value="user">
+                          <Check size={16} aria-hidden="true" />
+                          {ar ? 'أمامية' : 'Front'}
+                        </Toggle>
+                      </ToggleGroup>
+                    </DirectionProvider>
+                    <button type="button" className="primary" onClick={() => void resume()}>
+                      {resumeLabel}
+                    </button>
+                  </>
                 )}
-                {retryAvailable && !active && (
+                {retryAvailable && (
                   <ScannerAction
                     icon={RotateCcw}
-                    label={ar ? 'إعادة المحاولة' : 'Retry'}
+                    label={retryLabel}
                     onClick={() => pending.current && void send(pending.current, true)}
                   />
                 )}
-                <ScannerAction
-                  icon={Power}
-                  label={ar ? 'إنهاء الجلسة' : 'End session'}
-                  onClick={() => void end()}
-                />
               </>
             )}
           </div>
-        </header>
-      )}
+        </div>
+      </main>
+    )
+  }
+  const context = info ?? course
+  return (
+    <section className="qr-scanner" dir={ar ? 'rtl' : 'ltr'}>
+      <header className="qr-toolbar">
+        <h1 className="sr-only">{ar ? 'ماسح الحضور' : 'Attendance scanner'}</h1>
+        {context && (
+          <p className="qr-session-context">
+            <strong>{context.courseName}</strong> <bdi>{context.date}</bdi>
+          </p>
+        )}
+        <div className="qr-toolbar-actions">
+          {!session && (
+            <>
+              <ScannerAction
+                primary
+                icon={ScanLine}
+                label={ar ? 'بدء المسح' : 'Start scanning'}
+                onClick={() => void start()}
+              />
+              <ScannerAction
+                icon={Monitor}
+                label={ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout'}
+                pressed={showStations}
+                onClick={() => setShowStations((current) => !current)}
+              />
+            </>
+          )}
+          <ScannerAction
+            icon={SwitchCamera}
+            label={flipCameraLabel}
+            onClick={() =>
+              setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
+            }
+          />
+          {session && (
+            <>
+              {active ? (
+                <ScannerAction icon={Square} label={stopLabel} onClick={stop} />
+              ) : (
+                info && (
+                  <ScannerAction
+                    primary
+                    icon={Video}
+                    label={resumeLabel}
+                    onClick={() => void resume()}
+                  />
+                )
+              )}
+              {retryAvailable && !active && (
+                <ScannerAction
+                  icon={RotateCcw}
+                  label={retryLabel}
+                  onClick={() => pending.current && void send(pending.current, true)}
+                />
+              )}
+              <ScannerAction
+                icon={Power}
+                label={ar ? 'إنهاء الجلسة' : 'End session'}
+                onClick={() => void end()}
+              />
+            </>
+          )}
+        </div>
+      </header>
       {showStations && course && userId && (
         <QrStationList
           key={`${userId}:${course.courseId}:${course.date}`}
@@ -523,131 +674,11 @@ function Scanner({
           ar={ar}
         />
       )}
-      {station && !cameraActive && (
-        <div className="qr-controls">
-          <button onClick={() => setLanguage('ar')}>العربية</button>
-          <button onClick={() => setLanguage('en')}>English</button>
-        </div>
-      )}
-      {station && info && (
-        <p>
-          {info.name && (
-            <>
-              <strong>{info.name}</strong> ·{' '}
-            </>
-          )}
-          <strong>{info.courseName}</strong> · {info.date}
-        </p>
-      )}
-      {station &&
-        !info &&
-        (magicCode ? (
-          <div className="qr-controls">
-            <button
-              type="button"
-              className="primary"
-              disabled={pairing}
-              onClick={() => void pair()}
-            >
-              {ar ? 'توصيل المحطة' : 'Connect station'}
-            </button>
-          </div>
-        ) : (
-          <form
-            className="qr-controls"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void pair()
-            }}
-          >
-            <label>
-              {ar ? 'رمز الإعداد' : 'Setup code'}{' '}
-              <input
-                value={code}
-                onChange={(event) => setCode(event.target.value.toUpperCase())}
-                maxLength={10}
-                autoComplete="off"
-              />
-            </label>
-            <button type="submit" disabled={pairing}>
-              {ar ? 'اقتران' : 'Pair'}
-            </button>
-          </form>
-        ))}
-      {station && info && !active && !paused && (
-        <div className="qr-controls">
-          <span>{cameraLabel}</span>
-          <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
-            <ToggleGroup
-              className="qr-camera-options"
-              aria-label={cameraLabel}
-              value={[facing]}
-              onValueChange={([next]) => {
-                if (next) setFacing(next)
-              }}
-            >
-              <Toggle value="environment">
-                <Check size={16} aria-hidden="true" />
-                {ar ? 'خلفية' : 'Rear'}
-              </Toggle>
-              <Toggle value="user">
-                <Check size={16} aria-hidden="true" />
-                {ar ? 'أمامية' : 'Front'}
-              </Toggle>
-            </ToggleGroup>
-          </DirectionProvider>
-        </div>
-      )}
-      {cameraActive && (
-        <QrCamera
-          active
-          facing={facing}
-          onCode={scan}
-          onClear={() => {
-            cardRemoved.current = true
-            if (Date.now() >= nextAllowed.current && !pending.current) setResult(null)
-          }}
-          onError={() => {
-            setActive(false)
-            setMessage(
-              ar
-                ? 'تعذر فتح الكاميرا. تحقق من الإذن.'
-                : 'Camera unavailable. Check permission and try again.',
-            )
-          }}
-          onPause={() => {
-            setActive(false)
-            setMessage(ar ? 'استأنف الكاميرا للمتابعة.' : 'Resume the camera to continue.')
-          }}
-        />
-      )}
+      {camera}
       <p role="status" aria-live="polite">
-        {(paused && (ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused')) ||
-          message ||
-          (result
-            ? `${text}${!station && result.studentName ? ` · ${result.studentName}` : ''}`
-            : station && info
-              ? ar
-                ? 'اعرض رمز البطاقة أمام الكاميرا'
-                : 'Show your QR code'
-              : '')}
+        {message ||
+          (result ? `${text}${result.studentName ? ` · ${result.studentName}` : ''}` : '')}
       </p>
-      {station && info && !paused && (
-        <div className="qr-controls">
-          {active ? (
-            <button onClick={stop}>{stopLabel}</button>
-          ) : (
-            <button className="primary" onClick={() => void resume()}>
-              {resumeLabel}
-            </button>
-          )}
-          {retryAvailable && (
-            <button onClick={() => pending.current && void send(pending.current, true)}>
-              {ar ? 'إعادة المحاولة' : 'Retry'}
-            </button>
-          )}
-        </div>
-      )}
-    </Container>
+    </section>
   )
 }
