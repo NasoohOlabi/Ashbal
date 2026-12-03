@@ -3748,3 +3748,11 @@ The owner reported that the fifth date dropped below the chart on a phone. The d
 The five-date regression reproduced two rows before the fix. All 22 focused browser cases passed afterward, including 320 px portrait, desktop, and 800 × 360 Android landscape in English and Arabic. Synthetic screenshots are saved in the Halaqa report. The delivery PR tracks the release checks and Railway verification.
 
 A 30-date Arabic check at 360 px exposed an edge label extending past the card. Visible dates now center above the space for each bar. The 30-date check and all 22 focused cases passed again.
+
+## 2026-12-03 07:41 Asia/Damascus (UTC+03:00) - Animate the Dawn attendance journey on scroll
+
+The owner asked for the homepage attendance dots to animate on scroll. In the baseline phone test, jumping straight to the last date left all seven synthetic dots missing. The same jump reproduced the issue on the deployed homepage with a synthetic response. Desktop playback and both 800 × 360 Android landscape checks passed on the local baseline.
+
+On narrow phones, a date now opens when the center of its grid enters the viewport. The dots move after a short reveal. A jump to a later date leaves the dots at their previous positions during the reveal, then advances them to the new date or their last attendance. Desktop and Android landscape keep the timed sequence. Replay, Stop and reduced-motion stepping remain available.
+
+All 17 focused Chromium cases passed, including phone dot transitions, the Arabic jump to the last date, and English and Arabic Android landscape. Synthetic screenshots are in the Halaqa report. The delivery PR tracks Railway verification. Physical devices were outside the browser checks.

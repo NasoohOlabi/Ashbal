@@ -417,13 +417,42 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   const secondStation = card.locator('[data-journey-station="1"]')
   const lastStation = card.locator('[data-journey-station="2"]')
   await expect(lastStation).toHaveAttribute('data-open', 'false')
-  await firstStation.locator('rect').scrollIntoViewIfNeeded()
+  if (testInfo.project.name === 'mobile') {
+    await firstStation
+      .locator('rect')
+      .evaluate((platform) => platform.scrollIntoView({ block: 'end', behavior: 'instant' }))
+    await expect(dots.and(card.locator('[data-status="first"][data-stop="0"]'))).toHaveCount(7)
+    await expect(secondStation).toHaveAttribute('data-open', 'false')
+    await secondStation
+      .locator('rect')
+      .evaluate((platform) => platform.scrollIntoView({ block: 'end', behavior: 'instant' }))
+  } else {
+    await firstStation.locator('rect').scrollIntoViewIfNeeded()
+  }
   await expect(secondStation).toHaveAttribute('data-open', 'true')
   await expect(dots.and(card.locator('[data-stop="1"]'))).toHaveCount(0)
-  if (testInfo.project.name === 'mobile')
-    await secondStation.locator('rect').scrollIntoViewIfNeeded()
+  if (testInfo.project.name === 'mobile') {
+    const arriving = dots.and(card.locator('[data-stop="1"]'))
+    await expect
+      .poll(() =>
+        arriving
+          .first()
+          .evaluate((dot) =>
+            dot
+              .getAnimations()
+              .some(
+                (animation) =>
+                  animation instanceof CSSTransition &&
+                  animation.transitionProperty === 'transform',
+              ),
+          ),
+      )
+      .toBe(true)
+    await expect(arriving).toHaveCount(7)
+    await expect(lastStation).toHaveAttribute('data-open', 'false')
+    await lastStation.locator('rect').scrollIntoViewIfNeeded()
+  }
   await expect(lastStation).toHaveAttribute('data-open', 'true', { timeout: 15_000 })
-  if (testInfo.project.name === 'mobile') await lastStation.locator('rect').scrollIntoViewIfNeeded()
   await expect(dots.and(card.locator('[data-status="streak"]'))).toHaveCount(3)
   await expect(dots.and(card.locator('[data-status="held"][data-stop="0"]'))).toHaveCount(2)
   await expect(dots.and(card.locator('[data-status="held"][data-stop="1"]'))).toHaveCount(2)
@@ -457,6 +486,31 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   await expect(lastStation).toHaveAttribute('data-open', 'false')
 })
 
+test('phone attendance journey catches up when a scroll skips earlier dates', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'The phone timeline scrolls between dates.')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: dawnJourney }),
+  )
+  await page.goto('/')
+  await clickAccountAction(page, 'العربية')
+  const card = page.locator(journeySelector)
+  const first = card.locator('[data-journey-station="0"] rect')
+  const last = card.locator('[data-journey-station="2"] rect')
+  await last.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect(first).not.toBeInViewport()
+  await expect(last).toBeInViewport()
+  await expect(card.locator('[data-journey-station="2"]')).toHaveAttribute('data-open', 'true')
+  await expect(card.locator('[data-journey-dot][data-stop="1"]')).toHaveCount(0)
+  await expect(card.locator('[data-journey-dot][data-stop="2"]')).toHaveCount(7)
+  await expect(card.getByRole('button', { name: 'إعادة تشغيل مسار الحضور' })).toBeVisible()
+  await first.scrollIntoViewIfNeeded()
+  await expect(card.locator('[data-journey-dot][data-status="held"][data-stop="0"]')).toHaveCount(2)
+  await card.screenshot({ path: testInfo.outputPath('dawn-scroll-arabic.png') })
+})
+
 test('reduced motion steps the attendance journey without automatic playback', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('**/api/public/dawn-attendance-journey', (route) =>
@@ -467,6 +521,7 @@ test('reduced motion steps the attendance journey without automatic playback', a
   const next = card.getByRole('button', { name: 'Next attendance date' })
   const totals = card.locator('[data-journey-station][data-open="true"] .dawn-journey-count')
   const losses = card.locator('.dawn-journey-loss')
+  await card.locator('[data-journey-station="0"] rect').scrollIntoViewIfNeeded()
   await expect(totals).toHaveText(['7 present'])
   await expect(losses).toHaveCount(0)
   await next.click()

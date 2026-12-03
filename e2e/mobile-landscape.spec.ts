@@ -34,12 +34,29 @@ for (const language of ['en', 'ar'] as const) {
       await page.route('**/api/device-accounts', (route) =>
         route.fulfill({ json: { accounts: [] } }),
       )
+      await page.route('**/api/public/dawn-attendance-journey', (route) =>
+        route.fulfill({ json: { dates: ['2026-11-06', '2026-11-07'], patterns: { '11': 9 } } }),
+      )
       await page.goto('/')
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       if (ar) await clickAccountAction(page, 'العربية')
       await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
       await page.evaluate(() => scrollTo(0, 0))
       await capture(page, testInfo, `home-${language}`)
+
+      const journey = page.locator('[data-dawn-attendance-journey]')
+      const chart = journey.locator('[data-journey-orientation="horizontal"]')
+      await expect(chart).toHaveAttribute('data-playback', 'idle')
+      await chart.locator('[data-journey-station="0"] rect').scrollIntoViewIfNeeded()
+      await expect(chart.locator('[data-journey-dot][data-stop="1"]')).toHaveCount(9)
+      await expect(chart).toHaveAttribute('data-playback', 'complete')
+      const [first, second] = await chart
+        .locator('.dawn-journey-platform')
+        .evaluateAll((platforms) => platforms.map((platform) => platform.getBoundingClientRect().x))
+      expect(ar ? first > second : first < second).toBe(true)
+      await chart.scrollIntoViewIfNeeded()
+      await capture(page, testInfo, `home-dawn-journey-${language}`)
+
       await page.goto('/?page=app')
       const form = page.locator('form[aria-busy]')
       await expect(form.locator('input[type="tel"]')).toBeVisible()
