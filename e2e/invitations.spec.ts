@@ -3,6 +3,7 @@ import { expectMobileBack } from './headerLayout'
 import { expect, test, type Page } from '@playwright/test'
 test.use({ trace: 'off' })
 const adminId = '10000000-0000-4000-8000-000000000001'
+const code = 'SyntheticInviteABCDEFGHIJKLMNOPQ'
 async function mockAuth(page: Page, id: string) {
   await page.route('**/api/auth/**', async (route) => {
     const now = new Date().toISOString()
@@ -29,6 +30,78 @@ async function mockAuth(page: Page, id: string) {
     })
   })
 }
+
+test('administrator confirms a new invitation link for an existing invited account', async ({
+  page,
+  baseURL,
+}) => {
+  const authUserId = '10000000-0000-4000-8000-000000000002'
+  const teacherId = '20000000-0000-4000-8000-000000000002'
+  const phone = '+12025550101'
+  let reissues = 0
+  await mockAuth(page, adminId)
+  await page.route('**/api/me', (route) =>
+    route.fulfill({
+      json: {
+        account: {
+          role: 'administrator',
+          id: adminId,
+          name: 'Synthetic Admin',
+          canRead: true,
+          canWrite: true,
+          expiresAt: null,
+        },
+      },
+    }),
+  )
+  await page.route('**/api/admin', (route) =>
+    route.fulfill({
+      json: {
+        accounts: [
+          {
+            authUserId,
+            teacherId,
+            studentId: null,
+            name: 'Ava',
+            verifiedPhone: phone,
+            role: 'teacher',
+            active: true,
+            invited: true,
+            expiresAt: null,
+          },
+        ],
+        teachers: [],
+        students: [],
+      },
+    }),
+  )
+  await page.route('**/api/admin/accounts/reissue-invitation', (route) => {
+    reissues++
+    expect(route.request().postDataJSON()).toEqual({ authUserId })
+    return route.fulfill({
+      json: { invitations: [{ firstName: 'Ava', lastName: '', role: 'teacher', phone, code }] },
+    })
+  })
+  await page.goto(`/?page=app&view=settings&account=${authUserId}`)
+  const label = 'Create a new invitation link'
+  const reissue = page.getByRole('button', { name: label })
+  await reissue.click()
+  const dialog = page.getByRole('alertdialog', { name: label })
+  await expect(dialog).toContainText('removes their password')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(reissues).toBe(0)
+  await reissue.click()
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  const message = page.getByRole('textbox', { name: 'Ava', exact: true })
+  await expect(message).toHaveValue(
+    `Use this link to sign in to your Al-Bouti Mosque Youth Course account.\n${baseURL}/?page=app#invite=${code}`,
+  )
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(message).toHaveCount(0)
+  expect(reissues).toBe(1)
+})
+
 test('administrator creates one invitation and can safely retry it', async ({
   page,
   baseURL,
@@ -74,7 +147,7 @@ test('administrator creates one invitation and can safely retry it', async ({
           invitations: [
             {
               ...person,
-              temporaryPassword: 'Synthetic-password-1',
+              code,
             },
           ],
         },
@@ -164,7 +237,7 @@ test('administrator creates one invitation and can safely retry it', async ({
   })
   await clickAccountAction(page, 'العربية')
   const arabicCopy = page.getByRole('button', { name: 'نسخ الرسالة' })
-  expect(await invitation.inputValue()).toContain('عند أول دخول، اختر كلمة مرور خاصة بك.')
+  expect(await invitation.inputValue()).toContain('استخدم هذا الرابط للدخول إلى حسابك')
   await arabicCopy.click()
   await expect(page.getByRole('status').filter({ hasText: 'انسخها يدوياً' })).toBeVisible()
   await expect(invitation).toBeFocused()
@@ -185,10 +258,10 @@ test('administrator creates one invitation and can safely retry it', async ({
   await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, 'writeText'))
   await clickAccountAction(page, 'English')
   const message = await invitation.inputValue()
-  expect(message).toContain('Synthetic-password-1')
-  expect(message).toContain('On your first sign-in, choose a personal password.')
-  expect(message).toContain(person.phone)
-  expect(message.split('\n')).toContain(`${baseURL}/?page=app`)
+  expect(message.split('\n')).toEqual([
+    'Use this link to sign in to your Al-Bouti Mosque Youth Course account.',
+    `${baseURL}/?page=app#invite=${code}`,
+  ])
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const readClipboard = () =>
     page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'))
@@ -252,7 +325,7 @@ test('student invitations request the missing name details before creating an ac
           { ...person, phoneConfirmed: true, fatherName: 'Parent', birthYear: 2005 },
         ])
         return route.fulfill({
-          json: { invitations: [{ ...person, temporaryPassword: 'Synthetic-password-1' }] },
+          json: { invitations: [{ ...person, code }] },
         })
       }
       case '/api/admin':
@@ -295,8 +368,7 @@ for (const language of ['en', 'ar']) {
     )
     await mockAuth(page, adminId)
     const requestId = crypto.randomUUID()
-    const temporaryPassword = crypto.randomUUID()
-    const otherPassword = crypto.randomUUID()
+    const otherCode = 'SyntheticInviteQRSTUVWXYZabcdefg'
     let reveals = 0
     const unrelatedReads: string[] = []
     page.on('request', (request) => {
@@ -330,14 +402,14 @@ for (const language of ['en', 'ar']) {
               lastName: 'Example',
               role: 'teacher',
               phone: '+12025550103',
-              temporaryPassword,
+              code,
             },
             {
               firstName: 'Sam',
               lastName: 'Example',
               role: 'student',
               phone: '+12025550104',
-              temporaryPassword: otherPassword,
+              code: otherCode,
             },
           ],
         },
@@ -357,13 +429,13 @@ for (const language of ['en', 'ar']) {
     const message = page.getByRole('textbox', { name: 'Ava Example' })
     await expect(message).toBeVisible()
     const value = await message.inputValue()
-    expect(value).toContain(temporaryPassword)
-    expect(value).not.toContain(otherPassword)
-    expect(value).toContain('+12025550103')
-    expect(value.split('\n')).toContain(`${baseURL}/?page=app`)
+    expect(value).not.toContain(otherCode)
+    expect(value).not.toContain('+12025550103')
+    expect(value).not.toContain('Ava Example')
+    expect(value.split('\n')).toContain(`${baseURL}/?page=app#invite=${code}`)
     const otherMessage = await page.getByRole('textbox', { name: 'Sam Example' }).inputValue()
-    expect(otherMessage).toContain('+12025550104')
-    expect(otherMessage.split('\n')).toContain(`${baseURL}/?page=app`)
+    expect(otherMessage).not.toContain('+12025550104')
+    expect(otherMessage.split('\n')).toContain(`${baseURL}/?page=app#invite=${otherCode}`)
     await expect(message).toHaveCSS('direction', language === 'ar' ? 'rtl' : 'ltr')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
@@ -383,7 +455,7 @@ for (const language of ['en', 'ar']) {
           [JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href].some(
             (text) => text.includes(secret),
           ),
-        temporaryPassword,
+        code,
       ),
     ).toBe(false)
     expect(reveals).toBe(1)

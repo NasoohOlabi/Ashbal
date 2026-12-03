@@ -220,7 +220,7 @@ fn snapshot_queries(
 pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
     // The workbook seeder reserves this teacher row for events with no recorded instructor.
     let workbook_import_author = "f496b5a5-6fd8-4c21-8c1b-7301e27b6f79";
-    let mut accounts = tx.query("SELECT jsonb_build_object('authUserId',u.id::text,'profileName',u.name,'name',COALESCE(t.name,s.name,u.name,''),'verifiedPhone',a.verified_phone,'role',a.role,'active',COALESCE(a.active,false),'expiresAt',CASE WHEN a.expires_at IS NULL THEN NULL ELSE to_char(a.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') END,'teacherId',a.teacher_id::text,'studentId',a.student_id::text) FROM neon_auth.\"user\" u LEFT JOIN app_accounts a ON a.auth_user_id=u.id::text LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id ORDER BY u.id LIMIT 1000", &[]).await?.iter().map(object).collect::<Vec<_>>();
+    let mut accounts = tx.query("SELECT jsonb_build_object('authUserId',u.id::text,'profileName',u.name,'name',COALESCE(t.name,s.name,u.name,''),'verifiedPhone',a.verified_phone,'invited',a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL,'role',a.role,'active',COALESCE(a.active,false),'expiresAt',CASE WHEN a.expires_at IS NULL THEN NULL ELSE to_char(a.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') END,'teacherId',a.teacher_id::text,'studentId',a.student_id::text) FROM neon_auth.\"user\" u LEFT JOIN app_accounts a ON a.auth_user_id=u.id::text LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id ORDER BY u.id LIMIT 1000", &[]).await?.iter().map(object).collect::<Vec<_>>();
     let mut teachers = tx.query("SELECT jsonb_build_object('teacherId',t.id::text,'name',t.name,'active',COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id WHERE a.role='teacher' OR EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=t.id) ORDER BY t.name,t.id", &[]).await?.iter().map(object).collect::<Vec<_>>();
     let teacher_directory = tx
         .query(
@@ -393,6 +393,7 @@ fn admin_shapes(
         string(a, "name", 0, usize::MAX, false)?;
         string(a, "profileName", 0, usize::MAX, false)?;
         nullable_string(a, "verifiedPhone", usize::MAX, false)?;
+        boolean(a, "invited")?;
         boolean(a, "active")?;
         uuid(a, "teacherId", true)?;
         uuid(a, "studentId", true)?;

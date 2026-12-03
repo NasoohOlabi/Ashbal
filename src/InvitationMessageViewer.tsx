@@ -91,8 +91,8 @@ export function InvitationMessageViewer({
           {state.kind === 'unavailable' && (
             <p role="alert">
               {ar
-                ? 'الرسالة غير متاحة أو انتهت صلاحيتها. تحقق من الحسابات وأعد تعيين كلمة المرور عند الحاجة.'
-                : 'The message is unavailable or expired. Check accounts and reset the password if needed.'}
+                ? 'الرسالة غير متاحة أو انتهت صلاحيتها. تحقّق من الحسابات وأنشئ رابط دعوة جديداً عند الحاجة.'
+                : 'The message is unavailable or expired. Check Accounts and create a new invitation link if needed.'}
             </p>
           )}
           {state.kind === 'done' && (

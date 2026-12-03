@@ -26,6 +26,10 @@ afterAll(async () => {
     [requestId, adminId],
   )
   for (const account of accounts.rows) {
+    await pool.query(
+      'DELETE FROM neon_auth.verification WHERE value = $1 AND starts_with(identifier, $2)',
+      [account.auth_user_id, 'wartaq:invitation-link:'],
+    )
     await pool.query('DELETE FROM neon_auth.session WHERE "userId" = $1', [account.auth_user_id])
     await pool.query('DELETE FROM neon_auth.account WHERE "userId" = $1', [account.auth_user_id])
     await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [account.auth_user_id])
@@ -151,10 +155,8 @@ integration(
       (await call('/api/auth/sign-in/phone', { phone: teacher.phone, password: 'wrong' })).status,
     ).toBe(401)
     expect((await call('/api/me', undefined, adminId)).status).toBe(200)
-    const signed = await call('/api/auth/sign-in/phone', {
-      phone: teacher.phone,
-      password: teacher.temporaryPassword,
-    })
+    const redeem = (code: string) => call('/api/auth/sign-in/invitation', { code })
+    const signed = await redeem(teacher.code)
     expect(signed.status).toBe(200)
     const teacherUserId = z.object({ user: z.object({ id: z.uuid() }) }).parse(await signed.json())
       .user.id
@@ -196,10 +198,7 @@ integration(
       .filter((value) => /session_token|device-session-/.test(value) && !/max-age=0/i.test(value)))
       expect(cookie).not.toMatch(/(?:expires|max-age)=/i)
     expect((await call('/api/admin', undefined, adminId)).status).toBe(200)
-    const studentSignIn = await call('/api/auth/sign-in/phone', {
-      phone: student.phone,
-      password: student.temporaryPassword,
-    })
+    const studentSignIn = await redeem(student.code)
     expect(studentSignIn.status).toBe(200)
     const studentId = z
       .object({ user: z.object({ id: z.uuid() }) })
@@ -227,25 +226,10 @@ integration(
     })
     expect(otherBrowser.ok).toBe(false)
     expect((await list()).map((account) => account.userId)).toContain(studentId)
-    for (const extra of invitations.slice(2, 4))
-      expect(
-        (
-          await call('/api/auth/sign-in/phone', {
-            phone: extra.phone,
-            password: extra.temporaryPassword,
-          })
-        ).status,
-      ).toBe(200)
+    for (const extra of invitations.slice(2, 4)) expect((await redeem(extra.code)).status).toBe(200)
     expect((await call('/api/device-accounts/switch', { userId: adminId })).status).toBe(200)
     const sixth = invitations[4]
-    expect(
-      (
-        await call('/api/auth/sign-in/phone', {
-          phone: sixth.phone,
-          password: sixth.temporaryPassword,
-        })
-      ).status,
-    ).toBe(409)
+    expect((await redeem(sixth.code)).status).toBe(409)
     expect(await list()).toHaveLength(5)
     expect((await call('/api/me', undefined, adminId)).status).toBe(200)
     const teacherSwitch = await call('/api/device-accounts/switch', { userId: teacherUserId })
@@ -253,6 +237,7 @@ integration(
     expect((await call('/api/auth/sign-out', {})).status).toBe(200)
     expect((await list()).map((account) => account.userId)).not.toContain(teacherUserId)
     expect((await call('/api/device-accounts/switch', { userId: teacherUserId })).ok).toBe(false)
+    expect((await redeem(sixth.code)).status).toBe(200)
     await pool.query(
       `UPDATE neon_auth.session SET "expiresAt" = now() - interval '1 day' WHERE "userId" = $1`,
       [studentId],

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { z } from 'zod'
+import { invitationCodeSchema } from '../shared/invitations'
 import { App } from './App'
 import { LanguageProvider } from './i18n'
 import { QrStation } from './QrScanner'
@@ -19,6 +20,9 @@ const search = sanitizedSearch(window.location.search)
 if (design) search.set('design', design)
 const telegramLaunch = captureTelegramLaunch(window.location.hash)
 const fragment = new URLSearchParams(window.location.hash.slice(1))
+const invitation = fragment.has('invite')
+  ? { code: invitationCodeSchema.safeParse(fragment.get('invite')).data ?? null }
+  : undefined
 const stationLink = window.location.pathname === '/attendance-station' && fragment.has('code')
 const stationCode = stationLink
   ? z
@@ -26,7 +30,8 @@ const stationCode = stationLink
       .regex(/^[0-9A-HJKMNP-TV-Z]{10}$/)
       .safeParse(fragment.get('code')).data
   : undefined
-const hash = telegramLaunch || stationLink || fragment.has('access') ? '' : window.location.hash
+const hash =
+  telegramLaunch || stationLink || invitation || fragment.has('access') ? '' : window.location.hash
 window.history.replaceState(
   null,
   '',
@@ -38,7 +43,9 @@ try {
   /* Storage is optional. */
 }
 window.addEventListener('hashchange', () => {
-  if (new URLSearchParams(window.location.hash.slice(1)).has('access'))
+  const fragment = new URLSearchParams(window.location.hash.slice(1))
+  if (fragment.has('invite')) window.location.reload()
+  else if (fragment.has('access'))
     window.history.replaceState(null, '', window.location.pathname + window.location.search)
 })
 
@@ -49,7 +56,8 @@ export function ApplicationEntry() {
         <QrStation setupCode={stationCode} />
       </LanguageProvider>
     )
-  if (import.meta.env.MODE === 'production' || !design || !DraftGallery) return <App />
+  if (invitation || import.meta.env.MODE === 'production' || !design || !DraftGallery)
+    return <App invitation={invitation} />
   return (
     <Suspense
       fallback={

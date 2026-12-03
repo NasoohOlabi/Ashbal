@@ -1,7 +1,7 @@
 # Al-Bouti Mosque Youth Course MCP
 
 1. Add a remote **Streamable HTTP** server in your MCP client. Use `https://albouti.up.railway.app/mcp` and choose **OAuth**.
-2. In the browser window, choose the intended account or sign in with its verified phone number and password. For a new invitation, follow **Finish setting up your course account**, choose your password privately, then return to the connection window.
+2. In the browser window, choose the intended account or sign in with its verified phone number and password. If you have an invitation link, open it in the same browser first. If you have an older temporary-password invitation, follow **Finish setting up your course account** and then return to the connection window.
 3. Approve the requested scopes. Ask “Which course account am I using?” to check the connection with `get_account`. Students can then ask for their attendance. Staff can ask “Which courses can I open?”
 
 The client lists tools for the current role and scopes. If a tool is missing, check the account, finish any pending invitation setup, and refresh the client’s tool list. Reconnect to grant a different set of scopes or use a different account.
@@ -58,9 +58,9 @@ These tools require Administrator access. Status and lookup require `mcp:read`. 
 
 ## Private invitation messages
 
-Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Ashbal link returned by the tool. On your phone or desktop browser, sign in as the same Ashbal administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only a link and its reference. Ashbal delivers the message directly to your signed-in browser.
+Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Ashbal link returned by the tool. On your phone or desktop browser, sign in as the same Ashbal administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only the administrator's receipt link and reference. The message delivered to your browser contains a one-time link that signs the recipient in when they open it.
 
-The link can reveal the message once within 15 minutes. Copy it before leaving the page. If the link is unavailable or the account was created before this feature, use **Settings → Accounts → Manage → Reset password** for the existing account to generate a fresh copyable message. This replaces the old password and revokes the recipient's sessions.
+The administrator's link can reveal the message once within 15 minutes. Copy it before leaving the page. If the receipt has expired, find the invited account under **Settings → Accounts → Manage** and choose **Create a new invitation link**. This clears the account password, revokes sessions and invalidates earlier links.
 
 ## Protocol and local verification
 
