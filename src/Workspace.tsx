@@ -362,7 +362,12 @@ function Notebook({
   const canCacheOffline = Boolean(access?.canRead && access.canWrite)
   const reviewChanges = query.view === 'changes' && canCacheOffline
   const { refresh } = ledger
-  const preference = useCoursePreference(neon.userId, ledger.loaded, ledger.courses, query)
+  const preference = useCoursePreference(
+    neon.userId,
+    { loaded: ledger.loaded, defaultsReady: ledger.serverLoaded || ledger.offline },
+    ledger.courses,
+    query,
+  )
   const fullRegister =
     administrator &&
     (query.view === 'notebook' || query.view === 'student') &&
@@ -632,6 +637,7 @@ function Notebook({
     <WorkspaceNavigation
       back={back}
       defaultCourse={preference.defaultCourse}
+      personalDefault={preference.personalDefault}
       courses={
         showCourseSwitcher
           ? ledger.courses.map((course) => ({
@@ -935,7 +941,7 @@ function Notebook({
             courses={ledger.courses}
             enrollments={ledger.enrollments}
             refreshAfterWrite={ledger.refreshAfterWrite}
-            defaultCourse={preference.defaultCourse}
+            personalDefault={preference.personalDefault}
             chooseDefault={preference.chooseDefault}
           />
         )}

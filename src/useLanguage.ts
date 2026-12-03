@@ -107,6 +107,7 @@ const arabic = {
   'Your session changed. Please sign in again.': 'تغيرت جلستك. سجّل الدخول مجدداً.',
   'This record is outside the active student roster.': 'هذا السجل خارج قائمة الطلاب النشطين.',
   'The request failed.': 'فشل الطلب.',
+  'Could not refresh the global default.': 'تعذّر تحديث الدورة الافتراضية للجميع.',
   'Offline access expired. Connect and sign in again.':
     'انتهت صلاحية الوصول دون اتصال. اتصل بالإنترنت وسجّل الدخول مجدداً.',
   'Your account has read-only access.': 'حسابك للقراءة فقط.',

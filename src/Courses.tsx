@@ -34,7 +34,12 @@ import {
   UsersRound,
   UserRoundCog,
 } from 'lucide-react'
-import { neonAdminBoardSchema, type Course, type Enrollment } from '../shared/neon'
+import {
+  courseDefaultSchema,
+  neonAdminBoardSchema,
+  type Course,
+  type Enrollment,
+} from '../shared/neon'
 import type { CachedAccess } from './offlineAccess'
 import { CourseExportDialog } from './CourseExportDialog'
 import { projectEvents, type Attendance } from '../shared/ledger'
@@ -58,6 +63,7 @@ import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { RosterGroups } from './RosterGroups'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
+const courseDefaultPath = '/api/admin/courses/default'
 
 type Draft = { id?: string; teacherId?: string }
 
@@ -495,7 +501,7 @@ export function Courses({
   courses,
   enrollments,
   refreshAfterWrite,
-  defaultCourse,
+  personalDefault,
   chooseDefault,
   cached,
 }: {
@@ -503,15 +509,16 @@ export function Courses({
   courses: Course[]
   enrollments: Enrollment[]
   refreshAfterWrite: () => Promise<boolean>
-  defaultCourse: string
+  personalDefault: string
   chooseDefault: (course: string) => void
   cached?: CachedAccess
 }) {
-  const { language } = useLanguage()
+  const { language, errorMessage } = useLanguage()
   const ar = language === 'ar'
   const addStudentLabel = ar ? 'إضافة طالب جديد إلى هذه الدورة' : 'Add new student to this course'
   const query = useQueryState()
   const course = courses.find((item) => item.id === query.course)
+  const globalDefault = courses.find((item) => item.globalDefault)?.id ?? ''
   const { data: board, error: boardError, refresh: refreshBoard } = useAdminBoardReplica()
   const offline = Boolean(cached)
   const offlineRef = useRef(offline)
@@ -565,7 +572,10 @@ export function Courses({
             ? `اتصل ب${courseNameAr} لحفظ تغييرات الدورة.`
             : `Connect to the ${courseNameEn} to save course changes.`,
         )
-      if (!refreshOnly) await request(path, userId, body, true, edit)
+      if (!refreshOnly) {
+        const result = await request(path, userId, body, true, edit)
+        if (path === courseDefaultPath) courseDefaultSchema.parse(result)
+      }
     })
     writeQueue.current = write.catch(() => undefined)
     const operation = readbackQueue.current.then(async () => {
@@ -584,8 +594,10 @@ export function Courses({
         if (path === '/api/admin/courses/status') {
           await refreshBoard()
         }
-        if (!(await refreshAfterWrite()) && saveKey)
-          throw new Error('Could not refresh student changes')
+        if (!(await refreshAfterWrite())) {
+          if (path === courseDefaultPath) throw new Error('Could not refresh the global default.')
+          if (saveKey) throw new Error('Could not refresh student changes')
+        }
         onSuccess?.()
         setSaved(true)
         return true
@@ -600,6 +612,8 @@ export function Courses({
                 edit,
               }),
           }))
+        else if (path === courseDefaultPath)
+          setError(errorMessage(cause instanceof Error ? cause.message : 'Save failed'))
         else setError(cause instanceof Error ? cause.message : 'Save failed')
         return false
       } finally {
@@ -828,6 +842,53 @@ export function Courses({
       )}
       {!query.courseView && (
         <>
+          {courses.length > 0 && (
+            <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
+              <div className="grid min-w-0 gap-1.5">
+                <label htmlFor="my-default-course">{ar ? 'دورتي الافتراضية' : 'My default'}</label>
+                <select
+                  id="my-default-course"
+                  className="w-full min-w-0"
+                  value={personalDefault}
+                  onChange={(event) => chooseDefault(event.target.value)}
+                >
+                  <option value="">
+                    {ar ? 'استخدام الدورة الافتراضية للجميع' : 'Use global default'}
+                  </option>
+                  {courses
+                    .filter((item) => item.open || item.id === personalDefault)
+                    .map((item) => (
+                      <option key={item.id} value={item.id} dir="auto">
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="grid min-w-0 gap-1.5">
+                <label htmlFor="global-default-course">
+                  {ar ? 'الدورة الافتراضية للجميع' : 'Global default'}
+                </label>
+                <select
+                  id="global-default-course"
+                  className="w-full min-w-0"
+                  value={globalDefault}
+                  disabled={busy || offline}
+                  onChange={(event) =>
+                    void submit(courseDefaultPath, { courseId: event.target.value || null })
+                  }
+                >
+                  <option value="">{ar ? 'بلا دورة افتراضية للجميع' : 'No global default'}</option>
+                  {courses
+                    .filter((item) => item.open || item.id === globalDefault)
+                    .map((item) => (
+                      <option key={item.id} value={item.id} dir="auto" disabled={!item.open}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+          )}
           <button className="primary" onClick={() => go('create', '')}>
             {ar ? 'إنشاء دورة' : 'Create course'}
           </button>
@@ -863,7 +924,7 @@ export function Courses({
                         >
                           <bdi>{item.name}</bdi>
                         </a>
-                        {item.id === defaultCourse && (
+                        {item.id === personalDefault && (
                           <span className="course-current">
                             {ar ? 'الدورة الحالية' : 'Current course'}
                           </span>
@@ -879,7 +940,7 @@ export function Courses({
                           ar={ar}
                           inlineIcons
                           actions={[
-                            ...(item.id === defaultCourse
+                            ...(item.id === personalDefault
                               ? []
                               : [
                                   {

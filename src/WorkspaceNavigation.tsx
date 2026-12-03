@@ -28,6 +28,7 @@ export function WorkspaceNavigation({
   currentCourse,
   chooseDefault,
   defaultCourse,
+  personalDefault,
   profile,
   leave,
   disabled,
@@ -41,6 +42,7 @@ export function WorkspaceNavigation({
   currentCourse?: string
   chooseDefault?: (course: string) => void
   defaultCourse?: string
+  personalDefault?: string
   profile?: Profile
   leave: () => void
   disabled?: boolean
@@ -52,11 +54,14 @@ export function WorkspaceNavigation({
   const points = query.view === 'points'
   const addAttendanceStudent = query.view === 'add-attendance-student'
   const roster = query.view === 'notebook' && query.tab === 'roster'
-  const generalCourse = points
-    ? { id: 'all', name: ar ? 'كل النقاط' : 'All points' }
-    : roster
-      ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
-      : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
+  const generalCourse = student
+    ? { id: 'all', name: ar ? 'جميع الدورات' : 'All courses' }
+    : points
+      ? { id: 'all', name: ar ? 'كل النقاط' : 'All points' }
+      : roster
+        ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
+        : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
+  const selectedCourse = courses?.find((course) => course.id === currentCourse)
   const notebookCourse =
     query.view === 'notebook' ||
     query.view === 'qr-scanner' ||
@@ -90,6 +95,10 @@ export function WorkspaceNavigation({
     /^(?:أشبال|وارتق)\s+([0-9\u0660-\u0669\u06f0-\u06f9]+)$/u,
   )?.[1]
   const switcher = useRef<HTMLDetailsElement>(null)
+  function closeSwitcher() {
+    switcher.current?.removeAttribute('open')
+    switcher.current?.querySelector('summary')?.focus()
+  }
   useEffect(() => {
     function dismiss(event: MouseEvent | KeyboardEvent) {
       const element = switcher.current
@@ -168,6 +177,7 @@ export function WorkspaceNavigation({
                   generalCourse,
                   ...courses.filter(
                     (course) =>
+                      student ||
                       query.view === 'history' ||
                       !course.closed ||
                       course.id === currentCourse ||
@@ -182,36 +192,42 @@ export function WorkspaceNavigation({
                         ? generalCourse.id
                         : currentCourse) === course.id
                     }
-                    onClick={(event) => {
+                    onClick={() => {
                       setQuery(
                         { course: course.id, ...(query.view === 'student' ? {} : { student: '' }) },
                         true,
                       )
-                      const details = event.currentTarget.closest('details')
-                      details?.removeAttribute('open')
-                      details?.querySelector('summary')?.focus()
+                      closeSwitcher()
                     }}
                     dir="auto"
                   >
                     {course.name}
                   </button>
                 ))}
-                {currentCourse !== 'all' &&
-                  (generalCourse.id === 'none' || !!query.course) &&
-                  !courses.find((course) => course.id === currentCourse)?.closed &&
-                  query.course !== (defaultCourse || '') && (
+                {selectedCourse &&
+                  !selectedCourse.closed &&
+                  selectedCourse.id !== personalDefault && (
                     <button
                       type="button"
-                      onClick={(event) => {
-                        chooseDefault(currentCourse === 'none' ? '' : currentCourse || '')
-                        const details = event.currentTarget.closest('details')
-                        details?.removeAttribute('open')
-                        details?.querySelector('summary')?.focus()
+                      onClick={() => {
+                        chooseDefault(selectedCourse.id)
+                        closeSwitcher()
                       }}
                     >
                       {language === 'ar' ? 'تعيين كافتراضية' : 'Make default'}
                     </button>
                   )}
+                {personalDefault && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      chooseDefault('')
+                      closeSwitcher()
+                    }}
+                  >
+                    {ar ? 'استخدام الدورة الافتراضية للجميع' : 'Use global default'}
+                  </button>
+                )}
               </div>
             </details>
             {query.view === 'student' && query.course && (

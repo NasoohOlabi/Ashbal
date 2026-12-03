@@ -221,10 +221,21 @@ for (const language of ['en', 'ar'] as const) {
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
       await mockSyntheticNotebook(page)
-      await page.setViewportSize({ width: 640, height: 300 })
       await page.goto('/?page=app&view=courses')
       await expect(page.locator('.course-list-table').getByText('Synthetic course')).toBeVisible()
       if (ar) await clickAccountAction(page, 'العربية')
+      const personal = page.getByLabel(ar ? 'دورتي الافتراضية' : 'My default', { exact: true })
+      const global = page.getByLabel(ar ? 'الدورة الافتراضية للجميع' : 'Global default', {
+        exact: true,
+      })
+      await expect(personal).toHaveValue(courseId)
+      await expect(global).toHaveValue('')
+      await global.scrollIntoViewIfNeeded()
+      await touchTarget(personal)
+      await touchTarget(global)
+      await capture(page, testInfo, `course-defaults-${language}`)
+
+      await page.setViewportSize({ width: 640, height: 300 })
       const sortLabel = ar ? 'خيارات الفرز' : 'Sort options'
       const sort = page.getByRole('button', { name: sortLabel, exact: true })
       await sort.scrollIntoViewIfNeeded()

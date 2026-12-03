@@ -3775,8 +3775,20 @@ The owner asked to see the students behind each minute's count and reported that
 
 The browser regression reached the old Railway chart with synthetic records and failed because the time rows were unavailable. All 22 focused Chromium checks passed in English and Arabic, covering direct count taps on 320 px phones, keyboard disclosure on desktop and the 800 × 360 Android landscape journey. Three students at 06:12 and 06:19 share a window, and a student at 06:20 appears in the next one. The fixtures also cover corrections, historical enrollment, midnight, course switching and pagination. The local browser checks used synthetic data. Railway rollout and production-origin verification are tracked in the delivery PR.
 
+## 2026-12-03 09:33 Asia/Damascus (UTC+03:00) - Set a global default course
+
+The owner asked for new users to open the administrator's default course automatically. Settings → Courses now offers My default and Global default. The account's saved browser choice takes priority, and explicit course links keep their scope. The student portal opens the selected course and offers All courses for the student's full attendance history.
+
+Migration 039 stores the site choice on the existing course records. Only administrators can save it, and course selection grants no access or enrollment. The six focused synthetic browser cases passed on desktop, phone portrait and Android landscape, with the landscape controls checked in English and Arabic. Railway requires the private migration before the new image can deploy.
+
+`bun run verify` and both disposable PostgreSQL Rust parity tests passed. The database test covers administrator set, switch and clear, teacher and student write denial, closed courses, and an unenrolled student opening the global course. The first swap reproduced a unique-index conflict. Clearing the previous choice before setting the next one in the same transaction resolved it.
+
+At 09:52 Asia/Damascus, the two CI failures traced to the same student warm reload with its revalidation request held. The cached attendance now renders using the last known course while the global choice in the URL waits for the server. `bun run verify` passed, and the live-sync browser test passed against disposable PostgreSQL using Node to launch Playwright on Windows. The production Rust image check reruns on the fix.
+
 ## 2026-12-03 09:39 Asia/Damascus (UTC+03:00) - Sign in from a one-time invitation link
 
 The owner asked for a WhatsApp-ready invitation that signs the recipient into the browser on the first click. Invitation messages now contain localized text and a one-time link. The existing Auth verification table stores the code digest. The server consumes the code atomically with session creation and expires unused links after seven days. The account starts without a password, which recipients can create in Profile settings to sign in on other devices. Reissuing an invitation clears the previous password, sessions and pending link. Pending temporary-password invitations from earlier releases retain their original sign-in and setup path.
 
 The pinned Rust build, `bun run verify`, offline coverage audit and 20 focused Chromium cases passed. The browser cases covered desktop, phone portrait and English and Arabic Android landscape, with synthetic screenshots retained in the Halaqa report. Three earlier disposable PostgreSQL suites passed on the TypeScript reference server, covering simultaneous redemption, replay, device account limits, password creation and the encrypted MCP receipt. The workstation ran out of disk during the full local browser suite. The disposable WSL database returned an I/O error during the rerun. Required CI covers the Rust HTTP integration, full browser shards and offline suite. The delivery PR tracks Railway verification.
+
+At 09:55 Asia/Damascus, merged the invitation-link changes into the global default course branch. The work log was the only conflict. Both entries were retained, along with the course and invitation tests.

@@ -153,6 +153,12 @@ async fn encode_snapshot(
     Ok(())
 }
 
+fn course_projection(columns: &str, flag: &str) -> String {
+    format!(
+        "jsonb_strip_nulls(jsonb_build_object({columns}, 'globalDefault', CASE WHEN {flag} THEN true END))"
+    )
+}
+
 fn snapshot_queries(
     grant: &Grant,
     include_inactive: bool,
@@ -195,15 +201,29 @@ fn snapshot_queries(
             ""
         }
     );
+    let admin_course = course_projection(
+        "'id',id::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8",
+        "global_default",
+    );
+    let staff_course = course_projection(
+        "'id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80",
+        "c.global_default AND c.open",
+    );
     let course_sql = if admin {
-        "SELECT jsonb_build_object('id',id::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8) FROM courses ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR SHARE"
+        format!(
+            "SELECT {admin_course} FROM courses ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR SHARE"
+        )
     } else if grant.all_students() {
-        "SELECT jsonb_build_object('id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80) FROM courses c ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
+        format!(
+            "SELECT {staff_course} FROM courses c ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
+        )
     } else {
-        "SELECT jsonb_build_object('id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80) FROM courses c WHERE EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=$1::text::uuid AND s.active AND (EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id) OR (c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id)))) ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
+        format!(
+            "SELECT {staff_course} FROM courses c WHERE EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=$1::text::uuid AND s.active AND (EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id) OR (c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id)))) ORDER BY btrim(c.name) COLLATE \"en-US-x-icu\", c.id FOR SHARE OF c"
+        )
     };
     let course_sql = if lock {
-        course_sql.to_owned()
+        course_sql
     } else {
         course_sql
             .replace(" FOR SHARE OF c", "")
@@ -334,6 +354,9 @@ fn snapshot_shapes(
         string(c, "name", 1, 200, true)?;
         boolean(c, "open")?;
         boolean(c, "requiresEnrollment")?;
+        if c.get("globalDefault").is_some() {
+            boolean(c, "globalDefault")?;
+        }
         for k in ["attendanceMinimum", "practicalMinimum", "theoryMinimum"] {
             percent(c, k, false)?;
         }

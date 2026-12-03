@@ -3,7 +3,11 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { listenFetch } from '../server/http'
-import { neonAdminBoardSchema, neonSnapshotSchema } from '../shared/neon'
+import {
+  neonAdminBoardSchema,
+  neonSnapshotSchema,
+  neonStudentAttendanceSchema,
+} from '../shared/neon'
 import { createIdentity } from './integration-identity'
 import { startIntegrationServer } from './integration-server'
 import { startRustBackend } from './rust-backend-server'
@@ -29,6 +33,7 @@ parity(
     const courseIds = Array.from({ length: 3 }, uuid)
     const enrollmentIds = Array.from({ length: 3 }, uuid)
     const publicCourseId = uuid()
+    const globalOnlyCourseId = uuid()
     const publicEnrollmentId = uuid()
     const journeyStudents = [uuid(), uuid()].sort()
     const nameChecks = Array.from({ length: 7 }, uuid)
@@ -679,13 +684,22 @@ parity(
           )
           expect({
             ...snapshot,
-            courses: snapshot.courses.filter(
-              (course) =>
-                snapshot.teacher.role === 'administrator' || baselineCourses.has(course.id),
-            ),
+            courses: snapshot.courses
+              .filter(
+                (course) =>
+                  snapshot.teacher.role === 'administrator' || baselineCourses.has(course.id),
+              )
+              .map(({ globalDefault: _globalDefault, ...course }) => course),
             students: snapshot.students
               .filter((entry) => snapshot.teacher.role === 'administrator' || entry.active)
               .map(({ teacherId: _teacherId, ...entry }) => entry),
+          }).toEqual(expected)
+        } else if (path === '/api/student/attendance' && status === 200) {
+          const portal = neonStudentAttendanceSchema.parse(actual)
+          expect(actual).toEqual(portal)
+          expect({
+            student: portal.student,
+            attendance: portal.attendance.map(({ courseId: _courseId, ...entry }) => entry),
           }).toEqual(expected)
         } else {
           expect(actual, `${path} response body`).toEqual(expected)
@@ -825,6 +839,66 @@ parity(
           { date, status: 'excused', enrollmentId: enrollmentIds[1], course: 'Álgebra' },
         ],
       })
+
+      await pool.query("INSERT INTO courses (id,name) VALUES ($1,'Global course fixture')", [
+        globalOnlyCourseId,
+      ])
+      const defaultUrl = `${rust.origin}/api/admin/courses/default`
+      for (const principal of [teacher, student]) {
+        expect(
+          (await fetch(defaultUrl, jsonPost(principal, { courseId: globalOnlyCourseId }))).status,
+        ).toBe(403)
+      }
+      expect((await fetch(defaultUrl, jsonPost(admin, {}))).status).toBe(400)
+      const setDefault = await fetch(defaultUrl, jsonPost(admin, { courseId: globalOnlyCourseId }))
+      expect(setDefault.status).toBe(200)
+      expect(await setDefault.json()).toEqual({ courseId: globalOnlyCourseId })
+      const notebook = await fetch(`${rust.origin}/api/notebook`, { headers: teacher })
+      expect(neonSnapshotSchema.parse(await notebook.json()).courses).toContainEqual(
+        expect.objectContaining({ id: globalOnlyCourseId, globalDefault: true }),
+      )
+      const portalResponse = await fetch(`${rust.origin}/api/student/attendance`, {
+        headers: student,
+      })
+      const portal = neonStudentAttendanceSchema.parse(await portalResponse.json())
+      expect(portal.courses).toContainEqual(
+        expect.objectContaining({ id: globalOnlyCourseId, globalDefault: true }),
+      )
+      expect(portal.attendance).toEqual([
+        expect.objectContaining({ courseId: courseIds[1], enrollmentId: enrollmentIds[1] }),
+      ])
+      expect(
+        (
+          await pool.query('SELECT id FROM course_enrollments WHERE course_id = $1', [
+            globalOnlyCourseId,
+          ])
+        ).rows,
+      ).toEqual([])
+      const switchDefault = await fetch(defaultUrl, jsonPost(admin, { courseId: courseIds[0] }))
+      expect(switchDefault.status).toBe(200)
+      expect(await switchDefault.json()).toEqual({ courseId: courseIds[0] })
+      expect((await pool.query('SELECT id FROM courses WHERE global_default')).rows).toEqual([
+        { id: courseIds[0] },
+      ])
+      await pool.query('UPDATE courses SET open = false WHERE id = $1', [courseIds[0]])
+      const closed = await fetch(defaultUrl, jsonPost(admin, { courseId: courseIds[0] }))
+      expect(closed.status).toBe(400)
+      const closedPortal = await fetch(`${rust.origin}/api/student/attendance`, {
+        headers: student,
+      })
+      expect(neonStudentAttendanceSchema.parse(await closedPortal.json()).courses).toContainEqual({
+        id: courseIds[0],
+        name: 'algebra',
+        open: false,
+      })
+      const adminNotebook = await fetch(`${rust.origin}/api/notebook`, { headers: admin })
+      expect(neonSnapshotSchema.parse(await adminNotebook.json()).courses).toContainEqual(
+        expect.objectContaining({ id: courseIds[0], globalDefault: true, open: false }),
+      )
+      const clearDefault = await fetch(defaultUrl, jsonPost(admin, { courseId: null }))
+      expect(clearDefault.status).toBe(200)
+      expect(await clearDefault.json()).toEqual({ courseId: null })
+      await pool.query('UPDATE courses SET open = true WHERE id = $1', [courseIds[0]])
 
       const post = (headers: typeof teacher, body: unknown): RequestInit => ({
         method: 'POST',
@@ -1380,7 +1454,7 @@ parity(
       ])
       await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
-        [...courseIds, publicCourseId, quickCourse],
+        [...courseIds, publicCourseId, quickCourse, globalOnlyCourseId],
       ])
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
         [
