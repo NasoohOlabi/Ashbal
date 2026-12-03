@@ -623,9 +623,11 @@ for (const language of ['en', 'ar']) {
         await older.click()
         await older.click()
         await expect(activity.getByText('Omar', { exact: true })).toBeVisible()
-        const timestamps = await activity
-          .locator('time')
-          .evaluateAll((times) => times.map((time) => time.getAttribute('datetime')))
+        const activityTimes = activity.locator('time')
+        await expect(activityTimes).toHaveCount(first.activity.length)
+        const timestamps = await activityTimes.evaluateAll((times) =>
+          times.map((time) => time.getAttribute('datetime')),
+        )
         expect(timestamps).toEqual(first.activity.map(({ at }) => at))
         const closeActivity = activity.getByRole('button', { name: ar ? 'إغلاق' : 'Close' })
         await expect(closeActivity).toBeInViewport()
