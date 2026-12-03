@@ -9,6 +9,7 @@ import type { Language } from './useLanguage'
 import './dawn-attendance-journey.css'
 
 const adminJourneyPath = '/api/admin/dawn-attendance-journey'
+const portraitRevealCue = 320
 const DawnJourneyExport = lazy(async () => ({
   default: (await import('./DawnJourneyExport')).DawnJourneyExport,
 }))
@@ -60,7 +61,9 @@ type StudentDetails =
   | { kind: 'ready'; student: NonNullable<z.infer<typeof studentDetailsSchema>['student']> }
 type Selection = { pattern: string; details: StudentDetails }
 type Playback =
-  { phase: 'idle' | 'reveal' | 'march' | 'complete'; day: number } | { phase: 'reset' }
+  | { phase: 'idle' | 'march' | 'complete'; day: number }
+  | { phase: 'reveal'; day: number; previousDay: number }
+  | { phase: 'reset' }
 const copy = {
   en: {
     course: 'Men of Dawn',
@@ -118,6 +121,65 @@ function useMedia(query: string) {
   return matches
 }
 
+function reachedStation(platforms: NodeListOf<SVGRectElement>) {
+  const limit = window.innerHeight
+  let visible = -1
+  for (let index = 0; index < platforms.length; index += 1) {
+    const box = platforms[index].getBoundingClientRect()
+    if (box.top + box.height / 2 > limit) break
+    visible = index
+  }
+  return visible
+}
+
+function nextJourneyFrame({
+  playback,
+  day,
+  reached,
+  total,
+  vertical,
+  reducedMotion,
+}: {
+  playback: Playback
+  day: number
+  reached: number
+  total: number
+  vertical: boolean
+  reducedMotion: boolean
+}): { playback: Playback; delay: number } | null {
+  if (reducedMotion) return { playback: { phase: 'complete', day: Math.max(day, 0) }, delay: 0 }
+  switch (playback.phase) {
+    case 'idle':
+    case 'complete':
+      return null
+    case 'reset':
+      return { playback: { phase: 'march', day: 0 }, delay: 180 }
+    case 'reveal':
+      if (vertical && reached > playback.day) {
+        return { playback: { ...playback, day: reached }, delay: 0 }
+      }
+      return {
+        playback: { phase: 'march', day: playback.day },
+        delay: vertical ? portraitRevealCue : 745,
+      }
+    case 'march':
+      if (day + 1 >= total) return { playback: { phase: 'complete', day }, delay: 1700 }
+      if (vertical && reached <= day) return null
+      return {
+        playback: {
+          phase: 'reveal',
+          day: vertical ? Math.min(reached, total - 1) : day + 1,
+          previousDay: day,
+        },
+        delay: vertical ? 0 : 1700,
+      }
+    default: {
+      const exhaustive: never = playback
+      return exhaustive
+    }
+  }
+}
+
 function JourneyChart({
   data,
   language,
@@ -139,19 +201,23 @@ function JourneyChart({
   const chart = useRef<SVGSVGElement>(null)
   const firstStation = useRef<SVGRectElement>(null)
   const autoPlayed = useRef(false)
+  const reachedStop = useRef(-1)
+  const holdForScroll = useRef(false)
   const [playback, setPlayback] = useState<Playback>({ phase: 'idle', day: 0 })
+  const [reached, setReached] = useState(-1)
   const [selection, setSelection] = useState<Selection | null>(null)
   const selectedDot = useRef<SVGGElement | null>(null)
   const detailsRequest = useRef<AbortController | null>(null)
   useEffect(() => () => detailsRequest.current?.abort(), [])
   const { phase } = playback
-  const day = phase === 'reset' ? -1 : phase === 'reveal' ? playback.day - 1 : playback.day
+  const day = phase === 'reset' ? -1 : phase === 'reveal' ? playback.previousDay : playback.day
   const open = phase === 'reveal' ? playback.day : Math.max(0, day)
   const playing = phase === 'reset' || phase === 'reveal' || phase === 'march'
+  const complete = phase === 'complete'
 
   useEffect(() => {
     const station = firstStation.current
-    if (!station || reducedMotion || autoPlayed.current) return
+    if (!station || reducedMotion || vertical || autoPlayed.current) return
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.intersectionRatio < 0.5 || autoPlayed.current) return
@@ -163,55 +229,55 @@ function JourneyChart({
     )
     observer.observe(station)
     return () => observer.disconnect()
-  }, [reducedMotion])
+  }, [reducedMotion, vertical])
+
+  useEffect(() => {
+    const chartNode = chart.current
+    if (!chartNode || !vertical || reducedMotion || complete) return
+    const platforms = chartNode.querySelectorAll<SVGRectElement>('[data-journey-station] rect')
+    const note = () => {
+      if (holdForScroll.current) return
+      const visible = reachedStation(platforms)
+      if (visible <= reachedStop.current) return
+      reachedStop.current = visible
+      setReached(visible)
+    }
+    const onScroll = () => {
+      holdForScroll.current = false
+      note()
+    }
+    note()
+    const observer = new IntersectionObserver(note, { threshold: [0, 0.5] })
+    platforms.forEach((platform) => observer.observe(platform))
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    window.addEventListener('resize', note)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', note)
+    }
+  }, [complete, days.length, reducedMotion, vertical])
+
+  useEffect(() => {
+    if (!vertical || reducedMotion || autoPlayed.current || reached < 0) return
+    autoPlayed.current = true
+    setPlayback({ phase: 'reset' })
+  }, [reached, reducedMotion, vertical])
 
   useEffect(() => {
     if (phase === 'idle' || phase === 'complete') return
-    let next: Playback
-    let delay: number
-    if (reducedMotion) {
-      next = { phase: 'complete', day: Math.max(day, 0) }
-      delay = 0
-    } else if (phase === 'reset') {
-      next = { phase: 'march', day: 0 }
-      delay = 180
-    } else if (phase === 'reveal') {
-      next = { phase: 'march', day: playback.day }
-      delay = 745
-    } else {
-      next = day + 1 < days.length ? { phase: 'reveal', day: day + 1 } : { phase: 'complete', day }
-      delay = 1700
-    }
-
-    let timer: number | undefined
-    let observer: IntersectionObserver | undefined
-    const start = () => {
-      timer = window.setTimeout(() => setPlayback(next), delay)
-    }
-    const target =
-      vertical && phase === 'reveal' && !reducedMotion
-        ? chart.current?.querySelector(`[data-journey-station="${open}"] rect`)
-        : undefined
-    // On a phone, let visitors scroll to the revealed station before the dots move.
-    const targetBox = target?.getBoundingClientRect()
-    if (target && targetBox && targetBox.top + targetBox.height / 2 > window.innerHeight) {
-      observer = new IntersectionObserver(
-        ([entry]) => {
-          if (entry.intersectionRatio < 0.5) return
-          observer?.disconnect()
-          start()
-        },
-        { threshold: 0.5 },
-      )
-      observer.observe(target)
-    } else {
-      start()
-    }
-    return () => {
-      window.clearTimeout(timer)
-      observer?.disconnect()
-    }
-  }, [day, days.length, open, phase, playback, reducedMotion, vertical])
+    const frame = nextJourneyFrame({
+      playback,
+      day,
+      reached,
+      total: days.length,
+      vertical,
+      reducedMotion,
+    })
+    if (!frame) return
+    const timer = window.setTimeout(() => setPlayback(frame.playback), frame.delay)
+    return () => window.clearTimeout(timer)
+  }, [day, days.length, phase, playback, reached, reducedMotion, vertical])
 
   function toggle() {
     autoPlayed.current = true
@@ -219,6 +285,11 @@ function JourneyChart({
       setPlayback({ phase: 'idle', day: (day + 1) % days.length })
     } else if (playing) {
       setPlayback({ phase: 'complete', day: Math.max(day, 0) })
+    } else if (vertical) {
+      holdForScroll.current = true
+      reachedStop.current = -1
+      setReached(-1)
+      setPlayback({ phase: 'reset' })
     } else {
       setPlayback({ phase: 'reset' })
     }
