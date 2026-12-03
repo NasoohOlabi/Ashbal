@@ -57,9 +57,6 @@
   font-size: clamp(1rem, 4vw, 1.5rem);
   font-weight: 650;
 }
-.qr-station .qr-camera {
-  border: 1px solid #687659;
-}
 .qr-scanner button,
 .qr-scanner input {
   min-height: 44px;
@@ -104,13 +101,16 @@
   outline-color: var(--qr-camera-selected);
 }
 .qr-camera {
+  --qr-frame-green: #4ade80;
   position: relative;
+  box-sizing: border-box;
   min-height: 12rem;
   max-height: 65vh;
   overflow: hidden;
   background: #263021;
   display: grid;
   place-items: center;
+  border: 5px solid var(--qr-frame-green);
   border-radius: 1rem;
 }
 .qr-camera video {
@@ -141,7 +141,7 @@
   position: absolute;
   width: min(45%, 14rem);
   aspect-ratio: 1;
-  border: 3px solid #4ade80;
+  border: 3px solid var(--qr-frame-green);
   box-shadow:
     0 0 0 1px #14532d,
     inset 0 0 0 1px #14532d;
