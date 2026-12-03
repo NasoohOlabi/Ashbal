@@ -3838,3 +3838,9 @@ The corrected Halaqa run passed all 20 focused QR cases. The paging assertion no
 The owner asked to approve or reject station records individually or in bulk. Mounted scans now submit for review. The station owner can resolve the queue even after deleting the station. Bulk decisions cover the displayed pending batch. Approval rechecks eligibility and leaves existing marks in place. Submission, approval, rejection and skipped decisions stay in station activity.
 
 Both parity tests passed on disposable PostgreSQL 17. They covered owner-only access, repeat scans, concurrent approval retries, manual absence preservation and the bulk cutoff. Migration 041 applied twice, and 56 Rust tests passed. The first Halaqa run identified a short Arabic touch target. The corrected controls passed all eight focused bilingual cases with synthetic desktop, phone and Android landscape evidence under `.artifacts/verification/station-review-ui-final`. The offline audit mapped 211 cases. Railway still needs private migrations 040 and 041. The authorization prompt timed out, so production and physical-camera checks remain pending.
+
+## 2026-12-03 18:11 Asia/Damascus (UTC+03:00) - Collapse empty Dawn attendance stops
+
+The owner asked to collapse the empty box on dates where no students were lost. The homepage retains each date and attendance total and collapses earlier stops when no held dots remain. The active stop keeps its full grid. In portrait, following stops and their dots move up to close the gap.
+
+The homepage and Android landscape suites passed 41 Chromium cases across desktop, phone portrait and English and Arabic Android landscape. They covered playback, compact spacing, held and returning dots, administrator details and video download. Synthetic screenshots are in the `dawn-compact-final` Halaqa report. Railway deployment and live verification are pending.
