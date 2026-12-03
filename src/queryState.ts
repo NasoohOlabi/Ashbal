@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
+import { appViewQueryKeys } from './appViewQueryKeys'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
 const settingsSectionSchema = z
@@ -116,46 +117,7 @@ export function useQueryState() {
         .safeParse(query.get('before')).data ?? '',
   }
 }
-const allowedKeys = new Set([
-  'page',
-  'inviteMessage',
-  'login',
-  'tab',
-  'view',
-  'settingsSection',
-  'rosterView',
-  'rosterGroup',
-  'rosterGroupView',
-  'rosterTeacher',
-  'rosterTeacherView',
-  'rosterStudentStatus',
-  'date',
-  'recordingDay',
-  'from',
-  'to',
-  'q',
-  'adminStudentSearch',
-  'qrScope',
-  'qrGroup',
-  'qrCourse',
-  'qrCourseStudents',
-  'group',
-  'student',
-  'studentStatus',
-  'studentScope',
-  'account',
-  'course',
-  'courseView',
-  'pointsView',
-  'pointsAction',
-  'studentMode',
-  'all',
-  'missing',
-  'unmarked',
-  'attendanceRecords',
-  'tables',
-  'before',
-])
+const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login'])
 export function sanitizedSearch(search: string) {
   const query = new URLSearchParams(search)
   for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)

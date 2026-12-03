@@ -1,5 +1,5 @@
 import { offlineCheckpoint } from './offlineCheckpoint'
-import { mockSyntheticNotebook } from './syntheticNotebook'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { readFile, readdir, mkdir } from 'node:fs/promises'
@@ -13,6 +13,7 @@ const workerActivationTimeout = 40_000
 const assets = new Map<string, Buffer>()
 let workerRevision = 0
 let delayNavigation = false
+let navigationFailure = 0
 let legacyWorker = false
 let htmlVersion = 'one'
 const legacyWorkerSource = `
@@ -51,6 +52,10 @@ test.beforeAll(async () => {
       return
     }
     const file = url.pathname.slice(prefix.length) || 'index.html'
+    if (navigationFailure && url.pathname === prefix) {
+      response.writeHead(navigationFailure, { 'cache-control': 'no-store' }).end('Unavailable')
+      return
+    }
     const body = assets.get(file)
     if (!body) {
       response.writeHead(404).end()
@@ -272,8 +277,18 @@ test(
     await expect(page.locator('.workspace-loading, .workspace-auth, .workspace')).toBeVisible()
     await page.goto(origin + prefix + '?page=app&view=settings&settingsSection=students')
     await expect(page.locator('.workspace-loading, .workspace-auth, .workspace')).toBeVisible()
+    for (const search of [`course=${courseId}&rosterView=groups`, 'rosterStudentStatus=all']) {
+      const link = origin + prefix + '?page=app&tab=roster&' + search
+      const response = await page.goto(link)
+      expect(response?.fromServiceWorker()).toBe(true)
+      await expect(page).toHaveURL(link)
+      await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()
+    }
     await expect(
       page.goto(origin + prefix + '?page=app&token=synthetic-private-token'),
+    ).rejects.toThrow()
+    await expect(
+      page.goto(origin + prefix + '?page=app&view=invitation-message&inviteMessage=synthetic'),
     ).rejects.toThrow()
     await context.setOffline(false)
   },
@@ -304,6 +319,42 @@ test(
       ).rejects.toThrow()
     } finally {
       delayNavigation = false
+    }
+  },
+)
+
+test(
+  'a prepared notebook falls back to the shell when navigation returns HTTP 503',
+  { tag: '@offline' },
+  async ({ page }) => {
+    await mockSyntheticNotebook(page, { role: 'teacher' })
+    await openInEnglish(page)
+    const app = origin + prefix + `?page=app&tab=attendance&course=${courseId}`
+    await page.goto(app)
+    await page.evaluate(() => navigator.serviceWorker.ready)
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    const attendance = page.getByRole('region', { name: 'Attendance list' })
+    await expect(attendance).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => !!localStorage.getItem('halaqa-offline-access')))
+      .toBe(true)
+    await page.route('**/api/**', (route) =>
+      route.fulfill({ status: 503, contentType: 'text/html', body: 'Unavailable' }),
+    )
+    try {
+      navigationFailure = 503
+      const response = await page.goto(app)
+      expect(response?.status()).toBe(200)
+      expect(response?.fromServiceWorker()).toBe(true)
+      await expect(attendance).toBeVisible()
+      await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+      navigationFailure = 404
+      expect((await page.goto(app))?.status()).toBe(404)
+      navigationFailure = 503
+      expect((await page.goto(app + '&token=synthetic-private-token'))?.status()).toBe(503)
+    } finally {
+      navigationFailure = 0
     }
   },
 )
