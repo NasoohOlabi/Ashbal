@@ -11,6 +11,7 @@ import {
   Square,
   SwitchCamera,
   Video,
+  X,
   type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -172,9 +173,45 @@ function Scanner({
   const nextAllowed = useRef(0)
   const cardRemoved = useRef(false)
   const endpoint = `/api/attendance/qr/sessions/${session}`
+  const audio = useRef<AudioContext | null>(null)
+  const stationFeedback = mounted.feedback
+  const [dismissedFeedback, setDismissedFeedback] = useState<typeof stationFeedback>(null)
+  const stationReceipt =
+    cameraActive && stationFeedback?.outcome !== 'queued' ? stationFeedback : null
+  const accepted =
+    stationReceipt?.outcome === 'submitted' || stationReceipt?.outcome === 'already_present'
+  useEffect(() => {
+    if (!stationReceipt) return
+    if (accepted) {
+      try {
+        navigator.vibrate?.([400, 100, 400, 100, 300])
+      } catch {
+        // Feedback is optional and must never affect the scan.
+      }
+      try {
+        const context = audio.current
+        if (context?.state === 'running') {
+          const oscillator = context.createOscillator()
+          const gain = context.createGain()
+          oscillator.frequency.value = 660
+          gain.gain.setValueAtTime(0.025, context.currentTime)
+          gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.1)
+          oscillator.connect(gain).connect(context.destination)
+          oscillator.start()
+          oscillator.stop(context.currentTime + 0.1)
+        }
+      } catch {
+        // Audio may be blocked or unavailable.
+      }
+    }
+    const timer = window.setTimeout(() => setDismissedFeedback(stationReceipt), 1600)
+    return () => window.clearTimeout(timer)
+  }, [accepted, stationReceipt])
   const openSession = useRef('')
   useEffect(() => {
     return () => {
+      void audio.current?.close().catch(() => {})
+      audio.current = null
       const id = openSession.current
       if (userId && id) {
         void request(`/api/attendance/qr/sessions/${id}/end`, {}, userId).catch(() => {})
@@ -356,6 +393,15 @@ function Scanner({
       setPairing(false)
     }
   }
+  function armAudio() {
+    if (!station) return
+    try {
+      audio.current ??= new AudioContext()
+      void audio.current.resume().catch(() => {})
+    } catch {
+      // Audio may be blocked or unsupported.
+    }
+  }
   async function resume() {
     if (station) {
       if (!mountedInfo || paused) return
@@ -389,7 +435,7 @@ function Scanner({
     setResult(null)
     pending.current = null
   }
-  const outcome = station ? mounted.feedback : result?.outcome
+  const outcome = station ? stationFeedback?.outcome : result?.outcome
   const text =
     outcome === 'queued'
       ? ar
@@ -465,6 +511,7 @@ function Scanner({
               ? 'انقطع الاقتران. اطلب رابط المحطة الحالي.'
               : 'Station disconnected. Ask staff for the current station link.'
             : ''
+    const showReceipt = stationReceipt && stationReceipt !== dismissedFeedback && !stationIssue
     const count = new Intl.NumberFormat(ar ? 'ar-SY' : 'en')
     return (
       <main id="main-content" className="qr-scanner qr-station" dir={ar ? 'rtl' : 'ltr'}>
@@ -482,7 +529,20 @@ function Scanner({
         </header>
         <div className="qr-station-layout">
           <div className="qr-station-view">
-            {camera ?? (
+            {camera ? (
+              <div className="qr-station-camera">
+                {camera}
+                {showReceipt && (
+                  <div
+                    className={`qr-station-feedback ${accepted ? 'accepted' : 'problem'}`}
+                    aria-hidden="true"
+                  >
+                    <span>{accepted ? <Check /> : <X />}</span>
+                    <strong>{text}</strong>
+                  </div>
+                )}
+              </div>
+            ) : (
               <>
                 <h2>{ar ? 'الكاميرا متوقفة' : 'Camera off'}</h2>
                 {!info && !magicCode && (
@@ -551,10 +611,14 @@ function Scanner({
                 </form>
               </details>
             )}
-            {cameraActive && !mounted.full && (
+            {cameraActive && !mounted.full && !showReceipt && (
               <h2>{ar ? 'اعرض رمز البطاقة أمام الكاميرا' : 'Show your QR code'}</h2>
             )}
-            <p className="qr-station-status" role="status" aria-live="polite">
+            <p
+              className={`qr-station-status ${showReceipt ? 'sr-only' : ''}`}
+              role="status"
+              aria-live="polite"
+            >
               {(paused && (ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused')) ||
                 stationIssue ||
                 (outcome ? text : '') ||
@@ -607,7 +671,14 @@ function Scanner({
                         </Toggle>
                       </ToggleGroup>
                     </DirectionProvider>
-                    <button type="button" className="primary" onClick={() => void resume()}>
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => {
+                        armAudio()
+                        void resume()
+                      }}
+                    >
                       {resumeLabel}
                     </button>
                   </>

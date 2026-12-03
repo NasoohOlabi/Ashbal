@@ -401,7 +401,7 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
     waiting: queue.scans.length,
     full: queue.scans.length >= maxPendingScans,
     needsReview: queue.needsReview,
-    feedback: feedback && sameScope(feedback.scan, queue.station) ? feedback.outcome : null,
+    feedback: feedback && sameScope(feedback.scan, queue.station) ? feedback : null,
     issue,
     pair,
     capture,

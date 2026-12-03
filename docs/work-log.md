@@ -3853,6 +3853,12 @@ The owner chose draft C. The station opens with an inactive viewfinder and a set
 
 The local release gate passed on `6ba5711` with 433 browser cases and 157 offline cases passing. Fifteen cases were skipped across the two suites. Merging the later Dawn homepage update required retaining both work-log entries.
 
+## 2026-12-03 22:42 Asia/Damascus (UTC+03:00) - Make station scan results visible
+
+The owner asked for scan results that are easy to see, a stronger vibration and a quiet sound. The mounted camera view shows a large check on green for accepted scans and an X when staff help is needed. The review receipt keeps its existing wording. An accepted scan requests three vibration pulses and a short, low-volume tone. Physical vibration and volume depend on the station device and browser.
+
+`bun run verify` and the focused Halaqa station journeys passed. Synthetic English and Arabic fixtures exercised submitted, already present and ask-staff results on desktop, 320px portrait and 800 × 360 Android landscape. Four mobile cases passed again after enlarging the portrait check and text. A separate scan gave the same receipt and sent one request with vibration and audio unavailable. Synthetic screenshots are in `.artifacts/verification/station-feedback-release`. The PR tracks the release suite and Railway deployment. A physical phone and printed card were unavailable.
+
 ## 2026-12-03 22:51 Asia/Damascus (UTC+03:00) - Explain Ashbal's architecture in the README
 
 The owner asked for a shareable repository introduction that explains how nonprofit hosting costs shaped the project. The README now leads with the course and the Rust decision, then explains Socket.IO change signals, offline saves, event history, role checks and Telegram. It illustrates administrator MCP batch work with the QR card workflow and links to the early local Rust and Bun comparison.
@@ -3866,3 +3872,11 @@ The owner needs four self-check-in stations for the same account on a flaky H+ c
 The opt-in `qr-stations` benchmark drives four Chromium device profiles and two sessions for one owner using a production build and disposable PostgreSQL. It simulates H+, slower data, disconnects, a hanging connection and one committed response that never reaches the device. Baseline `5d8fdd9` reopened offline with a browser network error and produced 5 of the expected 37 Present events. The candidate recovered all 37 after review. One repeated card was accepted at four stations and generated one Present event. The reports share the `.artifacts/performance/qr-*` prefix.
 
 `bun run verify` passed. Five PostgreSQL parity and transport checks passed, and the mounted QR cases passed after correcting the wake-lock hint shown after Stop. The new offline reload and lost-response regression passed twice each on desktop and phone Chromium. The real-device and authenticated Railway checks require the station hardware and a synthetic staff account on that service.
+
+## 2026-12-03 23:15 Asia/Damascus (UTC+03:00) - Integrate scan feedback with the offline station
+
+Merged the offline station update into the scan feedback branch. The camera view shows the large receipt for 1.6 seconds after an outcome. The accepted response cues play while the camera is active. Locally queued scans show the waiting receipt, and delivery while the camera is stopped stays silent.
+
+All 45 focused QR and Android landscape browser cases passed, including offline reload and retry after a lost response. The updated station also showed the confirmation with both feedback APIs unavailable. The synthetic screenshots and report are under `.artifacts/verification/station-feedback-offline-integration`. Physical hardware remains unverified.
+
+At 23:26 Asia/Damascus, merged the README update from main and retained both work-log entries. Hosted shard 3 timed out waiting for the replacement service worker on the phone project. The station and offline queue cases passed in that shard. The same worker update case passed five consecutive local phone runs against the verification build. The new head reruns hosted validation.

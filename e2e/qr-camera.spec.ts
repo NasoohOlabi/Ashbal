@@ -76,11 +76,16 @@ function stationPairingId({ sessionId, deviceRevision }: MountedStation) {
 }
 
 function mockMountedStations({ loseFirstScanResponse = false } = {}) {
+  type ScanOutcome = 'submitted' | 'already_present' | 'ask_staff'
   const stations: MountedStation[] = []
   const reviewDecisions: z.infer<typeof reviewDecisionSchema>[] = []
   const scanAttempts: z.infer<typeof mountedScanSchema>[] = []
-  const lastAccepted = new Map<MountedStation, z.infer<typeof mountedScanSchema>>()
   const sessionsPath = '/api/attendance/qr/sessions'
+  let scanOutcome: ScanOutcome = 'submitted'
+  const lastAccepted = new Map<
+    MountedStation,
+    { scan: z.infer<typeof mountedScanSchema>; outcome: ScanOutcome }
+  >()
   let loseScanResponse = loseFirstScanResponse
   let latestActivityId = 0
   let nextMagicNumber = 0
@@ -115,6 +120,9 @@ function mockMountedStations({ loseFirstScanResponse = false } = {}) {
     reviewDecisions,
     scanAttempts,
     submit,
+    setScanOutcome(outcome: ScanOutcome) {
+      scanOutcome = outcome
+    },
     async installStaff(page: Page) {
       await page.route(
         (url) => url.pathname === sessionsPath,
@@ -302,20 +310,20 @@ function mockMountedStations({ loseFirstScanResponse = false } = {}) {
         expect(date).toBe(stationStatus.date)
         expect(pairingId).toBe(stationPairingId(station))
         const previous = lastAccepted.get(station)
-        if (sequence === previous?.sequence) {
-          expect(scan).toEqual(previous)
-          return route.fulfill({ json: { outcome: 'submitted' } })
+        if (sequence === previous?.scan.sequence) {
+          expect(scan).toEqual(previous.scan)
+          return route.fulfill({ json: { outcome: previous.outcome } })
         }
         expect([qrPayload, alternateQrPayload]).toContain(qr)
         expect(sequence).toBe(station.nextSequence)
         station.nextSequence += 1
-        submit(station, qr === qrPayload ? 'Omar' : 'Amal')
-        lastAccepted.set(station, scan)
+        if (scanOutcome === 'submitted') submit(station, qr === qrPayload ? 'Omar' : 'Amal')
+        lastAccepted.set(station, { scan, outcome: scanOutcome })
         if (loseScanResponse) {
           loseScanResponse = false
           return route.abort('failed')
         }
-        return route.fulfill({ json: { outcome: 'submitted' } })
+        return route.fulfill({ json: { outcome: scanOutcome } })
       })
       return attempts
     },
@@ -330,13 +338,18 @@ function syntheticQrPattern(text: string) {
 async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing') {
   await page.addInitScript(
     ({ pattern, alternate, vibrate }) => {
-      const pulses: number[] = []
+      const pulses: string[] = []
+      const originalStart = OscillatorNode.prototype.start
+      OscillatorNode.prototype.start = function (...args) {
+        document.body.dataset.qrSounds = String(Number(document.body.dataset.qrSounds ?? 0) + 1)
+        return originalStart.apply(this, args)
+      }
       Object.defineProperty(navigator, 'vibrate', {
         configurable: true,
         value:
           vibrate === 'record'
-            ? (duration: number) => {
-                pulses.push(duration)
+            ? (duration: number | number[]) => {
+                pulses.push(Array.isArray(duration) ? duration.join('-') : String(duration))
                 document.body.dataset.qrPulses = pulses.join(',')
                 return true
               }
@@ -539,6 +552,8 @@ test(
     await startCamera.click()
     const status = page.getByRole('status')
     await expect(status).toHaveText('Saved on this device. Waiting to send.')
+    await expect(page.locator('.qr-station-feedback')).toHaveCount(0)
+    await expect(page.locator('body')).not.toHaveAttribute('data-qr-sounds')
     await expect(page.getByText('1 scan waiting to send', { exact: true })).toBeVisible()
     await page.locator('body').evaluate((body) => {
       body.dataset.qrFrame = 'alternate'
@@ -554,6 +569,7 @@ test(
 
     await context.setOffline(false)
     await expect(status).toHaveText('Submitted for review')
+    await expect(page.locator('body')).not.toHaveAttribute('data-qr-sounds')
     await expect(page.getByText(/scans? waiting to send$/)).toHaveCount(0)
     const scope = { date: stationStatus.date, pairingId: stationPairingId(station) }
     const first = { ...scope, qr: qrPayload, sequence: 1 }
@@ -791,9 +807,40 @@ for (const language of ['en', 'ar']) {
         await expect(stopCamera).toBeInViewport({ ratio: 0.99 })
         await captureStation(station, 'scanning')
         await showCard(station)
-        await expect(station.getByText(ar ? 'أُرسل للمراجعة' : 'Submitted for review')).toBeVisible()
+        await expect(
+          station
+            .locator('.qr-station-feedback')
+            .getByText(ar ? 'أُرسل للمراجعة' : 'Submitted for review'),
+        ).toBeVisible()
         await expect(station.getByText(ar ? 'تم تسجيل الحضور' : 'Present saved')).toHaveCount(0)
         await expect(station.getByText('Omar')).toHaveCount(0)
+        const feedback = station.locator('.qr-station-feedback')
+        await expect(feedback).toHaveClass(/accepted/)
+        await expect(feedback.locator('.lucide-check')).toBeVisible()
+        await expect(station.locator('body')).toHaveAttribute(
+          'data-qr-pulses',
+          '400-100-400-100-300',
+        )
+        await expect(station.locator('body')).toHaveAttribute('data-qr-sounds', '1')
+        await captureStation(station, 'accepted')
+        await station.clock.fastForward(1600)
+        await expect(scanInstruction).toBeVisible()
+        await expect(feedback).toHaveCount(0)
+        mounted.setScanOutcome('already_present')
+        await station.locator('body').evaluate((body) => {
+          body.dataset.qrFrame = 'alternate'
+        })
+        await expect(feedback).toHaveClass(/accepted/)
+        await expect(station.getByRole('status')).toContainText(
+          ar ? 'الحضور مسجل مسبقاً' : 'Already present',
+        )
+        await expect(station.locator('body')).toHaveAttribute('data-qr-sounds', '2')
+        mounted.setScanOutcome('ask_staff')
+        await showCard(station)
+        await expect(feedback).toHaveClass(/problem/)
+        await expect(feedback.locator('.lucide-x')).toBeVisible()
+        await expect(station.locator('body')).toHaveAttribute('data-qr-sounds', '2')
+        await captureStation(station, 'problem')
         await stopCamera.click()
         await expect(video).toHaveCount(0)
         await front.click()
