@@ -14,7 +14,7 @@ In **Attendance**, select an open course and the session date, then select the *
 
 For self-checkout, use today's Damascus session date and choose **Set up self-checkout**. Select **Add station** to create a station with a random name. Rename it to match its location. On the station device, scan its setup QR with the device's camera and open the link. The station fills in the one-time setup code. Select **Pair** within three minutes, then start the camera. You can also open `/attendance-station` on the same site and enter the displayed code by hand. Use a separate device or browser profile for each station.
 
-Each station has its own on/off switch. Switching off pauses scans and keeps the device paired so switching back on can resume scanning. Use **End station** to revoke the connection. Students show their card and wait for confirmation. Mounted results omit student names. Station access expires with the originating sign-in or grant, after four hours, or at Damascus midnight, whichever comes first.
+Each station has its own on/off switch. Switching off pauses scans and keeps the device paired so switching back on can resume scanning. Use the **Delete station** trash button to revoke the connection. Students show their card and wait for confirmation. Mounted results omit student names. Station access expires with the originating sign-in or grant, after four hours, or at Damascus midnight, whichever comes first.
 
 The camera preview has a bright green frame. Align the card inside the smaller green guide. On devices and browsers that support web vibration, the handheld scanner and self-checkout station request one 500 ms pulse when a scan records a new Present mark. Every scan still shows its result on screen.
 
