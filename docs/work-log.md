@@ -3740,3 +3740,9 @@ At 05:30 Asia/Damascus, the full release gate reproduced the intermittent attend
 Added a 5 px bright green border around the handheld and self-checkout camera preview. A newly saved Present mark now requests one 500 ms vibration, up from 250 ms.
 
 All 29 focused Chromium cases passed, including desktop, 320 × 720 portrait and 800 × 360 landscape in English and Arabic. Synthetic scans verified the longer request, silence for duplicates and failures, and visible confirmation without vibration support. Physical vibration and signed-in production scans were outside these checks. The delivery PR tracks Railway verification.
+
+## 2026-12-03 06:55 Asia/Damascus (UTC+03:00) - Keep attendance by date on one row
+
+The owner reported that the fifth date dropped below the chart on a phone. The date bars now narrow to share one row. Month and day labels fit tighter slots, and dense histories space out the visible labels while retaining each full date and count for screen readers and hover.
+
+The five-date regression reproduced two rows before the fix. All 22 focused browser cases passed afterward, including 320 px portrait, desktop, and 800 × 360 Android landscape in English and Arabic. Synthetic screenshots are saved in the Halaqa report. The delivery PR tracks the release checks and Railway verification.

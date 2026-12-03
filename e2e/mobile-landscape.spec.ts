@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { makeEvent } from '../shared/ledger'
 import { clickAccountAction } from './profileActions'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -57,8 +58,13 @@ for (const language of ['en', 'ar'] as const) {
     `notebook controls and a draft survive Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
-      const { events } = await mockSyntheticNotebook(page)
+      const { events, teacher } = await mockSyntheticNotebook(page)
       events[0].receivedAt = new Date(Date.now() + 2 * 86_400_000).toISOString()
+      const attendance = events[0].payload
+      if (attendance.kind !== 'attendance') throw new Error('Expected synthetic attendance')
+      for (const date of ['2025-11-29', '2025-12-01', '2025-12-02', '2025-12-03']) {
+        events.push(makeEvent(teacher.name, { ...attendance, date }))
+      }
       await page.goto(`/?page=app&course=${courseId}`)
       const controls = page.locator('.dashboard-actions')
       await expect(controls).toBeVisible()
@@ -98,6 +104,13 @@ for (const language of ['en', 'ar'] as const) {
       ).toBeVisible()
 
       await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).tap()
+      const trend = page.getByRole('region', {
+        name: ar ? 'الحضور حسب التاريخ' : 'Attendance by date',
+      })
+      await expect(trend.getByRole('list')).toHaveCount(1)
+      await expect(trend.getByRole('listitem')).toHaveCount(5)
+      await trend.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await capture(page, testInfo, `attendance-by-date-${language}`)
       const recordingChart = page.getByRole('region', {
         name: ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time',
       })

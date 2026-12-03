@@ -21,6 +21,29 @@ async function expectChartLabelsToFit(chart: Locator) {
     .toBe(true)
 }
 
+async function expectTrendRow(chart: Locator) {
+  await expect(chart.getByRole('list')).toHaveCount(1, { timeout: 1_000 })
+  expect(
+    await chart.getByRole('listitem').evaluateAll((days) => {
+      const bottoms = days.map(
+        (day) => day.querySelector('.summary-trend-bar')?.getBoundingClientRect().bottom,
+      )
+      return (
+        new Set(bottoms).size === 1 &&
+        days.every((day) => {
+          const label = day.querySelector('time')
+          if (!label) return false
+          const range = document.createRange()
+          range.selectNodeContents(label.querySelector('[aria-hidden]') ?? label)
+          const text = range.getBoundingClientRect()
+          const slot = day.getBoundingClientRect()
+          return text.left >= slot.left && text.right <= slot.right
+        })
+      )
+    }),
+  ).toBe(true)
+}
+
 async function expectSummaryLayout(page: Page, ar: boolean, wide: boolean) {
   const sessions = await page
     .getByRole('region', { name: ar ? 'الغياب حسب الجلسة' : 'Absences by session' })
@@ -560,15 +583,7 @@ test(
     await expect(trend.locator('time')).toHaveCount(6)
     await expect(trend.locator('time').first()).toHaveAttribute('datetime', '2021-01-01')
     await expect(trend.locator('time').last()).toHaveAttribute('datetime', '2021-01-06')
-    await expectChartLabelsToFit(trend)
-    if (!wide) {
-      const first = await trend.locator('time').first().boundingBox()
-      const last = await trend.locator('time').last().boundingBox()
-      if (!first || !last) throw new Error('Expected the first and last trend dates')
-      expect(last.y).toBeGreaterThan(first.y)
-      await trend.locator('time').last().scrollIntoViewIfNeeded()
-      await expect(trend.locator('time').last()).toBeInViewport()
-    }
+    await expectTrendRow(trend)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await expect(page.getByRole('row', { name: /Former Student/ })).toHaveCount(0)
     await expect(
@@ -632,6 +647,7 @@ test('read-only teacher previews, downloads and shares the selected attendance c
   const trend = page.getByRole('region', { name: 'Attendance by date' })
   const trendDays = trend.getByRole('listitem')
   await expect(trendDays).toHaveCount(5)
+  await expectTrendRow(trend)
   await expect(
     trendDays
       .filter({ has: page.locator('time[datetime="2026-02-01"]') })
@@ -713,4 +729,9 @@ test('read-only teacher previews, downloads and shares the selected attendance c
   await share.click()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await clickAccountAction(page, 'العربية')
+  const arabicTrend = page.getByRole('region', { name: 'الحضور حسب التاريخ' })
+  await expect(arabicTrend.getByRole('listitem')).toHaveCount(5)
+  await expectTrendRow(arabicTrend)
+  await arabicTrend.screenshot({ path: testInfo.outputPath('attendance-trend-dark-ar.png') })
 })

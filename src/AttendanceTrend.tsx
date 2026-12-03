@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLanguage } from './useLanguage'
 import './AttendanceTrend.css'
 
-const dateSlotWidth = 80
+const fullDateWidth = 76
+const shortDateWidth = 40
 
 export function AttendanceTrend({
   days,
@@ -13,32 +14,15 @@ export function AttendanceTrend({
 }) {
   const { language } = useLanguage()
   const titleId = useId()
-  const plot = useRef<HTMLDivElement>(null)
-  const [columns, setColumns] = useState(1)
   const ar = language === 'ar'
   const presentLabel = ar ? 'عدد الحاضرين' : 'Present count'
   const Heading = headingLevel === 2 ? 'h2' : 'h3'
   const presentDays = days
     .filter((day) => day.present > 0)
     .sort((a, b) => a.date.localeCompare(b.date))
-  const hasPresentDays = presentDays.length > 0
-  useLayoutEffect(() => {
-    const element = plot.current
-    if (!element) return
-    const measure = () => setColumns(Math.max(1, Math.floor(element.clientWidth / dateSlotWidth)))
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [hasPresentDays])
-
-  if (!hasPresentDays) return null
+  if (!presentDays.length) return null
 
   const maxPresent = presentDays.reduce((highest, day) => Math.max(highest, day.present), 1)
-  const rows = []
-  for (let index = 0; index < presentDays.length; index += columns) {
-    rows.push(presentDays.slice(index, index + columns))
-  }
 
   return (
     <section aria-labelledby={titleId} className="summary-trend min-w-0" dir={ar ? 'rtl' : 'ltr'}>
@@ -48,16 +32,8 @@ export function AttendanceTrend({
         </Heading>
         <p className="summary-trend-label text-sm">{presentLabel}</p>
       </div>
-      <div ref={plot} className="space-y-6 pt-6 pb-2">
-        {rows.map((row) => (
-          <TrendRow
-            key={row[0].date}
-            days={row}
-            maxPresent={maxPresent}
-            presentLabel={presentLabel}
-            ar={ar}
-          />
-        ))}
+      <div className="pt-6 pb-2">
+        <TrendRow days={presentDays} maxPresent={maxPresent} presentLabel={presentLabel} ar={ar} />
       </div>
       <div className="summary-trend-direction summary-trend-label flex items-center gap-2 text-xs">
         <span>{ar ? 'الأقدم' : 'Earlier'}</span>
@@ -80,23 +56,51 @@ function TrendRow({
   ar: boolean
 }) {
   const arrowId = useId()
+  const plot = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const element = plot.current
+    if (!element) return
+    const measure = () => setWidth(element.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  const slotWidth = width / days.length
+  const compact = slotWidth < fullDateWidth
+  const labelStep = Math.ceil(shortDateWidth / Math.max(1, slotWidth))
+  const lastIndex = days.length - 1
   const points = days.map((day, index) => {
     const height = (day.present / maxPresent) * 100
     const x = ((index + 0.5) / days.length) * 100
-    return { ...day, height, x: ar ? 100 - x : x, y: 100 - height }
+    const showLabel =
+      index === lastIndex || (index % labelStep === 0 && lastIndex - index >= labelStep)
+    return { ...day, height, showLabel, x: ar ? 100 - x : x, y: 100 - height }
   })
 
   return (
-    <div className="relative">
+    <div ref={plot} className="relative">
       <ol className="flex" role="list">
         {points.map((day) => (
-          <li key={day.date} className="min-w-0 flex-1 text-center">
+          <li
+            key={day.date}
+            className="relative min-w-0 flex-1 text-center"
+            title={`${day.date} · ${presentLabel} ${day.present}`}
+          >
             <div className="summary-trend-plot box-content flex h-16 items-end justify-center sm:h-24">
               <div
-                className="summary-trend-bar relative min-h-px w-8 rounded-t-sm"
+                className="summary-trend-bar relative min-h-px w-5 max-w-[60%] rounded-t-sm sm:w-8"
                 style={{ height: `${day.height}%` }}
               >
-                <span className="summary-trend-count absolute inset-x-0 bottom-full z-10 flex justify-center pb-1 text-sm leading-5 font-semibold tabular-nums">
+                <span
+                  className={
+                    day.showLabel
+                      ? 'summary-trend-count absolute inset-x-0 bottom-full z-10 flex justify-center pb-1 text-sm leading-5 font-semibold tabular-nums'
+                      : 'sr-only'
+                  }
+                >
                   <span className="sr-only">{presentLabel} </span>
                   <span>{day.present}</span>
                 </span>
@@ -105,9 +109,20 @@ function TrendRow({
             <time
               dateTime={day.date}
               dir="ltr"
-              className="summary-trend-label mt-2 block text-xs tabular-nums"
+              className={
+                day.showLabel
+                  ? 'summary-trend-label mt-2 block text-xs whitespace-nowrap tabular-nums'
+                  : 'sr-only'
+              }
             >
-              {day.date}
+              {day.showLabel && compact ? (
+                <>
+                  <span aria-hidden="true">{day.date.slice(5)}</span>
+                  <span className="sr-only">{day.date}</span>
+                </>
+              ) : (
+                day.date
+              )}
             </time>
           </li>
         ))}
