@@ -7,10 +7,14 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 const qrPayload = 'synthetic-student-qr'
 const sessionId = 'synthetic-qr-session'
 const scanBodySchema = z.object({ sequence: z.number(), qr: z.string() })
+const mountedScanSchema = scanBodySchema.extend({ date: z.iso.date() })
 const stationCreationSchema = z.object({ mode: z.literal('mounted'), name: z.string().optional() })
 const stationActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('rename'), name: z.string() }),
-  z.object({ action: z.literal('set_enabled'), enabled: z.boolean() }),
+  z.object({ action: z.literal('set_enabled'), enabled: z.boolean(), date: z.string().optional() }),
+  z.object({ action: z.literal('new_code') }),
+  z.object({ action: z.literal('get_link') }),
+  z.object({ action: z.literal('rotate_link') }),
 ])
 const stationStatus = {
   courseName: 'Synthetic course',
@@ -24,17 +28,50 @@ type MountedStation = {
   name: string
   enabled: boolean
   paired: boolean
+  ended: boolean
   expiresAt: string
   pairingCode: string
+  magicCode: string
+  deviceRevision: number
+  nextSequence: number
+  activity: StationActivity[]
 }
 
-function stationSummary({ sessionId, name, enabled, paired, expiresAt }: MountedStation) {
-  return { sessionId, name, enabled, paired, expiresAt }
+type StationActivity = {
+  id: string
+  at: string
+  date: string
+  kind: 'connected' | 'enabled' | 'disabled' | 'saved' | 'link_rotated' | 'deleted'
+  studentName: string | null
+}
+
+function stationSummary({ sessionId, name, enabled, paired, ended, expiresAt }: MountedStation) {
+  return { sessionId, name, enabled, paired, ended, expiresAt }
 }
 
 function mockMountedStations() {
   const stations: MountedStation[] = []
   const sessionsPath = '/api/attendance/qr/sessions'
+  let latestActivityId = 0
+  let nextMagicNumber = 0
+  const newMagicCode = () => String(++nextMagicNumber).padStart(43, 'M')
+  function record(
+    station: MountedStation,
+    kind: StationActivity['kind'],
+    studentName: string | null = null,
+  ) {
+    station.activity.unshift({
+      id: String(++latestActivityId),
+      at: new Date(Date.parse('2026-12-01T04:30:00Z') + latestActivityId * 60_000).toISOString(),
+      date: stationStatus.date,
+      kind,
+      studentName,
+    })
+  }
+  function findStation(url: string) {
+    const id = new URL(url).pathname.split('/').at(-2)
+    return stations.find((station) => station.sessionId === id)
+  }
   return {
     stations,
     async installStaff(page: Page) {
@@ -46,60 +83,141 @@ function mockMountedStations() {
           }
           const { name } = stationCreationSchema.parse(route.request().postDataJSON())
           const number = stations.length + 2
-          const station = {
+          const station: MountedStation = {
             sessionId: `${sessionId}-${number}`,
             name: name ?? `Station ${stations.length + 1}`,
             enabled: true,
             paired: false,
+            ended: false,
             expiresAt: stationStatus.expiresAt,
             pairingCode: `AS3FG5JK7${number}`,
+            magicCode: newMagicCode(),
+            deviceRevision: 0,
+            nextSequence: 1,
+            activity: [],
           }
           stations.push(station)
           return route.fulfill({
-            json: { ...station, pairingExpiresAt: stationStatus.expiresAt },
+            json: {
+              ...stationSummary(station),
+              pairingCode: station.pairingCode,
+              pairingExpiresAt: stationStatus.expiresAt,
+              magicCode: station.magicCode,
+            },
           })
         },
       )
       await page.route(`**${sessionsPath}/*/station`, (route) => {
-        const id = new URL(route.request().url()).pathname.split('/').at(-2)
-        const station = stations.find(({ sessionId }) => sessionId === id)
-        if (!station) return route.fulfill({ status: 404, json: {} })
+        const station = findStation(route.request().url())
+        if (!station || station.ended) return route.fulfill({ status: 410, json: {} })
         const action = stationActionSchema.parse(route.request().postDataJSON())
         if (action.action === 'rename') station.name = action.name
-        else station.enabled = action.enabled
+        if (action.action === 'set_enabled') {
+          if (action.enabled) expect(action.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+          station.enabled = action.enabled
+          record(station, action.enabled ? 'enabled' : 'disabled')
+        }
+        if (action.action === 'rotate_link') {
+          station.magicCode = newMagicCode()
+          station.deviceRevision += 1
+          station.paired = false
+          record(station, 'link_rotated')
+        }
+        if (action.action === 'get_link' || action.action === 'rotate_link')
+          return route.fulfill({
+            json: { ...stationSummary(station), magicCode: station.magicCode },
+          })
+        if (action.action === 'new_code') {
+          return route.fulfill({
+            json: {
+              ...stationSummary(station),
+              pairingCode: station.pairingCode,
+              pairingExpiresAt: stationStatus.expiresAt,
+            },
+          })
+        }
         return route.fulfill({ json: stationSummary(station) })
       })
       await page.route(`**${sessionsPath}/*/end`, (route) => {
         expect(route.request().method()).toBe('POST')
-        const id = new URL(route.request().url()).pathname.split('/').at(-2)
-        const index = stations.findIndex(({ sessionId }) => sessionId === id)
-        if (index < 0) return route.fulfill({ status: 404, json: {} })
-        stations.splice(index, 1)
+        const station = findStation(route.request().url())
+        if (!station) return route.fulfill({ status: 404, json: {} })
+        station.ended = true
+        station.enabled = false
+        station.paired = false
+        record(station, 'deleted')
         return route.fulfill({ json: { ended: true } })
       })
+      await page.route(
+        (url) => url.pathname.startsWith(sessionsPath) && url.pathname.endsWith('/activity'),
+        (route) => {
+          expect(route.request().method()).toBe('GET')
+          const url = new URL(route.request().url())
+          const station = findStation(url.href)
+          if (!station) return route.fulfill({ status: 404, json: {} })
+          const before = url.searchParams.get('before')
+          const start =
+            before === null ? 0 : station.activity.findIndex(({ id }) => id === before) + 1
+          const entries = station.activity.slice(start, start + 2)
+          const nextBefore =
+            start + entries.length < station.activity.length ? entries.at(-1)?.id : null
+          return route.fulfill({ json: { entries, nextBefore } })
+        },
+      )
     },
     async installDevice(page: Page, stationUrl: URL) {
-      let connected: MountedStation | undefined
+      let connected: { station: MountedStation; revision: number } | undefined
       const attempts: string[] = []
-      await page.route('**/attendance-station/status', (route) =>
-        route.fulfill(
-          connected && stations.includes(connected)
-            ? {
-                json: { ...stationStatus, enabled: connected.enabled, name: connected.name },
-              }
-            : { status: 401, json: {} },
-        ),
-      )
+      function currentStation() {
+        return connected &&
+          !connected.station.ended &&
+          connected.station.deviceRevision === connected.revision
+          ? connected.station
+          : undefined
+      }
+      function deviceStatus(station: MountedStation) {
+        return {
+          ...stationStatus,
+          enabled: station.enabled,
+          name: station.name,
+          nextSequence: station.nextSequence,
+        }
+      }
+      await page.route('**/attendance-station/status', (route) => {
+        const station = currentStation()
+        return route.fulfill(station ? { json: deviceStatus(station) } : { status: 401, json: {} })
+      })
       await page.route('**/attendance-station/pair', (route) => {
         expect(route.request().method()).toBe('POST')
         expect(route.request().url()).toBe(new URL('/attendance-station/pair', stationUrl).href)
         const { code } = z.object({ code: z.string() }).parse(route.request().postDataJSON())
         attempts.push(code)
-        const station = stations.find((entry) => entry.pairingCode === code && !entry.paired)
-        if (!station) return route.fulfill({ status: 403, json: {} })
+        const station = stations.find(
+          (entry) =>
+            !entry.ended &&
+            (entry.magicCode === code ||
+              (entry.pairingCode === code && !entry.paired && entry.enabled)),
+        )
+        if (!station) return route.fulfill({ status: 410, json: {} })
+        if (currentStation() !== station) {
+          station.deviceRevision += 1
+          record(station, 'connected')
+        }
         station.paired = true
-        connected = station
-        return route.fulfill({ json: {} })
+        connected = { station, revision: station.deviceRevision }
+        return route.fulfill({ json: deviceStatus(station) })
+      })
+      await page.route('**/attendance-station/scan', (route) => {
+        const station = currentStation()
+        if (!station) return route.fulfill({ status: 401, json: {} })
+        if (!station.enabled) return route.fulfill({ status: 423, json: {} })
+        const { sequence, qr, date } = mountedScanSchema.parse(route.request().postDataJSON())
+        expect(qr).toBe(qrPayload)
+        expect(date).toBe(stationStatus.date)
+        expect(sequence).toBe(station.nextSequence)
+        station.nextSequence += 1
+        record(station, 'saved', 'Omar')
+        return route.fulfill({ json: { outcome: 'saved' } })
       })
       return attempts
     },
@@ -254,9 +372,10 @@ async function decodeDisplayedQr(page: Page, qr: Locator) {
 
 for (const language of ['en', 'ar']) {
   test(
-    `pairs named self-checkout stations from their setup QRs in ${language}`,
+    `reuses a station link and reviews station activity in ${language}`,
     { tag: '@landscape' },
     async ({ page, browser }, testInfo) => {
+      test.setTimeout(60_000)
       const ar = language === 'ar'
       const mobile = testInfo.project.name !== 'chromium'
       const mounted = mockMountedStations()
@@ -270,15 +389,26 @@ for (const language of ['en', 'ar']) {
         localStorage.setItem('halaqa-language-preference', value)
       }
       await page.addInitScript(setTestLanguage, language)
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator.clipboard, 'writeText', {
+          value: async (value: string) => {
+            if (document.body.dataset.clipboard === 'denied') throw new Error('Clipboard denied')
+            document.body.dataset.clipboard = value
+          },
+        })
+      })
       await page.clock.install()
 
-      await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
-      await page.getByRole('link', { name: 'QR', exact: true }).click()
-      await page
-        .getByRole('button', {
-          name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout',
-        })
-        .click()
+      async function openStations() {
+        await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+        await page.getByRole('link', { name: 'QR', exact: true }).click()
+        await page
+          .getByRole('button', {
+            name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout',
+          })
+          .click()
+      }
+      await openStations()
       const panel = page.getByRole('region', { name: ar ? 'المحطات' : 'Stations', exact: true })
       const rows = panel.getByRole('listitem')
       const add = panel.getByRole('button', {
@@ -292,28 +422,32 @@ for (const language of ['en', 'ar']) {
         await row.getByRole('textbox', { name: ar ? 'اسم المحطة' : 'Station name' }).fill(name)
         await row.getByRole('button', { name: ar ? 'حفظ الاسم' : 'Save name', exact: true }).click()
       }
-      const qrName = ar ? 'رمز QR لإعداد المحطة' : 'Station setup QR'
       await add.click()
       await expect(rows).toHaveCount(1)
       await rename(rows.first(), firstName)
       const firstRow = panel.getByRole('listitem', { name: firstName, exact: true })
-      const firstQr = firstRow.getByRole('img', { name: qrName, exact: true })
-      await expect(firstQr).toBeVisible()
-
       await add.click()
       await expect(rows).toHaveCount(2)
       await rename(rows.filter({ hasNotText: firstName }), secondName)
       const secondRow = panel.getByRole('listitem', { name: secondName, exact: true })
-      const secondQr = secondRow.getByRole('img', { name: qrName, exact: true })
-      await expect(secondQr).toBeVisible()
       const deleteLabel = ar ? 'حذف المحطة' : 'Delete station'
       const deleteStation = secondRow.getByRole('button', { name: deleteLabel, exact: true })
-      await expect(deleteStation).toHaveAttribute('title', deleteLabel)
-      const deleteTarget = await deleteStation.boundingBox()
-      expect(deleteTarget?.width).toBeGreaterThanOrEqual(44)
-      expect(deleteTarget?.height).toBeGreaterThanOrEqual(44)
+      const linkLabel = ar ? 'رابط المحطة' : 'Station link'
+      const linkButton = firstRow.getByRole('button', { name: linkLabel, exact: true })
+      const activityLabel = ar ? 'نشاط المحطة' : 'Station activity'
+      const activityButton = firstRow.getByRole('button', { name: activityLabel, exact: true })
+      for (const [control, name] of [
+        [deleteStation, deleteLabel],
+        [linkButton, linkLabel],
+        [activityButton, activityLabel],
+      ] as const) {
+        await expect(control).toHaveAttribute('title', name)
+        const bounds = await control.boundingBox()
+        expect(bounds?.width).toBeGreaterThanOrEqual(44)
+        expect(bounds?.height).toBeGreaterThanOrEqual(44)
+      }
       await testInfo.attach(`station-controls-${language}`, {
-        body: await secondRow.screenshot({ scale: 'css', animations: 'disabled' }),
+        body: await firstRow.screenshot({ scale: 'css', animations: 'disabled' }),
         contentType: 'image/png',
       })
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -322,8 +456,33 @@ for (const language of ['en', 'ar']) {
 
       const stationUrl = new URL('/attendance-station', page.url())
       const [first, second] = mounted.stations
-      await expect(firstRow).toContainText(first.pairingCode)
-      await expect(secondRow).toContainText(second.pairingCode)
+      const originalMagicCode = first.magicCode
+      const magicLink = `${stationUrl.href}#station=${originalMagicCode}`
+      const stationLinkQr = page.getByRole('img', {
+        name: ar ? 'رمز QR لرابط المحطة' : 'Station link QR',
+        exact: true,
+      })
+      const copyLink = page.getByRole('button', {
+        name: ar ? 'نسخ رابط المحطة' : 'Copy station link',
+        exact: true,
+      })
+      await linkButton.click()
+      expect(await decodeDisplayedQr(page, stationLinkQr)).toBe(magicLink)
+      await copyLink.click()
+      await expect(page.locator('body')).toHaveAttribute('data-clipboard', magicLink)
+      await page.keyboard.press('Escape')
+      await expect(stationLinkQr).toBeHidden()
+
+      await secondRow
+        .getByRole('button', { name: ar ? 'رمز إعداد جديد' : 'New setup QR', exact: true })
+        .click()
+      const legacyQr = secondRow.getByRole('img', {
+        name: ar ? 'رمز QR لإعداد المحطة' : 'Station setup QR',
+        exact: true,
+      })
+      const legacyLink = await decodeDisplayedQr(page, legacyQr)
+      expect(legacyLink).toBe(`${stationUrl.href}#code=${second.pairingCode}`)
+
       const deviceOptions = {
         viewport: page.viewportSize() ?? undefined,
         isMobile: mobile,
@@ -331,74 +490,98 @@ for (const language of ['en', 'ar']) {
       }
       const stationContext = await browser.newContext(deviceOptions)
       const secondContext = await browser.newContext(deviceOptions)
+      const replacementContext = await browser.newContext(deviceOptions)
       try {
         const station = await stationContext.newPage()
         const secondStation = await secondContext.newPage()
-        await station.addInitScript(setTestLanguage, language)
-        await secondStation.addInitScript(setTestLanguage, language)
+        const replacement = await replacementContext.newPage()
+        for (const device of [station, secondStation, replacement]) {
+          await device.addInitScript(setTestLanguage, language)
+        }
         await station.clock.install()
         await secondStation.clock.install()
+        await replacement.clock.install()
+        await installSyntheticCamera(station, 'record')
         const attempts = await mounted.installDevice(station, stationUrl)
         const secondAttempts = await mounted.installDevice(secondStation, stationUrl)
+        const replacementAttempts = await mounted.installDevice(replacement, stationUrl)
 
         const input = (device: Page) =>
           device.getByRole('textbox', { name: ar ? 'رمز الإعداد' : 'Setup code' })
         const pair = (device: Page) =>
           device.getByRole('button', { name: ar ? 'اقتران' : 'Pair', exact: true })
+        const connectStation = (device: Page) =>
+          device.getByRole('button', { name: ar ? 'توصيل المحطة' : 'Connect station', exact: true })
         const connect = async (
           device: Page,
-          qr: Locator,
-          { name, pairingCode: code }: MountedStation,
+          link: string,
+          { name, magicCode }: MountedStation,
           posts: string[],
         ) => {
-          await page.bringToFront()
-          const setupLink = await decodeDisplayedQr(page, qr)
-          if (!setupLink) throw new Error('The rendered setup QR was not decodable')
-          expect(setupLink).toBe(`${stationUrl.href}#code=${code}`)
-
           const previous = [...posts]
-          await device.goto(setupLink)
+          await device.bringToFront()
+          await device.goto(link)
           await expect(device).toHaveURL(stationUrl.href)
-          await expect(input(device)).toHaveValue(code)
-          await expect(pair(device)).toBeInViewport({ ratio: 1 })
+          await expect(connectStation(device)).toBeInViewport({ ratio: 1 })
           expect(posts).toEqual(previous)
-          await pair(device).click()
+          await connectStation(device).click()
           await expect(device.getByText(name, { exact: true })).toBeVisible()
           await expect(device.getByText(stationStatus.courseName)).toBeVisible()
           await expect(input(device)).toHaveCount(0)
-          expect(posts).toEqual([...previous, code])
+          await expect(device.locator('video')).toHaveCount(0)
+          expect(posts).toEqual([...previous, magicCode])
         }
 
-        await station.goto(stationUrl.href)
-        await expect(input(station)).toBeEmpty()
-        await input(station).fill('WRONGCODE9')
-        await pair(station).click()
+        await secondStation.bringToFront()
+        await secondStation.goto(stationUrl.href)
+        await expect(input(secondStation)).toBeEmpty()
+        await input(secondStation).fill('WRONGCODE9')
+        await pair(secondStation).click()
         await expect(
-          station.getByText(
+          secondStation.getByText(
             ar ? 'تعذر الاقتران. تحقق من الرمز.' : 'Pairing failed. Check the code.',
           ),
         ).toBeVisible()
-        expect(attempts).toEqual(['WRONGCODE9'])
+        expect(secondAttempts).toEqual(['WRONGCODE9'])
 
-        await station.goto('about:blank')
-        await connect(station, firstQr, first, attempts)
+        if (!legacyLink) throw new Error('Expected the legacy setup QR to decode')
+        await secondStation.goto(legacyLink)
+        await expect(secondStation).toHaveURL(stationUrl.href)
+        await expect(input(secondStation)).toHaveValue(second.pairingCode)
+        await pair(secondStation).click()
+        await expect(secondStation.getByText(secondName, { exact: true })).toBeVisible()
+        expect(secondAttempts).toEqual(['WRONGCODE9', second.pairingCode])
+
+        await connect(station, magicLink, first, attempts)
         expect(
           await station.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         ).toBe(true)
-        await page.bringToFront()
-        await page.clock.fastForward(15000)
-        await expect(firstQr).toHaveCount(0)
-        await expect(firstRow.getByText(first.pairingCode, { exact: true })).toHaveCount(0)
-        await expect(secondQr).toBeVisible()
-        await connect(secondStation, secondQr, second, secondAttempts)
+        await station
+          .getByRole('button', { name: ar ? 'تشغيل الكاميرا' : 'Start camera', exact: true })
+          .click()
+        await expect(station.getByText(ar ? 'تم تسجيل الحضور' : 'Present saved')).toBeVisible()
+        await expect(station.getByText('Omar')).toHaveCount(0)
+        await station.getByRole('button', { name: ar ? 'إيقاف' : 'Stop', exact: true }).click()
 
         const enabled = (row: Locator) =>
           row.getByRole('switch', { name: ar ? 'تشغيل المحطة' : 'Station enabled', exact: true })
         const paused = (device: Page) =>
           device.getByText(ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused', { exact: true })
         await page.bringToFront()
-        await page.clock.fastForward(15000)
-        await expect(secondQr).toHaveCount(0)
+        await openStations()
+        await linkButton.click()
+        expect(await decodeDisplayedQr(page, stationLinkQr)).toBe(magicLink)
+        await page.locator('body').evaluate((body) => {
+          body.dataset.clipboard = 'denied'
+        })
+        await copyLink.click()
+        await expect(
+          page.getByRole('textbox', {
+            name: ar ? 'عنوان رابط المحطة' : 'Station link address',
+          }),
+        ).toHaveValue(magicLink)
+        await page.keyboard.press('Escape')
+
         await expect(enabled(firstRow)).toBeChecked()
         await expect(enabled(secondRow)).toBeChecked()
         await enabled(firstRow).click()
@@ -414,24 +597,92 @@ for (const language of ['en', 'ar']) {
         await expect(paused(secondStation)).toHaveCount(0)
         expect(second.enabled).toBe(true)
 
+        await connect(replacement, magicLink, first, replacementAttempts)
+        await expect(paused(replacement)).toBeVisible()
+        await station.bringToFront()
+        await station.clock.fastForward(15000)
+        await expect(input(station)).toBeVisible()
+
+        await page.bringToFront()
         await enabled(firstRow).click()
         await expect(enabled(firstRow)).toBeChecked()
         await expect.poll(() => first.enabled).toBe(true)
-        await station.bringToFront()
-        await station.clock.fastForward(15000)
-        await expect(paused(station)).toHaveCount(0)
-        await expect(input(station)).toHaveCount(0)
+        await replacement.bringToFront()
+        await replacement.clock.fastForward(15000)
+        await expect(paused(replacement)).toHaveCount(0)
+        await expect(input(replacement)).toHaveCount(0)
+
+        await page.bringToFront()
+        await activityButton.click()
+        const activity = page.getByRole('dialog')
+        await expect(activity.getByText('Omar', { exact: true })).toHaveCount(0)
+        const older = activity.getByRole('button', {
+          name: ar ? 'نشاط أقدم' : 'Older activity',
+          exact: true,
+        })
+        await older.click()
+        await older.click()
+        await expect(activity.getByText('Omar', { exact: true })).toBeVisible()
+        const timestamps = await activity
+          .locator('time')
+          .evaluateAll((times) => times.map((time) => time.getAttribute('datetime')))
+        expect(timestamps).toEqual(first.activity.map(({ at }) => at))
+        await testInfo.attach(`station-activity-${language}`, {
+          body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+          contentType: 'image/png',
+        })
+        await page.keyboard.press('Escape')
+        await expect(activity).toBeHidden()
+
+        await linkButton.click()
+        await page
+          .getByRole('button', {
+            name: ar ? 'إعادة تعيين رابط المحطة' : 'Reset station link',
+            exact: true,
+          })
+          .click()
+        await page
+          .getByRole('button', {
+            name: ar ? 'إعادة تعيين الرابط' : 'Reset link',
+            exact: true,
+          })
+          .click()
+        await expect.poll(() => first.magicCode).not.toBe(originalMagicCode)
+        const newLink = `${stationUrl.href}#station=${first.magicCode}`
+        expect(newLink).not.toBe(magicLink)
+        await expect.poll(() => decodeDisplayedQr(page, stationLinkQr)).toBe(newLink)
+        await page.keyboard.press('Escape')
+        await replacement.bringToFront()
+        await replacement.clock.fastForward(15000)
+        await expect(input(replacement)).toBeVisible()
+        await replacement.goto(magicLink)
+        await expect(replacement).toHaveURL(stationUrl.href)
+        await connectStation(replacement).click()
+        await expect(replacement.getByText(firstName, { exact: true })).toHaveCount(0)
+        await expect.poll(() => replacementAttempts).toEqual([originalMagicCode, originalMagicCode])
+        await connect(replacement, newLink, first, replacementAttempts)
 
         await page.bringToFront()
         await deleteStation.click()
-        await expect(secondRow).toHaveCount(0)
+        await expect(secondRow).toBeHidden()
         await expect(enabled(firstRow)).toBeChecked()
-        expect(mounted.stations).toEqual([first])
+        await page.getByText(ar ? 'المحطات المحذوفة' : 'Archived stations', { exact: true }).click()
+        await secondRow.getByRole('button', { name: activityLabel, exact: true }).click()
+        await expect(page.getByRole('dialog').getByText(secondName, { exact: true })).toBeVisible()
+        await expect(
+          page
+            .getByRole('dialog')
+            .getByText(ar ? 'تم حذف المحطة' : 'Station deleted', { exact: true }),
+        ).toBeVisible()
         await secondStation.bringToFront()
         await secondStation.clock.fastForward(15000)
         await expect(input(secondStation)).toBeVisible()
       } finally {
-        await Promise.all([stationContext.close(), secondContext.close()])
+        await Promise.all([
+          stationContext.close(),
+          secondContext.close(),
+          replacementContext.close(),
+        ])
       }
     },
   )

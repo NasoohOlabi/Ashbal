@@ -57,6 +57,13 @@
   font-size: clamp(1rem, 4vw, 1.5rem);
   font-weight: 650;
 }
+.qr-station [role='status']:empty {
+  display: none;
+}
+.qr-station-dialog {
+  background: var(--dark-card, #faf7ed);
+  color: var(--dark-text, #343a28);
+}
 .qr-scanner button,
 .qr-scanner input {
   min-height: 44px;

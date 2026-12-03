@@ -240,6 +240,83 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `station link and history controls fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await page.addInitScript(
+        (locale) => localStorage.setItem('halaqa-language-preference', locale),
+        language,
+      )
+      const sessionsPath = '/api/attendance/qr/sessions'
+      const station = {
+        sessionId: '4d184490-978f-47dd-ac83-07433ec313f0',
+        name: ar ? 'محطة المدخل الجانبي للقاعة' : 'Side entrance to the main hall',
+        enabled: true,
+        paired: true,
+        ended: false,
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }
+      await page.route(
+        (url) => url.pathname === sessionsPath,
+        (route) => route.fulfill({ json: { stations: [station] } }),
+      )
+      await page.route(`**${sessionsPath}/${station.sessionId}/station`, (route) => {
+        expect(route.request().postDataJSON()).toEqual({ action: 'get_link' })
+        return route.fulfill({ json: { ...station, magicCode: 'L'.repeat(43) } })
+      })
+      await page.route(`**${sessionsPath}/${station.sessionId}/activity`, (route) =>
+        route.fulfill({
+          json: {
+            entries: [
+              {
+                id: '1',
+                at: '2026-12-01T04:30:00.000Z',
+                date: '2026-12-01',
+                kind: 'saved',
+                studentName: ar ? 'أحمد' : 'Omar',
+              },
+            ],
+            nextBefore: null,
+          },
+        }),
+      )
+      await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+      await page.getByRole('link', { name: 'QR', exact: true }).tap()
+      await page
+        .getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' })
+        .tap()
+      const row = page.getByRole('listitem', { name: station.name, exact: true })
+      const link = row.getByRole('button', {
+        name: ar ? 'رابط المحطة' : 'Station link',
+        exact: true,
+      })
+      const history = row.getByRole('button', {
+        name: ar ? 'نشاط المحطة' : 'Station activity',
+        exact: true,
+      })
+      await link.scrollIntoViewIfNeeded()
+      await touchTarget(link)
+      await touchTarget(history)
+      await capture(page, testInfo, `station-control-row-${language}`)
+      await link.tap()
+      const copy = page.getByRole('button', { name: ar ? 'نسخ رابط المحطة' : 'Copy station link' })
+      await copy.scrollIntoViewIfNeeded()
+      await touchTarget(copy)
+      await capture(page, testInfo, `station-link-dialog-${language}`)
+      await page.keyboard.press('Escape')
+      await history.tap()
+      const activity = page.getByRole('dialog')
+      await expect(activity.getByText(ar ? 'أحمد' : 'Omar', { exact: true })).toBeVisible()
+      const refresh = activity.getByRole('button', {
+        name: ar ? 'تحديث النشاط' : 'Refresh activity',
+      })
+      await touchTarget(refresh)
+      await capture(page, testInfo, `station-history-dialog-${language}`)
+    },
+  )
+
+  test(
     `explicit QR card selection fits Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

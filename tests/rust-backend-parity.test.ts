@@ -33,6 +33,13 @@ parity(
     const courseIds = Array.from({ length: 3 }, uuid)
     const enrollmentIds = Array.from({ length: 3 }, uuid)
     const publicCourseId = uuid()
+    const removeQrStations = async () => {
+      await pool.query(
+        'DELETE FROM qr_station_activity WHERE station_id IN (SELECT id FROM qr_scan_sessions WHERE course_id = $1)',
+        [publicCourseId],
+      )
+      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
+    }
     const globalOnlyCourseId = uuid()
     const publicEnrollmentId = uuid()
     const journeyStudents = [uuid(), uuid()].sort()
@@ -394,10 +401,10 @@ parity(
       const qr = `ABQ1.${randomBytes(16).toString('base64url')}`
       await pool.query('UPDATE students SET qr_token = $2 WHERE id = $1', [studentId, qr])
       const qrSessions = `${rust.origin}/api/attendance/qr/sessions`
-      const postQr = (url: string, body: object) =>
+      const postQr = (url: string, body: object, principal = teacher) =>
         fetch(url, {
           method: 'POST',
-          headers: { ...teacher, 'Content-Type': 'application/json' },
+          headers: { ...principal, 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         })
       const started = await postQr(qrSessions, {
@@ -424,6 +431,7 @@ parity(
         enabled: z.boolean(),
         paired: z.boolean(),
         pairingCode: z.string().length(10),
+        magicCode: z.base64url().length(43),
       })
       const createStation = async () => {
         const response = await postQr(qrSessions, {
@@ -449,16 +457,16 @@ parity(
       )
       const otherList = await fetch(stationList, { headers: admin })
       expect(await otherList.json()).toEqual({ stations: [] })
-      const updateGate = (action: object) =>
-        postQr(`${qrSessions}/${gate.sessionId}/station`, action)
+      const updateGate = (action: object, principal = teacher) =>
+        postQr(`${qrSessions}/${gate.sessionId}/station`, action, principal)
       const renamed = await updateGate({ action: 'rename', name: 'الباب الرئيسي' })
       expect(renamed.status).toBe(200)
       expect(await renamed.json()).toMatchObject({ name: 'الباب الرئيسي' })
 
-      const pairStation = (code: string) =>
+      const pairStation = (code: string, cookie?: string) =>
         fetch(`${stationBase}/pair`, {
           method: 'POST',
-          headers: { origin, 'Content-Type': 'application/json' },
+          headers: { origin, 'Content-Type': 'application/json', ...(cookie && { cookie }) },
           body: JSON.stringify({ code }),
         })
       const pairCookie = async (code: string) => {
@@ -476,11 +484,11 @@ parity(
       const gateStatus = await fetch(`${stationBase}/status`, { headers: { cookie: gateCookie } })
       expect(gateStatus.status).toBe(200)
       expect(await gateStatus.json()).toMatchObject({ enabled: false, name: 'الباب الرئيسي' })
-      const scanStation = (cookie: string) =>
+      const scanStation = (cookie: string, sequence = 1, date = today, card = qr) =>
         fetch(`${stationBase}/scan`, {
           method: 'POST',
           headers: { origin, cookie, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sequence: 1, qr }),
+          body: JSON.stringify({ sequence, qr: card, date }),
         })
       expect((await scanStation(gateCookie)).status).toBe(423)
       const hallScan = await scanStation(hallCookie)
@@ -490,6 +498,109 @@ parity(
       const gateScan = await scanStation(gateCookie)
       expect(gateScan.status).toBe(200)
       expect(await gateScan.json()).toEqual({ outcome: 'already_present' })
+
+      const gateLink = await updateGate({ action: 'get_link' })
+      expect(gateLink.status).toBe(200)
+      expect(gateLink.headers.get('cache-control')).toBe('no-store')
+      expect(await gateLink.json()).toMatchObject({ magicCode: gate.magicCode })
+      expect((await updateGate({ action: 'get_link' }, admin)).status).toBe(403)
+
+      // Simulate yesterday's activation expiring without changing the saved station link.
+      const previousDate = '2000-01-01'
+      await pool.query(
+        "UPDATE qr_scan_sessions SET session_date=$2::text::date,expires_at=clock_timestamp()-interval '2 days' WHERE id=$1",
+        [gate.sessionId, previousDate],
+      )
+      const nextSignIn = await signIn('+12025550181', users[0], rust.origin)
+      const inactiveList = await fetch(stationList, { headers: nextSignIn })
+      expect(await inactiveList.json()).toMatchObject({
+        stations: expect.arrayContaining([
+          expect.objectContaining({ sessionId: gate.sessionId, enabled: false }),
+        ]),
+      })
+      const firstLinkCookie = await pairCookie(gate.magicCode)
+      const secondLinkCookie = await pairCookie(gate.magicCode)
+      expect(firstLinkCookie).not.toBe(secondLinkCookie)
+      const linkStatus = (cookie: string) => fetch(`${stationBase}/status`, { headers: { cookie } })
+      expect((await linkStatus(gateCookie)).status).toBe(410)
+      expect((await linkStatus(firstLinkCookie)).status).toBe(410)
+      expect(await (await linkStatus(secondLinkCookie)).json()).toMatchObject({ enabled: false })
+      const sameDevice = await pairStation(gate.magicCode, secondLinkCookie)
+      expect(sameDevice.status).toBe(200)
+      expect(sameDevice.headers.getSetCookie()).toEqual([])
+      const recoveredLink = await updateGate({ action: 'get_link' }, nextSignIn)
+      expect(await recoveredLink.json()).toMatchObject({ magicCode: gate.magicCode })
+      expect(
+        (await updateGate({ action: 'set_enabled', enabled: true, date: today }, nextSignIn))
+          .status,
+      ).toBe(200)
+      expect((await scanStation(secondLinkCookie, 2, previousDate)).status).toBe(409)
+      for (const _ of [1, 2]) {
+        const scan = await scanStation(secondLinkCookie, 2)
+        expect(scan.status).toBe(200)
+        expect(await scan.json()).toEqual({ outcome: 'already_present' })
+      }
+      const unknownCard = await scanStation(secondLinkCookie, 3, today, 'unknown-card')
+      expect(await unknownCard.json()).toEqual({ outcome: 'ask_staff' })
+
+      const rotated = await updateGate({ action: 'rotate_link' }, nextSignIn)
+      expect(rotated.status).toBe(200)
+      const { magicCode: replacementLink } = stationSchema
+        .pick({ magicCode: true })
+        .parse(await rotated.json())
+      expect(replacementLink).not.toBe(gate.magicCode)
+      expect((await linkStatus(secondLinkCookie)).status).toBe(410)
+      expect((await pairStation(gate.magicCode)).status).toBe(410)
+      const replacementCookie = await pairCookie(replacementLink)
+      expect((await postQr(`${qrSessions}/${gate.sessionId}/end`, {}, nextSignIn)).status).toBe(200)
+      expect((await linkStatus(replacementCookie)).status).toBe(410)
+      expect((await pairStation(replacementLink)).status).toBe(410)
+      const archivedList = await fetch(stationList, { headers: nextSignIn })
+      const archived = stationRows
+        .parse(await archivedList.json())
+        .stations.find(({ sessionId }) => sessionId === gate.sessionId)
+      expect(archived).toMatchObject({ ended: true, enabled: false, paired: false })
+      expect(archived).not.toHaveProperty('magicCode')
+
+      const activityUrl = `${qrSessions}/${gate.sessionId}/activity`
+      expect((await fetch(activityUrl, { headers: admin })).status).toBe(403)
+      expect((await fetch(activityUrl, { headers: { cookie: replacementCookie } })).status).toBe(
+        401,
+      )
+      const activityResponse = await fetch(activityUrl, { headers: nextSignIn })
+      expect(activityResponse.status).toBe(200)
+      expect(activityResponse.headers.get('cache-control')).toBe('no-store')
+      const activity = z.object({
+        entries: z.array(
+          z.object({
+            id: z.string(),
+            at: z.iso.datetime(),
+            date: z.iso.date(),
+            kind: z.string(),
+            studentName: z.string().nullable(),
+          }),
+        ),
+        nextBefore: z.string().nullable(),
+      })
+      const { entries } = activity.parse(await activityResponse.json())
+      expect(entries[0]).toMatchObject({ kind: 'deleted', date: today })
+      expect(entries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: 'link_rotated' }),
+          expect.objectContaining({ kind: 'unavailable', studentName: null }),
+        ]),
+      )
+      const repeatScans = entries.filter(({ kind }) => kind === 'already_present')
+      expect(repeatScans).toHaveLength(2)
+      for (const scan of repeatScans) expect(scan.studentName).toContain('Synthetic learner')
+      const hallActivity = await fetch(`${qrSessions}/${hall.sessionId}/activity`, {
+        headers: nextSignIn,
+      })
+      expect(activity.parse(await hallActivity.json()).entries.map(({ kind }) => kind)).toEqual([
+        'saved',
+        'connected',
+        'enabled',
+      ])
       await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
         publicEnrollmentId,
         today,
@@ -522,7 +633,7 @@ parity(
       expect(await exportCard(studentId)).toEqual({
         cards: [expect.objectContaining({ studentId, name: 'Synthetic learner', qr })],
       })
-      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
+      await removeQrStations()
       await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
         publicEnrollmentId,
         '2026-11-21',
@@ -1452,7 +1563,7 @@ parity(
       await pool.query('DELETE FROM course_enrollments WHERE student_id = ANY($1::uuid[])', [
         [quickLearner, rejectedQuickLearner, ...journeyStudents],
       ])
-      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
+      await removeQrStations()
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
         [...courseIds, publicCourseId, quickCourse, globalOnlyCourseId],
       ])

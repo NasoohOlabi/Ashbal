@@ -4,6 +4,11 @@ import { invitationCodeSchema } from '../shared/invitations'
 import { App } from './App'
 import { LanguageProvider } from './i18n'
 import { QrStation } from './QrScanner'
+import {
+  stationLinkCodeSchema,
+  stationSetupCodeSchema,
+  type StationConnection,
+} from './qrStationCredentials'
 import { sanitizedSearch } from './queryState'
 import { captureTelegramLaunch } from './telegramMiniApp'
 
@@ -23,13 +28,19 @@ const fragment = new URLSearchParams(window.location.hash.slice(1))
 const invitation = fragment.has('invite')
   ? { code: invitationCodeSchema.safeParse(fragment.get('invite')).data ?? null }
   : undefined
-const stationLink = window.location.pathname === '/attendance-station' && fragment.has('code')
-const stationCode = stationLink
-  ? z
-      .string()
-      .regex(/^[0-9A-HJKMNP-TV-Z]{10}$/)
-      .safeParse(fragment.get('code')).data
+const stationPage = window.location.pathname === '/attendance-station'
+const stationLink = stationPage && (fragment.has('station') || fragment.has('code'))
+const magicCode = stationPage
+  ? stationLinkCodeSchema.safeParse(fragment.get('station')).data
   : undefined
+const setupCode = stationPage
+  ? stationSetupCodeSchema.safeParse(fragment.get('code')).data
+  : undefined
+const connection: StationConnection | undefined = magicCode
+  ? { kind: 'link', code: magicCode }
+  : setupCode
+    ? { kind: 'code', code: setupCode }
+    : undefined
 const hash =
   telegramLaunch || stationLink || invitation || fragment.has('access') ? '' : window.location.hash
 window.history.replaceState(
@@ -44,16 +55,17 @@ try {
 }
 window.addEventListener('hashchange', () => {
   const fragment = new URLSearchParams(window.location.hash.slice(1))
-  if (fragment.has('invite')) window.location.reload()
+  if (fragment.has('invite') || (stationPage && (fragment.has('station') || fragment.has('code'))))
+    window.location.reload()
   else if (fragment.has('access'))
     window.history.replaceState(null, '', window.location.pathname + window.location.search)
 })
 
 export function ApplicationEntry() {
-  if (window.location.pathname === '/attendance-station')
+  if (stationPage)
     return (
       <LanguageProvider>
-        <QrStation setupCode={stationCode} />
+        <QrStation connection={connection} />
       </LanguageProvider>
     )
   if (invitation || import.meta.env.MODE === 'production' || !design || !DraftGallery)

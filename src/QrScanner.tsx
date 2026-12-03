@@ -17,6 +17,7 @@ import { z } from 'zod'
 import { QrCamera } from './QrCamera'
 import { QrStationList } from './QrStationList'
 import { accountFetch } from './accountRequest'
+import type { StationConnection } from './qrStationCredentials'
 import { useLanguage } from './useLanguage'
 import './qr-scanner.css'
 
@@ -40,6 +41,7 @@ const resultSchema = z.object({
 
 type Status = z.infer<typeof statusSchema>
 type Result = z.infer<typeof resultSchema>
+type PendingScan = { sequence: number; qr: string; date?: string }
 class RequestError extends Error {
   constructor(readonly status: number) {
     super(String(status))
@@ -83,8 +85,8 @@ export function QrScanner({
 }) {
   return <Scanner userId={userId} course={{ courseId, courseName, date }} />
 }
-export function QrStation({ setupCode }: { setupCode?: string }) {
-  return <Scanner setupCode={setupCode} />
+export function QrStation({ connection }: { connection?: StationConnection }) {
+  return <Scanner connection={connection} />
 }
 
 function ScannerAction({
@@ -117,11 +119,11 @@ function ScannerAction({
 function Scanner({
   course,
   userId,
-  setupCode,
+  connection,
 }: {
   course?: { courseId: string; courseName: string; date: string }
   userId?: string
-  setupCode?: string
+  connection?: StationConnection
 }) {
   const { language, setLanguage } = useLanguage()
   const ar = language === 'ar'
@@ -139,8 +141,10 @@ function Scanner({
   const [active, setActive] = useState(false)
   const [session, setSession] = useState('')
   const [showStations, setShowStations] = useState(false)
-  const [code, setCode] = useState(setupCode ?? '')
-  const [pairingRequested, setPairingRequested] = useState(Boolean(setupCode))
+  const [code, setCode] = useState(connection?.kind === 'code' ? connection.code : '')
+  const [magicCode, setMagicCode] = useState(connection?.kind === 'link' ? connection.code : '')
+  const [pairingRequested, setPairingRequested] = useState(Boolean(connection))
+  const [pairing, setPairing] = useState(false)
   const [info, setInfo] = useState<Status | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [message, setMessage] = useState('')
@@ -148,7 +152,10 @@ function Scanner({
   const paused = station && info?.enabled === false
   const cameraActive = active && !paused
   const sequence = useRef(1)
-  const pending = useRef<{ sequence: number; qr: string } | null>(null)
+  const pending = useRef<PendingScan | null>(null)
+  const stationDate = useRef<string | undefined>(undefined)
+  const pairingInFlight = useRef(false)
+  const pairRevision = useRef(0)
   const inFlight = useRef(false)
   const nextAllowed = useRef(0)
   const paired = useRef(false)
@@ -163,24 +170,40 @@ function Scanner({
       }
     }
   }, [userId])
-  const check = useCallback(async () => {
-    const next = statusSchema.parse(
+  const showStatus = useCallback(
+    (next: Status) => {
+      if (station && stationDate.current !== next.date) {
+        stationDate.current = next.date
+        pending.current = null
+        setRetryAvailable(false)
+        setResult(null)
+      }
+      paired.current = true
+      setInfo(next)
+      setMessage('')
+      if (next.enabled === false) setResult(null)
+      if (!pending.current) sequence.current = Math.max(sequence.current, next.nextSequence)
+    },
+    [station],
+  )
+  const getStatus = useCallback(async () => {
+    return statusSchema.parse(
       await request(station ? `${endpoint}/status` : endpoint, undefined, userId),
     )
-    paired.current = true
-    setInfo(next)
-    setMessage('')
-    if (next.enabled === false) setResult(null)
-    if (!pending.current) sequence.current = next.nextSequence
   }, [endpoint, station, userId])
   useEffect(() => {
     if (pairingRequested || (!station && !session)) return
     let cancelled = false
+    let checking = false
     const poll = async () => {
-      if (document.hidden) return
+      if (document.hidden || checking || pairingInFlight.current) return
+      checking = true
+      const currentPair = pairRevision.current
       try {
-        await check()
+        const next = await getStatus()
+        if (!cancelled && currentPair === pairRevision.current) showStatus(next)
       } catch (error) {
+        if (currentPair !== pairRevision.current) return
         if (station && error instanceof RequestError && error.status === 401 && !paired.current)
           return
         if (!cancelled) {
@@ -189,6 +212,7 @@ function Scanner({
             setInfo(null)
             setResult(null)
             pending.current = null
+            stationDate.current = undefined
             setRetryAvailable(false)
           }
           setMessage(
@@ -197,6 +221,8 @@ function Scanner({
               : 'Session unavailable or connection lost. Ask staff.',
           )
         }
+      } finally {
+        checking = false
       }
     }
     void poll()
@@ -205,7 +231,7 @@ function Scanner({
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [station, session, check, ar, pairingRequested])
+  }, [station, session, getStatus, showStatus, ar, pairingRequested])
   useEffect(() => {
     if (!station || !cameraActive || !('wakeLock' in navigator)) return
     let released = false
@@ -235,11 +261,12 @@ function Scanner({
       void lock?.release()
     }
   }, [station, cameraActive, ar])
-  const send = async (item: { sequence: number; qr: string }, retry = false) => {
+  const send = async (item: PendingScan, retry = false) => {
     if (inFlight.current) return
     inFlight.current = true
     try {
       const next = resultSchema.parse(await request(`${endpoint}/scan`, item, userId))
+      if (station && stationDate.current !== item.date) return
       pending.current = null
       setRetryAvailable(false)
       sequence.current = item.sequence + 1
@@ -254,6 +281,15 @@ function Scanner({
       }, 1200)
       setMessage('')
     } catch (error) {
+      if (station && stationDate.current !== item.date) return
+      if (station && error instanceof RequestError && error.status === 409) {
+        try {
+          showStatus(await getStatus())
+        } catch {
+          // Keep the original operation available while the station's date is unknown.
+        }
+        if (stationDate.current !== item.date) return
+      }
       if (station && error instanceof RequestError && error.status === 423) {
         if (!retry) pending.current = null
         else setActive(false)
@@ -280,7 +316,11 @@ function Scanner({
   const scan = (qr: string) => {
     if (pending.current || inFlight.current || Date.now() < nextAllowed.current) return
     cardRemoved.current = false
-    const item = { sequence: sequence.current, qr }
+    const item = {
+      sequence: sequence.current,
+      qr,
+      ...(station ? { date: stationDate.current } : {}),
+    }
     pending.current = item
     void send(item)
   }
@@ -311,19 +351,39 @@ function Scanner({
     }
   }
   async function pair() {
+    const submitted = magicCode || code.trim()
+    if (!submitted || pairingInFlight.current) return
+    pairingInFlight.current = true
+    pairRevision.current += 1
+    setPairing(true)
     try {
-      await request('/attendance-station/pair', { code })
+      const next = statusSchema.parse(
+        await request('/attendance-station/pair', { code: submitted }),
+      )
+      sequence.current = 1
+      stationDate.current = undefined
+      showStatus(next)
       setCode('')
+      setMagicCode('')
       setPairingRequested(false)
-      await check()
-      setMessage('')
     } catch {
-      setMessage(ar ? 'تعذر الاقتران. تحقق من الرمز.' : 'Pairing failed. Check the code.')
+      setMessage(
+        magicCode
+          ? ar
+            ? 'تعذر الاتصال. اطلب رابط المحطة الحالي.'
+            : 'Could not connect. Ask staff for the current station link.'
+          : ar
+            ? 'تعذر الاقتران. تحقق من الرمز.'
+            : 'Pairing failed. Check the code.',
+      )
+    } finally {
+      pairingInFlight.current = false
+      setPairing(false)
     }
   }
   async function resume() {
     try {
-      await check()
+      showStatus(await getStatus())
       setResult(null)
       setActive(true)
     } catch {
@@ -468,21 +528,42 @@ function Scanner({
           <strong>{info.courseName}</strong> · {info.date}
         </p>
       )}
-      {station && !info && (
-        <div className="qr-controls">
-          <label>
-            {ar ? 'رمز الإعداد' : 'Setup code'}{' '}
-            <input
-              value={code}
-              onChange={(event) => setCode(event.target.value.toUpperCase())}
-              maxLength={10}
-              autoComplete="off"
-            />
-          </label>
-          <button onClick={() => void pair()}>{ar ? 'اقتران' : 'Pair'}</button>
-        </div>
-      )}
-      {station && !active && !paused && (
+      {station &&
+        !info &&
+        (magicCode ? (
+          <div className="qr-controls">
+            <button
+              type="button"
+              className="primary"
+              disabled={pairing}
+              onClick={() => void pair()}
+            >
+              {ar ? 'توصيل المحطة' : 'Connect station'}
+            </button>
+          </div>
+        ) : (
+          <form
+            className="qr-controls"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void pair()
+            }}
+          >
+            <label>
+              {ar ? 'رمز الإعداد' : 'Setup code'}{' '}
+              <input
+                value={code}
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
+                maxLength={10}
+                autoComplete="off"
+              />
+            </label>
+            <button type="submit" disabled={pairing}>
+              {ar ? 'اقتران' : 'Pair'}
+            </button>
+          </form>
+        ))}
+      {station && info && !active && !paused && (
         <div className="qr-controls">
           <span>{cameraLabel}</span>
           <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
@@ -534,7 +615,7 @@ function Scanner({
           message ||
           (result
             ? `${text}${!station && result.studentName ? ` · ${result.studentName}` : ''}`
-            : station
+            : station && info
               ? ar
                 ? 'اعرض رمز البطاقة أمام الكاميرا'
                 : 'Show your QR code'
