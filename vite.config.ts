@@ -62,11 +62,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== scope.origin || request.headers.has('Authorization')) return
   if (request.mode === 'navigate') {
+    const appPath = url.pathname === scope.pathname || url.pathname === new URL(index).pathname
+    const stationPath = url.pathname === '/attendance-station' && !url.search
     const safeQuery = !url.search ||
       (url.searchParams.size === 1 && url.searchParams.get('page') === 'home') ||
       (url.searchParams.getAll('page').length === 1 && url.searchParams.get('page') === 'app' &&
         [...url.searchParams.keys()].every((key) => appNavigationKeys.has(key)))
-    if (!safeQuery || (url.pathname !== scope.pathname && url.pathname !== new URL('index.html', scope).pathname)) return
+    if (!stationPath && !(appPath && safeQuery)) return
     event.respondWith((async () => {
       const cache = await caches.open(cacheName)
       const controller = new AbortController()

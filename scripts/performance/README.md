@@ -104,6 +104,20 @@ $env:ASHBAL_PERF_OFFLINE_FILTER = '^points-pages/stalled$'
 Remove-Item Env:ASHBAL_PERF_OFFLINE_FILTER
 ```
 
+## Four QR attendance stations
+
+Use the production image and a fresh large synthetic database per run.
+
+```powershell
+./scripts/performance/prepare.ps1
+./scripts/performance/build.ps1 -Tag ashbal-perf:qr
+./scripts/performance/run.ps1 -Mode qr-stations -Image ashbal-perf:qr -Label qr-stations-a
+```
+
+Two independent sign-ins for the same owner create four stations. Four Chromium device profiles feed synthetic images through the site's camera and QR decoder. The test starts each device on H+, then combines 2 seconds of simulated latency at 48 kbit/s down and 12 kbit/s up, offline intervals, and requests that never reach the server. It reloads one station offline. After recovery it drops one successful scan response after the Rust handler commits. The owner approves the queues concurrently and PostgreSQL must have exactly one Present event per distinct student. One card is scanned on all four stations.
+
+Read `<label>-qr-stations.json` for the network transitions, per-card local feedback times, recovery time, HTTP request counts and exact-ledger assertion. A missing feedback time means the assertion missed its 1.45-second budget. Report passed and failed runs together. Use physical devices separately to check permissions, screen wake, printed-card readability and browser storage retention.
+
 ## Individual workloads and storage experiments
 
 The standalone lab commands use the named `ashbal-perf-lab` network by default. Each run clones one database template and drops its clone afterward. Pass `-Mode audit -IsolateDatabase` to run only the browser audit.

@@ -3852,3 +3852,11 @@ The owner chose draft C. The station opens with an inactive viewfinder and a set
 `bun run verify` and 41 focused Halaqa browser cases passed with synthetic fixtures in English and Arabic on desktop, 320px phone portrait, and 800 × 360 Android landscape. Six station journeys passed again after keeping the session date together and increasing the setup toggle to 44px. Synthetic setup, paired and scanning captures are in `.artifacts/verification/mounted-station-c-final`. Hosted checks, Railway deployment and physical-camera verification remain pending.
 
 The local release gate passed on `6ba5711` with 433 browser cases and 157 offline cases passing. Fifteen cases were skipped across the two suites. Merging the later Dawn homepage update required retaining both work-log entries.
+
+## 2026-12-03 22:54 Asia/Damascus (UTC+03:00) - Keep mounted QR stations scanning through outages
+
+The owner needs four self-check-in stations for the same account on a flaky H+ connection. An already paired station now saves scans to IndexedDB before showing a local receipt. It restores the queue after an offline reload and sends in order with the same sequence on retry. Revocation, a replacement pairing or a new date keeps stale scans out of the server queue and displays a count for manual follow-up. A confirmed pause preserves pending scans for the same date and pairing.
+
+The opt-in `qr-stations` benchmark drives four Chromium device profiles and two sessions for one owner using a production build and disposable PostgreSQL. It simulates H+, slower data, disconnects, a hanging connection and one committed response that never reaches the device. Baseline `5d8fdd9` reopened offline with a browser network error and produced 5 of the expected 37 Present events. The candidate recovered all 37 after review. One repeated card was accepted at four stations and generated one Present event. The reports share the `.artifacts/performance/qr-*` prefix.
+
+`bun run verify` passed. Five PostgreSQL parity and transport checks passed, and the mounted QR cases passed after correcting the wake-lock hint shown after Stop. The new offline reload and lost-response regression passed twice each on desktop and phone Chromium. The real-device and authenticated Railway checks require the station hardware and a synthetic staff account on that service.
