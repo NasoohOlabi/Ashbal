@@ -3852,3 +3852,9 @@ The owner chose draft C. The station opens with an inactive viewfinder and a set
 `bun run verify` and 41 focused Halaqa browser cases passed with synthetic fixtures in English and Arabic on desktop, 320px phone portrait, and 800 × 360 Android landscape. Six station journeys passed again after keeping the session date together and increasing the setup toggle to 44px. Synthetic setup, paired and scanning captures are in `.artifacts/verification/mounted-station-c-final`. Hosted checks, Railway deployment and physical-camera verification remain pending.
 
 The local release gate passed on `6ba5711` with 433 browser cases and 157 offline cases passing. Fifteen cases were skipped across the two suites. Merging the later Dawn homepage update required retaining both work-log entries.
+
+## 2026-12-03 22:42 Asia/Damascus (UTC+03:00) - Make station scan results visible
+
+The owner asked for scan results that are easy to see, a stronger vibration and a quiet sound. The mounted camera view shows a large check on green for accepted scans and an X when staff help is needed. The review receipt keeps its existing wording. An accepted scan requests three vibration pulses and a short, low-volume tone. Physical vibration and volume depend on the station device and browser.
+
+`bun run verify` and the focused Halaqa station journeys passed. Synthetic English and Arabic fixtures exercised submitted, already present and ask-staff results on desktop, 320px portrait and 800 × 360 Android landscape. Four mobile cases passed again after enlarging the portrait check and text. A separate scan gave the same receipt and sent one request with vibration and audio unavailable. Synthetic screenshots are in `.artifacts/verification/station-feedback-release`. The PR tracks the release suite and Railway deployment. A physical phone and printed card were unavailable.

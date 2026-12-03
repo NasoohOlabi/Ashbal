@@ -331,3 +331,38 @@
     overflow-wrap: anywhere;
   }
 }
+
+.qr-station-camera {
+  position: relative;
+}
+.qr-station-feedback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.25rem, 2vh, 1rem);
+  padding: 0.5rem;
+  border-radius: 0.7rem;
+  background: #067044;
+  color: #fff;
+  font-size: clamp(1.3rem, 3vw, 2rem);
+  line-height: 1.2;
+}
+.qr-station-feedback.problem {
+  background: #9b301f;
+}
+.qr-station-feedback span {
+  display: grid;
+  place-items: center;
+  width: clamp(4.5rem, 24vw, 7rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 20%);
+}
+.qr-station-feedback svg {
+  width: 70%;
+  height: 70%;
+  stroke-width: 3;
+}
