@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 test.use({ trace: 'off' })
 
 test('account chooser preserves the current session on failed login and cancel', async ({
+  isMobile,
   page,
 }) => {
   const admin = {
@@ -17,16 +18,23 @@ test('account chooser preserves the current session on failed login and cancel',
   }
   let current = admin
   let held = [admin]
+  let signedIn = true
   await page.route('**/api/device-accounts**', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { accounts: held } })
     const { userId } = route.request().postDataJSON()
     const selected = held.find((account) => account.userId === userId)
     if (!selected) return route.fulfill({ status: 404 })
     current = selected
+    signedIn = true
     return route.fulfill({ json: { ok: true } })
   })
   await page.route('**/api/auth/**', async (route) => {
     const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/sign-out')) {
+      signedIn = false
+      held = held.filter((account) => account.userId !== current.userId)
+      return route.fulfill({ json: { success: true } })
+    }
     if (path.endsWith('/sign-in/phone')) {
       const body = route.request().postDataJSON()
       expect(body.phone).toBe(teacher.identifier)
@@ -34,8 +42,10 @@ test('account chooser preserves the current session on failed login and cancel',
         return route.fulfill({ status: 401, json: { error: 'Invalid credentials' } })
       current = teacher
       held = [admin, teacher]
+      signedIn = true
       return route.fulfill({ json: { user: { id: teacher.userId } } })
     }
+    if (!signedIn) return route.fulfill({ json: null })
     const now = new Date().toISOString()
     return route.fulfill({
       json: {
@@ -127,4 +137,16 @@ test('account chooser preserves the current session on failed login and cancel',
   await expect(page.getByRole('button', { name: 'تسجيل الدخول إلى حساب آخر' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Synthetic Admin.*الحساب الحالي/ })).toBeDisabled()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await page.getByRole('button', { name: 'تسجيل الخروج', exact: true }).click()
+  await expect(page).toHaveURL('/')
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/?page=app')
+  const savedAccount = page.getByRole('button', { name: /Synthetic Teacher.*تسجيل الدخول/ })
+  await expect(savedAccount).toBeEnabled()
+  await expect(savedAccount).toContainText(teacher.identifier)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await savedAccount.press('Enter')
+  await expect(page.locator('.dashboard-actions')).toBeVisible()
+  expect(current.userId).toBe(teacher.userId)
 })

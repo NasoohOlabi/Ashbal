@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { useLanguage } from './useLanguage'
@@ -43,6 +44,7 @@ export function AccountChoices({
           <button
             key={account.userId}
             type="button"
+            className={currentUserId ? undefined : 'primary saved-account'}
             disabled={disabled || busy || account.userId === currentUserId}
             onClick={async () => {
               setBusy(true)
@@ -62,8 +64,8 @@ export function AccountChoices({
               }
             }}
           >
-            <span dir="auto">
-              {account.name}{' '}
+            <span>
+              <bdi>{account.name}</bdi>{' '}
               <small dir="auto">
                 {account.identifier ||
                   (language === 'ar' ? 'رقم الهاتف غير متاح' : 'Phone unavailable')}
@@ -71,6 +73,12 @@ export function AccountChoices({
             </span>
             {account.userId === currentUserId && (
               <small>{language === 'ar' ? 'الحساب الحالي' : 'Current account'}</small>
+            )}
+            {!currentUserId && (
+              <span className="saved-account-action">
+                {t('Sign in')}
+                <ChevronRight className="icon-directional" size={18} aria-hidden="true" />
+              </span>
             )}
           </button>
         ))}
