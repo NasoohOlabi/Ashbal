@@ -260,6 +260,7 @@
       "home.spec.ts :: homepage attendance journey handles empty, malformed and unavailable results",
       "home.spec.ts :: homepage attendance journey reveals each stop before advancing anonymous dots",
       "home.spec.ts :: reduced motion steps the attendance journey without automatic playback",
+      "home.spec.ts :: attendance journey ranks each date by days attended so far",
       "home.spec.ts :: signed-in homepage uses the same anonymous attendance journey",
       "home.spec.ts :: administrator can open one Dawn student and session changes clear private details",
       "home.spec.ts :: administrator can export more dates than the homepage shows"

@@ -3756,3 +3756,5 @@ The owner spotted a light-green student near the top of the Dawn grid. The grid 
 A synthetic fixture reproduced mixed attendance counts in the original layout. The same fixture now puts all five-day attendees first, then three-day, two-day and one-day attendees. A layout check covered all 31 nonempty five-day patterns and verified that absent dots held their prior positions. All 34 focused Chromium cases passed, including the video export and the sorted grid in English and Arabic on desktop, phone portrait and 800 × 360 landscape. The delivery PR tracks Railway verification.
 
 `bun run verify` passed. The local run skipped cases that require a disposable database or a Rust browser server.
+
+At 08:24 Asia/Damascus, the full browser suite passed 414 cases with nine skips. The next release step flagged the new regression's missing offline coverage entry. It now maps to the existing check that an uncached Dawn journey shows an unavailable state offline.
