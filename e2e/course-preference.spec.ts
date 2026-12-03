@@ -2,6 +2,7 @@ import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { openCourseSettings } from './courseSettings'
 import { expect, test } from '@playwright/test'
 import { compactHeader } from './headerLayout'
+import { courseDefaultSchema } from '../shared/neon'
 
 const account = '10000000-0000-4000-8000-000000000001'
 const otherAccount = '10000000-0000-4000-8000-000000000002'
@@ -20,6 +21,7 @@ test(
   { tag: '@offline' },
   async ({ page }) => {
     let userId = account
+    let globalCourse: string | null = null
     const teacher = {
       role: 'administrator',
       id: account,
@@ -57,6 +59,11 @@ test(
       if (path === '/api/me') return route.fulfill({ json: { account: teacher } })
       if (path === '/api/admin')
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
+      if (path === '/api/admin/courses/default') {
+        expect(route.request().method()).toBe('POST')
+        globalCourse = courseDefaultSchema.parse(route.request().postDataJSON()).courseId
+        return route.fulfill({ json: { courseId: globalCourse } })
+      }
       return route.fulfill({
         json: {
           teacher,
@@ -67,7 +74,7 @@ test(
             { id: third, name: '\u0648\u0627\u0631\u062a\u0642 5', open: true },
             { id: '30000000-0000-4000-8000-000000000005', name: 'Tajweed', open: true },
             { id: arabicCourse, name: arabicName, open: true },
-          ],
+          ].map((course) => ({ ...course, globalDefault: course.id === globalCourse })),
           enrollments: [],
           events: [],
         },
@@ -76,6 +83,16 @@ test(
     await page.goto('/?page=app')
     const switcher = page.getByLabel(/Change course/)
     const label = page.locator('.workspace-course-name')
+    await openCourseSettings(page)
+    const global = page.getByLabel('Global default', { exact: true })
+    const personal = page.getByLabel('My default', { exact: true })
+    await expect(global).toHaveValue('')
+    await expect(personal).toHaveValue('')
+    const savedGlobal = page.waitForResponse('**/api/admin/courses/default')
+    await global.selectOption(second)
+    expect(await (await savedGlobal).json()).toEqual({ courseId: second })
+    await page.goto('/?page=app')
+    await expect(label).toHaveText(longName)
     await switcher.click()
     await page.getByRole('button', { name: branded, exact: true }).click()
     await expect(label).toHaveText(brandedNumber)
@@ -241,11 +258,18 @@ test(
     teacher.role = 'administrator'
     userId = otherAccount
     await page.goto('/?page=app')
-    await expect(label).toHaveText('Choose course')
+    await expect(label).toHaveText(longName)
     await page.evaluate(
       (id) => localStorage.setItem(`halaqa-course:${id}`, '{invalid json'),
       otherAccount,
     )
+    await page.goto('/?page=app')
+    await expect(label).toHaveText(longName)
+    await openCourseSettings(page)
+    await expect(global).toHaveValue(second)
+    const clearedGlobal = page.waitForResponse('**/api/admin/courses/default')
+    await global.selectOption('')
+    expect(await (await clearedGlobal).json()).toEqual({ courseId: null })
     await page.goto('/?page=app')
     await expect(label).toHaveText('Choose course')
     await page.evaluate(() => localStorage.setItem('halaqa-language-preference', 'en'))

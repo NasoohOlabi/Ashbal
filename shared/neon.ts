@@ -66,11 +66,13 @@ export const courseSettingsSchema = z.strictObject({
 export const courseSchema = courseInputSchema.extend({
   requiresEnrollment: z.boolean().default(true),
   open: z.boolean().default(true),
+  globalDefault: z.boolean().optional(),
   attendanceMinimum: percentage.default(70),
   practicalMinimum: percentage.default(80),
   theoryMinimum: percentage.default(80),
 })
 export const courseStatusSchema = z.strictObject({ id: z.uuid(), open: z.boolean() })
+export const courseDefaultSchema = z.strictObject({ courseId: z.uuid().nullable() })
 export const gradeDecisionSchema = z.strictObject({
   requestId: z.uuid(),
   result: z.enum(['pass', 'fail', 'calculated']),
@@ -178,11 +180,15 @@ export const neonStudentAttendanceSchema = z.object({
     group: z.string(),
     groupName: z.string().optional(),
   }),
+  courses: z
+    .array(courseSchema.pick({ id: true, name: true, open: true, globalDefault: true }))
+    .optional(),
   attendance: z.array(
     z.object({
       date: z.iso.date(),
       status: statusSchema,
       course: z.string().nullable().optional(),
+      courseId: z.uuid().nullable().optional(),
       enrollmentId: z.uuid().optional(),
     }),
   ),

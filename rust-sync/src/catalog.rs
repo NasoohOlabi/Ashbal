@@ -38,6 +38,9 @@ pub(crate) async fn apply(
     _subject: &str,
     body: Value,
 ) -> Result<Value, Error> {
+    if path == "/api/admin/courses/default" {
+        return set_global_default(tx, &body).await;
+    }
     let id = if path == "/api/admin/enrollments/assignment"
         && body.get("kind").and_then(Value::as_str) == Some("group")
     {
@@ -291,4 +294,51 @@ pub(crate) async fn apply(
         _ => return Err(Error::NotFound),
     }
     Ok(json!({"saved": true}))
+}
+
+async fn set_global_default(tx: &Transaction<'_>, body: &Value) -> Result<Value, Error> {
+    strict(body, &["courseId"])?;
+    let course_id = match body.get("courseId") {
+        Some(Value::Null) => None,
+        Some(Value::String(value)) if valid_uuid(value) => Some(value.as_str()),
+        _ => return Err(Error::Invalid),
+    };
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock(hashtextextended('ashbal-global-default-course', 0))",
+        &[],
+    )
+    .await?;
+    let rows = tx
+        .query(
+            "SELECT open, global_default, id IS NOT DISTINCT FROM $1::text::uuid AS chosen FROM courses WHERE global_default OR id = $1::text::uuid ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR NO KEY UPDATE",
+            &[&course_id],
+        )
+        .await?;
+    if course_id.is_some() {
+        let target = rows
+            .iter()
+            .find(|row| row.get::<_, bool>("chosen"))
+            .ok_or(Error::Invalid)?;
+        if !target.get::<_, bool>("open") {
+            return Err(Error::Invalid);
+        }
+        if target.get::<_, bool>("global_default") {
+            return Ok(json!({ "courseId": course_id }));
+        }
+    }
+    if rows.iter().any(|row| row.get::<_, bool>("global_default")) {
+        tx.execute(
+            "UPDATE courses SET global_default = false WHERE global_default",
+            &[],
+        )
+        .await?;
+    }
+    if let Some(id) = course_id {
+        tx.execute(
+            "UPDATE courses SET global_default = true WHERE id = $1::text::uuid",
+            &[&id],
+        )
+        .await?;
+    }
+    Ok(json!({ "courseId": course_id }))
 }

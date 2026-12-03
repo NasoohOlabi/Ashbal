@@ -128,6 +128,7 @@ export function useLedger(
     !navigator.locks ? locksUnavailableMessage : '',
   )
   const [loaded, setLoaded] = useState(false)
+  const [serverLoaded, setServerLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const locked = useRef(false)
   const [error, setError] = useState('')
@@ -328,6 +329,7 @@ export function useLedger(
       if (isCurrent()) applySnapshot(snapshot, { viewKey })
     }
     if (!isCurrent()) return false
+    setServerLoaded(true)
     if (snapshot.focus) return true
     try {
       await cacheOfflineRoster(neonUserId, snapshot, cacheKey)
@@ -408,6 +410,7 @@ export function useLedger(
           confirmed.current = undefined
           connected.current = false
           setLoaded(false)
+          setServerLoaded(false)
           setOfflinePrepared(false)
           setReadError(errorText(cause))
         } else if (!(cause instanceof InvalidNotebookSnapshotError)) {
@@ -583,6 +586,7 @@ export function useLedger(
       persisted.current = undefined
       connected.current = false
       setLoaded(false)
+      setServerLoaded(false)
       setOfflinePrepared(false)
       if (enabled && localGrant(neonUserId)) void refresh()
     }
@@ -927,6 +931,7 @@ export function useLedger(
     pending,
     storageBlocked,
     loaded: loaded && (!focused || focused.key === focusKey),
+    serverLoaded,
     focus: focused?.key === focusKey ? focused?.value : undefined,
     busy,
     error: readError || error,

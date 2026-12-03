@@ -1,4 +1,4 @@
-import { today } from './queryState'
+import { today, useCoursePreference, useQueryState } from './queryState'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { RefreshCw } from 'lucide-react'
@@ -24,34 +24,51 @@ export function StudentAttendance({
 }) {
   const { language, t, errorMessage } = useLanguage()
   const ar = language === 'ar'
+  const query = useQueryState()
   const { data, error, loading, refresh } = useRoleReplica(
     studentAttendanceReplica,
     userId,
     accountId,
   )
-  const attendanceTable = useDataTable(
-    'portal-attendance',
-    [...(data?.attendance ?? [])].sort((a, b) => b.date.localeCompare(a.date)),
-    [
-      {
-        id: 'course',
-        label: ar ? 'الدورة' : 'Course',
-        value: (item) => item.course ?? (ar ? 'سجل سابق' : 'Previous record'),
-      },
-      { id: 'date', filterMode: 'literal', label: t('Date'), value: (item) => item.date },
-      {
-        id: 'status',
-        choices: [t('present'), t('absent'), t('excused')],
-        label: ar ? 'الحالة' : 'Status',
-        value: (item) => t(item.status),
-      },
-    ],
+  const courses = data?.courses ?? []
+  const preference = useCoursePreference(
+    userId,
+    { loaded: !!data?.courses, defaultsReady: !loading || !!cached?.offline },
+    courses,
+    query,
   )
+  const course = courses.find((entry) => entry.id === query.course)
+  const attendance = (data?.attendance ?? [])
+    .filter((item) => !data?.courses || !query.course || item.courseId === query.course)
+    .sort((a, b) => b.date.localeCompare(a.date))
+  const attendanceTable = useDataTable('portal-attendance', attendance, [
+    {
+      id: 'course',
+      label: ar ? 'الدورة' : 'Course',
+      value: (item) => item.course ?? (ar ? 'سجل سابق' : 'Previous record'),
+    },
+    { id: 'date', filterMode: 'literal', label: t('Date'), value: (item) => item.date },
+    {
+      id: 'status',
+      choices: [t('present'), t('absent'), t('excused')],
+      label: ar ? 'الحالة' : 'Status',
+      value: (item) => t(item.status),
+    },
+  ])
   return (
     <div className="workspace">
       <WorkspaceNavigation
         administrator={false}
         student
+        courses={
+          courses.length
+            ? courses.map((entry) => ({ id: entry.id, name: entry.name, closed: !entry.open }))
+            : undefined
+        }
+        courseName={course?.name}
+        currentCourse={query.courseScope}
+        personalDefault={preference.personalDefault}
+        chooseDefault={preference.chooseDefault}
         offline={!!cached}
         profile={profile}
         leave={signOut}
@@ -61,7 +78,7 @@ export function StudentAttendance({
           title={ar ? 'حضوري' : 'My attendance'}
           actions={
             <TableToolbar
-              model={data?.attendance.length ? attendanceTable : undefined}
+              model={preference.ready && attendance.length ? attendanceTable : undefined}
               actions={
                 <button
                   className="icon-button"
@@ -100,16 +117,16 @@ export function StudentAttendance({
           <p>{ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}</p>
         )}
         {error && <p role="alert">{errorMessage(error)}</p>}
-        {data && (
+        {data && preference.ready && (
           <section className="panel">
-            {!data.attendance.some((item) => item.date === today()) && (
+            {!attendance.some((item) => item.date === today()) && (
               <p>
                 {ar
                   ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
                   : 'No attendance recorded today.'}
               </p>
             )}
-            {data.attendance.length ? (
+            {attendance.length ? (
               <table className="mobile-record-table role-table">
                 <TableHeader model={attendanceTable} />
                 <tbody>
@@ -127,7 +144,15 @@ export function StudentAttendance({
                 </tbody>
               </table>
             ) : (
-              <p>{ar ? 'لا توجد سجلات حضور بعد.' : 'No attendance records yet.'}</p>
+              <p>
+                {course
+                  ? ar
+                    ? 'لا توجد سجلات حضور لهذه الدورة بعد.'
+                    : 'No attendance records for this course yet.'
+                  : ar
+                    ? 'لا توجد سجلات حضور بعد.'
+                    : 'No attendance records yet.'}
+              </p>
             )}
           </section>
         )}

@@ -84,6 +84,7 @@ export function useQueryState() {
     studentStatus: studentStatusSchema.safeParse(query.get('studentStatus')).data ?? 'active',
     inviteMessage: z.uuid().safeParse(query.get('inviteMessage')).data ?? '',
     account: z.string().min(1).max(256).safeParse(query.get('account')).data ?? '',
+    courseParam: query.get('course'),
     course: z.uuid().safeParse(query.get('course')).data ?? '',
     courseScope:
       z.union([z.uuid(), z.literal('none'), z.literal('all')]).safeParse(query.get('course'))
@@ -229,29 +230,37 @@ export function navigatePage(page: 'home' | 'app') {
   window.scrollTo(0, 0)
 }
 
-const coursePreferenceSchema = z.union([z.literal(''), z.uuid()])
 const coursePreferenceKey = (accountId: string) => `halaqa-course:${accountId}`
 
-function saveCoursePreference(accountId: string, course: string) {
+function readCoursePreference(accountId: string) {
   try {
-    localStorage.setItem(coursePreferenceKey(accountId), JSON.stringify(course))
+    const stored = localStorage.getItem(coursePreferenceKey(accountId))
+    return stored === null ? '' : (z.uuid().safeParse(JSON.parse(stored)).data ?? '')
   } catch {
-    // The URL remains usable when preference storage is unavailable.
+    return ''
   }
 }
 
 export function useCoursePreference(
   accountId: string | undefined,
-  loaded: boolean,
-  courses: { id: string; open: boolean }[],
+  { loaded, defaultsReady }: { loaded: boolean; defaultsReady: boolean },
+  courses: { id: string; open: boolean; globalDefault?: boolean }[],
   {
     view,
     course,
     courseScope,
-  }: Pick<ReturnType<typeof useQueryState>, 'view' | 'course' | 'courseScope'>,
+    courseParam,
+  }: Pick<ReturnType<typeof useQueryState>, 'view' | 'course' | 'courseScope' | 'courseParam'>,
 ) {
-  const [ready, setReady] = useState(!accountId)
-  const [defaultCourse, setDefaultCourse] = useState('')
+  const [savedCourse, setSavedCourse] = useState(() =>
+    accountId ? readCoursePreference(accountId) : '',
+  )
+  const personalDefault = courses.some((entry) => entry.id === savedCourse) ? savedCourse : ''
+  // An online entry waits for the server before using a global choice from a cached roster.
+  const globalDefault = defaultsReady
+    ? (courses.find((entry) => entry.open && entry.globalDefault)?.id ?? '')
+    : ''
+  const defaultCourse = personalDefault || globalDefault
   const pointsCourse =
     view === 'points' && courseScope !== 'all'
       ? ((courses.find((entry) => entry.id === course) ?? courses.find((entry) => entry.open))
@@ -261,42 +270,40 @@ export function useCoursePreference(
     if (loaded && view === 'points' && courseScope !== 'all' && pointsCourse !== courseScope)
       setQuery({ course: pointsCourse })
   }, [loaded, view, courseScope, pointsCourse])
+  const implicit = !!accountId && view === 'notebook' && courseParam === null
+  const applyDefault = loaded && implicit && !!defaultCourse
+  const invalidCourse =
+    loaded &&
+    defaultsReady &&
+    !!accountId &&
+    view !== 'points' &&
+    !!courseParam &&
+    courseScope !== 'all' &&
+    courseScope !== 'none' &&
+    !courses.some((entry) => entry.id === course)
   useEffect(() => {
-    if (!accountId || !loaded || ready) return
-    let selection = ''
-    try {
-      const stored = localStorage.getItem(coursePreferenceKey(accountId))
-      if (stored !== null)
-        selection = coursePreferenceSchema.safeParse(JSON.parse(stored)).data ?? ''
-    } catch {
-      // Ignore an unavailable or malformed preference.
-    }
-    if (selection && !courses.some((course) => course.id === selection)) selection = ''
-    const query = new URLSearchParams(window.location.search)
-    const notebook = !query.has('view') || query.get('view') === 'notebook'
-    const explicit = query.get('course')
-    if (notebook && explicit === null && selection) setQuery({ course: selection })
-    else if (
-      query.get('view') !== 'points' &&
-      explicit &&
-      explicit !== 'all' &&
-      explicit !== 'none' &&
-      (!z.uuid().safeParse(explicit).success || !courses.some((course) => course.id === explicit))
-    ) {
-      setQuery({ course: 'none' })
-    }
-    // oxlint-disable-next-line react/set-state-in-effect
-    setDefaultCourse(selection)
-    setReady(true)
-  }, [accountId, loaded, courses, ready])
+    if (applyDefault) setQuery({ course: defaultCourse })
+    else if (invalidCourse) setQuery({ course: 'none' })
+  }, [applyDefault, defaultCourse, invalidCourse])
   function chooseDefault(course: string) {
-    if (accountId) saveCoursePreference(accountId, course)
-    setDefaultCourse(course)
-    const scope = course || 'none'
-    if (new URLSearchParams(window.location.search).get('course') !== scope)
-      setQuery({ course: scope, student: '' }, true)
+    if (accountId) {
+      try {
+        localStorage.setItem(coursePreferenceKey(accountId), JSON.stringify(course))
+      } catch {
+        // The URL remains usable when preference storage is unavailable.
+      }
+    }
+    setSavedCourse(course)
+    const scope = course || globalDefault || 'none'
+    if (view === 'notebook' && courseParam !== scope) setQuery({ course: scope, student: '' }, true)
   }
-  return { ready, defaultCourse, chooseDefault, pointsCourse }
+  return {
+    ready: !applyDefault && !invalidCourse && (!implicit || !!personalDefault || defaultsReady),
+    defaultCourse,
+    personalDefault,
+    chooseDefault,
+    pointsCourse,
+  }
 }
 
 export function navigateNotebook(
