@@ -54,9 +54,7 @@ On **Dashboard**, the session date sets the end of a six-recorded-session window
 
 From **Summary**, choose **Export attendance chart** to compare the students in the selected course across all recorded dates. The bars run from highest attendance to lowest. Each percentage includes the number present out of recorded sessions (Present, Absent and Excused). Students with no recorded sessions appear last with **No records**.
 
-In **Course summary → Attendance by recording time**, choose a session day for the current course. Each occupied minute shows the effective Present, Absent and Excused marks received by the server, in Damascus time. A mark recorded on a different calendar day is highlighted with its actual date. Superseded, reversed and cleared marks are excluded. Entries awaiting sync and older offline records without a server timestamp have no bar.
-
-The recording-time chart wraps into rows when space is limited. Its rows share one height scale, and all times remain visible with normal vertical page scrolling.
+In **Course summary → Attendance by recording time**, choose a session day for the current course. The table shows how many students were marked in each 10-minute window in Damascus time. Open a row to see the exact minutes, students and their Present, Absent or Excused marks. Recordings made on a different day show their actual date. Use the arrows below the table to see earlier or later times in a long session. Superseded, reversed and cleared marks are excluded. Entries awaiting sync and older offline records without a server timestamp are counted separately.
 
 For a conversation with one student, use **Highlight one student by name**. Their classmates keep numbered labels. **Show all names** includes the whole group's names in the image. Check the preview, then download the PNG or use **Share image** on a device that supports sharing image files. Large groups span multiple images. Choose a single page to send or use **Download all images (ZIP)** to save the whole group. Images are generated on your device and contain attendance only.
 
