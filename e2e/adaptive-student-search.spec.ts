@@ -114,11 +114,17 @@ test(
     await expect(rows.nth(3)).toHaveAttribute('data-student-id', students[4].studentId)
     await rows.nth(3).getByRole('button', { name: fourth, exact: true }).click()
     await expect(page.locator('.student-detail-name')).toHaveText(fourth)
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now() + 1_000))
     await page
       .getByRole('button', { name: label('Back to attendance', 'العودة إلى الحضور'), exact: true })
       .filter({ visible: true })
       .click()
 
+    await search.focus()
+    await page.clock.runFor(20)
+    await expect(search).toBeFocused()
+    await page.clock.resume()
     await search.fill('')
     await expect(rows).toHaveCount(5)
     expect(await rowOrder(rows)).toEqual(defaultOrder)

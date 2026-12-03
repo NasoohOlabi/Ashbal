@@ -303,15 +303,16 @@ function Notebook({
   const attendanceSaves = useRef<Promise<void>>(Promise.resolve())
   const listOrigin = useRef<{ trigger: HTMLElement; top: number; search: string } | null>(null)
   const previousView = useRef(query.view)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const origin = listOrigin.current
-    if (origin && previousView.current === 'student' && query.view === 'notebook') {
-      requestAnimationFrame(() => {
-        if (origin.trigger.isConnected && window.location.search === origin.search) {
-          origin.trigger.focus({ preventScroll: true })
-          window.scrollTo(0, origin.top)
-        }
-      })
+    if (
+      origin?.trigger.isConnected &&
+      previousView.current === 'student' &&
+      query.view === 'notebook' &&
+      window.location.search === origin.search
+    ) {
+      origin.trigger.focus({ preventScroll: true })
+      window.scrollTo(0, origin.top)
     }
     previousView.current = query.view
   }, [query.view])

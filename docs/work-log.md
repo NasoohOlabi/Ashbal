@@ -3726,3 +3726,11 @@ Merged the landscape layout from main, preserving both work-log entries. All 25 
 The owner reported that the Course Summary charts hid bars off the side of a 360 px phone. The date and recording-time charts now wrap into rows with a single scale per chart. Each minute and date stays readable, including the highlighted date for retrospective marks. On phones the bars use a shorter plot area to keep wrapped sessions compact.
 
 A 12-minute synthetic fixture reproduced the clipped labels before the fix. All 22 focused online cases and six offline Course Summary cases passed afterward. Coverage included 320 and 360 px phone layouts, desktop, and 800 × 360 Android landscape in English and Arabic. Railway rollout and the check against production assets are tracked in the delivery PR.
+
+## 2026-12-03 05:22 Asia/Damascus (UTC+03:00) - Restore offline notebook navigation
+
+The site readiness audit reproduced a cached notebook returning the server's HTTP 503 page and roster deep links failing when disconnected. The service worker now falls back to the public shell on HTTP 5xx and shares the app's view keys. Filtered roster state stays in the URL. Group data still needs a connection, and invitation and capability URLs still bypass the fallback. The PWA guide now describes grade recovery and the current connection requirements.
+
+The new Chromium regressions reproduced both failures before the fix. All 42 focused desktop and phone cases passed after it. A synthetic teacher notebook also reopened with saved attendance when both navigation and API requests returned HTTP 503. The delivery PR tracks the release checks and Railway verification. Native installations and signed-in production behavior require device and account checks.
+
+At 05:30 Asia/Damascus, the full release gate reproduced the intermittent attendance search failure. A controlled browser frame showed the delayed row focus restoration taking focus from the search input. The notebook now restores focus and scroll as the list becomes visible. All 28 focused online and offline cases passed, including immediate search focus and keyboard focus returning to the row.

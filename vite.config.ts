@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { appViewQueryKeys } from './src/appViewQueryKeys.ts'
 
 const legacyIcons = new Set([
   'favicon.ico',
@@ -47,7 +48,7 @@ const prefix = 'ashbal-' + encodeURIComponent(scope.pathname) + '-'
 const cacheName = prefix + ${JSON.stringify(version)}
 const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
 const index = new URL('index.html', scope).href
-const appNavigationKeys = new Set(['page', 'view', 'settingsSection', 'rosterGroup', 'rosterGroupView', 'tab', 'course', 'date', 'recordingDay', 'from', 'to', 'courseView', 'pointsView', 'all', 'missing', 'unmarked', 'attendanceRecords', 'tables', 'q', 'group', 'student', 'account', 'before'])
+const appNavigationKeys = new Set(${JSON.stringify(appViewQueryKeys)})
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(urls)).then(() => self.skipWaiting()))
 })
@@ -72,7 +73,7 @@ self.addEventListener('fetch', (event) => {
       const timeout = setTimeout(() => controller.abort(), 1000)
       try {
         const response = await fetch(request, { signal: controller.signal, cache: 'no-cache' })
-        return response
+        return response.status >= 500 ? (await cache.match(index)) ?? response : response
       } catch (error) {
         return (await cache.match(index)) || Promise.reject(error)
       } finally {
