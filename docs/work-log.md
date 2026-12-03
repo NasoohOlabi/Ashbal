@@ -3734,3 +3734,9 @@ The site readiness audit reproduced a cached notebook returning the server's HTT
 The new Chromium regressions reproduced both failures before the fix. All 42 focused desktop and phone cases passed after it. A synthetic teacher notebook also reopened with saved attendance when both navigation and API requests returned HTTP 503. The delivery PR tracks the release checks and Railway verification. Native installations and signed-in production behavior require device and account checks.
 
 At 05:30 Asia/Damascus, the full release gate reproduced the intermittent attendance search failure. A controlled browser frame showed the delayed row focus restoration taking focus from the search input. The notebook now restores focus and scroll as the list becomes visible. All 28 focused online and offline cases passed, including immediate search focus and keyboard focus returning to the row.
+
+## 2026-12-03 05:53 Asia/Damascus (UTC+03:00) - Frame the QR camera and extend the saved-scan pulse
+
+Added a 5 px bright green border around the handheld and self-checkout camera preview. A newly saved Present mark now requests one 500 ms vibration, up from 250 ms.
+
+All 29 focused Chromium cases passed, including desktop, 320 × 720 portrait and 800 × 360 landscape in English and Arabic. Synthetic scans verified the longer request, silence for duplicates and failures, and visible confirmation without vibration support. Physical vibration and signed-in production scans were outside these checks. The delivery PR tracks Railway verification.

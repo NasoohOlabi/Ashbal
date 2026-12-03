@@ -416,9 +416,8 @@ for (const { language, theme } of [
   { language: 'en', theme: 'dark' },
   { language: 'ar', theme: 'dark' },
 ]) {
-  test(`switches cameras during handheld QR attendance in ${language} ${theme}`, async ({
-    page,
-  }, testInfo) => {
+  const title = `switches cameras during handheld QR attendance in ${language} ${theme}`
+  test(title, { tag: '@landscape' }, async ({ page }, testInfo) => {
     const ar = language === 'ar'
     await mockSyntheticNotebook(page, { role: 'teacher' })
     if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
@@ -496,6 +495,7 @@ for (const { language, theme } of [
     await page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' }).click()
 
     const camera = page.locator('.qr-camera')
+    await expect(camera).toHaveCSS('border', '5px solid rgb(74, 222, 128)')
     await expect(camera.locator('.qr-camera-guide')).toHaveCSS('border-color', 'rgb(74, 222, 128)')
     const video = camera.locator('video')
     const cameraLabel = () =>
@@ -518,8 +518,8 @@ for (const { language, theme } of [
     if (preview) expect(preview.height).toBeLessThanOrEqual((preview.width * 4 * 0.8) / 3 + 1)
     if (testInfo.project.name === 'mobile') {
       expect(await page.evaluate(() => window.scrollY)).toBe(0)
-      await expect(camera).toBeInViewport({ ratio: 1 })
     }
+    if (testInfo.project.name !== 'chromium') await expect(camera).toBeInViewport({ ratio: 1 })
     await expect(front.locator('svg')).toBeVisible()
     await front.click()
     await expect.poll(cameraLabel).toBe('Synthetic front camera')
@@ -527,24 +527,23 @@ for (const { language, theme } of [
     await expect(rear).toBeInViewport({ ratio: 1 })
     const bounds = await rear.boundingBox()
     expect(bounds?.width).toBeGreaterThanOrEqual(44)
-    expect(bounds?.height).toBe(bounds?.width)
+    expect(bounds?.height).toBeGreaterThanOrEqual(44)
+    if (testInfo.project.name !== 'mobile-landscape') expect(bounds?.height).toBe(bounds?.width)
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true)
-    if (testInfo.project.name === 'mobile') {
-      await testInfo.attach('Compact QR scanner', {
-        body: await page.screenshot(),
-        contentType: 'image/png',
-      })
-    }
+    await testInfo.attach('QR camera frame', {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
 
-    if (testInfo.project.name === 'mobile') {
-      await rear.tap()
-    } else {
+    if (testInfo.project.name === 'chromium') {
       await rear.press('Space')
+    } else {
+      await rear.tap()
     }
     await expect.poll(cameraLabel).toBe('Synthetic rear camera')
-    if (testInfo.project.name !== 'mobile') await expect(front).toBeFocused()
+    if (testInfo.project.name === 'chromium') await expect(front).toBeFocused()
     await expect(video).not.toHaveClass('qr-camera-mirrored')
 
     await page.locator('body').evaluate((body) => body.setAttribute('data-camera-test', 'hold'))
@@ -577,7 +576,7 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
 
   await expect(status).toHaveText('Present saved · Omar', { timeout: 10000 })
   const body = page.locator('body')
-  await expect(body).toHaveAttribute('data-qr-pulses', '250')
+  await expect(body).toHaveAttribute('data-qr-pulses', '500')
   expect(session.scans).toEqual([{ sequence: 1, qr: qrPayload }])
 
   session.setOutcome('already_present')
@@ -585,14 +584,14 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
   await showCard(page)
   await expect(status).toHaveText('Already present · Omar', { timeout: 10000 })
   expect(session.scans.map((scan) => scan.sequence)).toEqual([1, 2])
-  await expect(body).toHaveAttribute('data-qr-pulses', '250')
+  await expect(body).toHaveAttribute('data-qr-pulses', '500')
 
   session.setOutcome('fail')
   await removeCard(page, status)
   await showCard(page)
   await expect(status).toHaveText('Connection lost. Ask staff or retry.', { timeout: 10000 })
   expect(session.scans.map((scan) => scan.sequence)).toEqual([1, 2, 3, 3])
-  await expect(body).toHaveAttribute('data-qr-pulses', '250')
+  await expect(body).toHaveAttribute('data-qr-pulses', '500')
   await expect(page.locator('.qr-camera')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
   expect(errors).toEqual([])

@@ -65,7 +65,7 @@ async function request(url: string, body?: object, userId?: string): Promise<unk
 function vibrateSavedPresent(outcome: Result['outcome']) {
   if (outcome !== 'saved' || typeof navigator.vibrate !== 'function') return
   try {
-    navigator.vibrate(250)
+    navigator.vibrate(500)
   } catch {
     // A blocked haptic must not retry or replace the saved confirmation.
   }
