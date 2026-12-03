@@ -137,10 +137,12 @@ for (const language of ['en', 'ar'] as const) {
       await touchTarget(picker)
       const minutes = recordingChart.getByRole('table')
       const recorded = minutes.getByRole('button').first()
+      await expect(recorded).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}/)
       await recorded.scrollIntoViewIfNeeded()
       await touchTarget(recorded)
       await recorded.tap()
       await expect(recorded).toHaveAttribute('aria-expanded', 'true')
+      await expect(minutes.getByRole('heading', { name: /^\d{2}:\d{2}$/ })).toBeInViewport()
       await expect(minutes.getByText('أحمد', { exact: true })).toBeInViewport()
       await capture(page, testInfo, `attendance-recording-time-${language}`)
 

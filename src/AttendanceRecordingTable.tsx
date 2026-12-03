@@ -9,6 +9,14 @@ type Status = Attendance['status']
 type StatusCounts = Record<Status, number>
 type RecordingEntry = { value: Attendance; receivedAtMinute?: number }
 type RecordingDay = { date: string; entries: RecordingEntry[] }
+type RecordingWindow = {
+  startMinute: number
+  timeRange: string
+  recordedOn: string
+  count: number
+  counts: StatusCounts
+  minutes: { minute: number; time: string; marks: Attendance[] }[]
+}
 
 const pageSize = 6
 
@@ -36,8 +44,8 @@ function damascusStamp(minute: number) {
   }
 }
 
-function minuteRows(entries: RecordingEntry[], sessionDate: string) {
-  const buckets = new Map<number, Attendance[]>()
+function recordingWindows(entries: RecordingEntry[]) {
+  const marksByMinute = new Map<number, Attendance[]>()
   const totals = emptyCounts()
   let omitted = 0
   for (const entry of entries) {
@@ -46,27 +54,30 @@ function minuteRows(entries: RecordingEntry[], sessionDate: string) {
       omitted += 1
       continue
     }
-    const marks = buckets.get(minute) ?? []
+    const marks = marksByMinute.get(minute) ?? []
     marks.push(entry.value)
-    buckets.set(minute, marks)
+    marksByMinute.set(minute, marks)
     totals[entry.value.status] += 1
   }
-  const rows = [...buckets.entries()]
-    .sort(([left], [right]) => left - right)
-    .map(([minute, marks]) => {
-      const stamp = damascusStamp(minute)
-      const counts = emptyCounts()
-      for (const mark of marks) counts[mark.status] += 1
-      return {
-        minute,
-        tone: statuses.find((status) => counts[status] === marks.length),
-        time: stamp.time,
-        recordedOn: stamp.date,
-        otherDay: stamp.date !== sessionDate,
-        marks,
-      }
-    })
-  return { rows, totals, omitted }
+  const windows = new Map<number, RecordingWindow>()
+  for (const [minute, marks] of [...marksByMinute].sort(([left], [right]) => left - right)) {
+    const { date, time } = damascusStamp(minute)
+    const hourAndTens = time.slice(0, -1)
+    const startMinute = minute - Number(time.slice(-1))
+    const row: RecordingWindow = windows.get(startMinute) ?? {
+      startMinute,
+      timeRange: `${hourAndTens}0–${hourAndTens}9`,
+      recordedOn: date,
+      count: 0,
+      counts: emptyCounts(),
+      minutes: [],
+    }
+    row.minutes.push({ minute, time, marks })
+    row.count += marks.length
+    for (const mark of marks) row.counts[mark.status] += 1
+    windows.set(startMinute, row)
+  }
+  return { rows: [...windows.values()], totals, omitted }
 }
 
 export function AttendanceRecordingTable({
@@ -89,28 +100,28 @@ export function AttendanceRecordingTable({
   const [session, setSession] = useState<{
     date: string
     page: number
-    openMinute: number | null
-  }>({ date: '', page: 0, openMinute: null })
+    openWindow: number | null
+  }>({ date: '', page: 0, openWindow: null })
   if (session.date !== selectedDate) {
-    setSession({ date: selectedDate, page: 0, openMinute: null })
+    setSession({ date: selectedDate, page: 0, openWindow: null })
   }
-  const openMinute = session.date === selectedDate ? session.openMinute : null
+  const openWindow = session.date === selectedDate ? session.openWindow : null
   if (!selected) return null
 
   const unknown = ar ? 'طالب غير معروف' : 'Unknown student'
-  const { rows, totals, omitted } = minuteRows(selected.entries, selected.date)
+  const { rows, totals, omitted } = recordingWindows(selected.entries)
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
   const storedPage = session.date === selectedDate ? session.page : 0
   const currentPage = Math.min(storedPage, pageCount - 1)
   if (session.date === selectedDate && session.page !== currentPage) {
-    setSession({ date: selectedDate, page: currentPage, openMinute })
+    setSession({ date: selectedDate, page: currentPage, openWindow })
   }
   const visible = rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize)
   const rangeStart = currentPage * pageSize + 1
   const rangeEnd = currentPage * pageSize + visible.length
 
   function showPage(nextPage: number) {
-    setSession({ date: selectedDate, page: nextPage, openMinute: null })
+    setSession({ date: selectedDate, page: nextPage, openWindow: null })
   }
 
   return (
@@ -158,39 +169,39 @@ export function AttendanceRecordingTable({
               </thead>
               <tbody>
                 {visible.map((row) => {
-                  const open = openMinute === row.minute
-                  const panelId = `${titleId}-${row.minute}`
+                  const open = openWindow === row.startMinute
+                  const otherDay = row.recordedOn !== selectedDate
+                  const tone = statuses.find((status) => row.counts[status] === row.count)
+                  const panelId = `${titleId}-${row.startMinute}`
                   const countId = `${panelId}-count`
                   const toggle = () =>
                     setSession({
                       date: selectedDate,
                       page: currentPage,
-                      openMinute: open ? null : row.minute,
+                      openWindow: open ? null : row.startMinute,
                     })
                   return (
-                    <Fragment key={row.minute}>
-                      <tr className="recording-minute-row" data-expanded={open}>
+                    <Fragment key={row.startMinute}>
+                      <tr className="recording-window-row" data-expanded={open}>
                         <th scope="row">
                           <Button
                             type="button"
-                            className="recording-minute-toggle"
+                            className="recording-window-toggle"
                             aria-expanded={open}
                             aria-controls={open ? panelId : undefined}
                             aria-describedby={countId}
                             onClick={toggle}
                           >
-                            <span className="recording-minute-time">
+                            <span className="recording-window-time">
                               <span
                                 className={
-                                  row.otherDay
-                                    ? 'recording-minute-stamp recording-minute-other'
-                                    : 'recording-minute-stamp'
+                                  otherDay
+                                    ? 'recording-window-stamp recording-window-other'
+                                    : 'recording-window-stamp'
                                 }
                               >
-                                <time dateTime={row.time} dir="ltr">
-                                  {row.time}
-                                </time>
-                                {row.otherDay && (
+                                <span dir="ltr">{row.timeRange}</span>
+                                {otherDay && (
                                   <time dateTime={row.recordedOn} dir="ltr">
                                     {row.recordedOn}
                                   </time>
@@ -213,27 +224,40 @@ export function AttendanceRecordingTable({
                           id={countId}
                           onClick={toggle}
                           className={
-                            row.tone
-                              ? `recording-minute-count recording-table-${row.tone}`
-                              : 'recording-minute-count'
+                            tone
+                              ? `recording-window-count recording-table-${tone}`
+                              : 'recording-window-count'
                           }
                         >
-                          {row.marks.length}
+                          {row.count}
                         </td>
                       </tr>
                       {open && (
                         <tr>
                           <td colSpan={2}>
-                            <ul id={panelId} className="recording-minute-people" role="list">
-                              {row.marks.map((mark) => (
-                                <li key={attendanceScopeKey(mark)}>
-                                  <span dir="auto">{names.get(mark.studentId) ?? unknown}</span>
-                                  <span className={`recording-table-${mark.status}`}>
-                                    {t(mark.status)}
-                                  </span>
-                                </li>
+                            <div id={panelId} className="recording-window-breakdown">
+                              {row.minutes.map(({ minute, time, marks }) => (
+                                <div key={minute} className="recording-minute-detail">
+                                  <h4 className="recording-minute-heading">
+                                    <time dateTime={time} dir="ltr">
+                                      {time}
+                                    </time>
+                                  </h4>
+                                  <ul className="recording-minute-people" role="list">
+                                    {marks.map((mark) => (
+                                      <li key={attendanceScopeKey(mark)}>
+                                        <span dir="auto">
+                                          {names.get(mark.studentId) ?? unknown}
+                                        </span>
+                                        <span className={`recording-table-${mark.status}`}>
+                                          {t(mark.status)}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
                               ))}
-                            </ul>
+                            </div>
                           </td>
                         </tr>
                       )}

@@ -216,6 +216,17 @@ async function openSummary(
         event(id * 10 + 1, mark(studentId, enrollmentId, id === 3 ? 'absent' : null), laterDay),
       )
     }
+    for (const [id, name, receivedAt] of [
+      [5, 'Later Student', '2020-01-01T04:19:00Z'],
+      [6, 'Next Window Student', '2020-01-01T04:20:00Z'],
+    ] as const) {
+      const suffix = String(id).padStart(12, '0')
+      const studentId = `20000000-0000-4000-8000-${suffix}`
+      const enrollmentId = `40000000-0000-4000-8000-00000000001${id}`
+      students.push({ kind: 'student', studentId, name, group: 'A', active: true })
+      enrollments.push({ ...enrollments[0], id: enrollmentId, studentId })
+      events.push(event(id * 10, mark(studentId, enrollmentId, 'present'), receivedAt))
+    }
     for (let index = 0; index < 12; index++) {
       const suffix = String(100 + index).padStart(12, '0')
       const studentId = `20000000-0000-4000-8000-${suffix}`
@@ -232,7 +243,9 @@ async function openSummary(
         event(
           100 + index,
           { ...mark(studentId, enrollmentId, 'present'), date: '2021-01-06' },
-          index === 11 ? '2021-01-06T22:41:00Z' : `2021-01-06T07:${30 + index}:00Z`,
+          index === 11
+            ? '2021-01-06T22:41:00Z'
+            : new Date(Date.parse('2021-01-06T07:30:00Z') + index * 600_000).toISOString(),
         ),
       )
     }
@@ -309,16 +322,26 @@ async function openSummary(
             summary: {
               dates: [sessionDay, '2020-01-02'],
               students: students.map((student) => student.studentId),
-              enrollments: [enrollA, enrollInactive, enrollments[3].id],
+              enrollments: [
+                enrollA,
+                enrollInactive,
+                enrollments[3].id,
+                enrollments[5].id,
+                enrollments[6].id,
+              ],
               marks: [
                 [0, 0, [0, 3]],
                 [1, 1, [2]],
                 [2, 2, [1]],
+                [4, 3, [0]],
+                [5, 4, [0]],
               ],
               receivedMinutes: [
                 [minute(sameDay), minute(secondSession)],
                 [minute(sameDay)],
                 [minute(laterDay)],
+                [minute('2020-01-01T04:19:00Z')],
+                [minute('2020-01-01T04:20:00Z')],
               ],
               notes: [],
             },
@@ -358,68 +381,75 @@ for (const ar of [false, true]) {
       })
       const picker = chart.getByLabel(ar ? 'يوم الجلسة' : 'Session day')
       await expect(picker).toHaveValue('2020-01-02')
-      await expect(chart.getByText('06:14', { exact: true })).toBeVisible()
+      await expect(chart.getByText('06:10–06:19', { exact: true })).toBeVisible()
       if (recording === 'full') await offlineCheckpoint(page)
       await picker.selectOption('2020-01-01')
       await expect(page).toHaveURL(/recordingDay=2020-01-01/)
-      await expect(chart.getByText('06:12', { exact: true })).toBeVisible()
-      await expect(chart.getByText('00:01', { exact: true })).toBeVisible()
-      const minutes = chart.getByRole('table')
-      const minuteButtons = minutes.getByRole('button')
-      await expect(minuteButtons).toHaveCount(2)
-      const sameDay = minuteButtons.filter({ hasText: '06:12' })
-      const laterDay = minuteButtons.filter({ hasText: '00:01' })
-      const count = minutes
+      const recordingTable = chart.getByRole('table')
+      const windowButtons = recordingTable.getByRole('button')
+      await expect(windowButtons).toHaveCount(3)
+      const firstWindow = windowButtons.filter({ hasText: '06:10–06:19' })
+      const nextWindow = windowButtons.filter({ hasText: '06:20–06:29' })
+      const laterDay = windowButtons.filter({ hasText: '00:00–00:09' })
+      const count = recordingTable
         .getByRole('row')
-        .filter({ hasText: '06:12' })
-        .getByRole('cell', { name: '2', exact: true })
+        .filter({ hasText: '06:10–06:19' })
+        .getByRole('cell', { name: '3', exact: true })
       await expect(count).toBeVisible()
       await expect(
-        minutes.getByRole('row').filter({ hasText: '00:01' }).getByText('1', {
+        recordingTable.getByRole('row').filter({ hasText: '00:00–00:09' }).getByText('1', {
           exact: true,
         }),
       ).toBeVisible()
       await expect(
-        minutes.getByRole('row').filter({ hasText: '00:01' }).getByText('2020-01-02', {
+        recordingTable.getByRole('row').filter({ hasText: '00:00–00:09' }).getByText('2020-01-02', {
           exact: true,
         }),
       ).toBeVisible()
-      await expect(chart.getByText('06:13', { exact: true })).toHaveCount(0)
-      await expect(chart.getByText('06:15', { exact: true })).toHaveCount(0)
-      await expect(chart.getByText('12:00', { exact: true })).toHaveCount(0)
-      await expect(minutes.getByText('Synthetic Student', { exact: true })).toBeHidden()
-      await expect(sameDay).toHaveAttribute('aria-expanded', 'false')
-      const target = await sameDay.boundingBox()
-      if (!target) throw new Error('Expected the recording time button')
+      await expect(chart.getByText('12:00–12:09', { exact: true })).toHaveCount(0)
+      await expect(recordingTable.getByText('Synthetic Student', { exact: true })).toBeHidden()
+      await expect(firstWindow).toHaveAttribute('aria-expanded', 'false')
+      const target = await firstWindow.boundingBox()
+      if (!target) throw new Error('Expected the recording window button')
       expect(target.width).toBeGreaterThanOrEqual(44)
       expect(target.height).toBeGreaterThanOrEqual(44)
       if (hasTouch) await count.tap()
-      else await sameDay.press('Enter')
-      await expect(sameDay).toHaveAttribute('aria-expanded', 'true')
-      const members = minutes.getByRole('listitem')
-      await expect(members).toHaveCount(2)
-      await expect(members.filter({ hasText: 'Synthetic Student' })).toContainText(
+      else await firstWindow.press('Enter')
+      await expect(firstWindow).toHaveAttribute('aria-expanded', 'true')
+      const exactTimes = recordingTable.getByRole('heading')
+      await expect(exactTimes).toHaveText(['06:12', '06:19'])
+      const groups = recordingTable.getByRole('list')
+      const firstMinute = groups.first().getByRole('listitem')
+      await expect(firstMinute).toHaveCount(2)
+      await expect(firstMinute.filter({ hasText: 'Synthetic Student' })).toContainText(
         ar ? 'حاضر' : /present/i,
       )
-      await expect(members.filter({ hasText: 'Former Student' })).toContainText(
+      await expect(firstMinute.filter({ hasText: 'Former Student' })).toContainText(
         ar ? 'معذور' : /excused/i,
       )
-      await expect(minutes.getByText('Corrected Student', { exact: true })).toBeHidden()
+      await expect(groups.nth(1).getByRole('listitem')).toHaveText(/Later Student/)
+      await expect(recordingTable.getByText('Next Window Student', { exact: true })).toBeHidden()
+      await expect(recordingTable.getByText('Corrected Student', { exact: true })).toBeHidden()
       await chart.screenshot({ path: testInfo.outputPath('attendance-recording-students.png') })
-      if (hasTouch) await sameDay.tap()
-      else await sameDay.press('Space')
-      await expect(sameDay).toHaveAttribute('aria-expanded', 'false')
+      if (hasTouch) await firstWindow.tap()
+      else await firstWindow.press('Space')
+      await expect(firstWindow).toHaveAttribute('aria-expanded', 'false')
+      const members = recordingTable.getByRole('listitem')
+      await nextWindow.click()
+      await expect(exactTimes).toHaveText(['06:20'])
+      await expect(members).toHaveText(/Next Window Student/)
       await laterDay.click()
+      await expect(exactTimes).toHaveText(['00:01'])
       await expect(members).toHaveCount(1)
       await expect(members.filter({ hasText: 'Corrected Student' })).toContainText(
         ar ? 'غائب' : /absent/i,
       )
-      await expect(minutes.getByText('Cleared Student', { exact: true })).toBeHidden()
+      await expect(recordingTable.getByText('Cleared Student', { exact: true })).toBeHidden()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )
       await picker.selectOption('2020-01-02')
-      await expect(minutes.getByText('Corrected Student', { exact: true })).toBeHidden()
+      await expect(recordingTable.getByText('Corrected Student', { exact: true })).toBeHidden()
       await picker.selectOption('2020-01-01')
       await expect(laterDay).toHaveAttribute('aria-expanded', 'false')
       await page.reload()
@@ -430,18 +460,19 @@ for (const ar of [false, true]) {
       await page.getByRole('button', { name: 'Course B', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`course=${courseB}`))
       await expect(picker).toHaveValue('2021-01-06')
-      await expect(chart.getByText('06:12', { exact: true })).toHaveCount(0)
-      await expect(minuteButtons).toHaveCount(6)
-      await expect(minuteButtons.first()).toContainText('09:30')
+      await expect(chart.getByText('06:10–06:19', { exact: true })).toHaveCount(0)
+      await expect(windowButtons).toHaveCount(6)
+      await expect(windowButtons.first()).toContainText('09:30–09:39')
       const next = chart.getByRole('button', { name: ar ? /التالية/ : /Next/ })
       const previous = chart.getByRole('button', { name: ar ? /السابقة/ : /Previous/ })
       await expect(previous).toBeDisabled()
       await next.click()
-      await expect(minuteButtons).toHaveCount(6)
-      await expect(minuteButtons.first()).toContainText('09:36')
-      await expect(minutes.getByText('2021-01-07', { exact: true })).toBeVisible()
+      await expect(windowButtons).toHaveCount(6)
+      await expect(windowButtons.first()).toContainText('10:30–10:39')
+      await expect(recordingTable.getByText('2021-01-07', { exact: true })).toBeVisible()
       await expect(next).toBeDisabled()
-      await minuteButtons.last().click()
+      await windowButtons.last().click()
+      await expect(exactTimes).toHaveText(['00:41'])
       await expect(members).toHaveCount(1)
       await expect(members.first()).toContainText('Synthetic peer 11')
       await expectChartLabelsToFit(chart)
@@ -451,7 +482,7 @@ for (const ar of [false, true]) {
       }
       await chart.screenshot({ path: testInfo.outputPath('attendance-recording-time-page.png') })
       await previous.click()
-      await expect(minuteButtons.first()).toContainText('09:30')
+      await expect(windowButtons.first()).toContainText('09:30–09:39')
       await expect(members).toHaveCount(0)
     })
   }

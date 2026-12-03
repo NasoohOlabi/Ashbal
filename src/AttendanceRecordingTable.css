@@ -137,7 +137,7 @@
   border-block-end: 1px solid var(--recording-line);
 }
 
-.recording-minute-toggle {
+.recording-window-toggle {
   display: flex;
   align-items: center;
   width: 100%;
@@ -151,22 +151,22 @@
   text-align: start;
 }
 
-.recording-minute-time {
+.recording-window-time {
   display: flex;
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
 }
 
-.recording-minute-time svg {
+.recording-window-time svg {
   flex: none;
 }
 
-.recording-minute-row[data-expanded='true'] {
+.recording-window-row[data-expanded='true'] {
   background: color-mix(in srgb, #625d30 10%, transparent);
 }
 
-.recording-minute-stamp {
+.recording-window-stamp {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -174,14 +174,11 @@
   min-width: 0;
   padding-inline: 0.25rem;
   line-height: 1.2;
-}
-
-.recording-minute-stamp time {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.recording-minute-other {
+.recording-window-other {
   width: fit-content;
   max-width: 100%;
   border-radius: 0.25rem;
@@ -189,16 +186,33 @@
   padding: 0.125rem 0.25rem;
 }
 
-.recording-minute-count {
+.recording-window-count {
   cursor: pointer;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   text-align: center;
 }
 
+.recording-window-breakdown {
+  padding: 0.3rem 0.35rem 0.5rem;
+}
+
+.recording-minute-detail + .recording-minute-detail {
+  border-block-start: 1px solid var(--recording-line);
+  margin-block-start: 0.3rem;
+  padding-block-start: 0.3rem;
+}
+
+.recording-minute-heading {
+  color: var(--recording-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .recording-minute-people {
   margin: 0;
-  padding: 0.15rem 0.35rem 0.55rem;
+  padding: 0;
   list-style: none;
 }
 
@@ -237,21 +251,21 @@
 }
 
 @media (hover: hover) {
-  .recording-minute-row:hover {
+  .recording-window-row:hover {
     background: #efeedf;
   }
 }
 
-:root[data-theme='dark'] .recording-minute-row[data-expanded='true'] {
+:root[data-theme='dark'] .recording-window-row[data-expanded='true'] {
   background: color-mix(in srgb, var(--dark-accent) 16%, transparent);
 }
 
-:root[data-theme='dark'] .recording-minute-other {
+:root[data-theme='dark'] .recording-window-other {
   background: color-mix(in srgb, var(--dark-excused, #efc17e) 28%, transparent);
 }
 
 @media (hover: hover) {
-  :root[data-theme='dark'] .recording-minute-row:hover {
+  :root[data-theme='dark'] .recording-window-row:hover {
     background: var(--dark-active);
   }
 }
@@ -273,7 +287,7 @@
     background: Highlight;
   }
 
-  .recording-minute-other {
+  .recording-window-other {
     outline: 1px solid CanvasText;
     background: transparent;
   }
