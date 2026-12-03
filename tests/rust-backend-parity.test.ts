@@ -469,26 +469,46 @@ parity(
           headers: { origin, 'Content-Type': 'application/json', ...(cookie && { cookie }) },
           body: JSON.stringify({ code }),
         })
-      const pairCookie = async (code: string) => {
+      const pairing = z.object({ pairingId: z.base64url().length(43) })
+      const connectStation = async (code: string) => {
         const response = await pairStation(code)
         expect(response.status).toBe(200)
-        return response.headers
+        const cookie = response.headers
           .getSetCookie()
           .map((item) => item.split(';')[0])
           .join('; ')
+        const body: unknown = await response.json()
+        const { pairingId } = pairing.parse(body)
+        const token = cookie.split('=')[1]
+        expect(token).toBeTruthy()
+        expect(pairingId).not.toBe(token)
+        expect(pairingId).not.toBe(createHash('sha256').update(token).digest('base64url'))
+        expect(body).not.toHaveProperty('magicCode')
+        return { cookie, pairingId }
       }
-      const gateCookie = await pairCookie(gate.pairingCode)
-      const hallCookie = await pairCookie(hall.pairingCode)
+      const { cookie: gateCookie, pairingId: gatePairing } = await connectStation(gate.pairingCode)
+      const { cookie: hallCookie, pairingId: hallPairing } = await connectStation(hall.pairingCode)
+      expect(gatePairing).not.toBe(hallPairing)
       expect((await pairStation(gate.pairingCode)).status).toBe(410)
       expect((await updateGate({ action: 'set_enabled', enabled: false })).status).toBe(200)
       const gateStatus = await fetch(`${stationBase}/status`, { headers: { cookie: gateCookie } })
       expect(gateStatus.status).toBe(200)
-      expect(await gateStatus.json()).toMatchObject({ enabled: false, name: 'الباب الرئيسي' })
-      const scanStation = (cookie: string, sequence = 1, date = today, card = qr) =>
+      expect(await gateStatus.json()).toMatchObject({
+        enabled: false,
+        name: 'الباب الرئيسي',
+        pairingId: gatePairing,
+      })
+      const scanStation = (
+        cookie: string,
+        sequence = 1,
+        date = today,
+        card = qr,
+        pairingId?: string,
+      ) =>
         fetch(`${stationBase}/scan`, {
           method: 'POST',
           headers: { origin, cookie, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sequence, qr: card, date }),
+          body: JSON.stringify({ sequence, qr: card, date, pairingId }),
         })
       const reviewUrl = (stationId: string) => `${qrSessions}/${stationId}/review`
       const reviewPage = z.object({
@@ -519,7 +539,9 @@ parity(
           )
         ).rows
       expect((await scanStation(gateCookie)).status).toBe(423)
-      const hallScan = await scanStation(hallCookie)
+      expect((await scanStation(hallCookie, 1, today, qr, gatePairing)).status).toBe(409)
+      expect((await readReview(hall.sessionId)).pendingCount).toBe(0)
+      const hallScan = await scanStation(hallCookie, 1, today, qr, hallPairing)
       expect(hallScan.status).toBe(200)
       expect(await hallScan.json()).toEqual({ outcome: 'submitted' })
       expect((await updateGate({ action: 'set_enabled', enabled: true })).status).toBe(200)
@@ -558,7 +580,7 @@ parity(
         decision: 'approve',
         target: { kind: 'record', id: secondHallQueue.entries[0].id },
       }
-      expect((await scanStation(hallCookie, 3)).status).toBe(200)
+      expect((await scanStation(hallCookie, 3, today, qr, hallPairing)).status).toBe(200)
       const approvals = await Promise.all([
         decide(hall.sessionId, approveHall),
         decide(hall.sessionId, approveHall),
@@ -585,25 +607,43 @@ parity(
           expect.objectContaining({ sessionId: gate.sessionId, enabled: false }),
         ]),
       })
-      const firstLinkCookie = await pairCookie(gate.magicCode)
-      const secondLinkCookie = await pairCookie(gate.magicCode)
+      const { cookie: firstLinkCookie, pairingId: firstLinkPairing } = await connectStation(
+        gate.magicCode,
+      )
+      const { cookie: secondLinkCookie, pairingId: secondLinkPairing } = await connectStation(
+        gate.magicCode,
+      )
       expect(firstLinkCookie).not.toBe(secondLinkCookie)
+      expect(firstLinkPairing).not.toBe(secondLinkPairing)
       const linkStatus = (cookie: string) => fetch(`${stationBase}/status`, { headers: { cookie } })
       expect((await linkStatus(gateCookie)).status).toBe(410)
       expect((await linkStatus(firstLinkCookie)).status).toBe(410)
-      expect(await (await linkStatus(secondLinkCookie)).json()).toMatchObject({ enabled: false })
+      expect(await (await linkStatus(secondLinkCookie)).json()).toMatchObject({
+        enabled: false,
+        pairingId: secondLinkPairing,
+      })
       const sameDevice = await pairStation(gate.magicCode, secondLinkCookie)
       expect(sameDevice.status).toBe(200)
       expect(sameDevice.headers.getSetCookie()).toEqual([])
+      expect(pairing.parse(await sameDevice.json()).pairingId).toBe(secondLinkPairing)
       const recoveredLink = await updateGate({ action: 'get_link' }, nextSignIn)
       expect(await recoveredLink.json()).toMatchObject({ magicCode: gate.magicCode })
       expect(
         (await updateGate({ action: 'set_enabled', enabled: true, date: today }, nextSignIn))
           .status,
       ).toBe(200)
-      expect((await scanStation(secondLinkCookie, 2, previousDate)).status).toBe(409)
+      expect((await scanStation(firstLinkCookie, 2, today, qr, firstLinkPairing)).status).toBe(410)
+      expect((await scanStation(secondLinkCookie, 2, today, qr, firstLinkPairing)).status).toBe(409)
+      expect(
+        (await scanStation(secondLinkCookie, 2, previousDate, qr, secondLinkPairing)).status,
+      ).toBe(409)
+      expect(await (await linkStatus(secondLinkCookie)).json()).toMatchObject({
+        enabled: true,
+        pairingId: secondLinkPairing,
+        nextSequence: 2,
+      })
       for (const _ of [1, 2]) {
-        const scan = await scanStation(secondLinkCookie, 2)
+        const scan = await scanStation(secondLinkCookie, 2, today, qr, secondLinkPairing)
         expect(scan.status).toBe(200)
         expect(await scan.json()).toEqual({ outcome: 'already_present' })
       }
@@ -618,7 +658,7 @@ parity(
       expect(replacementLink).not.toBe(gate.magicCode)
       expect((await linkStatus(secondLinkCookie)).status).toBe(410)
       expect((await pairStation(gate.magicCode)).status).toBe(410)
-      const replacementCookie = await pairCookie(replacementLink)
+      const { cookie: replacementCookie } = await connectStation(replacementLink)
       expect((await postQr(`${qrSessions}/${gate.sessionId}/end`, {}, nextSignIn)).status).toBe(200)
       expect((await linkStatus(replacementCookie)).status).toBe(410)
       expect((await pairStation(replacementLink)).status).toBe(410)
