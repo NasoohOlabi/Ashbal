@@ -1739,6 +1739,59 @@
     },
     "execution": { "taskSupport": "forbidden" }
   },
+  "list_qr_card_status": {
+    "name": "list_qr_card_status",
+    "description": "List QR card status for students in a course. Present days use effective attendance marks. The inactive twin indicator is a name match that needs human review.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "format": "uuid" },
+        "activeOnly": { "type": "boolean" },
+        "missingCardOnly": { "type": "boolean" },
+        "minPresentDays": { "type": "integer", "minimum": 0 },
+        "language": { "enum": ["ar", "en"] }
+      },
+      "required": ["courseId"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true },
+    "execution": { "taskSupport": "forbidden" }
+  },
+  "lookup_student_by_qr": {
+    "name": "lookup_student_by_qr",
+    "description": "Find the roster record that currently owns a full Ashbal QR payload, including inactive records.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "qrPayload": { "type": "string", "pattern": "^ABQ1\\.[A-Za-z0-9_-]{22}$" }
+      },
+      "required": ["qrPayload"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true },
+    "execution": { "taskSupport": "forbidden" }
+  },
+  "export_qr_cards": {
+    "name": "export_qr_cards",
+    "description": "Generate the official Ashbal QR card PDF for the explicit active student IDs. Reuses existing payloads and issues one only for a student without one. Leaves card-printed flags unchanged. Returns an embedded application/pdf resource and the student-to-payload mapping.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "studentIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": { "type": "string", "format": "uuid" }
+        },
+        "language": { "enum": ["ar", "en"], "default": "ar" }
+      },
+      "required": ["studentIds"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
+    "execution": { "taskSupport": "forbidden" }
+  },
   "clear_student_flag": {
     "name": "clear_student_flag",
     "description": "Remove one flag from every student who has it. changed is the number of rows deleted.",

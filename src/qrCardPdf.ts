@@ -14,11 +14,13 @@ export async function createQrCardPdf({
   print,
   ar,
   signal,
+  logoSource,
 }: {
   cards: QrCard[]
   print: QrCardPrintSettings
   ar: boolean
   signal?: AbortSignal
+  logoSource?: string
 }): Promise<Blob> {
   if (!cards.length) throw new Error('A PDF must contain at least one card')
   const { jsPDF } = await import('jspdf')
@@ -40,7 +42,7 @@ export async function createQrCardPdf({
       a.name.localeCompare(b.name, ar ? 'ar' : 'en') || a.studentId.localeCompare(b.studentId),
   )
   const logo = new Image()
-  logo.src = brandAsset(ink === '#ffffff' ? 'mark-dark.png' : 'mark-light.png')
+  logo.src = logoSource ?? brandAsset(ink === '#ffffff' ? 'mark-dark.png' : 'mark-light.png')
   await Promise.all([
     logo.decode(),
     document.fonts.load(

@@ -390,7 +390,8 @@
     "cases": [
       "qr-cards.spec.ts :: downloads all 514 attendance cards in one 29-page PDF",
       "qr-cards.spec.ts :: filters active course students and exports print-shop settings in en",
-      "qr-cards.spec.ts :: filters active course students and exports print-shop settings in ar"
+      "qr-cards.spec.ts :: filters active course students and exports print-shop settings in ar",
+      "qr-cards.spec.ts :: exports only explicitly selected attendance cards"
     ]
   },
   {

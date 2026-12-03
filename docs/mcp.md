@@ -48,6 +48,14 @@ Administrators can attach named labels to any roster student, including inactive
 
 Listing requires `mcp:read`. Changing flags requires both `mcp:read` and `mcp:write`. Administrators manage flags through MCP, separately from student profiles, attendance and notes.
 
+## QR cards
+
+- `list_qr_card_status({ courseId, activeOnly?, missingCardOnly?, minPresentDays?, language? })` lists course students and their effective Present days, `cardPrinted`, `hasQrToken` and `inactiveTwinHasCard`. Use `activeOnly: true, missingCardOnly: true, minPresentDays: 1` to find active attendees missing the exact `card-printed` flag. The twin indicator flags a possible inactive record with the same normalized name and a printed card. Review these matches before printing.
+- `lookup_student_by_qr({ qrPayload })` resolves a full `ABQ1.…` payload to its current roster record, including inactive records. Use the complete payload read from the card.
+- `export_qr_cards({ studentIds, language? })` takes 1–200 distinct active student UUIDs. The optional language is `ar` (default) or `en`. The official PDF uses A4 with eight wallet-size cards per sheet, white backgrounds, cut marks and 2 mm bleed. Save `content[].resource.blob` as base64-decoded `ashbal-qr-cards.pdf` from the embedded `application/pdf` resource. The response includes `structuredContent.cards` with `studentId`, `displayName` and `qrPayload`. It reuses existing codes, issues one for rows without a code, and leaves printed flags unchanged. After printing, use `set_student_flag` explicitly when appropriate.
+
+These tools require Administrator access. Status and lookup require `mcp:read`. Export also requires `mcp:write`. Treat PDF resources and their payload mapping as private roster data. If a printed code resolves to an inactive record, the existing card still belongs to that record. Exporting an active namesake issues a separate code if needed.
+
 ## Private invitation messages
 
 Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Ashbal link returned by the tool. On your phone or desktop browser, sign in as the same Ashbal administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only the administrator's receipt link and reference. The message delivered to your browser contains a one-time link that signs the recipient in when they open it.

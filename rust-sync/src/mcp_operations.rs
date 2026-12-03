@@ -1,3 +1,4 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
 use deadpool_postgres::Pool;
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
@@ -114,6 +115,9 @@ pub(crate) async fn call(
                 ResponseMapping::Invitation => return invitation_result(value, origin),
                 ResponseMapping::Handoff => return text(value.as_str().unwrap_or_default(), false),
                 ResponseMapping::CourseExport(filter) => crate::mcp_courses::export(&value, filter),
+                ResponseMapping::QrCardPdf { ar } => {
+                    return qr_card_pdf_result(&value, *ar).await;
+                }
                 mapping => {
                     map_success(mapping, value, origin).map(|value| text(&value.to_string(), false))
                 }
@@ -125,7 +129,19 @@ pub(crate) async fn call(
                 Error::Invalid if operation.path == "/api/mcp/profile" => "Invalid account data",
                 Error::Invalid => "Invalid request",
                 Error::Forbidden => "Forbidden",
+                Error::Conflict if operation.path == "/api/admin/qr-cards/export" => {
+                    "QR cards require active student records"
+                }
                 Error::Conflict => "Conflict",
+                Error::NotFound if operation.path == "/api/admin/qr-cards/export" => {
+                    "One or more studentIds were not found"
+                }
+                Error::NotFound if operation.path == "/api/admin/qr-cards/status" => {
+                    "Course not found"
+                }
+                Error::NotFound if operation.path == "/api/admin/qr-cards/lookup" => {
+                    "No student found for this QR payload"
+                }
                 Error::TooLarge => "Request too large",
                 Error::StudentName(problem) => return text(problem.message(), true),
                 Error::Other(problem) if problem.is::<ledger::InvalidData>() => "Invalid request",
@@ -137,6 +153,30 @@ pub(crate) async fn call(
             )
         }
     }
+}
+
+async fn qr_card_pdf_result(value: &Value, ar: bool) -> Value {
+    let Some(cards) = value["cards"].as_array() else {
+        return text("QR card export returned invalid data", true);
+    };
+    let Ok(pdf) = crate::qr_card_pdf::render(&value["cards"], ar).await else {
+        return text("Unable to render the QR card PDF", true);
+    };
+    let included: Vec<_> = cards.iter().map(|card| {
+        json!({"studentId":card["studentId"],"displayName":card["name"],"qrPayload":card["qr"]})
+    }).collect();
+    let metadata = json!({"filename":"ashbal-qr-cards.pdf","cards":included});
+    json!({
+        "structuredContent":metadata,
+        "content":[
+            {"type":"text","text":metadata.to_string()},
+            {"type":"resource","resource":{
+                "uri":"ashbal://exports/qr-cards.pdf",
+                "mimeType":"application/pdf",
+                "blob":STANDARD.encode(pdf)
+            }}
+        ]
+    })
 }
 
 fn link(origin: &str, options: &[(&str, &str)]) -> Result<String, Error> {
@@ -287,6 +327,18 @@ async fn execute(
         }
         ("POST", "/api/admin/enrollments/decision" | "/api/admin/courses/status") if admin => {
             catalog_legacy::apply(&tx, path, subject, input()?.clone()).await?
+        }
+        ("POST", "/api/admin/qr-cards/status" | "/api/admin/qr-cards/lookup") => {
+            if !flags_read {
+                return Err(Error::Forbidden);
+            }
+            crate::qr_cards::apply(&tx, path, input()?.clone()).await?
+        }
+        ("POST", "/api/admin/qr-cards/export") => {
+            if !flags_write {
+                return Err(Error::Forbidden);
+            }
+            crate::qr_cards::apply(&tx, path, input()?.clone()).await?
         }
         ("POST", path) if admin && path.starts_with("/api/admin/") => {
             catalog::apply(&tx, path, subject, input()?.clone()).await?

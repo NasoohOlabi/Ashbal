@@ -38,6 +38,7 @@ mod oauth_grant;
 mod oauth_private_jwt;
 mod production_db;
 mod public_attendance;
+mod qr_card_pdf;
 mod qr_cards;
 mod qr_scan;
 mod qr_sessions;

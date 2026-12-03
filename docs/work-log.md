@@ -3792,3 +3792,11 @@ The owner asked for a WhatsApp-ready invitation that signs the recipient into th
 The pinned Rust build, `bun run verify`, offline coverage audit and 20 focused Chromium cases passed. The browser cases covered desktop, phone portrait and English and Arabic Android landscape, with synthetic screenshots retained in the Halaqa report. Three earlier disposable PostgreSQL suites passed on the TypeScript reference server, covering simultaneous redemption, replay, device account limits, password creation and the encrypted MCP receipt. The workstation ran out of disk during the full local browser suite. The disposable WSL database returned an I/O error during the rerun. Required CI covers the Rust HTTP integration, full browser shards and offline suite. The delivery PR tracks Railway verification.
 
 At 09:55 Asia/Damascus, merged the invitation-link changes into the global default course branch. The work log was the only conflict. Both entries were retained, along with the course and invitation tests.
+
+## 2026-12-03 10:05 Asia/Damascus (UTC+03:00) - Export selected QR cards
+
+The owner needed to find course attendees missing printed cards and export only their records. Manage QR Codes now supports selection by roster or course, active and missing-print filters, and selecting all eligible filtered rows. The admin MCP can list card status, resolve the owner of a full QR payload, and return an official 2 × 4 A4 PDF with the selected student-to-code mapping. Existing codes are reused. An inactive namesake with a printed card is flagged for review, and exporting leaves printed flags untouched.
+
+The focused Halaqa suite passed 10 Chromium cases across desktop, phone portrait, and English and Arabic Android landscape. Offline coverage passed. In a separate synthetic renderer run, four A4 pages contained exactly the 32 requested codes, confirmed by decoding every card. Docker Desktop could not start locally. No production roster data or credentials were used, and production delivery was excluded by request.
+
+`bun run verify` and the locked Rust build passed. The OAuth/MCP integration passed with disposable PostgreSQL 17 and Chromium, including the missing-print filter, rejection of an unknown ID before issuance, lookup of an inactive card owner, the PDF attachment, and reuse of the issued token on a second export.
