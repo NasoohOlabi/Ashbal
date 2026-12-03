@@ -3769,6 +3769,12 @@ At 08:24 Asia/Damascus, the full browser suite passed 414 cases with nine skips.
 
 At 08:40 Asia/Damascus, merged the attendance sorting and scroll changes, keeping both work-log entries. All 19 focused browser cases passed, including scroll catch-up, sorting, exports, and Android landscape in both languages. The combined offline coverage audit also passed.
 
+## 2026-12-03 08:38 Asia/Damascus (UTC+03:00) - Open attendance records by recording time
+
+The owner asked to see the students behind each minute's count and reported that the wrapped recording-time bars filled the phone screen. At 09:00 Asia/Damascus, the owner requested 10-minute grouping. Course Summary shows six occupied windows at a time in a compact table. Opening a window displays each exact minute with the students and their marks. Longer sessions use the arrows below the table. The session day stays in the link, and recordings made on another day show their actual Damascus date.
+
+The browser regression reached the old Railway chart with synthetic records and failed because the time rows were unavailable. All 22 focused Chromium checks passed in English and Arabic, covering direct count taps on 320 px phones, keyboard disclosure on desktop and the 800 × 360 Android landscape journey. Three students at 06:12 and 06:19 share a window, and a student at 06:20 appears in the next one. The fixtures also cover corrections, historical enrollment, midnight, course switching and pagination. The local browser checks used synthetic data. Railway rollout and production-origin verification are tracked in the delivery PR.
+
 ## 2026-12-03 09:39 Asia/Damascus (UTC+03:00) - Sign in from a one-time invitation link
 
 The owner asked for a WhatsApp-ready invitation that signs the recipient into the browser on the first click. Invitation messages now contain localized text and a one-time link. The existing Auth verification table stores the code digest. The server consumes the code atomically with session creation and expires unused links after seven days. The account starts without a password, which recipients can create in Profile settings to sign in on other devices. Reissuing an invitation clears the previous password, sessions and pending link. Pending temporary-password invitations from earlier releases retain their original sign-in and setup path.

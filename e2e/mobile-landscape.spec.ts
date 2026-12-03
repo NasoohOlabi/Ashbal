@@ -159,14 +159,19 @@ for (const language of ['en', 'ar'] as const) {
       const recordingChart = page.getByRole('region', {
         name: ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time',
       })
-      await expect(recordingChart.locator('.recording-chart-other-day')).toHaveCount(1)
       await recordingChart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
-      await touchTarget(recordingChart.getByLabel(ar ? 'يوم الجلسة' : 'Session day'))
-      await expect(recordingChart.locator('.recording-chart-stamp')).toBeInViewport()
-      const minutes = recordingChart.getByRole('group', {
-        name: ar ? 'دقائق التسجيل' : 'Recording minutes',
-      })
-      expect(await minutes.evaluate((plot) => plot.scrollWidth <= plot.clientWidth)).toBe(true)
+      const picker = recordingChart.getByLabel(ar ? 'يوم الجلسة' : 'Session day')
+      await picker.scrollIntoViewIfNeeded()
+      await touchTarget(picker)
+      const minutes = recordingChart.getByRole('table')
+      const recorded = minutes.getByRole('button').first()
+      await expect(recorded).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}/)
+      await recorded.scrollIntoViewIfNeeded()
+      await touchTarget(recorded)
+      await recorded.tap()
+      await expect(recorded).toHaveAttribute('aria-expanded', 'true')
+      await expect(minutes.getByRole('heading', { name: /^\d{2}:\d{2}$/ })).toBeInViewport()
+      await expect(minutes.getByText('أحمد', { exact: true })).toBeInViewport()
       await capture(page, testInfo, `attendance-recording-time-${language}`)
 
       await page.getByRole('link', { name: 'QR', exact: true }).tap()
