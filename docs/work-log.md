@@ -3748,3 +3748,9 @@ The owner reported that the fifth date dropped below the chart on a phone. The d
 The five-date regression reproduced two rows before the fix. All 22 focused browser cases passed afterward, including 320 px portrait, desktop, and 800 × 360 Android landscape in English and Arabic. Synthetic screenshots are saved in the Halaqa report. The delivery PR tracks the release checks and Railway verification.
 
 A 30-date Arabic check at 360 px exposed an edge label extending past the card. Visible dates now center above the space for each bar. The 30-date check and all 22 focused cases passed again.
+
+## 2026-12-03 08:38 Asia/Damascus (UTC+03:00) - Open attendance records by recording time
+
+The owner asked to see the students behind each minute's count and reported that the wrapped recording-time bars filled the phone screen. Course Summary now displays six recording minutes at a time in a compact table. Opening a time reveals each student's name and mark. Longer sessions use the arrows below the table. The session day stays in the link, and recordings made on another day show their actual Damascus date.
+
+The browser regression reached the old Railway chart with synthetic records and failed because the time rows were unavailable. All 22 focused Chromium cases passed with the table in English and Arabic, including direct count taps on 320 px phones, keyboard disclosure on desktop, and the 800 × 360 Android landscape journey. The fixtures cover correction, clearing, historical enrollment, course switching and pagination. The local browser checks used synthetic data. Railway rollout and production-origin verification are tracked in the delivery PR.

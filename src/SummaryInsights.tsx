@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
-import { AttendanceRecordingChart } from './AttendanceRecordingChart'
+import { AttendanceRecordingTable } from './AttendanceRecordingTable'
 import { AttendanceTrend } from './AttendanceTrend'
 import { setQuery, useQueryState } from './queryState'
 import { studentDisplayName } from './studentSearch'
@@ -136,10 +136,11 @@ export function SummaryInsights({
   return (
     <div className="space-y-6">
       <AttendanceTrend days={dates} />
-      <AttendanceRecordingChart
+      <AttendanceRecordingTable
         days={dates}
         selectedDay={recordingDay}
         onDayChange={(day) => setQuery({ recordingDay: day })}
+        names={names}
       />
       {absences}
     </div>

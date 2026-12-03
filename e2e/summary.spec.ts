@@ -338,7 +338,7 @@ for (const ar of [false, true]) {
   for (const recording of ['full', 'compact'] as const) {
     const title = `attendance recording minutes in ${ar ? 'Arabic' : 'English'} (${recording})`
     const tag = recording === 'full' ? '@offline' : []
-    test(title, { tag }, async ({ page }, testInfo) => {
+    test(title, { tag }, async ({ page, hasTouch }, testInfo) => {
       if (testInfo.project.name === 'mobile')
         await page.setViewportSize({ width: 320, height: 800 })
       await page.addInitScript(
@@ -364,59 +364,95 @@ for (const ar of [false, true]) {
       await expect(page).toHaveURL(/recordingDay=2020-01-01/)
       await expect(chart.getByText('06:12', { exact: true })).toBeVisible()
       await expect(chart.getByText('00:01', { exact: true })).toBeVisible()
-      const bars = chart
-        .getByRole('group', { name: ar ? 'دقائق التسجيل' : 'Recording minutes' })
-        .getByRole('listitem')
-      await expect(bars).toHaveCount(2)
-      const sameDayBar = bars.nth(0)
-      const laterDayBar = bars.nth(1)
-      await expect(sameDayBar.getByText('2', { exact: true })).toBeVisible()
-      await expect(laterDayBar.getByText('1', { exact: true })).toBeVisible()
-      await expect(laterDayBar.getByText('2020-01-02', { exact: true })).toBeVisible()
-      await expect(laterDayBar).toHaveClass(/recording-chart-other-day/)
-      await expect(sameDayBar).not.toHaveClass(/recording-chart-other-day/)
-      for (const [bar, statuses] of [
-        [sameDayBar, ['present', 'excused']],
-        [laterDayBar, ['absent']],
-      ] as const) {
-        await expect(bar.locator('.recording-chart-segment')).toHaveCount(statuses.length)
-        for (const status of statuses)
-          await expect(
-            bar.locator(`.recording-chart-segment.recording-chart-${status}`),
-          ).toBeVisible()
-      }
+      const minutes = chart.getByRole('table')
+      const minuteButtons = minutes.getByRole('button')
+      await expect(minuteButtons).toHaveCount(2)
+      const sameDay = minuteButtons.filter({ hasText: '06:12' })
+      const laterDay = minuteButtons.filter({ hasText: '00:01' })
+      const count = minutes
+        .getByRole('row')
+        .filter({ hasText: '06:12' })
+        .getByRole('cell', { name: '2', exact: true })
+      await expect(count).toBeVisible()
+      await expect(
+        minutes.getByRole('row').filter({ hasText: '00:01' }).getByText('1', {
+          exact: true,
+        }),
+      ).toBeVisible()
+      await expect(
+        minutes.getByRole('row').filter({ hasText: '00:01' }).getByText('2020-01-02', {
+          exact: true,
+        }),
+      ).toBeVisible()
       await expect(chart.getByText('06:13', { exact: true })).toHaveCount(0)
       await expect(chart.getByText('06:15', { exact: true })).toHaveCount(0)
       await expect(chart.getByText('12:00', { exact: true })).toHaveCount(0)
+      await expect(minutes.getByText('Synthetic Student', { exact: true })).toBeHidden()
+      await expect(sameDay).toHaveAttribute('aria-expanded', 'false')
+      const target = await sameDay.boundingBox()
+      if (!target) throw new Error('Expected the recording time button')
+      expect(target.width).toBeGreaterThanOrEqual(44)
+      expect(target.height).toBeGreaterThanOrEqual(44)
+      if (hasTouch) await count.tap()
+      else await sameDay.press('Enter')
+      await expect(sameDay).toHaveAttribute('aria-expanded', 'true')
+      const members = minutes.getByRole('listitem')
+      await expect(members).toHaveCount(2)
+      await expect(members.filter({ hasText: 'Synthetic Student' })).toContainText(
+        ar ? 'حاضر' : /present/i,
+      )
+      await expect(members.filter({ hasText: 'Former Student' })).toContainText(
+        ar ? 'معذور' : /excused/i,
+      )
+      await expect(minutes.getByText('Corrected Student', { exact: true })).toBeHidden()
+      await chart.screenshot({ path: testInfo.outputPath('attendance-recording-students.png') })
+      if (hasTouch) await sameDay.tap()
+      else await sameDay.press('Space')
+      await expect(sameDay).toHaveAttribute('aria-expanded', 'false')
+      await laterDay.click()
+      await expect(members).toHaveCount(1)
+      await expect(members.filter({ hasText: 'Corrected Student' })).toContainText(
+        ar ? 'غائب' : /absent/i,
+      )
+      await expect(minutes.getByText('Cleared Student', { exact: true })).toBeHidden()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )
+      await picker.selectOption('2020-01-02')
+      await expect(minutes.getByText('Corrected Student', { exact: true })).toBeHidden()
+      await picker.selectOption('2020-01-01')
+      await expect(laterDay).toHaveAttribute('aria-expanded', 'false')
       await page.reload()
       await expect(picker).toHaveValue('2020-01-01')
-      await expect(laterDayBar.getByText('00:01', { exact: true })).toBeVisible()
-      await chart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
-      await chart.screenshot({ path: testInfo.outputPath('attendance-recording-time.png') })
+      await expect(laterDay).toBeVisible()
       await picker.selectOption('2020-01-02')
       await page.getByLabel(ar ? 'تغيير الدورة' : 'Change course').click()
       await page.getByRole('button', { name: 'Course B', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`course=${courseB}`))
       await expect(picker).toHaveValue('2021-01-06')
       await expect(chart.getByText('06:12', { exact: true })).toHaveCount(0)
-      await expect(bars).toHaveCount(12)
-      await expect(bars.last().getByText('2021-01-07', { exact: true })).toBeVisible()
+      await expect(minuteButtons).toHaveCount(6)
+      await expect(minuteButtons.first()).toContainText('09:30')
+      const next = chart.getByRole('button', { name: ar ? /التالية/ : /Next/ })
+      const previous = chart.getByRole('button', { name: ar ? /السابقة/ : /Previous/ })
+      await expect(previous).toBeDisabled()
+      await next.click()
+      await expect(minuteButtons).toHaveCount(6)
+      await expect(minuteButtons.first()).toContainText('09:36')
+      await expect(minutes.getByText('2021-01-07', { exact: true })).toBeVisible()
+      await expect(next).toBeDisabled()
+      await minuteButtons.last().click()
+      await expect(members).toHaveCount(1)
+      await expect(members.first()).toContainText('Synthetic peer 11')
       await expectChartLabelsToFit(chart)
       if (testInfo.project.name === 'mobile') {
-        const first = await bars.first().boundingBox()
-        const last = await bars.last().boundingBox()
-        if (!first || !last) throw new Error('Expected the first and last recording minutes')
-        expect(last.y).toBeGreaterThan(first.y)
         await page.setViewportSize({ width: 360, height: 800 })
         await expectChartLabelsToFit(chart)
       }
-      await chart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
-      await chart.screenshot({
-        path: testInfo.outputPath('attendance-recording-time-many-bars.png'),
-      })
+      await chart.screenshot({ path: testInfo.outputPath('attendance-recording-time-page.png') })
+      await previous.click()
+      await expect(minuteButtons.first()).toContainText('09:30')
+      await expect(members).toHaveCount(0)
     })
   }
 
