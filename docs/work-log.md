@@ -3812,3 +3812,13 @@ The focused Halaqa suite passed 10 Chromium cases across desktop, phone portrait
 The owner asked for a trash button because the power icon removed a station connection. The station list now uses a trash icon with a localized Delete station label and tooltip. The existing switch pauses and resumes a paired station. The trash button ends the selected connection and removes its row.
 
 `bun run verify` and all 23 QR camera browser cases passed. The English and Arabic synthetic cases checked the 44 px target and tooltip on desktop, 320 px phone portrait, and 800 × 360 Android landscape. They also paused and resumed one station without pairing again, then removed only that station and checked that its device returned to setup. Screenshots are in the local Halaqa report. Railway deployment and live authenticated behavior are pending.
+
+## 2026-12-03 11:58 Asia/Damascus (UTC+03:00) - Download QR card batches without gutters
+
+The owner asked for shared cut lines and a downloadable batch PDF in MCP. The website identifies edge-to-edge sheets when bleed is off and shows when an explicit bleed choice adds space. The official MCP export uses the same zero-bleed layout. Ten 85.6 × 53.98 mm cards fit on a full A4 sheet.
+
+MCP includes a private browser download link alongside the PDF attachment. The link expires after five minutes and checks the exporting administrator's current access. Receipts stay in bounded web-process memory and expire on restart or eviction. A fresh export makes another download available.
+
+The 10 focused Halaqa Chromium cases passed across desktop, 320 px portrait, and English and Arabic Android landscape. The production renderer generated a synthetic 32-card PDF on four A4 sheets. All QR codes decoded and the card positions matched the finished dimensions. The locked Rust 1.93 build and the OAuth integration passed against disposable PostgreSQL 17 and Chromium. The two-student batch returned the same bytes via the link and embedded attachment. The checks covered another session for the same administrator, anonymous and other-administrator denial, role withdrawal and revoked OAuth access. Bun verification passed with 170 tests, and all 209 offline coverage mappings passed. The delivery PR tracks the full hosted browser suite, Railway deployment and live download.
+
+Merged the QR station update from main and retained both work-log entries. The merge leaves the station controls and card export on their separate paths.

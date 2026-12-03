@@ -290,6 +290,17 @@ for (const language of ['en', 'ar'] as const) {
       await download.scrollIntoViewIfNeeded()
       await touchTarget(download)
       await expect(download).toBeEnabled()
+      const layout = page.getByRole('combobox', { name: ar ? 'تخطيط PDF' : 'PDF layout' })
+      await expect(layout).toHaveAccessibleDescription(ar ? /تتلاصق البطاقات/ : /edge to edge/)
+      const printOptions = page.getByText(ar ? 'خيارات المطبعة' : 'Print shop options', {
+        exact: true,
+      })
+      await printOptions.tap()
+      const bleed = page.getByRole('combobox', { name: ar ? 'امتداد الخلفية للقص' : 'Bleed' })
+      await expect(bleed).toHaveValue('0')
+      await bleed.scrollIntoViewIfNeeded()
+      await touchTarget(bleed)
+      await capture(page, testInfo, `qr-card-print-options-${language}`)
     },
   )
 

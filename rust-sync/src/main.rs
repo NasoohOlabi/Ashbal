@@ -38,6 +38,7 @@ mod oauth_grant;
 mod oauth_private_jwt;
 mod production_db;
 mod public_attendance;
+mod qr_card_download;
 mod qr_card_pdf;
 mod qr_cards;
 mod qr_scan;
@@ -253,7 +254,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let task = tokio::spawn(listen(database_url, io.clone()));
     let mut app = Router::new()
         .merge(routes)
+        .merge(qr_card_download::router(
+            pool.clone(),
+            secret.clone(),
+            origin.starts_with("https://"),
+        ))
         .merge(qr_sessions::router(pool.clone(), origin.clone(), secret.clone()));
+    tokio::spawn(qr_card_download::maintain());
     let oauth_routes = oauth::router(
         pool.clone(),
         origin.parse()?,

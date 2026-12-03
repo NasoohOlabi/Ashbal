@@ -1773,7 +1773,7 @@
   },
   "export_qr_cards": {
     "name": "export_qr_cards",
-    "description": "Generate the official Ashbal QR card PDF for the explicit active student IDs. Reuses existing payloads and issues one only for a student without one. Leaves card-printed flags unchanged. Returns an embedded application/pdf resource and the student-to-payload mapping.",
+    "description": "Download one official Ashbal QR card PDF for the selected active students. Give the user the private downloadUrl so they can open it in a browser signed into Ashbal with the same administrator account. The result also includes an embedded PDF and the student-to-payload mapping. Reuses existing QR codes, issues missing ones, and leaves card-printed flags unchanged.",
     "inputSchema": {
       "type": "object",
       "properties": {

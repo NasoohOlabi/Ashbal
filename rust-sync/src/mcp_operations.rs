@@ -8,8 +8,8 @@ use crate::{
     admin_accounts, auth_invitation_profile, auth_profile, catalog, catalog_legacy, ledger,
     ledger_writes,
     mcp_tools::{Access, EditVersion, Operation, ResponseMapping, Role, map_failure, map_success},
-    oauth, roster_admin, staff_reads, student_flags, student_writes, telegram_teacher,
-    writes::Error,
+    oauth, qr_card_download, roster_admin, staff_reads, student_flags, student_writes,
+    telegram_teacher, writes::Error,
 };
 
 #[derive(Clone, Copy)]
@@ -116,7 +116,7 @@ pub(crate) async fn call(
                 ResponseMapping::Handoff => return text(value.as_str().unwrap_or_default(), false),
                 ResponseMapping::CourseExport(filter) => crate::mcp_courses::export(&value, filter),
                 ResponseMapping::QrCardPdf { ar } => {
-                    return qr_card_pdf_result(&value, *ar).await;
+                    return qr_card_pdf_result(&value, *ar, origin, identity).await;
                 }
                 mapping => {
                     map_success(mapping, value, origin).map(|value| text(&value.to_string(), false))
@@ -155,7 +155,7 @@ pub(crate) async fn call(
     }
 }
 
-async fn qr_card_pdf_result(value: &Value, ar: bool) -> Value {
+async fn qr_card_pdf_result(value: &Value, ar: bool, origin: &str, identity: Identity<'_>) -> Value {
     let Some(cards) = value["cards"].as_array() else {
         return text("QR card export returned invalid data", true);
     };
@@ -165,17 +165,36 @@ async fn qr_card_pdf_result(value: &Value, ar: bool) -> Value {
     let included: Vec<_> = cards.iter().map(|card| {
         json!({"studentId":card["studentId"],"displayName":card["name"],"qrPayload":card["qr"]})
     }).collect();
-    let metadata = json!({"filename":"ashbal-qr-cards.pdf","cards":included});
+    let pdf = axum::body::Bytes::from(pdf);
+    let filename = qr_card_download::FILENAME;
+    let mut metadata = json!({"filename":filename,"cards":included});
+    let download = match identity {
+        Identity::OAuth(grant) => qr_card_download::keep(origin, grant, pdf.clone()),
+        Identity::Telegram(_) => None,
+    };
+    if let Some(url) = &download {
+        metadata["downloadUrl"] = json!(url);
+    }
+    let mut content = vec![
+        json!({"type":"text","text":metadata.to_string()}),
+        json!({"type":"resource","resource":{
+            "uri":"ashbal://exports/qr-cards.pdf",
+            "mimeType":"application/pdf",
+            "blob":STANDARD.encode(pdf)
+        }}),
+    ];
+    if let Some(url) = download {
+        content.push(json!({
+            "type":"text", "text":format!("[Download QR card PDF]({url})")
+        }));
+        content.push(json!({
+            "type":"resource_link", "uri":url, "name":filename,
+            "title":"Download QR card PDF", "mimeType":"application/pdf"
+        }));
+    }
     json!({
         "structuredContent":metadata,
-        "content":[
-            {"type":"text","text":metadata.to_string()},
-            {"type":"resource","resource":{
-                "uri":"ashbal://exports/qr-cards.pdf",
-                "mimeType":"application/pdf",
-                "blob":STANDARD.encode(pdf)
-            }}
-        ]
+        "content":content
     })
 }
 

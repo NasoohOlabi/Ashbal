@@ -322,11 +322,37 @@ for (const language of ['en', 'ar']) {
     await course.selectOption(courseId)
     await expect(count(2)).toBeVisible()
     await select(ar ? 'مقاس البطاقة' : 'Card size').selectOption('wallet')
+    const layout = select(ar ? 'تخطيط PDF' : 'PDF layout')
+    const printOptions = page.getByText(ar ? 'خيارات المطبعة' : 'Print shop options', {
+      exact: true,
+    })
+    const bleed = select(ar ? 'امتداد الخلفية للقص' : 'Bleed')
+    await expect(layout).toHaveAccessibleDescription(ar ? /تتلاصق البطاقات/ : /edge to edge/)
+    await printOptions.click()
+    await expect(bleed).toHaveValue('0')
+    const download = page.getByRole('button', {
+      name: ar ? 'تنزيل PDF' : 'Download PDF',
+      exact: true,
+    })
+    await courseStudents.selectOption('enrolled')
+    await expect(count(5)).toBeVisible()
+    const [sheet] = await Promise.all([page.waitForEvent('download'), download.click()])
+    const sheetPdf = await readFile(await sheet.path(), 'latin1')
+    expect(sheetPdf.match(/\/Type \/Page\b/g)).toHaveLength(1)
+    const squares = printedQrSquares(firstPdfPage(sheetPdf))
+    expect(squares).toHaveLength(5)
+    expect(squares[1][0] - squares[0][0]).toBeCloseTo(85.6)
+    expect(squares[0][1] - squares[2][1]).toBeCloseTo(53.98)
+    await bleed.selectOption('3')
+    await expect(layout).toHaveAccessibleDescription(
+      ar ? /يفصل امتداد الخلفية/ : /Bleed adds space/,
+    )
+    await courseStudents.selectOption('active')
+    await expect(count(2)).toBeVisible()
     await select(ar ? 'الخلفية' : 'Background').selectOption(ar ? 'dark' : 'custom')
     if (!ar) await page.getByLabel('Custom background color', { exact: true }).fill('#183951')
-    await select(ar ? 'تخطيط PDF' : 'PDF layout').selectOption('card')
-    await page.getByText(ar ? 'خيارات المطبعة' : 'Print shop options', { exact: true }).click()
-    await select(ar ? 'امتداد الخلفية للقص' : 'Bleed').selectOption('3')
+    await layout.selectOption('card')
+    await expect(bleed).toHaveValue('3')
     await expect(
       page.getByLabel(ar ? 'إظهار علامات وخطوط القص' : 'Show cut marks and lines', { exact: true }),
     ).not.toBeChecked()
@@ -337,10 +363,7 @@ for (const language of ['en', 'ar']) {
       body: await page.screenshot({ fullPage: true }),
       contentType: 'image/png',
     })
-    const [file] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF', exact: true }).click(),
-    ])
+    const [file] = await Promise.all([page.waitForEvent('download'), download.click()])
     const path = await file.path()
     const pdf = await readFile(path, 'latin1')
     await testInfo.attach('Synthetic wallet proof with bleed', {
@@ -355,7 +378,8 @@ for (const language of ['en', 'ar']) {
     const [[, , width, height]] = printedQrSquares(firstPage)
     expect(width).toBeCloseTo(42.8)
     expect(height).toBeCloseTo(42.8)
-    expect(requests).toHaveLength(1)
-    expect(new Set(requests[0])).toEqual(new Set([students[0].studentId, students[5].studentId]))
+    expect(requests).toHaveLength(2)
+    expect(new Set(requests[0])).toEqual(new Set(students.slice(0, 5).map((s) => s.studentId)))
+    expect(new Set(requests[1])).toEqual(new Set([students[0].studentId, students[5].studentId]))
   })
 }
