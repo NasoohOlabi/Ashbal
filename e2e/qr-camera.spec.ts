@@ -319,7 +319,10 @@ async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing')
       const span = pattern.size + margin * 2
       Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
         configurable: true,
-        value: async () => {
+        value: async ({ video }: MediaStreamConstraints) => {
+          const preference = typeof video === 'object' && video.facingMode
+          const facingMode =
+            typeof preference === 'object' && 'ideal' in preference ? preference.ideal : undefined
           const canvas = document.createElement('canvas')
           canvas.width = span * scale
           canvas.height = span * scale
@@ -344,8 +347,10 @@ async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing')
           }
           paint()
           Object.defineProperties(track, {
-            label: { value: 'Synthetic rear camera' },
-            getSettings: { value: () => ({ facingMode: 'environment' }) },
+            label: {
+              value: facingMode === 'user' ? 'Synthetic front camera' : 'Synthetic rear camera',
+            },
+            getSettings: { value: () => ({ facingMode }) },
           })
           return stream
         },
@@ -579,7 +584,27 @@ for (const language of ['en', 'ar']) {
         const input = (device: Page) =>
           device.getByRole('textbox', { name: ar ? 'رمز الإعداد' : 'Setup code' })
         const pair = (device: Page) =>
-          device.getByRole('button', { name: ar ? 'اقتران' : 'Pair', exact: true })
+          device.getByRole('button', { name: ar ? 'ربط الجهاز' : 'Pair device', exact: true })
+        const cameraOptions = (device: Page) =>
+          device.getByRole('group', { name: ar ? 'الكاميرا' : 'Camera', exact: true })
+        const scanInstruction = station.getByRole('heading', {
+          name: ar ? 'اعرض رمز البطاقة أمام الكاميرا' : 'Show your QR code',
+          exact: true,
+        })
+        const startCamera = station.getByRole('button', {
+          name: ar ? 'تشغيل الكاميرا' : 'Start camera',
+          exact: true,
+        })
+        const stopCamera = station.getByRole('button', { name: ar ? 'إيقاف' : 'Stop', exact: true })
+        const captureStation = async (device: Page, state: string) => {
+          expect(
+            await device.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(device.viewportSize()?.width ?? 0)
+          await testInfo.attach(`mounted-station-${state}-${language}`, {
+            body: await device.screenshot({ scale: 'css', animations: 'disabled' }),
+            contentType: 'image/png',
+          })
+        }
         const connectStation = (device: Page) =>
           device.getByRole('button', { name: ar ? 'توصيل المحطة' : 'Connect station', exact: true })
         const connect = async (
@@ -593,6 +618,7 @@ for (const language of ['en', 'ar']) {
           await device.goto(link)
           await expect(device).toHaveURL(stationUrl.href)
           await expect(connectStation(device)).toBeInViewport({ ratio: 1 })
+          await expect(cameraOptions(device)).toHaveCount(0)
           expect(posts).toEqual(previous)
           await connectStation(device).click()
           await expect(device.getByText(name, { exact: true })).toBeVisible()
@@ -605,6 +631,12 @@ for (const language of ['en', 'ar']) {
         await secondStation.bringToFront()
         await secondStation.goto(stationUrl.href)
         await expect(input(secondStation)).toBeEmpty()
+        await expect(
+          secondStation.getByRole('heading', { name: ar ? 'الكاميرا متوقفة' : 'Camera off' }),
+        ).toBeVisible()
+        await expect(cameraOptions(secondStation)).toHaveCount(0)
+        await expect(pair(secondStation)).toBeInViewport({ ratio: 1 })
+        await captureStation(secondStation, 'setup')
         await input(secondStation).fill('WRONGCODE9')
         await pair(secondStation).click()
         await expect(
@@ -623,16 +655,34 @@ for (const language of ['en', 'ar']) {
         expect(secondAttempts).toEqual(['WRONGCODE9', second.pairingCode])
 
         await connect(station, magicLink, first, attempts)
-        expect(
-          await station.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-        ).toBe(true)
-        await station
-          .getByRole('button', { name: ar ? 'تشغيل الكاميرا' : 'Start camera', exact: true })
-          .click()
+        const rear = cameraOptions(station).getByRole('button', { name: ar ? 'خلفية' : 'Rear' })
+        const front = cameraOptions(station).getByRole('button', { name: ar ? 'أمامية' : 'Front' })
+        await expect(front).toHaveAttribute('aria-pressed', 'true')
+        await expect(scanInstruction).toHaveCount(0)
+        await expect(rear).toBeInViewport({ ratio: 0.99 })
+        await expect(startCamera).toBeInViewport({ ratio: 0.99 })
+        await rear.click()
+        await expect(rear).toHaveAttribute('aria-pressed', 'true')
+        await captureStation(station, 'paired')
+        await removeCard(station, station.getByRole('status'))
+        await startCamera.click()
+        const video = station.locator('.qr-camera video')
+        await expect(video).toBeVisible()
+        await expect(video).not.toHaveClass('qr-camera-mirrored')
+        await expect(scanInstruction).toBeInViewport({ ratio: 0.99 })
+        await expect(stopCamera).toBeInViewport({ ratio: 0.99 })
+        await captureStation(station, 'scanning')
+        await showCard(station)
         await expect(station.getByText(ar ? 'أُرسل للمراجعة' : 'Submitted for review')).toBeVisible()
         await expect(station.getByText(ar ? 'تم تسجيل الحضور' : 'Present saved')).toHaveCount(0)
         await expect(station.getByText('Omar')).toHaveCount(0)
-        await station.getByRole('button', { name: ar ? 'إيقاف' : 'Stop', exact: true }).click()
+        await stopCamera.click()
+        await expect(video).toHaveCount(0)
+        await front.click()
+        await removeCard(station, station.getByRole('status'))
+        await startCamera.click()
+        await expect(video).toHaveClass('qr-camera-mirrored')
+        await stopCamera.click()
 
         const enabled = (row: Locator) =>
           row.getByRole('switch', { name: ar ? 'تشغيل المحطة' : 'Station enabled', exact: true })
