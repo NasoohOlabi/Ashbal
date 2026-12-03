@@ -354,6 +354,14 @@ function JourneyChart({
     : `translate(${360 - cameraCenter * cameraZoom} ${175 - 175 * cameraZoom}) scale(${cameraZoom})`
   const dots = days[day]?.dots ?? initial
   const heldAtStop = days[day]?.heldAtStop ?? []
+  const compactCountY = layout.dateY + (vertical ? 28 : 49)
+  const compactStops = heldAtStop.slice(0, day).map((count) => count === 0)
+  const stations = days.map((station, index) => {
+    const offsetY = vertical
+      ? compactStops.slice(0, index).filter(Boolean).length * (layout.countY - compactCountY)
+      : 0
+    return { ...station, compact: compactStops[index] ?? false, offsetY, y: station.y - offsetY }
+  })
   const showPlayback = !reducedMotion || days.length > 1
 
   return (
@@ -391,7 +399,9 @@ function JourneyChart({
         data-journey-orientation={vertical ? 'vertical' : 'horizontal'}
         data-playback={phase}
         viewBox={
-          vertical ? `0 0 320 ${days[days.length - 1].y + layout.countY + 12}` : '0 0 720 352'
+          vertical
+            ? `0 0 320 ${stations[stations.length - 1].y + layout.countY + 12}`
+            : '0 0 720 352'
         }
       >
         <title id={`${chartId}-title`}>{c.title}</title>
@@ -407,12 +417,12 @@ function JourneyChart({
         <g className="dawn-journey-camera" transform={camera}>
           <line
             className="dawn-journey-axis"
-            x1={days[0].x + markerX}
-            y1={days[0].y + layout.markerY}
-            x2={days[open].x + markerX}
-            y2={days[open].y + layout.markerY}
+            x1={stations[0].x + markerX}
+            y1={stations[0].y + layout.markerY}
+            x2={stations[open].x + markerX}
+            y2={stations[open].y + layout.markerY}
           />
-          {days.map(({ date, x, y, present }, index) => (
+          {stations.map(({ date, x, y, present, compact }, index) => (
             <g
               key={date}
               transform={`translate(${x} ${y})`}
@@ -422,13 +432,15 @@ function JourneyChart({
               data-current={index === open}
               aria-hidden={index > open}
             >
+              {/* Compact stops keep a scroll target for replay and portrait playback. */}
               <rect
                 ref={index === 0 ? firstStation : undefined}
-                className="dawn-journey-platform"
+                className={compact ? undefined : 'dawn-journey-platform'}
+                fill={compact ? 'none' : undefined}
                 x={-layout.platformWidth / 2}
-                y={layout.platformY}
+                y={compact ? layout.dateY : layout.platformY}
                 width={layout.platformWidth}
-                height={layout.platformHeight}
+                height={compact ? compactCountY - layout.dateY : layout.platformHeight}
                 rx="13"
               />
               <text
@@ -442,7 +454,7 @@ function JourneyChart({
               <circle className="dawn-journey-marker" cx={markerX} cy={layout.markerY} r="7" />
               <text
                 className="dawn-journey-count"
-                y={layout.countY}
+                y={compact ? compactCountY : layout.countY}
                 textAnchor="middle"
                 direction={ar ? 'rtl' : 'ltr'}
               >
@@ -450,10 +462,10 @@ function JourneyChart({
               </text>
             </g>
           ))}
-          {days.slice(1, day + 1).map(({ date, x, y }, index) => {
+          {stations.slice(1, day + 1).map(({ date, x, y }, index) => {
             const lost = heldAtStop[index]
             if (!lost) return null
-            const previous = days[index]
+            const previous = stations[index]
             return (
               <text
                 key={date}
@@ -469,7 +481,8 @@ function JourneyChart({
             )
           })}
           {dots.map((point, index) => {
-            const { id, pattern } = points[index]
+            const { id, pattern, firstDay } = points[index]
+            const station = stations[point.stop === -1 ? firstDay : point.stop]
             const interactive = adminUserId !== null && id !== null && point.status !== 'unseen'
             return (
               <g
@@ -478,7 +491,7 @@ function JourneyChart({
                 data-journey-dot={index + 1}
                 data-status={point.status}
                 data-stop={point.stop}
-                transform={`translate(${point.x} ${point.y})`}
+                transform={`translate(${point.x} ${point.y - station.offsetY})`}
                 role={interactive ? 'button' : undefined}
                 tabIndex={interactive ? 0 : undefined}
                 aria-label={interactive ? c.selectDot(number.format(index + 1)) : undefined}

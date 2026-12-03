@@ -538,7 +538,7 @@ test('attendance journey ranks each date by days attended so far', async ({ page
     route.fulfill({
       json: {
         dates: [...dawnJourney.dates, '2026-11-09', '2026-11-10'],
-        patterns: { '11111': 4, '10101': 5, '00011': 2, '00001': 2 },
+        patterns: { '11111': 4, '10101': 5, '00011': 2, '00001': 2, '10000': 1 },
       },
     }),
   )
@@ -562,6 +562,21 @@ test('attendance journey ranks each date by days attended so far', async ({ page
         'data-journey-orientation',
         viewport.width === 320 ? 'vertical' : 'horizontal',
       )
+      const stations = card.locator('[data-journey-station]')
+      await expect(stations.nth(0).locator('.dawn-journey-platform')).toHaveCount(1)
+      await expect(stations.nth(1).locator('.dawn-journey-platform')).toHaveCount(0)
+      await expect(stations.nth(1).locator('.dawn-journey-count')).toHaveText(
+        ar ? '٤ حاضرًا' : '4 present',
+      )
+      await expect(stations.nth(2).locator('.dawn-journey-platform')).toHaveCount(0)
+      await expect(stations.nth(3).locator('.dawn-journey-platform')).toHaveCount(0)
+      await expect(stations.nth(4).locator('.dawn-journey-platform')).toHaveCount(1)
+      if (viewport.width === 320) {
+        const [first, second, third] = await stations
+          .locator('.dawn-journey-date')
+          .evaluateAll((dates) => dates.map((date) => date.getBoundingClientRect().y))
+        expect(third - second).toBeLessThan((second - first) / 2)
+      }
       const positions = await present.evaluateAll((dots) =>
         dots.map((dot) => {
           if (!(dot instanceof SVGGraphicsElement)) throw new Error('Expected an SVG dot')
