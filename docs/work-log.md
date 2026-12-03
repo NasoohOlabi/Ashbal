@@ -3880,3 +3880,24 @@ Merged the offline station update into the scan feedback branch. The camera view
 All 45 focused QR and Android landscape browser cases passed, including offline reload and retry after a lost response. The updated station also showed the confirmation with both feedback APIs unavailable. The synthetic screenshots and report are under `.artifacts/verification/station-feedback-offline-integration`. Physical hardware remains unverified.
 
 At 23:26 Asia/Damascus, merged the README update from main and retained both work-log entries. Hosted shard 3 timed out waiting for the replacement service worker on the phone project. The station and offline queue cases passed in that shard. The same worker update case passed five consecutive local phone runs against the verification build. The new head reruns hosted validation.
+
+## 2026-12-03 23:57 Asia/Damascus (UTC+03:00) - Audit 40 user journeys and QR reliability
+
+The owner asked for a feature sitemap, a smaller set of tests covering 40 journeys, and repeatable stress evidence for attendance stations on unreliable connections. The [journey sitemap](user-journey-sitemap.md) maps public, student, staff, administration, QR and connected-client routes to existing checks and known gaps. AGENTS.md requires updates with route, behavior and coverage changes. The test changes reuse existing fixtures for course credit reassignment and removal, MCP account switching and decline, individual QR-card recovery, and a mounted station's 503 followed by a lost acknowledgement.
+
+The production Docker browser audit passed all 23 steps on `5ab8105`. The previous full benchmark had four workflows blocked at a hidden student course selector. The workload now waits for the course in the visible attendance table. Smoke and every measured full-profile workload passed, including H+, warm recovery, dashboard, LAN and stress. Both Arabic PDF cases passed with the benchmark harness set to UTF-8.
+
+### Matched QR runs
+
+On December 4, alternated two runs each of `5d8fdd9` and `5ab8105`. Each used a fresh clone of the same 480-student, 121,529-event fixture, one vCPU and 512 MiB each for web and PostgreSQL, Chromium 159.0.8154.6, four mobile profiles and 2× browser CPU slowdown. Protocol v2 (`59775c869362` prefix) imposed H+ at 600 ms and 400/100 kbit/s, degraded link at 2 s and 48/12 kbit/s, offline reload, blackholed HTTP and one dropped successful acknowledgement. The protocol now ties the observation to the exact painted card. Its timing numbers replace the earlier v1 probe's ambiguous readings. The four matched reports use the `.artifacts/performance/journey-qr-v2-{baseline,main}-{a,b}-qr-stations.json` paths.
+
+| Run        | Feedback misses | Probe errors | Review submissions of 40 | Present events of 37 | Web / PG CPU (s) | PG writes (KiB) | Station HTTP up / down (KiB) |
+| ---------- | --------------: | -----------: | -----------------------: | -------------------: | ---------------: | --------------: | ---------------------------: |
+| Baseline A |              15 |           21 |                        6 |                    6 |      3.76 / 5.03 |           6,224 |              127.0 / 5,166.4 |
+| Baseline B |              15 |           21 |                        6 |                    6 |      3.86 / 5.23 |           6,208 |              127.0 / 5,166.3 |
+| Main A     |               0 |            0 |                       40 |                   37 |      1.84 / 2.84 |           3,120 |              146.2 / 5,178.7 |
+| Main B     |               0 |            0 |                       40 |                   37 |      1.84 / 2.93 |           3,080 |              146.3 / 5,178.7 |
+
+Both baseline runs timed out recovering the queue. Each also had 20 presentations that produced no camera frame and one where the offline page could not run the probe. Main drained all four queues in 21.6–22.6 seconds and preserved every expected event. Its station relations grew by 136 KiB per run. All web block-write counters were zero. The failed runs performed different work and spent longer in timeout checks, which limits comparisons of resource totals. Physical cameras, devices and carrier links remain unverified.
+
+The local release gate passed with 441 online and 161 offline browser cases, plus 15 skips across the two suites. The full lab started before the fixed-date fixture was ready. It exposed 14 QR cases that selected the previous UTC date and were blocked from adding today's Damascus station. The fixture now pins both dates and preserves the exact session date across navigation. All 16 affected Linux browser cases passed on rerun. The saved full manifest retains the original browser and source-consistency failures. Its Rust, PostgreSQL, transfer, browser audit and measured workload stages passed. Hosted validation and Railway delivery are tracked on the PR.

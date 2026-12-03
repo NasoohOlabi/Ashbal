@@ -7,12 +7,22 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 const qrPayload = `ABQ1.${'A'.repeat(22)}`
 const alternateQrPayload = `ABQ1.${'B'.repeat(21)}A`
 const sessionId = 'synthetic-qr-session'
+// It is December 3 in the browser and already December 4 in Damascus.
+const stationTime = new Date('2026-12-03T22:30:00.000Z')
+const stationDate = '2026-12-04'
+const stationAttendancePath = `/?page=app&tab=attendance&course=${courseId}&date=${stationDate}`
+const mountedTest = test.extend({ timezoneId: 'UTC' })
 const scanBodySchema = z.object({ sequence: z.number(), qr: z.string() })
 const mountedScanSchema = scanBodySchema.extend({
   date: z.iso.date(),
   pairingId: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 })
-const stationCreationSchema = z.object({ mode: z.literal('mounted'), name: z.string().optional() })
+const stationCreationSchema = z.object({
+  mode: z.literal('mounted'),
+  name: z.string().optional(),
+  courseId: z.literal(courseId),
+  date: z.literal(stationDate),
+})
 const stationActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('rename'), name: z.string() }),
   z.object({ action: z.literal('set_enabled'), enabled: z.boolean(), date: z.string().optional() }),
@@ -29,7 +39,7 @@ const reviewDecisionSchema = z.object({
 })
 const stationStatus = {
   courseName: 'Synthetic course',
-  date: '2026-12-01',
+  date: stationDate,
   expiresAt: '2099-01-01T00:00:00.000Z',
   nextSequence: 1,
 }
@@ -75,7 +85,7 @@ function stationPairingId({ sessionId, deviceRevision }: MountedStation) {
   return `${sessionId}-${deviceRevision}`.padEnd(43, '0')
 }
 
-function mockMountedStations({ loseFirstScanResponse = false } = {}) {
+function mockMountedStations({ interruptFirstScan = false } = {}) {
   type ScanOutcome = 'submitted' | 'already_present' | 'ask_staff'
   const stations: MountedStation[] = []
   const reviewDecisions: z.infer<typeof reviewDecisionSchema>[] = []
@@ -86,7 +96,9 @@ function mockMountedStations({ loseFirstScanResponse = false } = {}) {
     MountedStation,
     { scan: z.infer<typeof mountedScanSchema>; outcome: ScanOutcome }
   >()
-  let loseScanResponse = loseFirstScanResponse
+  let scanFailure: 'unavailable' | 'lost-response' | null = interruptFirstScan
+    ? 'unavailable'
+    : null
   let latestActivityId = 0
   let nextMagicNumber = 0
   const newMagicCode = () => String(++nextMagicNumber).padStart(43, 'M')
@@ -97,7 +109,7 @@ function mockMountedStations({ loseFirstScanResponse = false } = {}) {
   ) {
     const entry = {
       id: String(++latestActivityId),
-      at: new Date(Date.parse('2026-12-01T04:30:00Z') + latestActivityId * 60_000).toISOString(),
+      at: new Date(stationTime.getTime() + latestActivityId * 60_000).toISOString(),
       date: stationStatus.date,
       kind,
       studentName,
@@ -124,6 +136,7 @@ function mockMountedStations({ loseFirstScanResponse = false } = {}) {
       scanOutcome = outcome
     },
     async installStaff(page: Page) {
+      await page.clock.install({ time: stationTime })
       await page.route(
         (url) => url.pathname === sessionsPath,
         (route) => {
@@ -163,7 +176,7 @@ function mockMountedStations({ loseFirstScanResponse = false } = {}) {
         const action = stationActionSchema.parse(route.request().postDataJSON())
         if (action.action === 'rename') station.name = action.name
         if (action.action === 'set_enabled') {
-          if (action.enabled) expect(action.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+          if (action.enabled) expect(action.date).toBe(stationDate)
           station.enabled = action.enabled
           record(station, action.enabled ? 'enabled' : 'disabled')
         }
@@ -316,11 +329,15 @@ function mockMountedStations({ loseFirstScanResponse = false } = {}) {
         }
         expect([qrPayload, alternateQrPayload]).toContain(qr)
         expect(sequence).toBe(station.nextSequence)
+        if (scanFailure === 'unavailable') {
+          scanFailure = 'lost-response'
+          return route.fulfill({ status: 503, json: {} })
+        }
         station.nextSequence += 1
         if (scanOutcome === 'submitted') submit(station, qr === qrPayload ? 'Omar' : 'Amal')
         lastAccepted.set(station, { scan, outcome: scanOutcome })
-        if (loseScanResponse) {
-          loseScanResponse = false
+        if (scanFailure === 'lost-response') {
+          scanFailure = null
           return route.abort('failed')
         }
         return route.fulfill({ json: { outcome: scanOutcome } })
@@ -525,15 +542,15 @@ test(
   },
 )
 
-test(
+mountedTest(
   'keeps mounted scans across an offline reload and retries delivery without duplicates',
   { tag: '@offline' },
   async ({ page, context }) => {
-    const mounted = mockMountedStations({ loseFirstScanResponse: true })
+    const mounted = mockMountedStations({ interruptFirstScan: true })
     await mockSyntheticNotebook(page, { role: 'teacher' })
     await mounted.installStaff(page)
     await installSyntheticCamera(page, 'missing')
-    await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+    await page.goto(stationAttendancePath)
     await page.getByRole('link', { name: 'QR', exact: true }).click()
     await page.getByRole('button', { name: 'Set up self-checkout' }).click()
     const stations = page.getByRole('region', { name: 'Stations', exact: true })
@@ -567,20 +584,27 @@ test(
     expect(station.pending).toEqual([])
     expect(mounted.scanAttempts).toEqual([])
 
-    await context.setOffline(false)
-    await expect(status).toHaveText('Submitted for review')
-    await expect(page.locator('body')).not.toHaveAttribute('data-qr-sounds')
-    await expect(page.getByText(/scans? waiting to send$/)).toHaveCount(0)
     const scope = { date: stationStatus.date, pairingId: stationPairingId(station) }
     const first = { ...scope, qr: qrPayload, sequence: 1 }
     const second = { ...scope, qr: alternateQrPayload, sequence: 2 }
-    expect(mounted.scanAttempts).toEqual([first, first, second])
+    const [unavailable] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/attendance-station/scan') && response.status() === 503,
+      ),
+      context.setOffline(false),
+    ])
+    expect(unavailable.request().postDataJSON()).toEqual(first)
+    await expect(status).toHaveText('Submitted for review', { timeout: 12_000 })
+    await expect(page.locator('body')).not.toHaveAttribute('data-qr-sounds')
+    await expect(page.getByText(/scans? waiting to send$/)).toHaveCount(0)
+    expect(mounted.scanAttempts).toEqual([first, first, first, second])
     expect(station.pending.map(({ studentName }) => studentName)).toEqual(['Amal', 'Omar'])
   },
 )
 
 for (const language of ['en', 'ar']) {
-  test(
+  mountedTest(
     `reuses a station link and reviews station activity in ${language}`,
     { tag: '@landscape' },
     async ({ page, browser }, testInfo) => {
@@ -606,10 +630,8 @@ for (const language of ['en', 'ar']) {
           },
         })
       })
-      await page.clock.install()
-
       async function openStations() {
-        await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+        await page.goto(stationAttendancePath)
         await page.getByRole('link', { name: 'QR', exact: true }).click()
         await page
           .getByRole('button', {
@@ -696,6 +718,7 @@ for (const language of ['en', 'ar']) {
         viewport: page.viewportSize() ?? undefined,
         isMobile: mobile,
         hasTouch: mobile,
+        timezoneId: 'UTC',
       }
       const stationContext = await browser.newContext(deviceOptions)
       const secondContext = await browser.newContext(deviceOptions)
@@ -706,10 +729,8 @@ for (const language of ['en', 'ar']) {
         const replacement = await replacementContext.newPage()
         for (const device of [station, secondStation, replacement]) {
           await device.addInitScript(setTestLanguage, language)
+          await device.clock.install({ time: stationTime })
         }
-        await station.clock.install()
-        await secondStation.clock.install()
-        await replacement.clock.install()
         await installSyntheticCamera(station, 'record')
         const attempts = await mounted.installDevice(station, stationUrl)
         const secondAttempts = await mounted.installDevice(secondStation, stationUrl)
@@ -757,6 +778,7 @@ for (const language of ['en', 'ar']) {
           await connectStation(device).click()
           await expect(device.getByText(name, { exact: true })).toBeVisible()
           await expect(device.getByText(stationStatus.courseName)).toBeVisible()
+          await expect(device.getByText(stationDate, { exact: true })).toBeVisible()
           await expect(input(device)).toHaveCount(0)
           await expect(device.locator('video')).toHaveCount(0)
           expect(posts).toEqual([...previous, magicCode])
@@ -985,7 +1007,7 @@ for (const language of ['en', 'ar']) {
 }
 
 for (const language of ['en', 'ar']) {
-  test(
+  mountedTest(
     `approves and rejects individual and bulk station attendance in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
@@ -1000,7 +1022,7 @@ for (const language of ['en', 'ar']) {
         (locale) => localStorage.setItem('halaqa-language-preference', locale),
         language,
       )
-      await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+      await page.goto(stationAttendancePath)
       await page.getByRole('link', { name: 'QR', exact: true }).click()
       await page
         .getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' })

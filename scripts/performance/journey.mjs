@@ -289,7 +289,7 @@ try {
         checking(learner.page.getByRole('heading', { name: 'My attendance' })).toBeVisible(),
       )
       await checking(
-        learner.page.getByText('Fixture course 1', { exact: true }).first(),
+        learner.page.getByRole('table').getByText('Fixture course 1', { exact: true }).first(),
       ).toBeVisible()
     })
     if (network === 'hplus-warm') {

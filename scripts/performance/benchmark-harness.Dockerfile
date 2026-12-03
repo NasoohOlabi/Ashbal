@@ -1,5 +1,6 @@
 ARG HARNESS_BASE=node:24-bookworm
 FROM ${HARNESS_BASE}
+ENV LANG=C.UTF-8
 WORKDIR /benchmark-deps
 COPY --from=oven/bun:1.3.0 /usr/local/bin/bun /usr/local/bin/bun
 COPY package.json bun.lock ./

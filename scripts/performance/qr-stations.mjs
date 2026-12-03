@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
+import { availableParallelism, platform, release } from 'node:os'
 import { setTimeout as pause } from 'node:timers/promises'
 import { chromium, devices, expect } from '@playwright/test'
 import { create } from 'qrcode'
 import { z } from 'zod'
 import { startMeter } from './meter.mjs'
+import { sampleResources } from './resources.mjs'
 
 const [label, proxyPort, appPort, database] = process.argv.slice(2)
-const { ASHBAL_PERF_DB: container, ASHBAL_PERF_PASSWORD: password } = process.env
+const {
+  ASHBAL_PERF_DB: container,
+  ASHBAL_PERF_WEB: web,
+  ASHBAL_PERF_PASSWORD: password,
+} = process.env
 assert.match(label ?? '', /^[a-z0-9-]+$/)
 assert.match(container ?? '', /^ashbal-perf(?:-[a-z0-9-]+)?-run-db$/)
+assert.match(web ?? '', /^ashbal-perf(?:-[a-z0-9-]+)?-web$/)
 assert.match(database ?? '', /^ashbal_run_[a-f0-9]{32}$/)
 assert.ok(password, 'Run via run.ps1 -Mode qr-stations')
 const origin = 'http://127.0.0.1:' + Number(proxyPort)
@@ -29,6 +36,8 @@ const courseId = (
 const hplus = { offline: false, latency: 600, downloadThroughput: 50_000, uploadThroughput: 12_500 }
 const severe = { offline: false, latency: 2000, downloadThroughput: 6000, uploadThroughput: 1500 }
 const models = ['Pixel 7', 'iPhone 13', 'iPhone SE', 'iPad Mini']
+const cpuSlowdown = 2
+const feedbackBudgetMs = 1450
 const offlineRounds = 8
 const distinctCards = models.length * (offlineRounds + 1) + 1
 const checks = []
@@ -39,13 +48,16 @@ const elapsed = () => Math.round(performance.now() - startedAt)
 const report = {
   label,
   date: today,
+  protocol: 'ashbal-qr-stations-v2',
   profiles: models,
-  cpuSlowdown: 2,
+  cpuSlowdown,
+  feedbackBudgetMs,
   network: { hplus, severe },
   distinctCards,
   checks,
   captures,
   transitions,
+  delivery: { submissions: null, attendance: null },
 }
 
 function sql(query) {
@@ -67,6 +79,69 @@ function sql(query) {
     ],
     { encoding: 'utf8' },
   ).trim()
+}
+
+function dockerValue(args) {
+  return execFileSync('docker', args, { encoding: 'utf8' }).trim()
+}
+
+function containerProfile(name) {
+  const [imageId, nanoCpus, memory] = dockerValue([
+    'inspect',
+    '--format',
+    '{{.Image}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}',
+    name,
+  ]).split(' ')
+  return { imageId, cpus: Number(nanoCpus) / 1e9, memoryBytes: Number(memory) }
+}
+
+function diskFootprint() {
+  return JSON.parse(
+    sql(`SELECT json_build_object(
+      'databaseBytes', pg_database_size(current_database()),
+      'walBytes', (SELECT coalesce(sum(size), 0) FROM pg_ls_waldir()),
+      'stationRelationBytes', pg_total_relation_size('qr_scan_sessions')
+        + pg_total_relation_size('qr_station_activity')
+    )`),
+  )
+}
+
+function resourceUsage(samples) {
+  const first = samples[0]
+  const last = samples.at(-1)
+  function usage(role) {
+    const delta = (key) => {
+      const start = first[role]?.[key]
+      const end = last[role]?.[key]
+      return Number.isFinite(start) && Number.isFinite(end) ? end - start : null
+    }
+    const cpuUsec = delta('usage_usec')
+    return {
+      cpuSeconds: cpuUsec === null ? null : cpuUsec / 1e6,
+      ioReadBytes: delta('io_read_bytes'),
+      ioWriteBytes: delta('io_write_bytes'),
+    }
+  }
+  return {
+    durationMs: last.time - first.time,
+    web: usage('web'),
+    database: usage('database'),
+    samples,
+  }
+}
+
+function transfer(samples) {
+  return {
+    requests: samples.length,
+    completed: samples.filter(({ finished }) => finished).length,
+    blackholed: samples.filter(({ blackholed }) => blackholed).length,
+    droppedResponses: samples.filter(({ responseDropped }) => responseDropped).length,
+    uploadBytes: samples.reduce((sum, { sent }) => sum + sent, 0),
+    downloadBytes: samples.reduce(
+      (sum, { received, responseDropped }) => sum + (responseDropped ? 0 : received),
+      0,
+    ),
+  }
 }
 
 async function json(api, path, body) {
@@ -95,21 +170,8 @@ async function check(name, run, { diagnostic = false } = {}) {
 
 let blackhole = false
 let loseReply = false
-const meter = await startMeter(
-  Number(proxyPort),
-  Number(appPort),
-  (request, _reply, headers) =>
-    blackhole &&
-    headers['x-ashbal-benchmark'] === '4' &&
-    [`${stationPath}/scan`, `${stationPath}/status`].includes(request.path),
-  (response) => {
-    if (!loseReply || response.status !== 200 || response.path !== `${stationPath}/scan`)
-      return false
-    loseReply = false
-    return true
-  },
-)
-const browser = await chromium.launch()
+let meter
+let browser
 
 async function owner() {
   const context = await browser.newContext({ baseURL: origin, extraHTTPHeaders: { origin } })
@@ -130,6 +192,70 @@ async function station(index, magicCode, patterns) {
   })
   await context.addInitScript((patterns) => {
     localStorage.setItem('halaqa-language-preference', 'en')
+    const observations = new Map(patterns.map(({ token }) => [token, {}]))
+    function observe(token, field) {
+      const observation = observations.get(token)
+      if (observation && observation[field] === undefined) observation[field] = performance.now()
+    }
+    // Attribute queue commits and legacy online replies to the exact card payload.
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, ...key) {
+      const request = put.call(this, value, ...key)
+      if (
+        this.transaction.db.name === 'ashbal-qr-station' &&
+        this.name === 'station' &&
+        Array.isArray(value?.scans)
+      ) {
+        this.transaction.addEventListener(
+          'complete',
+          () => {
+            for (const { qr } of value.scans) observe(qr, 'durableAt')
+          },
+          { once: true },
+        )
+      }
+      return request
+    }
+    const fetch = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const response = await fetch(input, init)
+      if (input === '/attendance-station/scan' && response.ok && typeof init?.body === 'string') {
+        const { qr } = JSON.parse(init.body)
+        const json = response.json.bind(response)
+        response.json = async () => {
+          const result = await json()
+          if (result?.outcome === 'submitted') observe(qr, 'acknowledgedAt')
+          return result
+        }
+      }
+      return response
+    }
+    window.measureBenchmarkCard = (card, budgetMs) =>
+      new Promise((resolve) => {
+        const observation = observations.get(patterns[card].token)
+        const startedAt = performance.now()
+        const sinceStart = (at) => (at >= startedAt ? at - startedAt : null)
+        document.body.dataset.benchmarkCard = String(card)
+        function sample() {
+          const { paintedAt, durableAt, acknowledgedAt } = observation
+          const text = document.querySelector('.qr-station [role="status"]')?.textContent?.trim()
+          const elapsedMs = performance.now() - startedAt
+          const feedback =
+            (durableAt >= startedAt && text === 'Saved on this device. Waiting to send.') ||
+            (acknowledgedAt >= startedAt && text === 'Submitted for review')
+          if (!feedback && elapsedMs < budgetMs) {
+            setTimeout(sample, Math.min(100, budgetMs - elapsedMs))
+            return
+          }
+          resolve({
+            paintedMs: sinceStart(paintedAt),
+            durableMs: sinceStart(durableAt),
+            acknowledgedMs: sinceStart(acknowledgedAt),
+            feedbackMs: feedback ? elapsedMs : null,
+          })
+        }
+        sample()
+      })
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
       value: async () => {
         const canvas = document.createElement('canvas')
@@ -151,6 +277,7 @@ async function station(index, magicCode, patterns) {
                   ctx.fillRect((4 + x) * scale, (4 + y) * scale, scale, scale)
               }
             }
+            observe(pattern.token, 'paintedAt')
           }
           requestAnimationFrame(paint)
         }
@@ -162,7 +289,7 @@ async function station(index, magicCode, patterns) {
   const page = await context.newPage()
   const cdp = await context.newCDPSession(page)
   await cdp.send('Network.enable')
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 2 })
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuSlowdown })
   async function network(mode) {
     await context.setOffline(mode === 'offline')
     await cdp.send('Network.emulateNetworkConditions', {
@@ -189,9 +316,10 @@ async function station(index, magicCode, patterns) {
     index,
     network,
     async present(card) {
-      await page.evaluate((card) => {
-        document.body.dataset.benchmarkCard = String(card)
-      }, card)
+      return page.evaluate(({ card, budgetMs }) => window.measureBenchmarkCard(card, budgetMs), {
+        card,
+        budgetMs: feedbackBudgetMs,
+      })
     },
     async clear() {
       await page.evaluate(() => delete document.body.dataset.benchmarkCard)
@@ -200,72 +328,133 @@ async function station(index, magicCode, patterns) {
 }
 
 async function showCard(device, card, phase) {
-  const { page, index } = device
-  const feedback = () =>
-    page.evaluate(async () => {
-      const text = document.body.innerText
-      // Uploads can drain the previous card while the next is being captured.
-      // The durable next sequence tracks captures even if the waiting count stays fixed.
-      let nextSequence = 0
-      if ((await indexedDB.databases()).some(({ name }) => name === 'ashbal-qr-station')) {
-        nextSequence = await new Promise((resolve, reject) => {
-          const opening = indexedDB.open('ashbal-qr-station')
-          opening.onerror = () => reject(opening.error)
-          opening.onsuccess = () => {
-            const db = opening.result
-            const transaction = db.transaction('station')
-            const read = transaction.objectStore('station').get('queue')
-            transaction.oncomplete = () => {
-              db.close()
-              resolve(read.result?.station?.nextSequence ?? 0)
-            }
-            transaction.onabort = () => {
-              db.close()
-              reject(transaction.error)
-            }
-          }
-        })
-      }
-      return {
-        nextSequence,
-        saved: text.includes('Saved on this device. Waiting to send.'),
-        submitted: text.includes('Submitted for review'),
-      }
-    })
-  const before = await feedback()
-  const from = performance.now()
-  await device.present(card)
-  let feedbackMs = null
+  const capture = { station: device.index + 1, card, phase }
+  captures.push(capture)
   try {
-    await expect
-      .poll(
-        async () => {
-          const after = await feedback()
-          return (
-            (after.nextSequence > before.nextSequence && (after.saved || after.submitted)) ||
-            (!before.nextSequence && !before.submitted && after.submitted)
-          )
-        },
-        { timeout: 1450, intervals: [100] },
-      )
-      .toBe(true)
-    feedbackMs = Math.round(performance.now() - from)
+    Object.assign(capture, await device.present(card))
+    if (capture.paintedMs === null)
+      capture.probeError = 'The synthetic camera did not paint the card'
   } catch (error) {
-    if (error.name !== 'Error') throw error
+    capture.probeError = String(error).slice(0, 900)
   } finally {
-    captures.push({ station: index + 1, card, phase, feedbackMs })
-    await device.clear()
+    try {
+      await device.clear()
+    } catch (error) {
+      capture.probeError ??= String(error).slice(0, 900)
+    }
     await pause(900)
   }
 }
 
 let failure
+let stopResources
+let stationIds
+let cardIds
+
+const attendance = () =>
+  JSON.parse(
+    sql(`
+    SELECT coalesce(json_agg(json_build_array(student_id, payload->>'status') ORDER BY student_id),'[]')
+    FROM events WHERE payload->>'kind'='attendance' AND payload->>'date'='${today}'
+      AND enrollment_id IN (SELECT id FROM course_enrollments WHERE course_id='${courseId}')
+  `),
+  )
+
+function reviewSubmissions() {
+  const byStation = JSON.parse(
+    sql(`
+      SELECT coalesce(json_object_agg(station_id, students), '{}') FROM (
+        SELECT station_id, json_agg(student_id ORDER BY student_id) AS students
+        FROM qr_station_activity WHERE kind='pending' GROUP BY station_id
+      ) submissions
+    `),
+  )
+  const sharedCard = cardIds.length - 1
+  const expected = models.length * (offlineRounds + 2)
+  const observed = Object.values(byStation).reduce((sum, students) => sum + students.length, 0)
+  const missing = stationIds.flatMap((id, index) => {
+    const first = models.length + index * offlineRounds
+    return [
+      index,
+      ...Array.from({ length: offlineRounds }, (_, offset) => first + offset),
+      sharedCard,
+    ]
+      .filter((card) => !byStation[id]?.includes(cardIds[card].id))
+      .map((card) => ({ station: index + 1, card }))
+  })
+  return { expected, observed, missing, unexpected: observed - expected + missing.length }
+}
+
 try {
+  assert.equal(
+    dockerValue(['port', web, '3000/tcp']),
+    `127.0.0.1:${Number(appPort)}`,
+    'The app port must belong to the isolated benchmark container',
+  )
+  report.environment = {
+    os: `${platform()} ${release()}`,
+    hostParallelism: availableParallelism(),
+    node: process.version,
+    docker: dockerValue(['version', '--format', '{{.Server.Version}}']),
+    dockerResources: dockerValue(['info', '--format', '{{.NCPU}} CPUs; {{.MemTotal}} bytes']),
+    web: containerProfile(web),
+    database: containerProfile(container),
+  }
+  report.harnessSha256 = createHash('sha256')
+    .update(await readFile(new URL(import.meta.url)))
+    .update(await readFile(new URL('./meter.mjs', import.meta.url)))
+    .update(await readFile(new URL('./resources.mjs', import.meta.url)))
+    .digest('hex')
+  report.fixture = {
+    profile: 'large',
+    generatorSha256: createHash('sha256')
+      .update(await readFile(new URL('./fixture.sql', import.meta.url)))
+      .digest('hex'),
+    ...JSON.parse(
+      sql(`SELECT json_build_object(
+        'students', (SELECT count(*) FROM students),
+        'events', (SELECT count(*) FROM events),
+        'courseEnrollments', (SELECT count(*) FROM course_enrollments WHERE course_id='${courseId}')
+      )`),
+    ),
+  }
+  report.disk = {
+    appImageBytes: Number(
+      dockerValue(['image', 'inspect', '--format', '{{.Size}}', report.environment.web.imageId]),
+    ),
+    before: diskFootprint(),
+    after: null,
+  }
+  stopResources = await sampleResources()
+  meter = await startMeter(
+    Number(proxyPort),
+    Number(appPort),
+    (request, reply, headers) => {
+      const station = Number(headers?.['x-ashbal-benchmark'])
+      if (Number.isInteger(station) && station >= 1 && station <= models.length)
+        request.station = station
+      if (
+        !blackhole ||
+        station !== 4 ||
+        ![`${stationPath}/scan`, `${stationPath}/status`].includes(request.path)
+      )
+        return false
+      request.blackholed = true
+      reply.req.on('data', (chunk) => (request.sent += chunk.length))
+      return true
+    },
+    (response) => {
+      if (!loseReply || response.status !== 200 || response.path !== `${stationPath}/scan`)
+        return false
+      loseReply = false
+      return true
+    },
+  )
+  browser = await chromium.launch()
+  report.environment.chromium = browser.version()
   let control
   let reviewer
-  let stationIds
   let stations
-  let cardIds
   await check(
     'Two sign-ins for one owner, four station links, four H+ camera sessions',
     async () => {
@@ -308,7 +497,7 @@ try {
       assert.equal(cardIds.length, distinctCards)
       const patterns = cardIds.map(({ qr }) => {
         const { modules } = create(qr, { errorCorrectionLevel: 'M' })
-        return { size: modules.size, modules: Array.from(modules.data) }
+        return { token: qr, size: modules.size, modules: Array.from(modules.data) }
       })
       const created = await Promise.all(
         models.map((_, index) =>
@@ -340,14 +529,6 @@ try {
       ),
     )
   const counts = async () => (await reviews()).map(({ pendingCount }) => pendingCount)
-  const attendance = () =>
-    JSON.parse(
-      sql(`
-    SELECT coalesce(json_agg(json_build_array(student_id, payload->>'status') ORDER BY student_id),'[]')
-    FROM events WHERE payload->>'kind'='attendance' AND payload->>'date'='${today}'
-      AND enrollment_id IN (SELECT id FROM course_enrollments WHERE course_id='${courseId}')
-  `),
-    )
   const allStations = (action) => Promise.all(stations.map(action))
   const queuesDrained = () =>
     allStations(({ page }) =>
@@ -380,10 +561,16 @@ try {
       await pause(Math.max(0, 18_000 - (performance.now() - faultStarted)))
       await expect.poll(() => counts().then(([isolated]) => isolated)).toBe(1)
       await expect.poll(() => counts().then((items) => items[3])).toBe(1)
-      assert.ok(
-        captures.filter(({ phase, feedbackMs }) => phase === 'flaky' && feedbackMs !== null)
-          .length === 32,
-        'Every damaged-link scan must show feedback within 1.45 seconds',
+      assert.equal(
+        captures.filter(
+          ({ phase, feedbackMs, probeError }) =>
+            phase === 'flaky' &&
+            !probeError &&
+            feedbackMs !== null &&
+            feedbackMs <= feedbackBudgetMs,
+        ).length,
+        models.length * offlineRounds,
+        `Every damaged-link scan must show feedback within ${feedbackBudgetMs} ms`,
       )
     },
     { diagnostic: true },
@@ -432,22 +619,9 @@ try {
         4,
       )
       assert.deepEqual(attendance(), [], 'A station may only submit review records')
-      const byStation = JSON.parse(
-        sql(`
-        SELECT json_object_agg(station_id, students) FROM (
-          SELECT station_id, json_agg(student_id ORDER BY student_id) AS students
-          FROM qr_station_activity WHERE kind='pending' GROUP BY station_id
-        ) submissions
-      `),
-      )
-      const duplicate = cardIds.at(-1).id
-      for (const [index, id] of stationIds.entries()) {
-        const cards = cardIds.slice(4 + index * offlineRounds, 4 + (index + 1) * offlineRounds)
-        assert.deepEqual(
-          byStation[id],
-          [cardIds[index].id, ...cards.map(({ id }) => id), duplicate].sort(),
-        )
-      }
+      report.delivery.submissions = reviewSubmissions()
+      assert.deepEqual(report.delivery.submissions.missing, [])
+      assert.equal(report.delivery.submissions.unexpected, 0)
     },
     { diagnostic: true },
   )
@@ -466,10 +640,19 @@ try {
         stationIds.map((id, index) => decision(id, queue[index])),
       )
       report.approvalFailures = decisions.filter(({ status }) => status === 'rejected').length
-      report.persistedEvents = attendance().length
+      const persisted = attendance()
+      report.persistedEvents = persisted.length
+      const present = new Set(persisted.filter(([, mark]) => mark === 'present').map(([id]) => id))
+      const missing = cardIds.flatMap(({ id }, index) => (present.has(id) ? [] : [index]))
+      report.delivery.attendance = {
+        expected: cardIds.length,
+        observed: persisted.length,
+        missing,
+        unexpected: persisted.length - cardIds.length + missing.length,
+      }
       assert.deepEqual(await counts(), [0, 0, 0, 0])
       assert.deepEqual(
-        attendance(),
+        persisted,
         cardIds.map(({ id }) => [id, 'present']),
       )
     },
@@ -478,13 +661,73 @@ try {
 } catch (error) {
   failure = error
 } finally {
-  await browser.close()
-  await meter.close()
-  report.scanRequests = meter.samples.filter(({ path }) => path === `${stationPath}/scan`)
+  const measurementErrors = []
+  async function finish(name, measure) {
+    try {
+      await measure()
+    } catch (error) {
+      measurementErrors.push({ name, error: String(error).slice(0, 900) })
+    }
+  }
+  if (stopResources)
+    await finish('resource usage', async () => {
+      report.resources = resourceUsage(await stopResources())
+    })
+  await finish('close browser', () => browser?.close())
+  await finish('close meter', () => meter?.close())
+  if (report.disk)
+    await finish('disk footprint', () => {
+      report.disk.after = diskFootprint()
+    })
+  if (stationIds && cardIds && !report.delivery.submissions)
+    await finish('review submissions', () => {
+      report.delivery.submissions = reviewSubmissions()
+    })
+  const samples = meter?.samples ?? []
+  report.scanRequests = samples.filter(({ path }) => path === `${stationPath}/scan`)
+  const phases = [...new Set(samples.map(({ phase }) => phase))]
+  const fromStation = ({ station, path }) => station || path.startsWith(stationPath)
+  report.transfer = {
+    station: transfer(samples.filter(fromStation)),
+    other: transfer(samples.filter((sample) => !fromStation(sample))),
+    byPhase: Object.fromEntries(
+      phases.map((name) => [name, transfer(samples.filter(({ phase }) => phase === name))]),
+    ),
+  }
+  const misses = captures
+    .filter(
+      ({ feedbackMs, probeError }) =>
+        !probeError && (feedbackMs === null || feedbackMs > feedbackBudgetMs),
+    )
+    .map(({ station, card, phase }) => ({ station, card, phase }))
+  const submissions = report.delivery.submissions
+  report.timing = {
+    expectedPresentations: models.length * (offlineRounds + 2),
+    attempted: captures.length,
+    probeErrors: captures.filter(({ probeError }) => probeError).length,
+    misses,
+    missesDelivered:
+      submissions &&
+      misses.filter(
+        ({ station, card }) =>
+          !submissions.missing.some(
+            (missing) => missing.station === station && missing.card === card,
+          ),
+      ).length,
+  }
+  if (failure) report.error = String(failure).slice(0, 900)
+  if (measurementErrors.length) report.measurementErrors = measurementErrors
   await writeFile(
     `.artifacts/performance/${label}-qr-stations.json`,
     JSON.stringify(report, null, 2) + '\n',
   )
 }
 if (failure) throw failure
+assert.equal(report.measurementErrors?.length ?? 0, 0, 'See the saved QR measurement errors')
+assert.equal(
+  report.timing.attempted,
+  report.timing.expectedPresentations,
+  'Missing card presentations',
+)
+assert.equal(report.timing.probeErrors, 0, 'See the saved QR presentation probe errors')
 assert.equal(checks.filter(({ passed }) => !passed).length, 0, 'See the saved QR stations report')

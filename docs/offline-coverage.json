@@ -71,7 +71,8 @@
       "mcp-consent.spec.ts :: MCP setup handoff at /mcp/login 1440px en",
       "mcp-consent.spec.ts :: MCP setup handoff at /mcp/consent 1440px en",
       "mcp-consent.spec.ts :: MCP setup handoff at /mcp/login 1440px ar",
-      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/consent 1440px ar"
+      "mcp-consent.spec.ts :: MCP setup handoff at /mcp/consent 1440px ar",
+      "mcp-consent.spec.ts :: MCP declines the original request after switching to a saved account"
     ]
   },
   {
@@ -395,7 +396,8 @@
       "qr-cards.spec.ts :: downloads all 514 attendance cards in one 29-page PDF",
       "qr-cards.spec.ts :: filters active course students and exports print-shop settings in en",
       "qr-cards.spec.ts :: filters active course students and exports print-shop settings in ar",
-      "qr-cards.spec.ts :: exports only explicitly selected attendance cards"
+      "qr-cards.spec.ts :: exports only explicitly selected attendance cards",
+      "qr-cards.spec.ts :: retries and reopens the student profile QR card with the same code"
     ]
   },
   {

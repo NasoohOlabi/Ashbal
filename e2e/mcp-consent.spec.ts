@@ -1,5 +1,20 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { mcpConsentPage } from '../server/mcp-consent'
+
+const template = readFileSync(new URL('../rust-sync/src/mcp_consent.html', import.meta.url), 'utf8')
+
+function consentPage(path: string) {
+  return {
+    contentType: 'text/html; charset=utf-8',
+    headers: {
+      'content-security-policy':
+        "default-src 'none'; script-src 'nonce-synthetic'; style-src 'nonce-synthetic'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    },
+    body: template
+      .replaceAll('__ASHBAL_CSP_NONCE__', 'synthetic')
+      .replaceAll('__ASHBAL_IS_CONSENT__', String(path === '/mcp/consent')),
+  }
+}
 
 for (const width of [320, 1440]) {
   for (const language of ['en', 'ar']) {
@@ -16,12 +31,7 @@ for (const width of [320, 1440]) {
           const request = route.request()
           const url = new URL(request.url())
           if (url.pathname === '/mcp/consent' || url.pathname === '/mcp/login') {
-            const page = mcpConsentPage(new Request(url))
-            await route.fulfill({
-              status: 200,
-              headers: Object.fromEntries(page.headers),
-              body: await page.text(),
-            })
+            await route.fulfill(consentPage(url.pathname))
           } else if (url.pathname === '/api/auth/get-session') {
             await route.fulfill({ json: { user: { id: 'synthetic-user', name: 'Synthetic' } } })
           } else if (url.pathname === '/api/auth/sign-in/phone') {
@@ -114,3 +124,58 @@ for (const width of [320, 1440]) {
     }
   }
 }
+
+test('MCP declines the original request after switching to a saved account', async ({ page }) => {
+  const first = { userId: 'original-user', name: 'Original Account', identifier: '+12025550123' }
+  const second = { userId: 'saved-user', name: 'Saved Account', identifier: '+12025550124' }
+  let active = first
+  const query =
+    'client_id=synthetic&scope=mcp%3Aread%20mcp%3Awrite&state=state%2B1&signed=synthetic'
+  const consent = `/mcp/consent?${query}`
+  const denied = '/client-result?error=access_denied&state=state%2B1'
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const { pathname } = new URL(request.url())
+    switch (pathname) {
+      case '/mcp/consent':
+        return route.fulfill(consentPage(pathname))
+      case '/api/auth/get-session':
+        return route.fulfill({ json: { user: { id: active.userId, name: active.name } } })
+      case '/api/device-accounts':
+        return route.fulfill({ json: { accounts: [first, second] } })
+      case '/api/me':
+        expect(request.headers()['x-user-id']).toBe(active.userId)
+        return route.fulfill({ json: { account: { invitationProfile: { requiresSetup: false } } } })
+      case '/api/device-accounts/switch':
+        expect(request.method()).toBe('POST')
+        expect(request.postDataJSON()).toEqual({ userId: second.userId })
+        active = second
+        return route.fulfill({ json: { ok: true } })
+      case '/api/auth/oauth2/consent':
+        expect(request.method()).toBe('POST')
+        expect(request.headers()['x-user-id']).toBe(second.userId)
+        expect(request.postDataJSON()).toEqual({ oauth_query: query, accept: false })
+        return route.fulfill({ json: { url: denied } })
+      case '/client-result':
+        return route.fulfill({ contentType: 'text/html', body: '<h1>Access declined</h1>' })
+      default:
+        return route.fulfill({ status: 404 })
+    }
+  })
+
+  await page.goto(consent)
+  await expect(page.getByText(`Signed in as: ${first.name}`, { exact: true })).toBeVisible()
+  await expect(page.getByText(/sensitive student details.*Changes may be permanent/)).toBeVisible()
+  const switchAccount = page.getByRole('combobox', { name: 'Switch account' })
+  await expect(switchAccount.getByRole('option')).toHaveText(
+    `${second.name} · ${second.identifier}`,
+  )
+  await switchAccount.selectOption(second.userId)
+  await page.getByRole('button', { name: 'Use selected account' }).click()
+  await expect(page.getByText(`Signed in as: ${second.name}`, { exact: true })).toBeVisible()
+  await expect(switchAccount.getByRole('option')).toHaveText(`${first.name} · ${first.identifier}`)
+  await expect(page).toHaveURL(consent)
+  await page.getByRole('button', { name: 'Decline', exact: true }).click()
+  await expect(page).toHaveURL(denied)
+  await expect(page.getByRole('heading', { name: 'Access declined' })).toBeVisible()
+})
