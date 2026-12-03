@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { LanguageProvider } from './i18n'
 import { useLanguage } from './useLanguage'
 import { navigatePage, useQueryState } from './queryState'
@@ -8,10 +8,12 @@ import { AppUpdate } from './AppUpdate'
 import { WorkspaceLoading } from './WorkspaceLoading'
 import { WorkspaceToastProvider } from './WorkspaceToasts'
 import { courseNameAr, courseNameEn } from './brand/names'
+import { InvitationSignIn } from './InvitationSignIn'
 
 const Workspace = lazy(() => import('./Workspace'))
 
-export function App() {
+export function App({ invitation }: { invitation?: { code: string | null } }) {
+  const [pendingInvitation, setPendingInvitation] = useState(invitation)
   return (
     <LanguageProvider>
       <div className="ashbal-site">
@@ -19,7 +21,14 @@ export function App() {
           <SkipText />
         </a>
         <InstallApp />
-        <AppContent />
+        {pendingInvitation ? (
+          <InvitationSignIn
+            code={pendingInvitation.code}
+            dismiss={() => setPendingInvitation(undefined)}
+          />
+        ) : (
+          <AppContent />
+        )}
       </div>
     </LanguageProvider>
   )

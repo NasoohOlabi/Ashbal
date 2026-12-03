@@ -8,8 +8,9 @@ use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
 use crate::{
+    access,
     auth_browser::phone,
-    credentials,
+    auth_invite_link, credentials,
     ledger::{iso_datetime, js_trim, valid_uuid},
     roster_admin,
     staff_reads::admin_board,
@@ -17,6 +18,7 @@ use crate::{
 };
 
 const INVITE: &str = "/api/admin/accounts/invite";
+const REISSUE: &str = "/api/admin/accounts/reissue-invitation";
 const INVITE_MESSAGE: &str = "/api/admin/accounts/invite-message";
 const VERIFY_PHONE: &str = "/api/admin/accounts/verify-phone";
 const GRANT: &str = "/api/admin/accounts/grant";
@@ -27,6 +29,7 @@ const GENERATED_RESET: &str = "/api/admin/accounts/reset-password-generated";
 
 pub(crate) const PATHS: &[&str] = &[
     INVITE,
+    REISSUE,
     INVITE_MESSAGE,
     VERIFY_PHONE,
     GRANT,
@@ -86,7 +89,7 @@ struct Invitation {
     last_name: String,
     role: Role,
     phone: String,
-    temporary_password: String,
+    code: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -223,7 +226,7 @@ async fn hash(password: &str) -> Result<String, Error> {
 pub(crate) async fn lock_auth(tx: &Transaction<'_>, path: &str) -> Result<(), Error> {
     if matches!(
         path,
-        INVITE | VERIFY_PHONE | RESET | GENERATED_RESET | DELETE
+        INVITE | REISSUE | VERIFY_PHONE | RESET | GENERATED_RESET | DISABLE | DELETE
     ) {
         tx.query_one(
             "SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))",
@@ -319,8 +322,6 @@ async fn invite(
             }
             (None, None)
         };
-        let password = temporary_password()?;
-        let hash = hash(&password).await?;
         let user: String = tx
             .query_one(
                 r#"WITH identity AS (SELECT gen_random_uuid() AS id)
@@ -332,9 +333,9 @@ async fn invite(
             .await?
             .get(0);
         tx.execute(
-            r#"INSERT INTO neon_auth.account (id, "accountId", "providerId", "userId", password)
-               VALUES (gen_random_uuid(), $1, 'credential', $1::text::uuid, $2)"#,
-            &[&user, &hash],
+            r#"INSERT INTO neon_auth.account ("accountId", "providerId", "userId")
+               VALUES ($1, 'credential', $1::text::uuid)"#,
+            &[&user],
         )
         .await?;
         match role {
@@ -344,8 +345,8 @@ async fn invite(
                     VALUES (gen_random_uuid(), $1, $2, $3, NULL, $7, $8) RETURNING id
                  )
                  INSERT INTO app_accounts
-                    (auth_user_id, role, student_id, invitation_request_id, verified_phone, invitation_requires_setup)
-                 SELECT $4, 'student', id, $5::text::uuid, $6, true FROM profile",
+                    (auth_user_id, role, student_id, invitation_request_id, verified_phone)
+                 SELECT $4, 'student', id, $5::text::uuid, $6 FROM profile",
                 &[&name, &first, &last, &user, &request, &phone, &father, &year],
             ).await?,
             Role::Teacher | Role::Administrator => tx.execute(
@@ -354,8 +355,8 @@ async fn invite(
                     VALUES (gen_random_uuid(), $1, $2, 'read_write') RETURNING id
                  )
                  INSERT INTO app_accounts
-                    (auth_user_id, role, teacher_id, invitation_request_id, verified_phone, invitation_requires_setup)
-                 SELECT $1, $3, id, $4::text::uuid, $5, true FROM profile",
+                    (auth_user_id, role, teacher_id, invitation_request_id, verified_phone)
+                 SELECT $1, $3, id, $4::text::uuid, $5 FROM profile",
                 &[&user, &name, &role.name(), &request, &phone],
             ).await?,
         };
@@ -364,7 +365,7 @@ async fn invite(
             last_name: last.to_owned(),
             role,
             phone,
-            temporary_password: password,
+            code: auth_invite_link::issue(tx, &user).await?,
         });
     }
     let invitations = Invitations { invitations };
@@ -386,6 +387,44 @@ async fn invite(
     } else {
         Ok(json!(invitations))
     }
+}
+
+async fn reissue(tx: &Transaction<'_>, subject: &str, data: AccountInput) -> Result<Value, Error> {
+    let target = other_account(&data.auth_user_id, subject, 256)?;
+    if !valid_uuid(target) || access::load(tx, target).await?.is_none() {
+        return Err(Error::Invalid);
+    }
+    let account = tx
+        .query_opt(
+            r#"SELECT u.name, a.role, a.verified_phone FROM app_accounts a
+           JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+           WHERE a.auth_user_id = $1 AND a.verified_phone IS NOT NULL
+             AND (a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL)"#,
+            &[&target],
+        )
+        .await?
+        .ok_or(Error::Invalid)?;
+    let updated = tx
+        .execute(
+            r#"UPDATE neon_auth.account SET password = NULL, "updatedAt" = now()
+           WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1"#,
+            &[&target],
+        )
+        .await?;
+    if updated != 1 {
+        return Err(Error::Invalid);
+    }
+    tx.execute(
+        "UPDATE app_accounts SET invitation_requires_setup = false WHERE auth_user_id = $1",
+        &[&target],
+    )
+    .await?;
+    revoke_access(tx, target, true).await?;
+    let code = auth_invite_link::issue(tx, target).await?;
+    Ok(json!({"invitations": [{
+        "firstName": account.get::<_, &str>(0), "lastName": "",
+        "role": account.get::<_, &str>(1), "phone": account.get::<_, &str>(2), "code": code
+    }]}))
 }
 
 fn receipt_id(subject: &str, request: &str) -> String {
@@ -442,9 +481,7 @@ fn open(secret: &str, subject: &str, request: &str, encoded: &str) -> Result<Val
     let plain = receipt_key(secret)?
         .open_in_place(nonce, receipt_aad(subject, request), &mut bytes)
         .map_err(|_| internal("Invitation receipt authentication failed"))?;
-    let invitations: Invitations = serde_json::from_slice(plain)
-        .map_err(|_| internal("Invalid invitation receipt content"))?;
-    Ok(json!(invitations))
+    serde_json::from_slice(plain).map_err(|_| internal("Invalid invitation receipt content"))
 }
 
 async fn reveal(
@@ -464,7 +501,10 @@ async fn reveal(
         )
         .await?
         .ok_or(Error::NotFound)?;
-    open(secret, subject, &body.request_id, row.get(0))
+    let decoded = open(secret, subject, &body.request_id, row.get(0))?;
+    let invitations =
+        serde_json::from_value::<Invitations>(decoded).map_err(|_| Error::NotFound)?;
+    Ok(json!(invitations))
 }
 
 async fn verify_phone(
@@ -497,6 +537,7 @@ async fn verify_phone(
     }
     if row.get::<_, Option<&str>>(0) != Some(phone.as_str()) {
         revoke_access(tx, target, true).await?;
+        auth_invite_link::revoke(tx, target).await?;
     }
     Ok(())
 }
@@ -654,6 +695,7 @@ async fn reset(
         return Err(Error::Invalid);
     }
     revoke_access(tx, target, true).await?;
+    auth_invite_link::revoke(tx, target).await?;
     Ok(result)
 }
 
@@ -679,6 +721,7 @@ async fn delete_account(tx: &Transaction<'_>, target: &str) -> Result<(), Error>
     )
     .await?;
     revoke_access(tx, target, true).await?;
+    auth_invite_link::revoke(tx, target).await?;
     tx.execute(
         r#"DELETE FROM neon_auth."oauthAccessToken" WHERE "userId"::text = $1 OR "refreshId" IN (
            SELECT id FROM neon_auth."oauthRefreshToken" WHERE "userId"::text = $1
@@ -718,6 +761,12 @@ pub(crate) async fn apply(
 ) -> Result<Value, Error> {
     match path {
         INVITE => return invite(tx, subject, input(body)?, delivery).await,
+        REISSUE => {
+            if !matches!(delivery, InvitationDelivery::Browser(_)) {
+                return Err(Error::Forbidden);
+            }
+            return reissue(tx, subject, input(body)?).await;
+        }
         INVITE_MESSAGE => {
             let InvitationDelivery::Browser(secret) = delivery else {
                 return Err(Error::NotFound);
@@ -736,6 +785,7 @@ pub(crate) async fn apply(
             )
             .await?;
             revoke_access(tx, target, false).await?;
+            auth_invite_link::revoke(tx, target).await?;
         }
         DELETE => {
             let data: AccountInput = input(body)?;
@@ -795,9 +845,13 @@ mod tests {
             }]})
         );
         assert!(open(secret, request, subject, stored).is_err());
-        let invitations = input::<Invitations>(decoded.clone()).unwrap();
+        let current = json!({"invitations":[{
+            "firstName": "Synthetic", "lastName": "Teacher", "role": "teacher",
+            "phone": "+12025550109", "code": "SyntheticInviteABCDEFGHIJKLMNOPQ"
+        }]});
+        let invitations = input::<Invitations>(current.clone()).unwrap();
         let encoded = seal(secret, subject, request, &invitations).unwrap();
-        assert_eq!(open(secret, subject, request, &encoded).unwrap(), decoded);
+        assert_eq!(open(secret, subject, request, &encoded).unwrap(), current);
     }
 
     #[test]
@@ -1041,7 +1095,7 @@ mod tests {
                FROM app_accounts a
                JOIN neon_auth.account c ON c."userId"::text = a.auth_user_id
                JOIN neon_auth.verification v ON v.identifier = $2 AND v."expiresAt" > now()
-               WHERE a.invitation_request_id = $1::text::uuid AND a.invitation_requires_setup"#,
+               WHERE a.invitation_request_id = $1::text::uuid AND NOT a.invitation_requires_setup"#,
                 &[&request, &receipt_id(subject, request)],
             )
             .await
@@ -1070,11 +1124,19 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(message["invitations"][0]["phone"], phone);
-        let password = message["invitations"][0]["temporaryPassword"]
-            .as_str()
-            .unwrap();
-        assert!(!cipher.contains(password));
-        assert!(credentials::verify_password(password, record.get(0)));
+        let code = message["invitations"][0]["code"].as_str().unwrap();
+        assert!(auth_invite_link::valid(code));
+        assert!(!cipher.contains(code));
+        assert!(record.get::<_, Option<&str>>(0).is_none());
+        assert!(
+            tx.query_opt(
+                "SELECT 1 FROM neon_auth.verification WHERE identifier = $1",
+                &[&auth_invite_link::identifier(code)]
+            )
+            .await
+            .unwrap()
+            .is_some()
+        );
         assert!(matches!(
             apply(
                 &tx,

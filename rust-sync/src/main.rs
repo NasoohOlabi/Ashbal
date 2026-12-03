@@ -5,6 +5,7 @@ mod assets;
 mod auth_browser;
 mod auth_get_session;
 mod auth_invitation_profile;
+mod auth_invite_link;
 mod auth_profile;
 mod auth_sign_in;
 mod auth_telegram;

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { Server as HttpServer } from 'node:http'
 import { extname } from 'node:path'
@@ -7,7 +7,7 @@ import { betterAuth } from 'better-auth'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { createHandler } from '../functions/notebook-service'
-import { phoneSchema } from '../shared/invitations'
+import { invitationCodeSchema, phoneSchema } from '../shared/invitations'
 import {
   rosterGrantBinding,
   rosterStudentForPhone,
@@ -21,6 +21,7 @@ import { ingestTelegramConversation } from './telegramConversations'
 import { telegramConversationIngestPath } from '../shared/telegram-conversations'
 import { createMcpHandler } from './mcp'
 import { invitationReceipts } from './mcp-invitation'
+import { invitationIdentifier, signInEligibility } from './invitation-links'
 import { mcpConsentPage } from './mcp-consent'
 import { createMcpOAuthPlugins } from './mcp-oauth'
 import { createWorkspaceSync } from './sync'
@@ -194,6 +195,59 @@ function saveAccount(headers: Headers, account: RememberedSession) {
     `${account.marker ?? ''}~${account.value}`,
     account.marker ? undefined : account.expiresAt,
   )
+}
+
+const invitationSignIn = '/api/auth/sign-in/invitation'
+
+async function signInWithInvitation(request: Request, held: RememberedSession[]) {
+  const headers = new Headers({ 'Cache-Control': 'no-store' })
+  const reply = (error: string, status: number) => Response.json({ error }, { status, headers })
+  let code: string
+  try {
+    code = z
+      .strictObject({ code: invitationCodeSchema })
+      .parse(JSON.parse((await readBoundedBody(request, 4096)) ?? '')).code
+  } catch {
+    return reply('Invalid invitation', 400)
+  }
+  const db = await pool.connect()
+  try {
+    await db.query('BEGIN')
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))")
+    const result = await db.query(
+      `SELECT v.id AS receipt, u.id, u.name, u.email, u."emailVerified", u.image, u."createdAt", u."updatedAt"
+       FROM neon_auth.verification v JOIN app_accounts a ON v.value = a.auth_user_id
+       JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+       JOIN neon_auth.account c ON c."userId" = u.id AND c."accountId" = a.auth_user_id AND c."providerId" = 'credential'
+       WHERE v.identifier = $1 AND v."expiresAt" > statement_timestamp() AND ${signInEligibility}
+         AND a.verified_phone IS NOT NULL AND NOT a.invitation_requires_setup AND c.password IS NULL
+       FOR UPDATE OF v, a`,
+      [invitationIdentifier(code)],
+    )
+    if (!result.rows.length) return reply('Invalid or expired invitation', 401)
+    const { receipt, ...user } = result.rows[0]
+    if (held.filter((account) => account.userId !== user.id).length >= slotCount)
+      return reply('Device account limit reached', 409)
+    const token = randomBytes(24).toString('base64url')
+    const session = await db.query(
+      `INSERT INTO neon_auth.session ("userId", token, "expiresAt", "userAgent")
+       VALUES ($1, $2, statement_timestamp() + interval '7 days', $3) RETURNING "expiresAt"`,
+      [user.id, token, request.headers.get('user-agent')],
+    )
+    await db.query('DELETE FROM neon_auth.verification WHERE id = $1', [receipt])
+    await db.query('COMMIT')
+    const signature = createHmac('sha256', config.BETTER_AUTH_SECRET).update(token).digest('base64')
+    setCookie(
+      headers,
+      sessionCookie,
+      encodeURIComponent(`${token}.${signature}`),
+      session.rows[0].expiresAt,
+    )
+    setCookie(headers, markerCookie, '', undefined, true)
+    return Response.json({ user }, { headers })
+  } finally {
+    await db.query('ROLLBACK').finally(() => db.release())
+  }
 }
 
 const receipts = invitationReceipts(config.BETTER_AUTH_SECRET)
@@ -524,7 +578,12 @@ export async function handle(request: Request): Promise<Response> {
     if (!oauthBrowserPaths.has(url.pathname)) return new Response('Not found', { status: 404 })
   }
   if (
-    ['/api/auth/update-user', '/api/auth/sign-in/phone', '/api/auth/sign-out'].includes(authPath) &&
+    [
+      '/api/auth/update-user',
+      '/api/auth/sign-in/phone',
+      invitationSignIn,
+      '/api/auth/sign-out',
+    ].includes(authPath) &&
     url.pathname !== authPath
   )
     return new Response('Not found', { status: 404 })
@@ -683,12 +742,18 @@ export async function handle(request: Request): Promise<Response> {
         return Response.json({ error: 'Invalid credentials' }, { status: 400 })
       }
     }
-    const isLogin = request.method === 'POST' && url.pathname === '/api/auth/sign-in/phone'
+    const isInvitation = url.pathname === invitationSignIn
+    if (isInvitation && request.method !== 'POST')
+      return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } })
+    const isLogin =
+      request.method === 'POST' && (url.pathname === '/api/auth/sign-in/phone' || isInvitation)
     const isSignout = request.method === 'POST' && url.pathname === '/api/auth/sign-out'
     const activeBefore = isLogin || isSignout ? await activeAccount(request) : undefined
     const before = isLogin ? await rememberedAccounts(request, activeBefore) : []
     let response: Response
-    if (
+    if (isInvitation) {
+      response = await signInWithInvitation(request, before)
+    } else if (
       url.pathname.startsWith('/api/auth/') &&
       request.method !== 'GET' &&
       request.method !== 'HEAD'
@@ -701,13 +766,7 @@ export async function handle(request: Request): Promise<Response> {
         if (phoneLogin) {
           const found = await db.query(
             `SELECT u.email FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
-             WHERE a.verified_phone = $1
-               AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
-               AND ((a.role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active))
-                 OR (a.role IN ('teacher', 'administrator') AND EXISTS (
-                   SELECT 1 FROM teachers t WHERE t.id = a.teacher_id AND t.active
-                     AND (t.expires_at IS NULL OR t.expires_at > now())
-                 )))`,
+             WHERE a.verified_phone = $1 AND ${signInEligibility}`,
             [phoneLogin.phone],
           )
           const email = z.string().safeParse(found.rows[0]?.email)

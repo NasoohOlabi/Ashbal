@@ -14,7 +14,7 @@ import { pointDigits } from './pointPages'
 
 const personSchema = invitationRequestSchema.shape.people.element
 type Person = z.infer<typeof personSchema>
-type Invitation = z.infer<typeof invitationResponseSchema>['invitations'][number]
+export type Invitation = z.infer<typeof invitationResponseSchema>['invitations'][number]
 type InviteState =
   | { kind: 'editing' }
   | { kind: 'sending' }
@@ -103,8 +103,8 @@ export function InviteAccounts({
         <h3 className="text-lg font-semibold">{ar ? 'تم إنشاء الحساب' : 'Account created'}</h3>
         <p className="muted">
           {ar
-            ? 'أرسل الرسالة إلى صاحب الحساب بشكل خاص. ستختفي كلمة المرور عند مغادرة هذه الصفحة.'
-            : 'Send this message privately to the account holder. The password disappears when you leave this page.'}
+            ? 'أرسل الرابط إلى صاحب الحساب بشكل خاص. يمكن استخدامه مرة واحدة.'
+            : 'Send the link privately to the account holder. It can be used once.'}
         </p>
         <CopyableInvitation invitation={state.invitation} ar={ar}>
           <WorkspaceBackButton label={backLabel} onClick={done} />
@@ -259,8 +259,8 @@ export function InviteAccounts({
         <>
           <p role="alert">
             {ar
-              ? 'تعذر تأكيد النتيجة. ربما أُنشئ الحساب. عد إلى الحسابات وتحقق منه قبل المحاولة مجدداً، وأعد تعيين كلمة المرور عند الحاجة.'
-              : 'The result could not be confirmed. The account may have been created. Return to Accounts and check before trying again. Reset the password if needed.'}
+              ? 'تعذّر تأكيد النتيجة. ربما أُنشئ الحساب. تحقّق من الحسابات وأنشئ رابط دعوة جديداً عند الحاجة.'
+              : 'The result could not be confirmed. Check Accounts for the recipient and create a new invitation link if needed.'}
           </p>
           <button type="button" className="secondary" onClick={() => void submit(state.person)}>
             {ar ? 'إعادة المحاولة بأمان' : 'Retry safely'}
@@ -287,7 +287,7 @@ export function CopyableInvitation({
 }) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'manual'>('idle')
   const messageField = useRef<HTMLTextAreaElement>(null)
-  const text = invitationMessage(invitation, ar, window.location.origin)
+  const text = invitationMessage(invitation.code, ar, window.location.origin)
   async function copyMessage() {
     try {
       await navigator.clipboard.writeText(text)
@@ -304,9 +304,7 @@ export function CopyableInvitation({
     <div className="invite-result">
       <label>
         <span>
-          <bdi>
-            {invitation.firstName} {invitation.lastName}
-          </bdi>
+          <bdi>{[invitation.firstName, invitation.lastName].filter(Boolean).join(' ')}</bdi>
         </span>
         <textarea
           className="invite-message"

@@ -1,10 +1,10 @@
 # Application roles
 
-Sign in with your verified phone number and password. Syrian mobile numbers can start with `09` or `+9639`. Administrators create accounts by invitation. Better Auth establishes identity, and `app_accounts` grants a server-owned role. Each request checks the account's active state and expiry.
+Open your invitation link to sign in on this browser. Once you create a password in Profile settings, you can also sign in with your verified phone number and password. Syrian mobile numbers can start with `09` or `+9639`. Better Auth establishes identity, and `app_accounts` grants a server-owned role. Each request checks the account's active state and expiry.
 
 ### Switch between signed-in accounts
 
-Open **Profile → Sign in to another account** and enter that account's phone number and password. Cancel returns to the current workspace. For a new invitation, finish the first-login form to open that person's workspace.
+Open **Profile → Sign in to another account** and enter that account's phone number and password. Cancel returns to the current workspace. Opening a new invitation in the same browser also adds that account and opens its workspace.
 
 Open **Profile** again and select a saved name to switch back. Each name includes the sign-in phone number. **Current account** marks the identity in use. This browser can keep up to five signed-in accounts. Switching opens the selected account's default workspace and updates other open app tabs. **Sign out** removes the current account. Other valid accounts remain available on the sign-in screen.
 
@@ -12,9 +12,9 @@ Open **Profile** again and select a saved name to switch back. Each name include
 
 Open **Settings → Accounts → Create accounts**. Enter the recipient's name and phone number and choose their role. Teacher is preselected. Ask the recipient directly whether the number is theirs, then select **Confirm phone number after asking directly** and **Create account**. Each invitation uses one verified sign-in number. The form accepts Syrian mobile numbers beginning with `09` and international numbers with `+` or `00`.
 
-Use **Copy message** and send the message privately to the recipient. The message contains the phone sign-in link, their number and their temporary password. If the browser blocks clipboard access, copy the selected message manually. Leaving the screen clears the message. If the creation response is lost, **Retry safely** uses the same request. Look up the phone number under Accounts and reset its password if the account was created.
+Use **Copy message** and send it privately to the recipient. The message contains an invitation and a one-time sign-in link. If the browser blocks clipboard access, copy the selected message manually. Leaving the screen clears the message. If the creation response is lost, **Retry safely** uses the same request. If the account was already created, find it under Accounts and choose **Create a new invitation link** under **Manage**. This invalidates earlier links, clears the account's password and signs out its existing sessions.
 
-At first sign-in, the recipient sees their read-only sign-in phone and chooses a new password. Saving opens the workspace in the same session. **Profile settings** lets recipients update personal contact details or change their password. A student invitation creates a fresh, unassigned roster record. To link the account to an existing student, select the correct roster record under **Accounts → Manage**.
+Opening the link signs the recipient directly into their workspace. The link expires after that sign-in or after seven days unused. To sign in on another device or return after signing out, open **Profile settings** in the signed-in browser and create a password. Profile settings also lets recipients edit their personal phone number. A student invitation creates a fresh, unassigned roster record. To link the account to an existing student, select the correct roster record under **Accounts → Manage**.
 
 | Role          | Access                                                                                                                                                                     |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,7 +30,7 @@ Open **Settings → Accounts → Manage** to update an account. The save icon sa
 
 Use **Disable access** to suspend access while keeping the account available for later approval. Use the **Delete account** trash icon and confirm to remove the sign-in identity and revoke its sessions and connected access. Roster profiles, attendance and notes are retained. A deleted Student account loses roster-phone sign-in as well. An administrator can explicitly link a new account to that student later.
 
-To reset another account, verify its sign-in phone and select **Reset password** under **Manage**. The server generates a replacement and signs the recipient out of existing sessions. **Copy message** includes the sign-in link, verified phone number and replacement password. Send the message privately. Closing the box clears the displayed password. The password works until it is changed or reset again. Invited accounts that still need setup finish it using the new password.
+To reset another account's password, verify its sign-in phone and select **Reset password** under **Manage**. The server generates a replacement and signs the recipient out of existing sessions. **Copy message** includes the sign-in link, verified phone number and replacement password. Send the message privately. Closing the box clears the displayed password. The password works until it is changed or reset again. Recipients with a pending temporary-password invitation from an earlier release can still finish its setup.
 
 Access changes trigger revalidation on connected clients. Disconnected devices enforce the last known expiry and reconcile access when they reconnect. The administrator directory is limited to 1,000 accounts. See [Railway setup](railway-setup.md) for provisioning and [architecture](architecture.md) for event semantics.
 

@@ -1,6 +1,56 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { syntheticInvitation } from './inviteRecipient'
+import { clickAccountAction } from './profileActions'
 
 test.use({ trace: 'off' })
+
+test('one invitation click opens the notebook and the profile can create a password', async ({
+  page,
+  browser,
+  baseURL,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 680 })
+  const invite = syntheticInvitation()
+  await invite.mock(page)
+  await page.goto('/?page=app')
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+  await page.goto(invite.href)
+  await expect(page.locator('.dashboard-actions')).toBeVisible()
+  await expect(page).toHaveURL((url) => url.searchParams.get('page') === 'app' && !url.hash)
+  await expect(page.getByLabel('New password')).toHaveCount(0)
+  expect(invite.submissions()).toBe(1)
+  await page.reload()
+  await expect(page.locator('.dashboard-actions')).toBeVisible()
+  expect(invite.submissions()).toBe(1)
+
+  const otherDevice = await browser.newContext({ baseURL })
+  try {
+    const otherPage = await otherDevice.newPage()
+    await otherPage.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))
+    await invite.mock(otherPage)
+    await otherPage.goto(invite.href)
+    await expect(otherPage.getByRole('alert')).toHaveText(
+      'This invitation link is invalid or has expired.',
+    )
+    await expect(otherPage).toHaveURL(`${baseURL}/?page=app`)
+    await otherPage.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(otherPage.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+    expect(invite.submissions()).toBe(2)
+  } finally {
+    await otherDevice.close()
+  }
+
+  await clickAccountAction(page, 'Profile settings')
+  const create = page.getByLabel('Create password')
+  await expect(create).toHaveAttribute('autocomplete', 'new-password')
+  await expect(page.getByLabel('Current password')).toHaveCount(0)
+  await create.fill('new-synthetic-password')
+  await page.getByRole('button', { name: 'Save details' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Details saved' })).toBeVisible()
+  await expect(page.getByLabel('Current password')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
 
 async function expectActionSpacing(save: Locator, signOut: Locator) {
   const saveBox = await save.boundingBox()

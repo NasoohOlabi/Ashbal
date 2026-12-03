@@ -34,7 +34,7 @@ code_challenge=<code_challenge>
 code_challenge_method=S256
 ```
 
-Ashbal uses the existing browser session or prompts for Ashbal phone and password. The user can choose another account in the browser. First-time invitees must finish account setup before approving sign-in. The app never handles the user's Ashbal password.
+Ashbal uses the existing browser session or prompts for Ashbal phone and password. The user can choose another account in the browser. A one-time invitation link signs the user into the browser directly. Legacy invitations that use a temporary password still require account setup before approving sign-in. The app never handles the user's Ashbal password.
 
 ## Handle the callback and get the identity
 

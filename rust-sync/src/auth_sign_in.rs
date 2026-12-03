@@ -2,7 +2,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
 use tokio_postgres::{Row, Transaction};
 
-use crate::{credentials, device_sessions};
+use crate::{auth_invite_link, credentials, device_sessions};
 
 pub(crate) enum SignInOutcome {
     InvalidCredentials,
@@ -15,6 +15,7 @@ pub(crate) struct Session {
     pub user: Value,
     pub user_id: String,
     pub name: String,
+    pub phone: String,
     pub created_at_ms: i64,
     pub expires_http: String,
 }
@@ -71,7 +72,7 @@ pub(crate) async fn sign_in(
 ) -> Result<SignInOutcome, SignInError> {
     let tx = db.transaction().await?;
     lock_auth_mutations(&tx).await?;
-    let row = eligible_account(&tx, phone, true).await?;
+    let row = eligible_account(&tx, phone, false).await?;
     // Perform the same expensive derivation when no eligible credential exists.
     const DUMMY: &str = "195481588d82f3a3f1c05d7546f5fddf:2b0f4f9a0f46e3a7ec5cf693db034684e395b98a0eac74c88d0c6aaa6e9f4b168677cd6c09aff9e2cc6863c3ac68d3f08c9a3b80e9da2ee4219deabdd21cc0a6";
     let stored = row.as_ref().and_then(|r| r.get::<_, Option<String>>(1));
@@ -97,32 +98,72 @@ pub(crate) async fn sign_in_with_telegram_contact(
     user_agent: &str,
     held_accounts: &[device_sessions::Account],
 ) -> Result<SignInOutcome, SignInError> {
-    match eligible_account(tx, phone, false).await? {
+    match eligible_account(tx, phone, false).await?.filter(|row| {
+        !row.get::<_, bool>(5)
+            && (!row.get::<_, bool>(6) || row.get::<_, Option<&str>>(1).is_some())
+    }) {
         Some(row) => issue_session(tx, row, true, ip_address, user_agent, held_accounts).await,
         None => Ok(SignInOutcome::InvalidCredentials),
     }
 }
 
+pub(crate) async fn redeem_invitation(
+    db: &mut tokio_postgres::Client,
+    code: &str,
+    ip_address: &str,
+    user_agent: &str,
+    held_accounts: &[device_sessions::Account],
+) -> Result<SignInOutcome, SignInError> {
+    let tx = db.transaction().await?;
+    lock_auth_mutations(&tx).await?;
+    let key = auth_invite_link::identifier(code);
+    let Some(receipt) = tx.query_opt(
+        r#"SELECT value FROM neon_auth.verification WHERE identifier = $1 AND "expiresAt" > statement_timestamp() FOR UPDATE"#,
+        &[&key],
+    ).await? else {
+        return Ok(SignInOutcome::InvalidCredentials);
+    };
+    let user_id: &str = receipt.get(0);
+    let Some(account) = eligible_account(&tx, user_id, true).await?.filter(|row| {
+        row.get::<_, bool>(7) && !row.get::<_, bool>(5) && row.get::<_, Option<&str>>(1).is_none()
+    }) else {
+        return Ok(SignInOutcome::InvalidCredentials);
+    };
+    let outcome = issue_session(&tx, account, true, ip_address, user_agent, held_accounts).await?;
+    if matches!(outcome, SignInOutcome::SignedIn(_)) {
+        tx.execute(
+            "DELETE FROM neon_auth.verification WHERE identifier = $1",
+            &[&key],
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(outcome)
+}
+
 async fn eligible_account(
     tx: &Transaction<'_>,
-    phone: &str,
-    with_password: bool,
+    lookup: &str,
+    by_user: bool,
 ) -> Result<Option<Row>, SignInError> {
     Ok(tx.query_opt(r#"
         SELECT u.id::text, c.password, jsonb_build_object(
           'id', u.id::text, 'name', u.name, 'email', u.email, 'emailVerified', u."emailVerified", 'image', u.image,
           'createdAt', to_char(u."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-          'updatedAt', to_char(u."updatedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')), u.name
+          'updatedAt', to_char(u."updatedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')), u.name,
+          a.verified_phone, a.invitation_requires_setup,
+          a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL,
+          c."accountId" IS NOT NULL
         FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
-        LEFT JOIN LATERAL (SELECT password FROM neon_auth.account
-          WHERE $2::boolean AND "userId" = u.id AND "providerId" = 'credential' AND "accountId" = u.id::text LIMIT 1) c ON true
-        WHERE a.verified_phone = $1 AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
-          AND ($2 OR NOT a.invitation_requires_setup)
+        LEFT JOIN LATERAL (SELECT password, "accountId" FROM neon_auth.account
+          WHERE "userId" = u.id AND "providerId" = 'credential' AND "accountId" = u.id::text LIMIT 1) c ON true
+        WHERE ((NOT $2::boolean AND a.verified_phone = $1) OR ($2 AND a.auth_user_id = $1))
+          AND a.verified_phone IS NOT NULL AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
           AND ((a.role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active))
             OR (a.role IN ('teacher', 'administrator') AND EXISTS (SELECT 1 FROM teachers t
               WHERE t.id = a.teacher_id AND t.active AND (t.expires_at IS NULL OR t.expires_at > now()))))
-        LIMIT 1
-    "#, &[&phone, &with_password]).await?)
+        LIMIT 1 FOR UPDATE OF a
+    "#, &[&lookup, &by_user]).await?)
 }
 
 async fn issue_session(
@@ -155,6 +196,7 @@ async fn issue_session(
         user,
         user_id,
         name: row.get(3),
+        phone: row.get(4),
         created_at_ms: session.get(0),
         expires_http: session.get(1),
     }))
