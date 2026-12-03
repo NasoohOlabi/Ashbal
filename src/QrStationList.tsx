@@ -11,6 +11,7 @@ import {
   stationIconButton as iconButton,
   stationSessionsPath as sessionsPath,
 } from './QrStationDialog'
+import { StationReview } from './QrStationReview'
 import { accountFetch } from './accountRequest'
 import {
   stationAddress,
@@ -157,6 +158,7 @@ function StationRow({
           </p>
         </div>
         <div className="flex flex-wrap items-center">
+          <StationReview {...dialogProps} />
           <Switch.Root
             checked={station.enabled}
             className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg data-disabled:cursor-wait data-disabled:opacity-50"
@@ -472,7 +474,10 @@ export function QrStationList({
                   <strong className="min-w-0 break-words">
                     <bdi>{name}</bdi>
                   </strong>
-                  <StationActivity stationId={sessionId} name={name} ar={ar} userId={userId} />
+                  <div className="flex flex-wrap items-center">
+                    <StationReview stationId={sessionId} name={name} ar={ar} userId={userId} />
+                    <StationActivity stationId={sessionId} name={name} ar={ar} userId={userId} />
+                  </div>
                 </li>
               ))}
             </ul>

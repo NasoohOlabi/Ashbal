@@ -24,6 +24,8 @@ use crate::{
     writes::Error,
 };
 
+mod review;
+
 #[derive(Clone)]
 struct QrState {
     pool: Pool,
@@ -116,6 +118,10 @@ pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
         .route(
             "/api/attendance/qr/sessions/{id}/activity",
             get(station_activity),
+        )
+        .route(
+            "/api/attendance/qr/sessions/{id}/review",
+            get(review::list).post(review::decide),
         )
         .route(
             "/api/attendance/qr/sessions/{id}/station",
@@ -516,6 +522,7 @@ enum Access {
     Update,
     End,
     Activity,
+    Review,
 }
 
 impl Credential {
@@ -573,9 +580,12 @@ async fn authorize(
         None
     };
     let grant = grant(tx, &owner).await?;
-    let lock = matches!(access, Access::Scan | Access::Update | Access::End);
+    let lock = matches!(
+        access,
+        Access::Scan | Access::Update | Access::End | Access::Review
+    );
     let row = key.lookup(tx, lock).await?;
-    if matches!(access, Access::End | Access::Activity) {
+    if matches!(access, Access::End | Access::Activity | Access::Review) {
         return Ok((row, grant, staff_session));
     }
     if row.get::<_, bool>("ended") || !row.get::<_, bool>("course_open") {
@@ -992,9 +1002,16 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
     let (outcome, name, mark) = if input.sequence == last
         && row.get::<_, Option<String>>("last_digest").as_deref() == Some(hash.as_str())
     {
-        let current = qr_scan::revalidate(&tx, &grant, &course, &date, &input.qr)
-            .await
-            .map_err(error)?;
+        let current = qr_scan::scan(
+            &tx,
+            &grant,
+            &course,
+            &date,
+            &input.qr,
+            qr_scan::ScanMode::Revalidate,
+        )
+        .await
+        .map_err(error)?;
         if current.student_id.is_none()
             || current.student_id != row.get::<_, Option<String>>("last_student")
         {
@@ -1008,12 +1025,28 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
             )
         }
     } else if input.sequence == last + 1 {
-        let result = qr_scan::scan(&tx, &grant, &course, &date, &input.qr)
+        let mode = if key.mounted() {
+            qr_scan::ScanMode::Submit
+        } else {
+            qr_scan::ScanMode::Record
+        };
+        let result = qr_scan::scan(&tx, &grant, &course, &date, &input.qr, mode)
             .await
             .map_err(error)?;
         let id: String = row.get("session_id");
         tx.execute("UPDATE qr_scan_sessions SET last_sequence=$2,last_digest=$3,last_outcome=$4,last_status=$5,last_student_id=$6::text::uuid WHERE id=$1::text::uuid", &[&id,&input.sequence,&hash,&result.outcome,&result.status,&result.student_id]).await.map_err(unavailable)?;
-        if key.mounted() {
+        if result.outcome == "submitted" {
+            review::submit(
+                &tx,
+                &id,
+                &date,
+                result
+                    .student_id
+                    .as_deref()
+                    .ok_or(StatusCode::SERVICE_UNAVAILABLE)?,
+            )
+            .await?;
+        } else if key.mounted() {
             record_activity(
                 &tx,
                 &id,

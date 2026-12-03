@@ -7,18 +7,19 @@ import { z } from 'zod'
 import { accountFetch } from './accountRequest'
 import { writeClipboard } from './clipboard'
 import { stationAddress, stationLinkCodeSchema } from './qrStationCredentials'
+import { stationActivityTime } from './qrStationTime'
 
 export const stationSessionsPath = '/api/attendance/qr/sessions'
 export const stationIconButton = 'icon-button size-11 shrink-0'
 
-type Props = {
+export type StationDialogProps = {
   stationId: string
   name: string
   userId: string
   ar: boolean
 }
 
-function StationDialog({
+export function StationDialog({
   ar,
   name,
   label,
@@ -98,7 +99,7 @@ export function StationQr({ address, label }: { address: string; label: string }
 const linkResponseSchema = z.object({ magicCode: stationLinkCodeSchema })
 type LinkState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; address: string }
 
-export function StationLink(props: Props & { busy: boolean; onReset: () => void }) {
+export function StationLink(props: StationDialogProps & { busy: boolean; onReset: () => void }) {
   return (
     <StationDialog
       ar={props.ar}
@@ -112,7 +113,12 @@ export function StationLink(props: Props & { busy: boolean; onReset: () => void 
   )
 }
 
-function LinkContent({ stationId, userId, ar, onReset }: Props & { onReset: () => void }) {
+function LinkContent({
+  stationId,
+  userId,
+  ar,
+  onReset,
+}: StationDialogProps & { onReset: () => void }) {
   const [state, setState] = useState<LinkState>({ kind: 'loading' })
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle')
   const [confirm, setConfirm] = useState(false)
@@ -266,6 +272,10 @@ const activityKinds = z.enum([
   'disabled',
   'link_rotated',
   'deleted',
+  'pending',
+  'approved',
+  'rejected',
+  'review_skipped',
 ])
 const activityPageSchema = z.object({
   entries: z.array(
@@ -290,21 +300,13 @@ const activityLabels: Record<z.infer<typeof activityKinds>, { en: string; ar: st
   disabled: { en: 'Station paused', ar: 'تم إيقاف المحطة مؤقتًا' },
   link_rotated: { en: 'Link reset', ar: 'تمت إعادة تعيين الرابط' },
   deleted: { en: 'Station deleted', ar: 'تم حذف المحطة' },
-}
-const activityTime = {
-  ar: new Intl.DateTimeFormat('ar-SY', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Damascus',
-  }),
-  en: new Intl.DateTimeFormat('en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Damascus',
-  }),
+  pending: { en: 'Pending approval', ar: 'قيد الموافقة' },
+  approved: { en: 'Attendance approved', ar: 'تمت الموافقة على الحضور' },
+  rejected: { en: 'Attendance rejected', ar: 'تم رفض الحضور' },
+  review_skipped: { en: 'Approval skipped', ar: 'تم تخطي الموافقة' },
 }
 
-export function StationActivity(props: Props) {
+export function StationActivity(props: StationDialogProps) {
   return (
     <StationDialog
       ar={props.ar}
@@ -317,7 +319,7 @@ export function StationActivity(props: Props) {
   )
 }
 
-function ActivityContent({ stationId, userId, ar }: Props) {
+function ActivityContent({ stationId, userId, ar }: StationDialogProps) {
   const [page, setPage] = useState<ActivityPage | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -407,7 +409,7 @@ function ActivityContent({ stationId, userId, ar }: Props) {
                 )}
               </div>
               <time className="text-sm" dateTime={entry.at}>
-                {activityTime[language].format(new Date(entry.at))}
+                {stationActivityTime[language].format(new Date(entry.at))}
               </time>
             </li>
           ))}

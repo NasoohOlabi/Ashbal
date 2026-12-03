@@ -16,6 +16,13 @@ const stationActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('get_link') }),
   z.object({ action: z.literal('rotate_link') }),
 ])
+const reviewDecisionSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
+  target: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('record'), id: z.string() }),
+    z.object({ kind: z.literal('all'), through: z.string() }),
+  ]),
+})
 const stationStatus = {
   courseName: 'Synthetic course',
   date: '2026-12-01',
@@ -35,15 +42,26 @@ type MountedStation = {
   deviceRevision: number
   nextSequence: number
   activity: StationActivity[]
+  pending: PendingAttendance[]
 }
 
 type StationActivity = {
   id: string
   at: string
   date: string
-  kind: 'connected' | 'enabled' | 'disabled' | 'saved' | 'link_rotated' | 'deleted'
+  kind:
+    | 'connected'
+    | 'enabled'
+    | 'disabled'
+    | 'pending'
+    | 'approved'
+    | 'rejected'
+    | 'link_rotated'
+    | 'deleted'
   studentName: string | null
 }
+
+type PendingAttendance = Pick<StationActivity, 'id' | 'at' | 'date'> & { studentName: string }
 
 function stationSummary({ sessionId, name, enabled, paired, ended, expiresAt }: MountedStation) {
   return { sessionId, name, enabled, paired, ended, expiresAt }
@@ -51,6 +69,7 @@ function stationSummary({ sessionId, name, enabled, paired, ended, expiresAt }: 
 
 function mockMountedStations() {
   const stations: MountedStation[] = []
+  const reviewDecisions: z.infer<typeof reviewDecisionSchema>[] = []
   const sessionsPath = '/api/attendance/qr/sessions'
   let latestActivityId = 0
   let nextMagicNumber = 0
@@ -60,13 +79,21 @@ function mockMountedStations() {
     kind: StationActivity['kind'],
     studentName: string | null = null,
   ) {
-    station.activity.unshift({
+    const entry = {
       id: String(++latestActivityId),
       at: new Date(Date.parse('2026-12-01T04:30:00Z') + latestActivityId * 60_000).toISOString(),
       date: stationStatus.date,
       kind,
       studentName,
-    })
+    }
+    station.activity.unshift(entry)
+    return entry
+  }
+  function submit(station: MountedStation, studentName: string) {
+    const { id, at, date } = record(station, 'pending', studentName)
+    const entry = { id, at, date, studentName }
+    station.pending.unshift(entry)
+    return entry
   }
   function findStation(url: string) {
     const id = new URL(url).pathname.split('/').at(-2)
@@ -74,6 +101,8 @@ function mockMountedStations() {
   }
   return {
     stations,
+    reviewDecisions,
+    submit,
     async installStaff(page: Page) {
       await page.route(
         (url) => url.pathname === sessionsPath,
@@ -95,6 +124,7 @@ function mockMountedStations() {
             deviceRevision: 0,
             nextSequence: 1,
             activity: [],
+            pending: [],
           }
           stations.push(station)
           return route.fulfill({
@@ -164,6 +194,46 @@ function mockMountedStations() {
           return route.fulfill({ json: { entries, nextBefore } })
         },
       )
+      await page.route(
+        (url) => url.pathname.startsWith(sessionsPath) && url.pathname.endsWith('/review'),
+        (route) => {
+          const url = new URL(route.request().url())
+          const station = findStation(url.href)
+          if (!station) return route.fulfill({ status: 404, json: {} })
+          if (route.request().method() === 'GET') {
+            const before = url.searchParams.get('before')
+            const eligible = station.pending.filter(
+              ({ id }) => !before || Number(id) < Number(before),
+            )
+            const entries = eligible.slice(0, 2)
+            return route.fulfill({
+              json: {
+                entries,
+                nextBefore: eligible.length > 2 ? entries.at(-1)?.id : null,
+                through: station.pending[0]?.id ?? null,
+                pendingCount: station.pending.length,
+              },
+            })
+          }
+          expect(route.request().method()).toBe('POST')
+          const review = reviewDecisionSchema.parse(route.request().postDataJSON())
+          reviewDecisions.push(review)
+          const { decision, target } = review
+          const resolved = station.pending.filter(({ id }) =>
+            target.kind === 'record' ? id === target.id : Number(id) <= Number(target.through),
+          )
+          station.pending = station.pending.filter((entry) => !resolved.includes(entry))
+          for (const { studentName } of resolved)
+            record(station, decision === 'approve' ? 'approved' : 'rejected', studentName)
+          return route.fulfill({
+            json: {
+              approved: decision === 'approve' ? resolved.length : 0,
+              rejected: decision === 'reject' ? resolved.length : 0,
+              skipped: 0,
+            },
+          })
+        },
+      )
     },
     async installDevice(page: Page, stationUrl: URL) {
       let connected: { station: MountedStation; revision: number } | undefined
@@ -216,8 +286,8 @@ function mockMountedStations() {
         expect(date).toBe(stationStatus.date)
         expect(sequence).toBe(station.nextSequence)
         station.nextSequence += 1
-        record(station, 'saved', 'Omar')
-        return route.fulfill({ json: { outcome: 'saved' } })
+        submit(station, 'Omar')
+        return route.fulfill({ json: { outcome: 'submitted' } })
       })
       return attempts
     },
@@ -559,7 +629,8 @@ for (const language of ['en', 'ar']) {
         await station
           .getByRole('button', { name: ar ? 'تشغيل الكاميرا' : 'Start camera', exact: true })
           .click()
-        await expect(station.getByText(ar ? 'تم تسجيل الحضور' : 'Present saved')).toBeVisible()
+        await expect(station.getByText(ar ? 'أُرسل للمراجعة' : 'Submitted for review')).toBeVisible()
+        await expect(station.getByText(ar ? 'تم تسجيل الحضور' : 'Present saved')).toHaveCount(0)
         await expect(station.getByText('Omar')).toHaveCount(0)
         await station.getByRole('button', { name: ar ? 'إيقاف' : 'Stop', exact: true }).click()
 
@@ -613,6 +684,12 @@ for (const language of ['en', 'ar']) {
         await expect(input(replacement)).toHaveCount(0)
 
         await page.bringToFront()
+        const reviewLabel = ar ? 'مراجعة الحضور' : 'Review attendance'
+        await firstRow.getByRole('button', { name: reviewLabel, exact: true }).click()
+        await expect(
+          page.getByRole('dialog', { name: reviewLabel }).getByText('Omar', { exact: true }),
+        ).toBeVisible()
+        await page.keyboard.press('Escape')
         await activityButton.click()
         const activity = page.getByRole('dialog')
         await expect(activity.getByText('Omar', { exact: true })).toHaveCount(0)
@@ -688,6 +765,136 @@ for (const language of ['en', 'ar']) {
           replacementContext.close(),
         ])
       }
+    },
+  )
+}
+
+for (const language of ['en', 'ar']) {
+  test(
+    `approves and rejects individual and bulk station attendance in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      test.setTimeout(60_000)
+      const ar = language === 'ar'
+      const mounted = mockMountedStations()
+      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await mounted.installStaff(page)
+      if (testInfo.project.name === 'mobile')
+        await page.setViewportSize({ width: 320, height: 720 })
+      await page.addInitScript(
+        (locale) => localStorage.setItem('halaqa-language-preference', locale),
+        language,
+      )
+      await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+      await page.getByRole('link', { name: 'QR', exact: true }).click()
+      await page
+        .getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' })
+        .click()
+      await page
+        .getByRole('button', { name: ar ? 'إضافة محطة' : 'Add station', exact: true })
+        .click()
+      await expect(page.getByRole('listitem', { name: 'Station 1', exact: true })).toBeVisible()
+      const [station] = mounted.stations
+      if (!station) throw new Error('Station creation must complete before queuing scans')
+      const huda = mounted.submit(station, 'Huda')
+      const rana = mounted.submit(station, 'Rana')
+      const amal = mounted.submit(station, 'Amal')
+      const bilal = mounted.submit(station, 'Bilal')
+      const reviewLabel = ar ? 'مراجعة الحضور' : 'Review attendance'
+      const row = page.getByRole('listitem', { name: station.name, exact: true })
+      const reviewButton = row.getByRole('button', { name: reviewLabel, exact: true })
+      await reviewButton.click()
+      const review = page.getByRole('dialog', { name: reviewLabel })
+      const entry = (studentName: string) =>
+        review.getByRole('listitem').filter({ hasText: studentName })
+      const decide = (studentName: string, approve: boolean) =>
+        entry(studentName).getByRole('button', {
+          name: approve ? (ar ? 'موافقة' : 'Approve') : ar ? 'رفض' : 'Reject',
+          exact: true,
+        })
+      const approveAll = review.getByRole('button', {
+        name: ar ? 'الموافقة على الكل' : 'Approve all',
+        exact: true,
+      })
+      const rejectAll = review.getByRole('button', {
+        name: ar ? 'رفض الكل' : 'Reject all',
+        exact: true,
+      })
+      const noPending = review.getByText(
+        ar ? 'لا توجد سجلات حضور قيد المراجعة.' : 'No pending attendance.',
+        { exact: true },
+      )
+      await expect(entry('Bilal')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        await page.evaluate(() => window.innerWidth),
+      )
+      await testInfo.attach(`station-pending-attendance-${language}`, {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
+      await expect(entry('Rana')).toHaveCount(0)
+      await review
+        .getByRole('button', {
+          name: ar ? 'سجلات معلقة أقدم' : 'Older pending records',
+          exact: true,
+        })
+        .click()
+      await expect(entry('Huda')).toBeVisible()
+
+      await decide('Bilal', true).click()
+      await expect(entry('Bilal')).toHaveCount(0)
+      await decide('Amal', false).click()
+      await expect(entry('Amal')).toHaveCount(0)
+      await expect(entry('Rana')).toBeVisible()
+      expect(mounted.reviewDecisions).toEqual([
+        { decision: 'approve', target: { kind: 'record', id: bilal.id } },
+        { decision: 'reject', target: { kind: 'record', id: amal.id } },
+      ])
+
+      const confirmApproval = page.getByRole('button', {
+        name: ar ? 'تأكيد الموافقة' : 'Confirm approval',
+        exact: true,
+      })
+      await approveAll.click()
+      await expect(confirmApproval).toBeVisible()
+      await page.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel', exact: true }).click()
+      await expect(confirmApproval).toBeHidden()
+      expect(station.pending).toEqual([rana, huda])
+      await approveAll.click()
+      await expect(confirmApproval).toBeVisible()
+      const late = mounted.submit(station, 'Late scan')
+      await confirmApproval.click()
+      await expect(entry('Late scan')).toBeVisible()
+      expect(mounted.reviewDecisions.at(-1)).toEqual({
+        decision: 'approve',
+        target: { kind: 'all', through: rana.id },
+      })
+      expect(station.pending).toEqual([late])
+
+      await review.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click()
+      const nour = mounted.submit(station, 'Nour')
+      await row
+        .getByRole('button', { name: ar ? 'حذف المحطة' : 'Delete station', exact: true })
+        .click()
+      await expect(row).toBeHidden()
+      await page.getByText(ar ? 'المحطات المحذوفة' : 'Archived stations', { exact: true }).click()
+      await reviewButton.click()
+      await expect(entry('Nour')).toBeVisible()
+      await expect(entry('Late scan')).toBeVisible()
+      await rejectAll.click()
+      const confirmRejection = page.getByRole('button', {
+        name: ar ? 'تأكيد الرفض' : 'Confirm rejection',
+        exact: true,
+      })
+      await expect(confirmRejection).toBeVisible()
+      expect(mounted.reviewDecisions).toHaveLength(3)
+      await confirmRejection.click()
+      await expect(noPending).toBeVisible()
+      expect(station.pending).toEqual([])
+      expect(mounted.reviewDecisions.at(-1)).toEqual({
+        decision: 'reject',
+        target: { kind: 'all', through: nour.id },
+      })
     },
   )
 }

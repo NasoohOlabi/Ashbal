@@ -34,7 +34,14 @@ const createSchema = z.object({
   expiresAt: z.string(),
 })
 const resultSchema = z.object({
-  outcome: z.enum(['saved', 'already_present', 'already_marked', 'unavailable', 'ask_staff']),
+  outcome: z.enum([
+    'saved',
+    'submitted',
+    'already_present',
+    'already_marked',
+    'unavailable',
+    'ask_staff',
+  ]),
   studentName: z.string().optional(),
   status: z.string().optional(),
 })
@@ -407,21 +414,25 @@ function Scanner({
     pending.current = null
   }
   const text =
-    result?.outcome === 'saved'
+    result?.outcome === 'submitted'
       ? ar
-        ? 'تم تسجيل الحضور'
-        : 'Present saved'
-      : result?.outcome === 'already_present'
+        ? 'أُرسل للمراجعة'
+        : 'Submitted for review'
+      : result?.outcome === 'saved'
         ? ar
-          ? 'الحضور مسجل مسبقاً'
-          : 'Already present'
-        : result?.outcome === 'already_marked'
+          ? 'تم تسجيل الحضور'
+          : 'Present saved'
+        : result?.outcome === 'already_present'
           ? ar
-            ? `الحضور مسجل: ${result.status ?? ''}`
-            : `Attendance already marked: ${result.status ?? ''}`
-          : ar
-            ? 'اطلب المساعدة من المشرف'
-            : 'Ask staff for help'
+            ? 'الحضور مسجل مسبقاً'
+            : 'Already present'
+          : result?.outcome === 'already_marked'
+            ? ar
+              ? `الحضور مسجل: ${result.status ?? ''}`
+              : `Attendance already marked: ${result.status ?? ''}`
+            : ar
+              ? 'اطلب المساعدة من المشرف'
+              : 'Ask staff for help'
   const Container = station ? 'main' : 'section'
   const stop = () => {
     setActive(false)

@@ -490,14 +490,81 @@ parity(
           headers: { origin, cookie, 'Content-Type': 'application/json' },
           body: JSON.stringify({ sequence, qr: card, date }),
         })
+      const reviewUrl = (stationId: string) => `${qrSessions}/${stationId}/review`
+      const reviewPage = z.object({
+        entries: z.array(
+          z.object({ id: z.string(), date: z.iso.date(), studentName: z.string().nullable() }),
+        ),
+        pendingCount: z.number().int(),
+        through: z.string().nullable(),
+      })
+      const readReview = async (stationId: string, principal = teacher) => {
+        const response = await fetch(reviewUrl(stationId), { headers: principal })
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        return reviewPage.parse(await response.json())
+      }
+      const decide = async (stationId: string, body: object, principal = teacher) => {
+        const response = await postQr(reviewUrl(stationId), body, principal)
+        expect(response.status).toBe(200)
+        return z
+          .object({ approved: z.number(), rejected: z.number(), skipped: z.number() })
+          .parse(await response.json())
+      }
+      const attendanceDates = async (dates: string[]) =>
+        (
+          await pool.query<{ date: string; status: string }>(
+            "SELECT payload->>'date' AS date,payload->>'status' AS status FROM events WHERE enrollment_id=$1 AND payload->>'date'=ANY($2::text[]) ORDER BY payload->>'date'",
+            [publicEnrollmentId, dates],
+          )
+        ).rows
       expect((await scanStation(gateCookie)).status).toBe(423)
       const hallScan = await scanStation(hallCookie)
       expect(hallScan.status).toBe(200)
-      expect(await hallScan.json()).toEqual({ outcome: 'saved' })
+      expect(await hallScan.json()).toEqual({ outcome: 'submitted' })
       expect((await updateGate({ action: 'set_enabled', enabled: true })).status).toBe(200)
       const gateScan = await scanStation(gateCookie)
       expect(gateScan.status).toBe(200)
-      expect(await gateScan.json()).toEqual({ outcome: 'already_present' })
+      expect(await gateScan.json()).toEqual({ outcome: 'submitted' })
+      expect(await attendanceDates([today])).toEqual([])
+      expect((await fetch(reviewUrl(hall.sessionId), { headers: admin })).status).toBe(403)
+      expect(
+        (await fetch(reviewUrl(hall.sessionId), { headers: { cookie: hallCookie } })).status,
+      ).toBe(401)
+      expect(await (await scanStation(hallCookie, 2)).json()).toEqual({ outcome: 'submitted' })
+      const firstHallQueue = await readReview(hall.sessionId)
+      expect(firstHallQueue.pendingCount).toBe(1)
+      expect(firstHallQueue.entries[0]).toMatchObject({
+        date: today,
+        studentName: 'Synthetic learner (Parent)',
+      })
+      const firstHallRecord = { kind: 'record', id: firstHallQueue.entries[0].id }
+      expect(
+        (
+          await postQr(
+            reviewUrl(hall.sessionId),
+            { decision: 'approve', target: firstHallRecord },
+            admin,
+          )
+        ).status,
+      ).toBe(403)
+      expect(
+        await decide(hall.sessionId, { decision: 'reject', target: firstHallRecord }),
+      ).toMatchObject({ rejected: 1 })
+      expect(await attendanceDates([today])).toEqual([])
+      expect(await (await scanStation(hallCookie, 3)).json()).toEqual({ outcome: 'submitted' })
+      const secondHallQueue = await readReview(hall.sessionId)
+      const approveHall = {
+        decision: 'approve',
+        target: { kind: 'record', id: secondHallQueue.entries[0].id },
+      }
+      expect((await scanStation(hallCookie, 3)).status).toBe(200)
+      const approvals = await Promise.all([
+        decide(hall.sessionId, approveHall),
+        decide(hall.sessionId, approveHall),
+      ])
+      expect(approvals.map(({ approved }) => approved).sort()).toEqual([0, 1])
+      expect(await attendanceDates([today])).toEqual([{ date: today, status: 'present' }])
 
       const gateLink = await updateGate({ action: 'get_link' })
       expect(gateLink.status).toBe(200)
@@ -591,20 +658,84 @@ parity(
         ]),
       )
       const repeatScans = entries.filter(({ kind }) => kind === 'already_present')
-      expect(repeatScans).toHaveLength(2)
+      expect(repeatScans).toHaveLength(1)
       for (const scan of repeatScans) expect(scan.studentName).toContain('Synthetic learner')
       const hallActivity = await fetch(`${qrSessions}/${hall.sessionId}/activity`, {
         headers: nextSignIn,
       })
       expect(activity.parse(await hallActivity.json()).entries.map(({ kind }) => kind)).toEqual([
-        'saved',
+        'approved',
+        'pending',
+        'rejected',
+        'pending',
         'connected',
         'enabled',
       ])
-      await pool.query("DELETE FROM events WHERE enrollment_id = $1 AND payload->>'date' = $2", [
-        publicEnrollmentId,
-        today,
-      ])
+      const archivedQueue = await readReview(gate.sessionId, nextSignIn)
+      expect(archivedQueue.pendingCount).toBe(1)
+      const manualAbsence = await postQr(
+        `${rust.origin}/api/events`,
+        {
+          events: [
+            {
+              id: uuid(),
+              actor: 'Synthetic teacher',
+              clientTime: new Date().toISOString(),
+              receivedAt: '',
+              payload: { ...mark('absent', publicEnrollmentId), date: today },
+            },
+          ],
+        },
+        nextSignIn,
+      )
+      expect(manualAbsence.status).toBe(200)
+      const beforeApproval = await attendanceDates([today])
+      expect(beforeApproval.map(({ status }) => status).sort()).toEqual(['absent', 'present'])
+      expect(
+        await decide(
+          gate.sessionId,
+          { decision: 'approve', target: { kind: 'record', id: archivedQueue.entries[0].id } },
+          nextSignIn,
+        ),
+      ).toMatchObject({ skipped: 1 })
+      expect(await attendanceDates([today])).toEqual(beforeApproval)
+
+      // Separate historical dates let one student exercise bulk review without altering the roster.
+      const bulkDates = ['2000-01-02', '2000-01-03', '2000-01-04']
+      const queueDates = (dates: string[]) =>
+        pool.query(
+          "INSERT INTO qr_station_activity (station_id,session_date,kind,student_id) SELECT $1,d,'pending',$2 FROM unnest($3::date[]) AS d",
+          [gate.sessionId, studentId, dates],
+        )
+      await queueDates(bulkDates.slice(0, 2))
+      const bulkQueue = await readReview(gate.sessionId, nextSignIn)
+      expect(bulkQueue.pendingCount).toBe(2)
+      expect(bulkQueue.through).toBeTruthy()
+      await queueDates(bulkDates.slice(2))
+      const approveAll = {
+        decision: 'approve',
+        target: { kind: 'all', through: bulkQueue.through },
+      }
+      expect(await decide(gate.sessionId, approveAll, nextSignIn)).toMatchObject({ approved: 2 })
+      expect(await decide(gate.sessionId, approveAll, nextSignIn)).toMatchObject({ approved: 0 })
+      const remaining = await readReview(gate.sessionId, nextSignIn)
+      expect(remaining.pendingCount).toBe(1)
+      expect(remaining.entries[0].date).toBe(bulkDates[2])
+      expect(
+        await decide(
+          gate.sessionId,
+          { decision: 'reject', target: { kind: 'all', through: remaining.through } },
+          nextSignIn,
+        ),
+      ).toMatchObject({ rejected: 1 })
+      expect((await readReview(gate.sessionId, nextSignIn)).pendingCount).toBe(0)
+      expect(await attendanceDates(bulkDates)).toEqual(
+        bulkDates.slice(0, 2).map((date) => ({ date, status: 'present' })),
+      )
+      await pool.query(
+        "DELETE FROM events WHERE enrollment_id=$1 AND payload->>'date'=ANY($2::text[])",
+        [publicEnrollmentId, [today, ...bulkDates]],
+      )
 
       const peerId = nameChecks[6]
       await pool.query(

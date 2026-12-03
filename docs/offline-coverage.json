@@ -373,6 +373,8 @@
     "cases": [
       "qr-camera.spec.ts :: reuses a station link and reviews station activity in en",
       "qr-camera.spec.ts :: reuses a station link and reviews station activity in ar",
+      "qr-camera.spec.ts :: approves and rejects individual and bulk station attendance in en",
+      "qr-camera.spec.ts :: approves and rejects individual and bulk station attendance in ar",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en dark",

@@ -3832,3 +3832,9 @@ The owner asked for a station link that stays usable and a record of what each s
 The Android landscape screenshot showed that loading older activity could scroll the Close button out of view. The header now stays visible while activity scrolls. A browser assertion checks Close after paging. The original full release run was stopped before completion so the corrected build could be verified. Hosted release checks are tracked in the draft PR.
 
 The corrected Halaqa run passed all 20 focused QR cases. The paging assertion now waits for the final page before comparing the timestamp order. Evidence is under `.artifacts/verification/station-links-sticky-final`. The offline coverage audit passed all 209 mappings after updating the renamed QR journeys.
+
+## 2026-12-03 17:20 Asia/Damascus (UTC+03:00) - Approve station attendance
+
+The owner asked to approve or reject station records individually or in bulk. Mounted scans now submit for review. The station owner can resolve the queue even after deleting the station. Bulk decisions cover the displayed pending batch. Approval rechecks eligibility and leaves existing marks in place. Submission, approval, rejection and skipped decisions stay in station activity.
+
+Both parity tests passed on disposable PostgreSQL 17. They covered owner-only access, repeat scans, concurrent approval retries, manual absence preservation and the bulk cutoff. Migration 041 applied twice, and 56 Rust tests passed. The first Halaqa run identified a short Arabic touch target. The corrected controls passed all eight focused bilingual cases with synthetic desktop, phone and Android landscape evidence under `.artifacts/verification/station-review-ui-final`. The offline audit mapped 211 cases. Railway still needs private migrations 040 and 041. The authorization prompt timed out, so production and physical-camera checks remain pending.

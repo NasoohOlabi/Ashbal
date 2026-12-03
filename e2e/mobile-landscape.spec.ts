@@ -240,7 +240,7 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
-    `station link and history controls fit Android landscape in ${language}`,
+    `station link, history and review controls fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
       await mockSyntheticNotebook(page, { role: 'teacher' })
@@ -281,6 +281,18 @@ for (const language of ['en', 'ar'] as const) {
           },
         }),
       )
+      const studentName = ar ? 'طالب تجريبي من المجموعة الثانية' : 'Synthetic student in group two'
+      await page.route(`**${sessionsPath}/${station.sessionId}/review`, (route) => {
+        expect(route.request().method()).toBe('GET')
+        return route.fulfill({
+          json: {
+            entries: [{ id: '2', at: '2026-12-01T04:30:00.000Z', date: '2026-12-01', studentName }],
+            nextBefore: null,
+            through: '2',
+            pendingCount: 1,
+          },
+        })
+      })
       await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
       await page.getByRole('link', { name: 'QR', exact: true }).tap()
       await page
@@ -295,9 +307,12 @@ for (const language of ['en', 'ar'] as const) {
         name: ar ? 'نشاط المحطة' : 'Station activity',
         exact: true,
       })
+      const reviewLabel = ar ? 'مراجعة الحضور' : 'Review attendance'
+      const reviewTrigger = row.getByRole('button', { name: reviewLabel, exact: true })
       await link.scrollIntoViewIfNeeded()
       await touchTarget(link)
       await touchTarget(history)
+      await touchTarget(reviewTrigger)
       await capture(page, testInfo, `station-control-row-${language}`)
       await link.tap()
       const copy = page.getByRole('button', { name: ar ? 'نسخ رابط المحطة' : 'Copy station link' })
@@ -313,6 +328,36 @@ for (const language of ['en', 'ar'] as const) {
       })
       await touchTarget(refresh)
       await capture(page, testInfo, `station-history-dialog-${language}`)
+      await page.keyboard.press('Escape')
+      await reviewTrigger.tap()
+      const review = page.getByRole('dialog', { name: reviewLabel })
+      await expect(review.getByText(studentName, { exact: true })).toBeVisible()
+      const approve = review.getByRole('button', { name: ar ? 'موافقة' : 'Approve', exact: true })
+      const reject = review.getByRole('button', { name: ar ? 'رفض' : 'Reject', exact: true })
+      const approveAll = review.getByRole('button', {
+        name: ar ? 'الموافقة على الكل' : 'Approve all',
+        exact: true,
+      })
+      const rejectAll = review.getByRole('button', {
+        name: ar ? 'رفض الكل' : 'Reject all',
+        exact: true,
+      })
+      for (const control of [approve, reject, approveAll, rejectAll]) {
+        await control.scrollIntoViewIfNeeded()
+        await touchTarget(control)
+      }
+      await capture(page, testInfo, `station-review-dialog-${language}`)
+      await rejectAll.tap()
+      const confirm = page.getByRole('button', { name: ar ? 'تأكيد الرفض' : 'Confirm rejection' })
+      await confirm.scrollIntoViewIfNeeded()
+      await touchTarget(confirm)
+      await capture(page, testInfo, `station-review-confirmation-${language}`)
+      const cancel = page.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel', exact: true })
+      await cancel.scrollIntoViewIfNeeded()
+      await touchTarget(cancel)
+      await cancel.tap()
+      await expect(confirm).toBeHidden()
+      await expect(review.getByText(studentName, { exact: true })).toBeVisible()
     },
   )
 
