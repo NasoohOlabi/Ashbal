@@ -278,6 +278,49 @@ pub(crate) async fn student_attendance(
     )
 }
 
+pub(crate) async fn attach_student_courses(
+    tx: &Transaction<'_>,
+    student_id: &str,
+    body: &mut Value,
+) -> Result<(), Error> {
+    let rows = tx
+        .query(
+            "SELECT course_id, name, open, flagged, enrollment_id FROM (SELECT c.id::text AS course_id, c.name, c.open, (c.global_default AND c.open) AS flagged, ce.id::text AS enrollment_id FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1::text::uuid UNION ALL SELECT c.id::text, c.name, c.open, true, NULL::text FROM courses c WHERE c.global_default AND c.open AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.student_id = $1::text::uuid)) listed ORDER BY name, course_id",
+            &[&student_id],
+        )
+        .await?;
+    let mut enrollment_courses = HashMap::new();
+    let mut courses = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let course_id: String = row.get("course_id");
+        if let Some(enrollment_id) = row.get::<_, Option<String>>("enrollment_id") {
+            enrollment_courses.insert(enrollment_id, course_id.clone());
+        }
+        let mut course = json!({
+            "id": course_id,
+            "name": row.get::<_, String>("name"),
+            "open": row.get::<_, bool>("open"),
+        });
+        if row.get::<_, bool>("flagged") {
+            course["globalDefault"] = json!(true);
+        }
+        courses.push(course);
+    }
+    if let Some(entries) = body.get_mut("attendance").and_then(Value::as_array_mut) {
+        for entry in entries {
+            if let Some(course_id) = entry
+                .get("enrollmentId")
+                .and_then(Value::as_str)
+                .and_then(|id| enrollment_courses.get(id))
+            {
+                entry["courseId"] = json!(course_id);
+            }
+        }
+    }
+    body["courses"] = Value::Array(courses);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

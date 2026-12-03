@@ -124,6 +124,7 @@ test('student sees only their attendance and loses it after access is denied', a
   )
   const paths: string[] = []
   let denied = false
+  let hasGlobalCourse = false
   await page.route(`${api}/**`, async (route) => {
     if (new URL(route.request().url()).pathname.startsWith('/api/auth/')) return route.fallback()
     const req = route.request()
@@ -162,6 +163,9 @@ test('student sees only their attendance and loses it after access is denied', a
       return route.fulfill({
         headers,
         json: {
+          courses: hasGlobalCourse
+            ? [{ id: courseId, name: 'Synthetic course', open: true, globalDefault: true }]
+            : [],
           student: {
             studentId,
             name: 'Synthetic Student',
@@ -169,7 +173,11 @@ test('student sees only their attendance and loses it after access is denied', a
             groupName: 'Synthetic Group',
           },
           attendance: [
-            { date: '2026-11-12', status: 'present' },
+            {
+              date: '2026-11-12',
+              status: 'present',
+              ...(hasGlobalCourse ? { courseId, course: 'Synthetic course' } : {}),
+            },
             { date: '2026-11-14', status: 'excused' },
           ],
         },
@@ -241,8 +249,17 @@ test('student sees only their attendance and loses it after access is denied', a
   )
   await mkdir('.artifacts/verification', { recursive: true })
   await page.screenshot({ path: '.artifacts/verification/student-attendance.png', fullPage: true })
+  hasGlobalCourse = true
+  await page.evaluate(() => localStorage.setItem('halaqa-language-preference', 'en'))
+  await page.goto(`${origin}/?page=app`)
+  await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
+  await expect(page.getByText('2026-11-12')).toBeVisible()
+  await expect(page.getByText('2026-11-14')).toHaveCount(0)
+  await page.getByLabel(/Change course/).click()
+  await page.getByRole('button', { name: 'All courses', exact: true }).click()
+  await expect(page.getByText('2026-11-14')).toBeVisible()
   denied = true
-  await page.getByRole('button', { name: 'تحديث', exact: true }).click()
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.getByText('2026-11-12')).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toHaveCount(0)

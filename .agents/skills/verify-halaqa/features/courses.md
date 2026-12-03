@@ -1,5 +1,7 @@
 # Courses and enrollment
 
+In **Settings → Courses**, choose a **Global default** and reopen the bare app link on an account without a personal choice. Confirm the global course opens on the notebook and student portal. Set **My default** to a different course and verify it wins on reload. Open an explicit course or **All courses** link and verify it takes priority for that visit. Clear both settings and verify the original no-default views. Check that the student still sees only their own attendance. `e2e/course-preference.spec.ts` and `e2e/roles.spec.ts` cover the browser flow. The Android landscape journey checks the two settings in English and Arabic.
+
 Open a synthetic course named **رجال الفجر** from Settings → Courses. Verify the workspace-wide pre-dawn sky and illustrated lantern on Students, Groups, Points, Memorization, and History. At desktop and 320px widths, check Arabic RTL and English title fit, section navigation, Sort, Filter, Export, and the return action. The lantern sways once and stays still with reduced motion. Confirm the settings list and a second course use the regular appearance. `e2e/courses.spec.ts` exercises these paths.
 
 Focus **Course name** on Create course and Edit course in English and Arabic. Check that Proton Pass leaves the field clear, a saved name still appears in Edit, and the field accepts typing. `e2e/courses.spec.ts` checks the rendered autofill opt-outs on desktop and mobile.

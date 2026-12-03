@@ -46,6 +46,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/student/update",
     "/api/student/sync",
     "/api/admin/courses",
+    "/api/admin/courses/default",
     "/api/admin/courses/settings",
     "/api/admin/courses/status",
     "/api/admin/students",
@@ -727,7 +728,7 @@ async fn authorized(
             .uri
             .path_and_query()
             .map_or(path, |target| target.as_str());
-        let row = tx.query_one("SELECT md5('ashbal-private-read-v4:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
+        let row = tx.query_one("SELECT md5('ashbal-private-read-v5:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
         let tag = format!("W/\"{}\"", row.get::<_, String>(0));
         if headers
             .get(header::IF_NONE_MATCH)
@@ -885,6 +886,9 @@ async fn authorized(
                 &[&grant.id()],
             ).await?;
             attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
+            ledger::attach_student_courses(&tx, grant.id(), &mut attendance)
+                .await
+                .map_err(Error::Other)?;
             attendance
         }
         Route::Write if path.starts_with("/api/admin/") => {
