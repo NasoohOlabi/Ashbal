@@ -20,6 +20,7 @@ import { QrCamera } from './QrCamera'
 import { QrStationList } from './QrStationList'
 import { accountFetch } from './accountRequest'
 import type { StationConnection } from './qrStationCredentials'
+import { useQrStationQueue } from './qrStationQueue'
 import { useLanguage } from './useLanguage'
 import './qr-scanner.css'
 
@@ -50,7 +51,7 @@ const resultSchema = z.object({
 
 type Status = z.infer<typeof statusSchema>
 type Result = z.infer<typeof resultSchema>
-type PendingScan = { sequence: number; qr: string; date?: string }
+type PendingScan = { sequence: number; qr: string }
 class RequestError extends Error {
   constructor(readonly status: number) {
     super(String(status))
@@ -72,9 +73,6 @@ async function request(url: string, body?: object, userId?: string): Promise<unk
       })
   if (!response.ok) throw new RequestError(response.status)
   return response.json()
-}
-function isAcceptedScan(outcome: Result['outcome']) {
-  return outcome === 'saved' || outcome === 'submitted' || outcome === 'already_present'
 }
 function vibrateSavedPresent(outcome: Result['outcome']) {
   if (outcome !== 'saved' || typeof navigator.vibrate !== 'function') return
@@ -157,23 +155,58 @@ function Scanner({
   const [magicCode, setMagicCode] = useState(connection?.kind === 'link' ? connection.code : '')
   const [pairingRequested, setPairingRequested] = useState(Boolean(connection))
   const [pairing, setPairing] = useState(false)
-  const [info, setInfo] = useState<Status | null>(null)
+  const [handheldInfo, setInfo] = useState<Status | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [message, setMessage] = useState('')
   const [retryAvailable, setRetryAvailable] = useState(false)
-  const paused = station && info?.enabled === false
-  const cameraActive = active && !paused
+  const mounted = useQrStationQueue(station, pairingRequested)
+  const [activeScope, setActiveScope] = useState('')
+  const mountedInfo = pairingRequested ? null : mounted.station
+  const info = station ? mountedInfo : handheldInfo
+  const scope = mountedInfo ? `${mountedInfo.pairingId}:${mountedInfo.date}` : ''
+  const paused = station && mounted.paused && Boolean(mountedInfo)
+  const cameraActive = active && (!station || (Boolean(scope) && activeScope === scope && !paused))
   const sequence = useRef(1)
   const pending = useRef<PendingScan | null>(null)
-  const stationDate = useRef<string | undefined>(undefined)
   const pairingInFlight = useRef(false)
-  const pairRevision = useRef(0)
   const inFlight = useRef(false)
   const nextAllowed = useRef(0)
-  const paired = useRef(false)
   const cardRemoved = useRef(false)
-  const endpoint = station ? '/attendance-station' : `/api/attendance/qr/sessions/${session}`
+  const endpoint = `/api/attendance/qr/sessions/${session}`
   const audio = useRef<AudioContext | null>(null)
+  const stationFeedback = mounted.feedback
+  const [dismissedFeedback, setDismissedFeedback] = useState<typeof stationFeedback>(null)
+  const stationReceipt =
+    cameraActive && stationFeedback?.outcome !== 'queued' ? stationFeedback : null
+  const accepted =
+    stationReceipt?.outcome === 'submitted' || stationReceipt?.outcome === 'already_present'
+  useEffect(() => {
+    if (!stationReceipt) return
+    if (accepted) {
+      try {
+        navigator.vibrate?.([400, 100, 400, 100, 300])
+      } catch {
+        // Feedback is optional and must never affect the scan.
+      }
+      try {
+        const context = audio.current
+        if (context?.state === 'running') {
+          const oscillator = context.createOscillator()
+          const gain = context.createGain()
+          oscillator.frequency.value = 660
+          gain.gain.setValueAtTime(0.025, context.currentTime)
+          gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.1)
+          oscillator.connect(gain).connect(context.destination)
+          oscillator.start()
+          oscillator.stop(context.currentTime + 0.1)
+        }
+      } catch {
+        // Audio may be blocked or unavailable.
+      }
+    }
+    const timer = window.setTimeout(() => setDismissedFeedback(stationReceipt), 1600)
+    return () => window.clearTimeout(timer)
+  }, [accepted, stationReceipt])
   const openSession = useRef('')
   useEffect(() => {
     return () => {
@@ -185,49 +218,31 @@ function Scanner({
       }
     }
   }, [userId])
-  const showStatus = useCallback(
-    (next: Status) => {
-      if (station && stationDate.current !== next.date) {
-        stationDate.current = next.date
-        pending.current = null
-        setRetryAvailable(false)
-        setResult(null)
-      }
-      paired.current = true
-      setInfo(next)
-      setMessage('')
-      if (next.enabled === false) setResult(null)
-      if (!pending.current) sequence.current = Math.max(sequence.current, next.nextSequence)
-    },
-    [station],
-  )
+  const showStatus = useCallback((next: Status) => {
+    setInfo(next)
+    setMessage('')
+    if (!pending.current) sequence.current = Math.max(sequence.current, next.nextSequence)
+  }, [])
   const getStatus = useCallback(async () => {
-    return statusSchema.parse(
-      await request(station ? `${endpoint}/status` : endpoint, undefined, userId),
-    )
-  }, [endpoint, station, userId])
+    return statusSchema.parse(await request(endpoint, undefined, userId))
+  }, [endpoint, userId])
   useEffect(() => {
-    if (pairingRequested || (!station && !session)) return
+    if (station || !session) return
     let cancelled = false
     let checking = false
     const poll = async () => {
-      if (document.hidden || checking || pairingInFlight.current) return
+      if (document.hidden || checking) return
       checking = true
-      const currentPair = pairRevision.current
       try {
         const next = await getStatus()
-        if (!cancelled && currentPair === pairRevision.current) showStatus(next)
+        if (!cancelled) showStatus(next)
       } catch (error) {
-        if (currentPair !== pairRevision.current) return
-        if (station && error instanceof RequestError && error.status === 401 && !paired.current)
-          return
         if (!cancelled) {
           setActive(false)
           if (error instanceof RequestError && [401, 403, 410].includes(error.status)) {
             setInfo(null)
             setResult(null)
             pending.current = null
-            stationDate.current = undefined
             setRetryAvailable(false)
           }
           setMessage(
@@ -246,7 +261,7 @@ function Scanner({
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [station, session, getStatus, showStatus, ar, pairingRequested])
+  }, [station, session, getStatus, showStatus, ar])
   useEffect(() => {
     if (!station || !cameraActive || !('wakeLock' in navigator)) return
     let released = false
@@ -268,9 +283,10 @@ function Scanner({
             )
         })
       })
-      .catch(() =>
-        setMessage(ar ? 'أبقِ الشاشة نشطة أثناء المسح.' : 'Keep the screen awake while scanning.'),
-      )
+      .catch(() => {
+        if (!released)
+          setMessage(ar ? 'أبقِ الشاشة نشطة أثناء المسح.' : 'Keep the screen awake while scanning.')
+      })
     return () => {
       released = true
       void lock?.release()
@@ -281,33 +297,11 @@ function Scanner({
     inFlight.current = true
     try {
       const next = resultSchema.parse(await request(`${endpoint}/scan`, item, userId))
-      if (station && stationDate.current !== item.date) return
       pending.current = null
       setRetryAvailable(false)
       sequence.current = item.sequence + 1
       setResult(next)
-      if (station && isAcceptedScan(next.outcome)) {
-        try {
-          navigator.vibrate?.([400, 100, 400, 100, 300])
-        } catch {
-          // Feedback is optional and must never affect the scan.
-        }
-        try {
-          const context = audio.current
-          if (context?.state === 'running') {
-            const oscillator = context.createOscillator()
-            const gain = context.createGain()
-            oscillator.frequency.value = 660
-            gain.gain.setValueAtTime(0.025, context.currentTime)
-            gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.1)
-            oscillator.connect(gain).connect(context.destination)
-            oscillator.start()
-            oscillator.stop(context.currentTime + 0.1)
-          }
-        } catch {
-          // Audio may be blocked or unavailable.
-        }
-      } else if (!station) vibrateSavedPresent(next.outcome)
+      vibrateSavedPresent(next.outcome)
       // Time is read only after a scan response, never while rendering.
       // oxlint-disable-next-line react/purity
       nextAllowed.current = Date.now() + 1200
@@ -316,24 +310,7 @@ function Scanner({
         if (cardRemoved.current && nextAllowed.current === deadline) setResult(null)
       }, 1200)
       setMessage('')
-    } catch (error) {
-      if (station && stationDate.current !== item.date) return
-      if (station && error instanceof RequestError && error.status === 409) {
-        try {
-          showStatus(await getStatus())
-        } catch {
-          // Keep the original operation available while the station's date is unknown.
-        }
-        if (stationDate.current !== item.date) return
-      }
-      if (station && error instanceof RequestError && error.status === 423) {
-        if (!retry) pending.current = null
-        else setActive(false)
-        setRetryAvailable(retry)
-        setInfo((current) => current && { ...current, enabled: false })
-        setResult(null)
-        return
-      }
+    } catch {
       if (!retry) {
         inFlight.current = false
         return send(item, true)
@@ -350,12 +327,16 @@ function Scanner({
     }
   }
   const scan = (qr: string) => {
+    if (mountedInfo) {
+      if (cameraActive) void mounted.capture(mountedInfo, qr)
+      return
+    }
+    if (station) return
     if (pending.current || inFlight.current || Date.now() < nextAllowed.current) return
     cardRemoved.current = false
     const item = {
       sequence: sequence.current,
       qr,
-      ...(station ? { date: stationDate.current } : {}),
     }
     pending.current = item
     void send(item)
@@ -390,18 +371,13 @@ function Scanner({
     const submitted = magicCode || code.trim()
     if (!submitted || pairingInFlight.current) return
     pairingInFlight.current = true
-    pairRevision.current += 1
     setPairing(true)
     try {
-      const next = statusSchema.parse(
-        await request('/attendance-station/pair', { code: submitted }),
-      )
-      sequence.current = 1
-      stationDate.current = undefined
-      showStatus(next)
+      await mounted.pair(submitted)
       setCode('')
       setMagicCode('')
       setPairingRequested(false)
+      setMessage('')
     } catch {
       setMessage(
         magicCode
@@ -427,6 +403,14 @@ function Scanner({
     }
   }
   async function resume() {
+    if (station) {
+      if (!mountedInfo || paused) return
+      mounted.clearFeedback()
+      setActiveScope(scope)
+      setActive(true)
+      setMessage('')
+      return
+    }
     try {
       showStatus(await getStatus())
       setResult(null)
@@ -451,29 +435,38 @@ function Scanner({
     setResult(null)
     pending.current = null
   }
+  const outcome = station ? stationFeedback?.outcome : result?.outcome
   const text =
-    result?.outcome === 'submitted'
+    outcome === 'queued'
       ? ar
-        ? 'أُرسل للمراجعة'
-        : 'Submitted for review'
-      : result?.outcome === 'saved'
+        ? 'حُفظت على هذا الجهاز. بانتظار الإرسال.'
+        : 'Saved on this device. Waiting to send.'
+      : outcome === 'submitted'
         ? ar
-          ? 'تم تسجيل الحضور'
-          : 'Present saved'
-        : result?.outcome === 'already_present'
+          ? 'أُرسل للمراجعة'
+          : 'Submitted for review'
+        : outcome === 'saved'
           ? ar
-            ? 'الحضور مسجل مسبقاً'
-            : 'Already present'
-          : result?.outcome === 'already_marked'
+            ? 'تم تسجيل الحضور'
+            : 'Present saved'
+          : outcome === 'already_present'
             ? ar
-              ? `الحضور مسجل: ${result.status ?? ''}`
-              : `Attendance already marked: ${result.status ?? ''}`
-            : ar
-              ? 'اطلب المساعدة من المشرف'
-              : 'Ask staff for help'
+              ? 'الحضور مسجل مسبقاً'
+              : 'Already present'
+            : outcome === 'already_marked'
+              ? ar
+                ? `الحضور مسجل: ${result?.status ?? ''}`
+                : `Attendance already marked: ${result?.status ?? ''}`
+              : ar
+                ? 'اطلب المساعدة من المشرف'
+                : 'Ask staff for help'
   const stop = () => {
     setActive(false)
     setResult(null)
+    if (station) {
+      mounted.clearFeedback()
+      setMessage('')
+    }
   }
   const stopLabel = ar ? 'إيقاف' : 'Stop'
   const resumeLabel = ar ? 'تشغيل الكاميرا' : 'Start camera'
@@ -482,8 +475,10 @@ function Scanner({
     <QrCamera
       active
       facing={facing}
+      allowCardChanges={station}
       onCode={scan}
       onClear={() => {
+        if (station) return
         cardRemoved.current = true
         if (Date.now() >= nextAllowed.current && !pending.current) setResult(null)
       }}
@@ -501,8 +496,23 @@ function Scanner({
       }}
     />
   ) : null
-  const accepted = result && isAcceptedScan(result.outcome)
   if (station) {
+    const stationIssue =
+      mounted.issue === 'storage'
+        ? ar
+          ? 'تعذر حفظ المسح على هذا الجهاز. اطلب المساعدة من المشرف.'
+          : 'Device storage unavailable. Ask staff for help.'
+        : mounted.issue === 'conflict' && mounted.waiting
+          ? ar
+            ? 'تعذر إرسال بعض البطاقات. اطلب المساعدة من المشرف.'
+            : 'Could not send scans. Ask staff for help.'
+          : mounted.issue === 'revoked' && !mountedInfo
+            ? ar
+              ? 'انقطع الاقتران. اطلب رابط المحطة الحالي.'
+              : 'Station disconnected. Ask staff for the current station link.'
+            : ''
+    const showReceipt = stationReceipt && stationReceipt !== dismissedFeedback && !stationIssue
+    const count = new Intl.NumberFormat(ar ? 'ar-SY' : 'en')
     return (
       <main id="main-content" className="qr-scanner qr-station" dir={ar ? 'rtl' : 'ltr'}>
         <header className="qr-station-header">
@@ -522,7 +532,7 @@ function Scanner({
             {camera ? (
               <div className="qr-station-camera">
                 {camera}
-                {result && !message && (
+                {showReceipt && (
                   <div
                     className={`qr-station-feedback ${accepted ? 'accepted' : 'problem'}`}
                     aria-hidden="true"
@@ -601,21 +611,43 @@ function Scanner({
                 </form>
               </details>
             )}
-            {cameraActive && !result && (
+            {cameraActive && !mounted.full && !showReceipt && (
               <h2>{ar ? 'اعرض رمز البطاقة أمام الكاميرا' : 'Show your QR code'}</h2>
             )}
             <p
-              className={`qr-station-status ${cameraActive && result && !message ? 'sr-only' : ''}`}
+              className={`qr-station-status ${showReceipt ? 'sr-only' : ''}`}
               role="status"
               aria-live="polite"
             >
               {(paused && (ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused')) ||
-                message ||
-                (result ? text : '')}
+                stationIssue ||
+                (outcome ? text : '') ||
+                message}
             </p>
+            {mounted.waiting > 0 && (
+              <p className="qr-station-context">
+                {ar
+                  ? `عدد البطاقات بانتظار الإرسال: ${count.format(mounted.waiting)}`
+                  : `${count.format(mounted.waiting)} ${mounted.waiting === 1 ? 'scan waiting' : 'scans waiting'} to send`}
+              </p>
+            )}
+            {mounted.full && (
+              <p className="qr-station-context" aria-live="polite">
+                {ar
+                  ? 'قائمة الانتظار ممتلئة. انتظر إرسال البطاقات قبل مسح المزيد.'
+                  : 'Queue full. Wait for scans to send before scanning more.'}
+              </p>
+            )}
+            {mounted.needsReview > 0 && (
+              <p className="qr-station-context">
+                {ar
+                  ? `عدد البطاقات التي تحتاج إلى مراجعة المشرف: ${count.format(mounted.needsReview)}`
+                  : `Scans needing staff follow-up: ${count.format(mounted.needsReview)}`}
+              </p>
+            )}
             {info && !paused && (
               <>
-                {active ? (
+                {cameraActive ? (
                   <ScannerAction icon={Square} label={stopLabel} onClick={stop} />
                 ) : (
                   <>
@@ -650,13 +682,6 @@ function Scanner({
                       {resumeLabel}
                     </button>
                   </>
-                )}
-                {retryAvailable && (
-                  <ScannerAction
-                    icon={RotateCcw}
-                    label={retryLabel}
-                    onClick={() => pending.current && void send(pending.current, true)}
-                  />
                 )}
               </>
             )}

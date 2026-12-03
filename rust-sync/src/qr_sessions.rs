@@ -57,11 +57,12 @@ struct Pair {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Scan {
     sequence: i32,
     qr: String,
     date: Option<String>,
+    pairing_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -264,6 +265,10 @@ fn magic_code(state: &QrState, id: &str, nonce: &str) -> String {
     URL_SAFE_NO_PAD.encode(hmac::sign(&key, message.as_bytes()).as_ref())
 }
 
+fn pairing_id(cookie_digest: &str) -> String {
+    oauth::hash(format!("ashbal:attendance-station:pairing:v1:{cookie_digest}").as_bytes())
+}
+
 async fn issue_link(
     state: &QrState,
     tx: &Transaction<'_>,
@@ -331,16 +336,18 @@ fn add_pairing_details(value: &mut Value, row: &Row, code: String) {
     value["pairingExpiresAt"] = json!(row.get::<_, String>("pair_expiry"));
 }
 
-fn status(row: &Row, mounted: bool) -> Value {
+fn status(row: &Row, station_cookie_digest: Option<&str>) -> Value {
     let mut value = json!({"courseName":row.get::<_, String>("course_name"),"date":row.get::<_, String>("date"),"expiresAt":row.get::<_, String>("expiry"),"nextSequence":row.get::<_, i32>("last_sequence") + 1,"paired":row.get::<_, bool>("paired")});
-    if !mounted {
+    if let Some(digest) = station_cookie_digest {
+        value["pairingId"] = json!(pairing_id(digest));
+    } else {
         value["sessionId"] = json!(row.get::<_, String>("session_id"));
         value["courseId"] = json!(row.get::<_, String>("course"));
     }
     if row.get::<_, String>("mode") == "mounted" {
         value["name"] = json!(row.get::<_, String>("station_name"));
         value["enabled"] = json!(enabled(row));
-        if !mounted {
+        if station_cookie_digest.is_none() {
             value["ended"] = json!(row.get::<_, bool>("ended"));
         }
     }
@@ -494,7 +501,7 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
         .ok_or(StatusCode::FORBIDDEN)?;
     let id: String = row.get(0);
     let row = session(&tx, "q.id=$1::text::uuid", &id, false).await?;
-    let mut value = status(&row, false);
+    let mut value = status(&row, None);
     if let Some(code) = code {
         add_pairing_details(&mut value, &row, code);
         value["magicCode"] = json!(issue_link(state, &tx, &id, &row, false).await?);
@@ -595,9 +602,6 @@ async fn authorize(
     if !row.get::<_, bool>("active_window") && !may_wait {
         return Err(StatusCode::GONE);
     }
-    if access == Access::Scan && !enabled(&row) {
-        return Err(StatusCode::LOCKED);
-    }
     Ok((row, grant, staff_session))
 }
 
@@ -629,7 +633,13 @@ async fn read_status(state: &QrState, key: Credential) -> Reply {
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
     let (row, _, _) = authorize(&tx, &key, Access::Read).await?;
-    let value = status(&row, key.mounted());
+    let value = status(
+        &row,
+        match &key {
+            Credential::Station { digest } => Some(digest),
+            Credential::Staff { .. } => None,
+        },
+    );
     tx.commit().await.map_err(unavailable)?;
     Ok((value, None))
 }
@@ -926,15 +936,17 @@ async fn pair_station(state: &QrState, req: Request) -> Reply {
         if !valid {
             return Err(StatusCode::GONE);
         }
-        if existing_cookie.is_some() && existing_cookie == row.get("cookie_hash") {
-            let value = status(&row, true);
-            tx.commit().await.map_err(unavailable)?;
-            return Ok((value, None));
+        if let Some(digest) = existing_cookie.as_deref() {
+            if row.get::<_, Option<&str>>("cookie_hash") == Some(digest) {
+                let value = status(&row, Some(digest));
+                tx.commit().await.map_err(unavailable)?;
+                return Ok((value, None));
+            }
         }
     }
     tx.execute("UPDATE qr_scan_sessions SET cookie_hash=$2,pair_hash=NULL,pair_expires_at=NULL WHERE id=$1::text::uuid", &[&id,&cookie_digest]).await.map_err(unavailable)?;
     record_activity(&tx, &id, row.get("date"), "connected", None).await?;
-    let mut value = status(&row, true);
+    let mut value = status(&row, Some(&cookie_digest));
     value["paired"] = json!(true);
     tx.commit().await.map_err(unavailable)?;
     let secure = if state.origin.starts_with("https://") {
@@ -993,6 +1005,16 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
     let (row, grant, _) = authorize(&tx, &key, Access::Scan).await?;
+    if let Some(expected) = input.pairing_id {
+        match &key {
+            Credential::Station { digest } if expected == pairing_id(digest) => {}
+            Credential::Station { .. } => return Err(StatusCode::CONFLICT),
+            Credential::Staff { .. } => return Err(StatusCode::BAD_REQUEST),
+        }
+    }
+    if !enabled(&row) {
+        return Err(StatusCode::LOCKED);
+    }
     let last: i32 = row.get("last_sequence");
     let course: String = row.get("course");
     let date: String = row.get("date");
