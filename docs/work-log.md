@@ -3806,3 +3806,9 @@ The owner needed to find course attendees missing printed cards and export only 
 The focused Halaqa suite passed 10 Chromium cases across desktop, phone portrait, and English and Arabic Android landscape. Offline coverage passed. In a separate synthetic renderer run, four A4 pages contained exactly the 32 requested codes, confirmed by decoding every card. Docker Desktop could not start locally. No production roster data or credentials were used, and production delivery was excluded by request.
 
 `bun run verify` and the locked Rust build passed. The OAuth/MCP integration passed with disposable PostgreSQL 17 and Chromium, including the missing-print filter, rejection of an unknown ID before issuance, lookup of an inactive card owner, the PDF attachment, and reuse of the issued token on a second export.
+
+## 2026-12-03 11:38 Asia/Damascus (UTC+03:00) - Label QR station removal
+
+The owner asked for a trash button because the power icon removed a station connection. The station list now uses a trash icon with a localized Delete station label and tooltip. The existing switch pauses and resumes a paired station. The trash button ends the selected connection and removes its row.
+
+`bun run verify` and all 23 QR camera browser cases passed. The English and Arabic synthetic cases checked the 44 px target and tooltip on desktop, 320 px phone portrait, and 800 × 360 Android landscape. They also paused and resumed one station without pairing again, then removed only that station and checked that its device returned to setup. Screenshots are in the local Halaqa report. Railway deployment and live authenticated behavior are pending.
