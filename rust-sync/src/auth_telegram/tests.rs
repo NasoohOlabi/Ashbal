@@ -294,6 +294,17 @@ async fn signed_telegram_route_issues_session_once_for_an_eligible_verified_phon
         StatusCode::UNAUTHORIZED
     );
 
+    db.execute("UPDATE app_accounts SET invitation_requires_setup = false, invitation_request_id = gen_random_uuid() WHERE auth_user_id = $1", &[&user_id]).await.unwrap();
+    db.execute(r#"INSERT INTO neon_auth.account ("accountId", "providerId", "userId") VALUES ($1, 'credential', $1::text::uuid)"#, &[&user_id]).await.unwrap();
+    let proof = attempt(start(&router, &signer, ACTOR + 5).await).await;
+    assert!(share(&router, ACTOR + 5, PHONE, clock()).await);
+    assert_eq!(
+        browser(&router, json!({"action":"finish","attempt":proof}))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
     let proof = attempt(start(&router, &signer, ACTOR + 3).await).await;
     assert!(share(&router, ACTOR + 3, PHONE, clock()).await);
     db.execute("UPDATE app_accounts SET invitation_requires_setup = false, active = false WHERE auth_user_id = $1", &[&user_id]).await.unwrap();

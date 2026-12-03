@@ -2,10 +2,6 @@ import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { NeonAccount } from '../shared/neon'
-import type {
-  invitationProfileInputSchema,
-  invitationSetupInputSchema,
-} from '../shared/invitations'
 import { z } from 'zod'
 import {
   AccessDeniedEvent,
@@ -418,10 +414,7 @@ export function NeonAuth({
     if (!account || account.userId !== userId || account.kind !== 'ready')
       return <WorkspaceLoading message={t('Checking your access…')} />
     const invitation = account.value.invitationProfile
-    const updateInvitation = async (
-      details:
-        z.input<typeof invitationProfileInputSchema> | z.input<typeof invitationSetupInputSchema>,
-    ) => {
+    const updateInvitation: NonNullable<Profile['updateInvitation']> = async (details) => {
       await request('/api/me/invitation-profile', userId, details, false)
       setAccountAttempt((value) => value + 1)
       if (details.newPassword) announceSessionChange()

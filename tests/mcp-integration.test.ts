@@ -97,6 +97,10 @@ afterAll(async () => {
     [invitationRequestId, expiredRequestId],
   )
   for (const { auth_user_id, teacher_id } of invited.rows) {
+    await pool.query(
+      'DELETE FROM neon_auth.verification WHERE value = $1 AND starts_with(identifier, $2)',
+      [auth_user_id, 'wartaq:invitation-link:'],
+    )
     await pool.query('DELETE FROM teachers WHERE id = $1', [teacher_id])
     await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [auth_user_id])
   }
@@ -608,13 +612,12 @@ integration(
       } = invitationResponseSchema.parse(await reveal.json())
       if (!('phone' in message)) throw new Error('Expected a phone invitation')
       expect(message).toMatchObject(person)
-      expect(JSON.stringify(invitation)).not.toContain(message.temporaryPassword)
+      expect(JSON.stringify(invitation)).not.toContain(message.code)
       expect(JSON.stringify(invitation)).not.toContain(message.phone)
-      expect(encrypted).not.toContain(message.temporaryPassword)
+      expect(encrypted).not.toContain(message.code)
       expect(encrypted).not.toContain(message.phone)
-      const invitedSignIn = await browserPost('/api/auth/sign-in/phone', {
-        phone: message.phone,
-        password: message.temporaryPassword,
+      const invitedSignIn = await browserPost('/api/auth/sign-in/invitation', {
+        code: message.code,
       })
       expect(invitedSignIn.status).toBe(200)
       expect((await invite(expiredRequestId)).isError).not.toBe(true)

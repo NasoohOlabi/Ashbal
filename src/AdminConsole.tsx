@@ -1,7 +1,7 @@
 import { courseNameAr, courseNameEn } from './brand/names'
 import { QrCards } from './QrCards'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
-import { InviteAccounts } from './InviteAccounts'
+import { CopyableInvitation, InviteAccounts, type Invitation } from './InviteAccounts'
 import { PhoneNumber } from './PhoneNumber'
 import { TableHeader, TableToolbar } from './DataTable'
 import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
@@ -11,6 +11,7 @@ import {
   ChevronDown,
   Copy,
   KeyRound,
+  Link2,
   Pencil,
   Plus,
   RefreshCw,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { z } from 'zod'
+import { invitationResponseSchema } from '../shared/invitations'
 import {
   accountProfileLabel,
   neonAdminBoardSchema,
@@ -687,11 +689,14 @@ function AccountForm({
   const role = grantDraft.role ?? account.role ?? 'teacher'
   const name = grantDraft.name ?? account.name
   const studentId = grantDraft.studentId ?? account.studentId ?? ''
-  const [reset, setReset] = useState<
-    | { kind: 'idle' | 'pending' | 'failed' }
-    | { kind: 'done'; credentials: z.infer<typeof neonAdminGeneratedPasswordResetResponseSchema> }
+  const [recovery, setRecovery] = useState<
+    | { kind: 'idle' | 'pending' | 'reset-failed' | 'invite-failed' }
+    | { kind: 'reset'; credentials: z.infer<typeof neonAdminGeneratedPasswordResetResponseSchema> }
+    | { kind: 'invited'; invitation: Invitation }
   >({ kind: 'idle' })
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [inviteOpen, setInviteOpen] = useState(false)
+  const [openedAt] = useState(Date.now)
   const resetButton = useRef<HTMLButtonElement>(null)
   const cancelDelete = useRef<HTMLButtonElement>(null)
   const phoneId = useId()
@@ -702,7 +707,13 @@ function AccountForm({
       const date = new Date(account.expiresAt)
       return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
     })()
-  const saving = busy || offline || reset.kind === 'pending'
+  const saving = busy || offline || recovery.kind === 'pending'
+  const mayReissue =
+    account.invited &&
+    account.active &&
+    account.role &&
+    account.verifiedPhone &&
+    (!account.expiresAt || Date.parse(account.expiresAt) > openedAt)
   const saveLabel =
     role === 'teacher'
       ? ar
@@ -712,20 +723,38 @@ function AccountForm({
         ? 'حفظ الحساب'
         : 'Save account'
   const resetLabel = ar ? 'إعادة تعيين كلمة المرور' : 'Reset password'
+  const inviteLabel = ar ? 'إنشاء رابط دعوة جديد' : 'Create a new invitation link'
   const disableLabel = ar ? 'تعطيل الوصول' : 'Disable access'
   const deleteLabel = ar ? 'حذف الحساب' : 'Delete account'
   async function resetPassword() {
-    if (offline) return
-    setReset({ kind: 'pending' })
+    if (saving) return
+    setRecovery({ kind: 'pending' })
     try {
       const credentials = neonAdminGeneratedPasswordResetResponseSchema.parse(
         await request('/api/admin/accounts/reset-password-generated', userId, {
           authUserId: account.authUserId,
         }),
       )
-      setReset({ kind: 'done', credentials })
+      setRecovery({ kind: 'reset', credentials })
     } catch {
-      setReset({ kind: 'failed' })
+      setRecovery({ kind: 'reset-failed' })
+    }
+  }
+  async function reissueInvitation() {
+    if (saving) return
+    setInviteOpen(false)
+    setRecovery({ kind: 'pending' })
+    try {
+      const { invitations } = invitationResponseSchema.parse(
+        await request('/api/admin/accounts/reissue-invitation', userId, {
+          authUserId: account.authUserId,
+        }),
+      )
+      const [invitation] = invitations
+      if (!invitation || invitations.length !== 1) throw new Error('Unexpected response')
+      setRecovery({ kind: 'invited', invitation })
+    } catch {
+      setRecovery({ kind: 'invite-failed' })
     }
   }
   const editor = (
@@ -851,6 +880,44 @@ function AccountForm({
             <input id={phoneId} type="tel" dir="ltr" value={account.verifiedPhone ?? ''} readOnly />
           </div>
           <div className="account-access-actions">
+            {mayReissue && (
+              <AlertDialog.Root open={inviteOpen} onOpenChange={setInviteOpen}>
+                <AlertDialog.Trigger
+                  className="icon-button"
+                  aria-label={inviteLabel}
+                  title={inviteLabel}
+                  disabled={saving}
+                >
+                  <Link2 size={18} aria-hidden="true" />
+                </AlertDialog.Trigger>
+                <AlertDialog.Portal>
+                  <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/55" />
+                  <AlertDialog.Popup className="grade-dialog fixed inset-0 z-50 h-fit rounded-xl">
+                    <AlertDialog.Title className="text-lg font-semibold">
+                      {inviteLabel}
+                    </AlertDialog.Title>
+                    <AlertDialog.Description className="mt-2 break-words">
+                      {ar
+                        ? 'سيُسجَّل خروج صاحب الحساب وتُحذف كلمة مروره ويُلغى رابط الدعوة السابق.'
+                        : 'This signs the account holder out, removes their password and invalidates their previous invitation link.'}
+                    </AlertDialog.Description>
+                    <div className="role-actions mt-4">
+                      <AlertDialog.Close className="secondary min-h-11">
+                        {ar ? 'إلغاء' : 'Cancel'}
+                      </AlertDialog.Close>
+                      <button
+                        type="button"
+                        className="primary min-h-11"
+                        disabled={saving}
+                        onClick={() => void reissueInvitation()}
+                      >
+                        {ar ? 'إنشاء الرابط' : 'Create link'}
+                      </button>
+                    </div>
+                  </AlertDialog.Popup>
+                </AlertDialog.Portal>
+              </AlertDialog.Root>
+            )}
             <button
               ref={resetButton}
               type="button"
@@ -938,12 +1005,30 @@ function AccountForm({
             </AlertDialog.Root>
           </div>
         </div>
-        {reset.kind === 'failed' && (
+        {recovery.kind === 'reset-failed' && (
           <p role="alert">
             {ar
               ? 'تعذر تأكيد إعادة التعيين. قد تكون كلمة المرور قد تغيرت. حاول مجدداً.'
               : 'The reset could not be confirmed. The password may have changed. Try again.'}
           </p>
+        )}
+        {recovery.kind === 'invite-failed' && (
+          <p role="alert">
+            {ar
+              ? 'تعذّر تأكيد إنشاء رابط الدعوة. حاول مجدداً.'
+              : 'The invitation link could not be confirmed. Try again.'}
+          </p>
+        )}
+        {!offline && recovery.kind === 'invited' && (
+          <CopyableInvitation ar={ar} invitation={recovery.invitation}>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setRecovery({ kind: 'idle' })}
+            >
+              {ar ? 'إغلاق' : 'Close'}
+            </button>
+          </CopyableInvitation>
         )}
       </div>
     </details>
@@ -951,13 +1036,13 @@ function AccountForm({
   return (
     <>
       {editor}
-      {!offline && reset.kind === 'done' && (
+      {!offline && recovery.kind === 'reset' && (
         <PasswordResetMessage
           ar={ar}
           name={account.name}
-          credentials={reset.credentials}
+          credentials={recovery.credentials}
           dismiss={() => {
-            setReset({ kind: 'idle' })
+            setRecovery({ kind: 'idle' })
             resetButton.current?.focus()
           }}
         />

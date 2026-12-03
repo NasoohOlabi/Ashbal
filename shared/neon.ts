@@ -260,6 +260,7 @@ export const neonAdminBoardSchema = z.object({
       name: z.string(),
       profileName: z.string().optional(),
       verifiedPhone: z.string().nullable().optional(),
+      invited: z.boolean().optional(),
       role: z.enum(['administrator', 'teacher', 'student']).nullable(),
       active: z.boolean(),
       expiresAt: expiry,

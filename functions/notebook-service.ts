@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { profileUpdateSchema, validProfileUpdate } from '../server/profile'
 import { saveGradeEdit } from '../server/gradeSync'
+import { issueInvitation, revokeInvitation, signInEligibility } from '../server/invitation-links'
 import {
   revokeTelegramGrants,
   rosterGrantBinding,
@@ -13,7 +14,9 @@ import { z } from 'zod'
 import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import {
   invitationRequestSchema,
+  invitationResponseSchema,
   invitationProfileInputSchema,
+  invitationPasswordlessProfileInputSchema,
   invitationProfileSchema,
   invitationSetupInputSchema,
   verifiedPhoneInputSchema,
@@ -245,7 +248,8 @@ async function adminBoard(db: PoolClient) {
   // ponytail: bounded to 1000 accounts; add pagination when that ceiling matters.
   const accounts = (
     await db.query(`SELECT u.id AS "authUserId", u.name AS "profileName", COALESCE(t.name, s.name, u.name, '') AS name,
-    a.verified_phone AS "verifiedPhone", a.role, COALESCE(a.active, false) AS active, a.expires_at AS "expiresAt", a.teacher_id AS "teacherId", a.student_id AS "studentId"
+    a.verified_phone AS "verifiedPhone", (a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL) AS invited,
+    a.role, COALESCE(a.active, false) AS active, a.expires_at AS "expiresAt", a.teacher_id AS "teacherId", a.student_id AS "studentId"
     FROM neon_auth."user" u LEFT JOIN app_accounts a ON a.auth_user_id = u.id::text
     LEFT JOIN teachers t ON t.id = a.teacher_id LEFT JOIN students s ON s.id = a.student_id
     ORDER BY u.id LIMIT 1000`)
@@ -287,16 +291,14 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     const invitations = []
     for (const person of people) {
       const userId = crypto.randomUUID()
-      const temporaryPassword = generateTemporaryPassword()
-      const hash = await hashPassword(temporaryPassword)
       const name = `${person.firstName} ${person.lastName}`
       await db.query(
         'INSERT INTO neon_auth."user" (id, name, email, "emailVerified") VALUES ($1, $2, $3, true)',
         [userId, name, `${userId}@invitation.invalid`],
       )
       await db.query(
-        `INSERT INTO neon_auth.account (id, "accountId", "providerId", "userId", password) VALUES ($1, $2::text, 'credential', $2::text::uuid, $3)`,
-        [crypto.randomUUID(), userId, hash],
+        `INSERT INTO neon_auth.account ("accountId", "providerId", "userId") VALUES ($1::text, 'credential', $1::text::uuid)`,
+        [userId],
       )
       const recordId = crypto.randomUUID()
       if (person.role === 'student') {
@@ -305,7 +307,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
           [recordId, name, person.firstName, person.lastName],
         )
         await db.query(
-          'INSERT INTO app_accounts (auth_user_id, role, student_id, invitation_request_id, verified_phone, invitation_requires_setup) VALUES ($1, $2, $3, $4, $5, true)',
+          'INSERT INTO app_accounts (auth_user_id, role, student_id, invitation_request_id, verified_phone) VALUES ($1, $2, $3, $4, $5)',
           [userId, person.role, recordId, requestId, person.phone],
         )
       } else {
@@ -314,7 +316,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
           [recordId, userId, name],
         )
         await db.query(
-          'INSERT INTO app_accounts (auth_user_id, role, teacher_id, invitation_request_id, verified_phone, invitation_requires_setup) VALUES ($1, $2, $3, $4, $5, true)',
+          'INSERT INTO app_accounts (auth_user_id, role, teacher_id, invitation_request_id, verified_phone) VALUES ($1, $2, $3, $4, $5)',
           [userId, person.role, recordId, requestId, person.phone],
         )
       }
@@ -323,10 +325,46 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
         lastName: person.lastName,
         role: person.role,
         phone: person.phone,
-        temporaryPassword,
+        code: await issueInvitation(db, userId),
       })
     }
     return { invitations }
+  } else if (path === '/api/admin/accounts/reissue-invitation') {
+    const { authUserId } = z.strictObject({ authUserId: z.uuid() }).parse(body)
+    if (authUserId === subject) throw new HttpError(403)
+    const result = await db.query(
+      `SELECT u.name, a.role, a.verified_phone FROM app_accounts a
+       JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+       WHERE a.auth_user_id = $1 AND a.verified_phone IS NOT NULL AND ${signInEligibility}
+         AND (a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL)
+       FOR UPDATE OF a`,
+      [authUserId],
+    )
+    if (!result.rowCount) throw new HttpError(400)
+    const {
+      name,
+      role,
+      verified_phone: phone,
+    } = z
+      .object({ name: z.string(), role: accountRow.shape.role, verified_phone: z.string() })
+      .parse(result.rows[0])
+    const updated = await db.query(
+      `UPDATE neon_auth.account SET password = NULL, "updatedAt" = now()
+       WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1`,
+      [authUserId],
+    )
+    if (updated.rowCount !== 1) throw new HttpError(400)
+    await db.query(
+      'UPDATE app_accounts SET invitation_requires_setup = false WHERE auth_user_id = $1',
+      [authUserId],
+    )
+    await db.query('DELETE FROM neon_auth.session WHERE "userId"::text = $1', [authUserId])
+    await revokeTelegramGrants(db, authUserId)
+    return {
+      invitations: [
+        { firstName: name, lastName: '', role, phone, code: await issueInvitation(db, authUserId) },
+      ],
+    }
   } else if (path === '/api/admin/accounts/verify-phone') {
     const input = verifiedPhoneInputSchema.parse(body)
     if (input.authUserId === subject) throw new HttpError(403)
@@ -341,6 +379,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     if (!updated.rowCount) throw new HttpError(400)
     if (previous.rows[0]?.verified_phone !== input.phone) {
       await db.query('DELETE FROM neon_auth.session WHERE "userId"::text = $1', [input.authUserId])
+      await revokeInvitation(db, input.authUserId)
       await revokeTelegramGrants(db, input.authUserId)
     }
     return adminBoard(db)
@@ -603,6 +642,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     )
     if (updated.rowCount !== 1) throw new HttpError(400)
     await db.query('DELETE FROM neon_auth.session WHERE "userId"::text = $1', [authUserId])
+    await revokeInvitation(db, authUserId)
     await revokeTelegramGrants(db, authUserId)
     if (generated) {
       return { loginIdentifier: verifiedPhone, loginMethod: 'phone', temporaryPassword: password }
@@ -612,6 +652,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     if (authUserId === subject) throw new HttpError(403)
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [authUserId])
     await db.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [authUserId])
+    await revokeInvitation(db, authUserId)
     await revokeTelegramGrants(db, authUserId)
   } else {
     const combined =
@@ -756,6 +797,7 @@ export function createHandler(
         : {}
     const privateResponse =
       path === '/api/admin/accounts/invite' ||
+      path === '/api/admin/accounts/reissue-invitation' ||
       path === '/api/admin/accounts/invite-message' ||
       path === '/api/admin/accounts/reset-password-generated'
     const reply = (body: unknown, status = 200) =>
@@ -791,6 +833,7 @@ export function createHandler(
         '/api/student/attendance',
         '/api/admin',
         '/api/admin/accounts/invite',
+        '/api/admin/accounts/reissue-invitation',
         '/api/admin/accounts/invite-message',
         '/api/admin/accounts/verify-phone',
         '/api/admin/accounts/grant',
@@ -821,6 +864,7 @@ export function createHandler(
         '/api/student/update',
         '/api/me/invitation-profile',
         '/api/admin/accounts/invite',
+        '/api/admin/accounts/reissue-invitation',
         '/api/admin/accounts/invite-message',
         '/api/admin/accounts/verify-phone',
         '/api/admin/accounts/grant',
@@ -850,6 +894,7 @@ export function createHandler(
         '/api/student/update',
         '/api/me/invitation-profile',
         '/api/admin/accounts/invite',
+        '/api/admin/accounts/reissue-invitation',
         '/api/admin/accounts/invite-message',
         '/api/admin/accounts/verify-phone',
         '/api/admin/accounts/grant',
@@ -927,7 +972,9 @@ export function createHandler(
           [
             '/api/me/invitation-profile',
             '/api/admin/accounts/invite',
+            '/api/admin/accounts/reissue-invitation',
             '/api/admin/accounts/verify-phone',
+            '/api/admin/accounts/disable',
             '/api/admin/accounts/reset-password',
             '/api/admin/accounts/reset-password-generated',
           ].includes(path)
@@ -936,7 +983,8 @@ export function createHandler(
         const result = await db.query(
           `SELECT role, teacher_id, student_id, active, expires_at,
             invitation_request_id, invitation_username IS NOT NULL AS "hasLegacyInvitation", verified_phone AS "verifiedPhone", invitation_phone AS phone,
-            invitation_requires_setup AS "requiresSetup"
+            invitation_requires_setup AS "requiresSetup", EXISTS (SELECT 1 FROM neon_auth.account
+              WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1 AND password IS NOT NULL) AS "hasPassword"
            FROM app_accounts WHERE auth_user_id = $1 FOR UPDATE`,
           [subject],
         )
@@ -983,7 +1031,8 @@ export function createHandler(
                 )
           if (!eligible.rowCount) throw new HttpError(403)
           if (!invitationProfile) throw new HttpError(403)
-          if (invitationProfile.requiresSetup && !sessionId) throw new HttpError(403)
+          if ((invitationProfile.requiresSetup || !invitationProfile.hasPassword) && !sessionId)
+            throw new HttpError(403)
           if (sessionId) {
             // A reset or sign-out may revoke this session while the request waits for the lock.
             const session = await db.query(
@@ -993,31 +1042,41 @@ export function createHandler(
             if (!session.rowCount) throw new HttpError(401)
           }
           const body = await readBody(request)
-          const edit = invitationProfile.requiresSetup
-            ? null
-            : invitationProfileInputSchema.parse(body)
-          const newPassword = edit
-            ? edit.newPassword
-            : invitationSetupInputSchema.parse(body).newPassword
           const credential = await db.query(
-            `SELECT password FROM neon_auth.account WHERE "userId"::text = $1 AND "providerId" = 'credential' FOR UPDATE`,
+            `SELECT password FROM neon_auth.account WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1 FOR UPDATE`,
             [subject],
           )
           const password = z.string().nullable().parse(credential.rows[0]?.password)
+          const edit = invitationProfile.requiresSetup
+            ? invitationSetupInputSchema.parse(body)
+            : password
+              ? invitationProfileInputSchema.parse(body)
+              : invitationPasswordlessProfileInputSchema.parse(body)
+          const { newPassword } = edit
           if (
-            !password ||
-            (edit && !(await verifyPassword({ hash: password, password: edit.currentPassword }))) ||
-            (newPassword && (await verifyPassword({ hash: password, password: newPassword })))
+            (invitationProfile.requiresSetup && !password) ||
+            ('currentPassword' in edit &&
+              typeof edit.currentPassword === 'string' &&
+              (!password ||
+                !(await verifyPassword({ hash: password, password: edit.currentPassword })))) ||
+            (password &&
+              newPassword &&
+              (await verifyPassword({ hash: password, password: newPassword })))
           )
             throw new HttpError(400)
           await db.query(
             'UPDATE app_accounts SET invitation_phone = $2, invitation_requires_setup = false WHERE auth_user_id = $1',
-            [subject, edit?.phone ?? invitationProfile.phone],
+            [
+              subject,
+              'phone' in edit && typeof edit.phone === 'string'
+                ? edit.phone
+                : invitationProfile.phone,
+            ],
           )
           if (newPassword) {
             const hash = await hashPassword(newPassword)
             await db.query(
-              `UPDATE neon_auth.account SET password = $2, "updatedAt" = now() WHERE "userId"::text = $1 AND "providerId" = 'credential'`,
+              `UPDATE neon_auth.account SET password = $2, "updatedAt" = now() WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1`,
               [subject, hash],
             )
             await db.query(
@@ -1025,6 +1084,7 @@ export function createHandler(
               [subject, sessionId ?? null],
             )
             await revokeTelegramGrants(db, subject)
+            await revokeInvitation(db, subject)
           }
           await db.query('COMMIT')
           return reply({ saved: true, sessionRevoked: !!newPassword && !sessionId })
@@ -1156,8 +1216,11 @@ export function createHandler(
             const { requestId } = z
               .strictObject({ requestId: z.uuid() })
               .parse(await readBody(request))
-            response = await invitationReceipt.reveal(db, subject, requestId)
-            if (!response) throw new HttpError(404)
+            const receipt = invitationResponseSchema.safeParse(
+              await invitationReceipt.reveal(db, subject, requestId),
+            )
+            if (!receipt.success) throw new HttpError(404)
+            response = receipt.data
           } else if (path === '/api/admin') response = await adminBoard(db)
           else {
             const body = await readBody(request)

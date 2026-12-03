@@ -256,7 +256,7 @@ pub(crate) async fn cancel(
 pub(crate) enum Finish {
     Pending,
     Invalid,
-    Completed(SignInOutcome, String),
+    Completed(SignInOutcome),
 }
 
 pub(crate) async fn finish(
@@ -291,7 +291,7 @@ pub(crate) async fn finish(
     )
     .await?;
     tx.commit().await?;
-    Ok(Finish::Completed(outcome, phone.to_owned()))
+    Ok(Finish::Completed(outcome))
 }
 
 #[cfg(test)]

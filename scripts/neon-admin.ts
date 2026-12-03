@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { phoneSchema } from '../shared/invitations'
 import { neonAdminGrantSchema } from '../shared/neon'
 import { revokeTelegramGrants } from '../shared/telegram-grants'
+import { revokeInvitation } from '../server/invitation-links'
 
 const teacherFields = {
   id: z.uuid().default(() => crypto.randomUUID()),
@@ -128,11 +129,13 @@ async function grant(client: PoolClient, raw: unknown, requestedId: string = cry
   await revokeTelegramGrants(client, authUserId)
 }
 async function setSignInPhone(client: PoolClient, authUserId: string, phone: string) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))")
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [authUserId])
   const account = await client.query(
     `SELECT a.verified_phone FROM app_accounts a WHERE a.auth_user_id = $1 AND EXISTS (
       SELECT 1 FROM neon_auth.account c WHERE c."userId"::text = $1
-        AND c."providerId" = 'credential' AND c.password IS NOT NULL
+        AND c."providerId" = 'credential'
+        AND (c.password IS NOT NULL OR a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL)
     ) FOR UPDATE`,
     [authUserId],
   )
@@ -150,6 +153,7 @@ async function setSignInPhone(client: PoolClient, authUserId: string, phone: str
   )
   if (previous.verified_phone !== phone) {
     await client.query('DELETE FROM neon_auth.session WHERE "userId"::text = $1', [authUserId])
+    await revokeInvitation(client, authUserId)
     await revokeTelegramGrants(client, authUserId)
   }
 }
@@ -228,12 +232,14 @@ async function main() {
     } else if (command === 'account' && args[0] === 'disable' && args.length === 2) {
       const id = z.string().trim().min(1).max(200).parse(args[1])
       await transaction(pool, async (client) => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))")
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id])
         const result = await client.query(
           'UPDATE app_accounts SET active = false WHERE auth_user_id = $1',
           [id],
         )
         if (!result.rowCount) throw new Error('Account not found')
+        await revokeInvitation(client, id)
         await revokeTelegramGrants(client, id)
       })
       console.log('Account disabled')
