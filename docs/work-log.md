@@ -3746,3 +3746,5 @@ All 29 focused Chromium cases passed, including desktop, 320 × 720 portrait and
 The owner reported that the fifth date dropped below the chart on a phone. The date bars now narrow to share one row. Month and day labels fit tighter slots, and dense histories space out the visible labels while retaining each full date and count for screen readers and hover.
 
 The five-date regression reproduced two rows before the fix. All 22 focused browser cases passed afterward, including 320 px portrait, desktop, and 800 × 360 Android landscape in English and Arabic. Synthetic screenshots are saved in the Halaqa report. The delivery PR tracks the release checks and Railway verification.
+
+A 30-date Arabic check at 360 px exposed an edge label extending past the card. Visible dates now center above the space for each bar. The 30-date check and all 22 focused cases passed again.

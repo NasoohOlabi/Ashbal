@@ -111,7 +111,7 @@ function TrendRow({
               dir="ltr"
               className={
                 day.showLabel
-                  ? 'summary-trend-label mt-2 block text-xs whitespace-nowrap tabular-nums'
+                  ? 'summary-trend-label mt-2 flex justify-center text-xs whitespace-nowrap tabular-nums'
                   : 'sr-only'
               }
             >
