@@ -93,6 +93,8 @@ pub(crate) async fn load_with_lock(
                   floor(extract(epoch from expires_at) * 1000)::bigint AS expires_ms,
                   invitation_username IS NOT NULL OR invitation_request_id IS NOT NULL AS invited,
                   verified_phone, invitation_phone, invitation_requires_setup,
+                  EXISTS (SELECT 1 FROM neon_auth.account c WHERE c."userId"::text = $1
+                    AND c."accountId" = $1 AND c."providerId" = 'credential' AND c.password IS NOT NULL) AS has_password,
                   to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiry
            FROM app_accounts WHERE auth_user_id = $1 FOR UPDATE"#
                 .replace(" FOR UPDATE", if lock { " FOR UPDATE" } else { "" }),
@@ -113,6 +115,7 @@ pub(crate) async fn load_with_lock(
             "verifiedPhone": account.get::<_, Option<String>>("verified_phone"),
             "phone": account.get::<_, Option<String>>("invitation_phone"),
             "requiresSetup": setup,
+            "hasPassword": account.get::<_, bool>("has_password"),
         })
     });
     let (id, name, group, can_read, can_write, can_upload_fingerprints, expires_at) = if role

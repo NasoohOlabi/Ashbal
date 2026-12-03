@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page, type TestInfo } from '@playwrigh
 import { makeEvent } from '../shared/ledger'
 import { clickAccountAction } from './profileActions'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+import { syntheticInvitation } from './inviteRecipient'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -24,6 +25,33 @@ async function touchTarget(control: Locator, minimum = 44) {
 
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
+
+  test(
+    `invitation and password creation fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const invite = syntheticInvitation()
+      await invite.mock(page)
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.goto(invite.href)
+      await expect(page.locator('.dashboard-actions')).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
+      await capture(page, testInfo, `invited-notebook-${language}`)
+      await clickAccountAction(page, ar ? 'إعدادات الملف الشخصي' : 'Profile settings')
+      const password = page.getByLabel(ar ? 'إنشاء كلمة مرور' : 'Create password')
+      const save = page.getByRole('button', { name: ar ? 'حفظ البيانات' : 'Save details' })
+      await password.fill('new-synthetic-password')
+      await save.scrollIntoViewIfNeeded()
+      await touchTarget(save)
+      await capture(page, testInfo, `invited-profile-password-${language}`)
+      await save.tap()
+      await expect(page.getByLabel(ar ? 'كلمة المرور الحالية' : 'Current password')).toBeVisible()
+      expect(invite.submissions()).toBe(1)
+    },
+  )
 
   test(
     `public homepage and sign-in fit Android landscape in ${language}`,

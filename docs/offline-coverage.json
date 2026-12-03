@@ -9,6 +9,7 @@
     "benchmark": ["fresh-sign-in", "account-settings", "own-profile"],
     "cases": [
       "account-switching.spec.ts :: account chooser preserves the current session on failed login and cancel",
+      "invite-profile.spec.ts :: one invitation click opens the notebook and the profile can create a password",
       "invite-profile.spec.ts :: invited teacher completes setup and edits contact details without a birthday",
       "invite-profile.spec.ts :: invited student completes setup and edits contact details without a birthday",
       "invite-profile.spec.ts :: phone sign-in is available in Arabic"
@@ -46,6 +47,7 @@
     ],
     "benchmark": ["own-profile", "account-settings"],
     "cases": [
+      "invitations.spec.ts :: administrator confirms a new invitation link for an existing invited account",
       "invitations.spec.ts :: administrator creates one invitation and can safely retry it",
       "invitations.spec.ts :: student invitations request the missing name details before creating an account",
       "profile.spec.ts :: administrator can update their own profile and preferences",
