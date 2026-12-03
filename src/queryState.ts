@@ -256,11 +256,9 @@ export function useCoursePreference(
     accountId ? readCoursePreference(accountId) : '',
   )
   const personalDefault = courses.some((entry) => entry.id === savedCourse) ? savedCourse : ''
-  // An online entry waits for the server before using a global choice from a cached roster.
-  const globalDefault = defaultsReady
-    ? (courses.find((entry) => entry.open && entry.globalDefault)?.id ?? '')
-    : ''
-  const defaultCourse = personalDefault || globalDefault
+  const globalDefault = courses.find((entry) => entry.open && entry.globalDefault)?.id ?? ''
+  // Cached views can render immediately, but the URL must wait for the confirmed global choice.
+  const defaultCourse = personalDefault || (defaultsReady ? globalDefault : '')
   const pointsCourse =
     view === 'points' && courseScope !== 'all'
       ? ((courses.find((entry) => entry.id === course) ?? courses.find((entry) => entry.open))
@@ -294,11 +292,12 @@ export function useCoursePreference(
       }
     }
     setSavedCourse(course)
-    const scope = course || globalDefault || 'none'
+    const scope = course || (defaultsReady ? globalDefault || 'none' : '')
     if (view === 'notebook' && courseParam !== scope) setQuery({ course: scope, student: '' }, true)
   }
   return {
     ready: !applyDefault && !invalidCourse && (!implicit || !!personalDefault || defaultsReady),
+    entryCourse: implicit ? personalDefault || globalDefault : '',
     defaultCourse,
     personalDefault,
     chooseDefault,

@@ -37,9 +37,10 @@ export function StudentAttendance({
     courses,
     query,
   )
-  const course = courses.find((entry) => entry.id === query.course)
+  const courseId = query.course || preference.entryCourse
+  const course = courses.find((entry) => entry.id === courseId)
   const attendance = (data?.attendance ?? [])
-    .filter((item) => !data?.courses || !query.course || item.courseId === query.course)
+    .filter((item) => !data?.courses || !courseId || item.courseId === courseId)
     .sort((a, b) => b.date.localeCompare(a.date))
   const attendanceTable = useDataTable('portal-attendance', attendance, [
     {
@@ -66,7 +67,7 @@ export function StudentAttendance({
             : undefined
         }
         courseName={course?.name}
-        currentCourse={query.courseScope}
+        currentCourse={courseId || query.courseScope}
         personalDefault={preference.personalDefault}
         chooseDefault={preference.chooseDefault}
         offline={!!cached}
@@ -78,7 +79,7 @@ export function StudentAttendance({
           title={ar ? 'حضوري' : 'My attendance'}
           actions={
             <TableToolbar
-              model={preference.ready && attendance.length ? attendanceTable : undefined}
+              model={attendance.length ? attendanceTable : undefined}
               actions={
                 <button
                   className="icon-button"
@@ -117,7 +118,7 @@ export function StudentAttendance({
           <p>{ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}</p>
         )}
         {error && <p role="alert">{errorMessage(error)}</p>}
-        {data && preference.ready && (
+        {data && (
           <section className="panel">
             {!attendance.some((item) => item.date === today()) && (
               <p>
