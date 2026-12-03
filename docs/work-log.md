@@ -3839,8 +3839,16 @@ The owner asked to approve or reject station records individually or in bulk. Mo
 
 Both parity tests passed on disposable PostgreSQL 17. They covered owner-only access, repeat scans, concurrent approval retries, manual absence preservation and the bulk cutoff. Migration 041 applied twice, and 56 Rust tests passed. The first Halaqa run identified a short Arabic touch target. The corrected controls passed all eight focused bilingual cases with synthetic desktop, phone and Android landscape evidence under `.artifacts/verification/station-review-ui-final`. The offline audit mapped 211 cases. Railway still needs private migrations 040 and 041. The authorization prompt timed out, so production and physical-camera checks remain pending.
 
+## 2026-12-03 18:11 Asia/Damascus (UTC+03:00) - Collapse empty Dawn attendance stops
+
+The owner asked to collapse the empty box on dates where no students were lost. The homepage retains each date and attendance total and collapses earlier stops when no held dots remain. The active stop keeps its full grid. In portrait, following stops and their dots move up to close the gap.
+
+The homepage and Android landscape suites passed 41 Chromium cases across desktop, phone portrait and English and Arabic Android landscape. They covered playback, compact spacing, held and returning dots, administrator details and video download. Synthetic screenshots are in the `dawn-compact-final` Halaqa report. Railway deployment and live verification are pending.
+
 ## 2026-12-03 18:14 Asia/Damascus (UTC+03:00) - Redesign the attendance station
 
 The owner chose draft C. The station opens with an inactive viewfinder and a setup panel. It offers Front and Rear once the device pairs, and again after the camera stops. The screen only prompts students to show a card while scanning. Reusable links, manual setup codes and the station's review receipt still work.
 
 `bun run verify` and 41 focused Halaqa browser cases passed with synthetic fixtures in English and Arabic on desktop, 320px phone portrait, and 800 × 360 Android landscape. Six station journeys passed again after keeping the session date together and increasing the setup toggle to 44px. Synthetic setup, paired and scanning captures are in `.artifacts/verification/mounted-station-c-final`. Hosted checks, Railway deployment and physical-camera verification remain pending.
+
+The local release gate passed on `6ba5711` with 433 browser cases and 157 offline cases passing. Fifteen cases were skipped across the two suites. Merging the later Dawn homepage update required retaining both work-log entries.
