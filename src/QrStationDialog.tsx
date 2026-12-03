@@ -51,7 +51,7 @@ function StationDialog({
           className="qr-station-dialog fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-[min(94vw,28rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-auto rounded-xl p-4 shadow-xl"
           dir={ar ? 'rtl' : 'ltr'}
         >
-          <div className="flex items-start justify-between gap-2">
+          <div className="sticky top-0 z-10 -mx-4 -mt-4 flex items-start justify-between gap-2 bg-inherit px-4 pt-4 pb-2">
             <div className="min-w-0">
               <Dialog.Title className="text-xl font-semibold">{label}</Dialog.Title>
               <Dialog.Description className="break-all">

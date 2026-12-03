@@ -627,11 +627,13 @@ for (const language of ['en', 'ar']) {
           .locator('time')
           .evaluateAll((times) => times.map((time) => time.getAttribute('datetime')))
         expect(timestamps).toEqual(first.activity.map(({ at }) => at))
+        const closeActivity = activity.getByRole('button', { name: ar ? 'إغلاق' : 'Close' })
+        await expect(closeActivity).toBeInViewport()
         await testInfo.attach(`station-activity-${language}`, {
           body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
           contentType: 'image/png',
         })
-        await page.keyboard.press('Escape')
+        await closeActivity.click()
         await expect(activity).toBeHidden()
 
         await linkButton.click()
