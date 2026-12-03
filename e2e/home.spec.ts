@@ -532,6 +532,59 @@ test('reduced motion steps the attendance journey without automatic playback', a
   await expect(losses).toHaveText(['Lost 2', 'Lost 2'])
 })
 
+test('attendance journey ranks each date by days attended so far', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({
+      json: {
+        dates: [...dawnJourney.dates, '2026-11-09', '2026-11-10'],
+        patterns: { '11111': 4, '10101': 5, '00011': 2, '00001': 2 },
+      },
+    }),
+  )
+  await page.goto('/')
+  const card = page.locator(journeySelector)
+  const next = card.getByRole('button', { name: 'Next attendance date' })
+  for (let day = 1; day < 5; day++) await next.click()
+
+  const present = card.locator('[data-journey-dot][data-stop="4"]')
+  const languageSwitch = page.getByRole('group', { name: 'Language / اللغة' })
+  for (const language of ['English', 'العربية']) {
+    const ar = language === 'العربية'
+    if (ar) await languageSwitch.getByRole('button', { name: language, exact: true }).click()
+    for (const viewport of [
+      { width: 1440, height: 1040 },
+      { width: 320, height: 720 },
+      { width: 800, height: 360 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await expect(card.locator('svg[data-journey-orientation]')).toHaveAttribute(
+        'data-journey-orientation',
+        viewport.width === 320 ? 'vertical' : 'horizontal',
+      )
+      const positions = await present.evaluateAll((dots) =>
+        dots.map((dot) => {
+          if (!(dot instanceof SVGGraphicsElement)) throw new Error('Expected an SVG dot')
+          const { e: x, f: y } = dot.transform.baseVal.getItem(0).matrix
+          return { x, y, status: dot.getAttribute('data-status') }
+        }),
+      )
+      const ordered = positions.sort((a, b) => a.y - b.y || (ar ? b.x - a.x : a.x - b.x))
+      expect(ordered.map(({ status }) => status)).toEqual([
+        ...Array.from({ length: 4 }, () => 'streak'),
+        ...Array.from({ length: 5 }, () => 'returned'),
+        'repeat',
+        'repeat',
+        'first',
+        'first',
+      ])
+      await card.screenshot({
+        path: testInfo.outputPath(`journey-rank-${ar ? 'ar' : 'en'}-${viewport.width}.png`),
+      })
+    }
+  }
+})
+
 test('signed-in homepage uses the same anonymous attendance journey', async ({ page, context }) => {
   await mockSyntheticNotebook(page, { role: 'teacher' })
   await context.addCookies([
