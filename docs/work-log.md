@@ -3806,3 +3806,11 @@ The owner needed to find course attendees missing printed cards and export only 
 The focused Halaqa suite passed 10 Chromium cases across desktop, phone portrait, and English and Arabic Android landscape. Offline coverage passed. In a separate synthetic renderer run, four A4 pages contained exactly the 32 requested codes, confirmed by decoding every card. Docker Desktop could not start locally. No production roster data or credentials were used, and production delivery was excluded by request.
 
 `bun run verify` and the locked Rust build passed. The OAuth/MCP integration passed with disposable PostgreSQL 17 and Chromium, including the missing-print filter, rejection of an unknown ID before issuance, lookup of an inactive card owner, the PDF attachment, and reuse of the issued token on a second export.
+
+## 2026-12-03 11:58 Asia/Damascus (UTC+03:00) - Download QR card batches without gutters
+
+The owner asked for shared cut lines and a downloadable batch PDF in MCP. The website identifies edge-to-edge sheets when bleed is off and shows when an explicit bleed choice adds space. The official MCP export uses the same zero-bleed layout. Ten 85.6 × 53.98 mm cards fit on a full A4 sheet.
+
+MCP includes a private browser download link alongside the PDF attachment. The link expires after five minutes and checks the exporting administrator's current access. Receipts stay in bounded web-process memory and expire on restart or eviction. A fresh export makes another download available.
+
+The 10 focused Halaqa Chromium cases passed across desktop, 320 px portrait, and English and Arabic Android landscape. The production renderer generated a synthetic 32-card PDF on four A4 sheets. All QR codes decoded and the card positions matched the finished dimensions. The locked Rust 1.93 build and the OAuth integration passed against disposable PostgreSQL 17 and Chromium. The two-student batch returned the same bytes via the link and embedded attachment. The checks covered another session for the same administrator, anonymous and other-administrator denial, role withdrawal and revoked OAuth access. Bun verification passed with 170 tests, and all 209 offline coverage mappings passed. The delivery PR tracks the full hosted browser suite, Railway deployment and live download.

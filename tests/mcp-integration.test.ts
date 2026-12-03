@@ -16,6 +16,7 @@ const password = randomBytes(32).toString('base64url')
 const teacherId = crypto.randomUUID()
 const studentId = crypto.randomUUID()
 const peerId = crypto.randomUUID()
+const qrBatchPeerId = crypto.randomUUID()
 const courseId = crypto.randomUUID()
 const enrollmentId = crypto.randomUUID()
 const invitationRequestId = crypto.randomUUID()
@@ -32,7 +33,7 @@ const continuation = z.object({ url: z.string() })
 const studentFlagTools = ['list_student_flags', 'set_student_flag', 'clear_student_flag']
 const qrCardTools = ['list_qr_card_status', 'lookup_student_by_qr', 'export_qr_cards']
 
-async function checkQrCards(client: Client, pool: Pool) {
+async function checkQrCards(client: Client, pool: Pool, origin: string, cookie: string) {
   const call = (name: string, args: Record<string, unknown>) =>
     client.callTool({ name, arguments: args })
   expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(
@@ -99,24 +100,56 @@ async function checkQrCards(client: Client, pool: Pool) {
   })
 
   if (!process.env.TEST_MCP_QR_PDF) return
+  await pool.query("INSERT INTO students (id, name) VALUES ($1, 'QR batch fixture')", [
+    qrBatchPeerId,
+  ])
+  const studentIds = [studentId, qrBatchPeerId]
   const exportOnce = async () => {
-    const reply = await call('export_qr_cards', { studentIds: [studentId] })
+    const reply = await call('export_qr_cards', { studentIds })
     expect(reply.isError).not.toBe(true)
-    const { cards } = z
-      .object({ cards: z.array(z.object({ studentId: z.string(), qrPayload: z.string() })) })
+    const { cards, downloadUrl } = z
+      .object({
+        cards: z.array(z.object({ studentId: z.string(), qrPayload: z.string() })),
+        downloadUrl: z.url(),
+      })
       .parse(reply.structuredContent)
-    expect(cards.map((card) => card.studentId)).toEqual([studentId])
-    const resource = z
-      .object({ resource: z.object({ mimeType: z.literal('application/pdf'), blob: z.string() }) })
-      .parse(z.array(z.unknown()).parse(reply.content)[1]).resource
-    const pdf = Buffer.from(resource.blob, 'base64').toString('latin1')
+    expect(cards.map((card) => card.studentId)).toEqual(studentIds)
+    const url = new URL(downloadUrl)
+    expect(url.origin).toBe(origin)
+    expect(url.pathname).toMatch(/^\/mcp\/qr-cards\/[A-Za-z0-9_-]{22}$/)
+    expect(url.search + url.hash).toBe('')
+    const [, { resource }, textLink, link] = z
+      .tuple([
+        z.unknown(),
+        z.object({
+          resource: z.object({ mimeType: z.literal('application/pdf'), blob: z.string() }),
+        }),
+        z.object({ type: z.literal('text'), text: z.string() }),
+        z.object({ type: z.literal('resource_link'), uri: z.url(), name: z.string() }),
+      ])
+      .parse(reply.content)
+    expect(textLink.text).toBe(`[Download QR card PDF](${downloadUrl})`)
+    expect(link).toMatchObject({ uri: downloadUrl, name: 'ashbal-qr-cards.pdf' })
+    const bytes = Buffer.from(resource.blob, 'base64')
+    const pdf = bytes.toString('latin1')
     expect(pdf.startsWith('%PDF-')).toBe(true)
-    expect(pdf.match(/\/Subtype \/Image\b/g)).toHaveLength(1)
-    return cards[0].qrPayload
+    expect(pdf.match(/\/Subtype \/Image\b/g)).toHaveLength(studentIds.length)
+    const anonymous = await fetch(url)
+    expect(anonymous.status).toBe(401)
+    expect(anonymous.headers.get('cache-control')).toBe('private, no-store')
+    const signedIn = await fetch(url, { headers: { cookie } })
+    expect(signedIn.status).toBe(200)
+    expect(signedIn.headers.get('cache-control')).toBe('private, no-store')
+    expect(signedIn.headers.get('content-type')).toBe('application/pdf')
+    expect(signedIn.headers.get('content-disposition')).toBe(
+      'attachment; filename="ashbal-qr-cards.pdf"',
+    )
+    expect(Buffer.from(await signedIn.arrayBuffer()).equals(bytes)).toBe(true)
+    return { payload: cards[0].qrPayload, downloadUrl }
   }
-  const payload = await exportOnce()
+  const { payload, downloadUrl } = await exportOnce()
   expect(payload).toMatch(/^ABQ1\.[A-Za-z0-9_-]{22}$/)
-  expect(await exportOnce()).toBe(payload)
+  expect((await exportOnce()).payload).toBe(payload)
   expect(await list()).toMatchObject({
     students: [{ studentId, hasQrToken: true, cardPrinted: false }],
   })
@@ -126,6 +159,7 @@ async function checkQrCards(client: Client, pool: Pool) {
   const lookup = await call('lookup_student_by_qr', { qrPayload: payload })
   expect(lookup.isError).not.toBe(true)
   expect(JSON.stringify(lookup.content)).toContain(studentId)
+  return downloadUrl
 }
 
 async function checkStudentFlags(client: Client) {
@@ -208,7 +242,11 @@ afterAll(async () => {
   if (peerUserId) await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [peerUserId])
   if (peerUserId) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [peerUserId])
   await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [userId])
-  await pool.query('DELETE FROM students WHERE id IN ($1, $2)', [studentId, peerId])
+  await pool.query('DELETE FROM students WHERE id IN ($1, $2, $3)', [
+    studentId,
+    peerId,
+    qrBatchPeerId,
+  ])
   await pool.query('DELETE FROM groups WHERE teacher_id IN ($1, $2)', [teacherId, peerTeacherId])
   await pool.query('DELETE FROM teachers WHERE id IN ($1, $2)', [teacherId, peerTeacherId])
   if (userId) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [userId])
@@ -231,6 +269,7 @@ integration(
     server = await startIntegrationServer(databaseUrl)
     const { origin } = server
     const resource = `${origin}/mcp`
+    let qrDownloadUrl: string | undefined
     function browserPost(path: string, body: unknown, cookie?: string, expectedUser?: string) {
       return fetch(new URL(path, origin), {
         method: 'POST',
@@ -417,11 +456,12 @@ integration(
       expect(
         JSON.stringify((await client.callTool({ name: 'complete_invitation_setup' })).content),
       ).toContain(origin + '/?page=app')
+      const updatedPassword = randomBytes(32).toString('base64url')
       expect(
         (
           await browserPost(
             '/api/me/invitation-profile',
-            { newPassword: randomBytes(32).toString('base64url') },
+            { newPassword: updatedPassword },
             cookie,
             userId,
           )
@@ -529,7 +569,35 @@ integration(
       if (process.env.TEST_RUST_WEB_BINARY) {
         await pool.query('UPDATE students SET active = false WHERE id = $1', [peerId])
         await checkStudentFlags(client)
-        await checkQrCards(client, pool)
+        const downloadSignin = await browserPost('/api/auth/sign-in/phone', {
+          phone,
+          password: updatedPassword,
+        })
+        expect(downloadSignin.status).toBe(200)
+        const downloadCookie = sessionCookie(downloadSignin)
+        expect(downloadCookie).not.toBe(cookie)
+        qrDownloadUrl = await checkQrCards(client, pool, origin, downloadCookie)
+        expect((await browserPost('/api/auth/sign-out', {}, downloadCookie, userId)).status).toBe(
+          200,
+        )
+        if (qrDownloadUrl) {
+          expect((await fetch(qrDownloadUrl, { headers: { cookie } })).status).toBe(200)
+          const accessTokenHash = createHash('sha256')
+            .update(grant.access_token)
+            .digest('base64url')
+          await pool.query(
+            'UPDATE neon_auth."oauthAccessToken" SET revoked = now() WHERE token = $1',
+            [accessTokenHash],
+          )
+          try {
+            expect((await fetch(qrDownloadUrl, { headers: { cookie } })).status).toBe(404)
+          } finally {
+            await pool.query(
+              'UPDATE neon_auth."oauthAccessToken" SET revoked = NULL WHERE token = $1',
+              [accessTokenHash],
+            )
+          }
+        }
       }
       const report = await client.callTool({
         name: 'export_course_report',
@@ -677,6 +745,8 @@ integration(
       expect(peerSignup.status).toBe(200)
       const peerCookie = sessionCookie(peerSignup)
       expect((await browserPost(revealPath, inviteId, peerCookie, peerUserId)).status).toBe(404)
+      if (qrDownloadUrl)
+        expect((await fetch(qrDownloadUrl, { headers: { cookie: peerCookie } })).status).toBe(404)
       const changePhone = await client.callTool({
         name: 'verify_account_phone',
         arguments: {
@@ -687,6 +757,8 @@ integration(
       expect((await browserPost(revealPath, inviteId, peerCookie, peerUserId)).status).toBe(401)
       await pool.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [userId])
       expect((await browserPost(revealPath, inviteId, cookie, userId)).status).toBe(403)
+      if (qrDownloadUrl)
+        expect((await fetch(qrDownloadUrl, { headers: { cookie } })).status).toBe(403)
       await pool.query('UPDATE app_accounts SET active = true WHERE auth_user_id = $1', [userId])
 
       const encrypted = z
@@ -836,6 +908,8 @@ integration(
     expect((await rpc(boundHeaders)).status).toBe(200)
     expect((await rpc(boundHeaders)).status).toBe(401)
     expect((await browserPost('/api/auth/sign-out', {}, cookie, userId)).status).toBe(200)
+    if (qrDownloadUrl)
+      expect((await fetch(qrDownloadUrl, { headers: { cookie } })).status).toBe(401)
     expect(
       (
         await rpc({

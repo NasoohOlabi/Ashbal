@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use tokio_postgres::{GenericClient, Row};
 use url::form_urlencoded;
 
+#[derive(Clone)]
 pub(crate) struct Grant {
     pub(crate) user_id: String,
     pub(crate) scopes: Vec<String>,

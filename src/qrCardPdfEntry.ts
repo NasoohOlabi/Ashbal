@@ -28,7 +28,7 @@ async function render() {
   )
   const blob = await createQrCardPdf({
     cards,
-    print: { ...defaultQrCardPrintSettings, size: 'wallet', bleed: 2 },
+    print: { ...defaultQrCardPrintSettings, size: 'wallet' },
     ar,
     logoSource: qrPdfLogo,
   })
