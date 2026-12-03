@@ -3853,6 +3853,12 @@ The owner chose draft C. The station opens with an inactive viewfinder and a set
 
 The local release gate passed on `6ba5711` with 433 browser cases and 157 offline cases passing. Fifteen cases were skipped across the two suites. Merging the later Dawn homepage update required retaining both work-log entries.
 
+## 2026-12-03 22:51 Asia/Damascus (UTC+03:00) - Explain Ashbal's architecture in the README
+
+The owner asked for a shareable repository introduction that explains how nonprofit hosting costs shaped the project. The README now leads with the course and the Rust decision, then explains Socket.IO change signals, offline saves, event history, role checks and Telegram. It illustrates administrator MCP batch work with the QR card workflow and links to the early local Rust and Bun comparison.
+
+GitHub rendered the Markdown with the bilingual heading and course mark. All 21 README targets were checked, including the three public links. `bun run verify` passed with 170 tests and 18 skips. The first release run passed 430 browser cases. The push hook replaced the verification build during that run, and the three affected mobile cases passed twice after the build was restored. The offline suite passed 157 cases and the security checks passed. The delivery PR tracks hosted validation and Railway rollout. The benchmark figures describe a local pilot.
+
 ## 2026-12-03 22:54 Asia/Damascus (UTC+03:00) - Keep mounted QR stations scanning through outages
 
 The owner needs four self-check-in stations for the same account on a flaky H+ connection. An already paired station now saves scans to IndexedDB before showing a local receipt. It restores the queue after an offline reload and sends in order with the same sequence on retry. Revocation, a replacement pairing or a new date keeps stale scans out of the server queue and displays a count for manual follow-up. A confirmed pause preserves pending scans for the same date and pairing.
