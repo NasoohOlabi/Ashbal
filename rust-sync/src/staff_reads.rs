@@ -1,6 +1,7 @@
 use crate::access::Grant;
 use crate::ledger::{
     InvalidData, VISIBLE_LEDGER_EVENT, decode_event, iso_datetime, js_trim, valid_uuid,
+    write_notebook_event,
 };
 use futures_util::TryStreamExt;
 use serde_json::{Value, json};
@@ -61,8 +62,8 @@ pub(crate) async fn snapshot(
     };
     for (name, shape, sql) in snapshot_queries(grant, include_inactive, true) {
         let mut values = Vec::new();
-        read_rows(tx, &sql, params, shape, |value| {
-            values.push(value);
+        read_rows(tx, &sql, params, |row| {
+            values.push(read_value(row, shape)?);
             Ok(())
         })
         .await?;
@@ -83,28 +84,29 @@ async fn read_rows(
     tx: &Transaction<'_>,
     sql: &str,
     params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
-    shape: Shape,
-    mut read: impl FnMut(Value) -> Result<(), Error> + Send,
+    mut read: impl FnMut(&Row) -> Result<(), Error> + Send,
 ) -> Result<(), Error> {
     let rows = tx.query_raw(sql, params.iter().copied()).await?;
     futures_util::pin_mut!(rows);
     while let Some(row) = rows.try_next().await? {
-        let mut value = if matches!(shape, Shape::Event) {
-            decode_event(&row)?
-        } else {
-            object(&row)
-        };
-        match shape {
-            Shape::Student => snapshot_shapes(std::slice::from_mut(&mut value), &mut [], &mut [])?,
-            Shape::Course => snapshot_shapes(&mut [], std::slice::from_mut(&mut value), &mut [])?,
-            Shape::Enrollment => {
-                snapshot_shapes(&mut [], &mut [], std::slice::from_mut(&mut value))?
-            }
-            Shape::Event => {}
-        }
-        read(value)?;
+        read(&row)?;
     }
     Ok(())
+}
+
+fn read_value(row: &Row, shape: Shape) -> Result<Value, Error> {
+    let mut value = if matches!(shape, Shape::Event) {
+        decode_event(row)?
+    } else {
+        object(row)
+    };
+    match shape {
+        Shape::Student => snapshot_shapes(std::slice::from_mut(&mut value), &mut [], &mut [])?,
+        Shape::Course => snapshot_shapes(&mut [], std::slice::from_mut(&mut value), &mut [])?,
+        Shape::Enrollment => snapshot_shapes(&mut [], &mut [], std::slice::from_mut(&mut value))?,
+        Shape::Event => {}
+    }
+    Ok(value)
 }
 
 async fn encode_snapshot(
@@ -134,12 +136,16 @@ async fn encode_snapshot(
             continue;
         }
         let mut first = true;
-        read_rows(tx, &sql, params, shape, |value| {
+        read_rows(tx, &sql, params, |row| {
             if !first {
                 out.write_all(b",")?;
             }
             first = false;
-            serde_json::to_writer(&mut *out, &value)?;
+            if matches!(shape, Shape::Event) {
+                write_notebook_event(out, row)?;
+            } else {
+                serde_json::to_writer(&mut *out, &read_value(row, shape)?)?;
+            }
             Ok(())
         })
         .await?;
@@ -174,8 +180,16 @@ fn snapshot_queries(
         "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
+    // The full response serializes the packed event directly from its ledger columns.
+    let payload = if lock {
+        "wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload"
+    } else {
+        "e.payload, e.payload_packed,
+         CASE WHEN e.payload_packed THEN e.student_id::text END AS packed_student_id,
+         CASE WHEN e.payload_packed THEN e.enrollment_id::text END AS packed_enrollment_id"
+    };
     let events = format!(
-        "SELECT e.id::text AS id, e.actor::text AS actor, to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS client_time, to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS received_at, wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload FROM events e JOIN students s ON s.id=e.student_id WHERE {scope} AND {VISIBLE_LEDGER_EVENT} ORDER BY e.sequence"
+        "SELECT e.id::text AS id, e.actor::text AS actor, to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS client_time, to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS received_at, {payload} FROM events e JOIN students s ON s.id=e.student_id WHERE {scope} AND {VISIBLE_LEDGER_EVENT} ORDER BY e.sequence"
     );
     let enrollments = format!(
         "WITH saved AS (SELECT jsonb_build_object('id',ce.id::text,'courseId',ce.course_id::text,'studentId',ce.student_id::text,'level',ce.level,'practical',{},'theory',{},'notes',{},'active',ce.active,'handbookReceived',ce.handbook_received,'folderReceivedOn',ce.folder_received_on::text,'quranJuzReceivedOn',ce.quran_juz_received_on::text,'teacherId',ce.teacher_id::text,'teacherName',(SELECT name FROM teachers WHERE id=ce.teacher_id),'gradeDecisions',{}) AS object FROM course_enrollments ce JOIN students s ON s.id=ce.student_id WHERE {scope}{}), entries AS (SELECT object FROM saved UNION ALL SELECT jsonb_build_object('id',ashbal_provisional_enrollment(c.id,s.id)::text,'courseId',c.id::text,'studentId',s.id::text,'level','','practical',NULL,'theory',NULL,'notes','','active',true,'handbookReceived',false,'folderReceivedOn',NULL,'quranJuzReceivedOn',NULL,'teacherId',NULL,'teacherName',NULL,'gradeDecisions','[]'::jsonb,'provisional',true) FROM students s CROSS JOIN courses c WHERE {scope} AND s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments existing WHERE existing.student_id=s.id AND existing.course_id=c.id)) SELECT object FROM entries ORDER BY object->>'id'",

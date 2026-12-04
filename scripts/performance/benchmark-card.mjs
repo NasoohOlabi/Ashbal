@@ -77,7 +77,13 @@ const reportSchema = z
           .passthrough(),
       )
       .optional(),
-    operations: z.array(z.object({ ms: number }).passthrough()).optional(),
+    operations: z
+      .array(
+        z
+          .object({ ms: number, path: z.string().optional(), status: z.number().int().optional() })
+          .passthrough(),
+      )
+      .optional(),
   })
   .passthrough()
 function load(name) {
@@ -268,6 +274,22 @@ const requiredReports = (current.manifest.stages ?? [])
 if (previous && requiredReports.some((name) => !current.reports[name] || !previous.reports[name]))
   reasons.push('missing workload reports')
 const old = previous ? measurements(previous) : null
+const readsByResponse = new Map()
+for (const { path, status, ms } of current.reports.stress?.operations ?? []) {
+  if (path === undefined || status === undefined) continue
+  const key = `${path} ${status}`
+  const group = readsByResponse.get(key) ?? { path, status, timings: [] }
+  group.timings.push(ms)
+  readsByResponse.set(key, group)
+}
+const loadByResponse = [...readsByResponse.values()]
+  .sort((a, b) => a.path.localeCompare(b.path) || a.status - b.status)
+  .map(({ path, status, timings }) => ({
+    path,
+    status,
+    samples: timings.length,
+    p95Ms: percentile(timings),
+  }))
 if (
   old &&
   [metrics, old].some((item) =>
@@ -332,6 +354,7 @@ const card = {
   label,
   manifest: current.manifest,
   metrics,
+  loadByResponse,
   comparison: previous
     ? {
         baseline,
@@ -378,6 +401,10 @@ const lines = [
   ...(metrics.loadSamples
     ? [`Read latency p95 was ${format(metrics.loadP95Ms)} ms (n=${metrics.loadSamples}).`]
     : []),
+  ...loadByResponse.map(
+    ({ path, status, samples, p95Ms }) =>
+      `- ${path} returned HTTP ${status} in ${format(p95Ms)} ms at p95 (n=${samples}).`,
+  ),
   '',
   notes,
   '',
