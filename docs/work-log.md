@@ -3913,3 +3913,5 @@ Twelve synthetic QR browser checks passed on desktop, narrow phone portrait and 
 The owner asked for a larger student name after a successful handheld QR scan. The saved Present confirmation uses bold 24px type for the name and wraps long names. The landscape layout gives the confirmation more room beside the camera.
 
 `bun run verify` and all 44 targeted browser cases passed, including English and Arabic name checks on desktop, 320px portrait and 800 × 360 Android landscape. Synthetic landscape screenshots in `.artifacts/verification/larger-scan-name-layout` show both long names in full. The camera and scan responses were simulated.
+
+The full online suite passed 444 cases and skipped 10. The offline coverage audit initially flagged the renamed scan case. Updated the index to reference both language cases and reran the audit successfully.
