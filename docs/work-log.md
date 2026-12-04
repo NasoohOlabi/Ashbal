@@ -3907,3 +3907,9 @@ The local release gate passed with 441 online and 161 offline browser cases, plu
 The owner asked to restore the logo's prominence on printed attendance cards, slightly enlarge the text and preserve the QR code. Increased the logo scale by about 41% and the title and single-line name type by about 6% and 8%. The shared PDF layout uses the same dimensions for a given card size on single-card pages and sheets.
 
 Twelve synthetic QR browser checks passed on desktop, narrow phone portrait and Android landscape. Rendered English and Arabic economy-size proofs with long names fit beside the code, and both codes decoded to the expected payload. Compared wallet-size PDFs with the previous layout and verified identical QR backing square positions and sizes. Print and physical camera checks remain unverified.
+
+## 2026-12-04 06:05 Asia/Damascus
+
+The owner asked for a larger student name after a successful handheld QR scan. The saved Present confirmation uses bold 24px type for the name and wraps long names. The landscape layout gives the confirmation more room beside the camera.
+
+`bun run verify` and all 44 targeted browser cases passed, including English and Arabic name checks on desktop, 320px portrait and 800 × 360 Android landscape. Synthetic landscape screenshots in `.artifacts/verification/larger-scan-name-layout` show both long names in full. The camera and scan responses were simulated.
