@@ -764,9 +764,21 @@ function Scanner({
         />
       )}
       {camera}
-      <p role="status" aria-live="polite">
+      <p className="qr-scan-status" role="status" aria-live="polite">
         {message ||
-          (result ? `${text}${result.studentName ? ` · ${result.studentName}` : ''}` : '')}
+          (result && (
+            <>
+              {text}
+              {result.studentName && (
+                <>
+                  {' · '}
+                  <bdi className={result.outcome === 'saved' ? 'qr-scan-student-name' : undefined}>
+                    {result.studentName}
+                  </bdi>
+                </>
+              )}
+            </>
+          ))}
       </p>
     </section>
   )

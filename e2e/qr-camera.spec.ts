@@ -424,7 +424,7 @@ async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing')
   )
 }
 
-function mockQrSession(page: Page) {
+function mockQrSession(page: Page, studentName = 'Omar') {
   const scans: { sequence: number; qr: string }[] = []
   let outcome: 'saved' | 'already_present' | 'fail' = 'saved'
   let nextSequence = 1
@@ -455,7 +455,7 @@ function mockQrSession(page: Page) {
           scans.push(body)
           if (outcome === 'fail') return route.fulfill({ status: 503, json: {} })
           nextSequence = body.sequence + 1
-          return route.fulfill({ json: { outcome, studentName: 'Omar' } })
+          return route.fulfill({ json: { outcome, studentName } })
         }
         if (pathname === `/api/attendance/qr/sessions/${sessionId}/end`) {
           return route.fulfill({ json: {} })
@@ -466,10 +466,10 @@ function mockQrSession(page: Page) {
   }
 }
 
-async function startHandheldScan(page: Page) {
+async function startHandheldScan(page: Page, ar = false) {
   await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
   await page.getByRole('link', { name: 'QR', exact: true }).click()
-  await page.getByRole('button', { name: 'Start scanning' }).click()
+  await page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' }).click()
   return page.locator('.qr-scanner [role="status"]')
 }
 
@@ -1309,6 +1309,7 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
   await removeCard(page, status)
   await showCard(page)
   await expect(status).toHaveText('Already present · Omar', { timeout: 10000 })
+  await expect(status.locator('.qr-scan-student-name')).toHaveCount(0)
   expect(session.scans.map((scan) => scan.sequence)).toEqual([1, 2])
   await expect(body).toHaveAttribute('data-qr-pulses', '500')
 
@@ -1323,32 +1324,48 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-test(
-  'keeps the Present confirmation when vibration is unavailable',
-  { tag: '@landscape' },
-  async ({ page }, testInfo) => {
-    const errors: string[] = []
-    page.on('pageerror', (error) => errors.push(error.message))
-    await mockSyntheticNotebook(page, { role: 'teacher' })
-    await installSyntheticCamera(page, 'missing')
-    const session = mockQrSession(page)
-    await session.install()
-    const status = await startHandheldScan(page)
-
-    await expect(status).toHaveText('Present saved · Omar', { timeout: 10000 })
-    if (testInfo.project.name === 'mobile-landscape') {
-      const camera = page.locator('.qr-camera')
-      await expect(camera).toBeInViewport({ ratio: 0.99 })
-      await expect(status).toBeInViewport({ ratio: 0.99 })
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        801,
+for (const language of ['en', 'ar']) {
+  test(
+    `shows a large student name after saving Present in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const ar = language === 'ar'
+      const studentName = ar ? 'عمر عبد الرحمن محمد الخطيب' : 'Omar Abdul Rahman Mohammed Al-Khatib'
+      const errors: string[] = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
       )
-      await testInfo.attach('qr-active-landscape', {
+      if (testInfo.project.name === 'mobile')
+        await page.setViewportSize({ width: 320, height: 720 })
+      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await installSyntheticCamera(page, 'missing')
+      const session = mockQrSession(page, studentName)
+      await session.install()
+      const status = await startHandheldScan(page, ar)
+
+      await expect(status).toHaveText(
+        `${ar ? 'تم تسجيل الحضور' : 'Present saved'} · ${studentName}`,
+        {
+          timeout: 10000,
+        },
+      )
+      await expect(status.getByText(studentName, { exact: true })).toHaveCSS('font-size', '24px')
+      if (testInfo.project.name === 'mobile-landscape') {
+        const camera = page.locator('.qr-camera')
+        await expect(camera).toBeInViewport({ ratio: 0.99 })
+      }
+      await expect(status).toBeInViewport({ ratio: 0.99 })
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(1)
+      await testInfo.attach(`qr-confirmation-${language}`, {
         body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
         contentType: 'image/png',
       })
-    }
-    expect(session.scans).toEqual([{ sequence: 1, qr: qrPayload }])
-    expect(errors).toEqual([])
-  },
-)
+      expect(session.scans).toEqual([{ sequence: 1, qr: qrPayload }])
+      expect(errors).toEqual([])
+    },
+  )
+}
