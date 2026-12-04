@@ -391,6 +391,24 @@ for (const language of ['en', 'ar'] as const) {
           },
         })
       })
+      await page.route('**/api/admin/qr-cards/export', (route) => {
+        const [selected] = students
+        expect(route.request().postDataJSON()).toEqual({ studentIds: [selected.studentId] })
+        return route.fulfill({
+          json: {
+            cards: [
+              {
+                studentId: selected.studentId,
+                name: ar
+                  ? 'طالب تجريبي طويل الاسم للتأكد من ملاءمة النص'
+                  : 'Synthetic Alexander Montgomery',
+                qr: 'ABQ1.AAAAAAAAAAAAAAAAAAAAAA',
+                revision: '1',
+              },
+            ],
+          },
+        })
+      })
       await page.goto('/?page=app&view=settings&settingsSection=qr-cards')
       await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
       const scope = page.getByRole('combobox', { name: ar ? 'الطلاب' : 'Students', exact: true })
@@ -428,6 +446,13 @@ for (const language of ['en', 'ar'] as const) {
       await bleed.scrollIntoViewIfNeeded()
       await touchTarget(bleed)
       await capture(page, testInfo, `qr-card-print-options-${language}`)
+      await layout.selectOption('card')
+      await download.scrollIntoViewIfNeeded()
+      const [file] = await Promise.all([page.waitForEvent('download'), download.tap()])
+      await testInfo.attach(`synthetic-economy-card-${language}`, {
+        path: await file.path(),
+        contentType: 'application/pdf',
+      })
     },
   )
 

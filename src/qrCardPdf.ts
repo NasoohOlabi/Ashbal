@@ -55,7 +55,7 @@ export async function createQrCardPdf({
   canvas.height = 500
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas unavailable')
-  const logoScale = 330 / Math.max(logo.naturalWidth, logo.naturalHeight)
+  const logoScale = 465 / Math.max(logo.naturalWidth, logo.naturalHeight)
   const logoWidth = logo.naturalWidth * logoScale
   const logoHeight = logo.naturalHeight * logoScale
   const qrSize = Math.min(width / 2, height * 0.8)
@@ -86,7 +86,7 @@ export async function createQrCardPdf({
     drawQrCardBackground(pdf, bounds, print)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
-    ctx.translate((canvas.width - logoWidth) / 2, (180 - logoHeight * heightCorrection) / 2)
+    ctx.translate((canvas.width - logoWidth) / 2, (210 - logoHeight * heightCorrection) / 2)
     ctx.scale(1, heightCorrection)
     ctx.drawImage(logo, 0, 0, logoWidth, logoHeight)
     ctx.restore()
@@ -103,10 +103,10 @@ export async function createQrCardPdf({
     ctx.direction = 'rtl'
     ctx.textAlign = 'center'
     ctx.fillStyle = ink
-    ctx.font = '600 68px "Ashbal Plex Arabic", sans-serif'
-    drawText(qrCardTitle, 260)
+    ctx.font = '600 72px "Ashbal Plex Arabic", sans-serif'
+    drawText(qrCardTitle, 267)
     ctx.direction = ar ? 'rtl' : 'ltr'
-    ctx.font = '600 76px "Ashbal Plex Arabic", sans-serif'
+    ctx.font = '600 82px "Ashbal Plex Arabic", sans-serif'
     const words = card.name.trim().split(/\s+/)
     const lines: string[] = []
     for (const word of words) {
@@ -115,8 +115,8 @@ export async function createQrCardPdf({
         lines[lines.length - 1] = `${line} ${word}`
       else lines.push(word)
     }
-    const lineHeight = Math.min(88, 150 / lines.length)
-    ctx.font = `600 ${Math.min(76, lineHeight * 0.9)}px "Ashbal Plex Arabic", sans-serif`
+    const lineHeight = Math.min(92, 150 / lines.length)
+    ctx.font = `600 ${Math.min(82, lineHeight * 0.9)}px "Ashbal Plex Arabic", sans-serif`
     lines.forEach((line, lineIndex) => drawText(line, 350 + lineIndex * lineHeight))
     // Pre-encoded images keep the large PDF from retaining decoded PNG pixel buffers.
     pdf.addImage(
