@@ -23,12 +23,13 @@ RUN cargo build --release --locked
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates chromium fonts-liberation \
+    ca-certificates chromium-headless-shell fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 65532 nonroot \
     && useradd --uid 65532 --gid 65532 --no-create-home --no-log-init --shell /usr/sbin/nologin nonroot
 WORKDIR /app
-ENV NODE_ENV=production ASSET_DIR=/app/dist PORT=3000
+ENV NODE_ENV=production ASSET_DIR=/app/dist PORT=3000 \
+    ASHBAL_QR_PDF_CHROMIUM=/usr/bin/chromium-headless-shell
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/qr-card-pdf.js ./qr-card-pdf.js
 COPY --from=rust-build /app/rust-sync/target/release/ashbal-workspace-relay /usr/local/bin/ashbal-web

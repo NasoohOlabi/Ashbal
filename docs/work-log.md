@@ -3915,3 +3915,17 @@ The owner asked for a larger student name after a successful handheld QR scan. T
 `bun run verify` and all 44 targeted browser cases passed, including English and Arabic name checks on desktop, 320px portrait and 800 × 360 Android landscape. Synthetic landscape screenshots in `.artifacts/verification/larger-scan-name-layout` show both long names in full. The camera and scan responses were simulated.
 
 The full online suite passed 444 cases and skipped 10. The offline coverage audit initially flagged the renamed scan case. Updated the index to reference both language cases and reran the audit successfully.
+
+## 2026-12-04 15:29 Asia/Damascus
+
+The owner asked to audit poor connections and aim for a 50% performance improvement without altering interface or features. Saved two full Docker benchmarks on `fc81441` before editing, with matching fixtures, workloads, Chromium and resource limits. The lab used 48 learners and 2,488 events for H+ and 480 learners and 121,529 events for the concurrent read load.
+
+The staff notebook now writes validated packed attendance rows directly to the existing response encoder. Kept gzip level 7, sequence order, scope, and the canonical legacy payload. The image now installs Debian's headless Chromium package for MCP QR PDFs. Benchmark cards report read p95 by endpoint and HTTP status.
+
+The two matched candidate runs averaged 3,092 ms overall read p95 versus 5,928 ms (48% lower), 3,823 ms for full notebook HTTP 200 versus 6,242 ms (39% lower), 621 MiB image size versus 748 MiB (17% lower), and 22% less web CPU. Cold and warm H+ transfer were within a few bytes of baseline. Combined sampled working set rose 13%, and conditional student attendance p95 rose from 91 ms to 726 ms under the seven-reader load. Student lookup latency remained sensitive to load in cooperative scheduling and larger connection pool trials. The route-splitting experiment failed existing browser checks and was removed. The persisted validator still required a full response on the measured reload after writes.
+
+All 91 production browser assets and the decoded teacher and administrator notebook bodies matched byte for byte. The large fixture returned 120,729 visible events. Non-root MCP exports with the packaged browser rendered the same card layout and decoded two QR codes per language in English and Arabic. Label rasterization varied between browser builds. Both candidate timing suites passed. One mobile drag test failed in the second full browser stage and then passed three focused runs in the same Linux Chromium harness, so the built-in card still flags that stage. Evidence is under `.artifacts/performance/ashbal-1204-perf50-*`. Physical-device, carrier, and Railway timings remain unmeasured.
+
+Both four-station QR repeats passed all seven checks, with zero misses across 40 presentations and 37 distinct Present events each. The 153-case offline catalogue passed 67 and 66 on phone versus 68 and 68 at baseline, and 65 and 66 on desktop versus 64 and 65. The phone Excused reconnect case exceeded the one-second pending-status budget in both candidates. The mark survived restart and reached the server in both. The offline catalogue still exposes existing limits in points, administration and first sign-in.
+
+The local release gate passed 170 unit tests, 444 browser tests, 161 offline browser tests, the build and offline coverage checks, and the security scans. The full Docker runs also exercised Rust parity and compact storage assertions.
