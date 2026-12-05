@@ -17,6 +17,7 @@ const JOURNEY_DAYS: i64 = 5;
 pub(crate) enum AdminJourney {
     Snapshot,
     Student(String),
+    Missed(String),
     Export(i64),
 }
 
@@ -148,6 +149,29 @@ pub(crate) async fn admin_journey(
     let student_id = match query {
         AdminJourney::Export(days) => {
             return Ok(tx.query_one(&journey_query(), &[&days]).await?.get(0));
+        }
+        AdminJourney::Missed(date) => {
+            let ctes = journey_window_ctes();
+            let row = tx
+                .query_one(
+                    &format!(
+                        r#"{ctes}, missed AS (
+    SELECT enrollment_id FROM selected_marks
+    GROUP BY enrollment_id
+    HAVING min(day) < $2 AND NOT bool_or(day = $2)
+)
+SELECT jsonb_build_object('students', CASE WHEN EXISTS (SELECT 1 FROM days WHERE day = $2)
+    THEN COALESCE(jsonb_agg(jsonb_build_object('name', s.name, 'group', g.name)
+                          ORDER BY s.name COLLATE "C", s.id), '[]'::jsonb) END)
+FROM missed m
+JOIN course_enrollments ce ON ce.id = m.enrollment_id
+JOIN students s ON s.id = ce.student_id
+LEFT JOIN groups g ON g.id = s.group_id"#
+                    ),
+                    &[&JOURNEY_DAYS, &date],
+                )
+                .await?;
+            return Ok(row.get(0));
         }
         AdminJourney::Student(student_id) => Some(student_id),
         AdminJourney::Snapshot => None,

@@ -20,6 +20,8 @@ With a synthetic administrator session on the homepage, click or keyboard-activa
 
 Exercise five dated stops on desktop and phone, then choose a larger range in **Download attendance video** as an administrator. In the chart and the playable MP4 or WebM, verify that each date keeps its attendance total and loss counts sit between dates. Check that the gap count decreases when a held dot returns. Confirm signed-out and teacher views omit the export button and the server denies those accounts. `e2e/home.spec.ts` uses a synthetic export with six dates.
 
+Open **Missed report** next to the journey controls as an administrator. Check the latest date is selected, switch to an earlier date and verify names and roster groups, including a returning student on the date they missed. The first date shows an empty list. Download the nonempty list and check the dated PNG. Check teacher and signed-out access, account switching, and the English and Arabic dialogs at 800 × 360. Use `e2e/home.spec.ts`, `e2e/mobile-landscape.spec.ts` and `tests/rust-backend-parity.test.ts` with synthetic fixtures.
+
 On the public homepage, find the three **Between dawn gatherings** callouts in English and Arabic. Check the posters and title order at 320px and on desktop. With reduced motion enabled, verify that each starts still, Play loads only that card's animation, and Stop restores its poster. Check the unavailable-animation path and confirm the callouts contain no student records. See `e2e/home.spec.ts`.
 
 Run the affected scenarios and the full UI suite as directed by the [verification skill](../SKILL.md). The synthetic same-origin fixtures exercise real browser controls and storage; they do not establish live Railway behavior.

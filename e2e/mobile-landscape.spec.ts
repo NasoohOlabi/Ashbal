@@ -128,6 +128,70 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `Dawn missed report fits Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockSyntheticNotebook(page)
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      const dates = ['2026-11-06', '2026-11-07', '2026-11-08']
+      const student = {
+        name: ar ? 'طالب تجريبي طويل الاسم من حلقة الفجر' : 'Synthetic Alexander Montgomery',
+        group: ar ? 'حلقة تجريبية' : 'Synthetic group',
+      }
+      await page.route('**/api/public/dawn-attendance-journey', (route) =>
+        route.fulfill({ json: { dates, patterns: { '100': 1, '111': 1 } } }),
+      )
+      await page.route('**/api/admin/dawn-attendance-journey**', (route) => {
+        const date = new URL(route.request().url()).searchParams.get('missedDate')
+        return route.fulfill({
+          json:
+            date === null
+              ? {
+                  dates,
+                  students: [
+                    { id: 'c0000000-0000-4000-8000-000000000001', pattern: '100' },
+                    { id: 'c0000000-0000-4000-8000-000000000002', pattern: '111' },
+                  ],
+                }
+              : { students: date === dates[0] ? [] : [student] },
+        })
+      })
+      await page.goto('/')
+      await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
+
+      const title = ar ? 'تقرير الغياب' : 'Missed report'
+      const trigger = page.getByRole('button', { name: title, exact: true })
+      await trigger.scrollIntoViewIfNeeded()
+      await touchTarget(trigger)
+      await trigger.tap()
+      const report = page.getByRole('dialog', { name: title })
+      const date = report.getByRole('combobox', { name: ar ? 'تاريخ الحضور' : 'Attendance date' })
+      await expect(date).toHaveValue(dates[2])
+      await date.selectOption(dates[1])
+      await expect(report.getByText(student.name, { exact: true })).toBeVisible()
+      await expect(report.getByText(student.group, { exact: true })).toBeVisible()
+      await expect(report).toBeInViewport({ ratio: 0.99 })
+      await touchTarget(date)
+      const save = report.getByRole('button', {
+        name: ar ? 'تنزيل تقرير الغياب' : 'Download missed report',
+      })
+      await touchTarget(save)
+      const close = report.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true })
+      await touchTarget(close)
+      await capture(page, testInfo, `dawn-missed-report-${language}`)
+      const [download] = await Promise.all([page.waitForEvent('download'), save.tap()])
+      expect(download.suggestedFilename()).toBe(`missed-report-${dates[1]}.png`)
+      await close.tap()
+      await expect(report).toBeHidden()
+      await expect(trigger).toBeFocused()
+    },
+  )
+
+  test(
     `notebook controls and a draft survive Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

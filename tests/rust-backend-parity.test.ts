@@ -256,7 +256,13 @@ parity(
       const adminJourney = `${rust.origin}/api/admin/dawn-attendance-journey`
       const journeyDetail = (id: string) => `${adminJourney}?studentId=${id}`
       const journeyExport = (days: number) => `${adminJourney}?exportDays=${days}`
-      for (const url of [adminJourney, journeyDetail(studentId), journeyExport(30)]) {
+      const missedReport = (day: string) => `${adminJourney}?missedDate=${day}`
+      for (const url of [
+        adminJourney,
+        journeyDetail(studentId),
+        journeyExport(30),
+        missedReport(date),
+      ]) {
         expect((await fetch(url)).status).toBe(401)
         expect((await fetch(url, { headers: { ...admin, 'x-user-id': users[0] } })).status).toBe(
           401,
@@ -280,6 +286,10 @@ parity(
         'exportDays=6&exportDays=7',
         `exportDays=6&studentId=${studentId}`,
         `studentId=${studentId}&exportDays=6`,
+        'missedDate=',
+        'missedDate=2026-02-29',
+        'missedDate=2026-11-2',
+        `missedDate=${date}&exportDays=6`,
       ]) {
         expect((await fetch(`${adminJourney}?${query}`, { headers: admin })).status).toBe(400)
       }
@@ -385,8 +395,36 @@ parity(
       expect(await withoutGroup.json()).toEqual({
         student: { name: 'Journey learner', group: null },
       })
+      const expectMissed = async (
+        day: string,
+        students: { name: string; group: string | null }[] | null,
+      ) => {
+        const response = await fetch(missedReport(day), { headers: admin })
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toContain('no-store')
+        expect(await response.json()).toEqual({ students })
+      }
+      await expectMissed(latestDates[0], null)
+      await expectMissed(latestDates[1], [])
+      await pool.query(
+        'UPDATE students SET group_id = (SELECT group_id FROM students WHERE id = $2) WHERE id = $1',
+        [journeyStudents[0], studentId],
+      )
+      await pool.query(
+        `INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id)
+         SELECT gen_random_uuid(), $1, ce.student_id, 'Synthetic teacher', now(),
+                jsonb_build_object('kind','attendance','studentId',ce.student_id,'date',day,'status',status,'enrollmentId',ce.id), ce.id
+         FROM course_enrollments ce CROSS JOIN (VALUES ($4::text,'absent'), ($5::text,'excused')) AS marks(day,status)
+         WHERE ce.course_id = $2 AND ce.student_id = $3`,
+        [teacherId, publicCourseId, journeyStudents[0], latestDates[3], latestDates[4]],
+      )
+      const missed = [{ name: 'Journey learner', group: 'Synthetic named group' }]
+      await expectMissed(latestDates[3], missed)
+      await expectMissed(latestDates[4], missed)
+      await expectMissed(latestDates[5], [])
       await pool.query('UPDATE students SET active = false WHERE id = $1', [journeyStudents[0]])
       await expectHiddenJourneyStudent(journeyStudents[0])
+      await expectMissed(latestDates[3], [])
       await pool.query(
         'UPDATE course_enrollments SET active = false WHERE course_id = $1 AND student_id = $2',
         [publicCourseId, journeyStudents[1]],
