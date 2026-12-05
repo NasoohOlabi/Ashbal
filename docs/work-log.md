@@ -3949,3 +3949,9 @@ The attendance app needed the full website form when enrolling a new fingerprint
 The owner asked to prevent temporary Ashbal folders from collecting at the Windows drive root. T3 activity traced the folders to attendance chart builds and release output, a relocated invitation-test dependency tree, and student-name verification with WSL PostgreSQL and offline benchmarks. `AGENTS.md` now defines where task scratch belongs, how to keep path overrides local and who verifies cleanup after successful and failed runs.
 
 `bun run verify` passed with 170 tests and 18 skipped integrations, plus formatting, lint, build and the deployment artifact check. Git confirmed that the task scratch path is ignored. This change affects contributor instructions only.
+
+## 2026-12-05 20:11 Asia/Damascus (UTC+03:00) - Clean up task artifacts at PR merge
+
+The owner asked for scratch cleanup when a PR merges. The orchestrator repeats the existing cleanup and checks for remaining task-owned paths on the originating machine, including when a PR merges after handback.
+
+Reviewed the instruction alongside the existing handback cleanup and confirmed the task directory is Git-ignored. The PR records the release checks and merge-time cleanup receipt.
