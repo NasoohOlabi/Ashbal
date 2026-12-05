@@ -629,6 +629,7 @@ test('signed-in homepage uses the same anonymous attendance journey', async ({ p
   await expect(journey.locator('[data-journey-dot]')).toHaveCount(3)
   await expect(journey.locator('[data-journey-dot][role="button"]')).toHaveCount(0)
   await expect(journey.getByRole('button', { name: 'Download attendance video' })).toHaveCount(0)
+  await expect(journey.getByRole('button', { name: 'Missed report', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Go to app' })).toBeVisible()
   expect(oldEndpoints).toEqual([])
 })
@@ -723,6 +724,133 @@ test('administrator can open one Dawn student and session changes clear private 
   await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   await expect(interactive).toHaveCount(0)
   await expect(chart.locator('[data-journey-dot]')).toHaveCount(2)
+})
+
+test('administrator can download the Dawn missed report by date', async ({ page }, testInfo) => {
+  const arabic = testInfo.project.name === 'mobile'
+  if (arabic) await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(
+    (language) => localStorage.setItem('halaqa-language-preference', language),
+    arabic ? 'ar' : 'en',
+  )
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { teacher } = await mockSyntheticNotebook(page)
+  const dates = ['2026-11-04', '2026-11-05', ...dawnJourney.dates]
+  const [first, , gap, unavailable, latest] = dates
+  const lingering = {
+    name: arabic ? 'طالب غائب تجريبي' : 'Synthetic student still away',
+    group: arabic ? 'الحلقة التجريبية الأولى' : 'Synthetic first group',
+  }
+  const returning = {
+    name: arabic ? 'طالب عائد تجريبي' : 'Synthetic returning student',
+    group: null,
+  }
+  const missedRequests: string[] = []
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: { dates, patterns: { '10000': 1, '11001': 1, '11111': 1 } } }),
+  )
+  await page.route('**/api/admin/dawn-attendance-journey**', async (route) => {
+    const request = route.request()
+    expect(request.method()).toBe('GET')
+    expect(await request.headerValue('x-user-id')).toBe(teacher.id)
+    const date = new URL(request.url()).searchParams.get('missedDate')
+    if (date === null) {
+      return route.fulfill({
+        json: {
+          dates,
+          students: [
+            { id: 'c0000000-0000-4000-8000-000000000001', pattern: '10000' },
+            { id: 'c0000000-0000-4000-8000-000000000002', pattern: '11001' },
+            { id: 'c0000000-0000-4000-8000-000000000003', pattern: '11111' },
+          ],
+        },
+      })
+    }
+    missedRequests.push(date)
+    const reportByDate = {
+      [latest]: [lingering],
+      [gap]: [lingering, returning],
+      [first]: [],
+    }
+    return route.fulfill({ json: { students: reportByDate[date] ?? null } })
+  })
+
+  await page.goto('/')
+  const title = arabic ? 'تقرير الغياب' : 'Missed report'
+  const trigger = page.locator(journeySelector).getByRole('button', { name: title, exact: true })
+  await expect(trigger).toBeVisible()
+  expect(missedRequests).toEqual([])
+  await trigger.click()
+  const report = page.getByRole('dialog', { name: title })
+  const date = report.getByRole('combobox', { name: arabic ? 'تاريخ الحضور' : 'Attendance date' })
+  await expect(date).toHaveValue(latest)
+  expect(
+    await date
+      .locator('option')
+      .evaluateAll((options) =>
+        options
+          .flatMap((option) => (option instanceof HTMLOptionElement ? [option.value] : []))
+          .sort(),
+      ),
+  ).toEqual(dates)
+  await expect(report.getByText(lingering.name, { exact: true })).toBeVisible()
+  await expect(report.getByText(lingering.group, { exact: true })).toBeVisible()
+  await expect(report.getByText(returning.name, { exact: true })).toHaveCount(0)
+
+  await date.selectOption(gap)
+  await expect(report.getByText(returning.name, { exact: true })).toBeVisible()
+  if (arabic) await mobileLayout(page)
+  await testInfo.attach('dawn-missed-report', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  const save = report.getByRole('button', {
+    name: arabic ? 'تنزيل تقرير الغياب' : 'Download missed report',
+    exact: true,
+  })
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
+  expect(download.suggestedFilename()).toBe(`missed-report-${gap}.png`)
+  const path = await download.path()
+  const png = await readFile(path)
+  expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+  expect(png.readUInt32BE(16)).toBeGreaterThanOrEqual(800)
+  expect(png.readUInt32BE(20)).toBeGreaterThan(200)
+  await testInfo.attach('synthetic-missed-report', { path, contentType: 'image/png' })
+
+  await date.selectOption(unavailable)
+  await expect(report.getByRole('status')).toContainText(
+    arabic
+      ? 'لم يعد هذا التاريخ ضمن مسار الحضور.'
+      : 'This date is no longer in the attendance journey.',
+  )
+  await expect(save).toBeDisabled()
+  await date.selectOption(first)
+  await expect(
+    report.getByText(arabic ? 'لم نفتقد أي طالب في هذا التاريخ.' : 'No students missed this date.'),
+  ).toBeVisible()
+  await expect(save).toBeDisabled()
+  await expect(report.getByText(lingering.name, { exact: true })).toHaveCount(0)
+  await expect(report.getByText(returning.name, { exact: true })).toHaveCount(0)
+  await date.selectOption(latest)
+  await expect(report.getByText(lingering.name, { exact: true })).toBeVisible()
+  expect(missedRequests).toEqual([latest, gap, unavailable, first, latest])
+
+  await mockSyntheticNotebook(page, {
+    role: 'teacher',
+    userId: '10000000-0000-4000-8000-000000000002',
+  })
+  const accountLoaded = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/me',
+  )
+  await page.evaluate(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'halaqa-session-change' }))
+  })
+  await accountLoaded
+  await expect(trigger).toHaveCount(0)
+  await expect(report).toHaveCount(0)
+  await expect(page.getByText(lingering.name, { exact: true })).toHaveCount(0)
+  await expect(page.locator(`${journeySelector} [data-journey-dot]`)).toHaveCount(3)
+  expect(missedRequests).toEqual([latest, gap, unavailable, first, latest])
 })
 
 test('administrator can export more dates than the homepage shows', async ({ page }, testInfo) => {

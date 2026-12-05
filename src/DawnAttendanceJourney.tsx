@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Play, RotateCcw, Square, X } from 'lucide-re
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { accountFetch } from './accountRequest'
+import { DawnMissedReport } from './DawnMissedReport'
 import { journeyCountCopy, planJourney, type JourneyData } from './dawnJourneyModel'
 import type { Language } from './useLanguage'
 import './dawn-attendance-journey.css'
@@ -387,6 +388,9 @@ function JourneyChart({
             <Suspense fallback={null}>
               <DawnJourneyExport userId={adminUserId} language={language} />
             </Suspense>
+          )}
+          {adminUserId && (
+            <DawnMissedReport dates={data.dates} userId={adminUserId} language={language} />
           )}
         </div>
       )}

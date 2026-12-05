@@ -828,6 +828,9 @@ async fn authorized(
                         "studentId" if ledger::valid_uuid(&value) => {
                             AdminJourney::Student(value.into_owned())
                         }
+                        "missedDate" if ledger::date(&value) => {
+                            AdminJourney::Missed(value.into_owned())
+                        }
                         "exportDays" if value.bytes().all(|byte| byte.is_ascii_digit()) => {
                             let days = value
                                 .parse::<i64>()

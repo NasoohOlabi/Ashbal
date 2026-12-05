@@ -3975,3 +3975,9 @@ Reviewed the instruction alongside the existing handback cleanup and confirmed t
 The owner asked to find walk-ins from the roll call and place them below regulars. Attendance starts with saved enrollments. In automatic courses, name search includes eligible walk-ins after every enrolled match, even under a column sort. The existing first-record save creates the mark and enrollment together.
 
 `bun run verify` and the offline coverage audit passed. Four synthetic browser cases failed against the original behavior and passed with the change. Desktop and narrow phone checks covered search, sorting, withdrawal, an empty roll call and the Present request. English and Arabic Android landscape checks covered result order and touch targets. Live account behavior requires a deployment check.
+
+## 2026-12-05 21:35 Asia/Damascus (UTC+03:00) - Export the Dawn missed report
+
+The owner asked to see who was missed on a day and download the list as an image. Administrators can open **Missed report** on the homepage journey, choose one of its displayed dates, and download a dated PNG with student names and roster groups. The report uses the journey's active roster and effective marks. A student is missed when they attended an earlier stop in the current window and have no presence on the selected date.
+
+The focused Chromium suite exercised date changes, returning students, empty and unavailable dates, a real PNG download, and account switching on desktop, phone portrait and English and Arabic Android landscape. The locked Rust release build passed the HTTP parity suite on disposable PostgreSQL 17, including report authorization, cache headers and effective mark changes. Synthetic checks cover administrator access. The PR tracks publication and live verification.
