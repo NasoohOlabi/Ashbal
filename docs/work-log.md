@@ -3943,3 +3943,9 @@ At 07:31 Asia/Damascus, added the histogram and Dawn PDF behavior, executable ch
 The attendance app needed the full website form when enrolling a new fingerprint. Desktop OAuth now lets administrators load eligible teacher names and submit the full student record. The endpoint keeps legacy requests and guards retries with the enrollment UUID.
 
 `bun run verify` and the security audit passed. The release Rust binary passed the OAuth runtime test on disposable PostgreSQL, including field readback, teacher eligibility, write access and retries. The desktop suite used a simulated scanner and synthetic data.
+
+## 2026-12-05 19:39 Asia/Damascus (UTC+03:00) - Clean up task artifacts before handback
+
+The owner asked to prevent temporary Ashbal folders from collecting at the Windows drive root. T3 activity traced the folders to attendance chart builds and release output, a relocated invitation-test dependency tree, and student-name verification with WSL PostgreSQL and offline benchmarks. `AGENTS.md` now defines where task scratch belongs, how to keep path overrides local and who verifies cleanup after successful and failed runs.
+
+`bun run verify` passed with 170 tests and 18 skipped integrations, plus formatting, lint, build and the deployment artifact check. Git confirmed that the task scratch path is ignored. This change affects contributor instructions only.
