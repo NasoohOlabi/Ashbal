@@ -266,7 +266,7 @@
     ]
   },
   {
-    "reason": "The public journey and administrator export depend on attendance fetched from the server. During an outage an open homepage stays usable, and a fresh visit needs a connection.",
+    "reason": "The public journey, administrator video and missed report depend on attendance fetched from the server. During an outage an open homepage stays usable, and a fresh visit needs a connection.",
     "tests": [
       "offline-contracts.spec.ts :: an open homepage stays usable offline and a new visit needs a connection",
       "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters"
@@ -280,6 +280,7 @@
       "home.spec.ts :: attendance journey ranks each date by days attended so far",
       "home.spec.ts :: signed-in homepage uses the same anonymous attendance journey",
       "home.spec.ts :: administrator can open one Dawn student and session changes clear private details",
+      "home.spec.ts :: administrator can download the Dawn missed report by date",
       "home.spec.ts :: administrator can export more dates than the homepage shows"
     ]
   },

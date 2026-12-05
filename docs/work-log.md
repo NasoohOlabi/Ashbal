@@ -3970,20 +3970,28 @@ The owner asked for scratch cleanup when a PR merges. The orchestrator repeats t
 
 Reviewed the instruction alongside the existing handback cleanup and confirmed the task directory is Git-ignored. The PR records the release checks and merge-time cleanup receipt.
 
-## 2026-12-05 21:44 Asia/Damascus (UTC+03:00) - Keep the public homepage stable during deployments
-
-The owner reported that a cached homepage reloaded while they were scrolling. Fresh homepage navigation now goes to the server, and worker activation prepares assets without reloading open pages. The next navigation picks up the deployed version. The installed notebook and attendance station retain their offline launch paths.
-
-`bun run verify`, the dependency and offline coverage audits, 75 regular browser cases and 62 focused offline browser cases passed. The browser cases covered the signed-in homepage's document and scroll preservation, the next online navigation, notebook drafts during two worker upgrades, offline or stalled navigation, and English and Arabic Android landscape. The deployment benchmark completed a sample on each revision, and all three public-home fault scenarios passed against the new frontend on a cached Rust benchmark image after the fresh local Docker build stalled on registry downloads. Native installation and Railway behavior need separate provider checks.
-
 ## 2026-12-05 20:52 Asia/Damascus (UTC+03:00) - Put walk-ins last in attendance search
 
 The owner asked to find walk-ins from the roll call and place them below regulars. Attendance starts with saved enrollments. In automatic courses, name search includes eligible walk-ins after every enrolled match, even under a column sort. The existing first-record save creates the mark and enrollment together.
 
 `bun run verify` and the offline coverage audit passed. Four synthetic browser cases failed against the original behavior and passed with the change. Desktop and narrow phone checks covered search, sorting, withdrawal, an empty roll call and the Present request. English and Arabic Android landscape checks covered result order and touch targets. Live account behavior requires a deployment check.
 
+## 2026-12-05 21:35 Asia/Damascus (UTC+03:00) - Export the Dawn missed report
+
+The owner asked to see who was missed on a day and download the list as an image. Administrators can open **Missed report** on the homepage journey, choose one of its displayed dates, and download a dated PNG with student names and roster groups. The report uses the journey's active roster and effective marks. A student is missed when they attended an earlier stop in the current window and have no presence on the selected date.
+
+The focused Chromium suite exercised date changes, returning students, empty and unavailable dates, a real PNG download, and account switching on desktop, phone portrait and English and Arabic Android landscape. The locked Rust release build passed the HTTP parity suite on disposable PostgreSQL 17, including report authorization, cache headers and effective mark changes. Synthetic checks cover administrator access. The PR tracks publication and live verification.
+
+## 2026-12-05 21:44 Asia/Damascus (UTC+03:00) - Keep the public homepage stable during deployments
+
+The owner reported that a cached homepage reloaded while they were scrolling. Fresh homepage navigation now goes to the server, and worker activation prepares assets without reloading open pages. The next navigation picks up the deployed version. The installed notebook and attendance station retain their offline launch paths.
+
+`bun run verify`, the dependency and offline coverage audits, 75 regular browser cases and 62 focused offline browser cases passed. The browser cases covered the signed-in homepage's document and scroll preservation, the next online navigation, notebook drafts during two worker upgrades, offline or stalled navigation, and English and Arabic Android landscape. The deployment benchmark completed a sample on each revision, and all three public-home fault scenarios passed against the new frontend on a cached Rust benchmark image after the fresh local Docker build stalled on registry downloads. Native installation and Railway behavior need separate provider checks.
+
 ## 2026-12-05 21:59 Asia/Damascus (UTC+03:00) - Reconnect before the clipboard test opens the homepage
 
 Two browser shards in PR #133 failed when the clipboard test opened the public homepage while Chromium was offline. The test now checks both clipboard paths before restoring the connection for the homepage visit. Its synthetic administrator receives an empty attendance journey response on the homepage.
 
 Reproduced the disconnect failure in desktop and mobile Chromium. After the fix, the case passed twice in each browser configuration, both online and offline. The offline coverage audit passed.
+
+At 22:02 Asia/Damascus, merged the Dawn missed report from `main` and reconciled the offline coverage notes. The audit mapped 222 browser cases, and 14 focused online and offline cases passed, including the report in English and Arabic Android landscape.
