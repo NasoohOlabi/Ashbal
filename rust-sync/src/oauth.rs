@@ -54,7 +54,10 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/oauth2/token", post(machine))
         .route("/api/auth/oauth2/userinfo", get(userinfo))
         .route("/api/auth/oauth2/attendance-courses", get(attendance_courses))
-        .route("/api/auth/oauth2/attendance-students", post(attendance_students))
+        .route(
+            "/api/auth/oauth2/attendance-students",
+            get(attendance_students).post(attendance_students),
+        )
         .route("/api/auth/oauth2/revoke", post(machine))
         .route("/api/auth/oauth2/introspect", post(machine))
         .route("/api/auth/oauth2/authorize", get(browser).post(browser))
@@ -1110,34 +1113,16 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let hash = hash(token.as_bytes());
-    let Ok(body) = to_bytes(request.into_body(), 4096).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    };
-    let Ok(input) = serde_json::from_slice::<Value>(&body) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let Some(object) = input.as_object() else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    if object.keys().any(|key| {
-        !matches!(
-            key.as_str(),
-            "studentId" | "name" | "fatherName" | "birthYear"
-        )
-    }) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let Some(id) = input
-        .get("studentId")
-        .and_then(Value::as_str)
-        .filter(|id| crate::ledger::valid_uuid(id))
-    else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let Some(name) = input.get("name").and_then(Value::as_str).filter(|name| {
-        *name == crate::ledger::js_trim(name) && (1..=200).contains(&name.encode_utf16().count())
-    }) else {
-        return StatusCode::BAD_REQUEST.into_response();
+    let input = if request.method() == Method::POST {
+        let Ok(body) = to_bytes(request.into_body(), 4096).await else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        let Ok(input) = serde_json::from_slice::<Value>(&body) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        Some(input)
+    } else {
+        None
     };
     let Ok(mut db) = app.pool.get().await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -1178,42 +1163,16 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
     if grant.requires_setup() || !grant.is_admin() || !grant.can_read() || !grant.can_write() {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let prepare = async {
-        roster_admin::lock_student_id(&tx, id).await?;
-        if tx
-            .query_opt("SELECT 1 FROM students WHERE id=$1::text::uuid", &[&id])
-            .await?
-            .is_none()
-        {
-            let father = roster_admin::optional_father_name(input.get("fatherName"))?;
-            let year = roster_admin::validate_birth_year(
-                &tx,
-                roster_admin::optional_birth_year(input.get("birthYear"))?,
-            )
-            .await?;
-            roster_admin::validate_new_student_name(&tx, name, None, None, father, year).await?;
-            tx.execute(
-                "INSERT INTO students (id, name, group_name, active, father_name, birth_year)
-                 VALUES ($1::text::uuid, $2, '', true, $3, $4) ON CONFLICT (id) DO NOTHING",
-                &[&id, &name, &father, &year],
-            )
-            .await?;
-        }
-        Ok(())
+    let result = match input {
+        Some(input) => roster_admin::create_desktop_student(&tx, input).await,
+        None => roster_admin::desktop_enrollment_teachers(&tx).await,
     };
-    if let Err(problem) = prepare.await {
-        return crate::api::write_error(problem);
-    }
-    match tx
-        .query_one("SELECT name FROM students WHERE id=$1::text::uuid", &[&id])
-        .await
-    {
-        Ok(row) if row.get::<_, String>(0) == name => (),
-        Ok(_) => return StatusCode::CONFLICT.into_response(),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    let result = match result {
+        Ok(result) => result,
+        Err(problem) => return crate::api::write_error(problem),
+    };
     if tx.commit().await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
-    json_response(StatusCode::OK, json!({"studentId": id, "name": name}))
+    json_response(StatusCode::OK, result)
 }

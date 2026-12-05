@@ -225,6 +225,93 @@ async fn assigned_teacher(tx: &Transaction<'_>, teacher: &str) -> Result<bool, E
     Ok(tx.query_opt("SELECT t.id FROM teachers t JOIN app_accounts a ON a.teacher_id = t.id WHERE t.id = $1::text::uuid AND a.role = 'teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at > now()) AND t.active AND (t.expires_at IS NULL OR t.expires_at > now()) FOR SHARE OF t, a", &[&teacher]).await?.is_some())
 }
 
+pub(crate) async fn desktop_enrollment_teachers(tx: &Transaction<'_>) -> Result<Value, Error> {
+    let teachers = tx
+        .query(
+            "SELECT t.id::text, t.name FROM teachers t
+             WHERE t.active AND (t.expires_at IS NULL OR t.expires_at > now())
+               AND EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id = t.id
+                   AND a.role = 'teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at > now()))
+             ORDER BY t.name, t.id",
+            &[],
+        )
+        .await?
+        .into_iter()
+        .map(|row| json!({"id": row.get::<_, String>(0), "name": row.get::<_, String>(1)}))
+        .collect::<Vec<_>>();
+    Ok(json!({"teachers": teachers}))
+}
+
+pub(crate) async fn create_desktop_student(
+    tx: &Transaction<'_>,
+    mut input: Value,
+) -> Result<Value, Error> {
+    let legacy = input.get("name").is_some();
+    if legacy {
+        strict(&input, &["studentId", "name", "fatherName", "birthYear"])?;
+        let name = input["name"].as_str().ok_or(Error::Invalid)?;
+        if name != js_trim(name) {
+            return Err(Error::Invalid);
+        }
+    } else {
+        strict(
+            &input,
+            &[
+                "studentId", "firstName", "lastName", "fatherName", "birthYear",
+                "whatsapp", "location", "teacherId", "active",
+            ],
+        )?;
+    }
+    let fields = input.as_object_mut().ok_or(Error::Invalid)?;
+    fields.insert("group".into(), json!(""));
+    fields.entry("teacherId").or_insert(Value::Null);
+    fields.entry("active").or_insert(Value::Bool(true));
+    let student = parse_student(&input)?;
+    lock_student_id(tx, student.id).await?;
+    let result = json!({"studentId": student.id, "name": student.name});
+    let year = validate_birth_year(tx, student.birth_year).await?;
+    let existing = tx
+        .query_opt(
+            "SELECT name, first_name, last_name, father_name, birth_year, whatsapp, location,
+                    teacher_id IS NOT DISTINCT FROM $2::text::uuid AS same_teacher, active
+             FROM students WHERE id = $1::text::uuid FOR UPDATE",
+            &[&student.id, &student.teacher],
+        )
+        .await?;
+    if let Some(row) = existing {
+        let same_profile = legacy
+            || (row.get::<_, Option<String>>(1).as_deref() == student.first
+                && row.get::<_, Option<String>>(2).as_deref() == student.last
+                && row.get::<_, Option<String>>(3).as_deref() == student.father
+                && row.get::<_, Option<i32>>(4) == year
+                && row.get::<_, Option<String>>(5).as_deref() == student.whatsapp
+                && row.get::<_, Option<String>>(6).as_deref() == student.location
+                && row.get::<_, bool>(7)
+                && row.get::<_, bool>(8) == student.active);
+        return if same_profile && row.get::<_, String>(0) == student.name {
+            Ok(result)
+        } else {
+            Err(Error::Conflict)
+        };
+    }
+
+    validate_new_student_name(tx, &student.name, student.first, student.last, student.father, year)
+        .await?;
+    if let Some(teacher) = student.teacher
+        && !assigned_teacher(tx, teacher).await?
+    {
+        return Err(Error::Invalid);
+    }
+    tx.execute(
+        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name)
+         VALUES ($1::text::uuid, $2::text::uuid, $3, '', $4, $5, $6, $7, $8, $9, $10)",
+        &[&student.id, &student.teacher, &student.name, &student.active, &student.first,
+          &student.last, &student.whatsapp, &student.location, &year, &student.father],
+    )
+    .await?;
+    Ok(result)
+}
+
 pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Result<Value, Error> {
     let combined = path == "/api/admin/students/enroll";
     if combined {

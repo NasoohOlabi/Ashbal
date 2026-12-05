@@ -146,7 +146,22 @@ integration(
       // Student creation is restricted to a fresh, explicitly scoped desktop grant.
       const studentOrigin = native.origin
       const createdStudent = crypto.randomUUID()
+      const newProfileId = crypto.randomUUID()
+      const eligibleTeacher = crypto.randomUUID()
+      const teacherUser = await createIdentity(
+        pool,
+        'Synthetic enrollment teacher',
+        randomBytes(32).toString('hex'),
+      )
       try {
+        await pool.query(
+          "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1,$2,'Synthetic enrollment teacher','read_write')",
+          [eligibleTeacher, teacherUser],
+        )
+        await pool.query(
+          "INSERT INTO app_accounts (auth_user_id, role, teacher_id) VALUES ($1,'teacher',$2)",
+          [teacherUser, eligibleTeacher],
+        )
         const issueDesktop = async (scope: string) => {
           const verifier = randomBytes(32).toString('base64url')
           const resource = legacy.origin + '/api/auth/oauth2/userinfo'
@@ -207,11 +222,75 @@ integration(
         })
         expect((await create('Synthetic new student', studentHeaders)).status).toBe(200)
         expect((await create('Different name', studentHeaders)).status).toBe(409)
+        const teachers = (headers: Record<string, string>) =>
+          fetch(studentOrigin + '/api/auth/oauth2/attendance-students', { headers })
+        expect((await teachers(identityHeaders)).status).toBe(403)
+        const list = await teachers(studentHeaders)
+        expect(list.status).toBe(200)
+        expect(list.headers.get('cache-control')).toBe('no-store')
+        expect(await list.json()).toMatchObject({
+          teachers: expect.arrayContaining([
+            { id: eligibleTeacher, name: 'Synthetic enrollment teacher' },
+          ]),
+        })
+        await pool.query('UPDATE teachers SET active=false WHERE id=$1', [eligibleTeacher])
+        expect(await (await teachers(studentHeaders)).json()).toMatchObject({
+          teachers: expect.not.arrayContaining([expect.objectContaining({ id: eligibleTeacher })]),
+        })
+        const profile = {
+          studentId: newProfileId,
+          firstName: 'Synthetic profile',
+          lastName: 'Student',
+          fatherName: 'Example parent',
+          birthYear: 2011,
+          whatsapp: '+999123456789',
+          location: 'Example district',
+          teacherId: eligibleTeacher,
+          active: false,
+        }
+        const createProfile = (input: typeof profile) =>
+          json(studentOrigin, '/api/auth/oauth2/attendance-students', input, studentHeaders)
+        expect((await createProfile(profile)).status).toBe(400)
+        await pool.query('UPDATE teachers SET active=true WHERE id=$1', [eligibleTeacher])
+        const saved = await createProfile(profile)
+        expect(saved.status).toBe(200)
+        expect(await saved.json()).toEqual({
+          studentId: newProfileId,
+          name: 'Synthetic profile Student',
+        })
+        expect((await createProfile(profile)).status).toBe(200)
+        expect((await createProfile({ ...profile, location: 'Different district' })).status).toBe(
+          409,
+        )
+        const stored = await pool.query(
+          'SELECT first_name, last_name, father_name, birth_year, whatsapp, location, teacher_id, active FROM students WHERE id=$1',
+          [newProfileId],
+        )
+        expect(stored.rows).toEqual([
+          {
+            first_name: profile.firstName,
+            last_name: profile.lastName,
+            father_name: profile.fatherName,
+            birth_year: profile.birthYear,
+            whatsapp: profile.whatsapp,
+            location: profile.location,
+            teacher_id: eligibleTeacher,
+            active: false,
+          },
+        ])
+
         await pool.query("UPDATE teachers SET access_mode='read_only' WHERE id=$1", [teacher])
         expect((await create('Synthetic new student', studentHeaders)).status).toBe(403)
+        expect((await teachers(studentHeaders)).status).toBe(403)
       } finally {
         await pool.query("UPDATE teachers SET access_mode='read_write' WHERE id=$1", [teacher])
-        await pool.query('DELETE FROM students WHERE id=$1', [createdStudent])
+        await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
+          [createdStudent, newProfileId],
+        ])
+        await pool.query('DELETE FROM app_accounts WHERE auth_user_id=$1', [teacherUser])
+        await pool.query('DELETE FROM groups WHERE teacher_id=$1', [eligibleTeacher])
+        await pool.query('DELETE FROM teachers WHERE id=$1', [eligibleTeacher])
+        await pool.query('DELETE FROM neon_auth."user" WHERE id=$1', [teacherUser])
       }
       // A native desktop grant is restricted to open course names and rotates on refresh.
       const course = crypto.randomUUID()
