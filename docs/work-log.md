@@ -3943,3 +3943,9 @@ At 07:31 Asia/Damascus, added the histogram and Dawn PDF behavior, executable ch
 The attendance app needed the full website form when enrolling a new fingerprint. Desktop OAuth now lets administrators load eligible teacher names and submit the full student record. The endpoint keeps legacy requests and guards retries with the enrollment UUID.
 
 `bun run verify` and the security audit passed. The release Rust binary passed the OAuth runtime test on disposable PostgreSQL, including field readback, teacher eligibility, write access and retries. The desktop suite used a simulated scanner and synthetic data.
+
+## 2026-12-05 17:45 Asia/Damascus (UTC+03:00) - Reveal the password on the OAuth sign-in form
+
+The local Masjid Attendance sign-in needed a way to check a typed password. The Ashbal OAuth form now has a keyboard- and touch-accessible eye button with English and Arabic labels. The field starts masked and returns to masked when submitted.
+
+Rebuilt the local Rust container and drove the served desktop authorization page at 1440 × 800, 320 × 800 and 800 × 360 using synthetic input. Verified the toggle in both languages and confirmed that activating it leaves the form open. `bun run verify`, the offline coverage audit, 26 OAuth browser cases and both mobile landscape sign-in cases passed. Verification used synthetic input on local services.
