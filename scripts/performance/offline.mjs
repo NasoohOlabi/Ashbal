@@ -345,7 +345,7 @@ try {
     output + label + '-offline.json',
     JSON.stringify(
       {
-        protocol: 'ashbal-offline-v1',
+        protocol: 'ashbal-offline-v2',
         label,
         device,
         fixture,

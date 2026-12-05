@@ -21,7 +21,7 @@ Use unique labels and compare on the same machine with the same container limits
 
 Use `$benchmark-ashbal` to run and interpret the benchmark and `$maintain-ashbal-benchmark` to update journeys and fixtures. See the [Wartaqi benchmark](https://github.com/NasoohOlabi/wartaqi/tree/6509547/scripts/performance) for the reference workflow.
 
-## Signed-in homepage deployment refresh
+## Signed-in homepage deployment navigation
 
 Save a verification build at the baseline revision. After applying the candidate changes, build again and run the comparison from the checkout with this script.
 
@@ -32,7 +32,7 @@ bun x --no-install vite build --mode verification --outDir .artifacts/deployment
 node --import tsx scripts/performance/deployment-sync.mjs .artifacts/deployment-baseline .artifacts/deployment-candidate > .artifacts/deployment-sync.json
 ```
 
-Each of the three baseline and candidate samples uses a fresh Chromium context and synthetic signed-in session. The script measures when the homepage first shows **Go to app**, then repeats on a reload controlled by the service worker. It leaves the page idle for 35 seconds before switching the deployment on the same origin. The recovery timer ends when the new revision's script executes and **Go to app** is visible again. A timeout leaves the latency field empty. The default recovery window is 15 seconds. Use `--samples`, `--idle-ms` and `--recovery-ms` to change those settings for both builds.
+Each of the three baseline and candidate samples uses a fresh Chromium context and synthetic signed-in session. The script measures when the homepage first shows **Go to app**, then repeats after a service worker is active. It leaves the page idle for 35 seconds before switching the deployment on the same origin. The recovery timer measures a user-initiated reload through the new revision's **Go to app** button. A timeout leaves the latency field empty. Use `--samples`, `--idle-ms` and `--recovery-ms` to change those settings for both builds. Protocol 2 measures the next navigation. Collect a new baseline for this protocol.
 
 The JSON includes build fingerprints, uncompressed asset sizes, startup and recovery times, HTTP requests by route, WebSocket upgrades and WebSocket frames reported by Chromium. Cold counts include service-worker installation. Warm counts include three seconds after the signed-in homepage and its worker controller are ready, which captures Chromium's startup worker check. The candidate fails if any HTTP request occurs during the idle window or the new homepage misses the recovery window. Recovery counts stop when the new homepage is visible or the window ends. This loopback test measures the built browser code against synthetic API and Socket.IO responses. Asset sizes describe the build on disk. Carrier traffic, provider cost and Railway rollout latency require separate measurements.
 
@@ -76,6 +76,8 @@ Remove-Item Env:ASHBAL_PERF_OFFLINE_DEVICE
 The default phone is Chromium with iPhone 13 viewport and touch emulation. Use `-Fixture large` for the larger synthetic notebook. The runner clones the template into a network-local PostgreSQL container and removes the clone and web container even when checks fail. Keep the fixture template for repeat runs. To run alongside another lab, use a unique `-ResourcePrefix`, fixture password path, app port and proxy port. Use the same image, fixture, device and host load for timing comparisons.
 
 Every entry in [the executable catalogue](offline-scenarios.mjs) has three cases. Each case warms the browser through the real sign-in and service worker. Fresh browser contexts share only fixture sessions, and sign-out gets a separate session.
+
+Offline protocol 2 checks that a prepared homepage stays readable during an outage and a fresh navigation needs a connection.
 
 | Case        | What the browser must show                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

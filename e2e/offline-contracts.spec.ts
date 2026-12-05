@@ -141,7 +141,6 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     const consent = await page.context().newPage()
     await expect(consent.goto('/mcp/consent')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
     await consent.close()
-    await page.reload()
     await expect(page.locator('.ashbal-home')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   })
@@ -175,14 +174,21 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await expect(page.getByRole('region', { name: 'Attendance list' })).toBeVisible()
   })
 
-  test('uncached public attendance has an unavailable state and leaves the homepage usable', async ({
+  test('an open homepage stays usable offline and a new visit needs a connection', async ({
     page,
   }) => {
     await page.goto('/')
     await disconnect(page, 'public')
-    await page.reload()
     await expect(page.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
-    await expect(page.getByText('Attendance is temporarily unavailable.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    const visit = await page.context().newPage()
+    try {
+      await expect(visit.goto('/')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
+    } finally {
+      await visit.close()
+    }
+    await reconnect(page)
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
   })
 })

@@ -24,7 +24,7 @@ async function openSignedInHome(
 }
 
 test(
-  'a deployment reconnect loads the new signed-in homepage assets',
+  'a deployment preserves the signed-in homepage until the next navigation',
   { tag: '@offline' },
   async ({ page }, testInfo) => {
     test.setTimeout(60_000)
@@ -35,7 +35,30 @@ test(
       await openSignedInHome(page, fixture, mobile ? 'ar' : 'en')
       const app = page.getByRole('button', { name: mobile ? 'الذهاب إلى التطبيق' : 'Go to app' })
       await expect(app).toBeVisible()
+      const position = await page.evaluate(() => {
+        window.scrollTo({ top: 200, behavior: 'instant' })
+        return window.scrollY
+      })
+      expect(position).toBeGreaterThan(0)
+      const previous = await page.evaluateHandle(
+        async () => (await navigator.serviceWorker.ready).active,
+      )
       fixture.deploy()
+      await expect
+        .poll(() => previous.evaluate((worker) => worker?.state), { timeout: activationTimeout })
+        .toBe('redundant')
+      await previous.dispose()
+      await expect(
+        page.waitForEvent('framenavigated', {
+          predicate: (frame) => frame === page.mainFrame(),
+          timeout: 3500,
+        }),
+      ).rejects.toThrow('Timeout')
+      await expect(page.locator('meta[name="test-version"]')).toHaveAttribute('content', 'one')
+      expect(await page.evaluate(() => window.scrollY)).toBe(position)
+
+      const response = await page.reload()
+      expect(response?.fromServiceWorker()).toBe(false)
       await expect(page.locator('html')).toHaveAttribute('data-deployment-asset-version', 'two', {
         timeout: activationTimeout,
       })
