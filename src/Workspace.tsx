@@ -67,6 +67,7 @@ import {
 } from './queryState'
 import { AttendanceChartExport } from './AttendanceChartExport'
 import { SummaryInsights } from './SummaryInsights'
+import { attendanceHistogram } from '../shared/attendanceHistogram'
 import type { NotebookSummary } from './notebookSummary'
 import { courseAttendance } from '../shared/courseGrading'
 import { NotebookDashboard } from './NotebookDashboard'
@@ -2840,7 +2841,11 @@ function Summary({
       <div className="@min-[72rem]/overview:grid @min-[72rem]/overview:grid-cols-[28rem_minmax(0,1fr)] @min-[72rem]/overview:items-start @min-[72rem]/overview:gap-6">
         <div className="min-w-0">
           <AttendanceChartExport students={students} attendance={records} scope={scope} />
-          <SummaryInsights students={students} records={records} />
+          <SummaryInsights
+            students={students}
+            records={records}
+            histogram={attendanceHistogram(Array.from(totals.values(), ({ present }) => present))}
+          />
         </div>
         <div
           className="overflow-x-auto"

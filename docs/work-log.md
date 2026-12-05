@@ -3929,3 +3929,9 @@ All 91 production browser assets and the decoded teacher and administrator noteb
 Both four-station QR repeats passed all seven checks, with zero misses across 40 presentations and 37 distinct Present events each. The 153-case offline catalogue passed 67 and 66 on phone versus 68 and 68 at baseline, and 65 and 66 on desktop versus 64 and 65. The phone Excused reconnect case exceeded the one-second pending-status budget in both candidates. The mark survived restart and reached the server in both. The offline catalogue still exposes existing limits in points, administration and first sign-in.
 
 The local release gate passed 170 unit tests, 444 browser tests, 161 offline browser tests, the build and offline coverage checks, and the security scans. The full Docker runs also exercised Rust parity and compact storage assertions.
+
+## 2026-12-05 07:00 Asia/Damascus (UTC+03:00) - Count students by days present
+
+The course summary now shows how many students attended exactly seven days, six days, and each other count from the highest observed total down to one. The chart uses effective Present marks and labels each bar and gridline. It appears between the date chart and the recording-time table. The Dawn attendance-ranking PDF opens with the full distribution, including when the download filters the ranking rows to an exact count.
+
+Twelve synthetic browser cases passed across full and compact reads, course changes, corrected and legacy attendance, and English and Arabic desktop, 320 px portrait, and 800 × 360 Android landscape. Four more cases downloaded filtered and unfiltered PDFs in both languages on desktop and phone. Rendered pages showed the same histogram above the full and filtered rankings. All browser and PDF evidence uses synthetic records. The delivery PR tracks CI and Railway deployment.

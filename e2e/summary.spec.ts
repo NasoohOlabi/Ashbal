@@ -376,6 +376,16 @@ for (const ar of [false, true]) {
         { ar, recording },
       )
       const { courseB } = await openSummary(page, 'administrator', 'Course A', recording)
+      const histogram = page.getByRole('region', {
+        name: ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present',
+      })
+      const bucket = (days: number, students: number) =>
+        ar
+          ? `أيام الحضور: ${days}، عدد الطلاب: ${students}`
+          : `Days present: ${days}, students: ${students}`
+      await expect(histogram.getByRole('listitem')).toHaveCount(2)
+      await expect(histogram.getByRole('listitem').first()).toHaveAccessibleName(bucket(2, 1))
+      await expect(histogram.getByRole('listitem').last()).toHaveAccessibleName(bucket(1, 2))
       const chart = page.getByRole('region', {
         name: ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time',
       })
@@ -459,6 +469,20 @@ for (const ar of [false, true]) {
       await page.getByLabel(ar ? 'تغيير الدورة' : 'Change course').click()
       await page.getByRole('button', { name: 'Course B', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`course=${courseB}`))
+      const buckets = histogram.getByRole('listitem')
+      await expect(buckets).toHaveCount(6)
+      await expect(buckets.first()).toHaveAccessibleName(bucket(6, 1))
+      await expect(buckets.nth(1)).toHaveAccessibleName(bucket(5, 0))
+      await expect(buckets.last()).toHaveAccessibleName(bucket(1, 12))
+      expect(
+        await buckets.evaluateAll((items, ar) => {
+          const first = items[0].getBoundingClientRect()
+          const last = items[items.length - 1].getBoundingClientRect()
+          return ar ? first.left > last.left : first.right < last.right
+        }, ar),
+      ).toBe(true)
+      await histogram.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await histogram.screenshot({ path: testInfo.outputPath('attendance-histogram.png') })
       await expect(picker).toHaveValue('2021-01-06')
       await expect(chart.getByText('06:10–06:19', { exact: true })).toHaveCount(0)
       await expect(windowButtons).toHaveCount(6)
@@ -529,6 +553,11 @@ for (const ar of [false, true]) {
     await expect(downloadButton).toBeEnabled()
     await count.fill(ar ? '٧' : '7')
     await expect(page.getByText(ar ? 'النتائج: ٢' : 'Matching rows: 2')).toBeVisible()
+    const [filtered] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
+    const filteredPath = testInfo.outputPath('dawn-attendance-filtered.pdf')
+    await filtered.saveAs(filteredPath)
+    const filteredContent = (await readFile(filteredPath)).toString('latin1')
+    expect(filteredContent.match(/\/Type \/Page\b/g)).toHaveLength(1)
     await count.fill('0')
     await expect(downloadButton).toBeDisabled()
     await expect(page.getByText(ar ? 'لا توجد نتائج مطابقة.' : 'No matching rows.')).toBeVisible()
@@ -666,6 +695,7 @@ test(
     await page.getByRole('button', { name: 'Summary', exact: true }).click()
     await expect(page.getByText('No attendance records yet.')).toBeVisible()
     await expect(trend).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Attendance by days present' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Export attendance chart' })).toBeDisabled()
     await expect(page.getByRole('meter')).toHaveCount(0)
     await clickAccountAction(page, 'العربية')

@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import type { AttendanceHistogramBucket } from '../shared/attendanceHistogram'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
+import { AttendanceHistogram } from './AttendanceHistogram'
 import { AttendanceRecordingTable } from './AttendanceRecordingTable'
 import { AttendanceTrend } from './AttendanceTrend'
 import { setQuery, useQueryState } from './queryState'
@@ -14,9 +16,11 @@ type Record = { value: Attendance; receivedAtMinute?: number }
 export function SummaryInsights({
   students,
   records,
+  histogram,
 }: {
   students: NeonRosterStudent[]
   records: Record[]
+  histogram: AttendanceHistogramBucket[]
 }) {
   const { language, t } = useLanguage()
   const { recordingDay } = useQueryState()
@@ -136,6 +140,7 @@ export function SummaryInsights({
   return (
     <div className="space-y-6">
       <AttendanceTrend days={dates} />
+      <AttendanceHistogram buckets={histogram} />
       <AttendanceRecordingTable
         days={dates}
         selectedDay={recordingDay}
