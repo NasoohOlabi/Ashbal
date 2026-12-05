@@ -269,6 +269,49 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `attendance search puts walk-ins last in Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const regularName = ar ? 'نور عابد' : 'Nour Abed'
+      const walkInName = ar ? 'نور' : 'Nour'
+      const courses = [
+        {
+          id: courseId,
+          name: ar ? 'الدورة التجريبية' : 'Synthetic course',
+          open: true,
+          requiresEnrollment: false,
+        },
+      ]
+      const { enrollments } = await mockSyntheticNotebook(page, {
+        courses,
+        names: [regularName, walkInName],
+      })
+      enrollments[1].provisional = true
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+      const list = page.getByRole('region', { name: ar ? 'قائمة الحضور' : 'Attendance list' })
+      const names = list.locator('.student-name-link')
+      await expect(names).toHaveText([regularName])
+      const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
+      await search.fill(walkInName)
+      await expect(names).toHaveText([regularName, walkInName])
+      const present = list
+        .getByRole('row')
+        .last()
+        .getByRole('button', {
+          name: ar ? 'حاضر' : 'present',
+          exact: true,
+        })
+      await present.scrollIntoViewIfNeeded()
+      await touchTarget(present)
+      await capture(page, testInfo, `attendance-walk-ins-${language}`)
+    },
+  )
+
+  test(
     `station link, history and review controls fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

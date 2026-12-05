@@ -1865,9 +1865,19 @@ function AttendanceView({
     () => new Map(enrollments.map((entry) => [entry.studentId, entry.teacherName ?? ''])),
     [enrollments],
   )
+  const walkInIds = useMemo(
+    () => new Set(enrollments.filter((entry) => entry.provisional).map((entry) => entry.studentId)),
+    [enrollments],
+  )
+  const regulars = useMemo(
+    () => candidates.filter((student) => !walkInIds.has(student.studentId)),
+    [candidates, walkInIds],
+  )
+  const searching = Boolean(query.q.trim())
+  const columnCandidates = searching ? candidates : regulars
   const teacherName = (student: Student) => teacherNames.get(student.studentId) ?? ''
-  const showGroupName = candidates.some(studentGroup)
-  const showTeacher = candidates.some(teacherName)
+  const showGroupName = columnCandidates.some(studentGroup)
+  const showTeacher = columnCandidates.some(teacherName)
   const rank = useMemo(
     () => createStudentSearch(candidates, { displayName: attendanceStudentName }),
     [candidates],
@@ -1883,8 +1893,13 @@ function AttendanceView({
   const { preference } = learning
   const matches = useMemo(
     () =>
-      rank(query.q, { preference, attendance: (studentId) => attendancePrior(counts, studentId) }),
-    [rank, query.q, preference, counts],
+      searching
+        ? rank(query.q, {
+            preference,
+            attendance: (studentId) => attendancePrior(counts, studentId),
+          })
+        : regulars,
+    [searching, rank, query.q, preference, counts, regulars],
   )
   const attendanceTable = useDataTable('attendance', matches, [
     { id: 'student', label: t('Student'), value: attendanceStudentName },
@@ -1958,10 +1973,17 @@ function AttendanceView({
     }
   }, [query.attendanceRecords])
   const exitingRows = new Set(Object.keys(retainedRows).filter((id) => retainedRows[id]?.exiting))
+  const orderedRows =
+    searching && walkInIds.size
+      ? [
+          ...attendanceTable.rows.filter((student) => !walkInIds.has(student.studentId)),
+          ...attendanceTable.rows.filter((student) => walkInIds.has(student.studentId)),
+        ]
+      : attendanceTable.rows
   const visible =
     query.attendanceRecords === 'all'
-      ? attendanceTable.rows
-      : attendanceTable.rows.filter(({ studentId }) => {
+      ? orderedRows
+      : orderedRows.filter(({ studentId }) => {
           const hasRecord = effectiveStatus(studentId) !== null
           return showWithoutRecords ? !hasRecord || !!retainedRows[studentId] : hasRecord
         })
@@ -2037,7 +2059,7 @@ function AttendanceView({
         )}
       </dialog>
       <TableToolbar
-        model={candidates.length ? attendanceTable : undefined}
+        model={columnCandidates.length ? attendanceTable : undefined}
         actions={
           onAddStudent && (
             <button
@@ -2107,7 +2129,7 @@ function AttendanceView({
           }}
         />
       </div>
-      {!candidates.length ? (
+      {!columnCandidates.length ? (
         <Empty
           text={
             language === 'ar'

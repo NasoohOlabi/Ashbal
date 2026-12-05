@@ -143,6 +143,15 @@
     ]
   },
   {
+    "reason": "Online search includes eligible walk-ins and verifies the first record response. The cold offline restart case covers cached roster access, queued marks and reconciliation.",
+    "tests": [
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+    ],
+    "cases": [
+      "courses.spec.ts :: attendance search ranks walk-ins after regulars and can mark them"
+    ]
+  },
+  {
     "reason": "Cached course teacher assignments remain visible. Editing those assignments and opening the separate course group manager require a connection.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
