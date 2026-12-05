@@ -131,12 +131,22 @@ for (const language of ['en', 'ar'] as const) {
     `notebook controls and a draft survive Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
-      const { events, teacher } = await mockSyntheticNotebook(page)
+      const { enrollments, events, teacher } = await mockSyntheticNotebook(page)
       events[0].receivedAt = new Date(Date.now() + 2 * 86_400_000).toISOString()
       const attendance = events[0].payload
       if (attendance.kind !== 'attendance') throw new Error('Expected synthetic attendance')
-      for (const date of ['2025-11-29', '2025-12-01', '2025-12-02', '2025-12-03']) {
-        events.push(makeEvent(teacher.name, { ...attendance, date }))
+      const secondEnrollment = enrollments[1]
+      for (let day = 1; day <= 6; day++) {
+        const date = `2025-12-0${day}`
+        events.push(
+          makeEvent(teacher.name, { ...attendance, date }),
+          makeEvent(teacher.name, {
+            ...attendance,
+            studentId: secondEnrollment.studentId,
+            enrollmentId: secondEnrollment.id,
+            date,
+          }),
+        )
       }
       await page.goto(`/?page=app&course=${courseId}`)
       const controls = page.locator('.dashboard-actions')
@@ -181,9 +191,23 @@ for (const language of ['en', 'ar'] as const) {
         name: ar ? 'الحضور حسب التاريخ' : 'Attendance by date',
       })
       await expect(trend.getByRole('list')).toHaveCount(1)
-      await expect(trend.getByRole('listitem')).toHaveCount(5)
+      await expect(trend.getByRole('listitem')).toHaveCount(7)
       await trend.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       await capture(page, testInfo, `attendance-by-date-${language}`)
+      const histogram = page.getByRole('region', {
+        name: ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present',
+      })
+      const buckets = histogram.getByRole('listitem')
+      await expect(buckets).toHaveCount(7)
+      await expect(buckets.first()).toHaveAccessibleName(
+        ar ? 'أيام الحضور: 7، عدد الطلاب: 1' : 'Days present: 7, students: 1',
+      )
+      await expect(buckets.nth(1)).toHaveAccessibleName(
+        ar ? 'أيام الحضور: 6، عدد الطلاب: 1' : 'Days present: 6, students: 1',
+      )
+      await histogram.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await expect(histogram).toBeInViewport({ ratio: 0.9 })
+      await capture(page, testInfo, `attendance-histogram-${language}`)
       const recordingChart = page.getByRole('region', {
         name: ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time',
       })

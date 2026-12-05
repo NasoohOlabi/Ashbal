@@ -1,0 +1,18 @@
+.attendance-histogram-axis {
+  color: var(--attendance-trend-muted, var(--dark-muted, #696d59));
+}
+
+.attendance-histogram-gridline {
+  border-block-end: 1px solid var(--attendance-trend-axis, var(--dark-control-border, #64748b));
+}
+
+.attendance-histogram-bar {
+  background: var(--attendance-trend-bar, var(--dark-present, #166534));
+}
+
+@media (forced-colors: active) {
+  .attendance-histogram-bar {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
