@@ -3937,3 +3937,9 @@ The course summary now shows how many students attended exactly seven days, six 
 Twelve synthetic browser cases passed across full and compact reads, course changes, corrected and legacy attendance, and English and Arabic desktop, 320 px portrait, and 800 × 360 Android landscape. Four more cases downloaded filtered and unfiltered PDFs in both languages on desktop and phone. Rendered pages showed the same histogram above the full and filtered rankings. All browser and PDF evidence uses synthetic records. The delivery PR tracks CI and Railway deployment.
 
 At 07:31 Asia/Damascus, added the histogram and Dawn PDF behavior, executable checks and verification limits to journey J14 before merge. The feature revision passed `bun run verify:release` with 170 unit tests, 444 online browser cases and 161 offline browser cases, plus security checks. GitHub Verify passed at `e49d876`. The sitemap follow-up updates documentation only.
+
+## 2026-12-05 09:59 Asia/Damascus (UTC+03:00)
+
+The attendance app needed the full website form when enrolling a new fingerprint. Desktop OAuth now lets administrators load eligible teacher names and submit the full student record. The endpoint keeps legacy requests and guards retries with the enrollment UUID.
+
+`bun run verify` and the security audit passed. The release Rust binary passed the OAuth runtime test on disposable PostgreSQL, including field readback, teacher eligibility, write access and retries. The desktop suite used a simulated scanner and synthetic data.

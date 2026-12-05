@@ -279,7 +279,12 @@
             ),
           )
         if (isAttendance && scopes.includes('attendance:students'))
-          lines.push(tr('Add students to the course roster.', 'إضافة طلاب إلى سجل الدورة.'))
+          lines.push(
+            tr(
+              'Add students to the roster and read the names of teachers available for assignment.',
+              'إضافة طلاب إلى السجل وقراءة أسماء المعلمين المتاحين للتعيين.',
+            ),
+          )
         if (isAttendance && scopes.includes('attendance:fingerprints'))
           lines.push(
             tr(
