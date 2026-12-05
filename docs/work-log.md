@@ -3981,3 +3981,9 @@ The owner reported that a cached homepage reloaded while they were scrolling. Fr
 The owner asked to find walk-ins from the roll call and place them below regulars. Attendance starts with saved enrollments. In automatic courses, name search includes eligible walk-ins after every enrolled match, even under a column sort. The existing first-record save creates the mark and enrollment together.
 
 `bun run verify` and the offline coverage audit passed. Four synthetic browser cases failed against the original behavior and passed with the change. Desktop and narrow phone checks covered search, sorting, withdrawal, an empty roll call and the Present request. English and Arabic Android landscape checks covered result order and touch targets. Live account behavior requires a deployment check.
+
+## 2026-12-05 21:59 Asia/Damascus (UTC+03:00) - Reconnect before the clipboard test opens the homepage
+
+Two browser shards in PR #133 failed when the clipboard test opened the public homepage while Chromium was offline. The test now checks both clipboard paths before restoring the connection for the homepage visit. Its synthetic administrator receives an empty attendance journey response on the homepage.
+
+Reproduced the disconnect failure in desktop and mobile Chromium. After the fix, the case passed twice in each browser configuration, both online and offline. The offline coverage audit passed.

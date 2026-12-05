@@ -294,7 +294,7 @@ test(
     await mockSyntheticNotebook(page)
     const view = `/?page=app&view=notebook&tab=attendance&course=${courseId}`
     await page.goto(`${view}&token=secret`)
-    await offlineCheckpoint(page)
+    const offline = await offlineCheckpoint(page)
     const expected = new URL(view, page.url()).href
     const copy = page.locator('.copy-view-link > button')
     const manual = page.locator('.copy-view-fallback input')
@@ -311,7 +311,12 @@ test(
     await copy.click()
     await expect(manual).toHaveValue(expected)
     await expect(manual).toBeFocused()
+    if (offline) await reconnect(page)
+    await page.route('**/api/admin/dawn-attendance-journey', (route) =>
+      route.fulfill({ json: { dates: [], students: [] } }),
+    )
     await page.goto('/')
+    await expect(page.locator('.ashbal-home')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0)
   },
 )
