@@ -3963,3 +3963,9 @@ Masjid Attendance can search the active Ashbal roster under the desktop student 
 The locked Rust build and OAuth runtime parity test passed with synthetic fixtures in a disposable PostgreSQL 17 database. The test covered result limits, Arabic normalization, inactive rows, duplicate names, `no-store`, permission checks and the existing student creation retry. Verification used local services without a fingerprint reader.
 
 At 19:51 Asia/Damascus, recovered both OAuth changes onto current `main`. The combined Rust and Better Auth parity test passed against a fresh PostgreSQL 17 database, including the shipped full-profile saves, retry checks and teacher lookup. The focused browser rerun passed 26 consent cases. Two desktop sign-in browser cases require a database and were skipped in that synthetic run. Production delivery and native-device verification are pending.
+
+## 2026-12-05 20:11 Asia/Damascus (UTC+03:00) - Clean up task artifacts at PR merge
+
+The owner asked for scratch cleanup when a PR merges. The orchestrator repeats the existing cleanup and checks for remaining task-owned paths on the originating machine, including when a PR merges after handback.
+
+Reviewed the instruction alongside the existing handback cleanup and confirmed the task directory is Git-ignored. The PR records the release checks and merge-time cleanup receipt.
