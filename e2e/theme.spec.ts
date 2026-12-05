@@ -193,6 +193,7 @@ test(
     await expect(second.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expect(second.getByRole('combobox', { name: 'Color theme' })).toHaveValue('dark')
     await second.close()
+    if (offline) await reconnect(page)
     await page.addInitScript(() => {
       Object.defineProperty(window, 'localStorage', {
         get() {
@@ -207,7 +208,6 @@ test(
     await page.getByRole('combobox', { name: 'Color theme' }).selectOption('light')
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-    if (offline) await reconnect(page)
     await mockSyntheticNotebook(page, { role: 'teacher' })
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await page.getByRole('button', { name: 'Profile', exact: true }).click()

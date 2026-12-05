@@ -6,9 +6,9 @@ Check **دورة الناشئة في جامع البوطي** and the mosque call
 
 The public homepage, sign-in and notebook screens have no development-release banner. `e2e/home.spec.ts` checks its absence in English/Arabic across page transitions and mobile overflow.
 
-`e2e/deployment-sync.spec.ts` switches a loopback origin between two service-worker revisions while an approved user stays on the homepage. Verify that socket reconnection loads the new homepage automatically, anonymous visits open no socket, and reconnecting to the same revision keeps the current page. `e2e/pwa.spec.ts` verifies that an unsaved notebook draft survives worker activation.
+`e2e/deployment-sync.spec.ts` switches a loopback origin between two service-worker revisions while an approved user stays on the homepage. Verify that socket reconnection prepares the new assets while preserving the document and scroll position, the next navigation loads the new revision, and anonymous visits open no socket. `e2e/pwa.spec.ts` verifies that an unsaved notebook draft survives worker activation.
 
-`e2e/pwa.spec.ts` also reloads grouped and filtered roster links with Chromium disconnected and opens a prepared notebook while the navigation server returns HTTP 503. Check that the cached shell opens at the same URL and that invitation links and unknown capability queries still require the network.
+`e2e/pwa.spec.ts` also reloads grouped and filtered roster links with Chromium disconnected and opens a prepared notebook while the navigation server returns HTTP 503. Check that the notebook shell opens at the same URL and that fresh homepage visits, invitation links and unknown capability queries require the network.
 
 `e2e/home.spec.ts` verifies that the homepage and sign-in default to light and Arabic in an English browser with a dark system theme. Explicit English and Dark choices survive reload even after the system theme changes.
 

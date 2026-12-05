@@ -119,12 +119,15 @@ async function sample(browser, build) {
       await delay(idleMs)
       recordTraffic('idle')
 
-      const deployedAt = performance.now()
-      await fixture.deploy()
+      fixture.deploy()
+      const navigationStarted = performance.now()
       let recovery
       try {
-        await newHome.waitFor({ timeout: recoveryMs })
-        recovery = { outcome: 'refreshed', ms: Math.round(performance.now() - deployedAt) }
+        await page.reload({ waitUntil: 'commit', timeout: recoveryMs })
+        await newHome.waitFor({
+          timeout: Math.max(1, recoveryMs - (performance.now() - navigationStarted)),
+        })
+        recovery = { outcome: 'refreshed', ms: Math.round(performance.now() - navigationStarted) }
       } catch (error) {
         if (!(error instanceof errors.TimeoutError)) throw error
         recovery = {
@@ -200,7 +203,7 @@ try {
 process.stdout.write(
   JSON.stringify(
     {
-      protocol: 1,
+      protocol: 2,
       browserVersion,
       nodeVersion: process.version,
       platform: process.platform,

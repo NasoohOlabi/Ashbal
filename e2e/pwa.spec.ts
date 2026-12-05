@@ -144,7 +144,7 @@ async function activateWorkerUpdate(page: Page, serveUpdate: () => void) {
 }
 
 test(
-  'repository-scoped PWA installs its real manifest and opens the public shell offline',
+  'repository-scoped PWA installs its real manifest and opens the notebook offline',
   { tag: '@offline' },
   async ({ page, context }) => {
     await page.goto(origin + prefix)
@@ -259,16 +259,26 @@ test(
       ),
     )
     expect(bypasses).toEqual([true, true, true, true])
-    await page.reload()
+    // The already-open homepage can still use its cached posters and icons.
     await expect(page.locator('.ashbal-home h1')).toBeVisible()
-    await expect(attendance.getByRole('status')).toHaveText('بيانات الحضور غير متاحة الآن.')
-    await expect(attendance.locator('[data-journey-dot]')).toHaveCount(0)
+    await expect(attendance.locator('[data-journey-dot]')).toHaveCount(3)
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#211f1a')
     await expect(page.getByRole('combobox', { name: 'المظهر' })).toHaveValue('dark')
-    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
+    for (const path of ['', '?page=home', 'index.html']) {
+      const visit = await context.newPage()
+      try {
+        await expect(visit.goto(origin + prefix + path)).rejects.toThrow(
+          /ERR_INTERNET_DISCONNECTED/,
+        )
+      } finally {
+        await visit.close()
+      }
+    }
+    const app = await page.goto(origin + prefix + '?page=app')
+    expect(app?.fromServiceWorker()).toBe(true)
     await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()
     await expect(page.locator('.workspace')).toHaveCount(0)
     await page.goto(
@@ -295,7 +305,7 @@ test(
 )
 
 test(
-  'cached public shell opens without waiting for a stalled navigation',
+  'cached notebook opens during a stalled navigation while the homepage waits for the server',
   { tag: '@offline' },
   async ({ page }, testInfo) => {
     await page.goto(origin + prefix)
@@ -304,16 +314,14 @@ test(
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
     delayNavigation = true
     try {
-      for (const path of ['', '?page=app', '?page=home', 'index.html']) {
-        await page.goto(origin + prefix + path, { timeout: 2000 })
-        await expect(
-          path === '?page=app'
-            ? page.locator('.workspace-loading, .workspace-auth')
-            : page.locator('main h1'),
-        ).toBeVisible({ timeout: 2000 })
-      }
+      const app = await page.goto(origin + prefix + '?page=app', { timeout: 2000 })
+      expect(app?.fromServiceWorker()).toBe(true)
+      await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible({
+        timeout: 2000,
+      })
       await mkdir('.artifacts/pwa', { recursive: true })
       await page.screenshot({ path: `.artifacts/pwa/cached-shell-${testInfo.project.name}.png` })
+      await expect(page.goto(origin + prefix, { timeout: 2000 })).rejects.toThrow(/Timeout/)
       await expect(
         page.goto(origin + prefix + '?token=synthetic-private-token', { timeout: 1000 }),
       ).rejects.toThrow()
@@ -344,6 +352,7 @@ test(
     )
     try {
       navigationFailure = 503
+      expect((await page.goto(origin + prefix))?.status()).toBe(503)
       const response = await page.goto(app)
       expect(response?.status()).toBe(200)
       expect(response?.fromServiceWorker()).toBe(true)
@@ -359,7 +368,7 @@ test(
   },
 )
 
-test('replacement workers update the public page while preserving a notebook draft', async ({
+test('replacement workers preserve the open homepage and notebook draft', async ({
   page,
   context,
 }) => {
@@ -391,11 +400,8 @@ test('replacement workers update the public page while preserving a notebook dra
       htmlVersion = 'two'
       legacyWorker = false
     })
-    await expect(page.locator('.update-notice')).toContainText('Updating this page')
-    await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(0)
-    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two', {
-      timeout: 10000,
-    })
+    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'one')
+    await expect(page.locator('.update-notice')).toHaveCount(0)
     await expect(draft).toHaveValue('Unsaved synthetic note')
     expect(await page.evaluate(() => caches.has('other-project-sentinel'))).toBe(true)
     expect(
@@ -405,43 +411,38 @@ test('replacement workers update the public page while preserving a notebook dra
       'preserved',
     )
 
-    await page.getByRole('button', { name: 'العربية', exact: true }).click()
+    await page.reload()
+    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
     await activateWorkerUpdate(secondPage, () => {
       htmlVersion = 'three'
       workerRevision++
     })
-    await expect(page.locator('.update-notice')).toContainText('جارٍ تحديث الصفحة')
-    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
-    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'three', {
-      timeout: 10000,
-    })
+    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
     await expect(draft).toHaveValue('Unsaved synthetic note')
-    await secondPage.bringToFront()
-    while (new URL(secondPage.url()).searchParams.get('page') === 'app') {
-      await secondPage.goBack()
+    await page.bringToFront()
+    try {
+      await context.setOffline(true)
+      await page.goto(origin + prefix + '?page=app')
+      await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'three')
+    } finally {
+      await context.setOffline(false)
     }
-    await expect(secondPage.locator('meta[name=test-version]')).toHaveAttribute(
-      'content',
-      'three',
-      { timeout: 10000 },
-    )
-    await context.setOffline(true)
-    await page.reload()
-    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'three')
-    await context.setOffline(false)
   } finally {
     legacyWorker = false
     htmlVersion = 'one'
   }
 })
 
-test('an open tab checks for updates and opening sign-in defers the refresh', async ({ page }) => {
+test('a scheduled worker update keeps the homepage open until the next navigation', async ({
+  page,
+}) => {
   test.setTimeout(workerActivationTimeout + 20_000)
   await page.clock.install()
   await openInEnglish(page)
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready
+  const previous = await page.evaluateHandle(async () => {
+    const worker = (await navigator.serviceWorker.ready).active
     document.documentElement.dataset.firstVisit = 'true'
+    return worker
   })
   await page.clock.fastForward(4000)
   await expect(page.locator('html')).toHaveAttribute('data-first-visit', 'true')
@@ -450,18 +451,25 @@ test('an open tab checks for updates and opening sign-in defers the refresh', as
     htmlVersion = 'two'
     workerRevision++
     await page.clock.fastForward(60 * 60 * 1000)
-    await expect(page.locator('.update-notice')).toBeVisible({ timeout: workerActivationTimeout })
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect
+      .poll(() => previous.evaluate((worker) => worker?.state), {
+        timeout: workerActivationTimeout,
+      })
+      .toBe('redundant')
     await page.clock.fastForward(4000)
+    await expect(page.locator('html')).toHaveAttribute('data-first-visit', 'true')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page).toHaveURL(origin + prefix + '?page=app')
     await expect(page.locator('html')).toHaveAttribute('data-first-visit', 'true')
     await expect(page.locator('.update-notice')).toHaveCount(0)
 
     await page.goBack()
-    await expect(page.locator('.update-notice')).toBeVisible()
     await page.clock.fastForward(4000)
+    await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'one')
+    await page.reload()
     await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
   } finally {
+    await previous.dispose()
     htmlVersion = 'one'
   }
 })
@@ -637,7 +645,8 @@ test(
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'standalone', { value: true })
     })
-    await page.reload()
+    await page.goto(origin + prefix + '?page=app')
+    await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()
     await expect(page.locator('.install-strip')).toHaveCount(0)
   },
 )

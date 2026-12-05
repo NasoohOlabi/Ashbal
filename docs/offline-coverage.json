@@ -203,7 +203,7 @@
     "tests": [
       "ashbal.spec.ts :: Ashbal a draft supports local bilingual attendance and notes",
       "ashbal.spec.ts :: Ashbal b draft supports local bilingual attendance and notes",
-      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the public shell offline"
+      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the notebook offline"
     ],
     "cases": [
       "ashbal.spec.ts :: Ashbal review switch keeps language and isolates the real notebook"
@@ -221,10 +221,10 @@
     ]
   },
   {
-    "reason": "Socket connection counts require an online network. The public shell runs during an outage, and the signed-in deployment case checks the socket and asset update on reconnect.",
+    "reason": "Socket checks require a connection. The notebook shell can open during an outage, and the deployment case checks that the next homepage navigation loads the updated assets.",
     "tests": [
-      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the public shell offline",
-      "deployment-sync.spec.ts :: a deployment reconnect loads the new signed-in homepage assets"
+      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the notebook offline",
+      "deployment-sync.spec.ts :: a deployment preserves the signed-in homepage until the next navigation"
     ],
     "benchmark": ["public-home"],
     "cases": ["deployment-sync.spec.ts :: the anonymous homepage skips the authenticated socket"]
@@ -251,10 +251,10 @@
     "cases": ["home.spec.ts :: phone sign-in fits both languages and themes"]
   },
   {
-    "reason": "Public layouts, language, appearance, and the home shell remain available. The private profile and sign-in state depend on server access.",
+    "reason": "Language and appearance persist on the device. Opening the homepage requires the network, and private profile and sign-in state depend on server access.",
     "tests": [
       "home.spec.ts :: opens in light Arabic and remembers explicit Dark and English choices",
-      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the public shell offline",
+      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the notebook offline",
       "offline-contracts.spec.ts :: private messages and Telegram diagnostics show a connection requirement"
     ],
     "benchmark": ["public-home", "own-profile"],
@@ -266,9 +266,9 @@
     ]
   },
   {
-    "reason": "The public journey and administrator export depend on attendance fetched from the server. An uncached offline visit shows the unavailable state and leaves the homepage usable.",
+    "reason": "The public journey and administrator export depend on attendance fetched from the server. During an outage an open homepage stays usable, and a fresh visit needs a connection.",
     "tests": [
-      "offline-contracts.spec.ts :: uncached public attendance has an unavailable state and leaves the homepage usable",
+      "offline-contracts.spec.ts :: an open homepage stays usable offline and a new visit needs a connection",
       "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters"
     ],
     "benchmark": ["public-home", "attendance-chart-download"],
@@ -367,15 +367,15 @@
     ]
   },
   {
-    "reason": "A replacement worker needs the network to download new assets. The cache and reconnect cases check navigation during the gap and activation afterward.",
+    "reason": "Worker upgrades keep open pages and drafts in place. The next homepage navigation loads the current revision, and the prepared notebook can reopen offline.",
     "tests": [
-      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the public shell offline",
-      "deployment-sync.spec.ts :: a deployment reconnect loads the new signed-in homepage assets"
+      "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the notebook offline",
+      "deployment-sync.spec.ts :: a deployment preserves the signed-in homepage until the next navigation"
     ],
     "benchmark": ["public-home"],
     "cases": [
-      "pwa.spec.ts :: replacement workers update the public page while preserving a notebook draft",
-      "pwa.spec.ts :: an open tab checks for updates and opening sign-in defers the refresh"
+      "pwa.spec.ts :: replacement workers preserve the open homepage and notebook draft",
+      "pwa.spec.ts :: a scheduled worker update keeps the homepage open until the next navigation"
     ]
   },
   {
@@ -450,7 +450,7 @@
   {
     "reason": "Server ranking and PDF depend on private Dawn records. The offline public journey has an unavailable state and cached course summaries still support chart export.",
     "tests": [
-      "offline-contracts.spec.ts :: uncached public attendance has an unavailable state and leaves the homepage usable",
+      "offline-contracts.spec.ts :: an open homepage stays usable offline and a new visit needs a connection",
       "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters"
     ],
     "benchmark": ["attendance-summary", "attendance-chart-download"],

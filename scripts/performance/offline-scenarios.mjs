@@ -716,10 +716,35 @@ export const scenarios = [
     },
     (page, verify) => verify(button(page, 'Profile')).toBeVisible(),
   ),
-  cached('public-home', 'visitor', '/', async (page, verify) => {
-    await verify(button(page, 'Sign in')).toBeVisible()
-    await verify(page.getByRole('heading', { name: /Dawn|Between dawn/i }).first()).toBeVisible()
-  }),
+  {
+    id: 'public-home',
+    role: 'visitor',
+    requirement: 'open page stays usable and a fresh visit requires a connection',
+    flow({ open }) {
+      const visible = async (page, verify) => {
+        await verify(button(page, 'Sign in')).toBeVisible()
+        await verify(page.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
+      }
+      const visit = async (page, verify) => {
+        await open(page, '/')
+        await visible(page, verify)
+      }
+      return {
+        prepare: visit,
+        async cold(page, verify) {
+          // A failed navigation can replace its document after Playwright reports the error.
+          const visit = await page.context().newPage()
+          try {
+            await verify(open(visit, '/')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
+          } finally {
+            await visit.close()
+          }
+        },
+        offline: visible,
+        reconnect: visit,
+      }
+    },
+  },
   {
     id: 'sign-out',
     role: 'teacher',

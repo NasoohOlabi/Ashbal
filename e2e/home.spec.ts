@@ -1,4 +1,4 @@
-import { offlineCheckpoint } from './offlineCheckpoint'
+import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { clickAccountAction } from './profileActions'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
@@ -48,7 +48,11 @@ test.describe('Default appearance', () => {
       await expect(html).toHaveAttribute('dir', 'ltr')
       await expect(html).toHaveAttribute('data-theme', 'dark')
       await expect(theme).toHaveValue('dark')
-      await offlineCheckpoint(page, 'public')
+      if (await offlineCheckpoint(page, 'public')) {
+        await page.reload()
+        await expect(html).toHaveAttribute('data-theme', 'dark')
+        await reconnect(page)
+      }
       await page.goto('/')
       await expect(html).toHaveAttribute('data-theme', 'dark')
       await expect(home).not.toHaveCSS('background-color', lightBackground)

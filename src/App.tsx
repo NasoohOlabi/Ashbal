@@ -4,7 +4,6 @@ import { useLanguage } from './useLanguage'
 import { navigatePage, useQueryState } from './queryState'
 import { HomePage } from './HomePage'
 import { InstallApp } from './InstallApp'
-import { AppUpdate } from './AppUpdate'
 import { WorkspaceLoading } from './WorkspaceLoading'
 import { WorkspaceToastProvider } from './WorkspaceToasts'
 import { courseNameAr, courseNameEn } from './brand/names'
@@ -49,13 +48,7 @@ function AppContent() {
           : 'Learn about the Al-Bouti Mosque Youth Course and its outline. Students and teachers can sign in to the app.',
       )
   }, [language])
-  if (query.page === 'home')
-    return (
-      <>
-        <AppUpdate />
-        <HomePage onOpenApp={() => navigatePage('app')} />
-      </>
-    )
+  if (query.page === 'home') return <HomePage onOpenApp={() => navigatePage('app')} />
   return (
     <Suspense fallback={<WorkspaceLoading message={t('Loading your session…')} />}>
       <WorkspaceToastProvider>

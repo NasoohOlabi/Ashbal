@@ -3970,6 +3970,12 @@ The owner asked for scratch cleanup when a PR merges. The orchestrator repeats t
 
 Reviewed the instruction alongside the existing handback cleanup and confirmed the task directory is Git-ignored. The PR records the release checks and merge-time cleanup receipt.
 
+## 2026-12-05 21:44 Asia/Damascus (UTC+03:00) - Keep the public homepage stable during deployments
+
+The owner reported that a cached homepage reloaded while they were scrolling. Fresh homepage navigation now goes to the server, and worker activation prepares assets without reloading open pages. The next navigation picks up the deployed version. The installed notebook and attendance station retain their offline launch paths.
+
+`bun run verify`, the dependency and offline coverage audits, 75 regular browser cases and 62 focused offline browser cases passed. The browser cases covered the signed-in homepage's document and scroll preservation, the next online navigation, notebook drafts during two worker upgrades, offline or stalled navigation, and English and Arabic Android landscape. The deployment benchmark completed a sample on each revision, and all three public-home fault scenarios passed against the new frontend on a cached Rust benchmark image after the fresh local Docker build stalled on registry downloads. Native installation and Railway behavior need separate provider checks.
+
 ## 2026-12-05 20:52 Asia/Damascus (UTC+03:00) - Put walk-ins last in attendance search
 
 The owner asked to find walk-ins from the roll call and place them below regulars. Attendance starts with saved enrollments. In automatic courses, name search includes eligible walk-ins after every enrolled match, even under a column sort. The existing first-record save creates the mark and enrollment together.
