@@ -3950,6 +3950,12 @@ The local Masjid Attendance sign-in needed a way to check a typed password. The 
 
 Rebuilt the local Rust container and drove the served desktop authorization page at 1440 × 800, 320 × 800 and 800 × 360 using synthetic input. Verified the toggle in both languages and confirmed that activating it leaves the form open. `bun run verify`, the offline coverage audit, 26 OAuth browser cases and both mobile landscape sign-in cases passed. Verification used synthetic input on local services.
 
+## 2026-12-05 19:39 Asia/Damascus (UTC+03:00) - Clean up task artifacts before handback
+
+The owner asked to prevent temporary Ashbal folders from collecting at the Windows drive root. T3 activity traced the folders to attendance chart builds and release output, a relocated invitation-test dependency tree, and student-name verification with WSL PostgreSQL and offline benchmarks. `AGENTS.md` now defines where task scratch belongs, how to keep path overrides local and who verifies cleanup after successful and failed runs.
+
+`bun run verify` passed with 170 tests and 18 skipped integrations, plus formatting, lint, build and the deployment artifact check. Git confirmed that the task scratch path is ignored. This change affects contributor instructions only.
+
 ## 2026-12-05 19:45 Asia/Damascus (UTC+03:00) - Find existing students for desktop fingerprint enrollment
 
 Masjid Attendance can search the active Ashbal roster under the desktop student permission and link an existing ID. Ashbal returns up to 20 bilingual name matches with qualifiers for duplicate names where available. Consent describes both searching and adding students.
