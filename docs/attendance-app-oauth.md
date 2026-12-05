@@ -73,9 +73,11 @@ For the combined scope, userinfo adds `courses`, an array of `{id, name}` for cu
 
 For change hints, connect to the Socket.IO default namespace at `/socket.io/`, sending the same bearer in the `Authorization` HTTP header and `{ "token": "<access_token>" }` as Socket.IO auth. A rejected or expired token cannot connect; an established connection closes when its token expires. `workspace:changed` contains only an empty payload or the literal `ledger`; fetch the course endpoint after any hint, connect, reconnect and window focus. Never put tokens in query parameters.
 
-## Create a student
+## Search for or create a student
 
 Authorize with `scope=identity attendance:students` and the same userinfo resource. An administrator with read and write access can use this scope. Fetch userinfo first and verify that `sub` matches the desktop account. The five-minute token has no refresh token. Discard it after the operation and use a new browser flow after a rejection or expiry.
+
+Send `GET /api/auth/oauth2/attendance-students/search?query=<name>` with the bearer token. URL-encode the trimmed query, which must contain 2 to 120 UTF-16 code units. The `no-store` response is `{ "students": [{ "id": "<UUID>", "name": "<name>" }] }` and contains up to 20 ranked matches from the active Ashbal roster. Matches may include a `nameQualifier` to distinguish duplicate names. Show that qualifier in the picker and keep `name` as the roster name. Link the selected UUID in the desktop app. The search leaves student and course enrollment records untouched.
 
 Send the bearer token to `/api/auth/oauth2/attendance-students`. A GET returns `{ "teachers": [{ "id": "<UUID>", "name": "<display name>" }] }` for teachers eligible for assignment.
 

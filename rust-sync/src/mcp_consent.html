@@ -77,6 +77,42 @@
         font-weight: 600;
         margin: 16px 0 6px;
       }
+      .password-field {
+        position: relative;
+      }
+      .password-field input {
+        min-height: 46px;
+        padding-right: 54px;
+      }
+      [dir='rtl'] .password-field input {
+        padding-left: 54px;
+        padding-right: 10px;
+      }
+      .password-field input::-ms-reveal {
+        display: none;
+      }
+      .password-field button {
+        position: absolute;
+        inset-block-start: 50%;
+        inset-inline-end: 1px;
+        transform: translateY(-50%);
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: #245b43;
+      }
+      .password-field button:hover {
+        background: #edf4ee;
+      }
+      .password-field button:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -3px;
+      }
       .actions {
         display: flex;
         gap: 10px;
@@ -197,17 +233,61 @@
             data-ar="يمكن أن يبدأ الرقم السوري بـ 09 أو +9639."
             >يمكن أن يبدأ الرقم السوري بـ 09 أو +9639.</small
           >
-          <label for="current-password" data-en="Password" data-ar="كلمة المرور">كلمة المرور</label
-          ><input
-            id="current-password"
-            name="password"
-            type="password"
-            dir="ltr"
-            autocomplete="current-password"
-            enterkeyhint="go"
-            required
-            maxlength="128"
-          />
+          <label for="current-password" data-en="Password" data-ar="كلمة المرور">كلمة المرور</label>
+          <div class="password-field">
+            <input
+              id="current-password"
+              name="password"
+              type="password"
+              dir="ltr"
+              autocomplete="current-password"
+              enterkeyhint="go"
+              required
+              maxlength="128"
+            />
+            <button
+              id="password-visibility"
+              type="button"
+              aria-controls="current-password"
+              aria-label="إظهار كلمة المرور"
+              title="إظهار كلمة المرور"
+            >
+              <svg
+                id="show-password-icon"
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"
+                />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <svg
+                id="hide-password-icon"
+                aria-hidden="true"
+                hidden
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.576 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20"
+                />
+              </svg>
+            </button>
+          </div>
           <div class="actions">
             <button type="submit" data-en="Sign in" data-ar="تسجيل الدخول">تسجيل الدخول</button>
           </div>
@@ -233,6 +313,22 @@
       } catch {}
       let activeId = ''
       const tr = (en, ar) => (arabic ? ar : en)
+      const password = byId('current-password')
+      const passwordVisibility = byId('password-visibility')
+      function updatePasswordVisibility() {
+        const visible = password.type === 'text'
+        const label = visible
+          ? tr('Hide password', 'إخفاء كلمة المرور')
+          : tr('Show password', 'إظهار كلمة المرور')
+        passwordVisibility.setAttribute('aria-label', label)
+        passwordVisibility.title = label
+        byId('show-password-icon').toggleAttribute('hidden', visible)
+        byId('hide-password-icon').toggleAttribute('hidden', !visible)
+      }
+      passwordVisibility.onclick = () => {
+        password.type = password.type === 'password' ? 'text' : 'password'
+        updatePasswordVisibility()
+      }
       function language() {
         document.documentElement.lang = arabic ? 'ar' : 'en'
         document.documentElement.dir = arabic ? 'rtl' : 'ltr'
@@ -253,6 +349,7 @@
         }
         byId('language').lang = arabic ? 'en' : 'ar'
         byId('language').textContent = arabic ? 'English' : 'العربية'
+        updatePasswordVisibility()
         showClient()
         showPermissions()
       }
@@ -281,8 +378,8 @@
         if (isAttendance && scopes.includes('attendance:students'))
           lines.push(
             tr(
-              'Add students to the roster and read the names of teachers available for assignment.',
-              'إضافة طلاب إلى السجل وقراءة أسماء المعلمين المتاحين للتعيين.',
+              'Search and add students, and read the names of teachers available for assignment.',
+              'البحث عن الطلاب وإضافتهم، وقراءة أسماء المعلمين المتاحين للتعيين.',
             ),
           )
         if (isAttendance && scopes.includes('attendance:fingerprints'))
@@ -406,6 +503,8 @@
       byId('sign-in-form').onsubmit = (e) => {
         e.preventDefault()
         const form = e.currentTarget
+        password.type = 'password'
+        updatePasswordVisibility()
         const credentials = new FormData(form)
         run(async () => {
           const body = {

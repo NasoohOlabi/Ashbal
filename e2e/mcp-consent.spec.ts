@@ -16,12 +16,20 @@ function consentPage(path: string) {
   }
 }
 
-for (const width of [320, 1440]) {
+for (const { viewport, hasTouch, size } of [
+  { viewport: { width: 320, height: 800 }, hasTouch: true, size: '320px' },
+  { viewport: { width: 800, height: 360 }, hasTouch: true, size: '800×360' },
+  { viewport: { width: 1440, height: 800 }, hasTouch: false, size: '1440px' },
+]) {
   for (const language of ['en', 'ar']) {
     for (const path of ['/mcp/login', '/mcp/consent']) {
-      test(`MCP setup handoff at ${path} ${width}px ${language}`, async ({ browser, baseURL }) => {
+      test(`MCP setup handoff at ${path} ${size} ${language}`, async ({
+        browser,
+        baseURL,
+      }, testInfo) => {
         const context = await browser.newContext({
-          viewport: { width, height: 800 },
+          viewport,
+          hasTouch,
           storageState: { cookies: [], origins: [] },
         })
         let pending = true
@@ -78,14 +86,58 @@ for (const width of [320, 1440]) {
           'autocomplete',
           'username',
         )
-        await expect(form.locator('input[name="password"]')).toHaveAttribute(
-          'autocomplete',
-          'current-password',
-        )
+        const password = form.getByLabel(language === 'ar' ? 'كلمة المرور' : 'Password', {
+          exact: true,
+        })
+        await expect(password).toHaveAttribute('autocomplete', 'current-password')
+        await expect(password).toHaveAttribute('type', 'password')
         if (path === '/mcp/login') {
+          const showLabel = language === 'ar' ? 'إظهار كلمة المرور' : 'Show password'
+          const hideLabel = language === 'ar' ? 'إخفاء كلمة المرور' : 'Hide password'
+          const show = form.getByRole('button', { name: showLabel, exact: true })
+          const hide = form.getByRole('button', { name: hideLabel, exact: true })
+          const submit = form.getByRole('button', {
+            name: language === 'ar' ? 'تسجيل الدخول' : 'Sign in',
+            exact: true,
+          })
+          await expect(show).toHaveAttribute('title', showLabel)
+          await expect(show).toHaveCSS('width', '44px')
+          await expect(show).toHaveCSS('height', '44px')
+          expect(
+            await show.evaluate((button, rtl) => {
+              const field = button.parentElement?.getBoundingClientRect()
+              const bounds = button.getBoundingClientRect()
+              return field && (rtl ? bounds.left - field.left : field.right - bounds.right)
+            }, language === 'ar'),
+          ).toBe(1)
+          if (viewport.height === 360) {
+            await submit.scrollIntoViewIfNeeded()
+            await testInfo.attach(`password-toggle-${language}`, {
+              body: await page.screenshot({ scale: 'css' }),
+              contentType: 'image/png',
+            })
+          }
           await form.locator('input[name="username"]').fill('0912345678')
-          await form.locator('input[name="password"]').fill('synthetic-password')
-          await form.getByRole('button').click()
+          await password.fill('synthetic-password')
+          if (hasTouch) {
+            await show.tap()
+          } else {
+            await page.keyboard.press('Tab')
+            await expect(show).toBeFocused()
+            await page.keyboard.press('Space')
+          }
+          await expect(password).toHaveAttribute('type', 'text')
+          await expect(password).toHaveValue('synthetic-password')
+          await expect(hide).toHaveAttribute('title', hideLabel)
+          if (hasTouch) await hide.tap()
+          else await page.keyboard.press('Enter')
+          await expect(password).toHaveAttribute('type', 'password')
+          await expect(password).toHaveValue('synthetic-password')
+          await show.click()
+          await expect(password).toHaveAttribute('type', 'text')
+          expect(signInBody).toBeUndefined()
+          await submit.click()
+          await expect(password).toHaveAttribute('type', 'password')
           await expect(page.getByRole('alert')).toHaveText(
             language === 'ar'
               ? 'تعذر إكمال الطلب. تحقق من البيانات وحاول مرة أخرى.'
