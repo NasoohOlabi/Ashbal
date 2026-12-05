@@ -12,6 +12,8 @@ import {
   gradeRecoverySchema,
 } from '../shared/gradeSync'
 import type { LedgerEvent } from '../shared/ledger'
+import { offlineAttendanceSyncSchema } from '../shared/offlineAttendance'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { acceptSyntheticSync } from './syntheticSync'
 import {
   enrollmentSchema,
@@ -2439,6 +2441,70 @@ test('automatic enrollment settings and provisional membership', async ({ page }
     active: false,
     studentId: secondStudentId,
   })
+})
+
+test('attendance search ranks walk-ins after regulars and can mark them', async ({
+  page,
+}, testInfo) => {
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+  const date = '2026-11-28'
+  const attendanceUrl = `/?page=app&tab=attendance&course=${courseId}&date=${date}`
+  const courses = [
+    { id: courseId, name: 'Automatic course', open: true, requiresEnrollment: false },
+  ]
+  const { enrollments, events } = await mockSyntheticNotebook(page, {
+    courses,
+    names: ['Nour Daher', 'Nour Abed', 'Nour', 'Nour Khalil'],
+  })
+  events.shift()
+  const [first, second, walkIn, withdrawn] = enrollments
+  walkIn.provisional = true
+  withdrawn.active = false
+  await page.route('**/api/attendance/sync', (route) => {
+    const body = offlineAttendanceSyncSchema.parse(route.request().postDataJSON())
+    expect(body.records.map(({ event }) => event.payload)).toEqual([
+      {
+        kind: 'attendance',
+        studentId: walkIn.studentId,
+        enrollmentId: walkIn.id,
+        date,
+        status: 'present',
+      },
+    ])
+    walkIn.provisional = false
+    return route.fulfill({ json: acceptSyntheticSync('/api/attendance/sync', body, events) })
+  })
+  await page.goto(attendanceUrl)
+  const search = page.getByRole('searchbox', { name: 'Find a student' })
+  const names = page.getByRole('region', { name: 'Attendance list' }).locator('.student-name-link')
+  const regularNames = ['Nour Abed', 'Nour Daher']
+  await expect(names).toHaveText(regularNames)
+  await search.fill('Nour')
+  await expect(names).toHaveText([...regularNames, 'Nour'])
+  if (testInfo.project.name === 'chromium') {
+    await page.getByRole('button', { name: 'Sort by Student' }).click()
+    await expect(names).toHaveText([...regularNames, 'Nour'])
+  }
+  await search.fill('')
+  await expect(names).toHaveText(regularNames)
+
+  first.provisional = true
+  second.provisional = true
+  await page.reload()
+  await expect(search).toBeVisible()
+  await expect(names).toHaveCount(0)
+  await search.fill('Nour')
+  await expect(names.first()).toHaveText('Nour')
+  const present = page.getByLabel('Attendance for Nour', { exact: true }).getByRole('button', {
+    name: 'present',
+    exact: true,
+  })
+  const saved = page.waitForResponse('**/api/attendance/sync')
+  await present.click()
+  expect((await saved).ok()).toBe(true)
+  await expect(present).toHaveAttribute('aria-pressed', 'true')
+  await search.fill('')
+  await expect(names).toHaveText(['Nour'])
 })
 
 test('a provisional material receipt creates membership', async ({ page }, testInfo) => {

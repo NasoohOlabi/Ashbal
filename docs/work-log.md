@@ -3969,3 +3969,9 @@ At 19:51 Asia/Damascus, recovered both OAuth changes onto current `main`. The co
 The owner asked for scratch cleanup when a PR merges. The orchestrator repeats the existing cleanup and checks for remaining task-owned paths on the originating machine, including when a PR merges after handback.
 
 Reviewed the instruction alongside the existing handback cleanup and confirmed the task directory is Git-ignored. The PR records the release checks and merge-time cleanup receipt.
+
+## 2026-12-05 20:52 Asia/Damascus (UTC+03:00) - Put walk-ins last in attendance search
+
+The owner asked to find walk-ins from the roll call and place them below regulars. Attendance starts with saved enrollments. In automatic courses, name search includes eligible walk-ins after every enrolled match, even under a column sort. The existing first-record save creates the mark and enrollment together.
+
+`bun run verify` and the offline coverage audit passed. Four synthetic browser cases failed against the original behavior and passed with the change. Desktop and narrow phone checks covered search, sorting, withdrawal, an empty roll call and the Present request. English and Arabic Android landscape checks covered result order and touch targets. Live account behavior requires a deployment check.
