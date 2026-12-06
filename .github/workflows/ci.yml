@@ -100,6 +100,43 @@ jobs:
           TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
         run: bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off
 
+  native-checks:
+    name: Native web and ledger checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: notebook_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d notebook_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the web image's Rust toolchain
+        run: rustup toolchain install 1.93 --profile minimal
+      - name: Apply Auth and application migrations
+        run: |
+          for migration in railway/*.sql neon/*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$migration"; done
+      - name: Test the Rust web crate on migrated PostgreSQL
+        run: cargo +1.93 test --locked --manifest-path rust-sync/Cargo.toml
+      - name: Test the shared Rust crate using the web lockfile
+        run: cargo +1.93 test --locked --lib -p ashbal-common --manifest-path rust-sync/Cargo.toml
+      - name: Rehearse attendance packing and rollback from legacy storage
+        run: |
+          psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE compact_attendance_test'
+          psql -X -v ON_ERROR_STOP=1 -d postgres://postgres@127.0.0.1:5432/compact_attendance_test -f tests/compact-attendance.sql
+
   web-image:
     name: Production web image
     runs-on: ubuntu-latest
@@ -215,15 +252,18 @@ jobs:
     name: Verify
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    needs: [core, browser, web-image]
+    needs: [core, browser, web-image, native-checks]
     if: ${{ always() }}
     steps:
-      - name: Require core and browser results
+      - name: Require all verification jobs
         env:
           CORE_RESULT: ${{ needs.core.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           WEB_IMAGE_RESULT: ${{ needs['web-image'].result }}
+          NATIVE_CHECKS_RESULT: ${{ needs['native-checks'].result }}
         run: |
-          printf 'Core checks: %s\nBrowser tests: %s\n' "$CORE_RESULT" "$BROWSER_RESULT"
-          test "$CORE_RESULT" = success && test "$BROWSER_RESULT" = success
+          printf 'Core checks: %s\nBrowser tests: %s\nProduction web image: %s\nNative web and ledger checks: %s\n' "$CORE_RESULT" "$BROWSER_RESULT" "$WEB_IMAGE_RESULT" "$NATIVE_CHECKS_RESULT"
+          test "$CORE_RESULT" = success
+          test "$BROWSER_RESULT" = success
           test "$WEB_IMAGE_RESULT" = success
+          test "$NATIVE_CHECKS_RESULT" = success

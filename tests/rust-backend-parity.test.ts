@@ -9,7 +9,7 @@ import {
   neonStudentAttendanceSchema,
 } from '../shared/neon'
 import { createIdentity } from './integration-identity'
-import { startIntegrationServer } from './integration-server'
+import { startNodeIntegrationServer } from './integration-server'
 import { startRustBackend } from './rust-backend-server'
 
 const databaseUrl = process.env.TEST_RAILWAY_DATABASE_URL
@@ -22,7 +22,7 @@ parity(
     if (!databaseUrl || !binary)
       throw new Error('A disposable database and Rust binary are required')
     const pool = new Pool({ connectionString: databaseUrl })
-    let node: Awaited<ReturnType<typeof startIntegrationServer>> | undefined
+    let node: Awaited<ReturnType<typeof startNodeIntegrationServer>> | undefined
     let rust: Awaited<ReturnType<typeof startRustBackend>> | undefined
     const uuid = () => crypto.randomUUID()
     const teacherId = uuid()
@@ -56,7 +56,7 @@ parity(
     try {
       const secret = randomBytes(32).toString('hex')
       const telegramWorkerSecret = randomBytes(32).toString('hex')
-      node = await startIntegrationServer(databaseUrl, secret, telegramWorkerSecret)
+      node = await startNodeIntegrationServer(databaseUrl, secret, telegramWorkerSecret)
       const { origin } = node
       rust = await startRustBackend(
         binary,
@@ -1239,46 +1239,80 @@ parity(
         [unscoped.id, teacherId, studentId, unscoped.actor, unscoped.clientTime, unscoped.payload],
       )
       await same('/api/events', 200, post(teacher, { events: [unscoped] }))
-      const extra = event({
-        kind: 'note',
-        studentId,
-        date,
-        text: 'Rolled back note',
-        tags: ['test'],
-      })
       const different = { ...unscoped, payload: { ...unscoped.payload, status: 'absent' } }
-      await same('/api/events', 409, post(teacher, { events: [extra, different] }))
-      expect(
-        (
-          await pool.query('SELECT id FROM events WHERE id = ANY($1::uuid[])', [
-            [unscoped.id, extra.id],
-          ])
-        ).rows,
-      ).toEqual([{ id: unscoped.id }])
+      // Separate dates and event IDs give each runtime fresh state before cross-runtime retries.
+      for (const [first, retry, day] of [
+        [origin, rust.origin, '2026-11-22'],
+        [rust.origin, origin, '2026-11-23'],
+      ]) {
+        const present = event({ ...mark('present', enrollmentIds[0]), date: day })
+        const clear = event({ ...present.payload, status: null })
+        const stale = event({ ...present.payload, status: 'absent' })
+        const reverse = event({ kind: 'reversal', targetId: clear.id, reason: 'Undo clear' })
+        const extra = event({
+          kind: 'note',
+          studentId,
+          date: day,
+          text: 'Rolled back note',
+          tags: ['test'],
+        })
+        const sync = async (
+          endpoint: string,
+          next: typeof present,
+          expectedEventId: string | null,
+        ) => {
+          const response = await fetch(
+            `${endpoint}/api/attendance/sync`,
+            post(teacher, { accountId: users[0], records: [{ event: next, expectedEventId }] }),
+          )
+          expect(response.status).toBe(200)
+          return response.json()
+        }
+        const presentVersion = { eventId: present.id, status: 'present' }
+        const saved = { outcomes: [{ id: present.id, kind: 'saved', current: presentVersion }] }
+        const cleared = {
+          outcomes: [{ id: clear.id, kind: 'saved', current: { eventId: clear.id, status: null } }],
+        }
+        expect(await sync(first, present, null)).toEqual(saved)
+        expect(await sync(first, clear, present.id)).toEqual(cleared)
+        const correct = (endpoint: string) =>
+          fetch(`${endpoint}/api/events`, post(teacher, { events: [reverse] }))
+        expect((await correct(first)).status).toBe(200)
+        expect(await sync(first, stale, null)).toEqual({
+          outcomes: [{ id: stale.id, kind: 'conflict', current: presentVersion }],
+        })
+        expect(
+          (await fetch(`${first}/api/events`, post(teacher, { events: [extra, different] })))
+            .status,
+        ).toBe(409)
 
-      const offline = event({ ...mark('present', enrollmentIds[0]), date: '2026-11-22' })
-      const sync = (next: typeof offline) => ({
-        accountId: users[0],
-        records: [{ event: next, expectedEventId: null }],
-      })
-      expect(await same('/api/attendance/sync', 200, post(teacher, sync(offline)))).toEqual({
-        outcomes: [
-          { id: offline.id, kind: 'saved', current: { eventId: offline.id, status: 'present' } },
-        ],
-      })
-      const stale = event({ ...mark('absent', enrollmentIds[0]), date: '2026-11-22' })
-      expect(await same('/api/attendance/sync', 200, post(teacher, sync(stale)))).toEqual({
-        outcomes: [
-          { id: stale.id, kind: 'conflict', current: { eventId: offline.id, status: 'present' } },
-        ],
-      })
-      expect(
-        (
-          await pool.query('SELECT id FROM events WHERE id = ANY($1::uuid[])', [
-            [offline.id, stale.id],
-          ])
-        ).rows,
-      ).toEqual([{ id: offline.id }])
+        const readEvents = async () =>
+          (
+            await pool.query(
+              `SELECT id, teacher_id, student_id, actor, enrollment_id,
+                      wartaq_event_payload(payload, payload_packed, student_id, enrollment_id) AS payload
+               FROM events WHERE id = ANY($1::uuid[]) ORDER BY sequence`,
+              [[present.id, clear.id, reverse.id, extra.id, stale.id]],
+            )
+          ).rows
+        const written = await readEvents()
+        expect(written).toEqual(
+          [present, clear, reverse].map(({ id, actor, payload }) => ({
+            id,
+            teacher_id: teacherId,
+            student_id: studentId,
+            actor,
+            enrollment_id: enrollmentIds[0],
+            payload,
+          })),
+        )
+        expect(await sync(retry, present, null)).toEqual(saved)
+        expect(await sync(retry, clear, present.id)).toEqual({
+          outcomes: [{ id: clear.id, kind: 'saved', current: presentVersion }],
+        })
+        expect((await correct(retry)).status).toBe(200)
+        expect(await readEvents()).toEqual(written)
+      }
 
       const gradePath = '/api/admin/enrollments/grades'
       const firstReceipt = uuid()

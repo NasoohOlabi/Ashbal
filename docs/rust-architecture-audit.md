@@ -23,11 +23,13 @@ The native column refers to the committed local `local/wartaq-performance` branc
 
   **Verify that** each runtime handles a fresh create, clear, correction, grade save and rejected batch independently, with matching event order, receipts, edit versions and rollback effects. Then replay across runtimes in both directions on shared state.
 
-- [ ] **4. Put the web crate's own tests in required CI (both).** The image job builds the locked Rust web binary and exercises HTTP contracts. Building it omits the tests behind `#[cfg(test)]`. Neither audited workflow runs `cargo test` for `rust-sync`. The candidate runs the Telegram crate's tests. Building its `rust-common` dependency also leaves that crate's own bilingual search test unexecuted.
+  The [HTTP suite](../tests/rust-backend-parity.test.ts) now covers first attendance writes, clear, reversal and rejected-batch rollback with separate dates and IDs, then replays attendance writes across runtimes in both directions. Separate database clones and independent grade writes remain open.
 
-  **Verify that** required CI runs the locked web tests on a migrated disposable database, including the DB-gated cases, and reports their result separately from image/browser tests. Run the Telegram and shared crate tests where applicable. Cover both shipped Cargo lockfiles with dependency advisory review and updates. Dependabot currently tracks Bun and GitHub Actions, and the release advisory check invokes Bun.
+- [x] **4. Put the web crate's own tests in required CI (both).** The required [native CI job](../.github/workflows/ci.yml) runs locked web tests against migrated disposable PostgreSQL 17 and shared crate tests through the same lockfile. It also rehearses enabling and rolling back compact attendance storage in a separate database. The core job continues to cover Telegram inputs.
 
-- [ ] **5. Exercise the native Telegram worker and web server together (native).** The web integration uses TypeScript worker components, while Rust worker tests use test doubles for the application API. In `rust-telegram/src/polling.rs::poll_once` a valid update's offset is durable before the handler runs. A crash in between can skip the action. An undecodable final update can recur because its failure path leaves the offset unchanged.
+  Cargo advisory reporting and automated lockfile updates remain open. Dependabot tracks Bun and GitHub Actions, and the release advisory check invokes Bun.
+
+- [ ] **5. Exercise the native Telegram worker and web server together (native).** The web integration uses TypeScript worker components, while Rust worker tests use test doubles for the application API. In `rust-telegram/src/polling.rs::poll_once` a valid update's offset is durable before the handler runs. A crash in between can skip the action. The fake-provider tests now demonstrate progress after a rejected update with a usable ID, skipping duplicates, and ordered retry after a receipt write fails.
 
   **Verify that** a fake Telegram provider drives the two real executables and disposable Postgres/SQLite through teacher linking, marking, student readback and revocation. Restart before the write and after commit but before reply. Specify how the user recognizes and recovers an uncertain action, demonstrate one ledger effect, and show the poller progresses past an unsupported update.
 
