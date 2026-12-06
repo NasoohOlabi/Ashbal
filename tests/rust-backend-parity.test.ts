@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest-runner'
 import { createHash, randomBytes } from 'node:crypto'
+import { readdir, readFile } from 'node:fs/promises'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { listenFetch } from '../server/http'
+import { gradePath, type GradeOperation } from '../shared/gradeSync'
 import {
   neonAdminBoardSchema,
   neonSnapshotSchema,
@@ -15,6 +17,181 @@ import { startRustBackend } from './rust-backend-server'
 const databaseUrl = process.env.TEST_RAILWAY_DATABASE_URL
 const binary = process.env.TEST_RUST_SYNC_BINARY
 const parity = databaseUrl && binary ? test : test.skip
+
+parity(
+  'Node and Rust independently save and replay grades on cloned PostgreSQL fixtures',
+  async () => {
+    if (!databaseUrl || !binary)
+      throw new Error('A disposable database and Rust binary are required')
+    const admin = new Pool({ connectionString: databaseUrl })
+    const databases: string[] = []
+    const prefix = `grade_parity_${randomBytes(8).toString('hex')}`
+    const createDatabase = async (suffix: 'template' | 'node' | 'rust') => {
+      const name = `${prefix}_${suffix}`
+      const source = suffix === 'template' ? '' : ` TEMPLATE "${prefix}_template"`
+      await admin.query(`CREATE DATABASE "${name}"${source}`)
+      databases.push(name)
+      const url = new URL(databaseUrl)
+      url.pathname = `/${name}`
+      return url.toString()
+    }
+    const administrator = crypto.randomUUID()
+    const student = crypto.randomUUID()
+    const course = crypto.randomUUID()
+    const enrollment = crypto.randomUUID()
+    const password = 'synthetic-grade-parity-password'
+    const phone = '+12025550180'
+    const secret = randomBytes(32).toString('hex')
+    const preciseTheory = '87.1234567890123456789'
+    const subject = crypto.randomUUID()
+    try {
+      const template = new Pool({ connectionString: await createDatabase('template') })
+      try {
+        for (const dir of ['railway', 'neon']) {
+          for (const file of (await readdir(dir)).filter((file) => file.endsWith('.sql')).sort()) {
+            const sql = await readFile(`${dir}/${file}`, 'utf8')
+            await template.query(sql.replace(/^\uFEFF/u, ''))
+          }
+        }
+        await createIdentity(template, 'Synthetic grade administrator', password, subject)
+        await template.query(
+          "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1,$2,'Synthetic grade administrator','read_write')",
+          [administrator, subject],
+        )
+        await template.query(
+          "INSERT INTO app_accounts (auth_user_id, role, teacher_id, verified_phone) VALUES ($1,'administrator',$2,$3)",
+          [subject, administrator, phone],
+        )
+        await template.query("INSERT INTO students (id,name) VALUES ($1,'Synthetic learner')", [
+          student,
+        ])
+        await template.query("INSERT INTO courses (id,name) VALUES ($1,'Synthetic course')", [
+          course,
+        ])
+        await template.query(
+          "INSERT INTO course_enrollments (id,course_id,student_id,practical,theory,notes) VALUES ($1,$2,$3,95,$4,'Before edit')",
+          [enrollment, course, student, preciseTheory],
+        )
+      } finally {
+        await template.end()
+      }
+
+      const baseTime = Date.now() + 100
+      const operation = (fields: GradeOperation['fields'], offset: number) =>
+        ({
+          kind: 'grade-edit',
+          requestId: crypto.randomUUID(),
+          editTime: new Date(baseTime + offset).toISOString(),
+          id: enrollment,
+          grant: { id: administrator, expiresAt: null },
+          fields,
+        }) satisfies GradeOperation
+      const note = operation({ notes: { previous: 'Before edit', next: 'After edit' } }, 0)
+      const score = operation({ practical: { previous: 95, next: 1e-7 } }, 1)
+      const clear = operation({ practical: { previous: 1e-7, next: null } }, 2)
+      const stale = operation(
+        { practical: { previous: 95, next: 20 }, notes: { previous: 'Before edit', next: 'Lost' } },
+        -1,
+      )
+      const saved = [note, score, clear]
+      for (const firstRuntime of ['node', 'rust'] as const) {
+        const url = await createDatabase(firstRuntime)
+        const pool = new Pool({ connectionString: url })
+        let node: Awaited<ReturnType<typeof startNodeIntegrationServer>> | undefined
+        let rust: Awaited<ReturnType<typeof startRustBackend>> | undefined
+        try {
+          node = await startNodeIntegrationServer(url, secret)
+          const { origin } = node
+          rust = await startRustBackend(binary, url, origin, secret)
+          const [first, retry] =
+            firstRuntime === 'node' ? [origin, rust.origin] : [rust.origin, origin]
+          const login = await fetch(`${first}/api/auth/sign-in/phone`, {
+            method: 'POST',
+            headers: { origin, 'content-type': 'application/json' },
+            body: JSON.stringify({ phone, password }),
+          })
+          expect(login.status).toBe(200)
+          const cookie = login.headers
+            .getSetCookie()
+            .map((item) => item.split(';')[0])
+            .join('; ')
+          const send = async (endpoint: string, body: unknown) => {
+            const response = await fetch(`${endpoint}${gradePath}`, {
+              method: 'POST',
+              headers: { origin, cookie, 'x-user-id': subject, 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            })
+            expect(response.status).toBe(200)
+            return response.json()
+          }
+          const grade = async () =>
+            (
+              await pool.query(
+                'SELECT practical::text, theory::text, notes, edit_time, edit_id, edit_xid::text FROM course_enrollments WHERE id = $1',
+                [enrollment],
+              )
+            ).rows[0]
+          const receipts = async () =>
+            (
+              await pool.query(
+                'SELECT request_id, fingerprint FROM grade_sync_receipts ORDER BY request_id',
+              )
+            ).rows
+          expect(await receipts()).toEqual([])
+          expect(await grade()).toMatchObject({
+            practical: '95',
+            theory: preciseTheory,
+            notes: 'Before edit',
+          })
+          for (const [edit, practical] of [
+            [note, '95'],
+            [score, '0.0000001'],
+            [clear, null],
+          ] as const) {
+            expect(await send(first, edit)).toEqual({ status: 'accepted' })
+            expect(await grade(), `${firstRuntime} first write`).toMatchObject({
+              practical,
+              theory: preciseTheory,
+              notes: 'After edit',
+              edit_time: new Date(edit.editTime),
+              edit_id: edit.requestId,
+            })
+          }
+          const committed = await grade()
+          const expectedReceipts = saved
+            .map((edit) => ({
+              request_id: edit.requestId,
+              fingerprint: createHash('sha256')
+                .update(JSON.stringify([subject, edit]))
+                .digest('hex'),
+            }))
+            .sort((a, b) => a.request_id.localeCompare(b.request_id))
+          expect(await receipts()).toEqual(expectedReceipts)
+          for (const edit of saved) expect(await send(retry, edit)).toEqual({ status: 'accepted' })
+          expect(
+            await send(retry, {
+              ...note,
+              fields: { notes: { previous: 'Before edit', next: 'Different' } },
+            }),
+          ).toEqual({ status: 'blocked' })
+          expect(await send(first, stale)).toMatchObject({ status: 'conflict' })
+          expect(await grade()).toEqual(committed)
+          expect(await receipts()).toEqual(expectedReceipts)
+        } finally {
+          await Promise.all([rust?.close(), node?.close(), pool.end()])
+        }
+      }
+    } finally {
+      try {
+        for (const name of databases.reverse())
+          await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`)
+      } finally {
+        await admin.end()
+      }
+    }
+  },
+  30_000,
+)
 
 parity(
   'Rust and Node return identical role-scoped reads and write outcomes',

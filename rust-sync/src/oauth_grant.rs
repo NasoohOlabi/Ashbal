@@ -72,7 +72,7 @@ pub(crate) async fn validate_resource(
     origin: &str,
     headers: &HeaderMap,
     method: &Method,
-) -> Result<Option<Grant>, tokio_postgres::Error> {
+) -> Result<Option<Grant>, Error> {
     let Ok(Some(value)) = oauth_dpop::one_header(headers, "authorization", 4096) else {
         return Ok(None);
     };
@@ -88,7 +88,7 @@ pub(crate) async fn validate_resource(
     let Some(row) = access_row(db, &hash, Some(&resource)).await? else {
         return Ok(None);
     };
-    if !access_client_active(db, origin, &resource, &row).await {
+    if !access_client_active(db, origin, &resource, &row).await? {
         return Ok(None);
     }
     let value: Option<Value> = row.get("confirmation");
@@ -125,15 +125,17 @@ async fn access_client_active(
     origin: &str,
     resource: &str,
     row: &Row,
-) -> bool {
+) -> Result<bool, Error> {
     let discovery: Option<String> = row.get("discovery");
     if discovery.is_none() {
-        return true;
+        return Ok(true);
     }
     let client_id: String = row.get("client");
-    oauth_client::lookup(db, origin, resource, &client_id)
-        .await
-        .is_ok_and(|client| client.is_some_and(|c| c.disabled != Some(true)))
+    match oauth_client::lookup(db, origin, resource, &client_id).await {
+        Ok(client) => Ok(client.is_some_and(|client| client.disabled != Some(true))),
+        Err(Error::Protocol(..)) => Ok(false),
+        Err(error @ Error::Internal) => Err(error),
+    }
 }
 
 pub(crate) struct Policy {
@@ -971,7 +973,10 @@ async fn introspect(
                     return Ok(inactive());
                 }
             }
-            if !access_client_active(db, &app.origin, &app.resource, &row).await {
+            if !access_client_active(db, &app.origin, &app.resource, &row)
+                .await
+                .unwrap_or(false)
+            {
                 return Ok(inactive());
             }
             let mut result = introspection_response(&row, &app.issuer)?;

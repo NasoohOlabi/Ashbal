@@ -24,7 +24,13 @@ CREATE TABLE IF NOT EXISTS events (
   payload jsonb NOT NULL
 );
 CREATE INDEX IF NOT EXISTS students_teacher_active_idx ON students(teacher_id, active);
-CREATE INDEX IF NOT EXISTS events_teacher_sequence_idx ON events(teacher_id, sequence);
+DO $$ BEGIN
+  -- Migration 025 retires this index when packing is enabled.
+  IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'events'::regclass
+                 AND tgname = 'wartaq_pack_event' AND tgenabled IN ('O', 'A')) THEN
+    CREATE INDEX IF NOT EXISTS events_teacher_sequence_idx ON events(teacher_id, sequence);
+  END IF;
+END $$;
 REVOKE ALL ON TABLE teachers, students, events FROM PUBLIC;
 REVOKE ALL ON SEQUENCE events_sequence_seq FROM PUBLIC;
 DO $$ BEGIN

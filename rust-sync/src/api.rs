@@ -17,6 +17,8 @@ use tokio_postgres::NoTls;
 mod points_records;
 #[path = "teacher_profiles.rs"]
 mod teacher_profiles;
+#[cfg(test)]
+mod outage_tests;
 
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
@@ -190,7 +192,7 @@ impl Api {
         let Ok(mut client) = self.pool.get().await else {
             return false;
         };
-        if subject(self, &client, headers, expected).await.as_deref() != Some(expected) {
+        if !matches!(subject(self, &client, headers, expected).await, Ok(Some(_))) {
             return false;
         }
         let Ok(tx) = client.transaction().await else {
@@ -239,10 +241,13 @@ async fn subject(
     db: &tokio_postgres::Client,
     headers: &HeaderMap,
     expected: &str,
-) -> Option<String> {
-    let token = session_identity::token(headers, &state.secret, state.secure)?;
-    let user_id = session_identity::user_id(db, &token).await.ok()??;
-    (user_id == expected && !expected.is_empty()).then_some(user_id)
+) -> Result<Option<String>, tokio_postgres::Error> {
+    let Some(token) = session_identity::token(headers, &state.secret, state.secure) else {
+        return Ok(None);
+    };
+    Ok(session_identity::user_id(db, &token)
+        .await?
+        .filter(|user_id| user_id == expected && !expected.is_empty()))
 }
 
 #[derive(Clone, Copy)]
@@ -647,18 +652,22 @@ async fn authorized(
     else {
         return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized"));
     };
-    let mut client = state
-        .pool
-        .get()
-        .await
-        .map_err(|error| Error::Other(error.into()))?;
-    let Some(subject) = subject(state, &client, headers, expected).await else {
-        let message = if matches!(route, Route::Diagnostics) {
-            "Forbidden"
-        } else {
-            "Unauthorized"
-        };
-        return Ok(error(StatusCode::UNAUTHORIZED, message));
+    // The browser clears its prepared grant on 401 or 403.
+    let unavailable = || error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable");
+    let Ok(mut client) = state.pool.get().await else {
+        return Ok(unavailable());
+    };
+    let subject = match subject(state, &client, headers, expected).await {
+        Ok(Some(subject)) => subject,
+        Ok(None) => {
+            let message = if matches!(route, Route::Diagnostics) {
+                "Forbidden"
+            } else {
+                "Unauthorized"
+            };
+            return Ok(error(StatusCode::UNAUTHORIZED, message));
+        }
+        Err(_) => return Ok(unavailable()),
     };
     let snapshot_read = matches!(
         route,
@@ -686,8 +695,10 @@ async fn authorized(
         let Some(token) = session_identity::token(headers, &state.secret, state.secure) else {
             return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized"));
         };
-        if session_identity::user_id(&*tx, &token).await?.as_deref() != Some(&subject) {
-            return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized"));
+        match session_identity::user_id(&*tx, &token).await {
+            Ok(Some(user_id)) if user_id == subject => (),
+            Ok(_) => return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized")),
+            Err(_) => return Ok(unavailable()),
         }
     }
     if headers.contains_key("x-edit-time") || headers.contains_key("x-edit-id") {

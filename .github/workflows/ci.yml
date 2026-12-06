@@ -119,6 +119,7 @@ jobs:
           --health-retries 15
     env:
       TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
+      TEST_SESSION_OUTAGE_DATABASE_URL: postgres://postgres@127.0.0.1:5432/session_outage_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,6 +129,7 @@ jobs:
       - name: Apply Auth and application migrations
         run: |
           for migration in railway/*.sql neon/*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$migration"; done
+          psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE session_outage_test TEMPLATE notebook_test'
       - name: Test the Rust web crate on migrated PostgreSQL
         run: cargo +1.93 test --locked --manifest-path rust-sync/Cargo.toml
       - name: Test the shared Rust crate using the web lockfile

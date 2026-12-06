@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest-runner'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { Pool } from 'pg'
 import { z } from 'zod'
@@ -10,7 +10,7 @@ const url = process.env.TEST_STUDENT_TRANSFER_DATABASE_URL
 const integration = url ? test : test.skip
 
 integration(
-  'versioned backups round-trip domain records, receipts, edit versions, flags and student trash',
+  'versioned backups round-trip records, receipts, edit versions, flags, trash, groups and exact grades',
   async () => {
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
@@ -47,6 +47,7 @@ integration(
       if (result.error) throw result.error
       if (succeeds) expect(result.status, result.stderr).toBe(0)
       else expect(result.status, result.stderr).toBe(1)
+      return result.stdout
     }
     const migrate = async (pool: Pool, file: string) =>
       pool.query((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''))
@@ -82,6 +83,10 @@ integration(
         [student, teacher],
       )
       run('export', files[0], urls[0])
+      const saved = await readFile(files[0], 'utf8')
+      expect(run('export', files[0], urls[0], false)).toBe('')
+      expect(await readFile(files[0], 'utf8')).toBe(saved)
+      expect(await readdir(directory)).toEqual(['v1.json'])
       await migrate(source, 'neon/004-student-names.sql')
       await source.query(
         "UPDATE students SET name = 'First Last', first_name = 'First', last_name = 'Last' WHERE id = $1",
@@ -356,6 +361,33 @@ integration(
           run('import', files[index], urls[index + 1], false)
           await migrate(targets[index], 'neon/042-student-trash.sql')
         }
+        if (index === 2) {
+          const target = targets[index]
+          await target.query(`
+            SELECT setval(pg_get_serial_sequence('events', 'sequence'), 123, false);
+            CREATE SEQUENCE restore_commit_probe;
+            CREATE FUNCTION reject_restore() RETURNS trigger LANGUAGE plpgsql
+            AS $$ BEGIN
+              PERFORM nextval('restore_commit_probe');
+              RAISE EXCEPTION 'synthetic commit failure';
+            END; $$;
+            CREATE CONSTRAINT TRIGGER reject_restore AFTER INSERT ON events
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_restore();
+          `)
+          expect(run('import', files[index], urls[index + 1], false)).toBe('')
+          // Sequence advances survive rollback, proving that the deferred trigger ran.
+          expect(
+            (await target.query('SELECT is_called FROM restore_commit_probe')).rows[0],
+          ).toEqual({ is_called: true })
+          expect((await target.query('SELECT id FROM events')).rowCount).toBe(0)
+          expect(
+            (await target.query('SELECT last_value::text, is_called FROM events_sequence_seq'))
+              .rows[0],
+          ).toEqual({ last_value: '123', is_called: false })
+          await target.query(
+            'DROP TRIGGER reject_restore ON events; DROP FUNCTION reject_restore(); DROP SEQUENCE restore_commit_probe',
+          )
+        }
         run('import', files[index], urls[index + 1])
         run('compare', files[index], urls[index + 1])
       }
@@ -549,6 +581,101 @@ integration(
         crypto.randomUUID(),
       ])
       run('compare', files[0], urls[1], false)
+
+      const current = [source, targets[0], targets[1]]
+      for (const target of current.slice(1))
+        await target.query('TRUNCATE neon_auth."user", public.teachers, public.courses CASCADE')
+      const migrations = (await readdir('neon')).filter((name) => name.endsWith('.sql')).sort()
+      for (const pool of current) {
+        await migrate(pool, 'railway/002-mcp-oauth.sql')
+        for (const file of migrations) await migrate(pool, `neon/${file}`)
+      }
+      const assignedGroup = crypto.randomUUID(),
+        unassignedGroup = crypto.randomUUID()
+      await source.query(
+        "INSERT INTO groups (id, name, teacher_id, course_id) VALUES ($1, 'Assigned', $2, $3), ($4, 'No teacher', NULL, $5)",
+        [assignedGroup, teacher, courseA, unassignedGroup, courseB],
+      )
+      for (const [id, group] of [
+        [student, assignedGroup],
+        [unassigned, unassignedGroup],
+      ])
+        await source.query('UPDATE students SET group_id = $2 WHERE id = $1', [id, group])
+      const exactScore = '87.1234567890123456789'
+      await source.query(
+        'UPDATE course_enrollments SET practical = $2, theory = NULL WHERE id = $1',
+        [enrollmentA, exactScore],
+      )
+      const currentFile = resolve(directory, 'v22.json')
+      run('export', currentFile, urls[0])
+      const currentBackup = z
+        .object({
+          version: z.literal(22),
+          tables: z.array(
+            z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
+          ),
+        })
+        .parse(JSON.parse(await readFile(currentFile, 'utf8')))
+      expect(
+        currentBackup.tables.find(({ name }) => name === 'public.course_enrollments')?.rows,
+      ).toContainEqual(
+        expect.objectContaining({ id: enrollmentA, practical: exactScore, theory: null }),
+      )
+      run('import', currentFile, urls[1])
+      run('compare', currentFile, urls[1])
+      const groups = await targets[0].query(
+        `SELECT s.id, g.id AS group_id, g.name, g.course_id, g.teacher_id
+         FROM students s JOIN groups g ON g.id = s.group_id WHERE s.id = ANY($1::uuid[])`,
+        [[student, unassigned]],
+      )
+      expect(groups.rows).toHaveLength(2)
+      expect(groups.rows).toEqual(
+        expect.arrayContaining([
+          {
+            id: student,
+            group_id: assignedGroup,
+            name: 'Assigned',
+            course_id: courseA,
+            teacher_id: teacher,
+          },
+          {
+            id: unassigned,
+            group_id: unassignedGroup,
+            name: 'No teacher',
+            course_id: courseB,
+            teacher_id: null,
+          },
+        ]),
+      )
+      expect(
+        (
+          await targets[0].query(
+            'SELECT practical::text, theory::text FROM course_enrollments WHERE id = $1',
+            [enrollmentA],
+          )
+        ).rows[0],
+      ).toEqual({ practical: exactScore, theory: null })
+      await targets[0].query('UPDATE course_enrollments SET practical = $2 WHERE id = $1', [
+        enrollmentA,
+        '87.1234567890123456788',
+      ])
+      run('compare', currentFile, urls[1], false)
+      run('compare', files[20], urls[0], false)
+
+      run('import', files[20], urls[2])
+      expect(
+        (
+          await targets[1].query(
+            `SELECT g.teacher_id, c.name, c.open
+         FROM students s JOIN groups g ON g.id = s.group_id JOIN courses c ON c.id = g.course_id
+         WHERE s.id = $1`,
+            [student],
+          )
+        ).rows,
+      ).toEqual([{ teacher_id: teacher, name: 'Imported roster', open: false }])
+      expect(
+        (await targets[1].query('SELECT group_id FROM students WHERE id = $1', [unassigned])).rows,
+      ).toEqual([{ group_id: null }])
     } finally {
       await Promise.all(pools.map((pool) => pool.end()))
       for (const name of names) await admin.query(`DROP DATABASE IF EXISTS "${name}"`)
