@@ -427,7 +427,7 @@
     ]
   },
   {
-    "reason": "Role approval, new accounts, teacher records and course group changes need authoritative server writes. The offline checks verify the available roster and protected settings controls.",
+    "reason": "Role approval, roster trash, new accounts, teacher records and course group changes need authoritative server writes. The offline checks verify the available roster and protected settings controls.",
     "tests": [
       "offline-contracts.spec.ts :: identity and account provisioning controls require a live session",
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
@@ -442,6 +442,8 @@
     "cases": [
       "roles.spec.ts :: Settings Teachers lists imported instructors and distinguishes approved access",
       "roles.spec.ts :: administrator assigns roles and creates an assigned student",
+      "roster-crud.spec.ts :: students require approval to delete or purge and can be restored (en)",
+      "roster-crud.spec.ts :: students require approval to delete or purge and can be restored (ar)",
       "roster-crud.spec.ts :: teacher contact profile can be created, edited and removed from Settings",
       "roster-crud.spec.ts :: groups belong to their course (en)",
       "roster-crud.spec.ts :: groups belong to their course (ar)",

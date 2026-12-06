@@ -19,6 +19,7 @@ export const neonStudentSchema = z.object({
   group: z.string().trim().max(100),
   groupName: z.string().optional(),
   active: z.boolean(),
+  deleted: z.boolean().optional(),
   firstName: z.string().trim().min(1).max(200).optional(),
   lastName: z.string().trim().max(200).optional(),
   nameQualifier: z.string().nullable().optional(),

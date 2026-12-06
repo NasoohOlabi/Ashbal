@@ -4,7 +4,7 @@ import { appViewQueryKeys } from './appViewQueryKeys'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
 const settingsSectionSchema = z
-  .enum(['accounts', 'teachers', 'students', 'qr-cards'])
+  .enum(['accounts', 'teachers', 'students', 'student-trash', 'qr-cards'])
   .catch('accounts')
 const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
 const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])

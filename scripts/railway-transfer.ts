@@ -88,6 +88,7 @@ function columnsFor(
       ...editColumns,
       ...(version >= 18 ? qrColumns : []),
       ...(version >= 19 ? ['father_name'] : []),
+      ...(version >= 21 ? ['deleted_at'] : []),
     ]
   if (table.name === 'public.courses' && version >= 5)
     return [
@@ -135,6 +136,7 @@ const backupSchema = z.strictObject({
     z.literal(18),
     z.literal(19),
     z.literal(20),
+    z.literal(21),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -261,6 +263,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     to_regclass('public.student_flags') IS NOT NULL AS student_flags,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'student_flags') AS student_flag_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'student_flags' AND is_nullable = 'NO' AND column_default IS NULL AND ((column_name = 'flag' AND data_type = 'text') OR (column_name = 'student_id' AND data_type = 'uuid'))) AS student_flag_fields,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND column_name = 'deleted_at') AS student_trash_column,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND table_name='students' AND column_name = 'deleted_at' AND data_type = 'timestamp with time zone' AND is_nullable = 'YES' AND column_default IS NULL) AS student_trash_field,
     to_regclass('public.grade_sync_receipts') IS NOT NULL AS grade_receipts,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'grade_sync_receipts') AS grade_receipt_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'grade_sync_receipts' AND is_nullable = 'NO' AND ((column_name = 'request_id' AND data_type = 'uuid') OR (column_name = 'fingerprint' AND data_type = 'text'))) AS grade_receipt_fields,
@@ -307,6 +311,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     student_flags,
     student_flag_columns,
     student_flag_fields,
+    student_trash_column,
+    student_trash_field,
     grade_receipts,
     grade_receipt_columns,
     grade_receipt_fields,
@@ -347,6 +353,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       student_flags: z.boolean(),
       student_flag_columns: z.number(),
       student_flag_fields: z.number(),
+      student_trash_column: z.number(),
+      student_trash_field: z.number(),
       grade_receipts: z.boolean(),
       grade_receipt_columns: z.number(),
       grade_receipt_fields: z.number(),
@@ -439,9 +447,12 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       !father_name_column)
   )
     throw new Error('Incomplete student flag migration')
+  if (student_trash_column !== student_trash_field || (student_trash_column && !student_flags))
+    throw new Error('Incomplete student trash migration')
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
+    if (student_trash_column) return 21
     if (student_flags) return 20
     if (father_name_column) return 19
     if (qr_columns) return 18
@@ -647,6 +658,12 @@ async function main() {
       if (backup.version < 20 && targetVersion >= 20) {
         const flags = await db.query('SELECT 1 FROM public.student_flags LIMIT 1')
         if (flags.rowCount) throw new Error('Legacy backup cannot represent student flags')
+      }
+      if (backup.version < 21 && targetVersion >= 21) {
+        const trash = await db.query(
+          'SELECT 1 FROM public.students WHERE deleted_at IS NOT NULL LIMIT 1',
+        )
+        if (trash.rowCount) throw new Error('Legacy backup cannot represent deleted students')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {

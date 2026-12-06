@@ -48,6 +48,7 @@ mod session_identity;
 mod staff_reads;
 mod student_flags;
 mod student_search;
+mod student_trash;
 mod student_writes;
 mod telegram_conversations;
 mod telegram_student;

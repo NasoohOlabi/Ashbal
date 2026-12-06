@@ -965,6 +965,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     path: '/api/admin/students',
     body: {
       studentId: '20000000-0000-4000-8000-000000000002',
+      updateOnly: true,
       firstName: 'أحمد محمد',
       lastName: 'خالد',
       group: 'Legacy B',
@@ -1140,7 +1141,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await savedStudent
   expect(posts.pop()).toMatchObject({
     path: '/api/admin/students',
-    body: { studentId, teacherId: null },
+    body: { studentId, teacherId: null, updateOnly: true },
   })
   await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
   await page.getByRole('button', { name: 'Edit student', exact: true }).click()

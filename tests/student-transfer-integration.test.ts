@@ -10,12 +10,12 @@ const url = process.env.TEST_STUDENT_TRANSFER_DATABASE_URL
 const integration = url ? test : test.skip
 
 integration(
-  'versioned backups round-trip domain records, receipts, edit versions and student flags',
+  'versioned backups round-trip domain records, receipts, edit versions, flags and student trash',
   async () => {
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
     const names = Array.from(
-      { length: 21 },
+      { length: 22 },
       () => `transfer_${crypto.randomUUID().replaceAll('-', '')}`,
     )
     const pools: Pool[] = []
@@ -285,6 +285,14 @@ integration(
       ])
       run('compare', files[18], urls[0], false)
       run('export', files[19], urls[0])
+      await migrate(source, 'neon/042-student-trash.sql')
+      run('compare', files[19], urls[0])
+      await source.query(
+        "UPDATE students SET active = false, deleted_at = '2026-11-26T14:15:16.123456Z' WHERE id = $1",
+        [student],
+      )
+      run('compare', files[19], urls[0], false)
+      run('export', files[20], urls[0])
       for (let index = 0; index < targets.length; index++) {
         await migrate(targets[index], 'neon/003-courses.sql')
         await migrate(targets[index], 'neon/004-student-names.sql')
@@ -344,6 +352,10 @@ integration(
           if (index === 19) run('import', files[index], urls[index + 1], false)
           await migrate(targets[index], 'neon/037-student-flags.sql')
         }
+        if (index === 20) {
+          run('import', files[index], urls[index + 1], false)
+          await migrate(targets[index], 'neon/042-student-trash.sql')
+        }
         run('import', files[index], urls[index + 1])
         run('compare', files[index], urls[index + 1])
       }
@@ -355,7 +367,15 @@ integration(
                 .version,
           ),
         ),
-      ).toEqual(Array.from({ length: 20 }, (_, index) => index + 1))
+      ).toEqual(Array.from({ length: 21 }, (_, index) => index + 1))
+      expect(
+        (
+          await targets[20].query(
+            "SELECT active, deleted_at = '2026-11-26T14:15:16.123456Z'::timestamptz AS archived FROM students WHERE id = $1",
+            [student],
+          )
+        ).rows[0],
+      ).toEqual({ active: false, archived: true })
       const flags = async (pool: Pool) =>
         (await pool.query('SELECT flag, student_id FROM student_flags ORDER BY student_id')).rows
       expect(await flags(targets[18])).toEqual([])
