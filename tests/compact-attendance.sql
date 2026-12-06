@@ -36,22 +36,6 @@ END $$;
 BEGIN;
 \ir ../neon/025-enable-attendance-packing.sql
 COMMIT;
-CREATE TEMP TABLE first_pack AS
-  SELECT id, sequence, payload, payload_packed FROM events;
-BEGIN;
-\ir ../neon/001-notebook.sql
-\ir ../neon/003-courses.sql
-\ir ../neon/021-edit-versions.sql
-\ir ../neon/023-compact-attendance.sql
-\ir ../neon/025-enable-attendance-packing.sql
-COMMIT;
-DO $$ BEGIN
-  IF EXISTS (
-    SELECT FROM events e FULL JOIN first_pack f USING (id)
-    WHERE (e.id, e.sequence, e.payload, e.payload_packed)
-      IS DISTINCT FROM (f.id, f.sequence, f.payload, f.payload_packed)
-  ) THEN RAISE EXCEPTION 'repeated migration changed the packed ledger'; END IF;
-END $$;
 INSERT INTO events (id, teacher_id, student_id, actor, client_time, enrollment_id, payload)
 SELECT '10000000-0000-4000-8000-000000000010', teacher_id, student_id, actor, client_time, enrollment_id, original.payload
 FROM events JOIN original USING (id) WHERE id = '10000000-0000-4000-8000-000000000001';
@@ -69,6 +53,79 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM events e JOIN original o USING (id) WHERE e.id = '10000000-0000-4000-8000-000000000001' AND wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) = o.payload) THEN RAISE EXCEPTION 'same retry differs'; END IF;
   IF EXISTS (SELECT FROM events e JOIN original o USING (id) WHERE e.id = '10000000-0000-4000-8000-000000000001' AND wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) = jsonb_set(o.payload, '{status}', '"absent"')) THEN RAISE EXCEPTION 'changed retry matched'; END IF;
 END $$;
+
+INSERT INTO events (id, teacher_id, student_id, actor, client_time, enrollment_id, payload)
+SELECT ('20000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+  teacher_id, student_id, actor, client_time, enrollment_id, original.payload
+FROM events JOIN original USING (id) CROSS JOIN generate_series(1, 12000) AS n
+WHERE id = '10000000-0000-4000-8000-000000000001';
+CREATE TEMP TABLE first_pack AS
+  SELECT id, sequence, payload, payload_packed FROM events;
+CREATE TEMP VIEW packed_catalog AS
+  SELECT oid FROM pg_constraint
+  WHERE conrelid = 'events'::regclass AND convalidated
+    AND conname IN ('events_attendance_enrollment_check', 'events_packed_payload_check')
+  UNION ALL
+  SELECT oid FROM pg_trigger
+  WHERE tgrelid = 'events'::regclass AND tgname = 'wartaq_pack_event' AND tgenabled = 'O'
+  UNION ALL
+  SELECT 'events_student_idx'::regclass::oid;
+CREATE TEMP TABLE first_pack_catalog AS SELECT oid FROM packed_catalog;
+BEGIN;
+\ir ../neon/001-notebook.sql
+\ir ../neon/003-courses.sql
+\ir ../neon/021-edit-versions.sql
+\ir ../neon/023-compact-attendance.sql
+DO $$ BEGIN
+  IF to_regclass('events_teacher_sequence_idx') IS NOT NULL
+     OR to_regclass('events_attendance_version_idx') IS NOT NULL THEN
+    RAISE EXCEPTION 'repeated migration rebuilt retired indexes';
+  END IF;
+END $$;
+\ir ../neon/025-enable-attendance-packing.sql
+COMMIT;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM first_pack_catalog) <> 4 OR EXISTS (
+    SELECT oid FROM first_pack_catalog EXCEPT SELECT oid FROM packed_catalog
+  ) THEN RAISE EXCEPTION 'repeated migration replaced packed ledger catalog entries'; END IF;
+  IF EXISTS (
+    SELECT FROM events e FULL JOIN first_pack f USING (id)
+    WHERE (e.id, e.sequence, e.payload, e.payload_packed)
+      IS DISTINCT FROM (f.id, f.sequence, f.payload, f.payload_packed)
+  ) THEN RAISE EXCEPTION 'repeated migration changed the packed ledger'; END IF;
+END $$;
+
+ALTER TABLE events DISABLE TRIGGER wartaq_pack_event;
+INSERT INTO events (id, teacher_id, student_id, actor, client_time, enrollment_id, payload)
+SELECT '10000000-0000-4000-8000-000000000011', teacher_id, student_id, actor, client_time, enrollment_id, original.payload
+FROM events JOIN original USING (id) WHERE id = '10000000-0000-4000-8000-000000000001';
+BEGIN;
+\ir ../neon/025-enable-attendance-packing.sql
+COMMIT;
+DO $$ BEGIN
+  IF NOT EXISTS (
+    SELECT FROM pg_trigger
+    WHERE tgrelid = 'events'::regclass AND tgname = 'wartaq_pack_event' AND tgenabled = 'O'
+  ) OR NOT EXISTS (
+    SELECT FROM events e CROSS JOIN original o
+    WHERE e.id = '10000000-0000-4000-8000-000000000011' AND o.sequence = 1
+      AND e.payload_packed AND wartaq_event_payload(e.payload, true, e.student_id, e.enrollment_id) = o.payload
+  ) THEN RAISE EXCEPTION 'replay did not recover disabled packing'; END IF;
+END $$;
+
+ALTER TABLE events DROP CONSTRAINT events_packed_payload_check;
+ALTER TABLE events ADD CONSTRAINT events_packed_payload_check CHECK (true);
+BEGIN;
+\ir ../neon/025-enable-attendance-packing.sql
+COMMIT;
+DO $$ BEGIN
+  BEGIN
+    UPDATE events SET payload = '{}'::jsonb WHERE id = '10000000-0000-4000-8000-000000000001';
+    RAISE EXCEPTION 'replay left an incorrect packed payload constraint';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+
 CREATE TEMP TABLE canonical_before_rollback AS
   SELECT id, sequence, wartaq_event_payload(payload, payload_packed, student_id, enrollment_id) AS payload
   FROM events;
@@ -83,4 +140,16 @@ DO $$ BEGIN
     SELECT FROM events e FULL JOIN canonical_before_rollback c USING (id)
     WHERE e.id IS NULL OR c.id IS NULL OR e.sequence <> c.sequence OR e.payload <> c.payload OR e.payload_packed
   ) THEN RAISE EXCEPTION 'rollback changed legacy reads or a post-cutover event'; END IF;
+END $$;
+
+BEGIN;
+\ir ../neon/025-enable-attendance-packing.sql
+COMMIT;
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT FROM events e FULL JOIN canonical_before_rollback c USING (id)
+    WHERE e.id IS NULL OR c.id IS NULL OR e.sequence <> c.sequence
+      OR wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) <> c.payload
+      OR e.payload_packed IS DISTINCT FROM wartaq_attendance_packable(c.payload, e.student_id, e.enrollment_id)
+  ) THEN RAISE EXCEPTION 'replay after rollback changed the canonical ledger or failed to repack'; END IF;
 END $$;

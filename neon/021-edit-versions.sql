@@ -36,4 +36,10 @@ CREATE TRIGGER wartaq_edit_version BEFORE INSERT OR UPDATE ON course_enrollments
 
 ALTER TABLE events ADD COLUMN IF NOT EXISTS edit_time timestamptz;
 
-CREATE INDEX IF NOT EXISTS events_attendance_version_idx ON events (student_id, enrollment_id, received_at);
+DO $$ BEGIN
+  -- Migration 025 retires this index when packing is enabled.
+  IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'events'::regclass
+                 AND tgname = 'wartaq_pack_event' AND tgenabled IN ('O', 'A')) THEN
+    CREATE INDEX IF NOT EXISTS events_attendance_version_idx ON events (student_id, enrollment_id, received_at);
+  END IF;
+END $$;
