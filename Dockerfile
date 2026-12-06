@@ -16,14 +16,17 @@ RUN bun scripts/build-qr-card-pdf.mjs /app
 
 FROM rust:1.93-bookworm AS rust-build
 WORKDIR /app/rust-sync
-COPY rust-common /app/rust-common
+COPY rust-common/Cargo.toml /app/rust-common/Cargo.toml
 COPY rust-sync/Cargo.toml rust-sync/Cargo.lock ./
+# Cache locked dependencies before copying application source.
+RUN mkdir -p src /app/rust-common/src \
+    && printf 'fn main() {}\n' > src/main.rs \
+    && touch /app/rust-common/src/lib.rs \
+    && cargo build --release --locked \
+    && cargo clean --release --locked -p ashbal-workspace-relay -p ashbal-common
+COPY rust-common /app/rust-common
 COPY rust-sync/src ./src
-# Docker can restore older source timestamps than the shared Cargo target.
-RUN --mount=type=cache,id=ashbal-web-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=ashbal-web-cargo-target,target=/app/rust-sync/target,sharing=locked \
-    cargo clean --release --locked -p ashbal-workspace-relay -p ashbal-common && \
-    cargo build --release --locked && install -D target/release/ashbal-workspace-relay /out/ashbal-web
+RUN cargo build --release --locked
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -36,6 +39,6 @@ ENV NODE_ENV=production ASSET_DIR=/app/dist PORT=3000 \
     ASHBAL_QR_PDF_CHROMIUM=/usr/bin/chromium-headless-shell
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/qr-card-pdf.js ./qr-card-pdf.js
-COPY --from=rust-build /out/ashbal-web /usr/local/bin/ashbal-web
+COPY --from=rust-build /app/rust-sync/target/release/ashbal-workspace-relay /usr/local/bin/ashbal-web
 USER 65532:65532
 CMD ["/usr/local/bin/ashbal-web"]
