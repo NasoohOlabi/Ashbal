@@ -154,9 +154,11 @@ pub(crate) async fn apply(
     if edit_time.is_some() && row.get::<_, bool>(3) {
         return Ok(Some(json!({"status":"conflict", "current":current})));
     }
-    let mut next = current.clone();
-    let mut changed = false;
-    for name in ["practical", "theory", "notes"] {
+    let mut changes = [None; 3];
+    for (name, value) in ["practical", "theory", "notes"]
+        .into_iter()
+        .zip(&mut changes)
+    {
         if let Some(change) = op["fields"].get(name) {
             let equal = |a: &Value, b: &Value| {
                 if name == "notes" {
@@ -172,18 +174,30 @@ pub(crate) async fn apply(
                 return Ok(Some(json!({"status":"conflict", "current":current})));
             }
             if !equal(&current[name], &change["next"]) {
-                next[name] = change["next"].clone();
-                changed = true;
+                *value = Some(&change["next"]);
             }
         }
     }
-    if changed || edit_time.is_some() {
-        let p = next["practical"]
-            .as_f64()
-            .map(|_| encoded(&next["practical"]));
-        let t = next["theory"].as_f64().map(|_| encoded(&next["theory"]));
-        let n = next["notes"].as_str().unwrap();
-        tx.execute("UPDATE course_enrollments SET practical = $2::text::numeric, theory = $3::text::numeric, notes = $4 WHERE id = $1::text::uuid", &[&id, &p, &t, &n]).await?;
+    let [practical, theory, notes] = changes;
+    if changes.iter().any(Option::is_some) || edit_time.is_some() {
+        // Keep untouched numeric values in PostgreSQL at their original precision.
+        let score = |value: Option<&Value>| value.filter(|v| !v.is_null()).map(encoded);
+        tx.execute(
+            "UPDATE course_enrollments
+             SET practical = CASE WHEN $2 THEN $3::text::numeric ELSE practical END,
+                 theory = CASE WHEN $4 THEN $5::text::numeric ELSE theory END,
+                 notes = COALESCE($6, notes)
+             WHERE id = $1::text::uuid",
+            &[
+                &id,
+                &practical.is_some(),
+                &score(practical),
+                &theory.is_some(),
+                &score(theory),
+                &notes.and_then(Value::as_str),
+            ],
+        )
+        .await?;
     }
     tx.execute(
         "INSERT INTO grade_sync_receipts (request_id, fingerprint) VALUES ($1::text::uuid, $2)",

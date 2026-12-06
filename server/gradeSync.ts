@@ -51,16 +51,27 @@ export async function saveGradeEdit(
   if (!operation.editTime && gradeChangesConflict(current, operation.fields))
     return { status: 'conflict', current }
   const next = applyGradeChanges(current, operation.fields)
-  if (
-    operation.editTime ||
-    next.practical !== current.practical ||
-    next.theory !== current.theory ||
-    next.notes !== current.notes
-  )
+  const practicalChanged = next.practical !== current.practical
+  const theoryChanged = next.theory !== current.theory
+  const notesChanged = next.notes !== current.notes
+  if (operation.editTime || practicalChanged || theoryChanged || notesChanged) {
+    // Keep untouched numeric values in PostgreSQL at their original precision.
     await db.query(
-      'UPDATE course_enrollments SET practical = $2, theory = $3, notes = $4 WHERE id = $1',
-      [operation.id, next.practical, next.theory, next.notes],
+      `UPDATE course_enrollments
+       SET practical = CASE WHEN $2 THEN $3 ELSE practical END,
+           theory = CASE WHEN $4 THEN $5 ELSE theory END,
+           notes = COALESCE($6, notes)
+       WHERE id = $1`,
+      [
+        operation.id,
+        practicalChanged,
+        next.practical,
+        theoryChanged,
+        next.theory,
+        notesChanged ? next.notes : null,
+      ],
     )
+  }
   await db.query('INSERT INTO grade_sync_receipts (request_id, fingerprint) VALUES ($1, $2)', [
     operation.requestId,
     fingerprint,
