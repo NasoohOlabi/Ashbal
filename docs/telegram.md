@@ -140,7 +140,9 @@ The web services and `ashbal-telegram` share `TELEGRAM_WORKER_SECRET` for phone 
 
 For Mini App sign-in, set `TELEGRAM_MINI_APP_BOT_ID` to the public numeric bot ID on `albouti`. The deployed `@alboutibot` ID is `9217177141`. The web service verifies Telegram’s signed launch data and waits for the worker to confirm a fresh self-contact from that Telegram account. It then issues a regular browser session after checking the verified phone and the account’s current access. Deploy the web and worker images from the same commit before verifying the flow. Use a separate bot and its own public ID for provider testing.
 
-The worker claims each Telegram update before handling it. After an interruption or uncertain write, reopen the record to check its state. Buttons expire after fifteen minutes and are tied to their user, private chat and message. The bot edits the open message as you navigate. `/unlink` clears local access and requests provider revocation.
+The worker saves the next polling offset before handling each update. It also advances the offset past rejected or unsupported updates with a usable ID. Updates below the saved offset are skipped before validation or notification. If an offset write fails, the worker stops the batch and retries from the last saved offset.
+
+After an interruption or uncertain write, reopen the record to check its state. Buttons expire after fifteen minutes and are tied to their user, private chat and message. The bot edits the open message as you navigate. `/unlink` clears local access and requests provider revocation.
 
 To restore the Telegram command menu and both public descriptions, run `node --import tsx scripts/configure-telegram.ts` with the bot token in the private environment. Use a separate bot identity for local long polling. Run `npm run verify:release` and build the worker with `docker build -f telegram/Dockerfile .`. A migrated disposable `TEST_RAILWAY_DATABASE_URL` enables the actual OAuth, role-switching and roster-write test.
 
