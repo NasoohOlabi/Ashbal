@@ -4047,3 +4047,9 @@ The workspace chunk keeps the existing localized session-loading message when si
 The public language test now waits for the guest controls when the homepage chunk loads after navigation. A release run exposed the old test helper's immediate visibility check before those controls mounted.
 
 CI exposed the same readiness race in the Arabic phone attendance journey and a cropped QR confirmation in English landscape. The timeline test waits for the guest language button. The scanner stylesheet loads in the original entry order while the scanner JavaScript stays lazy. Eighteen focused browser checks passed, including repeated English and Arabic portrait and landscape QR confirmations. The latest standalone offline suite passed 161 cases, and security scans and audit passed.
+
+## 2026-12-06 15:43 Asia/Damascus (UTC+03:00) - Make the Rust build cache portable
+
+Railway rejected the web image for main `b5ded8c` before compilation because its Cargo cache mount IDs lacked the service prefix. Main validation passed, and the previous healthy deployment continued serving traffic. The Dockerfile now caches third-party compilation in a normal layer keyed by the manifests and lockfile. It removes the temporary local outputs before building the actual local crates. The build remains portable and takes all production source from the checked-out commit.
+
+The final paired production-image workload improved 30 of 32 timings, with a largest reduction of 61.1%. Concurrent-read p95 fell from 3,684 to 1,805 ms. The two slower timings were offline preparation at 8 to 90 ms and reconnect delivery at 4,071 to 4,324 ms. None reached the 80% target. The build-layer follow-up shares the benchmarked application source and is delivered through the guarded Railway deployment.
