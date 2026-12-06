@@ -4043,3 +4043,5 @@ Twenty experiments covered the two integrated candidates, fifteen compression an
 `bun run verify` passed with 170 JavaScript tests and 19 skipped integrations. All 62 locked native web tests passed against disposable PostgreSQL databases, including session outage recovery and isolation of overlapping reads. The exact Dockerfile built both release images. The 80% majority target was unmet in the repeated controlled workload sets. Physical phones, carrier performance and production role behavior require separate evidence.
 
 The workspace chunk keeps the existing localized session-loading message when sign-in finishes before the bundle.
+
+The public language test now waits for the guest controls when the homepage chunk loads after navigation. A release run exposed the old test helper's immediate visibility check before those controls mounted.
