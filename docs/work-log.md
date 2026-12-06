@@ -4002,8 +4002,18 @@ The owner asked for student deletion with explicit confirmation and a way to pur
 
 `bun run verify` passed. Six synthetic Chromium cases exercised cancellation, name approval, restore and purge in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. All 58 native Rust tests passed on disposable PostgreSQL, including authenticated access, stale requests and linked-history protection. The v21 transfer round trip preserved deletion timestamps and rejected a lossy comparison. Live Railway verification awaits the migration, merge and deployment.
 
+## 2026-12-06 10:26 Asia/Damascus (UTC+03:00) - Improve backend recovery and verification
+
+The owner asked for ten repository improvements without UI changes. Web readiness now has a five-second deadline and checks student flag storage. The Telegram worker advances past unsupported updates, stops after a failed receipt write and suppresses notifications for duplicate updates. Both backends now exercise fresh attendance writes and rollback independently by date and event ID, then retry across runtimes. The compact attendance fixture covers repeat migration, exact packed rows and rollback. Required CI runs locked web tests, locked shared search tests and the compact attendance rehearsal, and rejects failure in every required job group.
+
+Local verification passed `bun run verify`, 59 locked web tests, one locked shared search test, 21 locked worker tests, five parity and transport checks, and the standalone PostgreSQL 17 packing and rollback rehearsal. The native web server returned `503` within the deadline when the flags table was missing or locked, then returned `200` after recovery. The gate rejected every required result in a shell failure check. All 56 production browser files matched the baseline SHA-256. The release PR tracks GitHub CI and the exact-main Railway rollout. Live Telegram update delivery and a crash between recording an offset and handling the update remain outside the local proof.
+
 ## 2026-12-06 10:27 Asia/Damascus
 
 The owner asked for a feature inventory expressed as user scenarios to expose missing workflows and poor UX. Expanded the specification against main at `bd39b1c` with 40 product journeys, three operator workflows, 12 prioritized gaps, and walkthrough scripts. Corrected the sitemap's browser and connected-client grading entry.
 
 `bun run verify` passed using Bun 1.3.0 with 170 tests and 18 skipped integrations. The dependency audit passed. Checked all 40 sitemap IDs, the specification and Canvas IDs, Markdown targets and Canvas types. Rendered the course workflow chart at desktop and phone widths. This review used current source and existing coverage. Staff usability, physical devices, and live providers require separate checks.
+
+## 2026-12-06 10:42 Asia/Damascus (UTC+03:00) - Reconcile backend verification with main
+
+GitHub Verify passed on `0eeb611`, including the new native job. The local release run passed 466 online browser tests and 160 offline tests. Chromium crashed during one offline roster export case, which then passed three focused retries. The secret scans and dependency audit passed. Merged the scenario specification from `main` and kept both sets of verification notes.

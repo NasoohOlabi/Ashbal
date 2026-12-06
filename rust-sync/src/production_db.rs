@@ -8,9 +8,15 @@ use axum::{
 use deadpool_postgres::Pool;
 use serde_json::json;
 
+const HEALTH_DEADLINE: Duration = Duration::from_secs(5);
+
 pub(crate) async fn health(pool: &Pool) -> Response {
     async fn check(pool: &Pool) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let db = pool.get().await?;
+        let mut client = pool.get().await?;
+        let db = client.build_transaction().read_only(true).start().await?;
+        // Bound server-side lock waits too, without changing settings on pooled connections.
+        db.batch_execute("SET LOCAL statement_timeout = '4s'")
+            .await?;
         db.query("SELECT course_enrollments.teacher_id, course_enrollments.active, course_enrollments.handbook_received, course_enrollments.folder_received_on, course_enrollments.quran_juz_received_on, course_enrollments.notes, course_enrollments.grade_decisions, app_accounts.invitation_request_id, app_accounts.invitation_username, app_accounts.verified_phone, app_accounts.invitation_phone, app_accounts.invitation_birth_date, app_accounts.invitation_requires_setup, students.whatsapp, students.location, students.birth_year, courses.open, courses.requires_enrollment, courses.attendance_minimum, courses.practical_minimum, courses.theory_minimum, courses.global_default, telegram_conversation_turns.turn FROM app_accounts, teachers, students, courses, course_enrollments, events, telegram_conversation_turns, neon_auth.\"user\", neon_auth.account, neon_auth.session, neon_auth.verification LIMIT 0", &[]).await?;
         db.query("SELECT 1 FROM neon_auth.\"oauthClient\", neon_auth.\"oauthClientResource\", neon_auth.\"oauthResource\", neon_auth.\"oauthAccessToken\", neon_auth.\"oauthRefreshToken\", neon_auth.\"oauthConsent\", neon_auth.\"oauthClientAssertion\" LIMIT 0", &[]).await?;
         let assignment = db.query_opt("SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'students' AND column_name = 'teacher_id'", &[]).await?;
@@ -28,9 +34,18 @@ pub(crate) async fn health(pool: &Pool) -> Response {
             .await?;
         db.query("SELECT students.qr_revision, students.deleted_at, qr_scan_sessions.last_student_id, qr_scan_sessions.link_nonce, qr_scan_sessions.link_hash, qr_pair_limits.attempts, qr_station_activity.review_of FROM students, qr_scan_sessions, qr_pair_limits, qr_station_activity LIMIT 0", &[]).await?;
         db.query("SELECT public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) FROM public.students LIMIT 0", &[]).await?;
+        db.query(
+            "SELECT student_id, flag FROM public.student_flags LIMIT 0",
+            &[],
+        )
+        .await?;
+        db.commit().await?;
         Ok(sync == 6 && versions == 3)
     }
-    let ok = matches!(check(pool).await, Ok(true));
+    let ok = matches!(
+        tokio::time::timeout(HEALTH_DEADLINE, check(pool)).await,
+        Ok(Ok(true))
+    );
     (
         if ok {
             StatusCode::OK
@@ -41,6 +56,46 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         Json(json!({"ok": ok})),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+    use deadpool_postgres::Manager;
+    use tokio_postgres::NoTls;
+
+    #[tokio::test]
+    async fn health_recovers_after_pool_checkout_times_out() {
+        let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
+            return;
+        };
+        let pool = Pool::builder(Manager::new(url.parse().unwrap(), NoTls))
+            .max_size(1)
+            .build()
+            .unwrap();
+        let client = pool.get().await.unwrap();
+
+        let unavailable =
+            tokio::time::timeout(HEALTH_DEADLINE + Duration::from_secs(2), health(&pool))
+                .await
+                .expect("health exceeded its pool checkout deadline");
+        assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(unavailable.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            to_bytes(unavailable.into_body(), 128).await.unwrap(),
+            r#"{"ok":false}"#,
+        );
+
+        drop(client);
+        let ready = health(&pool).await;
+        assert_eq!(ready.status(), StatusCode::OK);
+        assert_eq!(ready.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            to_bytes(ready.into_body(), 128).await.unwrap(),
+            r#"{"ok":true}"#,
+        );
+    }
 }
 
 pub(crate) async fn maintain(pool: Pool) {

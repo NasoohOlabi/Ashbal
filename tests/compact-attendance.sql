@@ -15,14 +15,16 @@ SELECT ('10000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, '00000000-0
     WHEN 3 THEN '{"kind":"attendance","studentId":"00000000-0000-4000-8000-000000000002","date":"2026-01-03","status":"late"}'::jsonb
     WHEN 4 THEN '{"kind":"attendance","studentId":"00000000-0000-4000-8000-000000000002","enrollmentId":"00000000-0000-4000-8000-000000000004","date":"2026-02-30","status":"present"}'::jsonb
     WHEN 5 THEN '{"kind":"attendance","studentId":"00000000-0000-4000-8000-000000000002","enrollmentId":"00000000-0000-4000-8000-000000000004","date":"2026-01-05","status":"absent"}'::jsonb
-    ELSE '{"kind":"reversal","targetId":"10000000-0000-4000-8000-000000000001","reason":"test"}'::jsonb
-  END FROM generate_series(1, 6) AS n;
+    WHEN 6 THEN '{"kind":"reversal","targetId":"10000000-0000-4000-8000-000000000001","reason":"test"}'::jsonb
+    WHEN 7 THEN '{"kind":"attendance","studentId":"00000000-0000-4000-8000-000000000002","enrollmentId":"00000000-0000-4000-8000-000000000004","date":"2026-01-01","status":null}'::jsonb
+    WHEN 8 THEN '{"kind":"attendance","studentId":"00000000-0000-4000-8000-000000000002","enrollmentId":"00000000-0000-4000-8000-000000000004","date":"2026-01-01"}'::jsonb
+  END FROM generate_series(1, 8) AS n ORDER BY n;
 CREATE TEMP TABLE original AS SELECT id, sequence, payload FROM events;
 BEGIN;
 \ir ../neon/023-compact-attendance.sql
 COMMIT;
 INSERT INTO events (id, teacher_id, student_id, actor, client_time, enrollment_id, payload)
-SELECT '10000000-0000-4000-8000-000000000008', teacher_id, student_id, actor, client_time, enrollment_id, payload
+SELECT '10000000-0000-4000-8000-000000000009', teacher_id, student_id, actor, client_time, enrollment_id, payload
 FROM events WHERE id = '10000000-0000-4000-8000-000000000001';
 DO $$ BEGIN
   IF EXISTS (SELECT FROM events WHERE payload_packed) OR
@@ -34,6 +36,8 @@ END $$;
 BEGIN;
 \ir ../neon/025-enable-attendance-packing.sql
 COMMIT;
+CREATE TEMP TABLE first_pack AS
+  SELECT id, sequence, payload, payload_packed FROM events;
 BEGIN;
 \ir ../neon/001-notebook.sql
 \ir ../neon/003-courses.sql
@@ -41,12 +45,27 @@ BEGIN;
 \ir ../neon/023-compact-attendance.sql
 \ir ../neon/025-enable-attendance-packing.sql
 COMMIT;
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT FROM events e FULL JOIN first_pack f USING (id)
+    WHERE (e.id, e.sequence, e.payload, e.payload_packed)
+      IS DISTINCT FROM (f.id, f.sequence, f.payload, f.payload_packed)
+  ) THEN RAISE EXCEPTION 'repeated migration changed the packed ledger'; END IF;
+END $$;
 INSERT INTO events (id, teacher_id, student_id, actor, client_time, enrollment_id, payload)
-SELECT '10000000-0000-4000-8000-000000000007', teacher_id, student_id, actor, client_time, enrollment_id, original.payload
+SELECT '10000000-0000-4000-8000-000000000010', teacher_id, student_id, actor, client_time, enrollment_id, original.payload
 FROM events JOIN original USING (id) WHERE id = '10000000-0000-4000-8000-000000000001';
 DO $$ BEGIN
   IF EXISTS (SELECT FROM events e JOIN original o USING (id) WHERE e.sequence <> o.sequence OR wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) <> o.payload) THEN RAISE EXCEPTION 'roundtrip changed'; END IF;
-  IF (SELECT count(*) FROM events WHERE payload_packed) <> 4 THEN RAISE EXCEPTION 'wrong packed count'; END IF;
+  IF (SELECT array_agg(sequence ORDER BY sequence) FROM events WHERE payload_packed)
+    IS DISTINCT FROM ARRAY[1, 5, 7, 9, 10]::bigint[] THEN
+    RAISE EXCEPTION 'wrong events packed';
+  END IF;
+  IF (
+    SELECT count(*) FROM events e CROSS JOIN original o
+    WHERE e.sequence IN (9, 10) AND o.sequence = 1
+      AND wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) = o.payload
+  ) <> 2 THEN RAISE EXCEPTION 'reader-only or packed insert changed the original mark'; END IF;
   IF NOT EXISTS (SELECT FROM events e JOIN original o USING (id) WHERE e.id = '10000000-0000-4000-8000-000000000001' AND wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) = o.payload) THEN RAISE EXCEPTION 'same retry differs'; END IF;
   IF EXISTS (SELECT FROM events e JOIN original o USING (id) WHERE e.id = '10000000-0000-4000-8000-000000000001' AND wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) = jsonb_set(o.payload, '{status}', '"absent"')) THEN RAISE EXCEPTION 'changed retry matched'; END IF;
 END $$;
