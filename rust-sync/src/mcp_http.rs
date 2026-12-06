@@ -43,12 +43,15 @@ pub(crate) async fn public(
         .get(header::AUTHORIZATION)
         .filter(|value| !value.is_empty());
     let validated = if authorization.is_some() {
-        match pool.get().await {
-            Ok(db) => oauth::validate_resource(&db, origin, request.headers(), request.method())
-                .await
-                .ok()
-                .flatten(),
-            Err(_) => None,
+        let unavailable = || {
+            rpc_error(StatusCode::SERVICE_UNAVAILABLE, -32000, "Service unavailable")
+        };
+        let Ok(db) = pool.get().await else {
+            return unavailable();
+        };
+        match oauth::validate_resource(&db, origin, request.headers(), request.method()).await {
+            Ok(grant) => grant,
+            Err(_) => return unavailable(),
         }
     } else {
         None
