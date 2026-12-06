@@ -70,8 +70,10 @@ function cachedAccount(): { userId: string; value: NeonAccount } | null {
 export function NeonAuth({
   children,
   onSignOut,
+  prepareWorkspace,
 }: {
   onSignOut: () => void
+  prepareWorkspace: () => void
   children: (
     userId: string,
     teacher: NeonAccount,
@@ -202,6 +204,7 @@ export function NeonAuth({
   if (stalled && !session.isPending && !retrying) setStalled(false)
   useEffect(() => {
     if (!userId || logout !== 'idle' || addingAccount || sessionDenied) return
+    prepareWorkspace()
     let cancelled = false
     const refresh = async () => {
       const attempt = ++validation.current
@@ -236,7 +239,7 @@ export function NeonAuth({
       cancelled = true
       unsubscribe()
     }
-  }, [userId, accountAttempt, logout, addingAccount, sessionDenied])
+  }, [userId, accountAttempt, logout, addingAccount, sessionDenied, prepareWorkspace])
   useEffect(() => {
     const denied = (event: Event) => {
       if (
@@ -511,11 +514,13 @@ export function NeonAuth({
           setBusy(true)
           setError('')
           try {
-            const response = await fetch('/api/auth/sign-in/phone', {
+            const signingIn = fetch('/api/auth/sign-in/phone', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ phone, password }),
             })
+            if (!addingAccount) prepareWorkspace()
+            const response = await signingIn
             if (!response.ok) {
               setError(
                 response.status === 409 ? deviceLimitMessage : 'Invalid phone number or password.',

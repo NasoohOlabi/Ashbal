@@ -1,5 +1,5 @@
 use crate::access::Grant;
-use crate::ledger::{InvalidData, decode_event, valid_uuid};
+use crate::ledger::{InvalidData, PACKED_LEDGER_PAYLOAD, Payload, packed_row_event, valid_uuid};
 use futures_util::TryStreamExt;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -30,8 +30,8 @@ pub(crate) async fn summary(
         r#"SELECT e.id::text AS id, e.actor::text AS actor,
         to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS client_time,
         to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS received_at,
-        floor(extract(epoch FROM e.received_at) / 60)::bigint AS received_minute,
-        wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload
+        CASE WHEN NOT $3 THEN floor(extract(epoch FROM e.received_at) / 60)::bigint END AS received_minute,
+        {PACKED_LEDGER_PAYLOAD}
         FROM events e JOIN students s ON s.id=e.student_id
         LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
         WHERE $1::text IS NOT NULL AND {scope} AND
@@ -54,7 +54,12 @@ pub(crate) async fn summary(
     futures_util::pin_mut!(rows);
     let mut fold = Fold::default();
     while let Some(row) = rows.try_next().await? {
-        fold.push(decode_event(&row)?, row.try_get("received_minute")?);
+        let raw = row.try_get("payload")?;
+        let event = packed_row_event(&row, &raw)?;
+        let received_minute = row
+            .try_get::<_, Option<i64>>("received_minute")?
+            .unwrap_or_default();
+        fold.push(event.id, event.payload, received_minute);
     }
     Ok(fold.finish(!all_courses))
 }
@@ -74,37 +79,37 @@ struct Fold {
 
 impl Fold {
     // Reverse database sequence: only a later reversal can cancel a target.
-    fn push(&mut self, event: Value, received_minute: i64) {
-        let payload = &event["payload"];
-        if payload["kind"] == "reversal" {
-            self.reversed
-                .insert(payload["targetId"].as_str().unwrap().to_owned());
+    fn push(&mut self, id: &str, payload: Payload<'_>, received_minute: i64) {
+        if let Payload::Reversal { target_id, .. } = payload {
+            self.reversed.insert(target_id.to_owned());
             return;
         }
-        if self.reversed.contains(event["id"].as_str().unwrap()) {
+        if self.reversed.contains(id) {
             return;
         }
-        match payload["kind"].as_str() {
-            Some("note") => {
-                let student = payload["studentId"].as_str().unwrap();
-                if !student.is_empty() {
-                    *self.notes.entry(student.to_owned()).or_default() += 1;
+        match payload {
+            Payload::Note { student_id, .. } => {
+                if !student_id.is_empty() {
+                    *self.notes.entry(student_id.to_owned()).or_default() += 1;
                 }
             }
-            Some("attendance") => {
-                let student = payload["studentId"].as_str().unwrap().to_owned();
-                let enrollment = payload
-                    .get("enrollmentId")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                let date = payload["date"].as_str().unwrap().to_owned();
+            Payload::Attendance {
+                student_id,
+                enrollment_id,
+                date,
+                status,
+                ..
+            } => {
+                let student = student_id.to_owned();
+                let enrollment = enrollment_id.map(str::to_owned);
+                let date = date.to_owned();
                 if !self
                     .seen
                     .insert((student.clone(), enrollment.clone(), date.clone()))
                 {
                     return;
                 }
-                let status = match payload["status"].as_str() {
+                let status = match status {
                     Some("present" | "early" | "late") => 0,
                     Some("absent") => 1,
                     Some("excused") => 2,
@@ -199,52 +204,25 @@ mod tests {
     use super::*;
     #[test]
     fn folds_reversals_clears_notes_and_legacy_statuses() {
-        let events = [
-            (
-                60,
-                json!({"id":"r1","payload":{"kind":"reversal","targetId":"clear"}}),
-            ),
-            (
-                59,
-                json!({"id":"r2","payload":{"kind":"reversal","targetId":"note2"}}),
-            ),
-            (
-                58,
-                json!({"id":"clear","payload":{"kind":"attendance","studentId":"s","enrollmentId":"e","date":"2026-01-01","status":null}}),
-            ),
-            (
-                57,
-                json!({"id":"other","payload":{"kind":"attendance","studentId":"t","enrollmentId":"f","date":"2026-01-01","status":"absent"}}),
-            ),
-            (
-                55,
-                json!({"id":"excused","payload":{"kind":"attendance","studentId":"s","enrollmentId":"e","date":"2026-01-02","status":"excused"}}),
-            ),
-            (
-                54,
-                json!({"id":"late","payload":{"kind":"attendance","studentId":"s","enrollmentId":"e","date":"2026-01-01","status":"late"}}),
-            ),
-            (
-                56,
-                json!({"id":"superseded","payload":{"kind":"attendance","studentId":"s","enrollmentId":"e","date":"2026-01-01","status":"absent"}}),
-            ),
-            (
-                53,
-                json!({"id":"clear2","payload":{"kind":"attendance","studentId":"s","date":"2026-01-02","status":null}}),
-            ),
-            (
-                52,
-                json!({"id":"old","payload":{"kind":"attendance","studentId":"s","date":"2026-01-02","status":"absent"}}),
-            ),
-            (
-                51,
-                json!({"id":"note2","payload":{"kind":"note","studentId":"s"}}),
-            ),
-            (
-                50,
-                json!({"id":"note1","payload":{"kind":"note","studentId":"s"}}),
-            ),
-        ];
+        let reversal = |target_id| Payload::Reversal {
+            kind: "reversal",
+            reason: "Fixture reversal",
+            target_id,
+        };
+        let mark = |student_id, enrollment_id, date, status| Payload::Attendance {
+            kind: "attendance",
+            student_id,
+            enrollment_id,
+            date,
+            status,
+        };
+        let note = || Payload::Note {
+            kind: "note",
+            student_id: "s",
+            date: "2026-01-01",
+            tags: vec!["follow-up"],
+            text: "Fixture note",
+        };
         let mut expected = json!({
             "dates": ["2026-01-01", "2026-01-02"],
             "students": ["s", "t"],
@@ -254,8 +232,32 @@ mod tests {
         });
         for include_received_minutes in [false, true] {
             let mut fold = Fold::default();
-            for (received_minute, event) in &events {
-                fold.push(event.clone(), *received_minute);
+            for (minute, id, payload) in [
+                (60, "r1", reversal("clear")),
+                (59, "r2", reversal("note2")),
+                (58, "clear", mark("s", Some("e"), "2026-01-01", None)),
+                (
+                    57,
+                    "other",
+                    mark("t", Some("f"), "2026-01-01", Some("absent")),
+                ),
+                (
+                    55,
+                    "excused",
+                    mark("s", Some("e"), "2026-01-02", Some("excused")),
+                ),
+                (54, "late", mark("s", Some("e"), "2026-01-01", Some("late"))),
+                (
+                    56,
+                    "superseded",
+                    mark("s", Some("e"), "2026-01-01", Some("absent")),
+                ),
+                (53, "clear2", mark("s", None, "2026-01-02", None)),
+                (52, "old", mark("s", None, "2026-01-02", Some("absent"))),
+                (51, "note2", note()),
+                (50, "note1", note()),
+            ] {
+                fold.push(id, payload, minute);
             }
             if include_received_minutes {
                 expected["receivedMinutes"] = json!([[54, 55], [57]]);

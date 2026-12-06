@@ -17,6 +17,8 @@ The native job runs `cargo test --locked --manifest-path rust-sync/Cargo.toml` w
 
 Core checks build the Telegram image and run its Rust tests when the worker, shared crate, Docker build inputs or validation workflow change. Changes to the MCP tool catalog, Node storage compatibility fixture or its tooling also run the Rust tests. A manual Validation run forces both steps. Update the path lists in `.github/workflows/ci.yml` when adding build or test inputs outside the two crates.
 
+The web Dockerfile reuses the Cargo registry and third-party compiler output on the same BuildKit builder. When source changes invalidate the Docker layer, Cargo recompiles the two local crates from the checked-out source and lockfile. The final image receives the release executable and frontend assets from the build stages.
+
 ## Atomic Git work
 
 The release audit is `bun run security:audit`. See [Security](SECURITY.md) for the pinned picomatch backport and its checked, advisory-specific exception.

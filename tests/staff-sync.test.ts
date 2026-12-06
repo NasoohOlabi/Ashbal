@@ -56,6 +56,7 @@ test('staff queue overlays preserve original ledger history and full authorized 
     ...offlineAttendanceRecordSchema.parse({ event: intended, expectedEventId: null }),
     outcome: null,
   }
+  expect(overlayNotebook(snapshot, [], [])).toBe(snapshot)
   const projected = overlayNotebook(snapshot, [pending], [])
   expect(projected.enrollments).toEqual(snapshot.enrollments)
   expect(projected.events).toEqual([previous, correction, intended])

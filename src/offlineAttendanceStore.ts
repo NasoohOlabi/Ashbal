@@ -733,43 +733,45 @@ export async function queueNotebookOperations(
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(['pending', 'studentPending', 'snapshots'], 'readwrite')
       const markStore = tx.objectStore('pending')
-      // An earlier tap can move from pending to the saved snapshot before this write.
-      const snapshotRequest =
-        marks.length && previousTapSnapshotKey
-          ? tx.objectStore('snapshots').get(previousTapSnapshotKey)
-          : null
-      const queueMarks = (snapshot: OfflineSnapshot | null) => {
-        const markRequest = markStore.get(userId)
-        markRequest.onsuccess = () => {
-          const queue = z.array(pendingSchema).parse(markRequest.result ?? [])
+      const markRequest = markStore.get(userId)
+      markRequest.onsuccess = () => {
+        const queue = z.array(pendingSchema).parse(markRequest.result ?? [])
+        if (!marks.length) return
+        const latest = new Map<string, string>()
+        for (const entry of queue) latest.set(attendanceKey(entry), entry.event.id)
+        const queueMarks = (snapshot: OfflineSnapshot | null) => {
           const versions = snapshot?.notebook
             ? projectEvents(snapshot.notebook.events).attendanceVersions
             : undefined
           for (const item of marks) {
-            const previous = queue.findLast((entry) => attendanceKey(entry) === attendanceKey(item))
-            const payload = item.event.payload
-            const scope = attendanceScopeKey(payload)
+            const key = attendanceKey(item)
+            const previousId = latest.get(key)
+            const scope = attendanceScopeKey(item.event.payload)
             const currentId = versions
               ? versions.get(scope)?.event.id
               : snapshot?.attendance.find((entry) => attendanceScopeKey(entry) === scope)?.eventId
             queue.push({
               ...item,
               expectedEventId:
-                previous?.event.id ?? (snapshot ? (currentId ?? null) : item.expectedEventId),
-              ...(previous ? { expectedRevision: undefined } : {}),
+                previousId ?? (snapshot ? (currentId ?? null) : item.expectedEventId),
+              ...(previousId ? { expectedRevision: undefined } : {}),
             })
+            latest.set(key, item.event.id)
           }
           markStore.put(queue, userId)
         }
+        // A predecessor may already have moved from the queue to the saved snapshot.
+        if (previousTapSnapshotKey && marks.some((item) => !latest.has(attendanceKey(item)))) {
+          const request = tx.objectStore('snapshots').get(previousTapSnapshotKey)
+          request.onsuccess = () =>
+            queueMarks(offlineSnapshotSchema.safeParse(request.result).data ?? null)
+        } else queueMarks(null)
       }
-      if (snapshotRequest)
-        snapshotRequest.onsuccess = () =>
-          queueMarks(offlineSnapshotSchema.safeParse(snapshotRequest.result).data ?? null)
-      else queueMarks(null)
       const studentStore = tx.objectStore('studentPending')
       const studentRequest = studentStore.get(userId)
       studentRequest.onsuccess = () => {
         const queue = z.array(pendingStudentSchema).parse(studentRequest.result ?? [])
+        if (!operations.length) return
         queue.push(...operations)
         studentStore.put(queue, userId)
       }

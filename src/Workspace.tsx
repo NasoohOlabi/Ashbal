@@ -80,7 +80,6 @@ import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
 import type { CachedAccess } from './offlineAccess'
 import { AdminReplicaProvider } from './useRoleReplica'
 import { GradeSyncNotice } from './gradeSyncNotice'
-import { NeonAuth } from './NeonAuth'
 import type { NotebookFocus } from './neon'
 import { WorkspaceLoading } from './WorkspaceLoading'
 import { AdminConsole, type NewStudentContext } from './AdminConsole'
@@ -94,6 +93,7 @@ import { ProfileSettings } from './ProfileSettings'
 import { Points } from './Points'
 import {
   teacherStudentUpdateSchema,
+  type NeonAccount,
   type NeonRosterStudent,
   type NeonTeacher,
 } from '../shared/neon'
@@ -136,138 +136,137 @@ function notebookFocus(
   return { kind: 'session', date: query.date, course: query.course }
 }
 
-export default function Workspace({ goHome }: { goHome: () => void }) {
+export default function Workspace({
+  userId,
+  account,
+  signOut,
+  profile,
+  cached,
+}: {
+  userId: string
+  account: NeonAccount
+  signOut: () => void
+  profile: Profile
+  cached?: CachedAccess
+}) {
   const query = useQueryState()
   const { language, t } = useLanguage()
-  return (
-    <NeonAuth onSignOut={goHome}>
-      {(userId, account, signOut, profile, cached) => {
-        const administrator = account.role === 'administrator'
-        const liveOnly =
-          query.view === 'profile' ||
-          (administrator && ['invitation-message', 'telegram'].includes(query.view))
-        if (cached && liveOnly) {
-          if (!cached.offline) return <WorkspaceLoading message={t('Checking your access…')} />
-          return (
-            <div className="workspace">
-              <WorkspaceNavigation
-                administrator={administrator}
-                student={account.role === 'student'}
-                offline
-                profile={profile}
-                leave={signOut}
-              />
-              <main id="main-content" tabIndex={-1} className="workspace-main">
-                <p role="status">
-                  {language === 'ar'
-                    ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
-                    : `Connect to the ${courseNameEn} to open this page.`}
-                </p>
-                <button className="secondary" onClick={cached.reconnect}>
-                  {t('Try again')}
-                </button>
-              </main>
-            </div>
-          )
-        }
-        const newStudent: NewStudentContext | undefined =
-          query.view === 'add-attendance-student'
-            ? { kind: 'attendance', date: query.explicitDate ?? '', courseId: query.course }
-            : query.view === 'add-student'
-              ? query.courseView === 'students' && query.course
-                ? { kind: 'course', courseId: query.course }
-                : { kind: 'roster' }
-              : undefined
-        const administratorSettings =
-          administrator &&
-          (newStudent || ['settings', 'administration', 'edit-student'].includes(query.view))
-        const newStudentKey =
-          newStudent?.kind === 'attendance'
-            ? `attendance:${newStudent.courseId}:${newStudent.date}`
-            : newStudent?.kind
-        const content = (
-          <>
-            <CopyViewLink />
-            {!cached && query.view === 'telegram' && account.role === 'administrator' ? (
-              <TelegramConversationsPage
-                key={userId}
-                userId={userId}
-                profile={profile}
-                signOut={signOut}
-              />
-            ) : !cached &&
-              query.view === 'invitation-message' &&
-              account.role === 'administrator' ? (
-              <InvitationMessageViewer
-                key={`${userId}:${query.inviteMessage}`}
-                userId={userId}
-                requestId={query.inviteMessage}
-                profile={profile}
-                signOut={signOut}
-              />
-            ) : !cached && query.view === 'profile' ? (
-              <ProfileSettings
-                key={userId}
-                profile={profile}
-                signOut={signOut}
-                role={account.role}
-              />
-            ) : account.role === 'student' ? (
-              <StudentAttendance
-                key={`${userId}:${account.id}`}
-                accountId={account.id}
-                userId={userId}
-                signOut={signOut}
-                profile={profile}
-                cached={cached}
-              />
-            ) : administratorSettings ? (
-              <AdminConsole
-                cached={cached}
-                canWrite={account.canWrite}
-                key={`${userId}:${account.id}:${newStudentKey ?? ''}`}
-                userId={userId}
-                signOut={signOut}
-                profile={profile}
-                newStudent={newStudent}
-              />
-            ) : (
-              <Notebook
-                key={`${userId}:${account.role}:${account.id}`}
-                neon={{ userId, teacher: account }}
-                leave={signOut}
-                profile={profile}
-                cached={cached}
-              />
-            )}
-          </>
-        )
-        if (liveOnly || account.role === 'student') return content
-        const staff = (
-          <StaffReplicaProvider
-            key={`${userId}:${account.role}:${account.id}`}
-            neon={{ userId, teacher: account }}
-            cached={cached}
-            notebookView={
-              !administratorSettings ||
-              (newStudent !== undefined && newStudent.kind !== 'roster') ||
-              (query.view === 'settings' && query.settingsSection === 'qr-cards')
-            }
-            focus={notebookFocus(query, administrator)}
-          >
-            {content}
-          </StaffReplicaProvider>
-        )
-        return administrator ? (
-          <AdminReplicaProvider key={`${userId}:${account.id}`} userId={userId}>
-            <GradeSyncNotice userId={userId} confirmed={!cached} />
-            {staff}
-          </AdminReplicaProvider>
-        ) : (
-          staff
-        )
-      }}
-    </NeonAuth>
+  const administrator = account.role === 'administrator'
+  const liveOnly =
+    query.view === 'profile' ||
+    (administrator && ['invitation-message', 'telegram'].includes(query.view))
+  if (cached && liveOnly) {
+    if (!cached.offline) return <WorkspaceLoading message={t('Checking your access…')} />
+    return (
+      <div className="workspace">
+        <WorkspaceNavigation
+          administrator={administrator}
+          student={account.role === 'student'}
+          offline
+          profile={profile}
+          leave={signOut}
+        />
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          <p role="status">
+            {language === 'ar'
+              ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
+              : `Connect to the ${courseNameEn} to open this page.`}
+          </p>
+          <button className="secondary" onClick={cached.reconnect}>
+            {t('Try again')}
+          </button>
+        </main>
+      </div>
+    )
+  }
+  const newStudent: NewStudentContext | undefined =
+    query.view === 'add-attendance-student'
+      ? { kind: 'attendance', date: query.explicitDate ?? '', courseId: query.course }
+      : query.view === 'add-student'
+        ? query.courseView === 'students' && query.course
+          ? { kind: 'course', courseId: query.course }
+          : { kind: 'roster' }
+        : undefined
+  const administratorSettings =
+    administrator &&
+    (newStudent || ['settings', 'administration', 'edit-student'].includes(query.view))
+  const newStudentKey =
+    newStudent?.kind === 'attendance'
+      ? `attendance:${newStudent.courseId}:${newStudent.date}`
+      : newStudent?.kind
+  const content = (
+    <>
+      <CopyViewLink />
+      {!cached && query.view === 'telegram' && account.role === 'administrator' ? (
+        <TelegramConversationsPage
+          key={userId}
+          userId={userId}
+          profile={profile}
+          signOut={signOut}
+        />
+      ) : !cached && query.view === 'invitation-message' && account.role === 'administrator' ? (
+        <InvitationMessageViewer
+          key={`${userId}:${query.inviteMessage}`}
+          userId={userId}
+          requestId={query.inviteMessage}
+          profile={profile}
+          signOut={signOut}
+        />
+      ) : !cached && query.view === 'profile' ? (
+        <ProfileSettings key={userId} profile={profile} signOut={signOut} role={account.role} />
+      ) : account.role === 'student' ? (
+        <StudentAttendance
+          key={`${userId}:${account.id}`}
+          accountId={account.id}
+          userId={userId}
+          signOut={signOut}
+          profile={profile}
+          cached={cached}
+        />
+      ) : administratorSettings ? (
+        <AdminConsole
+          cached={cached}
+          canWrite={account.canWrite}
+          key={`${userId}:${account.id}:${newStudentKey ?? ''}`}
+          userId={userId}
+          signOut={signOut}
+          profile={profile}
+          newStudent={newStudent}
+        />
+      ) : (
+        <Notebook
+          key={`${userId}:${account.role}:${account.id}`}
+          neon={{ userId, teacher: account }}
+          leave={signOut}
+          profile={profile}
+          cached={cached}
+        />
+      )}
+    </>
+  )
+  if (liveOnly || account.role === 'student') return content
+  const staff = (
+    <StaffReplicaProvider
+      key={`${userId}:${account.role}:${account.id}`}
+      neon={{ userId, teacher: account }}
+      cached={cached}
+      notebookView={
+        !administratorSettings ||
+        (newStudent !== undefined && newStudent.kind !== 'roster') ||
+        (query.view === 'settings' && query.settingsSection === 'qr-cards')
+      }
+      focus={notebookFocus(query, administrator)}
+    >
+      {content}
+    </StaffReplicaProvider>
+  )
+  return administrator ? (
+    <AdminReplicaProvider key={`${userId}:${account.id}`} userId={userId}>
+      <GradeSyncNotice userId={userId} confirmed={!cached} />
+      {staff}
+    </AdminReplicaProvider>
+  ) : (
+    staff
   )
 }
 

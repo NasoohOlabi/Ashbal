@@ -1,7 +1,7 @@
 use crate::access::Grant;
 use crate::ledger::{
-    InvalidData, VISIBLE_LEDGER_EVENT, decode_event, iso_datetime, js_trim, valid_uuid,
-    write_notebook_event,
+    InvalidData, PACKED_LEDGER_PAYLOAD, VISIBLE_LEDGER_EVENT, decode_event, iso_datetime, js_trim,
+    valid_uuid, write_notebook_event,
 };
 use futures_util::TryStreamExt;
 use serde_json::{Value, json};
@@ -17,11 +17,32 @@ pub(crate) fn student_display_name(name: String, qualifier: Option<String>) -> S
     }
 }
 
-const STUDENT_NAME_FIELDS: &str = "jsonb_strip_nulls(jsonb_build_object(
-    'nameQualifier', public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
-))";
+const STUDENT_NAME_QUALIFIER: &str = "public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)";
+const DUPLICATE_STUDENT_NAMES: &str = "LEFT JOIN (
+    SELECT id FROM (
+        SELECT id, count(*) OVER (PARTITION BY public.ashbal_student_name_key(name, first_name, last_name)) AS name_count
+        FROM students
+    ) names WHERE name_count > 1
+) duplicates ON duplicates.id=s.id";
 const NOTEBOOK_DELETED_FIELD: &str =
     "CASE WHEN s.deleted_at IS NOT NULL THEN '{\"deleted\":true}'::jsonb ELSE '{}'::jsonb END";
+
+fn student_name_projection(all_students: bool) -> (String, &'static str) {
+    // The existing qualifier decides which peers count. The prefilter only
+    // skips singletons, and includes peers outside the displayed roster.
+    let (qualifier, join) = if all_students {
+        (
+            format!("CASE WHEN duplicates.id IS NOT NULL THEN {STUDENT_NAME_QUALIFIER} END"),
+            DUPLICATE_STUDENT_NAMES,
+        )
+    } else {
+        (STUDENT_NAME_QUALIFIER.to_owned(), "")
+    };
+    (
+        format!("jsonb_strip_nulls(jsonb_build_object('nameQualifier', {qualifier}))"),
+        join,
+    )
+}
 
 pub(crate) struct NotebookSlice {
     pub(crate) events: Vec<Value>,
@@ -178,17 +199,16 @@ fn snapshot_queries(
     } else {
         "s.teacher_id = $1::text::uuid AND s.active"
     };
+    let (name_fields, name_join) = student_name_projection(grant.all_students() && !lock);
     let students = format!(
-        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} || {NOTEBOOK_DELETED_FIELD} FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
+        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || {NOTEBOOK_DELETED_FIELD} FROM students s {name_join} WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
     // The full response serializes the packed event directly from its ledger columns.
     let payload = if lock {
         "wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload"
     } else {
-        "e.payload, e.payload_packed,
-         CASE WHEN e.payload_packed THEN e.student_id::text END AS packed_student_id,
-         CASE WHEN e.payload_packed THEN e.enrollment_id::text END AS packed_enrollment_id"
+        PACKED_LEDGER_PAYLOAD
     };
     let events = format!(
         "SELECT e.id::text AS id, e.actor::text AS actor, to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS client_time, to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS received_at, {payload} FROM events e JOIN students s ON s.id=e.student_id WHERE {scope} AND {VISIBLE_LEDGER_EVENT} ORDER BY e.sequence"
@@ -281,7 +301,8 @@ pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
         .iter()
         .map(object)
         .collect::<Vec<_>>();
-    let mut students = tx.query(&format!("SELECT jsonb_build_object('studentId',s.id::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name)) FROM students s WHERE s.deleted_at IS NULL ORDER BY s.name,s.id"), &[]).await?.iter().map(object).collect::<Vec<_>>();
+    let (name_fields, name_join) = student_name_projection(true);
+    let mut students = tx.query(&format!("SELECT jsonb_build_object('studentId',s.id::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name)) FROM students s {name_join} WHERE s.deleted_at IS NULL ORDER BY s.name,s.id"), &[]).await?.iter().map(object).collect::<Vec<_>>();
     admin_shapes(&mut accounts, &mut teachers, &mut students)?;
     Ok(json!({
         "accounts": accounts,

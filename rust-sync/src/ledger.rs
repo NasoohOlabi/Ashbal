@@ -6,6 +6,9 @@ use tokio_postgres::{Row, Transaction};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 pub(crate) const VISIBLE_LEDGER_EVENT: &str = "(e.payload->>'kind' = 'contact_receipt' AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint') AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE AND (e.payload->>'kind' IS NULL OR e.payload->>'kind' NOT IN ('memorization', 'memorization_correction', 'memorization_receipt', 'manual_points', 'cst'))";
+pub(crate) const PACKED_LEDGER_PAYLOAD: &str = "e.payload, e.payload_packed,
+    CASE WHEN e.payload_packed THEN e.student_id::text END AS packed_student_id,
+    CASE WHEN e.payload_packed THEN e.enrollment_id::text END AS packed_enrollment_id";
 
 #[derive(Debug)]
 pub(crate) struct InvalidData;
@@ -123,7 +126,7 @@ struct PackedIds<'a> {
 // Keep the field order of serde_json::Value's maps for the existing response encoding.
 #[derive(Serialize)]
 #[serde(untagged, rename_all_fields = "camelCase")]
-enum Payload<'a> {
+pub(crate) enum Payload<'a> {
     Student {
         active: bool,
         group: &'a str,
@@ -233,14 +236,28 @@ fn payload<'a>(v: &'a Value, packed: Option<PackedIds<'a>>) -> Result<Payload<'a
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Event<'a> {
+pub(crate) struct Event<'a> {
     actor: &'a str,
     client_time: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     edit_time: Option<&'a str>,
-    id: &'a str,
-    payload: Payload<'a>,
+    pub(crate) id: &'a str,
+    pub(crate) payload: Payload<'a>,
     received_at: &'a str,
+}
+
+#[cfg(test)]
+impl<'a> Event<'a> {
+    pub(crate) fn fixture(id: &'a str, payload: Payload<'a>) -> Self {
+        Self {
+            actor: "Fixture teacher",
+            client_time: "2026-01-01T14:00:00.000Z",
+            edit_time: None,
+            id,
+            payload,
+            received_at: "2026-01-01T14:00:00.000Z",
+        }
+    }
 }
 
 fn event<'a>(
@@ -307,8 +324,7 @@ pub(crate) fn decode_event(row: &Row) -> Result<Value, Error> {
     Ok(serde_json::to_value(row_event(row, &raw, None)?)?)
 }
 
-pub(crate) fn write_notebook_event(out: &mut impl Write, row: &Row) -> Result<(), Error> {
-    let raw: Value = row.try_get("payload")?;
+pub(crate) fn packed_row_event<'a>(row: &'a Row, raw: &'a Value) -> Result<Event<'a>, Error> {
     let packed = if row.try_get("payload_packed")? {
         Some(PackedIds {
             student_id: row.try_get("packed_student_id")?,
@@ -317,7 +333,12 @@ pub(crate) fn write_notebook_event(out: &mut impl Write, row: &Row) -> Result<()
     } else {
         None
     };
-    serde_json::to_writer(out, &row_event(row, &raw, packed)?)?;
+    row_event(row, raw, packed)
+}
+
+pub(crate) fn write_notebook_event(out: &mut impl Write, row: &Row) -> Result<(), Error> {
+    let raw: Value = row.try_get("payload")?;
+    serde_json::to_writer(out, &packed_row_event(row, &raw)?)?;
     Ok(())
 }
 
