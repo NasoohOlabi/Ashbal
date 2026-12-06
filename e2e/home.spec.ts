@@ -499,7 +499,7 @@ test('phone attendance journey catches up when a scroll skips earlier dates', as
     route.fulfill({ json: dawnJourney }),
   )
   await page.goto('/')
-  await clickAccountAction(page, 'العربية')
+  await page.getByRole('button', { name: 'العربية', exact: true }).click()
   const card = page.locator(journeySelector)
   const first = card.locator('[data-journey-station="0"] rect')
   const last = card.locator('[data-journey-station="2"] rect')

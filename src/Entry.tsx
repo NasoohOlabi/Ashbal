@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { invitationCodeSchema } from '../shared/invitations'
 import { App } from './App'
 import { LanguageProvider } from './i18n'
+import './qr-scanner.css'
 import {
   stationLinkCodeSchema,
   stationSetupCodeSchema,

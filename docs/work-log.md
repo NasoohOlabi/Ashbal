@@ -4045,3 +4045,5 @@ Twenty experiments covered the two integrated candidates, fifteen compression an
 The workspace chunk keeps the existing localized session-loading message when sign-in finishes before the bundle.
 
 The public language test now waits for the guest controls when the homepage chunk loads after navigation. A release run exposed the old test helper's immediate visibility check before those controls mounted.
+
+CI exposed the same readiness race in the Arabic phone attendance journey and a cropped QR confirmation in English landscape. The timeline test waits for the guest language button. The scanner stylesheet loads in the original entry order while the scanner JavaScript stays lazy. Eighteen focused browser checks passed, including repeated English and Arabic portrait and landscape QR confirmations. The latest standalone offline suite passed 161 cases, and security scans and audit passed.
