@@ -22,7 +22,7 @@ use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
     auth_telegram, catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization,
     notebook_focus, notebook_history, notebook_student, notebook_summary, qr_cards, roster_admin,
-    session_identity, staff_reads, student_search, student_writes, telegram_conversations, telegram_student,
+    session_identity, staff_reads, student_search, student_trash, student_writes, telegram_conversations, telegram_student,
     writes::Error,
 };
 
@@ -144,6 +144,7 @@ impl Api {
                 get(public_dawn_attendance_journey),
             )
             .route("/api/admin", any(handle))
+            .route(student_trash::PATH, any(handle))
             .route(REPLAY_PATH, any(handle))
             .route(RETIRED_DIAGNOSTICS_PATH, any(handle))
             .route(JOURNEYS_PATH, any(handle))
@@ -259,6 +260,7 @@ enum Route {
     StudentAttendance,
     StudentSearch,
     Admin,
+    StudentTrash,
     Write,
     Diagnostics,
 }
@@ -329,6 +331,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/student-search" => Route::StudentSearch,
             "/api/admin" => Route::Admin,
+            student_trash::PATH => Route::StudentTrash,
             path if WRITE_PATHS.contains(&path) || admin_accounts::PATHS.contains(&path) => {
                 Route::Write
             }
@@ -336,7 +339,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
         };
         let allowed_method = match route {
             Route::Write => *method == Method::POST,
-            Route::StudentSearch => matches!(*method, Method::GET | Method::POST),
+            Route::StudentSearch | Route::StudentTrash => matches!(*method, Method::GET | Method::POST),
             _ => *method == Method::GET,
         };
         if !allowed_method {
@@ -667,7 +670,7 @@ async fn authorized(
             | Route::Admin
             | Route::StudentAttendance
             | Route::Groups
-    ) || (matches!(route, Route::StudentSearch) && parts.method == Method::GET);
+    ) || (matches!(route, Route::StudentSearch | Route::StudentTrash) && parts.method == Method::GET);
     let tx = if snapshot_read {
         client
             .build_transaction()
@@ -877,6 +880,13 @@ async fn authorized(
         Route::Admin if grant.is_admin() && grant.can_read() && grant.can_write() => {
             staff_reads::admin_board(&tx).await.map_err(Error::Other)?
         }
+        Route::StudentTrash if grant.is_admin() && grant.can_read() && grant.can_write() => {
+            if parts.method == Method::GET {
+                student_trash::list(&tx).await?
+            } else {
+                student_trash::apply(&tx, &bounded_body(body, 2 * 1024 * 1024).await?).await?
+            }
+        }
         Route::StudentAttendance => {
             let Some((name, group)) = grant.student_name_and_group() else {
                 return Err(Error::Forbidden);
@@ -918,7 +928,17 @@ async fn authorized(
             } else if path == "/api/admin/students/attendance" {
                 roster_admin::apply_attendance(&tx, &grant, input).await?
             } else if matches!(path, "/api/admin/students" | "/api/admin/students/enroll") {
-                roster_admin::apply(&tx, path, input).await?
+                let mut input = input;
+                let update_only = if path == "/api/admin/students" {
+                    match input.as_object_mut().and_then(|student| student.remove("updateOnly")) {
+                        None => false,
+                        Some(Value::Bool(true)) => true,
+                        _ => return Err(Error::Invalid),
+                    }
+                } else {
+                    false
+                };
+                roster_admin::apply(&tx, path, input, update_only).await?
             } else if matches!(
                 path,
                 "/api/admin/enrollments"

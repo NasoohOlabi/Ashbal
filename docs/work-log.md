@@ -3995,3 +3995,9 @@ Two browser shards in PR #133 failed when the clipboard test opened the public h
 Reproduced the disconnect failure in desktop and mobile Chromium. After the fix, the case passed twice in each browser configuration, both online and offline. The offline coverage audit passed.
 
 At 22:02 Asia/Damascus, merged the Dawn missed report from `main` and reconciled the offline coverage notes. The audit mapped 222 browser cases, and 14 focused online and offline cases passed, including the report in English and Arabic Android landscape.
+
+## 2026-12-06 08:45 Asia/Damascus (UTC+03:00) - Confirm and recover student deletion
+
+The owner asked for student deletion with explicit confirmation and a way to purge eligible records. Administrators review the selected name and type it before moving a student to **Deleted students** or approving a permanent purge. Restore returns the record as inactive. The server checks the current trash entry and keeps records with linked history, enrollments, accounts or other dependencies available for recovery. A stale browser edit cannot recreate a purged record. Selective backup version 21 retains deletion timestamps.
+
+`bun run verify` passed. Six synthetic Chromium cases exercised cancellation, name approval, restore and purge in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. All 58 native Rust tests passed on disposable PostgreSQL, including authenticated access, stale requests and linked-history protection. The v21 transfer round trip preserved deletion timestamps and rejected a lossy comparison. Live Railway verification awaits the migration, merge and deployment.

@@ -3,6 +3,7 @@ import { makeEvent } from '../shared/ledger'
 import { clickAccountAction } from './profileActions'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { syntheticInvitation } from './inviteRecipient'
+import { verifyStudentTrash } from './studentTrashJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -25,6 +26,14 @@ async function touchTarget(control: Locator, minimum = 44) {
 
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
+
+  test(
+    `student trash and confirmations fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await verifyStudentTrash(page, testInfo, language)
+    },
+  )
 
   test(
     `invitation and password creation fit Android landscape in ${language}`,

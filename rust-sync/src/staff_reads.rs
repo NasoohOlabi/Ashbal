@@ -20,6 +20,8 @@ pub(crate) fn student_display_name(name: String, qualifier: Option<String>) -> S
 const STUDENT_NAME_FIELDS: &str = "jsonb_strip_nulls(jsonb_build_object(
     'nameQualifier', public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
 ))";
+const NOTEBOOK_DELETED_FIELD: &str =
+    "CASE WHEN s.deleted_at IS NOT NULL THEN '{\"deleted\":true}'::jsonb ELSE '{}'::jsonb END";
 
 pub(crate) struct NotebookSlice {
     pub(crate) events: Vec<Value>,
@@ -177,7 +179,7 @@ fn snapshot_queries(
         "s.teacher_id = $1::text::uuid AND s.active"
     };
     let students = format!(
-        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
+        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} || {NOTEBOOK_DELETED_FIELD} FROM students s WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
     // The full response serializes the packed event directly from its ledger columns.
@@ -279,7 +281,7 @@ pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
         .iter()
         .map(object)
         .collect::<Vec<_>>();
-    let mut students = tx.query(&format!("SELECT jsonb_build_object('studentId',s.id::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name)) FROM students s ORDER BY s.name,s.id"), &[]).await?.iter().map(object).collect::<Vec<_>>();
+    let mut students = tx.query(&format!("SELECT jsonb_build_object('studentId',s.id::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {STUDENT_NAME_FIELDS} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name)) FROM students s WHERE s.deleted_at IS NULL ORDER BY s.name,s.id"), &[]).await?.iter().map(object).collect::<Vec<_>>();
     admin_shapes(&mut accounts, &mut teachers, &mut students)?;
     Ok(json!({
         "accounts": accounts,

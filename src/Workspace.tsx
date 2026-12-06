@@ -224,6 +224,7 @@ export default function Workspace({ goHome }: { goHome: () => void }) {
             ) : administratorSettings ? (
               <AdminConsole
                 cached={cached}
+                canWrite={account.canWrite}
                 key={`${userId}:${account.id}:${newStudentKey ?? ''}`}
                 userId={userId}
                 signOut={signOut}
@@ -409,6 +410,7 @@ function Notebook({
     const activeStudents = new Set(activeEnrollments.map((entry) => entry.studentId))
     const enrolledStudents = new Set(selectedEnrollments.map((entry) => entry.studentId))
     return ledger.roster.filter((student) => {
+      if (student.deleted && !history) return false
       if (inactiveStudents && student.active) return false
       if (!query.course) return includeInactive || student.active
       if (tab === 'dashboard' || tab === 'attendance' || (tab === 'roster' && !inactiveStudents))
@@ -422,6 +424,7 @@ function Notebook({
     activeEnrollments,
     selectedEnrollments,
     ledger.roster,
+    history,
     inactiveStudents,
     query.course,
     includeInactive,
@@ -1316,9 +1319,10 @@ function StudentDetails({
     memberships.some((entry) => entry.courseId === course.id && entry.active),
   )
   const eligible =
+    !student.deleted &&
     student.active &&
     (!courseId ? !memberships.length : courseMembership?.active && selectedCourse?.open)
-  const editInSettings = administrator && !offline
+  const editInSettings = administrator && !offline && !student.deleted
   const editLabel = ar ? 'تعديل الطالب' : 'Edit student'
   const historyLabel = ar ? 'سجل الحضور' : 'Attendance history'
   return (
@@ -1335,7 +1339,7 @@ function StudentDetails({
           }
           actions={
             <>
-              {administrator && userId && !offline && student.active && (
+              {administrator && userId && !offline && student.active && !student.deleted && (
                 <StudentQrCard
                   key={student.studentId}
                   studentId={student.studentId}
@@ -1375,6 +1379,7 @@ function StudentDetails({
             </>
           }
         />
+        {student.deleted && <p role="status">{ar ? 'طالب محذوف' : 'Deleted student'}</p>}
         {selectedCourse && !courseMembership?.active && (
           <p className="student-course-warning" role="status">
             {ar ? 'الطالب غير مسجل في الدورة' : 'Student is not enrolled in'}{' '}

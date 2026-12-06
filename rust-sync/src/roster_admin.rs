@@ -273,12 +273,15 @@ pub(crate) async fn create_desktop_student(
     let existing = tx
         .query_opt(
             "SELECT name, first_name, last_name, father_name, birth_year, whatsapp, location,
-                    teacher_id IS NOT DISTINCT FROM $2::text::uuid AS same_teacher, active
+                    teacher_id IS NOT DISTINCT FROM $2::text::uuid AS same_teacher, active, deleted_at IS NOT NULL
              FROM students WHERE id = $1::text::uuid FOR UPDATE",
             &[&student.id, &student.teacher],
         )
         .await?;
     if let Some(row) = existing {
+        if row.get::<_, bool>(9) {
+            return Err(Error::Conflict);
+        }
         let same_profile = legacy
             || (row.get::<_, Option<String>>(1).as_deref() == student.first
                 && row.get::<_, Option<String>>(2).as_deref() == student.last
@@ -312,7 +315,12 @@ pub(crate) async fn create_desktop_student(
     Ok(result)
 }
 
-pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Result<Value, Error> {
+pub(crate) async fn apply(
+    tx: &Transaction<'_>,
+    path: &str,
+    body: Value,
+    update_only: bool,
+) -> Result<Value, Error> {
     let combined = path == "/api/admin/students/enroll";
     if combined {
         strict(&body, &["student", "enrollment"])?;
@@ -336,11 +344,21 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
     lock_student_id(tx, student.id).await?;
     let current = tx
         .query_opt(
-            "SELECT teacher_id::text FROM students WHERE id = $1::text::uuid FOR UPDATE",
+            "SELECT teacher_id::text, deleted_at IS NOT NULL FROM students WHERE id = $1::text::uuid FOR UPDATE",
             &[&student.id],
         )
         .await?;
-    if current.is_none() {
+    if let Some(row) = &current {
+        if row.get::<_, bool>(1) {
+            return Err(Error::Conflict);
+        }
+        if student.split && student.last.is_none() {
+            return Err(Error::Invalid);
+        }
+    } else {
+        if update_only {
+            return Err(Error::Conflict);
+        }
         validate_new_student_name(
             tx,
             &student.name,
@@ -350,8 +368,6 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
             year,
         )
         .await?;
-    } else if student.split && student.last.is_none() {
-        return Err(Error::Invalid);
     }
     if let Some(teacher) = student.teacher {
         let old = current

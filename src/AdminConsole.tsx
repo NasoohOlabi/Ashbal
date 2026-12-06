@@ -24,6 +24,12 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { z } from 'zod'
 import { invitationResponseSchema } from '../shared/invitations'
 import {
+  studentTrashActionSchema,
+  studentTrashPath,
+  studentTrashResultSchema,
+  type StudentTrashAction,
+} from '../shared/studentTrash'
+import {
   accountProfileLabel,
   neonAdminBoardSchema,
   neonAdminDisableSchema,
@@ -38,6 +44,7 @@ import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { SettingsNavigation } from './SettingsNavigation'
+import { ConfirmStudentTrash, StudentTrash } from './StudentTrash'
 import { NeonRequestError, request } from './neon'
 import { pointDigits } from './pointPages'
 import { studentNameErrorMessage } from './studentNameErrors'
@@ -46,6 +53,7 @@ import { useAdminBoardReplica } from './useRoleReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
 import {
   openChildView,
+  queryHref,
   returnToParent,
   setQuery,
   useQueryState,
@@ -65,12 +73,14 @@ export type NewStudentContext =
 
 export function AdminConsole({
   userId,
+  canWrite,
   signOut,
   profile,
   cached,
   newStudent,
 }: {
   userId: string
+  canWrite: boolean
   signOut: () => void
   profile: Profile
   cached?: CachedAccess
@@ -94,7 +104,7 @@ export function AdminConsole({
   const [busy, setBusy] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [inviteSending, setInviteSending] = useState(false)
-  const [editing, setEditing] = useState<Student | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
   const initialCreateStudent = newStudent !== undefined
   const [creating, setCreating] = useState(initialCreateStudent)
   const courseId = newStudent && newStudent.kind !== 'roster' ? newStudent.courseId : ''
@@ -124,9 +134,9 @@ export function AdminConsole({
     attendanceDate ? { id: crypto.randomUUID(), clientTime: new Date().toISOString() } : undefined,
   )
   const editingStudentId = initialCreateStudent || query.account ? '' : query.student
-  const linkedStudent = editingStudentId
-    ? board?.students.find((student) => student.studentId === editingStudentId)
-    : undefined
+  const activeEditing = board?.students.find(
+    (student) => student.studentId === (editingStudentId || editing),
+  )
   const selectedSection =
     initialCreateStudent || editingStudentId
       ? 'students'
@@ -135,6 +145,13 @@ export function AdminConsole({
         : query.settingsSection
   if (selectedSection !== 'accounts' && inviting) setInviting(false)
   const teacherSettings = selectedSection === 'teachers'
+  const trashSettings = selectedSection === 'student-trash'
+  const trashQuery = { settingsSection: 'student-trash', student: '' }
+  const studentsBackLabel = ar ? 'العودة إلى الطلاب' : 'Back to students'
+  const trashBack = {
+    label: studentsBackLabel,
+    onClick: () => returnToParent({ settingsSection: 'students' }),
+  }
   const teacherView = query.rosterTeacherView
   function navigateTeachers(mode: RosterTeacherView, id = query.rosterTeacher) {
     const values = {
@@ -161,7 +178,6 @@ export function AdminConsole({
           onClick: () => navigateTeachers(teacherView === 'remove' ? 'edit' : 'list'),
         }
       : undefined
-  const activeEditing = editingStudentId ? linkedStudent : editing
   const studentFormOpen = creating || !!editingStudentId || !!editing
   const showStudentTable = !studentFormOpen
   const returnFromNewStudent = () =>
@@ -300,17 +316,34 @@ export function AdminConsole({
       setBusy(false)
     }
   }
+  async function changeTrash(action: StudentTrashAction) {
+    studentTrashResultSchema.parse(
+      await request(studentTrashPath, userId, studentTrashActionSchema.parse(action)),
+    )
+    await Promise.all([refresh(), ledger.refreshAfterWrite()])
+  }
+  const editSource = window.location.search
   return (
     <div className="workspace">
       <WorkspaceNavigation
         administrator
         offline={offline}
         profile={hasChanges ? { ...profile, openChanges: openStaffChanges } : profile}
-        back={teacherBack ?? back}
+        back={trashSettings ? trashBack : (teacherBack ?? back)}
         leave={signOut}
       />
       <main id="main-content" className="workspace-main" tabIndex={-1}>
-        {(!teacherSettings || teacherView === 'list') && (
+        {trashSettings && (
+          <StudentTrash
+            userId={userId}
+            offline={offline}
+            canWrite={canWrite}
+            connectionRequired={connectionRequired}
+            changeTrash={changeTrash}
+            back={trashBack}
+          />
+        )}
+        {!trashSettings && (!teacherSettings || teacherView === 'list') && (
           <WorkspacePageHeader
             title={
               initialCreateStudent || creating
@@ -331,18 +364,39 @@ export function AdminConsole({
             }
             parent={back && !inviting ? <WorkspaceBackButton {...back} /> : undefined}
             actions={
-              <button
-                className="icon-button"
-                aria-label={t('Refresh')}
-                title={t('Refresh')}
-                onClick={() => {
-                  cached?.reconnect()
-                  void refresh()
-                  if (selectedSection === 'qr-cards') void ledger.refresh()
-                }}
-              >
-                <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-              </button>
+              <>
+                {selectedSection === 'students' && activeEditing && (
+                  <ConfirmStudentTrash
+                    key={`${activeEditing.studentId}:${activeEditing.name}`}
+                    action={{
+                      kind: 'delete',
+                      studentId: activeEditing.studentId,
+                      name: activeEditing.name,
+                    }}
+                    studentName={activeEditing.name}
+                    nameQualifier={activeEditing.nameQualifier}
+                    disabled={busy || offline || !canWrite}
+                    changeTrash={changeTrash}
+                    onConfirmed={() => {
+                      if (window.location.search !== editSource) return
+                      setEditing(null)
+                      setQuery({ view: 'settings', settingsSection: 'students', student: '' })
+                    }}
+                  />
+                )}
+                <button
+                  className="icon-button"
+                  aria-label={t('Refresh')}
+                  title={t('Refresh')}
+                  onClick={() => {
+                    cached?.reconnect()
+                    void refresh()
+                    if (selectedSection === 'qr-cards') void ledger.refresh()
+                  }}
+                >
+                  <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                </button>
+              </>
             }
           >
             {!studentFormOpen && !inviting && !query.account && (
@@ -350,7 +404,7 @@ export function AdminConsole({
             )}
           </WorkspacePageHeader>
         )}
-        {!board && !boardError && !cached?.offline && (
+        {!trashSettings && !board && !boardError && !cached?.offline && (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
         )}
         {board && (
@@ -502,9 +556,20 @@ export function AdminConsole({
                       </option>
                       <option value="all">{ar ? 'جميع الطلاب' : 'All students'}</option>
                     </select>
+                    <a
+                      className="secondary inline-flex min-h-11 items-center"
+                      href={queryHref(trashQuery)}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                        event.preventDefault()
+                        openChildView(trashQuery)
+                      }}
+                    >
+                      {ar ? 'الطلاب المحذوفون' : 'Deleted students'}
+                    </a>
                   </div>
                 )}
-                {editingStudentId && !linkedStudent && (
+                {(editingStudentId || editing) && !activeEditing && (
                   <p>
                     {ar
                       ? '\u0627\u0644\u0637\u0627\u0644\u0628 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d'
@@ -548,7 +613,9 @@ export function AdminConsole({
                         ? { ...enrollmentBody, attendance }
                         : courseId
                           ? enrollmentBody
-                          : value
+                          : activeEditing
+                            ? { ...value, updateOnly: true }
+                            : value
                       if (
                         (await save(path, body, onStudentNameError)) &&
                         window.location.search === source
@@ -633,7 +700,7 @@ export function AdminConsole({
                                 title={editLabel}
                                 onClick={() => {
                                   setCreating(false)
-                                  setEditing(student)
+                                  setEditing(student.studentId)
                                   window.scrollTo(0, 0)
                                 }}
                               >

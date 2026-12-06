@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { z } from 'zod'
 import type { RosterGroup } from '../src/rosterGroupCatalog'
+import { verifyStudentTrash } from './studentTrashJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const groupId = '40000000-0000-4000-8000-000000000018'
@@ -13,6 +14,15 @@ const teacherEdit = idSchema.extend({
   email: z.string().nullable(),
   notes: z.string().nullable(),
 })
+
+for (const language of ['en', 'ar'] as const) {
+  test(`students require approval to delete or purge and can be restored (${language})`, async ({
+    page,
+  }, testInfo) => {
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+    await verifyStudentTrash(page, testInfo, language)
+  })
+}
 
 test('teacher contact profile can be created, edited and removed from Settings', async ({
   page,
