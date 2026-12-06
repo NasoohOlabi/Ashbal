@@ -365,19 +365,27 @@ integration(
           const target = targets[index]
           await target.query(`
             SELECT setval(pg_get_serial_sequence('events', 'sequence'), 123, false);
+            CREATE SEQUENCE restore_commit_probe;
             CREATE FUNCTION reject_restore() RETURNS trigger LANGUAGE plpgsql
-            AS $$ BEGIN RAISE EXCEPTION 'synthetic commit failure'; END; $$;
+            AS $$ BEGIN
+              PERFORM nextval('restore_commit_probe');
+              RAISE EXCEPTION 'synthetic commit failure';
+            END; $$;
             CREATE CONSTRAINT TRIGGER reject_restore AFTER INSERT ON events
             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_restore();
           `)
           expect(run('import', files[index], urls[index + 1], false)).toBe('')
+          // Sequence advances survive rollback, proving that the deferred trigger ran.
+          expect(
+            (await target.query('SELECT is_called FROM restore_commit_probe')).rows[0],
+          ).toEqual({ is_called: true })
           expect((await target.query('SELECT id FROM events')).rowCount).toBe(0)
           expect(
             (await target.query('SELECT last_value::text, is_called FROM events_sequence_seq'))
               .rows[0],
           ).toEqual({ last_value: '123', is_called: false })
           await target.query(
-            'DROP TRIGGER reject_restore ON events; DROP FUNCTION reject_restore()',
+            'DROP TRIGGER reject_restore ON events; DROP FUNCTION reject_restore(); DROP SEQUENCE restore_commit_probe',
           )
         }
         run('import', files[index], urls[index + 1])

@@ -502,41 +502,10 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     throw new Error('Incomplete student flag migration')
   if (student_trash_column !== student_trash_field || (student_trash_column && !student_flags))
     throw new Error('Incomplete student trash migration')
-  const groupLayout = await db.query(
-    `SELECT to_regclass('public.groups') IS NOT NULL AS groups,
-      count(*) FILTER (WHERE table_name = 'groups')::int AS group_columns,
-      count(*) FILTER (WHERE table_name = 'groups' AND (
-        (column_name IN ('id', 'course_id') AND data_type = 'uuid' AND is_nullable = 'NO') OR
-        (column_name = 'teacher_id' AND data_type = 'uuid' AND is_nullable = 'YES') OR
-        (column_name = 'name' AND data_type = 'text' AND is_nullable = 'NO')))::int AS group_fields,
-      count(*) FILTER (WHERE table_name = 'students')::int AS student_group_columns,
-      count(*) FILTER (WHERE table_name = 'students' AND data_type = 'uuid' AND is_nullable = 'YES')::int AS student_group_fields
-    FROM information_schema.columns WHERE table_schema = 'public'
-      AND (table_name = 'groups' OR (table_name = 'students' AND column_name = 'group_id'))`,
-  )
-  const grouping = z
-    .object({
-      groups: z.boolean(),
-      group_columns: z.number(),
-      group_fields: z.number(),
-      student_group_columns: z.number(),
-      student_group_fields: z.number(),
-    })
-    .parse(groupLayout.rows[0])
-  if (
-    (grouping.groups || grouping.student_group_columns) &&
-    (!grouping.groups ||
-      grouping.group_columns !== rosterGroupTable.columns.length ||
-      grouping.group_fields !== rosterGroupTable.columns.length ||
-      grouping.student_group_fields !== 1 ||
-      !student_trash_column)
-  )
-    throw new Error('Complete the roster group and student trash migrations before transfer')
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
-    if (grouping.groups) return 22
-    if (student_trash_column) return 21
+    if (student_trash_column) return (await hasCourseOwnedGroups(db)) ? 22 : 21
     if (student_flags) return 20
     if (father_name_column) return 19
     if (qr_columns) return 18
@@ -564,6 +533,38 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     : names === 2
       ? 2
       : 1
+}
+async function hasCourseOwnedGroups(db: PoolClient) {
+  const result = await db.query(
+    `SELECT to_regclass('public.groups') IS NOT NULL AS groups,
+      count(*) FILTER (WHERE table_name = 'groups')::int AS group_columns,
+      count(*) FILTER (WHERE table_name = 'groups' AND (
+        (column_name IN ('id', 'course_id') AND data_type = 'uuid' AND is_nullable = 'NO') OR
+        (column_name = 'teacher_id' AND data_type = 'uuid' AND is_nullable = 'YES') OR
+        (column_name = 'name' AND data_type = 'text' AND is_nullable = 'NO')))::int AS group_fields,
+      count(*) FILTER (WHERE table_name = 'students')::int AS student_group_columns,
+      count(*) FILTER (WHERE table_name = 'students' AND data_type = 'uuid' AND is_nullable = 'YES')::int AS student_group_fields
+    FROM information_schema.columns WHERE table_schema = 'public'
+      AND (table_name = 'groups' OR (table_name = 'students' AND column_name = 'group_id'))`,
+  )
+  const grouping = z
+    .object({
+      groups: z.boolean(),
+      group_columns: z.number(),
+      group_fields: z.number(),
+      student_group_columns: z.number(),
+      student_group_fields: z.number(),
+    })
+    .parse(result.rows[0])
+  if (
+    (grouping.groups || grouping.student_group_columns) &&
+    (!grouping.groups ||
+      grouping.group_columns !== rosterGroupTable.columns.length ||
+      grouping.group_fields !== rosterGroupTable.columns.length ||
+      grouping.student_group_fields !== 1)
+  )
+    throw new Error('Incomplete roster group migration')
+  return grouping.groups
 }
 async function main() {
   const [command, path] = process.argv.slice(2)
@@ -794,7 +795,7 @@ async function main() {
         const exhausted = latest === maxEventSequence
         // RESTART participates in the import transaction, unlike setval.
         await db.query(
-          `ALTER TABLE public.events ALTER COLUMN sequence RESTART WITH ${exhausted ? latest : latest + 1n}`,
+          `ALTER SEQUENCE public.events_sequence_seq RESTART WITH ${exhausted ? latest : latest + 1n}`,
         )
         if (exhausted)
           await db.query("SELECT nextval(pg_get_serial_sequence('public.events', 'sequence'))")
