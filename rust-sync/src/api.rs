@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
-    body::Body,
+    body::{Body, Bytes},
     extract::{Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
@@ -13,6 +13,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_postgres::NoTls;
 
+mod notebook_reads;
 #[path = "points_records.rs"]
 mod points_records;
 #[path = "teacher_profiles.rs"]
@@ -80,6 +81,7 @@ pub(crate) struct Api {
     telegram_worker_secret: Option<Arc<str>>,
     telegram_bot: Option<auth_telegram::Bot>,
     public_attendance: Arc<crate::public_attendance::Cache>,
+    notebook_reads: Arc<notebook_reads::NotebookReads>,
 }
 
 pub(crate) fn create(
@@ -108,6 +110,7 @@ pub(crate) fn create(
         telegram_bot: auth_telegram::Bot::configured(telegram_worker_secret.as_deref()),
         telegram_worker_secret: telegram_worker_secret.map(Into::into),
         public_attendance: Arc::default(),
+        notebook_reads: Arc::default(),
     })
 }
 
@@ -189,10 +192,13 @@ impl Api {
     }
 
     pub(crate) async fn authorize_socket(&self, headers: &HeaderMap, expected: &str) -> bool {
+        let Some(token) = session_identity::token(headers, &self.secret, self.secure) else {
+            return false;
+        };
         let Ok(mut client) = self.pool.get().await else {
             return false;
         };
-        if !matches!(subject(self, &client, headers, expected).await, Ok(Some(_))) {
+        if !matches!(matches_subject(&**client, &token, expected).await, Ok(true)) {
             return false;
         }
         let Ok(tx) = client.transaction().await else {
@@ -218,6 +224,10 @@ async fn public_dawn_attendance_journey(State(state): State<Api>) -> Response {
 }
 
 async fn current_session(State(state): State<Api>, request: Request) -> Response {
+    let Some(token) = session_identity::token(request.headers(), &state.secret, state.secure)
+    else {
+        return auth_get_session::anonymous_session();
+    };
     let disable_refresh =
         url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
             .any(|(key, value)| key == "disableRefresh" && !value.is_empty());
@@ -229,6 +239,7 @@ async fn current_session(State(state): State<Api>, request: Request) -> Response
                 &state.secret,
                 state.secure,
                 disable_refresh,
+                &token,
             )
             .await
         }
@@ -236,18 +247,13 @@ async fn current_session(State(state): State<Api>, request: Request) -> Response
     }
 }
 
-async fn subject(
-    state: &Api,
-    db: &tokio_postgres::Client,
-    headers: &HeaderMap,
+async fn matches_subject(
+    db: &impl tokio_postgres::GenericClient,
+    token: &str,
     expected: &str,
-) -> Result<Option<String>, tokio_postgres::Error> {
-    let Some(token) = session_identity::token(headers, &state.secret, state.secure) else {
-        return Ok(None);
-    };
-    Ok(session_identity::user_id(db, &token)
-        .await?
-        .filter(|user_id| user_id == expected && !expected.is_empty()))
+) -> Result<bool, tokio_postgres::Error> {
+    Ok(!expected.is_empty()
+        && session_identity::user_id(db, token).await?.as_deref() == Some(expected))
 }
 
 #[derive(Clone, Copy)]
@@ -646,29 +652,33 @@ async fn authorized(
 ) -> Result<Response, Error> {
     let headers = &parts.headers;
     let path = parts.uri.path();
-    let Some(expected) = headers
+    let Some(subject) = headers
         .get("x-user-id")
         .and_then(|value| value.to_str().ok())
     else {
         return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized"));
+    };
+    let unauthorized = || {
+        let message = if matches!(route, Route::Diagnostics) {
+            "Forbidden"
+        } else {
+            "Unauthorized"
+        };
+        error(StatusCode::UNAUTHORIZED, message)
+    };
+    let Some(token) = session_identity::token(headers, &state.secret, state.secure) else {
+        return Ok(unauthorized());
     };
     // The browser clears its prepared grant on 401 or 403.
     let unavailable = || error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable");
     let Ok(mut client) = state.pool.get().await else {
         return Ok(unavailable());
     };
-    let subject = match subject(state, &client, headers, expected).await {
-        Ok(Some(subject)) => subject,
-        Ok(None) => {
-            let message = if matches!(route, Route::Diagnostics) {
-                "Forbidden"
-            } else {
-                "Unauthorized"
-            };
-            return Ok(error(StatusCode::UNAUTHORIZED, message));
-        }
+    match matches_subject(&**client, &token, subject).await {
+        Ok(true) => (),
+        Ok(false) => return Ok(unauthorized()),
         Err(_) => return Ok(unavailable()),
-    };
+    }
     let snapshot_read = matches!(
         route,
         Route::Me
@@ -692,12 +702,9 @@ async fn authorized(
     };
     if admin_accounts::PATHS.contains(&path) {
         admin_accounts::lock_auth(&tx, path).await?;
-        let Some(token) = session_identity::token(headers, &state.secret, state.secure) else {
-            return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized"));
-        };
-        match session_identity::user_id(&*tx, &token).await {
-            Ok(Some(user_id)) if user_id == subject => (),
-            Ok(_) => return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized")),
+        match matches_subject(&*tx, &token, subject).await {
+            Ok(true) => (),
+            Ok(false) => return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized")),
             Err(_) => return Ok(unavailable()),
         }
     }
@@ -713,19 +720,15 @@ async fn authorized(
         if !ledger::iso_datetime(time) || !ledger::valid_uuid(id) {
             return Err(Error::Invalid);
         }
-        if tx
-            .query_one(
-                "SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes'",
-                &[&time],
-            )
-            .await?
-            .get::<_, bool>(0)
-        {
+        let version = tx.query_opt(
+            "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true) WHERE $1::text::timestamptz <= clock_timestamp() + interval '5 minutes'",
+            &[&time, &id],
+        ).await?;
+        if version.is_none() {
             return Err(Error::Conflict);
         }
-        tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&time, &id]).await?;
     }
-    let Some(mut grant) = access::load_with_lock(&tx, &subject, !snapshot_read).await? else {
+    let Some(mut grant) = access::load_with_lock(&tx, subject, !snapshot_read).await? else {
         return Ok(error(StatusCode::FORBIDDEN, "Forbidden"));
     };
     grant.enable_browser_scope();
@@ -861,10 +864,21 @@ async fn authorized(
         }
         Route::Notebook if !grant.is_student() && grant.can_read() => {
             let gzip = accepts_gzip(headers);
-            let slice = notebook_slice(&tx, &grant, parts.uri.query().unwrap_or("")).await?;
-            let bytes = staff_reads::notebook(&tx, &grant, gzip, slice)
-                .await
-                .map_err(Error::Other)?;
+            let query = parts.uri.query();
+            let slice = notebook_slice(&tx, &grant, query.unwrap_or("")).await?;
+            let encode = || async {
+                staff_reads::notebook(&tx, &grant, gzip, slice)
+                    .await
+                    .map(Bytes::from)
+                    .map_err(Error::Other)
+            };
+            let bytes = if let (None, Some(tag)) = (query, validator.as_deref()) {
+                // Every caller has checked its own grant and read-only snapshot.
+                let active = state.notebook_reads.active(subject, tag, gzip);
+                active.get_or_try_init(encode).await?.clone()
+            } else {
+                encode().await?
+            };
             tx.commit().await?;
             let mut response = Response::new(Body::from(bytes));
             let headers = response.headers_mut();
@@ -902,13 +916,21 @@ async fn authorized(
             let Some((name, group)) = grant.student_name_and_group() else {
                 return Err(Error::Forbidden);
             };
-            let mut attendance = ledger::student_attendance(&tx, grant.id(), name, group)
-                .await
-                .map_err(Error::Other)?;
-            let row = tx.query_one(
-                "SELECT COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') FROM students s WHERE s.id=$1::text::uuid",
-                &[&grant.id()],
-            ).await?;
+            let student = grant.id();
+            let group_name = async {
+                tx.query_one(
+                    "SELECT COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') FROM students s WHERE s.id=$1::text::uuid",
+                    &[&student],
+                ).await.map_err(Error::from)
+            };
+            let (mut attendance, row) = tokio::try_join!(
+                async {
+                    ledger::student_attendance(&tx, student, name, group)
+                        .await
+                        .map_err(Error::Other)
+                },
+                group_name,
+            )?;
             attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
             ledger::attach_student_courses(&tx, grant.id(), &mut attendance)
                 .await

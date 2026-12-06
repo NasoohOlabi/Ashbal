@@ -85,6 +85,7 @@ const notebookViewSchema = neonSnapshotSchema.extend({
     .optional(),
 })
 export type NotebookView = z.infer<typeof notebookViewSchema>
+const parsedNotebookViews = new WeakMap<object, NotebookView>()
 export type NotebookFocus =
   | { kind: 'session'; date: string; course: string }
   | { kind: 'summary'; course: string }
@@ -220,11 +221,13 @@ export async function getNotebookView(userId: string, focus?: NotebookFocus, sig
   }
   try {
     const path = focus ? `/api/notebook?${query}` : '/api/notebook'
-    const snapshot = notebookViewSchema.parse(
-      await request(path, userId, undefined, true, undefined, signal),
-    )
+    const value = await request(path, userId, undefined, true, undefined, signal)
+    // A checked 304 returns the same private response object while its grant is current.
+    const key = value !== null && typeof value === 'object' ? value : undefined
+    const snapshot = (key && parsedNotebookViews.get(key)) ?? notebookViewSchema.parse(value)
     if (snapshot.focus && snapshot.focus.kind !== focus?.kind)
       throw new InvalidNotebookSnapshotError()
+    if (key) parsedNotebookViews.set(key, snapshot)
     return snapshot
   } catch (cause) {
     if (cause instanceof NeonRequestError) throw cause

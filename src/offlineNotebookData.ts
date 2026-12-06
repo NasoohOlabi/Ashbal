@@ -29,6 +29,7 @@ export function overlayNotebook(
   attendance: PendingAttendance[],
   students: PendingStudent[],
 ): NeonSnapshot {
+  if (!attendance.length && !students.length) return confirmed
   const rosterIds = new Set(confirmed.students.map((student) => student.studentId))
   const enrollmentIds = new Set(confirmed.enrollments.map(({ id }) => id))
   const eventIds = new Set(confirmed.events.map(({ id }) => id))

@@ -114,17 +114,19 @@ SELECT jsonb_build_object(
 FROM neon_auth.session s JOIN neon_auth."user" u ON u.id = s."userId" WHERE s.token = $1
 "#;
 
+pub(crate) fn anonymous_session() -> Response {
+    response(StatusCode::OK, Value::Null, &[])
+}
+
 pub(crate) async fn get_session(
     db: &tokio_postgres::Client,
     headers: &HeaderMap,
     secret: &str,
     secure: bool,
     disable_refresh: bool,
+    token: &str,
 ) -> Response {
-    let Some(token) = session_identity::token(headers, secret, secure) else {
-        return response(StatusCode::OK, Value::Null, &[]);
-    };
-    match get_session_inner(db, headers, secret, secure, disable_refresh, &token).await {
+    match get_session_inner(db, headers, secret, secure, disable_refresh, token).await {
         Ok(result) => result,
         Err(_) => response(
             StatusCode::INTERNAL_SERVER_ERROR,

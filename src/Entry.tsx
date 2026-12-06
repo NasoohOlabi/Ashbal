@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { invitationCodeSchema } from '../shared/invitations'
 import { App } from './App'
 import { LanguageProvider } from './i18n'
-import { QrStation } from './QrScanner'
+import './qr-scanner.css'
 import {
   stationLinkCodeSchema,
   stationSetupCodeSchema,
@@ -18,6 +18,9 @@ const DraftGallery =
     : lazy(() =>
         import('./design-drafts/Gallery').then(({ DraftGallery }) => ({ default: DraftGallery })),
       )
+const QrStation = lazy(() =>
+  import('./QrScanner').then(({ QrStation }) => ({ default: QrStation })),
+)
 
 const entryQuery = new URLSearchParams(window.location.search)
 const design = z.enum(['a', 'b']).safeParse(entryQuery.get('design')).data
@@ -65,7 +68,9 @@ export function ApplicationEntry() {
   if (stationPage)
     return (
       <LanguageProvider>
-        <QrStation connection={connection} />
+        <Suspense fallback={null}>
+          <QrStation connection={connection} />
+        </Suspense>
       </LanguageProvider>
     )
   if (invitation || import.meta.env.MODE === 'production' || !design || !DraftGallery)

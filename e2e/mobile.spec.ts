@@ -206,9 +206,9 @@ test(
     })
     await page.goto('/')
     await offlineCheckpoint(page, 'public')
-    await clickAccountAction(page, 'العربية')
+    await page.getByRole('button', { name: 'العربية', exact: true }).click()
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
-    await clickAccountAction(page, 'English')
+    await page.getByRole('button', { name: 'English', exact: true }).click()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   },
 )

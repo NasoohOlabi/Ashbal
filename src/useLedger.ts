@@ -140,6 +140,7 @@ export function useLedger(
   const [offlineNeedsReview, setOfflineNeedsReview] = useState(false)
   const confirmed = useRef<NotebookView | undefined>(undefined)
   const persisted = useRef<NeonSnapshot | undefined>(undefined)
+  const lastAppliedPendingEpoch = useRef<number | undefined>(undefined)
   const confirmedFocusKey = useRef<string | undefined>(undefined)
   const completeRead = useRef<{ controller: AbortController; timer: number } | undefined>(undefined)
   const focusKey = focus ? JSON.stringify(focus) : undefined
@@ -159,6 +160,7 @@ export function useLedger(
   const syncInFlight = useRef<Promise<boolean> | null>(null)
   const readEpoch = useRef(0)
   const pendingEpoch = useRef(0)
+  const queueRefresh = useRef<Promise<void> | undefined>(undefined)
   const writeEpoch = useRef(0)
   const syncAgain = useRef(false)
   const offlineRef = useRef(startOffline)
@@ -303,6 +305,15 @@ export function useLedger(
       authorizeLocalGrant(neonUserId, snapshot.teacher)
       cacheKey = snapshotKey(neonUserId)
     }
+    if (
+      connected.current &&
+      confirmed.current === snapshot &&
+      visibleScope.current === cacheKey &&
+      (!snapshot.focus || confirmedFocusKey.current === viewKey) &&
+      lastAppliedPendingEpoch.current === pendingEpoch.current
+    )
+      return true
+    lastAppliedPendingEpoch.current = undefined
     confirmed.current = snapshot
     confirmedFocusKey.current = snapshot.focus ? viewKey : undefined
     visibleScope.current = cacheKey
@@ -313,18 +324,20 @@ export function useLedger(
     setOfflineExpired(false)
     setReadError('')
     // Publish the authorized response even when browser storage is unavailable.
+    const epoch = pendingEpoch.current
     try {
-      const epoch = pendingEpoch.current
       const [attendance, students] = await Promise.all([
         listPendingAttendance(neonUserId),
         listPendingStudent(neonUserId),
       ])
       if (!isCurrent()) return false
-      if (epoch === pendingEpoch.current)
+      if (epoch === pendingEpoch.current) {
         applySnapshot(overlayNotebook(snapshot, attendance, students), {
           confirmation: snapshot,
           viewKey,
         })
+        if (snapshot.focus) lastAppliedPendingEpoch.current = epoch
+      }
     } catch {
       if (isCurrent()) applySnapshot(snapshot, { viewKey })
     }
@@ -343,7 +356,10 @@ export function useLedger(
           snapshot.teacher,
         )
       } else clearLegacyOfflineAccess()
-      await loadOffline()
+      const prepared = loadOffline()
+      const preparedEpoch = pendingEpoch.current
+      if ((await prepared) && isCurrent() && confirmed.current === snapshot)
+        lastAppliedPendingEpoch.current = preparedEpoch
     } catch {
       // Storage failure cannot hide a validated online response.
     }
@@ -560,7 +576,7 @@ export function useLedger(
   }, [neonUserId, refresh])
 
   const onQueueChange = useEffectEvent(() => {
-    void loadOffline()
+    queueRefresh.current = loadOffline()
       .then((prepared) => {
         if (!prepared && !navigator.onLine && active.current)
           setReadError('Offline access expired. Connect and sign in again.')
@@ -613,6 +629,8 @@ export function useLedger(
       visibleScope.current = null
       readInFlight.current = null
       persisted.current = undefined
+      lastAppliedPendingEpoch.current = undefined
+      queueRefresh.current = undefined
       connected.current = false
       syncAgain.current = false
       syncInFlight.current = null
@@ -726,6 +744,7 @@ export function useLedger(
           snapshot = await postEvents(neon.userId, remaining)
         }
         if (!isCurrent()) return false
+        lastAppliedPendingEpoch.current = undefined
         confirmed.current = snapshot
         confirmedFocusKey.current = undefined
         applySnapshot(snapshot)
@@ -776,18 +795,22 @@ export function useLedger(
       }
       const marks: z.infer<typeof offlineAttendanceRecordSchema>[] = []
       const notes: z.infer<typeof offlineStudentOperationSchema>[] = []
-      const projection = projectEvents(events)
+      const versions =
+        observedMark === undefined && payloads.some(({ kind }) => kind === 'attendance')
+          ? projectEvents(events).attendanceVersions
+          : undefined
       validateAssignedPayloads(payloads, roster, events, enrollments, courses)
       for (const payload of payloads) {
         if (payload.kind === 'attendance') {
-          const current = projection.attendanceVersions.get(attendanceScopeKey(payload))
           const event = makeEvent(neon.teacher.name, payload)
           marks.push(
             offlineAttendanceRecordSchema.parse({
               event,
               editTime: event.editTime,
               expectedEventId:
-                observedMark === undefined ? (current?.event.id ?? null) : observedMark,
+                observedMark === undefined
+                  ? (versions?.get(attendanceScopeKey(payload))?.event.id ?? null)
+                  : observedMark,
             }),
           )
         } else {
@@ -824,7 +847,7 @@ export function useLedger(
       })
       if (!isCurrent()) return true
       writeEpoch.current += 1
-      await loadOffline().catch(() => false)
+      await queueRefresh.current
       void drain()
       return true
     } catch (cause) {
@@ -907,7 +930,7 @@ export function useLedger(
       if (!isCurrent()) return true
       writeEpoch.current += 1
       setError('')
-      await loadOffline().catch(() => false)
+      await queueRefresh.current
       void drain()
       return true
     } catch (cause) {

@@ -6,6 +6,42 @@ use tower::ServiceExt;
 const SECRET: &str = "synthetic auth outage signing secret";
 
 #[tokio::test]
+async fn requests_without_a_session_do_not_check_out_a_connection() {
+    let api = create(
+        "postgresql://127.0.0.1/unused",
+        "http://localhost",
+        SECRET.into(),
+        None,
+    )
+    .unwrap();
+    api.pool.close();
+    let app = api.router();
+    let session = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/auth/get-session")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(session.status(), StatusCode::OK);
+    assert_eq!(to_bytes(session.into_body(), 128).await.unwrap(), "null");
+    let notebook = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/notebook")
+                .header("x-user-id", "synthetic-user")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(notebook.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn auth_outage_preserves_browser_and_mcp_sessions_and_allows_exact_write_retry() {
     // This test briefly locks the session table, so it needs a dedicated migrated test database.
     let Ok(url) = std::env::var("TEST_SESSION_OUTAGE_DATABASE_URL") else {

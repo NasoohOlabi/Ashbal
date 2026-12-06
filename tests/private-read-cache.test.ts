@@ -20,16 +20,21 @@ test('private read memory is purged on account and grant changes and ignores sta
   })
   const seen: (string | null)[] = []
   let pending: ReturnType<typeof Promise.withResolvers<Response>> | undefined
+  let notebookValue: unknown
   globalThis.fetch = async (_input: string | URL | Request, init?: RequestInit) => {
     const validator = new Headers(init?.headers).get('if-none-match')
     seen.push(validator)
-    if (pending && String(_input).endsWith('/api/notebook')) return pending.promise
+    if (String(_input).endsWith('/api/notebook')) {
+      if (pending) return pending.promise
+      if (notebookValue && !validator)
+        return Response.json(notebookValue, { headers: { ETag: 'W/"notebook-view"' } })
+    }
     return validator
       ? new Response(null, { status: 304 })
       : Response.json({ value: seen.length }, { headers: { ETag: 'W/"one"' } })
   }
   try {
-    const { request } = await import('../src/neon')
+    const { getNotebookView, request } = await import('../src/neon')
     const account = neonAccountSchema.parse({
       role: 'student',
       id: '439a3c8c-50d4-48cf-9b47-9ecd2b6189aa',
@@ -61,6 +66,16 @@ test('private read memory is purged on account and grant changes and ignores sta
     pending = undefined
     expect(await request('/api/notebook', 'two')).toEqual({ value: 'notebook' })
     expect(seen.at(-1)).toBe('W/"notebook"')
+
+    const teacher = { ...account, role: 'teacher' as const, canWrite: true }
+    notebookValue = { teacher, students: [], courses: [], enrollments: [], events: [] }
+    authorizeLocalGrant('three', teacher)
+    const view = await getNotebookView('three')
+    expect(await getNotebookView('three')).toBe(view)
+    expect(seen.slice(-2)).toEqual([null, 'W/"notebook-view"'])
+    authorizeLocalGrant('four', teacher)
+    expect(await getNotebookView('four')).not.toBe(view)
+    expect(seen.at(-1)).toBeNull()
     clearOfflineAccess()
   } finally {
     globalThis.fetch = originalFetch

@@ -1,5 +1,8 @@
 use crate::access::Grant;
-use crate::ledger::{InvalidData, date as valid_date, decode_event, valid_uuid};
+use crate::ledger::{
+    Event, InvalidData, PACKED_LEDGER_PAYLOAD, Payload, date as valid_date, packed_row_event,
+    valid_uuid,
+};
 use futures_util::TryStreamExt;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -37,7 +40,7 @@ pub(crate) async fn events(
         r#"SELECT e.sequence, e.id::text AS id, e.actor::text AS actor,
         to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS client_time,
         to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS received_at,
-        wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload
+        {PACKED_LEDGER_PAYLOAD}
         FROM events e JOIN students s ON s.id=e.student_id
         LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
         WHERE $1::text IS NOT NULL AND {scope} AND (e.payload->>'kind' = 'reversal' OR
@@ -58,8 +61,8 @@ pub(crate) async fn events(
     futures_util::pin_mut!(rows);
     let mut fold = Fold::new(date);
     while let Some(row) = rows.try_next().await? {
-        let sequence: i64 = row.try_get("sequence")?;
-        fold.push(sequence, decode_event(&row)?);
+        let raw = row.try_get("payload")?;
+        fold.push(row.try_get("sequence")?, packed_row_event(&row, &raw)?)?;
     }
     Ok(fold.finish())
 }
@@ -87,43 +90,54 @@ impl<'a> Fold<'a> {
 
     // Input must be in descending database sequence order. A reversal only affects
     // an earlier event, so it cannot accidentally cancel a forward reference.
-    fn push(&mut self, sequence: i64, event: Value) {
-        let payload = &event["payload"];
-        if payload["kind"] == "reversal" {
-            self.reversed
-                .insert(payload["targetId"].as_str().unwrap().to_owned());
-            return;
+    fn push(&mut self, sequence: i64, event: Event<'_>) -> serde_json::Result<()> {
+        if let Payload::Reversal { target_id, .. } = event.payload {
+            self.reversed.insert(target_id.to_owned());
+            return Ok(());
         }
-        if payload["kind"] != "attendance" || self.reversed.contains(event["id"].as_str().unwrap())
+        let Payload::Attendance {
+            student_id,
+            enrollment_id,
+            date,
+            status,
+            ..
+        } = event.payload
+        else {
+            return Ok(());
+        };
+        let enrollment = enrollment_id.unwrap_or("");
+        if self.reversed.contains(event.id)
+            || !self.seen.insert((
+                student_id.to_owned(),
+                enrollment.to_owned(),
+                date.to_owned(),
+            ))
         {
-            return;
+            return Ok(());
         }
-        let student = payload["studentId"].as_str().unwrap();
-        let enrollment = payload
-            .get("enrollmentId")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let day = payload["date"].as_str().unwrap();
-        if !self
-            .seen
-            .insert((student.to_owned(), enrollment.to_owned(), day.to_owned()))
-        {
-            return;
-        }
-        if !payload["status"].is_null() && !enrollment.is_empty() {
+        if status.is_some() && !enrollment.is_empty() {
             self.recorded.insert(enrollment.to_owned());
         }
-        if day == self.date && payload["status"].is_null() {
-            self.selected_clears.push((sequence, event));
-        } else if day <= self.date && !payload["status"].is_null() {
+        if date == self.date && status.is_none() {
+            self.selected_clears
+                .push((sequence, serde_json::to_value(event)?));
+        } else if date <= self.date
+            && status.is_some()
+            && (self.recent.len() < 6
+                || self
+                    .recent
+                    .first_key_value()
+                    .is_some_and(|(oldest, _)| date >= oldest.as_str()))
+        {
             self.recent
-                .entry(day.to_owned())
+                .entry(date.to_owned())
                 .or_default()
-                .push((sequence, event));
+                .push((sequence, serde_json::to_value(event)?));
             if self.recent.len() > 6 {
                 self.recent.pop_first();
             }
         }
+        Ok(())
     }
 
     fn finish(self) -> FocusEvents {
@@ -142,27 +156,47 @@ impl<'a> Fold<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn reverse_scan_keeps_revealed_marks_clears_and_all_date_readiness() {
-        let mark = |id: &str, date: &str, status: Value| json!({"id":id,"payload":{"kind":"attendance","studentId":"student","enrollmentId":"enrollment","date":date,"status":status}});
-        let reversal = |id: &str, target: &str| json!({"id":id,"payload":{"kind":"reversal","targetId":target}});
+        let mark = |id, date, status| {
+            Event::fixture(
+                id,
+                Payload::Attendance {
+                    kind: "attendance",
+                    student_id: "student",
+                    enrollment_id: Some("enrollment"),
+                    date,
+                    status,
+                },
+            )
+        };
+        let reversal = |id, target_id| {
+            Event::fixture(
+                id,
+                Payload::Reversal {
+                    kind: "reversal",
+                    target_id,
+                    reason: "Fixture reversal",
+                },
+            )
+        };
         let mut fold = Fold::new("2026-01-08");
         let input = vec![
-            mark("future", "2026-02-01", json!("present")),
+            mark("future", "2026-02-01", Some("present")),
             reversal("undo", "clear"),
-            mark("clear", "2026-01-08", Value::Null),
-            mark("revealed", "2026-01-08", json!("late")),
-            mark("7", "2026-01-07", json!("absent")),
-            mark("6", "2026-01-06", json!("present")),
-            mark("5", "2026-01-05", json!("present")),
-            mark("4", "2026-01-04", json!("present")),
-            mark("3", "2026-01-03", json!("present")),
-            mark("2", "2026-01-02", json!("present")),
+            mark("clear", "2026-01-08", None),
+            mark("revealed", "2026-01-08", Some("late")),
+            mark("7", "2026-01-07", Some("absent")),
+            mark("6", "2026-01-06", Some("present")),
+            mark("5", "2026-01-05", Some("present")),
+            mark("4", "2026-01-04", Some("present")),
+            mark("2", "2026-01-02", Some("present")),
+            mark("3", "2026-01-03", Some("present")),
+            mark("1", "2026-01-01", Some("present")),
         ];
         for (i, event) in input.into_iter().enumerate() {
-            fold.push(100 - i as i64, event);
+            fold.push(100 - i as i64, event).unwrap();
         }
         let result = fold.finish();
         let ids: Vec<_> = result

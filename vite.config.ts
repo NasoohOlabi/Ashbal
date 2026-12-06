@@ -50,7 +50,9 @@ const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
 const index = new URL('index.html', scope).href
 const appNavigationKeys = new Set(${JSON.stringify(appViewQueryKeys)})
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(urls)).then(() => self.skipWaiting()))
+  event.waitUntil(caches.open(cacheName)
+    .then((cache) => cache.addAll(urls.map((url) => new Request(url, { priority: 'low' }))))
+    .then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(
