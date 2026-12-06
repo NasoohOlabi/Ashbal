@@ -23,7 +23,7 @@ The native column refers to the committed local `local/wartaq-performance` branc
 
   **Verify that** each runtime handles a fresh create, clear, correction, grade save and rejected batch independently, with matching event order, receipts, edit versions and rollback effects. Then replay across runtimes in both directions on shared state.
 
-  The [HTTP suite](../tests/rust-backend-parity.test.ts) now covers first attendance writes, clear, reversal and rejected-batch rollback with separate dates and IDs, then replays attendance writes across runtimes in both directions. Separate database clones and independent grade writes remain open.
+  The [HTTP suite](../tests/rust-backend-parity.test.ts) covers first attendance writes, clear, reversal and rejected-batch rollback with separate dates and IDs, then replays attendance writes across runtimes in both directions. Grade changes now start on separate PostgreSQL 17 clones. Both runtimes preserve untouched decimal scores, save and clear scores, record matching edit versions and receipts, and reject stale edits. Cross-runtime retries leave the saved row and receipt unchanged. Attendance still shares one database.
 
 - [x] **4. Put the web crate's own tests in required CI (both).** The required [native CI job](../.github/workflows/ci.yml) runs locked web tests against migrated disposable PostgreSQL 17 and shared crate tests through the same lockfile. It also rehearses enabling and rolling back compact attendance storage in a separate database. The core job continues to cover Telegram inputs.
 
@@ -43,9 +43,9 @@ The native column refers to the committed local `local/wartaq-performance` branc
 
   **Verify that** dropping the response after a membership or course-group change and retrying from the UI converges to its saved state. Preserve the newer value after a competing edit and reject reuse of the same identity for different input.
 
-- [ ] **8. Distinguish session lookup outages from revoked access.** `rust-sync/src/api.rs::subject` discards an error from the session query. The request can return 401, which `src/NeonAuth.tsx` treats as a reason to clear prepared offline access. Native `mcp_http.rs::public` similarly maps a database failure during token validation to an invalid-token challenge.
+- [x] **8. Distinguish session lookup outages from revoked access.** The native browser account and notebook checks, pending writes, and profile saves return 503 when session lookup fails. MCP returns 503 without an invalid-token challenge when the authorization database is unavailable.
 
-  **Verify that** a transient lookup failure yields a retryable service error and the same user resumes after recovery with pending work intact. Keep expired, withdrawn and mismatched identities denied. Cover both browser and MCP responses without exposing credentials.
+  The [native outage test](../rust-sync/src/api/outage_tests.rs) holds the session table on disposable PostgreSQL 17 and checks that the same cookie and bearer recover. Two identical note retries create one event. The profile stays unchanged during the outage and saves afterward. Expired and mismatched sessions still return 401, and withdrawn access returns 403. The test drives native routes with synthetic credentials.
 
 - [ ] **9. Scope pending local work to current access.** `src/offlineAttendanceStore.ts` keys attendance and student queues by user. Cached snapshots have a grant generation. `src/OfflineAttendance.tsx` can display saved conflict values for a student missing from the refreshed roster, and the sync loop selects pending work by user ID. Server authorization still applies to writes.
 
@@ -57,9 +57,9 @@ The native column refers to the committed local `local/wartaq-performance` branc
 
 ## Operational follow-up
 
-- [ ] **11. Bound repeat migration work (native).** The migration runner replays the ordered SQL. Files 001 and 021 recreate indexes that 023 drops, and 023 reinstalls attendance checks even after the initial backfill. A second run can scan a populated ledger while ending with the same schema.
+- [x] **11. Bound repeat migration work (native).** When attendance packing is active, migrations 001 and 021 skip indexes that 025 retired. Migration 025 retains the validated checks and trigger on repeat runs and repairs incompatible state when needed.
 
-  **Verify that** a fresh install, upgrade from 022 and second run produce the same constraints and canonical ledger digest. Measure locks and index builds on the second run with the existing large synthetic fixture. Run the standalone `tests/compact-attendance.sql` assertions alongside the transfer tests.
+  On PostgreSQL 17.12, fresh install, upgrade from 022, and replay of the previously shipped packing migration retained the expected schema and ledger. Three warm full replays of a 12,011-row synthetic ledger had medians of 252 ms before and 35 ms after. Unchanged migration 025 retained both check OIDs, the trigger and the replacement index without an `events` table lock. The full migration set still takes table locks. Run the [packing rehearsal](../tests/compact-attendance.sql) for rollback, missing or disabled trigger recovery and canonical payload checks.
 
 - [ ] **12. Carry the reviewed course state through a Telegram confirmation (native).** `rust-telegram/src/screens/courses.rs::commit` compares a saved confirmation with its latest read, then submits the payload in a separate MCP call. A browser write between those operations can be overwritten.
 

@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { link, open, readFile, unlink } from 'node:fs/promises'
 import { resolve, relative, isAbsolute } from 'node:path'
 import { Pool, type PoolClient } from 'pg'
 import { z } from 'zod'
@@ -44,6 +44,10 @@ const courseTables = [
     columns: ['id', 'course_id', 'student_id', 'level', 'practical', 'theory'],
   },
 ] as const
+const rosterGroupTable = {
+  name: 'public.groups',
+  columns: ['id', 'name', 'teacher_id', 'course_id'],
+} as const
 const invitationColumns = [
   'invitation_request_id',
   'invitation_username',
@@ -61,8 +65,26 @@ const studentFlagTable = {
 } as const
 const materialReceiptColumns = ['folder_received_on', 'quran_juz_received_on']
 const qrColumns = ['qr_token', 'qr_revision', 'qr_rotation_id', 'qr_rotation_previous']
+const maxEventSequence = 9223372036854775807n
+const importedRosterCourse = 'f496b5a5-6fd8-4c21-8c1b-7301e27b6f80'
 type Version = Backup['version']
 function tablesFor(version: Version) {
+  if (version >= 22) {
+    const [users, credentials, teachers, students, grants, events] = baseTables
+    return [
+      users,
+      credentials,
+      teachers,
+      courseTables[0],
+      rosterGroupTable,
+      students,
+      grants,
+      courseTables[1],
+      events,
+      gradeReceiptTable,
+      studentFlagTable,
+    ]
+  }
   if (version < 3) return [...baseTables]
   return [
     ...baseTables.slice(0, -1),
@@ -89,6 +111,7 @@ function columnsFor(
       ...(version >= 18 ? qrColumns : []),
       ...(version >= 19 ? ['father_name'] : []),
       ...(version >= 21 ? ['deleted_at'] : []),
+      ...(version >= 22 ? ['group_id'] : []),
     ]
   if (table.name === 'public.courses' && version >= 5)
     return [
@@ -137,6 +160,7 @@ const backupSchema = z.strictObject({
     z.literal(19),
     z.literal(20),
     z.literal(21),
+    z.literal(22),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -150,6 +174,22 @@ function privateFile(path: string) {
   if (!part || part.startsWith('..') || isAbsolute(part))
     throw new Error('Backup must be inside ignored .local/')
   return result
+}
+async function publishBackup(file: string, content: string) {
+  const pending = `${file}.${randomUUID()}.partial`
+  const output = await open(pending, 'wx', 0o600)
+  try {
+    try {
+      await output.writeFile(content)
+      await output.sync()
+    } finally {
+      await output.close()
+    }
+    // Link the complete sibling file into place without replacing an earlier backup.
+    await link(pending, file)
+  } finally {
+    await unlink(pending)
+  }
 }
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']'
@@ -181,6 +221,9 @@ async function snapshot(db: PoolClient, version: Version): Promise<Backup> {
   for (const table of tablesFor(version)) {
     const columns = columnsFor(table, version).map((column) =>
       (table.name === 'public.events' && column === 'sequence') ||
+      (version >= 22 &&
+        table.name === 'public.course_enrollments' &&
+        ['practical', 'theory'].includes(column)) ||
       (table.name === 'public.students' && ['qr_revision', 'qr_rotation_previous'].includes(column))
         ? quote(column) + '::text AS ' + quote(column)
         : table.name === 'public.events' && column === 'payload' && packed
@@ -216,6 +259,16 @@ function validateBackup(backup: Backup) {
     )
       throw new Error('Unexpected backup columns')
   }
+  if (backup.version >= 22) {
+    const decimal = z
+      .string()
+      .regex(/^\d+(?:\.\d+)?$/)
+      .nullable()
+    const grades = z.object({ practical: decimal, theory: decimal })
+    for (const row of backup.tables.find((table) => table.name === 'public.course_enrollments')
+      ?.rows ?? [])
+      grades.parse(row)
+  }
   for (const row of backup.tables.find((table) => table.name === 'public.events')?.rows ?? []) {
     const sequence = row.sequence
     if (typeof sequence === 'number' && Number.isSafeInteger(sequence) && sequence > 0)
@@ -223,7 +276,7 @@ function validateBackup(backup: Backup) {
     else if (
       typeof sequence !== 'string' ||
       !/^[1-9]\d*$/.test(sequence) ||
-      BigInt(sequence) > 9223372036854775807n
+      BigInt(sequence) > maxEventSequence
     )
       throw new Error('Invalid event sequence in backup')
   }
@@ -449,9 +502,40 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     throw new Error('Incomplete student flag migration')
   if (student_trash_column !== student_trash_field || (student_trash_column && !student_flags))
     throw new Error('Incomplete student trash migration')
+  const groupLayout = await db.query(
+    `SELECT to_regclass('public.groups') IS NOT NULL AS groups,
+      count(*) FILTER (WHERE table_name = 'groups')::int AS group_columns,
+      count(*) FILTER (WHERE table_name = 'groups' AND (
+        (column_name IN ('id', 'course_id') AND data_type = 'uuid' AND is_nullable = 'NO') OR
+        (column_name = 'teacher_id' AND data_type = 'uuid' AND is_nullable = 'YES') OR
+        (column_name = 'name' AND data_type = 'text' AND is_nullable = 'NO')))::int AS group_fields,
+      count(*) FILTER (WHERE table_name = 'students')::int AS student_group_columns,
+      count(*) FILTER (WHERE table_name = 'students' AND data_type = 'uuid' AND is_nullable = 'YES')::int AS student_group_fields
+    FROM information_schema.columns WHERE table_schema = 'public'
+      AND (table_name = 'groups' OR (table_name = 'students' AND column_name = 'group_id'))`,
+  )
+  const grouping = z
+    .object({
+      groups: z.boolean(),
+      group_columns: z.number(),
+      group_fields: z.number(),
+      student_group_columns: z.number(),
+      student_group_fields: z.number(),
+    })
+    .parse(groupLayout.rows[0])
+  if (
+    (grouping.groups || grouping.student_group_columns) &&
+    (!grouping.groups ||
+      grouping.group_columns !== rosterGroupTable.columns.length ||
+      grouping.group_fields !== rosterGroupTable.columns.length ||
+      grouping.student_group_fields !== 1 ||
+      !student_trash_column)
+  )
+    throw new Error('Complete the roster group and student trash migrations before transfer')
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
+    if (grouping.groups) return 22
     if (student_trash_column) return 21
     if (student_flags) return 20
     if (father_name_column) return 19
@@ -500,6 +584,8 @@ async function main() {
     statement_timeout: 30000,
   })
   const db = await pool.connect()
+  let exported: string | undefined
+  let report: string
   try {
     await db.query(
       command === 'import' ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
@@ -512,18 +598,18 @@ async function main() {
         throw new Error('Banned identities need explicit migration handling')
       const backup = await snapshot(db, await schemaVersion(db))
       validateBackup(backup)
-      await writeFile(file, JSON.stringify(backup), { mode: 0o600, flag: 'wx' })
-      console.log(
-        JSON.stringify({
-          exported: backup.tables.map((table) => ({ table: table.name, rows: table.rows.length })),
-        }),
-      )
+      exported = JSON.stringify(backup)
+      report = JSON.stringify({
+        exported: backup.tables.map((table) => ({ table: table.name, rows: table.rows.length })),
+      })
     } else {
       const backup = backupSchema.parse(JSON.parse(await readFile(file, 'utf8')))
       validateBackup(backup)
       const targetVersion = await schemaVersion(db)
       if (targetVersion < backup.version) throw new Error('Target schema is older than backup')
       const targetTables = tablesFor(targetVersion)
+      const needsLegacyGroups = command === 'import' && targetVersion >= 22 && backup.version < 22
+      const versionedTables = ['students', 'courses', 'course_enrollments']
       if (command === 'import') {
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended('railway-transfer', 0))")
         await db.query(
@@ -536,10 +622,11 @@ async function main() {
           if (!z.object({ count: z.literal(0) }).safeParse(result.rows[0]).success)
             throw new Error('Target must be empty; existing records were preserved')
         }
-        const versionedTables = ['students', 'courses', 'course_enrollments']
         if (targetVersion >= 15)
           for (const table of versionedTables)
             await db.query(`ALTER TABLE public.${quote(table)} DISABLE TRIGGER wartaq_edit_version`)
+        if (needsLegacyGroups)
+          await db.query('ALTER TABLE public.students DISABLE TRIGGER sync_student_group')
         for (const table of backup.tables) {
           for (const row of table.rows) {
             const columns = Object.keys(row)
@@ -551,9 +638,6 @@ async function main() {
             )
           }
         }
-        if (targetVersion >= 15)
-          for (const table of versionedTables)
-            await db.query(`ALTER TABLE public.${quote(table)} ENABLE TRIGGER wartaq_edit_version`)
       }
       if (backup.version < 3 && targetVersion >= 3) {
         for (const table of courseTables) {
@@ -665,25 +749,63 @@ async function main() {
         )
         if (trash.rowCount) throw new Error('Legacy backup cannot represent deleted students')
       }
+      if (command === 'compare' && backup.version < 22 && targetVersion >= 22) {
+        const groups = await db.query('SELECT 1 FROM public.groups LIMIT 1')
+        if (groups.rowCount) throw new Error('Legacy backup cannot represent roster groups')
+      }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {
         const other = actual.tables[index]
         if (!other || digest(table.rows) !== digest(other.rows))
           throw new Error('Backup comparison failed for ' + table.name)
       }
-      if (command === 'import')
-        await db.query(
-          "SELECT setval(pg_get_serial_sequence('events', 'sequence'), GREATEST(COALESCE((SELECT max(sequence) FROM events), 1), 1), EXISTS(SELECT 1 FROM events))",
+      if (command === 'import') {
+        if (needsLegacyGroups) {
+          // Recreate only the fallback assignments an older backup can identify by teacher.
+          await db.query(
+            `INSERT INTO public.courses (id, name, open)
+             SELECT $1, 'Imported roster', false WHERE EXISTS (
+               SELECT 1 FROM public.students WHERE teacher_id IS NOT NULL
+             ) ON CONFLICT (id) DO NOTHING`,
+            [importedRosterCourse],
+          )
+          await db.query(
+            `WITH fallback AS (
+               INSERT INTO public.groups (id, name, teacher_id, course_id)
+               SELECT gen_random_uuid(), t.name, t.id, $1 FROM public.teachers t
+               WHERE EXISTS (SELECT 1 FROM public.students s WHERE s.teacher_id = t.id)
+               RETURNING id, teacher_id
+             )
+             UPDATE public.students s SET group_id = fallback.id
+             FROM fallback WHERE s.teacher_id = fallback.teacher_id`,
+            [importedRosterCourse],
+          )
+          await db.query('ALTER TABLE public.students ENABLE TRIGGER sync_student_group')
+        }
+        if (targetVersion >= 15)
+          for (const table of versionedTables)
+            await db.query(`ALTER TABLE public.${quote(table)} ENABLE TRIGGER wartaq_edit_version`)
+        const result = await db.query(
+          'SELECT COALESCE(max(sequence), 0)::text AS latest FROM events',
         )
-      console.log(
-        JSON.stringify({
-          verified: backup.tables.map((table) => ({
-            table: table.name,
-            rows: table.rows.length,
-            sha256: digest(table.rows),
-          })),
-        }),
-      )
+        const latest = BigInt(
+          z.object({ latest: z.string().regex(/^\d+$/) }).parse(result.rows[0]).latest,
+        )
+        const exhausted = latest === maxEventSequence
+        // RESTART participates in the import transaction, unlike setval.
+        await db.query(
+          `ALTER TABLE public.events ALTER COLUMN sequence RESTART WITH ${exhausted ? latest : latest + 1n}`,
+        )
+        if (exhausted)
+          await db.query("SELECT nextval(pg_get_serial_sequence('public.events', 'sequence'))")
+      }
+      report = JSON.stringify({
+        verified: backup.tables.map((table) => ({
+          table: table.name,
+          rows: table.rows.length,
+          sha256: digest(table.rows),
+        })),
+      })
     }
     await db.query('COMMIT')
   } catch (error) {
@@ -693,6 +815,8 @@ async function main() {
     db.release()
     await pool.end()
   }
+  if (exported !== undefined) await publishBackup(file, exported)
+  console.log(report)
 }
 main().catch(() => {
   console.error(
