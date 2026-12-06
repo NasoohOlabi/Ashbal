@@ -43,9 +43,9 @@ parity(
     const phone = '+12025550180'
     const secret = randomBytes(32).toString('hex')
     const preciseTheory = '87.1234567890123456789'
+    const subject = crypto.randomUUID()
     try {
       const template = new Pool({ connectionString: await createDatabase('template') })
-      let subject: string
       try {
         for (const dir of ['railway', 'neon']) {
           for (const file of (await readdir(dir)).filter((file) => file.endsWith('.sql')).sort()) {
@@ -53,7 +53,7 @@ parity(
             await template.query(sql.replace(/^\uFEFF/u, ''))
           }
         }
-        subject = await createIdentity(template, 'Synthetic grade administrator', password)
+        await createIdentity(template, 'Synthetic grade administrator', password, subject)
         await template.query(
           "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1,$2,'Synthetic grade administrator','read_write')",
           [administrator, subject],
