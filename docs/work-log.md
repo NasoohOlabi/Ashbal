@@ -4001,3 +4001,9 @@ At 22:02 Asia/Damascus, merged the Dawn missed report from `main` and reconciled
 The owner asked for student deletion with explicit confirmation and a way to purge eligible records. Administrators review the selected name and type it before moving a student to **Deleted students** or approving a permanent purge. Restore returns the record as inactive. The server checks the current trash entry and keeps records with linked history, enrollments, accounts or other dependencies available for recovery. A stale browser edit cannot recreate a purged record. Selective backup version 21 retains deletion timestamps.
 
 `bun run verify` passed. Six synthetic Chromium cases exercised cancellation, name approval, restore and purge in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. All 58 native Rust tests passed on disposable PostgreSQL, including authenticated access, stale requests and linked-history protection. The v21 transfer round trip preserved deletion timestamps and rejected a lossy comparison. Live Railway verification awaits the migration, merge and deployment.
+
+## 2026-12-06 10:27 Asia/Damascus
+
+The owner asked for a feature inventory expressed as user scenarios to expose missing workflows and poor UX. Expanded the specification against main at `bd39b1c` with 40 product journeys, three operator workflows, 12 prioritized gaps, and walkthrough scripts. Corrected the sitemap's browser and connected-client grading entry.
+
+`bun run verify` passed using Bun 1.3.0 with 170 tests and 18 skipped integrations. The dependency audit passed. Checked all 40 sitemap IDs, the specification and Canvas IDs, Markdown targets and Canvas types. Rendered the course workflow chart at desktop and phone widths. This review used current source and existing coverage. Staff usability, physical devices, and live providers require separate checks.
