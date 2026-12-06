@@ -4041,3 +4041,5 @@ The first five paired Docker workloads had 36 of 40 timings improve, with a maxi
 Twenty experiments covered the two integrated candidates, fifteen compression and connection-pool combinations, PostgreSQL JIT, earlier focused reads and a slow-network confirmation of lighter compression. Earlier focused reads made the small notebook open sooner but its offline preparation missed the 60-second timeout. Lighter compression reached a 1,584 ms stress p95 and slowed several H+ journeys in confirmation. The shipped code retains the existing preparation threshold, pool size and compression level.
 
 `bun run verify` passed with 170 JavaScript tests and 19 skipped integrations. All 62 locked native web tests passed against disposable PostgreSQL databases, including session outage recovery and isolation of overlapping reads. The exact Dockerfile built both release images. The 80% majority target was unmet in the repeated controlled workload sets. Physical phones, carrier performance and production role behavior require separate evidence.
+
+The workspace chunk keeps the existing localized session-loading message when sign-in finishes before the bundle.

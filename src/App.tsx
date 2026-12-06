@@ -70,7 +70,7 @@ function AppContent() {
     <WorkspaceToastProvider>
       <NeonAuth onSignOut={() => navigatePage('home')} prepareWorkspace={prepareWorkspace}>
         {(userId, account, signOut, profile, cached) => (
-          <Suspense fallback={<WorkspaceLoading message={t('Checking your access…')} />}>
+          <Suspense fallback={<WorkspaceLoading message={t('Loading your session…')} />}>
             <Workspace
               userId={userId}
               account={account}
