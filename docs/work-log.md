@@ -4073,3 +4073,11 @@ The release browser run passed 466 cases. The offline run passed 160 cases and r
 After merging main `9cdaae2`, `bun run verify` and the offline coverage audit passed again. All 50 focused browser cases passed with the station progress panel and installation controls included. The report and screenshots are under `.artifacts/verification/unified-qr-scanner-current-main`.
 
 At 08:48 Asia/Damascus, the delivery update added the check, help and failure outcomes to journey J32, linked the existing executable checks, and recorded the physical camera and live attendance limits.
+
+## 2026-12-07 08:54 Asia/Damascus (UTC+03:00) - Configure zero-downtime web deployments
+
+The owner asked for zero-downtime website deploys. Set the production `albouti` service to overlap deployments for 20 seconds and allow 30 seconds between SIGTERM and SIGKILL. Railway readback confirmed both values, the database-backed `/health` check with a 300-second timeout, and the `main` trigger with Wait for CI enabled. [Deployment settings](railway-setup.md#deployment)
+
+Railway deployed CI-verified `main` at `9cdaae2632e988d00d6605822d6a49b553156ee4` as `adf64d0d-3f82-4e2f-a9c7-aac7855b4839`. Its effective deployment settings matched the service readback, and the previous deployment was removed. Public HTTP probes at roughly half-second intervals recorded 384 successful homepage requests and 384 successful health requests across the rollout. After retirement, `/health` returned `{"ok":true}` and the homepage's JavaScript entry returned HTTP 200. This rollout reused the same application revision and sampled from one network location. Authenticated requests and Socket.IO reconnects were outside the live check.
+
+`bun run verify` passed with 170 tests and 19 optional integration skips. `bun run security:audit` passed.
