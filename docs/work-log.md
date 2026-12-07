@@ -4083,3 +4083,11 @@ The owner asked to remove the attendance heading row from Students and move the 
 At 08:50 Asia/Damascus, two GitHub browser shards exposed the missing heading when a Teacher opens the administrator-only Telegram view. The heading condition now preserves that notebook fallback. All 14 focused browser cases passed, including the denied Telegram path on desktop and phone.
 
 `bun run verify:release` passed on `b67b588`, including 476 online and 161 offline browser cases. All 10 GitHub checks passed. The subsequent merge from `448ead9` preserves the Students change and the upstream QR scanner update.
+
+## 2026-12-07 08:54 Asia/Damascus (UTC+03:00) - Configure zero-downtime web deployments
+
+The owner asked for zero-downtime website deploys. Set the production `albouti` service to overlap deployments for 20 seconds and allow 30 seconds between SIGTERM and SIGKILL. Railway readback confirmed both values, the database-backed `/health` check with a 300-second timeout, and the `main` trigger with Wait for CI enabled. [Deployment settings](railway-setup.md#deployment)
+
+Railway deployed CI-verified `main` at `9cdaae2632e988d00d6605822d6a49b553156ee4` as `adf64d0d-3f82-4e2f-a9c7-aac7855b4839`. Its effective deployment settings matched the service readback, and the previous deployment was removed. Public HTTP probes at roughly half-second intervals recorded 384 successful homepage requests and 384 successful health requests across the rollout. After retirement, `/health` returned `{"ok":true}` and the homepage's JavaScript entry returned HTTP 200. This rollout reused the same application revision and sampled from one network location. Authenticated requests and Socket.IO reconnects were outside the live check.
+
+`bun run verify` passed with 170 tests and 19 optional integration skips. `bun run security:audit` passed.
