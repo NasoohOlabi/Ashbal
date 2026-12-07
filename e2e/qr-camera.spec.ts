@@ -426,7 +426,7 @@ async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing')
 
 function mockQrSession(page: Page, studentName = 'Omar') {
   const scans: { sequence: number; qr: string }[] = []
-  let outcome: 'saved' | 'already_present' | 'fail' = 'saved'
+  let outcome: 'saved' | 'already_present' | 'ask_staff' | 'fail' = 'saved'
   let nextSequence = 1
   const expiresAt = '2099-01-01T00:00:00.000Z'
   return {
@@ -455,7 +455,9 @@ function mockQrSession(page: Page, studentName = 'Omar') {
           scans.push(body)
           if (outcome === 'fail') return route.fulfill({ status: 503, json: {} })
           nextSequence = body.sequence + 1
-          return route.fulfill({ json: { outcome, studentName } })
+          return route.fulfill({
+            json: { outcome, studentName: outcome === 'ask_staff' ? undefined : studentName },
+          })
         }
         if (pathname === `/api/attendance/qr/sessions/${sessionId}/end`) {
           return route.fulfill({ json: {} })
@@ -570,7 +572,7 @@ mountedTest(
     await startCamera.click()
     const status = page.getByRole('status')
     await expect(status).toHaveText('Saved on this device. Waiting to send.')
-    await expect(page.locator('.qr-station-feedback')).toHaveCount(0)
+    await expect(page.locator('.qr-camera-feedback')).toHaveCount(0)
     await expect(page.locator('body')).not.toHaveAttribute('data-qr-sounds')
     await expect(page.getByText('1 scan waiting to send', { exact: true })).toBeVisible()
     await page.locator('body').evaluate((body) => {
@@ -942,12 +944,12 @@ for (const language of ['en', 'ar']) {
         await showCard(station)
         await expect(
           station
-            .locator('.qr-station-feedback')
+            .locator('.qr-camera-feedback')
             .getByText(ar ? 'أُرسل للمراجعة' : 'Submitted for review'),
         ).toBeVisible()
         await expect(station.getByText(ar ? 'تم تسجيل الحضور' : 'Present saved')).toHaveCount(0)
         await expect(station.getByText('Omar')).toHaveCount(0)
-        const feedback = station.locator('.qr-station-feedback')
+        const feedback = station.locator('.qr-camera-feedback')
         await expect(feedback).toHaveClass(/accepted/)
         await expect(feedback.locator('.lucide-check')).toBeVisible()
         await expect(station.locator('body')).toHaveAttribute(
@@ -1333,7 +1335,8 @@ for (const { language, theme } of [
 
     const camera = page.locator('.qr-camera')
     await expect(camera).toHaveCSS('border', '5px solid rgb(74, 222, 128)')
-    await expect(camera.locator('.qr-camera-guide')).toHaveCSS('border-color', 'rgb(74, 222, 128)')
+    const guide = camera.locator('.qr-camera-guide')
+    await expect(guide).toHaveCSS('border-color', 'rgb(74, 222, 128)')
     const video = camera.locator('video')
     const cameraLabel = () =>
       video.evaluate((element) => {
@@ -1344,15 +1347,20 @@ for (const { language, theme } of [
     const stop = page.getByRole('button', { name: ar ? 'إيقاف' : 'Stop', exact: true })
     const end = page.getByRole('button', { name: ar ? 'إنهاء الجلسة' : 'End session' })
     await expect.poll(cameraLabel).toBe('Synthetic rear camera')
-    await expect(camera.getByText('Synthetic rear camera')).toBeHidden()
+    const rearCameraLabel = camera.getByText('Synthetic rear camera')
+    await expect(rearCameraLabel).toBeVisible()
+    if (testInfo.project.name === 'mobile-landscape') {
+      const guideBounds = await guide.boundingBox()
+      const labelBounds = await rearCameraLabel.boundingBox()
+      if (!guideBounds || !labelBounds) throw new Error('Missing viewfinder guide or camera label')
+      expect(guideBounds.y + guideBounds.height).toBeLessThan(labelBounds.y)
+    }
+    await expect(video).toHaveCSS('object-fit', 'contain')
     await expect(page.locator('.qr-scanner [role="status"]')).toBeEmpty()
     await expect(stop).toBeEmpty()
     await expect(end).toBeEmpty()
     await expect(stop).toBeInViewport({ ratio: 1 })
     await expect(end).toBeInViewport({ ratio: 1 })
-    const preview = await camera.boundingBox()
-    expect(preview).not.toBeNull()
-    if (preview) expect(preview.height).toBeLessThanOrEqual((preview.width * 4 * 0.8) / 3 + 1)
     if (testInfo.project.name === 'mobile') {
       expect(await page.evaluate(() => window.scrollY)).toBe(0)
     }
@@ -1410,8 +1418,10 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
   const session = mockQrSession(page)
   await session.install()
   const status = await startHandheldScan(page)
+  const accepted = page.locator('.qr-camera-feedback.accepted')
 
   await expect(status).toHaveText('Present saved · Omar', { timeout: 10000 })
+  await expect(accepted.locator('.lucide-check')).toBeVisible()
   const body = page.locator('body')
   await expect(body).toHaveAttribute('data-qr-pulses', '500')
   expect(session.scans).toEqual([{ sequence: 1, qr: qrPayload }])
@@ -1420,15 +1430,22 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
   await removeCard(page, status)
   await showCard(page)
   await expect(status).toHaveText('Already present · Omar', { timeout: 10000 })
+  await expect(accepted.getByText('Already present', { exact: true })).toBeVisible()
   await expect(status.locator('.qr-scan-student-name')).toHaveCount(0)
   expect(session.scans.map((scan) => scan.sequence)).toEqual([1, 2])
   await expect(body).toHaveAttribute('data-qr-pulses', '500')
+
+  session.setOutcome('ask_staff')
+  await removeCard(page, status)
+  await showCard(page)
+  await expect(status).toHaveText('Ask staff for help', { timeout: 10000 })
+  await expect(accepted).toHaveCount(0)
 
   session.setOutcome('fail')
   await removeCard(page, status)
   await showCard(page)
   await expect(status).toHaveText('Connection lost. Ask staff or retry.', { timeout: 10000 })
-  expect(session.scans.map((scan) => scan.sequence)).toEqual([1, 2, 3, 3])
+  expect(session.scans.map((scan) => scan.sequence)).toEqual([1, 2, 3, 4, 4])
   await expect(body).toHaveAttribute('data-qr-pulses', '500')
   await expect(page.locator('.qr-camera')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
@@ -1437,7 +1454,7 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
 
 for (const language of ['en', 'ar']) {
   test(
-    `shows a large student name after saving Present in ${language}`,
+    `shows the station check and a large student name after saving Present in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
       const ar = language === 'ar'
@@ -1450,23 +1467,24 @@ for (const language of ['en', 'ar']) {
       )
       if (testInfo.project.name === 'mobile')
         await page.setViewportSize({ width: 320, height: 720 })
-      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await mockSyntheticNotebook(page, { role: 'administrator' })
+      await page.clock.install()
       await installSyntheticCamera(page, 'missing')
       const session = mockQrSession(page, studentName)
       await session.install()
       const status = await startHandheldScan(page, ar)
+      const preview = page.locator('.qr-camera-preview')
+      const accepted = preview.locator('.qr-camera-feedback.accepted')
+      const confirmation = ar ? 'تم تسجيل الحضور' : 'Present saved'
 
-      await expect(status).toHaveText(
-        `${ar ? 'تم تسجيل الحضور' : 'Present saved'} · ${studentName}`,
-        {
-          timeout: 10000,
-        },
-      )
+      await expect(accepted.getByText(confirmation, { exact: true })).toBeVisible({
+        timeout: 10000,
+      })
+      await expect(accepted.locator('.lucide-check')).toBeVisible()
+      await expect(accepted).toHaveCSS('background-color', 'rgb(6, 112, 68)')
+      await expect(status).toHaveText(`${confirmation} · ${studentName}`)
       await expect(status.getByText(studentName, { exact: true })).toHaveCSS('font-size', '24px')
-      if (testInfo.project.name === 'mobile-landscape') {
-        const camera = page.locator('.qr-camera')
-        await expect(camera).toBeInViewport({ ratio: 0.99 })
-      }
+      await expect(preview).toBeInViewport({ ratio: 0.99 })
       await expect(status).toBeInViewport({ ratio: 0.99 })
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
@@ -1475,6 +1493,10 @@ for (const language of ['en', 'ar']) {
         body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
         contentType: 'image/png',
       })
+      await page.clock.fastForward(1600)
+      await expect(accepted).toHaveCount(0)
+      await expect(preview.locator('video')).toBeVisible()
+      await expect(status).toHaveText(`${confirmation} · ${studentName}`)
       expect(session.scans).toEqual([{ sequence: 1, qr: qrPayload }])
       expect(errors).toEqual([])
     },

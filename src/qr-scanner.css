@@ -229,6 +229,10 @@
 .qr-camera-options button[aria-pressed='false'] svg {
   visibility: hidden;
 }
+.qr-camera-preview {
+  position: relative;
+  min-width: 0;
+}
 .qr-camera {
   --qr-frame-green: #4ade80;
   position: relative;
@@ -244,30 +248,8 @@
 }
 .qr-camera video {
   width: 100%;
-  max-height: 65vh;
-  object-fit: contain;
-}
-.qr-station .qr-camera video {
   max-height: min(52dvh, 32rem);
-}
-.qr-scanner:not(.qr-station) .qr-camera {
-  width: 100%;
-  aspect-ratio: 15 / 16;
-  min-height: 0;
-  max-height: 52dvh;
-}
-.qr-scanner:not(.qr-station) .qr-camera video {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  max-height: none;
-  object-fit: cover;
-}
-.qr-scanner:not(.qr-station) .qr-camera-guide {
-  max-width: 45dvh;
-}
-.qr-scanner:not(.qr-station) .qr-camera small {
-  display: none;
+  object-fit: contain;
 }
 .qr-camera-guide {
   position: absolute;
@@ -311,28 +293,36 @@
   .qr-station-viewfinder {
     min-height: 8rem;
   }
-  .qr-scanner:not(.qr-station):has(.qr-camera) {
+  .qr-scanner:not(.qr-station):has(.qr-camera-preview) {
     --scanner-chrome: 9rem;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto 1fr;
     align-items: start;
   }
-  .install-strip ~ .workspace .qr-scanner:has(.qr-camera) {
+  .install-strip ~ .workspace .qr-scanner:has(.qr-camera-preview) {
     --scanner-chrome: 12rem;
   }
-  .qr-scanner:not(.qr-station) .qr-camera {
+  .qr-scanner:not(.qr-station) .qr-camera-preview {
     grid-area: 1 / 1 / span 2;
-    aspect-ratio: auto;
     height: max(
       9rem,
       calc(100dvh - var(--scanner-chrome) - env(safe-area-inset-top) - env(safe-area-inset-bottom))
     );
+  }
+  .qr-scanner:not(.qr-station) .qr-camera {
+    height: 100%;
+    min-height: 0;
     max-height: none;
   }
-  .qr-scanner:not(.qr-station) .qr-camera-guide {
-    max-width: min(45%, 8rem);
+  .qr-scanner:not(.qr-station) .qr-camera video {
+    height: 100%;
+    max-height: 100%;
   }
-  .qr-scanner:has(.qr-camera) .qr-toolbar {
+  .qr-scanner:not(.qr-station) .qr-camera-guide {
+    width: auto;
+    height: min(8rem, calc(100% - 3.5rem));
+  }
+  .qr-scanner:has(.qr-camera-preview) .qr-toolbar {
     grid-area: 1 / 2;
     flex-wrap: wrap;
     align-content: start;
@@ -345,15 +335,12 @@
     min-width: 48px;
     min-height: 48px;
   }
-  .qr-scanner:has(.qr-camera) .qr-scan-status {
+  .qr-scanner:has(.qr-camera-preview) .qr-scan-status {
     grid-area: 2 / 2;
   }
 }
 
-.qr-station-camera {
-  position: relative;
-}
-.qr-station-feedback {
+.qr-camera-feedback {
   position: absolute;
   inset: 0;
   display: flex;
@@ -368,10 +355,10 @@
   font-size: clamp(1.3rem, 3vw, 2rem);
   line-height: 1.2;
 }
-.qr-station-feedback.problem {
+.qr-camera-feedback.problem {
   background: #9b301f;
 }
-.qr-station-feedback span {
+.qr-camera-feedback span {
   display: grid;
   place-items: center;
   width: clamp(4.5rem, 24vw, 7rem);
@@ -379,7 +366,7 @@
   border-radius: 50%;
   background: rgb(255 255 255 / 20%);
 }
-.qr-station-feedback svg {
+.qr-camera-feedback svg {
   width: 70%;
   height: 70%;
   stroke-width: 3;
