@@ -782,7 +782,7 @@ function Notebook({
         {courseHistory && selectedCourse && (
           <CoursePageHeader course={selectedCourse} ar={language === 'ar'} current="history" />
         )}
-        {tab === 'dashboard' && query.view === 'notebook' && (
+        {tab === 'dashboard' && query.view !== 'courses' && query.view !== 'student' && (
           <WorkspacePageHeader
             title={t('Attendance & notes')}
             toolbar={scopePicker}
