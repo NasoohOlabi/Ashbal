@@ -1,9 +1,11 @@
+import { Check, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 type CameraProps = {
   active: boolean
   facing: 'user' | 'environment'
   allowCardChanges?: boolean
+  feedback?: { kind: 'accepted' | 'problem'; text: string }
   onCode: (code: string) => void
   onClear: () => void
   onError: (message: string) => void
@@ -15,6 +17,7 @@ export function QrCamera({
   active,
   facing,
   allowCardChanges = false,
+  feedback,
   onCode,
   onClear,
   onError,
@@ -125,16 +128,24 @@ export function QrCamera({
   }, [active, facing, allowCardChanges])
 
   return (
-    <div className="qr-camera">
-      <video
-        ref={video}
-        autoPlay
-        muted
-        playsInline
-        className={mirror ? 'qr-camera-mirrored' : undefined}
-      />
-      <span className="qr-camera-guide" aria-hidden="true" />
-      {actual && <small>{actual}</small>}
+    <div className="qr-camera-preview">
+      <div className="qr-camera">
+        <video
+          ref={video}
+          autoPlay
+          muted
+          playsInline
+          className={mirror ? 'qr-camera-mirrored' : undefined}
+        />
+        <span className="qr-camera-guide" aria-hidden="true" />
+        {actual && <small>{actual}</small>}
+      </div>
+      {feedback && (
+        <div className={`qr-camera-feedback ${feedback.kind}`} aria-hidden="true">
+          <span>{feedback.kind === 'accepted' ? <Check /> : <X />}</span>
+          <strong>{feedback.text}</strong>
+        </div>
+      )}
     </div>
   )
 }

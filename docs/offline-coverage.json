@@ -397,8 +397,8 @@
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en dark",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar dark",
       "qr-camera.spec.ts :: pulses once when a QR scan saves Present",
-      "qr-camera.spec.ts :: shows a large student name after saving Present in en",
-      "qr-camera.spec.ts :: shows a large student name after saving Present in ar"
+      "qr-camera.spec.ts :: shows the station check and a large student name after saving Present in en",
+      "qr-camera.spec.ts :: shows the station check and a large student name after saving Present in ar"
     ]
   },
   {
