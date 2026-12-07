@@ -1,8 +1,16 @@
-import { useState } from 'react'
+import { Button } from '@base-ui/react/button'
+import { useId, useState } from 'react'
 import type { AttendanceHistogramBucket } from '../shared/attendanceHistogram'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
+import {
+  atRiskRegulars,
+  courseReadinessOverview,
+  dailyRetentionBreakdown,
+  groupAttendanceSummary,
+  weekdayAttendanceAverages,
+} from '../shared/summaryAnalytics'
 import { AttendanceHistogram } from './AttendanceHistogram'
 import { AttendanceRecordingTable } from './AttendanceRecordingTable'
 import { AttendanceTrend } from './AttendanceTrend'
@@ -11,18 +19,37 @@ import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import './SummaryInsights.css'
 
-type Record = { value: Attendance; receivedAtMinute?: number }
+type AttendanceRecord = { value: Attendance; receivedAtMinute?: number }
 
 export function SummaryInsights({
   students,
   records,
   histogram,
+  course,
+  enrollments,
+  selectedDaysBucket,
+  onSelectDaysBucket,
+  onOpenStudent,
 }: {
   students: NeonRosterStudent[]
-  records: Record[]
+  records: AttendanceRecord[]
   histogram: AttendanceHistogramBucket[]
+  course?: { attendanceMinimum: number; practicalMinimum: number; theoryMinimum: number }
+  enrollments?: {
+    studentId: string
+    active: boolean
+    practical: number | null
+    theory: number | null
+    handbookReceived: boolean
+    folderReceivedOn: string | null
+    quranJuzReceivedOn: string | null
+  }[]
+  selectedDaysBucket?: number | null
+  onSelectDaysBucket?: (days: number | null) => void
+  onOpenStudent?: (studentId: string, trigger: HTMLElement) => void
 }) {
   const { language, t } = useLanguage()
+  const insightsId = useId()
   const { recordingDay } = useQueryState()
   const [openDates, setOpenDates] = useState<string[]>([])
   const [showRemaining, setShowRemaining] = useState(false)
@@ -30,7 +57,7 @@ export function SummaryInsights({
   const names = new Map(students.map((student) => [student.studentId, studentDisplayName(student)]))
   const grouped = new Map<
     string,
-    { date: string; entries: Record[]; present: number; absent: number; excused: number }
+    { date: string; entries: AttendanceRecord[]; present: number; absent: number; excused: number }
   >()
   for (const record of records) {
     const { date, status } = record.value
@@ -39,8 +66,20 @@ export function SummaryInsights({
     day[status] += 1
     grouped.set(date, day)
   }
+  const latestDate = [...grouped.keys()].sort().at(-1)
+  const activeRecordingDay = grouped.has(recordingDay) ? recordingDay : latestDate
   const dates = rankAbsenceSessions([...grouped.values()])
   const max = Math.max(1, ...dates.map((date) => date.absent))
+  const breakdown = dailyRetentionBreakdown(records)
+  const weekdays = breakdown.length >= 3 ? weekdayAttendanceAverages(records) : []
+  const minimum = course?.attendanceMinimum ?? 70
+  const groups = breakdown.length ? groupAttendanceSummary(students, records, minimum) : []
+  const regulars = atRiskRegulars(students, records)
+  const recentDates = breakdown.slice(-6)
+  const readiness = breakdown.length
+    ? courseReadinessOverview(students, records, course, enrollments)
+    : null
+  const changeRecordingDay = (day: string) => setQuery({ recordingDay: day })
 
   function dateRow(day: (typeof dates)[number]) {
     return (
@@ -95,7 +134,7 @@ export function SummaryInsights({
 
   const absences = (
     <section
-      className="mb-8 @min-[72rem]/overview:mb-0"
+      className="summary-insight-card"
       aria-label={ar ? 'الغياب حسب الجلسة' : 'Absences by session'}
     >
       <h3 className="font-semibold">{ar ? 'الغياب حسب الجلسة' : 'Absences by session'}</h3>
@@ -138,16 +177,273 @@ export function SummaryInsights({
   )
 
   return (
-    <div className="space-y-6">
-      <AttendanceTrend days={dates} />
-      <AttendanceHistogram buckets={histogram} />
-      <AttendanceRecordingTable
-        days={dates}
-        selectedDay={recordingDay}
-        onDayChange={(day) => setQuery({ recordingDay: day })}
-        names={names}
-      />
+    <div className="summary-insights">
+      {breakdown.length > 0 && (
+        <div className="summary-insight-card">
+          <AttendanceTrend
+            days={breakdown.map(({ date, total }) => ({ date, present: total }))}
+            breakdown={breakdown}
+            selectedDate={activeRecordingDay}
+            onSelectDate={changeRecordingDay}
+          />
+        </div>
+      )}
+      {histogram.length > 0 && (
+        <div className="summary-insight-card">
+          <AttendanceHistogram
+            buckets={histogram}
+            selectedDays={selectedDaysBucket}
+            onSelectDays={onSelectDaysBucket}
+          />
+        </div>
+      )}
+      {dates.length > 0 && (
+        <div className="summary-insight-card">
+          <AttendanceRecordingTable
+            days={dates}
+            selectedDay={recordingDay}
+            onDayChange={changeRecordingDay}
+            names={names}
+          />
+        </div>
+      )}
+      {weekdays.length > 0 && (
+        <WeekdayPattern id={`${insightsId}-weekdays`} weekdays={weekdays} ar={ar} />
+      )}
+      {groups.length >= 2 && (
+        <GroupComparison id={`${insightsId}-groups`} groups={groups} minimum={minimum} ar={ar} />
+      )}
+      {regulars.length > 0 && (
+        <section className="summary-insight-card" aria-labelledby={`${insightsId}-regulars`}>
+          <h3 id={`${insightsId}-regulars`} className="font-semibold">
+            {ar ? 'منتظمون غابوا مؤخرًا' : 'Regulars to follow up'}
+          </h3>
+          <ol className="summary-follow-up mt-2" role="list">
+            {regulars.map(({ studentId, priorPresent, recentMarks }) => {
+              const name = names.get(studentId)
+              return (
+                <li key={studentId} className="flex flex-wrap items-center justify-between gap-x-3">
+                  {onOpenStudent ? (
+                    <Button
+                      type="button"
+                      dir="auto"
+                      className="summary-follow-up-name"
+                      onClick={(event) => onOpenStudent(studentId, event.currentTarget)}
+                    >
+                      {name}
+                    </Button>
+                  ) : (
+                    <span dir="auto" className="summary-follow-up-name">
+                      {name}
+                    </span>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="muted text-xs">
+                      {ar ? `حضر ${priorPresent} سابقًا` : `${priorPresent} present earlier`}
+                    </span>
+                    <span className="summary-follow-up-marks">
+                      {recentMarks.map((mark, index) => {
+                        const { date } = recentDates[index]
+                        const label = `${date} · ${mark === 'unmarked' ? (ar ? 'غير مسجل' : 'Unmarked') : t(mark)}`
+                        return (
+                          <span
+                            key={date}
+                            role="img"
+                            aria-label={label}
+                            title={label}
+                            data-mark={mark}
+                          />
+                        )
+                      })}
+                    </span>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+      )}
+      {readiness && readiness.totalActive > 0 && (
+        <ReadinessCard id={`${insightsId}-readiness`} readiness={readiness} ar={ar} />
+      )}
       {absences}
     </div>
+  )
+}
+
+const shortWeekdayAr = ['أحد', 'اثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت']
+
+function WeekdayPattern({
+  id,
+  weekdays,
+  ar,
+}: {
+  id: string
+  weekdays: ReturnType<typeof weekdayAttendanceAverages>
+  ar: boolean
+}) {
+  const locale = ar ? 'ar' : 'en'
+  const weekdayLong = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
+  const weekdayShort = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' })
+  const counts = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
+  const maximum = Math.max(1, ...weekdays.map(({ averagePresent }) => averagePresent))
+  return (
+    <section className="summary-insight-card" aria-labelledby={id}>
+      <h3 id={id} className="font-semibold">
+        {ar ? 'الحضور حسب أيام الأسبوع' : 'Attendance by weekday'}
+      </h3>
+      <ol className="summary-weekdays mt-2" role="list">
+        {weekdays.map(({ dayOfWeek, sessions, averagePresent }) => {
+          const date = new Date(Date.UTC(2026, 0, 4 + dayOfWeek))
+          const average = counts.format(averagePresent)
+          const label = sessions
+            ? ar
+              ? `متوسط الحضور ${average}، الجلسات ${sessions}`
+              : `Average present: ${average}, sessions: ${sessions}`
+            : ar
+              ? 'لا توجد جلسات'
+              : 'No sessions'
+          const description = `${weekdayLong.format(date)} · ${label}`
+          return (
+            <li key={dayOfWeek} aria-label={description} title={description}>
+              <span className="font-semibold tabular-nums">{sessions ? average : '—'}</span>
+              <span className="summary-weekday-plot" aria-hidden="true">
+                <span style={{ height: `${(averagePresent / maximum) * 100}%` }} />
+              </span>
+              <span className="muted">
+                {ar ? shortWeekdayAr[dayOfWeek] : weekdayShort.format(date)}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+function GroupComparison({
+  id,
+  groups,
+  minimum,
+  ar,
+}: {
+  id: string
+  groups: ReturnType<typeof groupAttendanceSummary>
+  minimum: number
+  ar: boolean
+}) {
+  const percentage = new Intl.NumberFormat(ar ? 'ar' : 'en', {
+    style: 'percent',
+    maximumFractionDigits: 2,
+  })
+  const formatRate = (rate: number) => percentage.format(rate / 100)
+  return (
+    <section className="summary-insight-card" aria-labelledby={id}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <h3 id={id} className="font-semibold">
+          {ar ? 'مقارنة المجموعات' : 'Group comparison'}
+        </h3>
+        <p className="summary-group-minimum muted text-xs">
+          {ar ? `الحد الأدنى ${formatRate(minimum)}` : `Minimum ${formatRate(minimum)}`}
+        </p>
+      </div>
+      <ol className="mt-2 space-y-3" role="list">
+        {groups.map(
+          ({
+            group,
+            totalStudents,
+            activePresentStudents,
+            averageAttendanceRate,
+            meetsMinimum,
+          }) => (
+            <li key={group}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+                <span dir="auto" className="min-w-0 wrap-anywhere">
+                  {group}
+                </span>
+                <span className="font-semibold tabular-nums">
+                  {formatRate(averageAttendanceRate)}
+                </span>
+              </div>
+              <div className="summary-group-bullet my-1" aria-hidden="true">
+                <span
+                  className="summary-group-fill"
+                  data-meets-minimum={meetsMinimum}
+                  style={{ inlineSize: `${averageAttendanceRate}%` }}
+                />
+                <span
+                  className="summary-group-marker"
+                  style={{ insetInlineStart: `calc(${minimum}% - ${minimum / 100}px)` }}
+                />
+              </div>
+              <p className="muted text-xs">
+                {ar
+                  ? `حضر ${activePresentStudents} من ${totalStudents} مرة واحدة على الأقل`
+                  : `${activePresentStudents} of ${totalStudents} attended at least once`}
+              </p>
+            </li>
+          ),
+        )}
+      </ol>
+    </section>
+  )
+}
+
+function ReadinessCard({
+  id,
+  readiness,
+  ar,
+}: {
+  id: string
+  readiness: NonNullable<ReturnType<typeof courseReadinessOverview>>
+  ar: boolean
+}) {
+  const categories = [
+    { key: 'onTrack', count: readiness.onTrack, label: ar ? 'بلغ الحد الأدنى' : 'On track' },
+    { key: 'atRisk', count: readiness.atRisk, label: ar ? 'قريب من الحد الأدنى' : 'At risk' },
+    {
+      key: 'belowMinimum',
+      count: readiness.belowMinimum,
+      label: ar ? 'دون الحد الأدنى' : 'Below minimum',
+    },
+  ]
+  const materials = [
+    { label: ar ? 'الكتيب' : 'Handbook', count: readiness.handbook },
+    { label: ar ? 'الملف' : 'Folder', count: readiness.folder },
+    { label: ar ? 'الجزء القرآني' : "Quran Juz'", count: readiness.quranJuz },
+  ]
+  return (
+    <section className="summary-insight-card" aria-labelledby={id}>
+      <h3 id={id} className="font-semibold">
+        {ar ? 'التقدم نحو الحد الأدنى' : 'Threshold & materials'}
+      </h3>
+      <div className="summary-readiness-track mt-2" aria-hidden="true">
+        {categories
+          .filter(({ count }) => count > 0)
+          .map(({ key, count }) => (
+            <span key={key} data-readiness={key} style={{ flexGrow: count }} />
+          ))}
+      </div>
+      <ul className="summary-readiness-legend mt-2" role="list">
+        {categories.map(({ key, count, label }) => (
+          <li key={key}>
+            <span data-readiness={key} aria-hidden="true" />
+            {label} <strong className="tabular-nums">{count}</strong>
+          </li>
+        ))}
+      </ul>
+      {materials.some(({ count }) => count > 0) && (
+        <dl className="summary-materials mt-3">
+          {materials.map(({ count, label }) => (
+            <div key={label}>
+              <dt className="muted">{label}</dt>
+              <dd className="font-semibold tabular-nums" dir="ltr">
+                {count}/{readiness.totalActive}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
   )
 }

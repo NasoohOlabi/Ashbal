@@ -96,6 +96,15 @@ for (const language of ['en', 'ar'] as const) {
         .locator('.dawn-journey-date')
         .evaluateAll((dates) => dates.map((date) => date.getBoundingClientRect().x))
       expect(ar ? first > second : first < second).toBe(true)
+      await expect(journey.locator('.dawn-journey-legend li')).toHaveCount(5)
+      await expect(journey.locator('.dawn-journey-stats')).toBeVisible()
+      await firstStop.locator('.dawn-journey-station-trigger').tap()
+      await expect(firstStop).toHaveAttribute('data-current', 'true')
+      await chart.locator('[data-journey-station="1"] .dawn-journey-station-trigger').tap()
+      await expect(chart.locator('[data-journey-station="1"]')).toHaveAttribute(
+        'data-current',
+        'true',
+      )
       await chart.scrollIntoViewIfNeeded()
       await capture(page, testInfo, `home-dawn-journey-${language}`)
 
@@ -296,12 +305,20 @@ for (const language of ['en', 'ar'] as const) {
       ).toBeVisible()
 
       await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).tap()
+      await expect(page.locator('.summary-kpi-card')).toHaveCount(4)
       const trend = page.getByRole('region', {
         name: ar ? 'الحضور حسب التاريخ' : 'Attendance by date',
       })
       await expect(trend.getByRole('list')).toHaveCount(1)
       await expect(trend.getByRole('listitem')).toHaveCount(7)
+      const breakdownButton = trend.getByRole('button', {
+        name: ar ? 'التفصيل' : 'Breakdown',
+        exact: true,
+      })
       await trend.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await touchTarget(breakdownButton)
+      await breakdownButton.tap()
+      await expect(trend.locator('.summary-trend-legend')).toBeVisible()
       await capture(page, testInfo, `attendance-by-date-${language}`)
       const histogram = page.getByRole('region', {
         name: ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present',
@@ -316,10 +333,28 @@ for (const language of ['en', 'ar'] as const) {
       )
       await histogram.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       await expect(histogram).toBeInViewport({ ratio: 0.9 })
+      await histogram.getByRole('button').first().tap()
+      const bucketChip = page.getByRole('button', {
+        name: ar ? 'أيام الحضور: 7' : 'Days present: 7',
+        exact: true,
+      })
+      await bucketChip.scrollIntoViewIfNeeded()
+      await expect(bucketChip).toBeVisible()
+      await touchTarget(bucketChip)
+      await bucketChip.tap()
+      await expect(bucketChip).toHaveCount(0)
+      await histogram.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       await capture(page, testInfo, `attendance-histogram-${language}`)
+      const weekdays = page.getByRole('region', {
+        name: ar ? 'الحضور حسب أيام الأسبوع' : 'Attendance by weekday',
+      })
+      await expect(weekdays).toBeVisible()
       const recordingChart = page.getByRole('region', {
         name: ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time',
       })
+      await expect(
+        recordingChart.getByText(ar ? /الوسيط \d{2}:\d{2}/ : /Median \d{2}:\d{2}/),
+      ).toBeVisible()
       await recordingChart.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       const picker = recordingChart.getByLabel(ar ? 'يوم الجلسة' : 'Session day')
       await picker.scrollIntoViewIfNeeded()

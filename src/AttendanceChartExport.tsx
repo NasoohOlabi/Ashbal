@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ChartNoAxesColumn, Download, Share2 } from 'lucide-react'
+import { Button } from '@base-ui/react/button'
+import { ChartNoAxesColumn, Download, Share2, X } from 'lucide-react'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
 import {
@@ -21,18 +22,26 @@ export function AttendanceChartExport(source: ChartSource) {
   const { language } = useLanguage()
   const [open, setOpen] = useState(false)
   const ar = language === 'ar'
+  const label = open
+    ? ar
+      ? 'إغلاق'
+      : 'Close'
+    : ar
+      ? 'تصدير مخطط الحضور'
+      : 'Export attendance chart'
+  const Icon = open ? X : ChartNoAxesColumn
   return (
-    <div className="mb-5">
-      <button
-        type="button"
-        className="secondary inline-flex items-center gap-2"
+    <div className="mb-4">
+      <Button
+        className="secondary inline-flex size-11 items-center justify-center p-0"
+        aria-label={label}
+        title={label}
         aria-expanded={open && !!source.attendance.length}
         disabled={!source.attendance.length}
-        onClick={() => setOpen(!open)}
+        onClick={() => setOpen((previous) => !previous)}
       >
-        <ChartNoAxesColumn size={18} aria-hidden="true" />
-        {open ? (ar ? 'إغلاق' : 'Close') : ar ? 'تصدير مخطط الحضور' : 'Export attendance chart'}
-      </button>
+        <Icon size={18} aria-hidden="true" />
+      </Button>
       {open && source.attendance.length > 0 && <ChartPreview {...source} />}
     </div>
   )

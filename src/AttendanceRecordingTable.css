@@ -37,6 +37,15 @@
   font-size: 0.75rem;
 }
 
+.recording-table-median {
+  border: 1px solid var(--recording-line);
+  border-radius: 999px;
+  padding: 0.125rem 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .recording-table-day {
   flex-direction: row;
   flex-wrap: wrap;
@@ -191,6 +200,22 @@
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   text-align: center;
+}
+
+.recording-window-arrival {
+  position: relative;
+  display: block;
+  margin-inline: 0.125rem;
+  padding-block: 0.125rem;
+}
+
+.recording-window-arrival-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  pointer-events: none;
 }
 
 .recording-window-breakdown {

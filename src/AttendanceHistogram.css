@@ -7,7 +7,46 @@
 }
 
 .attendance-histogram-bar {
-  background: var(--attendance-trend-bar, var(--dark-present, #166534));
+  background: var(--histogram-tone, #166534);
+}
+
+.attendance-histogram-bar[data-tier='low'] {
+  --histogram-tone: #8ca997;
+}
+
+.attendance-histogram-bar[data-tier='mid'] {
+  --histogram-tone: #45876b;
+}
+
+:root[data-theme='dark'] .attendance-histogram-bar[data-tier='low'] {
+  --histogram-tone: #507a67;
+}
+
+:root[data-theme='dark'] .attendance-histogram-bar[data-tier='mid'] {
+  --histogram-tone: #55a586;
+}
+
+:root[data-theme='dark'] .attendance-histogram-bar[data-tier='high'] {
+  --histogram-tone: var(--dark-present);
+}
+
+.attendance-histogram-target {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.attendance-histogram-target[aria-pressed='true'] .attendance-histogram-bar,
+.attendance-histogram-target:focus-visible {
+  outline: 2px solid var(--dark-accent, #625d30);
+  outline-offset: -2px;
+}
+
+.attendance-histogram-target[aria-pressed='true'] .attendance-histogram-axis {
+  color: inherit;
+  font-weight: 700;
 }
 
 @media (forced-colors: active) {

@@ -11,6 +11,7 @@ import './dawn-attendance-journey.css'
 
 const adminJourneyPath = '/api/admin/dawn-attendance-journey'
 const portraitRevealCue = 320
+const legendStatuses = ['streak', 'repeat', 'returned', 'first', 'held'] as const
 const DawnJourneyExport = lazy(async () => ({
   default: (await import('./DawnJourneyExport')).DawnJourneyExport,
 }))
@@ -76,8 +77,20 @@ const copy = {
     stop: 'Stop attendance journey',
     replay: 'Replay attendance journey',
     next: 'Next attendance date',
+    goToDate: (date: string) => `Show attendance on ${date}`,
     description: 'Each dot represents one student and stays at their last attended date.',
     ...journeyCountCopy.en,
+    legendLabel: 'Attendance dot legend',
+    legend: {
+      streak: '3+ streak',
+      repeat: '2 days',
+      returned: 'Returned',
+      first: 'First day',
+      held: 'Paused here',
+    },
+    participants: 'Participants',
+    peakDay: 'Peak day',
+    continuity: 'Continuity',
     selectDot: (count: string) => `View attendance for student dot ${count}`,
     studentAttendance: 'Student attendance',
     studentLoading: 'Loading student details…',
@@ -97,8 +110,20 @@ const copy = {
     stop: 'إيقاف مسار الحضور',
     replay: 'إعادة تشغيل مسار الحضور',
     next: 'تاريخ الحضور التالي',
+    goToDate: (date: string) => `عرض الحضور في ${date}`,
     description: 'تمثّل كل نقطة طالبًا وتبقى عند تاريخ آخر حضور له.',
     ...journeyCountCopy.ar,
+    legendLabel: 'دلالات نقاط الحضور',
+    legend: {
+      streak: 'مستمر ٣+',
+      repeat: 'يومان',
+      returned: 'عائد',
+      first: 'أول حضور',
+      held: 'توقف هنا',
+    },
+    participants: 'المشاركون',
+    peakDay: 'أعلى حضور',
+    continuity: 'الاستمرارية',
     selectDot: (count: string) => `عرض حضور الطالب عند النقطة ${count}`,
     studentAttendance: 'حضور الطالب',
     studentLoading: 'جارٍ تحميل بيانات الطالب…',
@@ -194,7 +219,7 @@ function JourneyChart({
   const ar = language === 'ar'
   const vertical = useMedia('(max-width: 559px)')
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)')
-  const { initial, days, layout, points } = useMemo(
+  const { initial, days, layout, points, summary } = useMemo(
     () => planJourney({ data, ar, vertical }),
     [data, ar, vertical],
   )
@@ -296,6 +321,11 @@ function JourneyChart({
     }
   }
 
+  function showStation(index: number) {
+    autoPlayed.current = true
+    setPlayback({ phase: phase === 'idle' ? 'idle' : 'complete', day: index })
+  }
+
   function viewStudent(id: string, pattern: string, dot: SVGGElement) {
     if (!adminUserId) return
     detailsRequest.current?.abort()
@@ -348,11 +378,24 @@ function JourneyChart({
         ? { Icon: RotateCcw, label: c.replay, mirror: true }
         : { Icon: Play, label: c.play, mirror: true }
   const markerX = vertical ? (ar ? 146 : -146) : 0
-  const cameraZoom = [1.57, 1.21, 1][open] ?? 3 / (open + 1)
+  const upcomingWidth = 68
+  const openWidth = 720 - (days.length - open - 1) * upcomingWidth
+  const openSpan = open * layout.step + layout.platformWidth
+  const cameraZoom = Math.min([1.36, 1.21, 1][open] ?? 3 / (open + 1), (openWidth - 14) / openSpan)
   const cameraCenter = (days[0].x + days[open].x) / 2
+  const cameraX = (ar ? 720 - openWidth / 2 : openWidth / 2) - cameraCenter * cameraZoom
+  const cameraAnchorY = 48
+  const cameraBottom = cameraAnchorY + (layout.gainY + 10 - cameraAnchorY) * cameraZoom
   const camera = vertical
     ? undefined
-    : `translate(${360 - cameraCenter * cameraZoom} ${175 - 175 * cameraZoom}) scale(${cameraZoom})`
+    : `translate(${cameraX} ${cameraAnchorY - cameraAnchorY * cameraZoom}) scale(${cameraZoom})`
+  const headerScale = vertical ? 1 : cameraZoom
+  const headerWidth = (vertical ? 124 : 64) / headerScale
+  const headerHeight = (vertical ? 56 : 60) / headerScale
+  const headerLeft = -headerWidth / 2
+  const headerTop = vertical ? -8 : (layout.dateY + layout.markerY) / 2 - 5 - headerHeight / 2
+  const markerTarget = vertical ? ` M${ar ? 102 : -158} 20h56v56h-56z` : ''
+  const headerTarget = `M${headerLeft} ${headerTop}h${headerWidth}v${headerHeight}h${-headerWidth}z${markerTarget}`
   const dots = days[day]?.dots ?? initial
   const heldAtStop = days[day]?.heldAtStop ?? []
   const compactCountY = layout.dateY + (vertical ? 28 : 49)
@@ -361,7 +404,13 @@ function JourneyChart({
     const offsetY = vertical
       ? compactStops.slice(0, index).filter(Boolean).length * (layout.countY - compactCountY)
       : 0
-    return { ...station, compact: compactStops[index] ?? false, offsetY, y: station.y - offsetY }
+    // Keep unrevealed dates within the viewport while the camera follows the open platforms.
+    const upcomingX = openWidth + (index - open - 0.5) * upcomingWidth
+    const x =
+      vertical || index <= open
+        ? station.x
+        : ((ar ? 720 - upcomingX : upcomingX) - cameraX) / cameraZoom
+    return { ...station, x, compact: compactStops[index] ?? false, offsetY, y: station.y - offsetY }
   })
   const showPlayback = !reducedMotion || days.length > 1
 
@@ -396,16 +445,18 @@ function JourneyChart({
       )}
       <svg
         ref={chart}
-        role={adminUserId ? 'group' : 'img'}
+        role="group"
         aria-labelledby={`${chartId}-title`}
         aria-describedby={`${chartId}-details`}
         className="dawn-journey-chart"
         data-journey-orientation={vertical ? 'vertical' : 'horizontal'}
         data-playback={phase}
+        style={vertical ? undefined : { height: `${(cameraBottom / 720) * 100}cqw` }}
+        preserveAspectRatio={vertical ? undefined : 'xMinYMin slice'}
         viewBox={
           vertical
-            ? `0 0 320 ${stations[stations.length - 1].y + layout.countY + 12}`
-            : '0 0 720 352'
+            ? `0 0 320 ${stations[stations.length - 1].y + layout.gainY + 10}`
+            : '0 0 720 316'
         }
       >
         <title id={`${chartId}-title`}>{c.title}</title>
@@ -426,7 +477,7 @@ function JourneyChart({
             x2={stations[open].x + markerX}
             y2={stations[open].y + layout.markerY}
           />
-          {stations.map(({ date, x, y, present, compact }, index) => (
+          {stations.map(({ date, x, y, present, joinedAtStop, compact }, index) => (
             <g
               key={date}
               transform={`translate(${x} ${y})`}
@@ -434,7 +485,6 @@ function JourneyChart({
               data-journey-station={index}
               data-open={index <= open}
               data-current={index === open}
-              aria-hidden={index > open}
             >
               {/* Compact stops keep a scroll target for replay and portrait playback. */}
               <rect
@@ -447,23 +497,49 @@ function JourneyChart({
                 height={compact ? compactCountY - layout.dateY : layout.platformHeight}
                 rx="13"
               />
-              <text
-                className="dawn-journey-date"
-                y={layout.dateY}
-                textAnchor="middle"
-                direction="ltr"
+              <g
+                className="dawn-journey-station-trigger"
+                role="button"
+                tabIndex={0}
+                aria-label={c.goToDate(dateLong.format(new Date(date)))}
+                aria-current={index === open ? 'step' : undefined}
+                onClick={() => showStation(index)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return
+                  event.preventDefault()
+                  if (!event.repeat) showStation(index)
+                }}
               >
-                {`${number.format(Number(date.slice(8)))}/${number.format(Number(date.slice(5, 7)))}`}
-              </text>
-              <circle className="dawn-journey-marker" cx={markerX} cy={layout.markerY} r="7" />
+                <path className="dawn-journey-target" d={headerTarget} />
+                <text
+                  className="dawn-journey-date"
+                  y={layout.dateY}
+                  textAnchor="middle"
+                  direction="ltr"
+                >
+                  {`${number.format(Number(date.slice(8)))}/${number.format(Number(date.slice(5, 7)))}`}
+                </text>
+                <circle className="dawn-journey-marker" cx={markerX} cy={layout.markerY} r="7" />
+              </g>
               <text
                 className="dawn-journey-count"
                 y={compact ? compactCountY : layout.countY}
                 textAnchor="middle"
                 direction={ar ? 'rtl' : 'ltr'}
+                aria-hidden={index > open}
               >
                 {c.present(number.format(present))}
               </text>
+              {index <= open && joinedAtStop > 0 && (
+                <text
+                  className="dawn-journey-gain"
+                  y={compact ? compactCountY + layout.gainY - layout.countY : layout.gainY}
+                  textAnchor="middle"
+                  direction={ar ? 'rtl' : 'ltr'}
+                >
+                  {c.joined(number.format(joinedAtStop))}
+                </text>
+              )}
             </g>
           ))}
           {stations.slice(1, day + 1).map(({ date, x, y }, index) => {
@@ -522,13 +598,49 @@ function JourneyChart({
                     aria-hidden="true"
                   />
                 )}
-                <circle className="dawn-journey-halo" r="9.8" />
-                <circle className="dawn-journey-core" r="6.4" />
+                <circle className="dawn-journey-halo" r={point.haloRadius} />
+                <circle className="dawn-journey-core" r={point.dotRadius} />
               </g>
             )
           })}
         </g>
       </svg>
+      <footer className="dawn-journey-footer">
+        <ul className="dawn-journey-legend" aria-label={c.legendLabel}>
+          {legendStatuses.map((status) => (
+            <li key={status}>
+              <svg
+                className="dawn-journey-swatch"
+                data-status={status}
+                viewBox="-11 -11 22 22"
+                aria-hidden="true"
+              >
+                <circle className="dawn-journey-halo" r="9.8" />
+                <circle className="dawn-journey-core" r="6.4" />
+              </svg>
+              {c.legend[status]}
+            </li>
+          ))}
+        </ul>
+        <dl className="dawn-journey-stats">
+          <div>
+            <dt>{c.participants}</dt>
+            <dd>{number.format(summary.participants)}</dd>
+          </div>
+          <div>
+            <dt>{c.peakDay}</dt>
+            <dd>{number.format(summary.peakDay)}</dd>
+          </div>
+          {summary.continuity !== null && (
+            <div>
+              <dt>{c.continuity}</dt>
+              <dd>
+                {new Intl.NumberFormat(locale, { style: 'percent' }).format(summary.continuity)}
+              </dd>
+            </div>
+          )}
+        </dl>
+      </footer>
       {adminUserId && (
         <Dialog.Root
           open={selection !== null}
