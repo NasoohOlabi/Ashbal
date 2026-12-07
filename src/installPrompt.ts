@@ -15,14 +15,14 @@ function isInstallPrompt(event: Event): event is InstallPrompt {
   return 'prompt' in event && typeof event.prompt === 'function' && 'userChoice' in event
 }
 
-function isStandalone() {
+export function isStandalone() {
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
     ('standalone' in navigator && navigator.standalone === true)
   )
 }
 
-export function initializeInstallPrompt() {
+export function initializeInstallPrompt(appId = location.origin + '/') {
   if (initialized) return
   initialized = true
   window.addEventListener('beforeinstallprompt', (event) => {
@@ -43,11 +43,11 @@ export function initializeInstallPrompt() {
   ) {
     checkingInstalled = true
     const getApps = navigator.getInstalledRelatedApps.bind(navigator)
-    void checkInstalledApps(getApps)
+    void checkInstalledApps(getApps, appId)
   }
 }
 
-async function checkInstalledApps(getApps: () => Promise<unknown>) {
+async function checkInstalledApps(getApps: () => Promise<unknown>, appId: string) {
   try {
     const apps = z
       .array(
@@ -58,7 +58,7 @@ async function checkInstalledApps(getApps: () => Promise<unknown>) {
     installed ||= apps.some(
       (app) =>
         app.platform === 'webapp' &&
-        (app.id === `${location.origin}/` || (manifest !== undefined && app.url === manifest)),
+        (app.id === appId || (manifest !== undefined && app.url === manifest)),
     )
   } catch {
     // An unavailable lookup leaves the normal install options available.
