@@ -41,3 +41,29 @@
   font-size: 1rem;
   line-height: 1.5;
 }
+
+.install-station {
+  padding-inline: 0;
+  background: transparent;
+  border-block-start: 1px solid var(--station-border);
+  border-block-end: 0;
+  color: inherit;
+}
+
+.install-station .install-strip-inner {
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 0 0.75rem;
+}
+
+.install-station :is(.install-button, .install-close, .install-guidance, .install-benefit) {
+  font-size: 0.875rem;
+}
+
+.install-station .install-button {
+  padding-inline: 0;
+}
+
+.install-station .install-benefit {
+  color: var(--station-muted);
+}

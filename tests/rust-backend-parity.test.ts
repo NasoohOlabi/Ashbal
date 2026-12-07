@@ -211,11 +211,14 @@ parity(
     const enrollmentIds = Array.from({ length: 3 }, uuid)
     const publicCourseId = uuid()
     const removeQrStations = async () => {
+      const stationCourses = [publicCourseId, courseIds[0]]
       await pool.query(
-        'DELETE FROM qr_station_activity WHERE station_id IN (SELECT id FROM qr_scan_sessions WHERE course_id = $1)',
-        [publicCourseId],
+        'DELETE FROM qr_station_activity WHERE station_id IN (SELECT id FROM qr_scan_sessions WHERE course_id = ANY($1::uuid[]))',
+        [stationCourses],
       )
-      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = $1', [publicCourseId])
+      await pool.query('DELETE FROM qr_scan_sessions WHERE course_id = ANY($1::uuid[])', [
+        stationCourses,
+      ])
     }
     const globalOnlyCourseId = uuid()
     const publicEnrollmentId = uuid()
@@ -638,8 +641,24 @@ parity(
         })
       }
 
-      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Damascus' })
+      const {
+        rows: [{ today, yesterday }],
+      } = await pool.query<{ today: string; yesterday: string }>(
+        `SELECT day::text AS today, (day-1)::text AS yesterday
+         FROM (SELECT (statement_timestamp() AT TIME ZONE 'Asia/Damascus')::date AS day) damascus`,
+      )
       const stationBase = `${rust.origin}/attendance-station`
+      const progressUrl = `${stationBase}/progress`
+      const readProgress = async (cookie: string) => {
+        const response = await fetch(progressUrl, {
+          headers: { cookie },
+          signal: AbortSignal.timeout(3000),
+        })
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        return response.json()
+      }
+      expect((await fetch(progressUrl, { headers: admin })).status).toBe(401)
       const stationSchema = z.object({
         sessionId: z.uuid(),
         name: z.string().min(1),
@@ -713,6 +732,24 @@ parity(
         name: 'الباب الرئيسي',
         pairingId: gatePairing,
       })
+      const locks = await pool.connect()
+      try {
+        await locks.query('BEGIN')
+        await locks.query(
+          `SELECT 1 FROM app_accounts a JOIN teachers t ON t.id=a.teacher_id
+           JOIN qr_scan_sessions q ON q.owner_id=a.auth_user_id WHERE q.id=$1 FOR UPDATE OF a,t,q`,
+          [gate.sessionId],
+        )
+        expect(await readProgress(gateCookie)).toEqual({
+          today: 0,
+          yesterday: 0,
+          rank: null,
+          rankedStations: 0,
+        })
+      } finally {
+        await locks.query('ROLLBACK')
+        locks.release()
+      }
       const scanStation = (
         cookie: string,
         sequence = 1,
@@ -802,6 +839,18 @@ parity(
       ])
       expect(approvals.map(({ approved }) => approved).sort()).toEqual([0, 1])
       expect(await attendanceDates([today])).toEqual([{ date: today, status: 'present' }])
+      expect(await readProgress(hallCookie)).toEqual({
+        today: 1,
+        yesterday: 0,
+        rank: 1,
+        rankedStations: 1,
+      })
+      expect(await readProgress(gateCookie)).toEqual({
+        today: 0,
+        yesterday: 0,
+        rank: null,
+        rankedStations: 1,
+      })
 
       const gateLink = await updateGate({ action: 'get_link' })
       expect(gateLink.status).toBe(200)
@@ -833,6 +882,7 @@ parity(
       const linkStatus = (cookie: string) => fetch(`${stationBase}/status`, { headers: { cookie } })
       expect((await linkStatus(gateCookie)).status).toBe(410)
       expect((await linkStatus(firstLinkCookie)).status).toBe(410)
+      expect((await fetch(progressUrl, { headers: { cookie: gateCookie } })).status).toBe(410)
       expect(await (await linkStatus(secondLinkCookie)).json()).toMatchObject({
         enabled: false,
         pairingId: secondLinkPairing,
@@ -987,6 +1037,49 @@ parity(
       expect(await attendanceDates(bulkDates)).toEqual(
         bulkDates.slice(0, 2).map((date) => ({ date, status: 'present' })),
       )
+
+      const [rivalOne, rivalTwo, otherCourse] = Array.from({ length: 3 }, uuid)
+      await pool.query(
+        `INSERT INTO qr_scan_sessions (id,owner_id,auth_session_id,course_id,session_date,mode,expires_at,enabled)
+         SELECT fixture.id,q.owner_id,q.auth_session_id,fixture.course_id,q.session_date,'mounted',q.expires_at,false
+         FROM qr_scan_sessions q CROSS JOIN unnest($1::uuid[],$2::uuid[]) AS fixture(id,course_id)
+         WHERE q.id=$3`,
+        [
+          [rivalOne, rivalTwo, otherCourse],
+          [publicCourseId, publicCourseId, courseIds[0]],
+          hall.sessionId,
+        ],
+      )
+      const seedProgressApprovals = (stations: string[], date: string, learners: string[]) =>
+        pool.query(
+          `WITH pending AS (
+             INSERT INTO qr_station_activity (station_id,session_date,kind,student_id)
+             SELECT station,$2,'pending',learner FROM unnest($1::uuid[]) AS station
+             CROSS JOIN unnest($3::uuid[]) AS learner
+             RETURNING sequence,station_id,session_date,student_id
+           )
+           INSERT INTO qr_station_activity (station_id,session_date,kind,student_id,review_of)
+           SELECT station_id,session_date,'approved',student_id,sequence FROM pending`,
+          [stations, date, learners],
+        )
+      await seedProgressApprovals([rivalOne, rivalTwo, otherCourse, gate.sessionId], today, [
+        studentId,
+        historicalId,
+      ])
+      await seedProgressApprovals([hall.sessionId], yesterday, [studentId])
+      expect(await readProgress(hallCookie)).toEqual({
+        today: 1,
+        yesterday: 1,
+        rank: 3,
+        rankedStations: 3,
+      })
+      await seedProgressApprovals([hall.sessionId], today, [historicalId])
+      expect(await readProgress(hallCookie)).toEqual({
+        today: 2,
+        yesterday: 1,
+        rank: 1,
+        rankedStations: 3,
+      })
       await pool.query(
         "DELETE FROM events WHERE enrollment_id=$1 AND payload->>'date'=ANY($2::text[])",
         [publicEnrollmentId, [today, ...bulkDates]],
