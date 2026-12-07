@@ -4091,3 +4091,5 @@ The new check failed on both portrait languages before the fix. Afterward, 40 sy
 At 10:14, after updating to main `448ead9`, `bun run verify` passed with 170 tests and 19 skipped integrations. Eight focused browser checks and all 14 offline attendance search checks passed. The offline coverage and dependency audits passed.
 
 Merged the rollout documentation from main `2508536`, preserving both work-log entries and their journey checks.
+
+At 10:27, reproduced the CI failure in Linux Chromium. Clearing the Arabic search put the first roster row on screen, but the test required a Latin-name row farther down to fit entirely in the viewport. The desktop, portrait and landscape tests now check the first row in the restored order. Six browser checks and four offline checks passed in Linux with synthetic records.

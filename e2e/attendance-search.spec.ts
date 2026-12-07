@@ -183,6 +183,7 @@ for (const language of ['en', 'ar']) {
 
       const offline = await offlineCheckpoint(page)
       const search = page.getByRole('searchbox', { name: searchLabel })
+      const matches = page.getByRole('group', { name: groupLabel })
       const heading = page.getByRole('heading', { level: 1 })
       await expect(search).toBeVisible()
       await expect(heading).toHaveText('Synthetic course')
@@ -281,7 +282,8 @@ for (const language of ['en', 'ar']) {
       await page.keyboard.press('ControlOrMeta+a')
       await page.keyboard.press('Backspace')
       await expect(search).toBeEmpty()
-      await expect(attendance('Participant 0')).toBeInViewport({ ratio: 1 })
+      await expect(matches).toHaveCount(roster.length)
+      await expect(matches.first()).toBeInViewport({ ratio: 1 })
       await expect(search).toBeFocused()
 
       await search.pressSequentially(term)
@@ -289,7 +291,6 @@ for (const language of ['en', 'ar']) {
       await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
       await expect(attendance(names[0])).toHaveCount(0)
       await expect(attendance(names[2])).toHaveCount(0)
-      const matches = page.getByRole('group', { name: groupLabel })
       await expect(matches).toHaveCount(2)
       await expect(matches.first()).toHaveAttribute('aria-label', `${groupLabel} ${names[1]}`)
 

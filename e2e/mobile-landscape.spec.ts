@@ -263,7 +263,10 @@ for (const language of ['en', 'ar'] as const) {
       await capture(page, testInfo, `attendance-search-${language}`)
       await page.getByRole('button', { name: ar ? 'مسح البحث' : 'Clear search' }).tap()
       await expect(search).toBeEmpty()
-      await expect(firstMatch).toBeInViewport({ ratio: 1 })
+      await expect(page.locator('.attendance-session tbody tr').first()).toBeInViewport({
+        ratio: 1,
+      })
+      await expect(search).toBeFocused()
 
       const row = page.getByRole('row').filter({ hasText: 'Omar' })
       const absent = row.getByRole('button', { name: ar ? 'غائب' : 'absent', exact: true })
