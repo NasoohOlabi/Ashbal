@@ -130,6 +130,7 @@ pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
         )
         .route("/attendance-station/pair", post(pair))
         .route("/attendance-station/status", get(station_status))
+        .route("/attendance-station/progress", get(station_progress))
         .route("/attendance-station/scan", post(station_scan))
         .with_state(QrState {
             pool,
@@ -229,8 +230,8 @@ fn station(headers: &HeaderMap) -> Result<String, StatusCode> {
     Ok(oauth::hash(value.as_bytes()))
 }
 
-async fn grant(tx: &Transaction<'_>, owner: &str) -> Result<Grant, StatusCode> {
-    let mut grant = access::load(tx, owner)
+async fn grant(tx: &Transaction<'_>, owner: &str, lock: bool) -> Result<Grant, StatusCode> {
+    let mut grant = access::load_with_lock(tx, owner, lock)
         .await
         .map_err(unavailable)?
         .filter(|g| !g.is_student() && g.can_read() && g.can_write() && !g.requires_setup())
@@ -402,7 +403,7 @@ async fn list_stations(state: &QrState, input: StationList, headers: &HeaderMap)
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
     let auth_id = browser_session(&tx, &owner, &token).await?;
-    grant(&tx, &owner).await?;
+    grant(&tx, &owner, true).await?;
     let sql = format!(
         "SELECT {STATION_PROJECTION}, ({ACTIVE_WINDOW} AND {PARENT_ALIVE}) AS active_window
          FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
@@ -444,7 +445,7 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
     let tx = db.transaction().await.map_err(unavailable)?;
     let auth_id = browser_session(&tx, &owner, &token).await?;
     // The grant locks the staff account so concurrent creation shares one station limit.
-    let grant = grant(&tx, &owner).await?;
+    let grant = grant(&tx, &owner, true).await?;
     if mounted {
         let count: i64 = tx
             .query_one(
@@ -525,6 +526,7 @@ enum Credential {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Access {
     Read,
+    Progress,
     Scan,
     Update,
     End,
@@ -586,7 +588,7 @@ async fn authorize(
     } else {
         None
     };
-    let grant = grant(tx, &owner).await?;
+    let grant = grant(tx, &owner, access != Access::Progress).await?;
     let lock = matches!(
         access,
         Access::Scan | Access::Update | Access::End | Access::Review
@@ -642,6 +644,64 @@ async fn read_status(state: &QrState, key: Credential) -> Reply {
     );
     tx.commit().await.map_err(unavailable)?;
     Ok((value, None))
+}
+
+async fn station_progress(State(state): State<QrState>, req: Request) -> Response {
+    respond(
+        async move {
+            let key = Credential::station(&req)?;
+            let mut db = state.pool.get().await.map_err(unavailable)?;
+            let tx = db
+                .build_transaction()
+                .read_only(true)
+                .start()
+                .await
+                .map_err(unavailable)?;
+            let (station, _, _) = authorize(&tx, &key, Access::Progress).await?;
+            let id: String = station.get("session_id");
+            let digest: String = station.get("cookie_hash");
+            let progress = tx
+                .query_opt(
+                    r#"WITH paired AS (
+                         SELECT q.id, q.course_id
+                         FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
+                         WHERE q.id=$1::text::uuid AND q.cookie_hash=$2 AND NOT q.ended AND c.open
+                       ), day AS (
+                         SELECT (statement_timestamp() AT TIME ZONE 'Asia/Damascus')::date AS today
+                       ), totals AS (
+                         SELECT q.id,
+                           count(*) FILTER (WHERE a.session_date=day.today) AS today,
+                           count(*) FILTER (WHERE a.session_date=day.today-1) AS yesterday
+                         FROM paired
+                         JOIN qr_scan_sessions q ON q.course_id=paired.course_id
+                           AND q.mode='mounted' AND NOT q.ended
+                         CROSS JOIN day
+                         LEFT JOIN qr_station_activity a ON a.station_id=q.id AND a.kind='approved'
+                           AND (a.session_date=day.today OR (q.id=paired.id AND a.session_date=day.today-1))
+                         GROUP BY q.id
+                       ), ranked AS (
+                         SELECT id, today, yesterday,
+                           CASE WHEN today>0 THEN rank() OVER (ORDER BY today DESC) END AS rank,
+                           count(*) FILTER (WHERE today>0) OVER () AS ranked_stations
+                         FROM totals
+                       )
+                       SELECT today, yesterday, rank, ranked_stations FROM ranked JOIN paired USING (id)"#,
+                    &[&id, &digest],
+                )
+                .await
+                .map_err(unavailable)?
+                .ok_or(StatusCode::GONE)?;
+            let value = json!({
+                "today": progress.get::<_, i64>("today"),
+                "yesterday": progress.get::<_, i64>("yesterday"),
+                "rank": progress.get::<_, Option<i64>>("rank"),
+                "rankedStations": progress.get::<_, i64>("ranked_stations"),
+            });
+            tx.commit().await.map_err(unavailable)?;
+            Ok((value, None))
+        }
+        .await,
+    )
 }
 
 async fn record_activity(
@@ -920,7 +980,7 @@ async fn pair_station(state: &QrState, req: Request) -> Reply {
         "q.pair_hash=$1 AND q.pair_expires_at>clock_timestamp() AND q.mode='mounted'"
     };
     let candidate = session(&tx, selector, &hash, false).await?;
-    grant(&tx, candidate.get("owner_id")).await?;
+    grant(&tx, candidate.get("owner_id"), true).await?;
     let row = session(&tx, selector, &hash, true).await?;
     if row.get::<_, bool>("ended")
         || !row.get::<_, bool>("course_open")

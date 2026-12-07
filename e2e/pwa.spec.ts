@@ -650,3 +650,111 @@ test(
     await expect(page.locator('.install-strip')).toHaveCount(0)
   },
 )
+
+test.describe('attendance station installation', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/attendance-station/status', (route) =>
+      route.fulfill({
+        json: {
+          pairingId: 'A'.repeat(43),
+          courseName: 'Synthetic station course',
+          date: '2099-01-01',
+          expiresAt: '2099-01-01T12:00:00Z',
+          nextSequence: 1,
+          enabled: true,
+        },
+      }),
+    )
+  })
+
+  test('selects and installs the station manifest independently of the notebook', async ({
+    page,
+    context,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'getInstalledRelatedApps', {
+        value: () => {
+          document.documentElement.dataset.lookupManifest =
+            document.querySelector<HTMLLinkElement>('link[rel=manifest]')?.href
+          const id = sessionStorage.getItem('synthetic-installed-app') ?? '/'
+          return Promise.resolve([{ platform: 'webapp', id: new URL(id, location.href).href }])
+        },
+      })
+      Object.defineProperty(navigator, 'install', {
+        value: () => {
+          document.documentElement.dataset.installActivation = String(
+            navigator.userActivation.isActive,
+          )
+          return Promise.resolve({})
+        },
+      })
+    })
+    await page.goto('/attendance-station')
+    const stationUrl = page.url()
+    const manifestUrl = new URL('/station.webmanifest', stationUrl).href
+    await expect(page.getByText('Synthetic station course')).toBeVisible()
+    await expect(page.getByText('Open the station from your home screen.')).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-lookup-manifest', manifestUrl)
+    const cdp = await context.newCDPSession(page)
+    const manifest = await cdp.send('Page.getAppManifest')
+    await cdp.detach()
+    expect(manifest.errors).toEqual([])
+    expect(manifest.url).toBe(manifestUrl)
+    expect(manifest.manifest).toMatchObject({
+      id: stationUrl,
+      scope: stationUrl,
+      startUrl: stationUrl,
+      display: expect.stringMatching(/^k?standalone$/i),
+      icons: expect.arrayContaining([
+        expect.objectContaining({ url: new URL('/pwa-192.png', manifestUrl).href }),
+      ]),
+    })
+    await page.getByRole('button', { name: 'Install station' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-install-activation', 'true')
+    await expect(page.locator('.install-station').getByRole('status')).toContainText(
+      'installed or opened',
+    )
+
+    await page.evaluate(() => sessionStorage.setItem('synthetic-installed-app', location.pathname))
+    await page.reload()
+    await expect(page.getByText('Synthetic station course')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Install station' })).toHaveCount(0)
+    await page.goto('/')
+    await expect(page.locator('link[rel=manifest]')).toHaveAttribute(
+      'href',
+      './manifest.webmanifest',
+    )
+    await expect(
+      page.getByRole('button', { name: 'Install Al-Bouti Mosque Youth Course' }),
+    ).toBeVisible()
+  })
+
+  test('gives home-screen guidance on iPhone and hides install when opened standalone', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'install', { value: undefined })
+      Object.defineProperty(navigator, 'platform', { value: 'MacIntel' })
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+      Object.defineProperty(navigator, 'standalone', {
+        value: sessionStorage.getItem('synthetic-standalone') === 'true',
+      })
+      // iOS uses the Share menu, so it never supplies a deferred prompt.
+      window.addEventListener('beforeinstallprompt', (event) => event.stopImmediatePropagation())
+    })
+    await page.goto('/attendance-station')
+    await page.getByRole('button', { name: 'Install station' }).click()
+    const help = page.locator('.install-station')
+    await expect(help).toContainText(
+      'Open this page in Safari. Tap Share, then Add to Home Screen.',
+    )
+    await expect(help).toContainText('ask the person who sent you the station link for help')
+    await page.getByRole('button', { name: 'العربية', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'تثبيت المحطة' })).toBeVisible()
+    await expect(help).toContainText('في سفاري')
+    await page.evaluate(() => sessionStorage.setItem('synthetic-standalone', 'true'))
+    await page.reload()
+    await expect(page.getByText('Synthetic station course')).toBeVisible()
+    await expect(help).toHaveCount(0)
+  })
+})

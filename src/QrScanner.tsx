@@ -16,9 +16,12 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
+import { InstallApp } from './InstallApp'
 import { QrCamera } from './QrCamera'
 import { QrStationList } from './QrStationList'
+import { QrStationProgress } from './QrStationProgress'
 import { accountFetch } from './accountRequest'
+import { isStandalone } from './installPrompt'
 import type { StationConnection } from './qrStationCredentials'
 import { useQrStationQueue } from './qrStationQueue'
 import { useLanguage } from './useLanguage'
@@ -517,15 +520,18 @@ function Scanner({
       <main id="main-content" className="qr-scanner qr-station" dir={ar ? 'rtl' : 'ltr'}>
         <header className="qr-station-header">
           <h1>{ar ? 'الحضور الذاتي' : 'Self check-in'}</h1>
-          {!cameraActive && (
-            <button
-              type="button"
-              lang={ar ? 'en' : 'ar'}
-              onClick={() => setLanguage(ar ? 'en' : 'ar')}
-            >
-              {ar ? 'English' : 'العربية'}
-            </button>
-          )}
+          <div className="ms-auto flex items-center gap-2">
+            {!cameraActive && (
+              <button
+                type="button"
+                lang={ar ? 'en' : 'ar'}
+                onClick={() => setLanguage(ar ? 'en' : 'ar')}
+              >
+                {ar ? 'English' : 'العربية'}
+              </button>
+            )}
+            {mountedInfo && <QrStationProgress key={mountedInfo.pairingId} ar={ar} />}
+          </div>
         </header>
         <div className="qr-station-layout">
           <div className="qr-station-view">
@@ -547,7 +553,13 @@ function Scanner({
                 <h2>{ar ? 'الكاميرا متوقفة' : 'Camera off'}</h2>
                 {!info && !magicCode && (
                   <p>
-                    {ar ? 'اربط الجهاز لتشغيل الكاميرا.' : 'Pair this device to enable the camera.'}
+                    {isStandalone()
+                      ? ar
+                        ? 'اطلب المساعدة ممن أرسل إليك رابط المحطة.'
+                        : 'Ask the person who sent you the station link for help.'
+                      : ar
+                        ? 'اربط الجهاز لتشغيل الكاميرا.'
+                        : 'Pair this device to enable the camera.'}
                   </p>
                 )}
                 <div className="qr-station-viewfinder" aria-hidden="true">
@@ -685,6 +697,7 @@ function Scanner({
                 )}
               </>
             )}
+            {info && !cameraActive && <InstallApp station />}
           </div>
         </div>
       </main>
