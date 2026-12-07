@@ -4073,3 +4073,11 @@ The release browser run passed 466 cases. The offline run passed 160 cases and r
 After merging main `9cdaae2`, `bun run verify` and the offline coverage audit passed again. All 50 focused browser cases passed with the station progress panel and installation controls included. The report and screenshots are under `.artifacts/verification/unified-qr-scanner-current-main`.
 
 At 08:48 Asia/Damascus, the delivery update added the check, help and failure outcomes to journey J32, linked the existing executable checks, and recorded the physical camera and live attendance limits.
+
+## 2026-12-07 08:58 Asia/Damascus (UTC+03:00) - Return to the top of attendance search results
+
+The owner reported that changing the name search after scrolling down the attendance roster left the page at the old scroll position. Editing or clearing the query now aligns the search and results at the top and keeps focus in the input.
+
+The new check failed on both portrait languages before the fix. Afterward, 40 synthetic Playwright checks passed across desktop, 320px portrait and 800 × 360 Android landscape, including English and Arabic search and profile return. The release run passed 476 browser checks before it was interrupted during the offline suite. The browser checks use an emulated keyboard and synthetic sign-in.
+
+At 10:14, after updating to main `448ead9`, `bun run verify` passed with 170 tests and 19 skipped integrations. Eight focused browser checks and all 14 offline attendance search checks passed. The offline coverage and dependency audits passed.
