@@ -4061,3 +4061,11 @@ The owner asked for an encouragement dashboard for station managers and a simple
 The paired scanner offers **Install station** with localized browser help. Its separate app identity opens directly to the scanner from the home screen. The notebook keeps its own installation. Native install dialogs, home-screen launch, and pairing behavior on physical devices require separate verification.
 
 `bun run verify` passed with 170 tests and 19 skipped integrations. The Halaqa suite passed 90 Chromium browser cases, and a focused replay passed eight desktop, 320px portrait and Android landscape cases after the Safari-compatible request timeout change. A real paired-device HTTP check against migrated disposable PostgreSQL 17 verified the totals, ties, date and course scope, revocation, and reads while station and authorization rows were locked. The full parity suite timed out locally during its existing auth and startup steps with the Windows debug binary. The offline coverage audit and dependency audit passed.
+
+## 2026-12-07 08:54 Asia/Damascus (UTC+03:00) - Configure zero-downtime web deployments
+
+The owner asked for zero-downtime website deploys. Set the production `albouti` service to overlap deployments for 20 seconds and allow 30 seconds between SIGTERM and SIGKILL. Railway readback confirmed both values, the database-backed `/health` check with a 300-second timeout, and the `main` trigger with Wait for CI enabled. [Deployment settings](railway-setup.md#deployment)
+
+Railway deployed CI-verified `main` at `9cdaae2632e988d00d6605822d6a49b553156ee4` as `adf64d0d-3f82-4e2f-a9c7-aac7855b4839`. Its effective deployment settings matched the service readback, and the previous deployment was removed. Public HTTP probes at roughly half-second intervals recorded 384 successful homepage requests and 384 successful health requests across the rollout. After retirement, `/health` returned `{"ok":true}` and the homepage's JavaScript entry returned HTTP 200. This rollout reused the same application revision and sampled from one network location. Authenticated requests and Socket.IO reconnects were outside the live check.
+
+`bun run verify` passed with 170 tests and 19 optional integration skips. `bun run security:audit` passed.
