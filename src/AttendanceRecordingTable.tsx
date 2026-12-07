@@ -2,6 +2,7 @@ import { Button } from '@base-ui/react/button'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Fragment, useId, useState } from 'react'
 import { attendanceScopeKey, statuses, type Attendance } from '../shared/ledger'
+import { medianRecordingMinute } from '../shared/summaryAnalytics'
 import { useLanguage } from './useLanguage'
 import './AttendanceRecordingTable.css'
 
@@ -110,6 +111,9 @@ export function AttendanceRecordingTable({
 
   const unknown = ar ? 'طالب غير معروف' : 'Unknown student'
   const { rows, totals, omitted } = recordingWindows(selected.entries)
+  const maxWindowCount = rows.reduce((max, row) => Math.max(max, row.count), 1)
+  const median = medianRecordingMinute(selected.entries)
+  const medianTime = median === null ? null : damascusStamp(median).time
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
   const storedPage = session.date === selectedDate ? session.page : 0
   const currentPage = Math.min(storedPage, pageCount - 1)
@@ -131,7 +135,17 @@ export function AttendanceRecordingTable({
           <h3 id={titleId} className="font-semibold">
             {ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time'}
           </h3>
-          <p className="recording-table-zone">{ar ? 'بتوقيت دمشق' : 'Damascus time'}</p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="recording-table-zone">{ar ? 'بتوقيت دمشق' : 'Damascus time'}</p>
+            {medianTime && (
+              <span className="recording-table-median">
+                {ar ? 'الوسيط' : 'Median'}{' '}
+                <time dateTime={medianTime} dir="ltr">
+                  {medianTime}
+                </time>
+              </span>
+            )}
+          </div>
         </div>
         <label className="recording-table-day">
           {ar ? 'يوم الجلسة' : 'Session day'}
@@ -148,7 +162,7 @@ export function AttendanceRecordingTable({
         <>
           <ul className="recording-table-legend">
             {statuses.map((status) => (
-              <li key={status}>
+              <li key={status} className={totals[status] === 0 ? 'opacity-45' : undefined}>
                 <span className={`recording-table-swatch recording-table-${status}`} />
                 <span>{t(status)}</span>
                 <span className="tabular-nums">{totals[status]}</span>
@@ -229,7 +243,14 @@ export function AttendanceRecordingTable({
                               : 'recording-window-count'
                           }
                         >
-                          {row.count}
+                          <span className="recording-window-arrival">
+                            <span
+                              className="recording-window-arrival-fill"
+                              aria-hidden="true"
+                              style={{ inlineSize: `${(row.count / maxWindowCount) * 100}%` }}
+                            />
+                            <span className="relative">{row.count}</span>
+                          </span>
                         </td>
                       </tr>
                       {open && (

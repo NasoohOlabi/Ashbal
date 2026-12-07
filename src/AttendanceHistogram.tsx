@@ -1,3 +1,4 @@
+import { Button } from '@base-ui/react/button'
 import { useId } from 'react'
 import {
   attendanceHistogramTicks,
@@ -6,7 +7,15 @@ import {
 import { useLanguage } from './useLanguage'
 import './AttendanceHistogram.css'
 
-export function AttendanceHistogram({ buckets }: { buckets: AttendanceHistogramBucket[] }) {
+export function AttendanceHistogram({
+  buckets,
+  selectedDays,
+  onSelectDays,
+}: {
+  buckets: AttendanceHistogramBucket[]
+  selectedDays?: number | null
+  onSelectDays?: (days: number | null) => void
+}) {
   const { language } = useLanguage()
   const titleId = useId()
   const studentsLabelId = useId()
@@ -14,24 +23,24 @@ export function AttendanceHistogram({ buckets }: { buckets: AttendanceHistogramB
   if (!buckets.length) return null
 
   const ar = language === 'ar'
-  const ticks = attendanceHistogramTicks(buckets)
+  const sorted = [...buckets].sort((a, b) => b.days - a.days)
+  const maxDays = sorted[0].days
+  const ticks = attendanceHistogramTicks(sorted)
   const max = ticks[ticks.length - 1]
   const percentage = (count: number) => `${(count / max) * 100}%`
 
   return (
     <section aria-labelledby={titleId} className="min-w-0" dir={ar ? 'rtl' : 'ltr'}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h3 id={titleId} className="font-semibold">
-          {ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present'}
-        </h3>
-        <p id={studentsLabelId} className="attendance-histogram-axis text-sm">
+      <h3 id={titleId} className="font-semibold">
+        {ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present'}
+      </h3>
+      <div className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-start">
+        <p id={studentsLabelId} className="attendance-histogram-axis col-span-2 text-sm">
           {ar ? 'الطلاب' : 'Students'}
         </p>
-      </div>
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start">
         <div
           aria-hidden="true"
-          className="attendance-histogram-axis mt-5 grid h-32 pe-2 text-end text-xs tabular-nums"
+          className="attendance-histogram-axis mt-5 grid h-32 pe-2 text-start text-xs tabular-nums"
         >
           {ticks.map((tick) => (
             <span
@@ -60,31 +69,49 @@ export function AttendanceHistogram({ buckets }: { buckets: AttendanceHistogramB
               ))}
             </div>
             <ol className="relative flex text-center text-xs tabular-nums" role="list">
-              {buckets.map(({ days, students }) => (
-                <li
-                  key={days}
-                  className="min-w-7 flex-1"
-                  aria-label={
-                    ar
-                      ? `أيام الحضور: ${days}، عدد الطلاب: ${students}`
-                      : `Days present: ${days}, students: ${students}`
-                  }
-                >
-                  <div aria-hidden="true" className="flex h-32 items-end justify-center">
-                    <div
-                      className="attendance-histogram-bar relative w-7 max-w-[65%] rounded-t-sm"
-                      style={{ height: percentage(students) }}
+              {sorted.map(({ days, students }) => {
+                const label = ar
+                  ? `أيام الحضور: ${days}، عدد الطلاب: ${students}`
+                  : `Days present: ${days}, students: ${students}`
+                const ratio = days / maxDays
+                const tier = ratio <= 1 / 3 ? 'low' : ratio <= 2 / 3 ? 'mid' : 'high'
+                const selected = days === selectedDays
+                const select = students > 0 ? onSelectDays : undefined
+                const Control = select ? Button : 'div'
+                return (
+                  <li
+                    key={days}
+                    className={select ? 'min-w-11 flex-1' : 'min-w-7 flex-1'}
+                    aria-label={label}
+                  >
+                    <Control
+                      {...(select && {
+                        type: 'button',
+                        'aria-label': label,
+                        title: label,
+                        'aria-pressed': selected,
+                        onClick: () => select(selected ? null : days),
+                      })}
+                      className="attendance-histogram-target block w-full"
                     >
-                      <span className="absolute inset-x-0 bottom-full flex justify-center pb-0.5 font-semibold">
-                        {students}
+                      <span aria-hidden="true" className="flex h-32 items-end justify-center">
+                        <span
+                          className="attendance-histogram-bar relative w-7 max-w-[65%] rounded-t-sm"
+                          data-tier={tier}
+                          style={{ height: percentage(students) }}
+                        >
+                          <span className="absolute inset-x-0 bottom-full flex justify-center pb-0.5 font-semibold">
+                            {students}
+                          </span>
+                        </span>
                       </span>
-                    </div>
-                  </div>
-                  <div aria-hidden="true" className="attendance-histogram-axis pt-2">
-                    {days}
-                  </div>
-                </li>
-              ))}
+                      <span aria-hidden="true" className="attendance-histogram-axis block pt-2">
+                        {days}
+                      </span>
+                    </Control>
+                  </li>
+                )
+              })}
             </ol>
           </div>
         </div>

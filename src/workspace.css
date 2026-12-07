@@ -1568,3 +1568,55 @@
     justify-content: start;
   }
 }
+
+.summary-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--dark-border, #d5d0b8);
+  border-radius: 999px;
+  background: var(--dark-card, #fff);
+  color: var(--dark-text, #43472d);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.summary-filter-chip:is(:hover, [aria-pressed='true'], .summary-filter-chip-active) {
+  border-color: var(--dark-control-border, #8a855d);
+  background: var(--dark-active, #f1efdf);
+}
+
+.summary-student-group {
+  display: block;
+  color: var(--dark-muted, #626552);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.summary-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-cell-zero {
+  color: var(--dark-muted, #64748b);
+}
+
+.summary-cell-present {
+  color: var(--dark-present, #23603a);
+  font-weight: 600;
+}
+
+.summary-cell-absent {
+  color: var(--dark-absent, #9f3434);
+  font-weight: 600;
+}
+
+.summary-cell-excused {
+  color: var(--dark-excused, #844b17);
+  font-weight: 600;
+}

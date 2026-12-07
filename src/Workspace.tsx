@@ -4,6 +4,7 @@ import { QrScanner } from './QrScanner'
 import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { Button } from '@base-ui/react/button'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Toggle } from '@base-ui/react/toggle'
 import { GroupedRoster } from './GroupedRoster'
@@ -67,6 +68,7 @@ import {
 } from './queryState'
 import { AttendanceChartExport } from './AttendanceChartExport'
 import { SummaryInsights } from './SummaryInsights'
+import { SummaryKpiStrip } from './SummaryKpiStrip'
 import { attendanceHistogram } from '../shared/attendanceHistogram'
 import type { NotebookSummary } from './notebookSummary'
 import { courseAttendance } from '../shared/courseGrading'
@@ -93,6 +95,8 @@ import { ProfileSettings } from './ProfileSettings'
 import { Points } from './Points'
 import {
   teacherStudentUpdateSchema,
+  type Course,
+  type Enrollment,
   type NeonAccount,
   type NeonRosterStudent,
   type NeonTeacher,
@@ -1176,6 +1180,9 @@ function Notebook({
                 students={projected.students}
                 projected={projected}
                 summary={ledger.focus?.kind === 'summary' ? ledger.focus.summary : undefined}
+                course={selectedCourse}
+                enrollments={selectedCourse ? selectedEnrollments : []}
+                onOpenStudent={openStudent}
                 userId={userId}
                 dawn={selectedCourse?.name === dawnCourseName}
                 scope={
@@ -2820,6 +2827,9 @@ function Summary({
   students,
   projected,
   summary,
+  course,
+  enrollments,
+  onOpenStudent,
   scope,
   userId,
   dawn,
@@ -2827,11 +2837,17 @@ function Summary({
   students: Student[]
   projected: Projection
   summary?: NotebookSummary
+  course: Course | undefined
+  enrollments: Enrollment[]
+  onOpenStudent: (studentId: string, trigger: HTMLElement) => void
   scope: string
   userId: string
   dawn: boolean
 }) {
   const { t, language } = useLanguage()
+  const ar = language === 'ar'
+  const [presentOnly, setPresentOnly] = useState(false)
+  const [selectedDaysBucket, setSelectedDaysBucket] = useState<number | null>(null)
   const totals = new Map(
     students.map((student) => [student.studentId, { present: 0, absent: 0, excused: 0, notes: 0 }]),
   )
@@ -2864,28 +2880,49 @@ function Summary({
     const counts = totals.get(value.studentId)
     if (counts) counts.notes++
   }
-  const summaryTable = useDataTable('summary', students, [
+  const count = (student: Student, column: Status | 'notes') =>
+    totals.get(student.studentId)?.[column] ?? 0
+  const orderedStudents = [...students].sort(
+    (a, b) =>
+      count(b, 'present') - count(a, 'present') ||
+      count(b, 'absent') - count(a, 'absent') ||
+      count(b, 'excused') - count(a, 'excused') ||
+      count(b, 'notes') - count(a, 'notes') ||
+      studentDisplayName(a).localeCompare(studentDisplayName(b), language),
+  )
+  const showPresenceFilter =
+    students.some((student) => count(student, 'present') > 0) &&
+    students.some((student) => count(student, 'present') === 0)
+  const summaryTable = useDataTable('summary', orderedStudents, [
     { id: 'student', label: t('Student'), value: studentDisplayName },
     ...statuses.map((status) => ({
       id: status,
       label: t(status),
-      value: (student: Student) => totals.get(student.studentId)?.[status] ?? 0,
+      value: (student: Student) => count(student, status),
     })),
     {
       id: 'notes',
       label: t('Notes'),
-      value: (student) => totals.get(student.studentId)?.notes ?? 0,
+      value: (student) => count(student, 'notes'),
     },
   ])
+  const visibleRows = summaryTable.rows.filter((student) => {
+    const present = count(student, 'present')
+    return (
+      (!showPresenceFilter || !presentOnly || present > 0) &&
+      (selectedDaysBucket === null || present === selectedDaysBucket)
+    )
+  })
   return (
     <section className="panel @container/overview">
       <TableToolbar
         model={summaryTable}
-        actions={dawn ? <DawnReport userId={userId} ar={language === 'ar'} /> : undefined}
+        actions={dawn ? <DawnReport userId={userId} ar={ar} /> : undefined}
         className="mb-6 @min-[72rem]/overview:mb-4"
       >
         <h1 className="title">{t('Attendance overview')}</h1>
       </TableToolbar>
+      <SummaryKpiStrip students={students} records={records} />
 
       <div className="@min-[72rem]/overview:grid @min-[72rem]/overview:grid-cols-[28rem_minmax(0,1fr)] @min-[72rem]/overview:items-start @min-[72rem]/overview:gap-6">
         <div className="min-w-0">
@@ -2894,34 +2931,96 @@ function Summary({
             students={students}
             records={records}
             histogram={attendanceHistogram(Array.from(totals.values(), ({ present }) => present))}
+            course={course}
+            enrollments={enrollments}
+            selectedDaysBucket={selectedDaysBucket}
+            onSelectDaysBucket={setSelectedDaysBucket}
+            onOpenStudent={onOpenStudent}
           />
         </div>
         <div
-          className="overflow-x-auto"
+          className="mt-3 min-w-0 overflow-x-auto @min-[72rem]/overview:mt-0"
           role="region"
           aria-label={t('Attendance overview')}
           tabIndex={0}
         >
+          {(showPresenceFilter || selectedDaysBucket !== null) && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              {showPresenceFilter && (
+                <>
+                  <Button
+                    className="summary-filter-chip"
+                    aria-pressed={!presentOnly}
+                    onClick={() => setPresentOnly(false)}
+                  >
+                    {ar ? 'الكل' : 'All'}
+                  </Button>
+                  <Button
+                    className="summary-filter-chip"
+                    aria-pressed={presentOnly}
+                    onClick={() => setPresentOnly(true)}
+                  >
+                    {ar ? 'الحاضرون فقط' : 'Present only'}
+                  </Button>
+                </>
+              )}
+              {selectedDaysBucket !== null && (
+                <Button
+                  className="summary-filter-chip summary-filter-chip-active"
+                  onClick={() => setSelectedDaysBucket(null)}
+                  title={ar ? 'إزالة تصفية أيام الحضور' : 'Remove days present filter'}
+                >
+                  {ar
+                    ? `أيام الحضور: ${selectedDaysBucket}`
+                    : `Days present: ${selectedDaysBucket}`}
+                  <X size={16} aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+          )}
           <table className="mobile-record-table role-table summary-table min-w-[42rem] table-fixed text-start text-sm">
             <TableHeader model={summaryTable} />
             <tbody>
-              {summaryTable.rows.map((student) => (
-                <tr key={student.studentId} className="border-t border-slate-100">
-                  <th scope="row" dir="auto" className="record-title p-3 text-start font-medium">
-                    {studentDisplayName(student)}
-                  </th>
-                  {statuses.map((status) => (
-                    <td data-label={t(status)} key={status} className="p-3">
-                      {totals.get(student.studentId)?.[status] ?? 0}
+              {visibleRows.map((student) => {
+                const group = student.groupName || student.group
+                const notes = count(student, 'notes')
+                return (
+                  <tr key={student.studentId} className="border-t border-slate-100">
+                    <th scope="row" className="record-title p-3 text-start font-medium">
+                      <bdi>{studentDisplayName(student)}</bdi>
+                      {group && (
+                        <span className="summary-student-group">
+                          <bdi>{group}</bdi>
+                        </span>
+                      )}
+                    </th>
+                    {statuses.map((status) => {
+                      const value = count(student, status)
+                      return (
+                        <td
+                          data-label={t(status)}
+                          key={status}
+                          className={`p-3 ${value ? `summary-cell-${status}` : 'summary-cell-zero'}`}
+                        >
+                          {value}
+                        </td>
+                      )
+                    })}
+                    <td
+                      data-label={t('Notes')}
+                      className={`p-3${notes ? '' : ' summary-cell-zero'}`}
+                    >
+                      {notes}
                     </td>
-                  ))}
-                  <td data-label={t('Notes')} className="p-3">
-                    {totals.get(student.studentId)?.notes ?? 0}
-                  </td>
-                </tr>
-              ))}
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
+          {visibleRows.length === 0 &&
+            ((showPresenceFilter && presentOnly) || selectedDaysBucket !== null) && (
+              <p className="muted mt-2">{ar ? 'لا يوجد طلاب مطابقون.' : 'No matching students.'}</p>
+            )}
         </div>
       </div>
     </section>

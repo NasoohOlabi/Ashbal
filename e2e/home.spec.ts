@@ -464,9 +464,13 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   const replay = card.getByRole('button', { name: 'Replay attendance journey' })
   await expect(replay).toBeVisible()
   const totals = card.locator('.dawn-journey-count')
+  const gains = card.locator('.dawn-journey-gain')
   const losses = card.locator('.dawn-journey-loss')
   await expect(totals).toHaveText(['7 present', '7 present', '7 present'])
+  await expect(gains).toHaveText(['+3 joined', '+2 joined'])
   await expect(losses).toHaveText(['Lost 2', 'Lost 2'])
+  await expect(card.locator('.dawn-journey-legend li')).toHaveCount(5)
+  await expect(card.locator('.dawn-journey-stats')).toContainText('11')
   const [first, second, gap, secondDate] = await Promise.all([
     totals.nth(0).boundingBox(),
     totals.nth(1).boundingBox(),
@@ -484,6 +488,11 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   await card.screenshot({
     path: `.artifacts/verification/home-journey-final-${testInfo.project.name}.png`,
   })
+  await firstStation.locator('.dawn-journey-station-trigger').click()
+  await expect(firstStation).toHaveAttribute('data-current', 'true')
+  await expect(dots.and(card.locator('[data-stop="0"]'))).toHaveCount(7)
+  await lastStation.locator('.dawn-journey-station-trigger').click()
+  await expect(lastStation).toHaveAttribute('data-current', 'true')
   await replay.click()
   await expect(lastStation).toHaveAttribute('data-open', 'false')
   await card.getByRole('button', { name: 'Stop attendance journey' }).click()
