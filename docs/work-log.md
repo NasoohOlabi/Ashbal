@@ -4062,6 +4062,18 @@ The paired scanner offers **Install station** with localized browser help. Its s
 
 `bun run verify` passed with 170 tests and 19 skipped integrations. The Halaqa suite passed 90 Chromium browser cases, and a focused replay passed eight desktop, 320px portrait and Android landscape cases after the Safari-compatible request timeout change. A real paired-device HTTP check against migrated disposable PostgreSQL 17 verified the totals, ties, date and course scope, revocation, and reads while station and authorization rows were locked. The full parity suite timed out locally during its existing auth and startup steps with the Windows debug binary. The offline coverage audit and dependency audit passed.
 
+## 2026-12-07 07:55 Asia/Damascus (UTC+03:00) - Share the attendance QR camera UI
+
+The owner asked to use the mounted station's preview and green check for staff scanning. Both scanners now render the same camera frame and receipt component. Handheld scans show the check briefly after saving Present or confirming an existing Present mark. The staff status still shows the student name. The station keeps its generic receipts and review workflow.
+
+`bun run verify` passed with 170 JavaScript tests and 19 skipped integrations. The QR and landscape browser run passed 54 cases in English and Arabic across desktop, 320 × 720 portrait and 800 × 360 landscape. After adjusting spacing between the landscape guide and the camera label, all 18 focused preview and confirmation checks passed again. The synthetic screenshots and reports are under `.artifacts/verification/unified-qr-scanner*`.
+
+The release browser run passed 466 cases. The offline run passed 160 cases and reached the 30-second limit in the Chromium course preference case. That case passed on an isolated rerun in 24.5 seconds. The security checks passed. Browser checks used synthetic camera streams and routed API responses. Physical camera and authenticated Railway checks remain pending.
+
+After merging main `9cdaae2`, `bun run verify` and the offline coverage audit passed again. All 50 focused browser cases passed with the station progress panel and installation controls included. The report and screenshots are under `.artifacts/verification/unified-qr-scanner-current-main`.
+
+At 08:48 Asia/Damascus, the delivery update added the check, help and failure outcomes to journey J32, linked the existing executable checks, and recorded the physical camera and live attendance limits.
+
 ## 2026-12-07 08:23 Asia/Damascus (UTC+03:00) - Compact the Students page header
 
 The owner asked to remove the attendance heading row from Students and move the student total to the opposite end of the roster tabs. The total sits beside the roster heading when no course is selected. The Group filter keeps its accessible name and its visible selection.
@@ -4069,3 +4081,5 @@ The owner asked to remove the attendance heading row from Students and move the 
 `bun run verify` passed with 170 tests and 19 skipped integrations. The focused Playwright rerun passed all 12 cases. It verified the selected-scope count, search, grouped navigation, student status filtering and Dashboard on desktop and emulated phones. Synthetic screenshots cover English and Arabic at 1280px, 320px and 800 × 360. The first run passed 98 cases and exposed two stale Dashboard count assertions in the updated roster journey. The rerun checks each count in its own location. These browser runs use synthetic responses and do not verify Railway or physical devices.
 
 At 08:50 Asia/Damascus, two GitHub browser shards exposed the missing heading when a Teacher opens the administrator-only Telegram view. The heading condition now preserves that notebook fallback. All 14 focused browser cases passed, including the denied Telegram path on desktop and phone.
+
+`bun run verify:release` passed on `b67b588`, including 476 online and 161 offline browser cases. All 10 GitHub checks passed. The subsequent merge from `448ead9` preserves the Students change and the upstream QR scanner update.
