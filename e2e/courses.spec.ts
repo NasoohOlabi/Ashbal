@@ -2125,7 +2125,7 @@ test('administrator no-course Students includes the complete inactive register',
   )
   await page.goto('/?page=app&tab=roster')
   const rows = page.locator('.roster-table tbody tr'),
-    count = page.locator('.workspace-count strong')
+    count = page.locator('.roster-count strong')
   const status = page.getByRole('combobox', { name: 'Student status' })
   await expect(status).toHaveValue('active')
   await expect(rows).toHaveCount(1)
@@ -2246,7 +2246,8 @@ test('administrator no-course Students includes the complete inactive register',
   await selectCourse(page, 'All students')
   await expect(rows).toHaveCount(3)
   await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
-  await expect(count).toHaveText('1')
+  await expect(page.locator('.workspace-count strong')).toHaveText('1')
+  await expect(count).toHaveCount(0)
   await page.getByRole('button', { name: 'Students', exact: true }).click()
   await selectCourse(page, 'All students')
   await expect(rows).toHaveCount(3)

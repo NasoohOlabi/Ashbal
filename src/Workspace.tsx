@@ -782,10 +782,10 @@ function Notebook({
         {courseHistory && selectedCourse && (
           <CoursePageHeader course={selectedCourse} ar={language === 'ar'} current="history" />
         )}
-        {!attendancePage && !history && query.view !== 'courses' && query.view !== 'student' && (
+        {tab === 'dashboard' && query.view !== 'courses' && query.view !== 'student' && (
           <WorkspacePageHeader
             title={t('Attendance & notes')}
-            toolbar={tab === 'dashboard' ? scopePicker : undefined}
+            toolbar={scopePicker}
             actions={
               <div className="workspace-count">
                 <strong>{rosterStudentCount}</strong>
@@ -831,7 +831,7 @@ function Notebook({
               />
             </label>
             <label className="max-w-[45%]">
-              {t('Group')}
+              <span className={tab === 'roster' ? 'sr-only' : undefined}>{t('Group')}</span>
               <select
                 value={query.group}
                 onChange={(event) => setQuery({ group: event.target.value })}
@@ -1152,6 +1152,7 @@ function Notebook({
                 searchScope={searchScope}
                 searchReady={searchReady}
                 students={students}
+                studentCount={rosterStudentCount}
                 exportStudents={scopedStudents}
                 selectedCourse={selectedCourse}
                 courseSelected={!!query.course}
@@ -2212,6 +2213,7 @@ function RosterView({
   searchScope,
   searchReady,
   students,
+  studentCount,
   exportStudents,
   selectedCourse,
   courseSelected,
@@ -2232,6 +2234,7 @@ function RosterView({
   refresh: () => Promise<boolean>
   onOpenStudent: (studentId: string, element: HTMLElement) => void
   students: import('../shared/neon').NeonRosterStudent[]
+  studentCount: number
   exportStudents: import('../shared/neon').NeonRosterStudent[]
   selectedCourse: import('../shared/neon').Course | undefined
   courseSelected: boolean
@@ -2359,34 +2362,43 @@ function RosterView({
     learning.select(id)
     onOpenStudent(id, element)
   }
+  const count = (
+    <p className="roster-count whitespace-nowrap text-sm">
+      <strong>{studentCount}</strong> {t('Students')}
+    </p>
+  )
   return (
     <section className="panel">
       {selectedCourse && (
-        <WorkspaceSectionLinks
-          label={ar ? 'عرض الطلاب' : 'Student view'}
-          ar={ar}
-          current={query.rosterView}
-          sections={[
-            {
-              id: 'list',
-              label: ar ? 'الكل' : 'All',
-              href: queryHref({ rosterView: '' }),
-              navigate: () => setQuery({ rosterView: '' }, true),
-            },
-            {
-              id: 'groups',
-              label: ar ? 'حسب المجموعة' : 'By group',
-              href: queryHref({ rosterView: 'groups' }),
-              navigate: () => setQuery({ rosterView: 'groups' }, true),
-            },
-          ]}
-        />
+        <div className="roster-sections flex flex-wrap items-center gap-x-3">
+          <WorkspaceSectionLinks
+            className="grow"
+            label={ar ? 'عرض الطلاب' : 'Student view'}
+            ar={ar}
+            current={query.rosterView}
+            sections={[
+              {
+                id: 'list',
+                label: ar ? 'الكل' : 'All',
+                href: queryHref({ rosterView: '' }),
+                navigate: () => setQuery({ rosterView: '' }, true),
+              },
+              {
+                id: 'groups',
+                label: ar ? 'حسب المجموعة' : 'By group',
+                href: queryHref({ rosterView: 'groups' }),
+                navigate: () => setQuery({ rosterView: 'groups' }, true),
+              },
+            ]}
+          />
+          {count}
+        </div>
       )}
       <TableToolbar
         model={rosterTable}
         className={selectedCourse ? 'mb-3 flex-wrap' : 'mb-3'}
         actions={
-          selectedCourse && (
+          selectedCourse ? (
             <>
               <button
                 ref={exportTrigger}
@@ -2442,10 +2454,12 @@ function RosterView({
                 </p>
               </div>
             </>
+          ) : (
+            count
           )
         }
       >
-        <h2 className="title">{t('Your students')}</h2>
+        <h1 className="title">{t('Your students')}</h1>
       </TableToolbar>
       {selectedCourse?.id === exportErrorCourse && (
         <p role="alert" className="mb-3">

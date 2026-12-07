@@ -4074,6 +4074,16 @@ After merging main `9cdaae2`, `bun run verify` and the offline coverage audit pa
 
 At 08:48 Asia/Damascus, the delivery update added the check, help and failure outcomes to journey J32, linked the existing executable checks, and recorded the physical camera and live attendance limits.
 
+## 2026-12-07 08:23 Asia/Damascus (UTC+03:00) - Compact the Students page header
+
+The owner asked to remove the attendance heading row from Students and move the student total to the opposite end of the roster tabs. The total sits beside the roster heading when no course is selected. The Group filter keeps its accessible name and its visible selection.
+
+`bun run verify` passed with 170 tests and 19 skipped integrations. The focused Playwright rerun passed all 12 cases. It verified the selected-scope count, search, grouped navigation, student status filtering and Dashboard on desktop and emulated phones. Synthetic screenshots cover English and Arabic at 1280px, 320px and 800 × 360. The first run passed 98 cases and exposed two stale Dashboard count assertions in the updated roster journey. The rerun checks each count in its own location. These browser runs use synthetic responses and do not verify Railway or physical devices.
+
+At 08:50 Asia/Damascus, two GitHub browser shards exposed the missing heading when a Teacher opens the administrator-only Telegram view. The heading condition now preserves that notebook fallback. All 14 focused browser cases passed, including the denied Telegram path on desktop and phone.
+
+`bun run verify:release` passed on `b67b588`, including 476 online and 161 offline browser cases. All 10 GitHub checks passed. The subsequent merge from `448ead9` preserves the Students change and the upstream QR scanner update.
+
 ## 2026-12-07 08:54 Asia/Damascus (UTC+03:00) - Configure zero-downtime web deployments
 
 The owner asked for zero-downtime website deploys. Set the production `albouti` service to overlap deployments for 20 seconds and allow 30 seconds between SIGTERM and SIGKILL. Railway readback confirmed both values, the database-backed `/health` check with a 300-second timeout, and the `main` trigger with Wait for CI enabled. [Deployment settings](railway-setup.md#deployment)
