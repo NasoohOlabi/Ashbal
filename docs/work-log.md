@@ -4091,3 +4091,17 @@ The owner asked for zero-downtime website deploys. Set the production `albouti` 
 Railway deployed CI-verified `main` at `9cdaae2632e988d00d6605822d6a49b553156ee4` as `adf64d0d-3f82-4e2f-a9c7-aac7855b4839`. Its effective deployment settings matched the service readback, and the previous deployment was removed. Public HTTP probes at roughly half-second intervals recorded 384 successful homepage requests and 384 successful health requests across the rollout. After retirement, `/health` returned `{"ok":true}` and the homepage's JavaScript entry returned HTTP 200. This rollout reused the same application revision and sampled from one network location. Authenticated requests and Socket.IO reconnects were outside the live check.
 
 `bun run verify` passed with 170 tests and 19 optional integration skips. `bun run security:audit` passed.
+
+## 2026-12-07 08:58 Asia/Damascus (UTC+03:00) - Return to the top of attendance search results
+
+The owner reported that changing the name search after scrolling down the attendance roster left the page at the old scroll position. Editing or clearing the query now aligns the search and results at the top and keeps focus in the input.
+
+The new check failed on both portrait languages before the fix. Afterward, 40 synthetic Playwright checks passed across desktop, 320px portrait and 800 × 360 Android landscape, including English and Arabic search and profile return. The release run passed 476 browser checks before it was interrupted during the offline suite. The browser checks use an emulated keyboard and synthetic sign-in.
+
+At 10:14, after updating to main `448ead9`, `bun run verify` passed with 170 tests and 19 skipped integrations. Eight focused browser checks and all 14 offline attendance search checks passed. The offline coverage and dependency audits passed.
+
+Merged the rollout documentation from main `2508536`, preserving both work-log entries and their journey checks.
+
+At 10:27, reproduced the CI failure in Linux Chromium. Clearing the Arabic search put the first roster row on screen, but the test required a Latin-name row farther down to fit entirely in the viewport. The desktop, portrait and landscape tests now check the first row in the restored order. Six browser checks and four offline checks passed in Linux with synthetic records.
+
+At 10:40, all 10 PR checks had passed. Main `3eca5c8` added a Students count to the landscape journey. The test now compares that count with the synthetic roster it loads. Six focused desktop, portrait and landscape browser checks passed on the combined changes.

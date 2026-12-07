@@ -1841,6 +1841,14 @@ function AttendanceView({
   const [reason, setReason] = useState('')
   const correctionDialog = useRef<HTMLDialogElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
+  const searchStart = useRef<HTMLDivElement>(null)
+  const previousSearch = useRef(query.q)
+  useLayoutEffect(() => {
+    if (previousSearch.current === query.q) return
+    previousSearch.current = query.q
+    // The pinned controls stay visible even when the start of the list is offscreen.
+    searchStart.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
+  }, [query.q])
   function revealAttendanceResults(input: HTMLInputElement) {
     const row = input.closest('.attendance-session-controls')
     const top = row?.getBoundingClientRect().top ?? 0
@@ -2091,6 +2099,7 @@ function AttendanceView({
           {courseName ? <bdi>{courseName}</bdi> : t('Who is here today?')}
         </h1>
       </TableToolbar>
+      <div ref={searchStart} />
       <div className="attendance-session-controls mb-6 mt-2">
         {candidates.length > 0 && (
           <div className="attendance-search">

@@ -204,7 +204,10 @@ for (const language of ['en', 'ar'] as const) {
     `notebook controls and a draft survive Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
-      const { enrollments, events, teacher } = await mockSyntheticNotebook(page)
+      const participants = Array.from({ length: 18 }, (_, index) => `Participant ${index}`)
+      const { enrollments, events, students, teacher } = await mockSyntheticNotebook(page, {
+        names: ['أحمد', 'Omar', ...participants],
+      })
       events[0].receivedAt = new Date(Date.now() + 2 * 86_400_000).toISOString()
       const attendance = events[0].payload
       if (attendance.kind !== 'attendance') throw new Error('Expected synthetic attendance')
@@ -241,7 +244,7 @@ for (const language of ['en', 'ar'] as const) {
       })
       await studentsLink.tap()
       const rosterCount = page.locator('.roster-count')
-      await expect(rosterCount).toHaveText(ar ? '2 الطلاب' : '2 Students')
+      await expect(rosterCount).toHaveText(`${students.length} ${ar ? 'الطلاب' : 'Students'}`)
       await expect(rosterCount).toBeInViewport()
       await expect(page.locator('.workspace-count')).toHaveCount(0)
       const groups = page.getByRole('link', { name: ar ? 'حسب المجموعة' : 'By group' })
@@ -265,6 +268,22 @@ for (const language of ['en', 'ar'] as const) {
       expect(attendBox.y + attendBox.height).toBeGreaterThan(dateBox.y)
       await touchTarget(add)
       await attend.tap()
+
+      const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
+      await search.tap()
+      await page.evaluate(() => window.scrollTo(0, 650))
+      const firstMatch = page.getByRole('button', { name: participants[0], exact: true })
+      await expect(firstMatch).not.toBeInViewport()
+      await page.keyboard.insertText('Participant')
+      await expect(firstMatch).toBeInViewport({ ratio: 1 })
+      await expect(search).toBeFocused()
+      await capture(page, testInfo, `attendance-search-${language}`)
+      await page.getByRole('button', { name: ar ? 'مسح البحث' : 'Clear search' }).tap()
+      await expect(search).toBeEmpty()
+      await expect(page.locator('.attendance-session tbody tr').first()).toBeInViewport({
+        ratio: 1,
+      })
+      await expect(search).toBeFocused()
 
       const row = page.getByRole('row').filter({ hasText: 'Omar' })
       const absent = row.getByRole('button', { name: ar ? 'غائب' : 'absent', exact: true })
