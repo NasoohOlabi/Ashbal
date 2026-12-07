@@ -4053,3 +4053,9 @@ CI exposed the same readiness race in the Arabic phone attendance journey and a 
 Railway rejected the web image for main `b5ded8c` before compilation because its Cargo cache mount IDs lacked the service prefix. Main validation passed, and the previous healthy deployment continued serving traffic. The Dockerfile now caches third-party compilation in a normal layer keyed by the manifests and lockfile. It removes the temporary local outputs before building the actual local crates. The build remains portable and takes all production source from the checked-out commit.
 
 The final paired production-image workload improved 30 of 32 timings, with a largest reduction of 61.1%. Concurrent-read p95 fell from 3,684 to 1,805 ms. The two slower timings were offline preparation at 8 to 90 ms and reconnect delivery at 4,071 to 4,324 ms. None reached the 80% target. The build-layer follow-up shares the benchmarked application source and is delivered through the guarded Railway deployment.
+
+## 2026-12-07 08:23 Asia/Damascus (UTC+03:00) - Compact the Students page header
+
+The owner asked to remove the attendance heading row from Students and move the student total to the opposite end of the roster tabs. The total sits beside the roster heading when no course is selected. The Group filter keeps its accessible name and its visible selection.
+
+`bun run verify` passed with 170 tests and 19 skipped integrations. The focused Playwright rerun passed all 12 cases. It verified the selected-scope count, search, grouped navigation, student status filtering and Dashboard on desktop and emulated phones. Synthetic screenshots cover English and Arabic at 1280px, 320px and 800 × 360. The first run passed 98 cases and exposed two stale Dashboard count assertions in the updated roster journey. The rerun checks each count in its own location. These browser runs use synthetic responses and do not verify Railway or physical devices.

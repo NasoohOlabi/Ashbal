@@ -235,6 +235,23 @@ for (const language of ['en', 'ar'] as const) {
       expect(rail.width).toBeLessThanOrEqual(112)
       expect(ar ? homeBox.x > 400 : homeBox.x < 400).toBe(true)
 
+      const studentsLink = nav.getByRole('button', {
+        name: ar ? 'الطلاب' : 'Students',
+        exact: true,
+      })
+      await studentsLink.tap()
+      const rosterCount = page.locator('.roster-count')
+      await expect(rosterCount).toHaveText(ar ? '2 الطلاب' : '2 Students')
+      await expect(rosterCount).toBeInViewport()
+      await expect(page.locator('.workspace-count')).toHaveCount(0)
+      const groups = page.getByRole('link', { name: ar ? 'حسب المجموعة' : 'By group' })
+      await touchTarget(groups)
+      await capture(page, testInfo, `students-${language}`)
+      await groups.tap()
+      await expect(groups).toHaveAttribute('aria-current', 'page')
+      await expect(rosterCount).toBeInViewport()
+      await home.tap()
+
       const attend = controls.getByRole('button', {
         name: ar ? /متابعة الحضور/ : /Continue attendance/,
       })
