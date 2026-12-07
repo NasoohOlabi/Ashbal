@@ -529,6 +529,7 @@ test(
           fetch('/attendance-station/status'),
           fetch('/attendance-station/pair', { method: 'POST' }),
           fetch('/attendance-station/scan', { method: 'POST' }),
+          fetch('/attendance-station/progress'),
         ].map((request) =>
           request.then(
             () => false,
@@ -537,8 +538,8 @@ test(
         ),
       ),
     )
-    expect(requestsFailed).toEqual([true, true, true])
-    for (const path of ['?page=app', '/status', '/pair', '/scan']) {
+    expect(requestsFailed).toEqual([true, true, true, true])
+    for (const path of ['?page=app', '/status', '/pair', '/scan', '/progress']) {
       await expect(page.goto(`/attendance-station${path}`)).rejects.toThrow()
     }
   },
@@ -604,6 +605,116 @@ mountedTest(
     expect(station.pending.map(({ studentName }) => studentName)).toEqual(['Amal', 'Omar'])
   },
 )
+
+for (const language of ['en', 'ar']) {
+  mountedTest(`shows fresh paired station progress in ${language}`, async ({ page }, testInfo) => {
+    const ar = language === 'ar'
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
+    await page.addInitScript((value) => {
+      localStorage.setItem('halaqa-language-preference', value)
+      localStorage.setItem('halaqa-theme', value === 'ar' ? 'dark' : 'light')
+      // iOS Safari 17.2 supports the installed station without AbortSignal.any.
+      Object.defineProperty(AbortSignal, 'any', { configurable: true, value: undefined })
+    }, language)
+    await page.clock.install({ time: stationTime })
+    await installSyntheticCamera(page, 'missing')
+    let paired = false
+    let enabled = true
+    const status = () => ({ ...stationStatus, pairingId: 'A'.repeat(43), enabled })
+    await page.route('**/attendance-station/status', (route) =>
+      route.fulfill(paired ? { json: status() } : { status: 401, json: {} }),
+    )
+    await page.route('**/attendance-station/pair', (route) => {
+      paired = true
+      return route.fulfill({ json: status() })
+    })
+    await page.route('**/attendance-station/scan', (route) =>
+      route.fulfill({ json: { outcome: 'submitted' } }),
+    )
+    let progressRequests = 0
+    let progress: {
+      today: number
+      yesterday: number
+      rank: number | null
+      rankedStations: number
+    } = { today: 12, yesterday: 8, rank: 1, rankedStations: 3 }
+    await page.route('**/attendance-station/progress', (route) => {
+      expect(route.request().method()).toBe('GET')
+      progressRequests += 1
+      return progressRequests === 1
+        ? route.abort('internetdisconnected')
+        : route.fulfill({ json: progress })
+    })
+
+    await page.goto('/attendance-station')
+    const label = ar ? 'تقدّم المحطة' : 'Station progress'
+    const trigger = page.getByRole('button', { name: label, exact: true })
+    await expect(trigger).toHaveCount(0)
+    await page.getByRole('textbox', { name: ar ? 'رمز الإعداد' : 'Setup code' }).fill('AS3FG5JK72')
+    await page.getByRole('button', { name: ar ? 'ربط الجهاز' : 'Pair device' }).click()
+    await expect(trigger).toHaveAttribute('title', label)
+    expect(await trigger.boundingBox()).toMatchObject({ width: 44, height: 44 })
+    expect(progressRequests).toBe(0)
+
+    await page.locator('body').evaluate((body) => {
+      body.dataset.qrFrame = 'clear'
+    })
+    await page.getByRole('button', { name: ar ? 'تشغيل الكاميرا' : 'Start camera' }).click()
+    const video = page.locator('.qr-camera video')
+    await expect(video).toHaveClass('qr-camera-mirrored')
+    const streamId = () =>
+      video.evaluate((element) => {
+        if (element instanceof HTMLVideoElement && element.srcObject instanceof MediaStream) {
+          return element.srcObject.id
+        }
+      })
+    const stream = await streamId()
+    expect(stream).toBeTruthy()
+
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: label })
+    const close = dialog.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true })
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await dialog.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry' }).click()
+    await expect(dialog.getByText(ar ? 'المركز الأول اليوم' : 'First place today')).toBeVisible()
+    await expect(dialog.getByText(ar ? 'الترتيب ١ من ٣' : 'Rank 1 of 3')).toBeVisible()
+    await expect(dialog.locator('dl')).toHaveText(ar ? 'اليوم١٢أمس٨' : 'Today12Yesterday8')
+    await expect(dialog).toBeInViewport({ ratio: 1 })
+    expect(
+      await dialog.evaluate((element) => element.scrollWidth - element.clientWidth),
+    ).toBeLessThanOrEqual(1)
+    await testInfo.attach(`station-progress-${language}`, {
+      body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+      contentType: 'image/png',
+    })
+
+    const scanned = page.waitForRequest('**/attendance-station/scan')
+    await showCard(page)
+    expect((await scanned).postDataJSON()).toMatchObject({ qr: qrPayload })
+    await close.click()
+    await expect(dialog).toHaveCount(0)
+    expect(await streamId()).toBe(stream)
+
+    enabled = false
+    progress = { today: 1, yesterday: 12, rank: 1, rankedStations: 1 }
+    await page.clock.fastForward(15000)
+    await expect(page.getByText(ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused')).toBeVisible()
+    await trigger.click()
+    await expect(dialog.getByText(ar ? 'الترتيب ١ من ١' : 'Rank 1 of 1')).toBeVisible()
+    await close.click()
+
+    progress = { today: 0, yesterday: 12, rank: null, rankedStations: 2 }
+    await trigger.click()
+    await expect(
+      dialog.getByText(
+        ar
+          ? 'يظهر الترتيب بعد اعتماد أول حضور اليوم.'
+          : 'Your rank appears after your first approval today.',
+      ),
+    ).toBeVisible()
+    expect(progressRequests).toBe(4)
+  })
+}
 
 for (const language of ['en', 'ar']) {
   mountedTest(

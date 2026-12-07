@@ -9,7 +9,15 @@ import './roles.css'
 import './index.css'
 import './theme.css'
 
-initializeInstallPrompt()
+const station = location.pathname === '/attendance-station'
+if (station) {
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel=manifest]')
+  if (manifest) manifest.href = '/station.webmanifest'
+  document.title = 'محطة الحضور'
+  const title = document.querySelector<HTMLMetaElement>('meta[name=apple-mobile-web-app-title]')
+  if (title) title.content = document.title
+}
+initializeInstallPrompt(station ? location.origin + location.pathname : undefined)
 registerPwa()
 
 const root = document.getElementById('root')

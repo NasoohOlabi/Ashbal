@@ -4054,8 +4054,20 @@ Railway rejected the web image for main `b5ded8c` before compilation because its
 
 The final paired production-image workload improved 30 of 32 timings, with a largest reduction of 61.1%. Concurrent-read p95 fell from 3,684 to 1,805 ms. The two slower timings were offline preparation at 8 to 90 ms and reconnect delivery at 4,071 to 4,324 ms. None reached the 80% target. The build-layer follow-up shares the benchmarked application source and is delivered through the guarded Railway deployment.
 
+## 2026-12-07 07:52 Asia/Damascus (UTC+03:00) - Show station progress and encourage installation
+
+The owner asked for an encouragement dashboard for station managers and a simpler way to reopen the scanner. Paired stations can view approved check-ins for today and yesterday by Damascus attendance date and see their rank among stations with approvals in the same course. Ties share a rank. The Rust read uses existing review activity and returns only aggregate values. Neon’s [PostgreSQL performance guidance](https://neon.com/docs/postgresql/query-performance) informed the bounded query. The database and deployment stay on Railway.
+
+The paired scanner offers **Install station** with localized browser help. Its separate app identity opens directly to the scanner from the home screen. The notebook keeps its own installation. Native install dialogs, home-screen launch, and pairing behavior on physical devices require separate verification.
+
+`bun run verify` passed with 170 tests and 19 skipped integrations. The Halaqa suite passed 90 Chromium browser cases, and a focused replay passed eight desktop, 320px portrait and Android landscape cases after the Safari-compatible request timeout change. A real paired-device HTTP check against migrated disposable PostgreSQL 17 verified the totals, ties, date and course scope, revocation, and reads while station and authorization rows were locked. The full parity suite timed out locally during its existing auth and startup steps with the Windows debug binary. The offline coverage audit and dependency audit passed.
+
 ## 2026-12-07 07:55 Asia/Damascus (UTC+03:00) - Share the attendance QR camera UI
 
 The owner asked to use the mounted station's preview and green check for staff scanning. Both scanners now render the same camera frame and receipt component. Handheld scans show the check briefly after saving Present or confirming an existing Present mark. The staff status still shows the student name. The station keeps its generic receipts and review workflow.
 
-`bun run verify` passed with 170 JavaScript tests and 19 skipped integrations. The QR and landscape browser run passed 54 cases in English and Arabic across desktop, 320 × 720 portrait and 800 × 360 landscape. After adjusting spacing between the landscape guide and the camera label, all 18 focused preview and confirmation checks passed again. The synthetic screenshots and reports are under `.artifacts/verification/unified-qr-scanner*`. Tests used synthetic camera streams and routed API responses. Physical camera and authenticated Railway checks remain pending.
+`bun run verify` passed with 170 JavaScript tests and 19 skipped integrations. The QR and landscape browser run passed 54 cases in English and Arabic across desktop, 320 × 720 portrait and 800 × 360 landscape. After adjusting spacing between the landscape guide and the camera label, all 18 focused preview and confirmation checks passed again. The synthetic screenshots and reports are under `.artifacts/verification/unified-qr-scanner*`.
+
+The release browser run passed 466 cases. The offline run passed 160 cases and reached the 30-second limit in the Chromium course preference case. That case passed on an isolated rerun in 24.5 seconds. The security checks passed. Browser checks used synthetic camera streams and routed API responses. Physical camera and authenticated Railway checks remain pending.
+
+After merging main `9cdaae2`, `bun run verify` and the offline coverage audit passed again. All 50 focused browser cases passed with the station progress panel and installation controls included. The report and screenshots are under `.artifacts/verification/unified-qr-scanner-current-main`.

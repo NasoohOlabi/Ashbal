@@ -507,6 +507,56 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `station progress and install controls fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await page.addInitScript(
+        (locale) => localStorage.setItem('halaqa-language-preference', locale),
+        language,
+      )
+      await page.route('**/attendance-station/status', (route) =>
+        route.fulfill({
+          json: {
+            courseName: ar ? 'دورة تجريبية' : 'Synthetic course',
+            date: '2099-01-01',
+            enabled: false,
+            expiresAt: '2099-01-01T04:00:00.000Z',
+            name: ar ? 'محطة المدخل الجانبي للقاعة' : 'Side entrance to the main hall',
+            nextSequence: 1,
+            pairingId: 'A'.repeat(43),
+          },
+        }),
+      )
+      await page.route('**/attendance-station/progress', (route) =>
+        route.fulfill({ json: { today: 24, yesterday: 19, rank: 1, rankedStations: 3 } }),
+      )
+      await page.goto('/attendance-station')
+      const progressLabel = ar ? 'تقدّم المحطة' : 'Station progress'
+      const progress = page.getByRole('button', { name: progressLabel, exact: true })
+      await progress.scrollIntoViewIfNeeded()
+      await touchTarget(progress)
+      await progress.tap()
+      const dashboard = page.getByRole('dialog', { name: progressLabel })
+      await expect(
+        dashboard.getByText(ar ? 'المركز الأول اليوم' : 'First place today'),
+      ).toBeVisible()
+      await expect(dashboard.getByText(ar ? '٢٤' : '24', { exact: true })).toBeVisible()
+      await expect(dashboard.getByText(ar ? '١٩' : '19', { exact: true })).toBeVisible()
+      const close = dashboard.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true })
+      await touchTarget(close)
+      await capture(page, testInfo, `station-progress-${language}`)
+      await close.tap()
+      const install = page.getByRole('button', {
+        name: ar ? 'تثبيت المحطة' : 'Install station',
+        exact: true,
+      })
+      await install.scrollIntoViewIfNeeded()
+      await touchTarget(install)
+      await capture(page, testInfo, `station-install-${language}`)
+    },
+  )
+
+  test(
     `explicit QR card selection fits Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

@@ -1,0 +1,29 @@
+{
+  "name": "محطة الحضور",
+  "short_name": "محطة الحضور",
+  "lang": "ar",
+  "dir": "rtl",
+  "id": "/attendance-station",
+  "scope": "/attendance-station",
+  "start_url": "/attendance-station",
+  "display": "standalone",
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "./station.webmanifest",
+      "id": "https://albouti.up.railway.app/attendance-station"
+    }
+  ],
+  "theme_color": "#393d28",
+  "background_color": "#211e15",
+  "icons": [
+    { "src": "./pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    {
+      "src": "./pwa-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

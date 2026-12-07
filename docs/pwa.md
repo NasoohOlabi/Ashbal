@@ -12,6 +12,12 @@ The manifest uses **دورة الناشئة في جامع البوطي**, with *
 
 HTTPS is required outside localhost. The native prompt is not available in every browser; see [MDN's install-prompt guidance](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/How_to/Trigger_install_prompt) and [installability requirements](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
 
+## Attendance station setup
+
+Pair the device and choose **Install station / تثبيت المحطة**. Tap the new home-screen icon to open the scanner directly at `/attendance-station`. On iPhone or iPad, open the paired station in Safari and choose **Share → Add to Home Screen**, then turn on **Open as Web App** if shown. iOS and iPadOS 17.2 and later copy the pairing cookie when adding the icon. If pairing is requested, ask the station owner to help reconnect the device. Installation controls are hidden in standalone mode. [WebKit’s cookie behavior](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)
+
+The station uses its own manifest and app identity. Its start URL contains no pairing credentials. Let any scans waiting on the original device finish sending before switching to the installed app, as a browser can give the installed app separate storage.
+
 ## Offline and updates
 
 The notebook keeps the same pages when the connection drops. An **Offline** status shows when Ashbal is using saved records. **Try again** checks the connection immediately. When Ashbal reconnects, it refreshes data in the current page and syncs saved changes. **Profile → My changes** shows unsynced attendance, notes, and student profile edits and lets you resolve conflicts. The sign-in screen offers **Open offline notebook** when a saved notebook is available.

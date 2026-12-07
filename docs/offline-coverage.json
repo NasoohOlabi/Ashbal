@@ -380,7 +380,7 @@
     ]
   },
   {
-    "reason": "Prepared mounted stations preserve scans through offline reload. Pairing, station management, review and handheld QR delivery need a connection. The staff notebook also supports manual offline attendance.",
+    "reason": "Prepared mounted stations preserve scans through offline reload. Pairing, station management, progress, review and handheld QR delivery need a connection. The installed station opens the same prepared scanner. The staff notebook also supports manual offline attendance.",
     "tests": [
       "offline-contracts.spec.ts :: QR attendance degrades to a cached session with manual marking",
       "qr-camera.spec.ts :: reopens the mounted station shell offline and bypasses station API routes",
@@ -392,6 +392,10 @@
       "qr-camera.spec.ts :: reuses a station link and reviews station activity in ar",
       "qr-camera.spec.ts :: approves and rejects individual and bulk station attendance in en",
       "qr-camera.spec.ts :: approves and rejects individual and bulk station attendance in ar",
+      "qr-camera.spec.ts :: shows fresh paired station progress in en",
+      "qr-camera.spec.ts :: shows fresh paired station progress in ar",
+      "pwa.spec.ts :: selects and installs the station manifest independently of the notebook",
+      "pwa.spec.ts :: gives home-screen guidance on iPhone and hides install when opened standalone",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en dark",
