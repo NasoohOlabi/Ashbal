@@ -205,7 +205,7 @@ for (const language of ['en', 'ar'] as const) {
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
       const participants = Array.from({ length: 18 }, (_, index) => `Participant ${index}`)
-      const { enrollments, events, teacher } = await mockSyntheticNotebook(page, {
+      const { enrollments, events, students, teacher } = await mockSyntheticNotebook(page, {
         names: ['أحمد', 'Omar', ...participants],
       })
       events[0].receivedAt = new Date(Date.now() + 2 * 86_400_000).toISOString()
@@ -237,6 +237,23 @@ for (const language of ['en', 'ar'] as const) {
       if (!rail) throw new Error('Missing navigation rail')
       expect(rail.width).toBeLessThanOrEqual(112)
       expect(ar ? homeBox.x > 400 : homeBox.x < 400).toBe(true)
+
+      const studentsLink = nav.getByRole('button', {
+        name: ar ? 'الطلاب' : 'Students',
+        exact: true,
+      })
+      await studentsLink.tap()
+      const rosterCount = page.locator('.roster-count')
+      await expect(rosterCount).toHaveText(`${students.length} ${ar ? 'الطلاب' : 'Students'}`)
+      await expect(rosterCount).toBeInViewport()
+      await expect(page.locator('.workspace-count')).toHaveCount(0)
+      const groups = page.getByRole('link', { name: ar ? 'حسب المجموعة' : 'By group' })
+      await touchTarget(groups)
+      await capture(page, testInfo, `students-${language}`)
+      await groups.tap()
+      await expect(groups).toHaveAttribute('aria-current', 'page')
+      await expect(rosterCount).toBeInViewport()
+      await home.tap()
 
       const attend = controls.getByRole('button', {
         name: ar ? /متابعة الحضور/ : /Continue attendance/,

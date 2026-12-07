@@ -151,6 +151,18 @@
   color: #393d28;
   font-size: 24px;
 }
+.roster-sections {
+  border-block-end: 1px solid var(--dark-border, #d9d5c0);
+}
+.roster-sections .workspace-sections {
+  margin-block-start: 0;
+  margin-block-end: -1px;
+  border-block-end: 0;
+}
+.roster-count {
+  margin: 0;
+  margin-inline-start: auto;
+}
 .workspace .panel {
   border-color: #e8e4d4;
   border-radius: 18px;
