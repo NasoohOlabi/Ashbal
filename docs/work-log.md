@@ -4071,3 +4071,5 @@ The owner asked to use the mounted station's preview and green check for staff s
 The release browser run passed 466 cases. The offline run passed 160 cases and reached the 30-second limit in the Chromium course preference case. That case passed on an isolated rerun in 24.5 seconds. The security checks passed. Browser checks used synthetic camera streams and routed API responses. Physical camera and authenticated Railway checks remain pending.
 
 After merging main `9cdaae2`, `bun run verify` and the offline coverage audit passed again. All 50 focused browser cases passed with the station progress panel and installation controls included. The report and screenshots are under `.artifacts/verification/unified-qr-scanner-current-main`.
+
+At 08:48 Asia/Damascus, the delivery update added the check, help and failure outcomes to journey J32, linked the existing executable checks, and recorded the physical camera and live attendance limits.
