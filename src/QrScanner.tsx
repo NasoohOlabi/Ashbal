@@ -11,7 +11,6 @@ import {
   Square,
   SwitchCamera,
   Video,
-  X,
   type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -178,14 +177,17 @@ function Scanner({
   const endpoint = `/api/attendance/qr/sessions/${session}`
   const audio = useRef<AudioContext | null>(null)
   const stationFeedback = mounted.feedback
-  const [dismissedFeedback, setDismissedFeedback] = useState<typeof stationFeedback>(null)
   const stationReceipt =
     cameraActive && stationFeedback?.outcome !== 'queued' ? stationFeedback : null
-  const accepted =
+  const stationAccepted =
     stationReceipt?.outcome === 'submitted' || stationReceipt?.outcome === 'already_present'
+  const handheldReceipt =
+    result?.outcome === 'saved' || result?.outcome === 'already_present' ? result : null
+  const receipt = station ? stationReceipt : handheldReceipt
+  const [dismissedReceipt, setDismissedReceipt] = useState<typeof receipt>(null)
   useEffect(() => {
-    if (!stationReceipt) return
-    if (accepted) {
+    if (!receipt) return
+    if (station && stationAccepted) {
       try {
         navigator.vibrate?.([400, 100, 400, 100, 300])
       } catch {
@@ -207,9 +209,9 @@ function Scanner({
         // Audio may be blocked or unavailable.
       }
     }
-    const timer = window.setTimeout(() => setDismissedFeedback(stationReceipt), 1600)
+    const timer = window.setTimeout(() => setDismissedReceipt(receipt), 1600)
     return () => window.clearTimeout(timer)
-  }, [accepted, stationReceipt])
+  }, [receipt, station, stationAccepted])
   const openSession = useRef('')
   useEffect(() => {
     return () => {
@@ -474,11 +476,32 @@ function Scanner({
   const stopLabel = ar ? 'إيقاف' : 'Stop'
   const resumeLabel = ar ? 'تشغيل الكاميرا' : 'Start camera'
   const retryLabel = ar ? 'إعادة المحاولة' : 'Retry'
+  const stationIssue =
+    mounted.issue === 'storage'
+      ? ar
+        ? 'تعذر حفظ المسح على هذا الجهاز. اطلب المساعدة من المشرف.'
+        : 'Device storage unavailable. Ask staff for help.'
+      : mounted.issue === 'conflict' && mounted.waiting
+        ? ar
+          ? 'تعذر إرسال بعض البطاقات. اطلب المساعدة من المشرف.'
+          : 'Could not send scans. Ask staff for help.'
+        : mounted.issue === 'revoked' && !mountedInfo
+          ? ar
+            ? 'انقطع الاقتران. اطلب رابط المحطة الحالي.'
+            : 'Station disconnected. Ask staff for the current station link.'
+          : ''
+  const showReceipt =
+    receipt !== null && receipt !== dismissedReceipt && (!station || !stationIssue)
   const camera = cameraActive ? (
     <QrCamera
       active
       facing={facing}
       allowCardChanges={station}
+      feedback={
+        showReceipt
+          ? { kind: station && !stationAccepted ? 'problem' : 'accepted', text }
+          : undefined
+      }
       onCode={scan}
       onClear={() => {
         if (station) return
@@ -500,21 +523,6 @@ function Scanner({
     />
   ) : null
   if (station) {
-    const stationIssue =
-      mounted.issue === 'storage'
-        ? ar
-          ? 'تعذر حفظ المسح على هذا الجهاز. اطلب المساعدة من المشرف.'
-          : 'Device storage unavailable. Ask staff for help.'
-        : mounted.issue === 'conflict' && mounted.waiting
-          ? ar
-            ? 'تعذر إرسال بعض البطاقات. اطلب المساعدة من المشرف.'
-            : 'Could not send scans. Ask staff for help.'
-          : mounted.issue === 'revoked' && !mountedInfo
-            ? ar
-              ? 'انقطع الاقتران. اطلب رابط المحطة الحالي.'
-              : 'Station disconnected. Ask staff for the current station link.'
-            : ''
-    const showReceipt = stationReceipt && stationReceipt !== dismissedFeedback && !stationIssue
     const count = new Intl.NumberFormat(ar ? 'ar-SY' : 'en')
     return (
       <main id="main-content" className="qr-scanner qr-station" dir={ar ? 'rtl' : 'ltr'}>
@@ -535,20 +543,7 @@ function Scanner({
         </header>
         <div className="qr-station-layout">
           <div className="qr-station-view">
-            {camera ? (
-              <div className="qr-station-camera">
-                {camera}
-                {showReceipt && (
-                  <div
-                    className={`qr-station-feedback ${accepted ? 'accepted' : 'problem'}`}
-                    aria-hidden="true"
-                  >
-                    <span>{accepted ? <Check /> : <X />}</span>
-                    <strong>{text}</strong>
-                  </div>
-                )}
-              </div>
-            ) : (
+            {camera ?? (
               <>
                 <h2>{ar ? 'الكاميرا متوقفة' : 'Camera off'}</h2>
                 {!info && !magicCode && (

@@ -4062,6 +4062,18 @@ The paired scanner offers **Install station** with localized browser help. Its s
 
 `bun run verify` passed with 170 tests and 19 skipped integrations. The Halaqa suite passed 90 Chromium browser cases, and a focused replay passed eight desktop, 320px portrait and Android landscape cases after the Safari-compatible request timeout change. A real paired-device HTTP check against migrated disposable PostgreSQL 17 verified the totals, ties, date and course scope, revocation, and reads while station and authorization rows were locked. The full parity suite timed out locally during its existing auth and startup steps with the Windows debug binary. The offline coverage audit and dependency audit passed.
 
+## 2026-12-07 07:55 Asia/Damascus (UTC+03:00) - Share the attendance QR camera UI
+
+The owner asked to use the mounted station's preview and green check for staff scanning. Both scanners now render the same camera frame and receipt component. Handheld scans show the check briefly after saving Present or confirming an existing Present mark. The staff status still shows the student name. The station keeps its generic receipts and review workflow.
+
+`bun run verify` passed with 170 JavaScript tests and 19 skipped integrations. The QR and landscape browser run passed 54 cases in English and Arabic across desktop, 320 × 720 portrait and 800 × 360 landscape. After adjusting spacing between the landscape guide and the camera label, all 18 focused preview and confirmation checks passed again. The synthetic screenshots and reports are under `.artifacts/verification/unified-qr-scanner*`.
+
+The release browser run passed 466 cases. The offline run passed 160 cases and reached the 30-second limit in the Chromium course preference case. That case passed on an isolated rerun in 24.5 seconds. The security checks passed. Browser checks used synthetic camera streams and routed API responses. Physical camera and authenticated Railway checks remain pending.
+
+After merging main `9cdaae2`, `bun run verify` and the offline coverage audit passed again. All 50 focused browser cases passed with the station progress panel and installation controls included. The report and screenshots are under `.artifacts/verification/unified-qr-scanner-current-main`.
+
+At 08:48 Asia/Damascus, the delivery update added the check, help and failure outcomes to journey J32, linked the existing executable checks, and recorded the physical camera and live attendance limits.
+
 ## 2026-12-07 08:54 Asia/Damascus (UTC+03:00) - Configure zero-downtime web deployments
 
 The owner asked for zero-downtime website deploys. Set the production `albouti` service to overlap deployments for 20 seconds and allow 30 seconds between SIGTERM and SIGKILL. Railway readback confirmed both values, the database-backed `/health` check with a 300-second timeout, and the `main` trigger with Wait for CI enabled. [Deployment settings](railway-setup.md#deployment)
