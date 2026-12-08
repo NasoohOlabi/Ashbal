@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { disconnect, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -6,109 +6,125 @@ const dates = Array.from(
   { length: 10 },
   (_, index) => `2026-11-${String(index + 1).padStart(2, '0')}`,
 )
-const students = [
-  { name: 'Synthetic ten long student name', days: 10 },
-  { name: 'Synthetic nine student', days: 9 },
-  { name: 'Synthetic eight student', days: 8 },
+const groups = [
+  { days: 10, count: 23, artwork: 'tower', title: 'The tower of steady practice' },
+  { days: 9, count: 19, artwork: 'kite', title: 'We continue from here' },
+  { days: 8, count: 9, artwork: 'tea', title: 'There’s a place for you' },
 ]
+const studentName = (days: number, index = 1) => `Synthetic long student ${days} ${index}`
+const students = groups.flatMap(({ days, count }) =>
+  Array.from({ length: count }, (_, index) => ({ name: studentName(days, index + 1), days })),
+)
 
-test('admin downloads all milestone PNGs and clears them on sign out', async ({
+async function mockMilestones(page: Page) {
+  let requests = 0
+  await page.route('**/api/public/dawn-milestones', async (route) => {
+    requests++
+    expect(await route.request().headerValue('x-user-id')).toBeNull()
+    await route.fulfill({ json: { dates, students } })
+  })
+  return () => requests
+}
+
+const posters = (page: Page) => page.locator('[data-dawn-milestone-posters]')
+const downloadButtons = (page: Page) => posters(page).getByRole('button', { name: /^Download / })
+const poster = (page: Page, days: number) =>
+  posters(page).locator(`[data-dawn-milestone="${days}"]`)
+
+test('admin downloads the combined milestone PNGs and sign out keeps the names visible', async ({
   page,
 }, testInfo) => {
-  const { teacher } = await mockSyntheticNotebook(page)
-  await page.route('**/api/public/dawn-attendance-journey', (route) =>
-    route.fulfill({ json: { dates, patterns: {} } }),
-  )
-  await page.route('**/api/admin/dawn-attendance-journey**', async (route) => {
-    const query = new URL(route.request().url()).searchParams
-    if (query.get('milestones') === '1') {
-      expect(await route.request().headerValue('x-user-id')).toBe(teacher.id)
-      return route.fulfill({
-        json: {
-          dates,
-          students: [
-            ...students,
-            ...[10, 9, 8].flatMap((days, group) =>
-              Array.from({ length: [22, 18, 8][group] }, (_, index) => ({
-                name: `Synthetic long student ${days} ${index + 1}`,
-                days,
-              })),
-            ),
-          ],
-        },
-      })
-    }
-    return route.fulfill({ json: { dates, students: [] } })
-  })
+  await mockSyntheticNotebook(page)
+  await mockMilestones(page)
   await page.goto('/')
-  const posters = page.locator('[data-dawn-milestone-posters]')
-  await expect(posters.locator('canvas')).toHaveCount(3)
-  for (const student of students) {
-    const poster = posters
-      .locator('article')
-      .filter({ has: page.getByRole('heading', { name: `${student.days} attendance days` }) })
-    await expect(poster.getByRole('img')).toHaveAttribute('aria-label', new RegExp(student.name))
-    await testInfo.attach(`poster-${student.days}`, {
-      body: await poster.locator('canvas').screenshot(),
+  await expect(downloadButtons(page)).toHaveCount(3)
+  for (const { days, count, title } of groups) {
+    const card = poster(page, days)
+    await expect(card.getByRole('heading', { name: title })).toBeVisible()
+    for (const index of [1, count]) {
+      await expect(card.getByText(studentName(days, index), { exact: true })).toBeVisible()
+    }
+    await testInfo.attach(`poster-${days}`, {
+      body: await card.screenshot(),
       contentType: 'image/png',
     })
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      poster.getByRole('button').click(),
+      card.getByRole('button', { name: `Download ${days} attendance days` }).click(),
     ])
-    expect(download.suggestedFilename()).toBe(`dawn-milestone-${student.days}.png`)
+    expect(download.suggestedFilename()).toBe(`dawn-milestone-${days}.png`)
     const stream = await download.createReadStream()
     const chunks: Buffer[] = []
     for await (const chunk of stream) chunks.push(Buffer.from(chunk))
-    expect(Buffer.concat(chunks).subarray(0, 8)).toEqual(
-      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    )
+    const png = Buffer.concat(chunks)
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    await testInfo.attach(`download-${days}`, { body: png, contentType: 'image/png' })
   }
   await page.evaluate(async () => {
     await fetch('/api/auth/sign-out', { method: 'POST' })
     window.dispatchEvent(new StorageEvent('storage', { key: 'halaqa-session-change' }))
   })
-  await expect(posters).toHaveCount(0)
+  await expect(downloadButtons(page)).toHaveCount(0)
+  await expect(poster(page, 10).getByText(studentName(10), { exact: true })).toBeVisible()
 })
 
-test('teachers never request milestone names', async ({ page }) => {
+test('guests see all names with the matching illustrations and can play the tower', async ({
+  page,
+}) => {
+  await mockMilestones(page)
+  await page.goto('/')
+  for (const { days, artwork, title } of groups) {
+    const card = poster(page, days)
+    await expect(card.getByText(studentName(days), { exact: true })).toBeVisible()
+    await expect(card.getByRole('heading', { name: title })).toBeVisible()
+    await expect(card.locator(`img[src$="/${artwork}.webp"]`)).toBeVisible()
+    await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1)
+  }
+  await expect(downloadButtons(page)).toHaveCount(0)
+  const tower = poster(page, 10)
+  const title = groups[0].title
+  await tower.getByRole('button', { name: `Play animation for «${title}»` }).click()
+  await expect(tower.locator('img[src$="/tower-motion.webp"]')).toBeVisible()
+  await expect(tower.getByText(studentName(10), { exact: true })).toBeVisible()
+  await tower.getByRole('button', { name: `Stop animation for «${title}»` }).click()
+  await expect(tower.locator('img[src$="/tower.webp"]')).toBeVisible()
+})
+
+test('teachers see public names without a download button', async ({ page }) => {
   await mockSyntheticNotebook(page, { role: 'teacher' })
-  let requests = 0
+  await mockMilestones(page)
+  let privateRequests = 0
   await page.route('**/api/admin/dawn-attendance-journey**', (route) => {
-    requests++
+    privateRequests++
     return route.fulfill({ status: 403 })
   })
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Go to app' })).toBeVisible()
-  await expect(page.locator('[data-dawn-milestone-posters]')).toHaveCount(0)
-  expect(requests).toBe(0)
+  await expect(poster(page, 10).getByText(studentName(10), { exact: true })).toBeVisible()
+  await expect(downloadButtons(page)).toHaveCount(0)
+  expect(privateRequests).toBe(0)
 })
 
 test(
-  'Dawn milestone posters hide offline and reload after reconnect',
+  'Dawn milestone names stay visible offline and admin downloads return on reconnect',
   { tag: '@offline' },
   async ({ page }) => {
     await mockSyntheticNotebook(page)
-    await page.route('**/api/public/dawn-attendance-journey', (route) =>
-      route.fulfill({ json: { dates, patterns: {} } }),
-    )
-    let requests = 0
-    await page.route('**/api/admin/dawn-attendance-journey**', (route) => {
-      if (new URL(route.request().url()).searchParams.get('milestones') === '1') {
-        requests++
-        return route.fulfill({ json: { dates, students } })
-      }
-      return route.fulfill({ json: { dates, students: [] } })
-    })
+    const requests = await mockMilestones(page)
     await page.goto('/')
-    const posters = page.locator('[data-dawn-milestone-posters]')
-    await expect(posters.locator('canvas')).toHaveCount(3)
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready
+    })
+    await page.reload()
+    await expect(downloadButtons(page)).toHaveCount(3)
+    await expect(poster(page, 10).getByText(studentName(10), { exact: true })).toBeVisible()
     await disconnect(page, 'public')
-    await expect(posters).toHaveCount(0)
+    await expect(downloadButtons(page)).toHaveCount(0)
+    await expect(poster(page, 10).getByText(studentName(10), { exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
-    const beforeReconnect = requests
+    const beforeReconnect = requests()
     await reconnect(page)
-    await expect(posters.locator('canvas')).toHaveCount(3)
-    expect(requests).toBeGreaterThan(beforeReconnect)
+    await expect(downloadButtons(page)).toHaveCount(3)
+    await expect.poll(requests).toBeGreaterThan(beforeReconnect)
   },
 )

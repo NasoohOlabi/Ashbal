@@ -148,6 +148,7 @@ impl Api {
                 "/api/public/dawn-attendance-journey",
                 get(public_dawn_attendance_journey),
             )
+            .route("/api/public/dawn-milestones", get(public_dawn_milestones))
             .route("/api/admin", any(handle))
             .route(student_trash::PATH, any(handle))
             .route(REPLAY_PATH, any(handle))
@@ -221,6 +222,10 @@ async fn public_dawn_attendance_trend(State(state): State<Api>) -> Response {
 
 async fn public_dawn_attendance_journey(State(state): State<Api>) -> Response {
     crate::public_attendance::journey(&state.pool, &state.public_attendance).await
+}
+
+async fn public_dawn_milestones(State(state): State<Api>) -> Response {
+    crate::public_attendance::milestones(&state.pool, &state.public_attendance).await
 }
 
 async fn current_session(State(state): State<Api>, request: Request) -> Response {

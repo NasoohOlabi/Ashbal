@@ -126,8 +126,14 @@ export default defineConfig(({ mode }) => ({
                   (path === '/public/dawn-attendance' || path === '/public/dawn-attendance-trend')
                 const publicJourney =
                   request.method === 'GET' && path === '/public/dawn-attendance-journey'
+                const publicMilestones =
+                  request.method === 'GET' && path === '/public/dawn-milestones'
                 response.statusCode =
-                  chooser || publicAttendance || publicJourney || path === '/auth/get-session'
+                  chooser ||
+                  publicAttendance ||
+                  publicJourney ||
+                  publicMilestones ||
+                  path === '/auth/get-session'
                     ? 200
                     : 401
                 response.setHeader('Content-Type', 'application/json')
@@ -137,9 +143,11 @@ export default defineConfig(({ mode }) => ({
                       ? { accounts: [] }
                       : publicJourney
                         ? { dates: [], patterns: {} }
-                        : publicAttendance
-                          ? { attendance: [] }
-                          : null,
+                        : publicMilestones
+                          ? { dates: [], students: [] }
+                          : publicAttendance
+                            ? { attendance: [] }
+                            : null,
                   ),
                 )
               })

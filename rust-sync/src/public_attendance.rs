@@ -345,6 +345,7 @@ pub(crate) struct Cache {
     ranking: Mutex<Option<CacheEntry>>,
     trend: Mutex<Option<CacheEntry>>,
     journey: Mutex<Option<CacheEntry>>,
+    milestones: Mutex<Option<CacheEntry>>,
 }
 
 struct CacheEntry {
@@ -383,6 +384,18 @@ pub(crate) async fn journey(pool: &Pool, cache: &Cache) -> Response {
         |rows| rows[0].get(0),
     )
     .await
+}
+
+pub(crate) async fn milestones(pool: &Pool, cache: &Cache) -> Response {
+    let mut response = cached_response(pool, &cache.milestones, milestones_query, &[], |rows| {
+        rows[0].get(0)
+    })
+    .await;
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
 }
 
 async fn cached_response(

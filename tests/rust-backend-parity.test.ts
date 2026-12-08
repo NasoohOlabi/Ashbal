@@ -618,6 +618,32 @@ parity(
         [publicCourseId, journeyStudents[1]],
       )
       await expectHiddenJourneyStudent(journeyStudents[1])
+
+      const milestoneDates = Array.from(
+        { length: 10 },
+        (_, index) => `2026-11-${String(index + 1).padStart(2, '0')}`,
+      )
+      await pool.query(
+        `INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id)
+         SELECT gen_random_uuid(), $1, ce.student_id, 'Synthetic teacher', now(),
+                jsonb_build_object('kind','attendance','studentId',ce.student_id,'date',day,'status','present','enrollmentId',ce.id), ce.id
+         FROM course_enrollments ce CROSS JOIN unnest($2::text[]) WITH ORDINALITY AS dates(day, n)
+         WHERE ce.course_id = $3 AND (ce.student_id = $4 OR (ce.student_id = $5 AND n <= 8))`,
+        [teacherId, milestoneDates, publicCourseId, ...journeyStudents],
+      )
+      const publicMilestonesUrl = `${rust.origin}/api/public/dawn-milestones`
+      const publicMilestones = await fetch(publicMilestonesUrl)
+      expect(publicMilestones.status).toBe(200)
+      expect(publicMilestones.headers.get('cache-control')).toBe('no-store')
+      expect(await publicMilestones.json()).toEqual({
+        dates: milestoneDates,
+        students: [
+          { name: 'Journey learner', days: 10 },
+          { name: 'Journey learner', days: 8 },
+        ],
+      })
+      expect((await fetch(publicMilestonesUrl, { method: 'POST' })).status).toBe(405)
+
       await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [journeyStudents])
       await pool.query('DELETE FROM course_enrollments WHERE student_id = ANY($1::uuid[])', [
         journeyStudents,
