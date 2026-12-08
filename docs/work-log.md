@@ -4156,3 +4156,9 @@ The owner requested making the UI more standard-looking by removing repetitive p
 Recovered the staged redesign after the previous run ended and integrated it with `f470c9b`. Made the Students table fluid, kept the dial and WhatsApp links together, and preserved the spoken teacher label on compact attendance rows. `bun run verify` passed with 186 tests and 19 optional database skips. Focused Chromium checks covered bilingual roster, exports and contact controls, course modes, 1040px desktop, 320–430px portrait, and 800 × 360 landscape. Reports and synthetic screenshots are under `.artifacts/verification/standard-mobile-tables-*`. The delivery PR records final release and deployment checks. Authenticated production behavior and physical devices were outside the synthetic checks.
 
 At 11:24 Asia/Damascus, integrated `d7b9a1e` and preserved the new field icons, compact search, and single metadata row in landscape. The branch passed `bun run verify:release` before this integration with 486 browser and 161 offline cases. Afterward, 13 focused browser cases passed, with one expected desktop-only skip. The final GitHub validation reruns both complete browser suites against the integrated revision.
+
+## 2026-12-08 11:36 Asia/Damascus (UTC+03:00) - Keep Windows Rust verification unattended
+
+The owner asked to update the agent instructions after Windows Firewall prompted for a disposable relay executable during a prior test run. `AGENTS.md` now directs unattended Rust server checks to Docker with loopback host ports, points browser checks to the dev launcher, and gives agents a rule for native Windows checks.
+
+`docker compose config --no-interpolate` confirmed that the browser and database ports bind to `127.0.0.1`. The native relay binds to all interfaces, so its startup URL alone cannot establish the listening address. `bun run verify` passed with 186 tests and 19 optional integration skips.
