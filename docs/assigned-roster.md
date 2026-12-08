@@ -28,7 +28,7 @@ Attendance shows Present divided by effective recorded sessions, rounded to one 
 
 **Open student** opens a separate, reloadable **Student information** page with first/last names, the prominent phone field, attendance totals (Present, Absent, Excused, recorded sessions and percentage), courses and effective attendance history. A separate **Take attendance** action appears only when the student and chosen attendance context are eligible. Back returns to the list; browser Back/reload preserve the selected record and course. Staff can read inactive students' historical profiles. The teacher notebook requires an active student for new attendance, notes, memorization and profile edits. The Student portal exposes the signed-in student's attendance projection.
 
-The **Student information** heading shares a row with the pencil and Refresh icons when those actions are available. Each has a localized accessible name and tooltip.
+The **Student information** card shows a saved **Father’s name** beneath the student’s name, even when the student has a unique name. The heading shares a row with the pencil and Refresh icons when those actions are available. Each has a localized accessible name and tooltip.
 
 Spreadsheet recovery respects explicit phone number formats: numeric cells with zero placeholders retain their displayed leading zeros. It does not invent country prefixes, clear an owner's changed contact value or create phone numbers where the source is blank. Keep the workbook, source mapping and repair backup private.
 

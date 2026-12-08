@@ -200,8 +200,13 @@ fn snapshot_queries(
         "s.teacher_id = $1::text::uuid AND s.active"
     };
     let (name_fields, name_join) = student_name_projection(grant.all_students() && !lock);
+    let father_name_field = if grant.has_browser_scope() {
+        " || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name))"
+    } else {
+        ""
+    };
     let students = format!(
-        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || {NOTEBOOK_DELETED_FIELD} FROM students s {name_join} WHERE {scope} ORDER BY s.name,s.id{}",
+        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || {NOTEBOOK_DELETED_FIELD}{father_name_field} FROM students s {name_join} WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
     // The full response serializes the packed event directly from its ledger columns.
@@ -379,8 +384,10 @@ fn snapshot_shapes(
         boolean(s, "active")?;
         string(s, "firstName", 1, 200, true)?;
         string(s, "lastName", 0, 200, true)?;
-        if s.get("nameQualifier").is_some() {
-            nullable_string(s, "nameQualifier", usize::MAX, false)?;
+        for key in ["fatherName", "nameQualifier"] {
+            if s.get(key).is_some() {
+                nullable_string(s, key, usize::MAX, false)?;
+            }
         }
         nullable_string(s, "whatsapp", 40, true)?;
         nullable_string(s, "location", usize::MAX, false)?;

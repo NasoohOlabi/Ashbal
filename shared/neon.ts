@@ -22,6 +22,7 @@ export const neonStudentSchema = z.object({
   deleted: z.boolean().optional(),
   firstName: z.string().trim().min(1).max(200).optional(),
   lastName: z.string().trim().max(200).optional(),
+  fatherName: z.string().nullable().optional(),
   nameQualifier: z.string().nullable().optional(),
   whatsapp: z.string().trim().max(40).nullable().optional(),
   location: z.string().nullable().optional(),

@@ -44,6 +44,9 @@ impl Grant {
     pub(crate) fn enable_browser_scope(&mut self) {
         self.browser_scope = true;
     }
+    pub(crate) fn has_browser_scope(&self) -> bool {
+        self.browser_scope
+    }
     pub(crate) fn all_students(&self) -> bool {
         self.is_admin() || (self.browser_scope && self.role == "teacher")
     }
