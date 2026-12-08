@@ -122,7 +122,8 @@ export async function mockSyntheticNotebook(
     { key: `halaqa-course:${userId}`, value: JSON.stringify(courseId) },
   )
   await page.route('**/api/**', (route) => {
-    switch (new URL(route.request().url()).pathname) {
+    const url = new URL(route.request().url())
+    switch (url.pathname) {
       case '/api/auth/get-session':
         return route.fulfill({ json: signedIn ? session : null })
       case '/api/auth/sign-out':
@@ -138,6 +139,11 @@ export async function mockSyntheticNotebook(
         })
       case '/api/admin':
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
+      case '/api/admin/dawn-attendance-journey':
+        if (signedIn && role === 'administrator' && url.search === '?milestones=1') {
+          return route.fulfill({ json: { dates: [], students: [] } })
+        }
+        return route.fallback()
       case '/api/dawn-attendance':
         return route.fulfill({ json: { attendance: [] } })
       case '/api/attendance/qr/competition':
@@ -145,11 +151,7 @@ export async function mockSyntheticNotebook(
       case '/api/attendance/sync':
       case '/api/student/sync':
         return route.fulfill({
-          json: acceptSyntheticSync(
-            new URL(route.request().url()).pathname,
-            route.request().postDataJSON(),
-            snapshot.events,
-          ),
+          json: acceptSyntheticSync(url.pathname, route.request().postDataJSON(), snapshot.events),
         })
       case '/api/events': {
         const { events } = neonBatchSchema.parse(route.request().postDataJSON())

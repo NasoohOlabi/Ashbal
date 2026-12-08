@@ -1,0 +1,37 @@
+﻿.dawn-posters {
+  margin: 2rem auto;
+  color: var(--home-ink);
+}
+.dawn-posters h2 {
+  font-size: 1.6rem;
+}
+.dawn-poster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 1rem;
+}
+.dawn-poster {
+  min-width: 0;
+}
+.dawn-poster-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.dawn-poster-heading button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--home-muted);
+  border-radius: 0.5rem;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.dawn-poster canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}

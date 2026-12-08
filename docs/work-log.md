@@ -4168,3 +4168,17 @@ At 11:24 Asia/Damascus, integrated `d7b9a1e` and preserved the new field icons, 
 The owner asked to update the agent instructions after Windows Firewall prompted for a disposable relay executable during a prior test run. `AGENTS.md` now directs unattended Rust server checks to Docker with loopback host ports, points browser checks to the dev launcher, and gives agents a rule for native Windows checks.
 
 `docker compose config --no-interpolate` confirmed that the browser and database ports bind to `127.0.0.1`. The native relay binds to all interfaces, so its startup URL alone cannot establish the listening address. `bun run verify` passed with 186 tests and 19 optional integration skips.
+
+## 2026-12-08 16:58 Asia/Damascus (UTC+03:00) - Put Dawn milestone posters on the homepage
+
+The owner asked for the رجال الفجر sunrise and staircase name artworks on the homepage, with administrator PNG downloads for students at ten, nine and eight attendance days.
+
+The administrator sees three bilingual posters beside the public Dawn attendance timeline. The existing private route projects the first ten recorded present dates from the ledger, groups exact attendance counts and returns names only to an authorized administrator. Historical enrollments can qualify and trashed profiles do not appear in the artwork. Both the preview and downloaded PNG use the same local canvas renderer. Session changes remove private previews and controls.
+
+Synthetic browser checks covered the three PNG downloads, account changes, phone portrait and English and Arabic Android landscape. A locked Rust build, PostgreSQL fixture and real HTTP sign-ins verified the cohort counts, correction semantics, omitted trashed profiles, private no-store response and anonymous and teacher denial. The delivery PR records release checks and Railway verification. Existing local Cargo lockfile edits were not part of this change.
+
+### Offline coverage follow-up
+
+Browser shard 1 stopped at the offline coverage audit because the two poster cases had no offline counterpart. Added a reconnect scenario that checks the homepage remains usable, private posters disappear offline and the browser fetches them again on reconnect. Both poster cases now map to that scenario. The coverage audit passed, and the isolated offline run passed six desktop and mobile cases covering the milestone posters and the local design drafts.
+
+The mobile copy-link regression returned to the homepage as a synthetic administrator. Its shared mock lacked the new milestone request, so the preview server returned HTTP 401. The shared fixture now provides an empty private response for the signed-in administrator. The original mobile case passed on rerun.
