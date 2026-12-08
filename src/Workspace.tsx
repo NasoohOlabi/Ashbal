@@ -1336,6 +1336,7 @@ function StudentDetails({
   const editInSettings = administrator && !offline && !student.deleted
   const editLabel = ar ? 'تعديل الطالب' : 'Edit student'
   const historyLabel = ar ? 'سجل الحضور' : 'Attendance history'
+  const fatherName = student.fatherName?.trim()
   return (
     <div className="student-details">
       <section className="panel student-details-overview" aria-labelledby="student-details-title">
@@ -1418,6 +1419,14 @@ function StudentDetails({
             )}
             {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
           </div>
+          {fatherName && (
+            <dl className="mb-1 flex flex-wrap gap-x-1.5 text-sm">
+              <dt>{ar ? 'اسم الأب' : 'Father’s name'}</dt>
+              <dd className="min-w-0 font-medium [overflow-wrap:anywhere]">
+                <bdi>{fatherName}</bdi>
+              </dd>
+            </dl>
+          )}
           <div className="student-detail-meta">
             <span>
               <span className="sr-only">

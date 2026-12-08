@@ -6,6 +6,12 @@ Removed the visible search caption and replaced repeated phone, attendance, grou
 
 `bun run verify`, 15 focused browser checks and all 32 Android landscape checks passed. Browser checks used synthetic data on desktop and emulated phones in Arabic and English. Authenticated Railway behavior requires separate verification.
 
+## 2026-12-08 10:57 Asia/Damascus (UTC+03:00) - Show the father’s name in Student information
+
+Staff see the saved father’s name below the student’s name, including for uniquely named students. The field is omitted when empty. The browser notebook supplies the value within its existing staff access scope.
+
+`bun run verify:release` passed on the feature commit with 486 browser and 161 offline cases. Four focused cases exercised the profile in English and Arabic across desktop, phone portrait and 800 × 360 Android landscape. The compiled Rust server on disposable PostgreSQL returned the field in staff notebook reads and write responses and excluded it from the Student portal. The broader parity test timed out locally. Browser evidence is under `.artifacts/verification/show-father-name-profiles`.
+
 ## 2026-12-03 11:31 Asia/Damascus (UTC+03:00) - Make saved accounts easy to sign in with
 
 The sign-in page gives each saved account a full-width button with its name, phone and a localized sign-in action. Selecting it opens the workspace through the existing device session. The password form remains available for another account.

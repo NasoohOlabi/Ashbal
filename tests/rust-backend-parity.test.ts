@@ -1463,7 +1463,7 @@ parity(
               expect.objectContaining({ studentId: historicalId, active: false, teacherId: null }),
             ]),
           )
-          // The Node reference serves the prior roster and course scope.
+          // The Node reference serves the prior roster, course scope and profile fields.
           const baselineCourses = new Set(
             neonSnapshotSchema.parse(expected).courses.map(({ id }) => id),
           )
@@ -1477,7 +1477,7 @@ parity(
               .map(({ globalDefault: _globalDefault, ...course }) => course),
             students: snapshot.students
               .filter((entry) => snapshot.teacher.role === 'administrator' || entry.active)
-              .map(({ teacherId: _teacherId, ...entry }) => entry),
+              .map(({ teacherId: _teacherId, fatherName: _fatherName, ...entry }) => entry),
           }).toEqual(expected)
         } else if (path === '/api/student/attendance' && status === 200) {
           const portal = neonStudentAttendanceSchema.parse(actual)
@@ -2104,18 +2104,22 @@ parity(
         409,
         'student_name_duplicate',
       )
+      await pool.query('UPDATE students SET father_name = $2 WHERE id = $1', [
+        studentId,
+        'Sample Parent',
+      ])
       const scoped = await fetch(`${rustOrigin}/api/notebook`, { headers: admin })
       expect(scoped.status).toBe(200)
-      const scopedBody = await scoped.text()
-      expect(scopedBody).not.toContain('"fatherName"')
-      const { students: scopedStudents } = neonSnapshotSchema.parse(JSON.parse(scopedBody))
+      const { students: scopedStudents } = neonSnapshotSchema.parse(await scoped.json())
       expect(scopedStudents).toEqual(
         expect.arrayContaining([
+          expect.objectContaining({ studentId, fatherName: 'Sample Parent' }),
           expect.objectContaining({ studentId: legacyName, nameQualifier: '2005' }),
           expect.objectContaining({ studentId: olderName, nameQualifier: '2006' }),
           expect.objectContaining({
             studentId: qualifiedId,
             name: 'synthetic\u00a0name CHECK',
+            fatherName: 'Synthetic Parent',
             nameQualifier: 'Synthetic Parent, 2007',
           }),
           expect.objectContaining({
@@ -2124,6 +2128,29 @@ parity(
           }),
         ]),
       )
+      const teacherNotebook = await fetch(`${rustOrigin}/api/notebook`, { headers: teacher })
+      expect(teacherNotebook.status).toBe(200)
+      expect(neonSnapshotSchema.parse(await teacherNotebook.json()).students).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ studentId, fatherName: 'Sample Parent' }),
+        ]),
+      )
+      const replay = await fetch(`${rustOrigin}/api/events`, post(teacher, { events: [unscoped] }))
+      expect(replay.status).toBe(200)
+      expect(neonSnapshotSchema.parse(await replay.json()).students).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ studentId, fatherName: 'Sample Parent' }),
+        ]),
+      )
+      const studentNotebook = await fetch(`${rustOrigin}/api/notebook`, { headers: student })
+      expect(studentNotebook.status).toBe(403)
+      const studentPortal = await fetch(`${rustOrigin}/api/student/attendance`, {
+        headers: student,
+      })
+      expect(studentPortal.status).toBe(200)
+      const portalBody = await studentPortal.text()
+      expect(portalBody).not.toContain('"fatherName"')
+      expect(portalBody).not.toContain('Sample Parent')
       const options = await fetch(`${rustOrigin}/api/points/options`, { headers: admin })
       expect(options.status).toBe(200)
       expect(await options.json()).toMatchObject({
