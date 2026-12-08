@@ -624,11 +624,17 @@ parity(
         (_, index) => `2026-11-${String(index + 1).padStart(2, '0')}`,
       )
       await pool.query(
-        `INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id)
+        `UPDATE students SET name = CASE WHEN id = $1 THEN 'Ziad earlier' ELSE 'Adil later' END
+         WHERE id = $1 OR id = $2`,
+        journeyStudents,
+      )
+      await pool.query(
+        `INSERT INTO events (id,teacher_id,student_id,actor,client_time,received_at,payload,enrollment_id)
          SELECT gen_random_uuid(), $1, ce.student_id, 'Synthetic teacher', now(),
+                (day::date + CASE WHEN ce.student_id = $4 THEN TIME '05:10' ELSE TIME '05:50' END) AT TIME ZONE 'Asia/Damascus',
                 jsonb_build_object('kind','attendance','studentId',ce.student_id,'date',day,'status','present','enrollmentId',ce.id), ce.id
-         FROM course_enrollments ce CROSS JOIN unnest($2::text[]) WITH ORDINALITY AS dates(day, n)
-         WHERE ce.course_id = $3 AND (ce.student_id = $4 OR (ce.student_id = $5 AND n <= 8))`,
+         FROM course_enrollments ce CROSS JOIN unnest($2::text[]) AS dates(day)
+         WHERE ce.course_id = $3 AND ce.student_id IN ($4, $5)`,
         [teacherId, milestoneDates, publicCourseId, ...journeyStudents],
       )
       const publicMilestonesUrl = `${rust.origin}/api/public/dawn-milestones`
@@ -638,8 +644,8 @@ parity(
       expect(await publicMilestones.json()).toEqual({
         dates: milestoneDates,
         students: [
-          { name: 'Journey learner', days: 10 },
-          { name: 'Journey learner', days: 8 },
+          { name: 'Ziad earlier', days: 10 },
+          { name: 'Adil later', days: 10 },
         ],
       })
       expect((await fetch(publicMilestonesUrl, { method: 'POST' })).status).toBe(405)
