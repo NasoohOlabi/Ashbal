@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-08 10:59 Asia/Damascus (UTC+03:00) - Compact the Students list
+
+Removed the visible search caption and replaced repeated phone, attendance, group and course labels with accessible icons in compact rows. The attendance count fits beside its percentage, course names expand from the count, and the four values share a single line at 800 × 360. Desktop retains sortable column labels.
+
+`bun run verify`, 15 focused browser checks and all 32 Android landscape checks passed. Browser checks used synthetic data on desktop and emulated phones in Arabic and English. Authenticated Railway behavior requires separate verification.
+
 ## 2026-12-03 11:31 Asia/Damascus (UTC+03:00) - Make saved accounts easy to sign in with
 
 The sign-in page gives each saved account a full-width button with its name, phone and a localized sign-in action. Selecting it opens the workspace through the existing device session. The password form remains available for another account.
