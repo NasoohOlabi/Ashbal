@@ -4176,3 +4176,7 @@ The owner asked for the رجال الفجر sunrise and staircase name artworks 
 The administrator sees three bilingual posters beside the public Dawn attendance timeline. The existing private route projects the first ten recorded present dates from the ledger, groups exact attendance counts and returns names only to an authorized administrator. Historical enrollments can qualify and trashed profiles do not appear in the artwork. Both the preview and downloaded PNG use the same local canvas renderer. Session changes remove private previews and controls.
 
 Synthetic browser checks covered the three PNG downloads, account changes, phone portrait and English and Arabic Android landscape. A locked Rust build, PostgreSQL fixture and real HTTP sign-ins verified the cohort counts, correction semantics, omitted trashed profiles, private no-store response and anonymous and teacher denial. The delivery PR records release checks and Railway verification. Existing local Cargo lockfile edits were not part of this change.
+
+### Offline coverage follow-up
+
+Browser shard 1 stopped at the offline coverage audit because the two poster cases had no offline counterpart. Added a reconnect scenario that checks the homepage remains usable, private posters disappear offline and the browser fetches them again on reconnect. Both poster cases now map to that scenario. The coverage audit passed, and the isolated offline run passed six desktop and mobile cases covering the milestone posters and the local design drafts.

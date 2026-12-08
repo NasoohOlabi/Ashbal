@@ -1,4 +1,5 @@
-﻿import { expect, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { disconnect, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 
 const dates = Array.from(
@@ -82,3 +83,32 @@ test('teachers never request milestone names', async ({ page }) => {
   await expect(page.locator('[data-dawn-milestone-posters]')).toHaveCount(0)
   expect(requests).toBe(0)
 })
+
+test(
+  'Dawn milestone posters hide offline and reload after reconnect',
+  { tag: '@offline' },
+  async ({ page }) => {
+    await mockSyntheticNotebook(page)
+    await page.route('**/api/public/dawn-attendance-journey', (route) =>
+      route.fulfill({ json: { dates, patterns: {} } }),
+    )
+    let requests = 0
+    await page.route('**/api/admin/dawn-attendance-journey**', (route) => {
+      if (new URL(route.request().url()).searchParams.get('milestones') === '1') {
+        requests++
+        return route.fulfill({ json: { dates, students } })
+      }
+      return route.fulfill({ json: { dates, students: [] } })
+    })
+    await page.goto('/')
+    const posters = page.locator('[data-dawn-milestone-posters]')
+    await expect(posters.locator('canvas')).toHaveCount(3)
+    await disconnect(page, 'public')
+    await expect(posters).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
+    const beforeReconnect = requests
+    await reconnect(page)
+    await expect(posters.locator('canvas')).toHaveCount(3)
+    expect(requests).toBeGreaterThan(beforeReconnect)
+  },
+)
