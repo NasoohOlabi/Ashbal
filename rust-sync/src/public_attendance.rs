@@ -19,6 +19,7 @@ pub(crate) enum AdminJourney {
     Student(String),
     Missed(String),
     Export(i64),
+    Milestones,
 }
 
 // The selected course and eligible roster are fixed on the server. Reversals
@@ -140,6 +141,31 @@ SELECT jsonb_build_object(
     )
 }
 
+// Historical milestones retain withdrawn students and use the first ten course dates.
+fn milestones_query() -> String {
+    let ctes = effective_attendance_ctes("TRUE");
+    format!(
+        r#"{ctes}, present AS (
+    SELECT enrollment_id, day FROM latest WHERE status IN ('present', 'early', 'late')
+), days AS (
+    SELECT day COLLATE "C" AS day FROM present
+    WHERE day COLLATE "C" ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
+      AND pg_input_is_valid(CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END, 'date')
+    GROUP BY day COLLATE "C" ORDER BY day LIMIT 10
+), totals AS (
+    SELECT p.enrollment_id, count(*) AS days FROM present p JOIN days d ON d.day = p.day
+    GROUP BY p.enrollment_id HAVING count(*) BETWEEN 8 AND 10
+)
+SELECT jsonb_build_object(
+  'dates', COALESCE((SELECT jsonb_agg(day ORDER BY day) FROM days), '[]'::jsonb),
+  'students', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', s.name, 'days', t.days)
+                               ORDER BY s.name COLLATE "C", s.id)
+    FROM totals t JOIN course_enrollments ce ON ce.id = t.enrollment_id
+    JOIN students s ON s.id = ce.student_id WHERE s.deleted_at IS NULL), '[]'::jsonb)
+)"#
+    )
+}
+
 pub(crate) async fn admin_journey(
     tx: &tokio_postgres::Transaction<'_>,
     query: AdminJourney,
@@ -147,6 +173,9 @@ pub(crate) async fn admin_journey(
     tx.batch_execute("SET LOCAL statement_timeout = '4s'")
         .await?;
     let student_id = match query {
+        AdminJourney::Milestones => {
+            return Ok(tx.query_one(&milestones_query(), &[]).await?.get(0));
+        }
         AdminJourney::Export(days) => {
             return Ok(tx.query_one(&journey_query(), &[&days]).await?.get(0));
         }
@@ -289,7 +318,12 @@ pub(crate) async fn private(
         .await?;
     let names: std::collections::HashMap<String, String> = names
         .iter()
-        .map(|row| (row.get(0), crate::staff_reads::student_display_name(row.get(1), row.get(2))))
+        .map(|row| {
+            (
+                row.get(0),
+                crate::staff_reads::student_display_name(row.get(1), row.get(2)),
+            )
+        })
         .collect();
     let attendance: Vec<_> = rows
         .iter()
@@ -395,7 +429,9 @@ mod tests {
 
     #[tokio::test]
     async fn projects_only_effective_active_course_counts() {
-        let Ok(url) = std::env::var("TEST_PUBLIC_ATTENDANCE_DATABASE_URL") else {
+        let Ok(url) = std::env::var("TEST_PUBLIC_ATTENDANCE_DATABASE_URL")
+            .or_else(|_| std::env::var("TEST_RAILWAY_DATABASE_URL"))
+        else {
             return;
         };
         let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
@@ -405,7 +441,7 @@ mod tests {
         client.batch_execute(r#"
             CREATE TEMP TABLE courses (id int, name text);
             CREATE TEMP TABLE students (id uuid, active boolean, name text, teacher_id int,
-              first_name text, last_name text, father_name text, birth_year integer);
+              first_name text, last_name text, father_name text, birth_year integer, deleted_at timestamptz);
             CREATE TEMP TABLE course_enrollments (id int, course_id int, student_id uuid, active boolean);
             CREATE TEMP TABLE events (id text, sequence bigint GENERATED ALWAYS AS IDENTITY,
               enrollment_id int, student_id uuid, payload jsonb, payload_packed boolean,
@@ -606,6 +642,39 @@ mod tests {
                 "dates": ["2026-01-01", "2026-01-02", "2026-01-03"],
                 "patterns": {"001": 9, "100": 1, "111": 3}
             })
+        );
+        client.batch_execute(r#"
+            TRUNCATE events;
+            UPDATE students SET active = false WHERE id = pg_temp.synthetic_student_id(1);
+            UPDATE course_enrollments SET active = false WHERE id = 1;
+            UPDATE students SET deleted_at = now() WHERE id = pg_temp.synthetic_student_id(4);
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
+              SELECT 'milestone-' || n || '-' || d, n, pg_temp.synthetic_student_id(n),
+                jsonb_build_object('kind', 'attendance', 'date', to_char('2026-03-01'::date + d - 1, 'YYYY-MM-DD'),
+                  'status', CASE WHEN d = 2 THEN 'early' WHEN d = 3 THEN 'late' ELSE 'present' END), true
+              FROM generate_series(1,4) n CROSS JOIN generate_series(1,11) d
+              WHERE d <= CASE n WHEN 1 THEN 11 WHEN 2 THEN 9 WHEN 3 THEN 8 ELSE 10 END;
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
+              VALUES ('reversed', 2, pg_temp.synthetic_student_id(2),
+                '{"kind":"attendance","date":"2026-03-10","status":"present"}', true),
+                ('undo-reversed', null, pg_temp.synthetic_student_id(2),
+                '{"kind":"reversal","targetId":"reversed"}', false);
+        "#).await.unwrap();
+        let milestones: Value = client
+            .query_one(&milestones_query(), &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(milestones["dates"].as_array().unwrap().len(), 10);
+        assert_eq!(milestones["dates"][0], "2026-03-01");
+        assert_eq!(milestones["dates"][9], "2026-03-10");
+        assert_eq!(
+            milestones["students"],
+            json!([
+                {"name": "Student 1", "days": 10},
+                {"name": "Student 2", "days": 9},
+                {"name": "Student 3", "days": 8}
+            ])
         );
         let empty_journey = json!({"dates": [], "patterns": {}});
         client

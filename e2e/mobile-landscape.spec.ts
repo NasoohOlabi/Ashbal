@@ -210,6 +210,38 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `Dawn milestone posters fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockSyntheticNotebook(page)
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      const dates = ['2026-11-01', '2026-11-02']
+      await page.route('**/api/public/dawn-attendance-journey', (route) =>
+        route.fulfill({ json: { dates, patterns: {} } }),
+      )
+      await page.route('**/api/admin/dawn-attendance-journey**', (route) => {
+        const milestones = new URL(route.request().url()).searchParams.has('milestones')
+        return route.fulfill({
+          json: { dates, students: milestones ? [{ name: 'Synthetic student', days: 10 }] : [] },
+        })
+      })
+      await page.goto('/')
+      const posters = page.locator('[data-dawn-milestone-posters]')
+      await expect(posters.locator('canvas')).toHaveCount(3)
+      const button = posters.locator('button').first()
+      await button.scrollIntoViewIfNeeded()
+      await touchTarget(button)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await capture(page, testInfo, `dawn-milestones-${language}`)
+    },
+  )
+
+  test(
     `notebook controls and a draft survive Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

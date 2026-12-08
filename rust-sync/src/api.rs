@@ -842,6 +842,7 @@ async fn authorized(
                         return Err(Error::Invalid);
                     }
                     match key.as_ref() {
+                        "milestones" if value == "1" => AdminJourney::Milestones,
                         "studentId" if ledger::valid_uuid(&value) => {
                             AdminJourney::Student(value.into_owned())
                         }

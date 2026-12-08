@@ -437,11 +437,13 @@ parity(
       const journeyDetail = (id: string) => `${adminJourney}?studentId=${id}`
       const journeyExport = (days: number) => `${adminJourney}?exportDays=${days}`
       const missedReport = (day: string) => `${adminJourney}?missedDate=${day}`
+      const dawnMilestones = `${adminJourney}?milestones=1`
       for (const url of [
         adminJourney,
         journeyDetail(studentId),
         journeyExport(30),
         missedReport(date),
+        dawnMilestones,
       ]) {
         expect((await fetch(url)).status).toBe(401)
         expect((await fetch(url, { headers: { ...admin, 'x-user-id': users[0] } })).status).toBe(
@@ -470,6 +472,8 @@ parity(
         'missedDate=2026-02-29',
         'missedDate=2026-11-2',
         `missedDate=${date}&exportDays=6`,
+        'milestones=2',
+        'milestones=1&exportDays=6',
       ]) {
         expect((await fetch(`${adminJourney}?${query}`, { headers: admin })).status).toBe(400)
       }
@@ -493,6 +497,10 @@ parity(
         dates: [date],
         patterns: { '1': 1 },
       })
+      const milestones = await fetch(dawnMilestones, { headers: admin })
+      expect(milestones.status).toBe(200)
+      expect(milestones.headers.get('cache-control')).toContain('no-store')
+      expect(await milestones.json()).toEqual({ dates: [date], students: [] })
       await pool.query(
         'UPDATE app_accounts SET invitation_request_id = $2, invitation_requires_setup = true WHERE auth_user_id = $1',
         [users[1], uuid()],

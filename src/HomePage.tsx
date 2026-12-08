@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AshbalLogo } from './brand/components'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { DawnAttendanceJourney } from './DawnAttendanceJourney'
+import { DawnMilestonePosters } from './DawnMilestonePosters'
 import { DawnCallouts } from './DawnCallouts'
 import { LanguageSwitch } from './i18n'
 import { checkForPwaUpdate, supportsPwaUpdates } from './pwa'
@@ -261,6 +262,9 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
         </section>
         <div className="home-journey-wrap">
           <DawnAttendanceJourney language={language} adminUserId={adminUserId} />
+          {adminUserId && (
+            <DawnMilestonePosters key={adminUserId} userId={adminUserId} language={language} />
+          )}
         </div>
         <DawnCallouts language={language} />
         <section id="features" className="home-features home-wrap">
