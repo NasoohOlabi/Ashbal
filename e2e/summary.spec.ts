@@ -853,3 +853,86 @@ test('read-only teacher previews, downloads and shares the selected attendance c
   await expectTrendRow(arabicTrend)
   await arabicTrend.screenshot({ path: testInfo.outputPath('attendance-trend-dark-ar.png') })
 })
+
+for (const language of ['en', 'ar']) {
+  test(`station competition in course summary in ${language}`, async ({ page }, testInfo) => {
+    const ar = language === 'ar'
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.addInitScript((value) => {
+      localStorage.setItem('halaqa-language-preference', value)
+      localStorage.setItem('halaqa-theme', 'dark')
+    }, language)
+    const { courseB } = await openSummary(page, 'administrator')
+    await page.route('**/api/attendance/qr/competition?*', (route) =>
+      route.fulfill({
+        json:
+          new URL(route.request().url()).searchParams.get('courseId') === courseB
+            ? { today: '2026-12-08', yesterday: '2026-12-07', stations: [] }
+            : {
+                today: '2026-12-08',
+                yesterday: '2026-12-07',
+                stations: [
+                  {
+                    sessionId: 'one',
+                    name: 'Alpha',
+                    active: true,
+                    today: 2,
+                    yesterday: 1,
+                    total: 3,
+                    todayRank: 1,
+                    yesterdayRank: 1,
+                    totalRank: 1,
+                  },
+                  {
+                    sessionId: 'two',
+                    name: 'Beta',
+                    active: true,
+                    today: 2,
+                    yesterday: 0,
+                    total: 2,
+                    todayRank: 1,
+                    yesterdayRank: null,
+                    totalRank: 2,
+                  },
+                  {
+                    sessionId: 'old',
+                    name: 'Old',
+                    active: false,
+                    today: 0,
+                    yesterday: 1,
+                    total: 1,
+                    todayRank: null,
+                    yesterdayRank: 1,
+                    totalRank: 3,
+                  },
+                ],
+              },
+      }),
+    )
+    await page.reload()
+    const chart = page.getByRole('region', { name: ar ? 'منافسة المحطات' : 'Station competition' })
+    await expect(chart).toBeVisible()
+    await expect(chart.getByRole('button', { name: ar ? 'اليوم' : 'Today' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(chart.locator('[data-leader="true"]')).toHaveCount(2)
+    await expect(chart.locator('svg')).toHaveCount(2)
+    await chart.getByRole('button', { name: ar ? 'أمس' : 'Yesterday' }).click()
+    await expect(chart.getByText(ar ? 'محذوفة' : 'Archived')).toBeVisible()
+    await chart.getByRole('button', { name: ar ? 'الكل' : 'All', exact: true }).click()
+    await expect(chart.getByText(ar ? 'محذوفة' : 'Archived')).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await testInfo.attach(`station-competition-summary-dark-${language}`, {
+      body: await chart.screenshot({ scale: 'css', animations: 'disabled' }),
+      contentType: 'image/png',
+    })
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true)
+    await page.goto(`/?page=app&view=notebook&tab=summary&course=${courseB}`)
+    await expect(chart).toHaveCount(0)
+  })
+}

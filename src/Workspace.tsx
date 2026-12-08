@@ -2928,6 +2928,8 @@ function Summary({
         <div className="min-w-0">
           <AttendanceChartExport students={students} attendance={records} scope={scope} />
           <SummaryInsights
+            courseId={course?.id}
+            userId={userId}
             students={students}
             records={records}
             histogram={attendanceHistogram(Array.from(totals.values(), ({ present }) => present))}

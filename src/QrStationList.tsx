@@ -13,6 +13,7 @@ import {
 } from './QrStationDialog'
 import { StationReview } from './QrStationReview'
 import { accountFetch } from './accountRequest'
+import { StationCompetitionChart } from './StationCompetitionChart'
 import {
   stationAddress,
   stationLinkCodeSchema,
@@ -273,6 +274,7 @@ export function QrStationList({
   ar: boolean
 }) {
   const [stations, setStations] = useState<Station[] | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
   const [error, setError] = useState<'load' | 'save' | null>(null)
   const [busy, setBusy] = useState(false)
   const [today, setToday] = useState(() => damascusDay.format(new Date()))
@@ -317,6 +319,7 @@ export function QrStationList({
           return list.map((station) => keepSetup(station, known.get(station.sessionId)))
         })
         setError((current) => (current === 'load' ? null : current))
+        setRefreshTick((tick) => tick + 1)
       } catch {
         if (!controller.signal.aborted && currentRevision === revision.current) {
           setStations((previous) => previous?.map(({ setup: _setup, ...station }) => station) ?? [])
@@ -391,6 +394,7 @@ export function QrStationList({
           )
         })
       }
+      setRefreshTick((tick) => tick + 1)
       return true
     } catch {
       if (!controller.signal.aborted) setError('save')
@@ -441,6 +445,14 @@ export function QrStationList({
               : 'Could not update the station.'}
         </p>
       )}
+      <StationCompetitionChart
+        courseId={courseId}
+        userId={userId}
+        ar={ar}
+        defaultMode="today"
+        refreshKey={refreshTick}
+        framed
+      />
       {active && (
         <ul className="grid min-w-0 gap-2 sm:grid-cols-2">
           {active.map((station) => (
