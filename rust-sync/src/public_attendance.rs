@@ -52,19 +52,26 @@ WITH course AS MATERIALIZED (
     )
 }
 
-fn ranking_query(scope: &str, selection: &str) -> String {
-    let ctes = effective_attendance_ctes(scope);
+fn present_days_with_arrival(from: &str) -> String {
     format!(
-        r#"{ctes}, present_days AS (
+        r#", present_days AS (
     SELECT l.enrollment_id, l.day,
            (min(s.received_at) AT TIME ZONE 'Asia/Damascus')::time AS arrival_time
-    FROM latest l
+    FROM {from}
     LEFT JOIN surviving s ON s.enrollment_id = l.enrollment_id
       AND s.day = l.day AND s.status IN ('present', 'early', 'late')
       AND (s.received_at AT TIME ZONE 'Asia/Damascus')::date::text = s.day
     WHERE l.status IN ('present', 'early', 'late')
     GROUP BY l.enrollment_id, l.day
-), totals AS (
+)"#
+    )
+}
+
+fn ranking_query(scope: &str, selection: &str) -> String {
+    let ctes = effective_attendance_ctes(scope);
+    let arrivals = present_days_with_arrival("latest l");
+    format!(
+        r#"{ctes}{arrivals}, totals AS (
     SELECT enrollment_id, count(*) AS present_days,
            avg(extract(epoch FROM arrival_time)) AS average_arrival
     FROM present_days GROUP BY enrollment_id
@@ -144,6 +151,7 @@ SELECT jsonb_build_object(
 // Historical milestones retain withdrawn students and use the first ten course dates.
 fn milestones_query() -> String {
     let ctes = effective_attendance_ctes("TRUE");
+    let arrivals = present_days_with_arrival("latest l JOIN days d ON d.day = l.day");
     format!(
         r#"{ctes}, present AS (
     SELECT enrollment_id, day FROM latest WHERE status IN ('present', 'early', 'late')
@@ -152,14 +160,15 @@ fn milestones_query() -> String {
     WHERE day COLLATE "C" ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
       AND pg_input_is_valid(CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END, 'date')
     GROUP BY day COLLATE "C" ORDER BY day LIMIT 10
-), totals AS (
-    SELECT p.enrollment_id, count(*) AS days FROM present p JOIN days d ON d.day = p.day
-    GROUP BY p.enrollment_id HAVING count(*) BETWEEN 8 AND 10
+){arrivals}, totals AS (
+    SELECT enrollment_id, count(*) AS days,
+           avg(extract(epoch FROM arrival_time)) AS average_arrival
+    FROM present_days GROUP BY enrollment_id HAVING count(*) BETWEEN 8 AND 10
 )
 SELECT jsonb_build_object(
   'dates', COALESCE((SELECT jsonb_agg(day ORDER BY day) FROM days), '[]'::jsonb),
   'students', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', s.name, 'days', t.days)
-                               ORDER BY s.name COLLATE "C", s.id)
+                               ORDER BY t.days DESC, t.average_arrival ASC NULLS LAST, s.id)
     FROM totals t JOIN course_enrollments ce ON ce.id = t.enrollment_id
     JOIN students s ON s.id = ce.student_id WHERE s.deleted_at IS NULL), '[]'::jsonb)
 )"#
@@ -661,12 +670,17 @@ mod tests {
             UPDATE students SET active = false WHERE id = pg_temp.synthetic_student_id(1);
             UPDATE course_enrollments SET active = false WHERE id = 1;
             UPDATE students SET deleted_at = now() WHERE id = pg_temp.synthetic_student_id(4);
-            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at)
               SELECT 'milestone-' || n || '-' || d, n, pg_temp.synthetic_student_id(n),
                 jsonb_build_object('kind', 'attendance', 'date', to_char('2026-03-01'::date + d - 1, 'YYYY-MM-DD'),
-                  'status', CASE WHEN d = 2 THEN 'early' WHEN d = 3 THEN 'late' ELSE 'present' END), true
-              FROM generate_series(1,4) n CROSS JOIN generate_series(1,11) d
-              WHERE d <= CASE n WHEN 1 THEN 11 WHEN 2 THEN 9 WHEN 3 THEN 8 ELSE 10 END;
+                  'status', CASE WHEN d = 2 THEN 'early' WHEN d = 3 THEN 'late' ELSE 'present' END), true,
+                ((DATE '2026-03-01' + d - 1 + CASE
+                  WHEN n = 5 AND d = 11 THEN TIME '18:00'
+                  WHEN n = 5 THEN TIME '05:30'
+                  ELSE TIME '06:00' END) AT TIME ZONE 'Asia/Damascus')
+                  + CASE WHEN n = 6 THEN INTERVAL '1 day' ELSE INTERVAL '0' END
+              FROM generate_series(1,6) n CROSS JOIN generate_series(1,11) d
+              WHERE d <= CASE n WHEN 1 THEN 11 WHEN 2 THEN 9 WHEN 3 THEN 8 WHEN 5 THEN 11 ELSE 10 END;
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
               VALUES ('reversed', 2, pg_temp.synthetic_student_id(2),
                 '{"kind":"attendance","date":"2026-03-10","status":"present"}', true),
@@ -684,7 +698,9 @@ mod tests {
         assert_eq!(
             milestones["students"],
             json!([
+                {"name": "Student 5", "days": 10},
                 {"name": "Student 1", "days": 10},
+                {"name": "Student 6", "days": 10},
                 {"name": "Student 2", "days": 9},
                 {"name": "Student 3", "days": 8}
             ])

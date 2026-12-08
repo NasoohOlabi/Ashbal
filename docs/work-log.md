@@ -4190,3 +4190,11 @@ The owner asked to make all three named posters public and keep the PNG download
 The homepage reads a public, fixed-course milestone projection for the first ten recorded attendance dates. The response includes only the shared date range and each qualifying student's name and day count. Trashed profiles are excluded. The admin journey endpoints retain their access checks. An open homepage keeps public posters while offline and rechecks access and names on reconnect.
 
 A locked Rust Docker build and real HTTP check with disposable PostgreSQL verified the 23-, 19- and 9-student cohorts, excluded a trashed profile, checked the response fields and confirmed anonymous denial on the private endpoint. Twelve focused browser cases passed with synthetic names. They cover guest, teacher and administrator views, animation, PNG download, disconnect, sign-out and English and Arabic Android landscape. Existing local Cargo lockfile edits are excluded.
+
+## 2026-12-08 21:32 Asia/Damascus (UTC+03:00) - Build three Dawn scenes from arrival-ordered names
+
+The owner asked to follow the Dawn attendance PDF's arrival-time order and use a single graphic for each of the 10-, 9- and 8-day milestones. The student names form the tower's bricks, the kite's sail and the tea cup's bands. Every visitor sees three scenes even when some groups have no names yet. Administrator PNG downloads use the same scene layout.
+
+The milestone projection shares the PDF's same-day arrival calculation and averages it over the first ten course dates. Missing recorded times fall last within each group. Fresh requests to both production origins confirmed the preceding release was active and served names in alphabetical order. A locked Rust build and HTTP checks with disposable PostgreSQL verified the order for 23-, 19- and 9-student synthetic groups and anonymous denial on the admin endpoint. The SQL test covered reversals, historical enrollments, missing arrival times and the first-ten-date cutoff.
+
+Sixteen focused browser checks passed on desktop, phone portrait and Android landscape. They cover exactly three scenes with full, partial and empty feeds, preserving arrival order in the scene, all three administrator PNGs, sign-out and reconnect. The browser evidence uses synthetic names.

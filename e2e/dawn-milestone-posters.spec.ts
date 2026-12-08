@@ -11,7 +11,11 @@ const groups = [
   { days: 9, count: 19, artwork: 'kite', title: 'We continue from here' },
   { days: 8, count: 9, artwork: 'tea', title: 'There’s a place for you' },
 ]
-const studentName = (days: number, index = 1) => `Synthetic long student ${days} ${index}`
+const studentName = (days: number, index = 1) => {
+  if (index === 1) return `Ziad synthetic learner ${days}`
+  if (index === 2) return `Adil synthetic learner ${days}`
+  return `Synthetic long student ${days} ${index}`
+}
 const students = groups.flatMap(({ days, count }) =>
   Array.from({ length: count }, (_, index) => ({ name: studentName(days, index + 1), days })),
 )
@@ -73,21 +77,35 @@ test('guests see all names with the matching illustrations and can play the towe
 }) => {
   await mockMilestones(page)
   await page.goto('/')
-  for (const { days, artwork, title } of groups) {
+  await expect(page.locator('[data-dawn-poster-scene]')).toHaveCount(3)
+  await expect(page.locator('#dawn-callouts')).toHaveCount(0)
+  for (const { days, artwork, count, title } of groups) {
     const card = poster(page, days)
-    await expect(card.getByText(studentName(days), { exact: true })).toBeVisible()
     await expect(card.getByRole('heading', { name: title })).toBeVisible()
-    await expect(card.locator(`img[src$="/${artwork}.webp"]`)).toBeVisible()
+    const scene = card.locator(`[data-dawn-poster-scene="${artwork}"]`)
+    await expect(scene).toBeVisible()
+    await expect(scene.locator('li')).toHaveText(
+      Array.from({ length: count }, (_, index) => studentName(days, index + 1)),
+    )
     await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1)
   }
   await expect(downloadButtons(page)).toHaveCount(0)
   const tower = poster(page, 10)
   const title = groups[0].title
+  const scene = tower.locator('[data-dawn-poster-scene="tower"]')
   await tower.getByRole('button', { name: `Play animation for «${title}»` }).click()
-  await expect(tower.locator('img[src$="/tower-motion.webp"]')).toBeVisible()
+  await expect(scene).toHaveAttribute('data-dawn-poster-playing', 'true')
   await expect(tower.getByText(studentName(10), { exact: true })).toBeVisible()
   await tower.getByRole('button', { name: `Stop animation for «${title}»` }).click()
-  await expect(tower.locator('img[src$="/tower.webp"]')).toBeVisible()
+  await expect(scene).not.toHaveAttribute('data-dawn-poster-playing', 'true')
+
+  await page.route('**/api/public/dawn-milestones', (route) =>
+    route.fulfill({ json: { dates, students: students.filter(({ days }) => days === 10) } }),
+  )
+  await page.reload()
+  await expect(scene.locator('li')).toHaveCount(23)
+  await expect(page.locator('[data-dawn-poster-scene]')).toHaveCount(3)
+  await expect(page.locator('#dawn-callouts')).toHaveCount(0)
 })
 
 test('teachers see public names without a download button', async ({ page }) => {
