@@ -581,10 +581,14 @@ for (const language of ['en', 'ar'] as const) {
     `station progress and install controls fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
-      await page.addInitScript(
-        (locale) => localStorage.setItem('halaqa-language-preference', locale),
-        language,
-      )
+      const theme = ar ? 'dark' : 'light'
+      await page.emulateMedia({ colorScheme: theme })
+      await page.addInitScript((locale) => {
+        localStorage.setItem('halaqa-language-preference', locale)
+        localStorage.setItem('halaqa-theme', 'system')
+      }, language)
+      const currentName = ar ? 'محطة المدخل الجانبي للقاعة' : 'Side entrance to the main hall'
+      const secondName = ar ? 'محطة بوابة المدرسة' : 'School gate station'
       await page.route('**/attendance-station/status', (route) =>
         route.fulfill({
           json: {
@@ -592,16 +596,51 @@ for (const language of ['en', 'ar'] as const) {
             date: '2099-01-01',
             enabled: false,
             expiresAt: '2099-01-01T04:00:00.000Z',
-            name: ar ? 'محطة المدخل الجانبي للقاعة' : 'Side entrance to the main hall',
+            name: currentName,
             nextSequence: 1,
             pairingId: 'A'.repeat(43),
           },
         }),
       )
       await page.route('**/attendance-station/progress', (route) =>
-        route.fulfill({ json: { today: 24, yesterday: 19, rank: 1, rankedStations: 3 } }),
+        route.fulfill({
+          json: {
+            today: 24,
+            yesterday: 19,
+            rank: 1,
+            rankedStations: 2,
+            competition: {
+              today: '2099-01-01',
+              yesterday: '2098-12-31',
+              stations: [
+                {
+                  name: currentName,
+                  active: true,
+                  current: true,
+                  today: 24,
+                  yesterday: 19,
+                  total: 43,
+                  todayRank: 1,
+                  yesterdayRank: 1,
+                  totalRank: 1,
+                },
+                {
+                  name: secondName,
+                  active: true,
+                  today: 10,
+                  yesterday: 12,
+                  total: 22,
+                  todayRank: 2,
+                  yesterdayRank: 2,
+                  totalRank: 2,
+                },
+              ],
+            },
+          },
+        }),
       )
       await page.goto('/attendance-station')
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       const progressLabel = ar ? 'تقدّم المحطة' : 'Station progress'
       const progress = page.getByRole('button', { name: progressLabel, exact: true })
       await progress.scrollIntoViewIfNeeded()
@@ -611,11 +650,38 @@ for (const language of ['en', 'ar'] as const) {
       await expect(
         dashboard.getByText(ar ? 'المركز الأول اليوم' : 'First place today'),
       ).toBeVisible()
-      await expect(dashboard.getByText(ar ? '٢٤' : '24', { exact: true })).toBeVisible()
-      await expect(dashboard.getByText(ar ? '١٩' : '19', { exact: true })).toBeVisible()
+      await expect(dashboard.locator('dl dd')).toHaveText(ar ? ['٢٤', '١٩'] : ['24', '19'])
+      const chart = dashboard.getByRole('region', {
+        name: ar ? 'منافسة المحطات' : 'Station competition',
+      })
+      const current = chart.locator('li[data-current="true"]')
+      await expect(chart).toBeVisible()
+      await expect(current.getByText(currentName, { exact: true })).toBeVisible()
+      await expect(
+        current.getByText(ar ? 'هذه المحطة' : 'This station', { exact: true }),
+      ).toBeVisible()
+      await expect(chart.getByText(secondName, { exact: true })).toBeVisible()
+      const expectNoOverflow = async () => {
+        for (const element of [dashboard, chart]) {
+          expect(
+            await element.evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth),
+          ).toBeLessThanOrEqual(0)
+        }
+      }
+      await expectNoOverflow()
       const close = dashboard.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true })
       await touchTarget(close)
       await capture(page, testInfo, `station-progress-${language}`)
+      const lastStation = chart.getByText(secondName, { exact: true })
+      await lastStation.scrollIntoViewIfNeeded()
+      await expect(lastStation).toBeInViewport()
+      await touchTarget(close)
+      await capture(page, testInfo, `station-competition-${language}`)
+      const alternateTheme = ar ? 'light' : 'dark'
+      await page.emulateMedia({ colorScheme: alternateTheme })
+      await expect(page.locator('html')).toHaveAttribute('data-theme', alternateTheme)
+      await expectNoOverflow()
+      await capture(page, testInfo, `station-competition-${language}-${alternateTheme}`)
       await close.tap()
       const install = page.getByRole('button', {
         name: ar ? 'تثبيت المحطة' : 'Install station',

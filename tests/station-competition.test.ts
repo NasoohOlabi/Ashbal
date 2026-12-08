@@ -94,6 +94,46 @@ describe('station competition', () => {
       stationCompetitionRows(sameName, 'today', 'en').rows.map((row) => row.sessionId),
     ).toEqual(['a', 'b'])
   })
+  it('accepts paired stations without IDs and preserves their keys across periods', () => {
+    const archived = { ...data.stations[2], sessionId: undefined }
+    const beta = { ...data.stations[0], sessionId: undefined, current: false }
+    const alpha = { ...data.stations[1], sessionId: undefined, current: true }
+    const paired = stationCompetitionSchema.parse({ ...data, stations: [archived, beta, alpha] })
+
+    expect(stationCompetitionRows(paired, 'today', 'en').rows).toMatchObject([
+      { key: '2:Alpha', current: true },
+      { key: '1:Beta', current: false },
+    ])
+    expect(stationCompetitionRows(paired, 'total', 'en').rows).toMatchObject([
+      { key: '2:Alpha', current: true },
+      { key: '0:Archived', current: false },
+      { key: '1:Beta', current: false },
+    ])
+    expect(stationCompetitionRows(data, 'today', 'en').rows[0]).toMatchObject({
+      key: 'a',
+      current: false,
+    })
+  })
+  it('breaks identical-name ties by ID, current station and original position', () => {
+    const station = { ...data.stations[0], name: 'Same' }
+    const tied = {
+      ...data,
+      stations: [
+        { ...station, current: true },
+        { ...station, sessionId: undefined, current: false },
+        { ...station, sessionId: undefined, current: true },
+        { ...station, sessionId: 'a' },
+        { ...station, sessionId: undefined },
+      ],
+    }
+    expect(stationCompetitionRows(tied, 'today', 'en').rows.map((row) => row.key)).toEqual([
+      '2:Same',
+      '1:Same',
+      '4:Same',
+      'a',
+      'b',
+    ])
+  })
   it('includes historical stations and prefers active ties', () => {
     expect(
       stationCompetitionRows(data, 'yesterday', 'en').rows.map((row) => row.sessionId),

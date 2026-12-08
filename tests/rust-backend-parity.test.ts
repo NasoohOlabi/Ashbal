@@ -649,15 +649,6 @@ parity(
       )
       const stationBase = `${rust.origin}/attendance-station`
       const progressUrl = `${stationBase}/progress`
-      const readProgress = async (cookie: string) => {
-        const response = await fetch(progressUrl, {
-          headers: { cookie },
-          signal: AbortSignal.timeout(3000),
-        })
-        expect(response.status).toBe(200)
-        expect(response.headers.get('cache-control')).toBe('no-store')
-        return response.json()
-      }
       expect((await fetch(progressUrl, { headers: admin })).status).toBe(401)
       const stationSchema = z.object({
         sessionId: z.uuid(),
@@ -679,27 +670,43 @@ parity(
       const [gate, hall] = await Promise.all([createStation(), createStation()])
       expect(gate.sessionId).not.toBe(hall.sessionId)
       const competitionUrl = `${rust.origin}/api/attendance/qr/competition?courseId=${publicCourseId}`
-      const competitionSchema = z
-        .object({
-          today: z.iso.date(),
-          yesterday: z.iso.date(),
-          stations: z.array(
-            z
-              .object({
-                sessionId: z.uuid(),
-                name: z.string(),
-                active: z.boolean(),
-                today: z.number(),
-                yesterday: z.number(),
-                total: z.number(),
-                todayRank: z.number().nullable(),
-                yesterdayRank: z.number().nullable(),
-                totalRank: z.number().nullable(),
-              })
-              .strict(),
-          ),
+      const competitionStationSchema = z.strictObject({
+        name: z.string(),
+        active: z.boolean(),
+        today: z.number(),
+        yesterday: z.number(),
+        total: z.number(),
+        todayRank: z.number().nullable(),
+        yesterdayRank: z.number().nullable(),
+        totalRank: z.number().nullable(),
+      })
+      const competitionDatesSchema = z.strictObject({
+        today: z.iso.date(),
+        yesterday: z.iso.date(),
+      })
+      const competitionSchema = competitionDatesSchema.extend({
+        stations: z.array(competitionStationSchema.extend({ sessionId: z.uuid() })),
+      })
+      const progressTotalsSchema = z.strictObject({
+        today: z.number(),
+        yesterday: z.number(),
+        rank: z.number().nullable(),
+        rankedStations: z.number(),
+      })
+      const progressSchema = progressTotalsSchema.extend({
+        competition: competitionDatesSchema.extend({
+          stations: z.array(competitionStationSchema.extend({ current: z.boolean() })),
+        }),
+      })
+      const readProgress = async (cookie: string) => {
+        const response = await fetch(progressUrl, {
+          headers: { cookie },
+          signal: AbortSignal.timeout(3000),
         })
-        .strict()
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        return progressSchema.parse(await response.json())
+      }
       const readCompetition = async (principal = teacher) => {
         const response = await fetch(competitionUrl, {
           headers: principal,
@@ -708,6 +715,34 @@ parity(
         expect(response.status).toBe(200)
         expect(response.headers.get('cache-control')).toBe('no-store')
         return competitionSchema.parse(await response.json())
+      }
+      const expectProgress = async (
+        cookie: string,
+        pairedId: string,
+        standings: z.infer<typeof competitionSchema>,
+        expected: z.infer<typeof progressTotalsSchema>,
+      ) => {
+        const { competition, ...totals } = await readProgress(cookie)
+        expect(totals).toEqual(expected)
+        expect(competition).toEqual({
+          today,
+          yesterday,
+          stations: standings.stations.map(({ sessionId, ...station }) => ({
+            ...station,
+            current: sessionId === pairedId,
+          })),
+        })
+        expect(competition.stations.filter(({ current }) => current)).toEqual([
+          expect.objectContaining({
+            today: totals.today,
+            yesterday: totals.yesterday,
+            todayRank: totals.rank,
+          }),
+        ])
+        expect(
+          competition.stations.filter(({ active, today }) => active && today > 0),
+        ).toHaveLength(totals.rankedStations)
+        return competition.stations
       }
       expect((await fetch(competitionUrl)).status).toBe(401)
       expect((await fetch(competitionUrl, { headers: student })).status).toBe(403)
@@ -751,9 +786,10 @@ parity(
       expect(await otherList.json()).toEqual({ stations: [] })
       const updateGate = (action: object, principal = teacher) =>
         postQr(`${qrSessions}/${gate.sessionId}/station`, action, principal)
-      const renamed = await updateGate({ action: 'rename', name: 'الباب الرئيسي' })
+      const gateName = 'الباب الرئيسي'
+      const renamed = await updateGate({ action: 'rename', name: gateName })
       expect(renamed.status).toBe(200)
-      expect(await renamed.json()).toMatchObject({ name: 'الباب الرئيسي' })
+      expect(await renamed.json()).toMatchObject({ name: gateName })
 
       const pairStation = (code: string, cookie?: string) =>
         fetch(`${stationBase}/pair`, {
@@ -787,7 +823,7 @@ parity(
       expect(gateStatus.status).toBe(200)
       expect(await gateStatus.json()).toMatchObject({
         enabled: false,
-        name: 'الباب الرئيسي',
+        name: gateName,
         pairingId: gatePairing,
       })
       const locks = await pool.connect()
@@ -795,24 +831,41 @@ parity(
         await locks.query('BEGIN')
         await locks.query(
           `SELECT 1 FROM app_accounts a JOIN teachers t ON t.id=a.teacher_id
-           JOIN qr_scan_sessions q ON q.owner_id=a.auth_user_id WHERE q.id=$1 FOR UPDATE OF a,t,q`,
+           JOIN qr_scan_sessions q ON q.owner_id=a.auth_user_id
+           JOIN courses c ON c.id=q.course_id WHERE q.id=$1 FOR UPDATE OF a,t,q,c`,
           [gate.sessionId],
         )
-        expect(await readProgress(gateCookie)).toEqual({
+        const zeroStandings = await readCompetition()
+        const zeroProgress = await expectProgress(gateCookie, gate.sessionId, zeroStandings, {
           today: 0,
           yesterday: 0,
           rank: null,
           rankedStations: 0,
         })
-        expect((await readCompetition()).stations).toEqual(
+        expect(zeroProgress).toHaveLength(2)
+        expect(zeroProgress).toEqual(
           expect.arrayContaining([
-            expect.objectContaining({ sessionId: gate.sessionId, todayRank: null }),
+            expect.objectContaining({
+              name: gateName,
+              active: true,
+              current: true,
+              today: 0,
+              yesterday: 0,
+              total: 0,
+              todayRank: null,
+              yesterdayRank: null,
+              totalRank: null,
+            }),
+            expect.objectContaining({ name: hall.name, current: false }),
           ]),
         )
       } finally {
         await locks.query('ROLLBACK')
         locks.release()
       }
+      await pool.query('UPDATE courses SET open=false WHERE id=$1', [publicCourseId])
+      expect((await fetch(progressUrl, { headers: { cookie: gateCookie } })).status).toBe(410)
+      await pool.query('UPDATE courses SET open=true WHERE id=$1', [publicCourseId])
       const scanStation = (
         cookie: string,
         sequence = 1,
@@ -902,31 +955,20 @@ parity(
       ])
       expect(approvals.map(({ approved }) => approved).sort()).toEqual([0, 1])
       expect(await attendanceDates([today])).toEqual([{ date: today, status: 'present' }])
-      expect(await readProgress(hallCookie)).toEqual({
+      const chart = await readCompetition()
+      expect(chart).toMatchObject({ today, yesterday })
+      await expectProgress(hallCookie, hall.sessionId, chart, {
         today: 1,
         yesterday: 0,
         rank: 1,
         rankedStations: 1,
       })
-      expect(await readProgress(gateCookie)).toEqual({
+      await expectProgress(gateCookie, gate.sessionId, chart, {
         today: 0,
         yesterday: 0,
         rank: null,
         rankedStations: 1,
       })
-      const chart = await readCompetition()
-      expect(chart).toMatchObject({ today, yesterday })
-      for (const [station, cookie] of [
-        [gate, gateCookie],
-        [hall, hallCookie],
-      ] as const) {
-        const progress = await readProgress(cookie)
-        expect(chart.stations.find((item) => item.sessionId === station.sessionId)).toMatchObject({
-          today: progress.today,
-          yesterday: progress.yesterday,
-          todayRank: progress.rank,
-        })
-      }
       const extraResponse = await postQr(
         qrSessions,
         { courseId: publicCourseId, date: today, mode: 'mounted' },
@@ -939,7 +981,8 @@ parity(
       const syntheticActivity = await pool.query<{ sequence: string }>(
         `WITH pending AS (
            INSERT INTO qr_station_activity(station_id,session_date,kind,student_id)
-           VALUES ($1,$4::date,'pending',$6),($2,$4::date,'pending',$6),($3,$5::date,'pending',$6)
+           VALUES ($1,$4::date,'pending',$6),($2,$4::date,'pending',$6),
+             ($3,$4::date,'pending',$6),($3,$5::date,'pending',$6)
            RETURNING sequence,station_id,session_date,student_id
          ), approved AS (
            INSERT INTO qr_station_activity(station_id,session_date,kind,student_id,review_of)
@@ -965,27 +1008,31 @@ parity(
           )
           .map((item) => item.todayRank),
       ).toEqual([1, 1, 1])
-      for (const [station, cookie] of [
-        [gate, gateCookie],
-        [hall, hallCookie],
-      ] as const) {
-        const progress = await readProgress(cookie)
-        expect(tied.stations.find((item) => item.sessionId === station.sessionId)).toMatchObject({
-          today: progress.today,
-          yesterday: progress.yesterday,
-          todayRank: progress.rank,
-        })
-      }
-      expect(
-        tied.stations.find((item) => item.sessionId === archivedCompetitionStation.sessionId),
-      ).toMatchObject({
+      const tiedProgress = await expectProgress(gateCookie, gate.sessionId, tied, {
+        today: 1,
+        yesterday: 0,
+        rank: 1,
+        rankedStations: 3,
+      })
+      await expectProgress(hallCookie, hall.sessionId, tied, {
+        today: 1,
+        yesterday: 0,
+        rank: 1,
+        rankedStations: 3,
+      })
+      expect(tiedProgress.find(({ name }) => name === archivedCompetitionStation.name)).toEqual({
+        name: archivedCompetitionStation.name,
         active: false,
-        todayRank: null,
+        current: false,
+        today: 1,
         yesterday: 1,
+        total: 2,
+        todayRank: null,
         yesterdayRank: 1,
         totalRank: 1,
       })
-      expect(tied.stations.some((item) => item.sessionId === emptyArchived.sessionId)).toBe(false)
+      expect(tiedProgress).toHaveLength(4)
+      expect(tiedProgress.some(({ name }) => name === emptyArchived.name)).toBe(false)
       expect((await readCompetition()).stations).toEqual(tied.stations)
       await pool.query('DELETE FROM qr_station_activity WHERE sequence=ANY($1::bigint[])', [
         syntheticActivity.rows.map((row) => row.sequence),
@@ -1071,6 +1118,9 @@ parity(
       const { cookie: replacementCookie } = await connectStation(replacementLink)
       expect((await postQr(`${qrSessions}/${gate.sessionId}/end`, {}, nextSignIn)).status).toBe(200)
       expect((await linkStatus(replacementCookie)).status).toBe(410)
+      expect((await fetch(progressUrl, { headers: { cookie: replacementCookie } })).status).toBe(
+        410,
+      )
       expect((await pairStation(replacementLink)).status).toBe(410)
       const archivedList = await fetch(stationList, { headers: nextSignIn })
       const archived = stationRows
@@ -1212,14 +1262,14 @@ parity(
         historicalId,
       ])
       await seedProgressApprovals([hall.sessionId], yesterday, [studentId])
-      expect(await readProgress(hallCookie)).toEqual({
+      await expectProgress(hallCookie, hall.sessionId, await readCompetition(nextSignIn), {
         today: 1,
         yesterday: 1,
         rank: 3,
         rankedStations: 3,
       })
       await seedProgressApprovals([hall.sessionId], today, [historicalId])
-      expect(await readProgress(hallCookie)).toEqual({
+      await expectProgress(hallCookie, hall.sessionId, await readCompetition(nextSignIn), {
         today: 2,
         yesterday: 1,
         rank: 1,
