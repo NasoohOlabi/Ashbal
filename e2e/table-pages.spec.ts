@@ -231,8 +231,25 @@ async function everyColumn(table: Locator, count: number, actions = false, filte
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       ).toBe(true)
     }
-    if (await table.evaluate((element) => element.classList.contains('mobile-record-table'))) {
-      await expect(table.locator('thead')).toBeHidden()
+    const hasSharedHeader = await table.evaluate((element) =>
+      element.matches(
+        '.compact-record-table, .summary-table, .course-points-table, .course-students-table',
+      ),
+    )
+    const isMobileRecord = await table.evaluate((element) =>
+      element.matches('.mobile-record-table, .compact-record-table'),
+    )
+    if (isMobileRecord) {
+      if (hasSharedHeader) await expect(table.locator('thead')).toBeVisible()
+      else await expect(table.locator('thead')).toBeHidden()
+      const repeatedLabels = await table.locator('tbody td').evaluateAll(
+        (cells) =>
+          cells.filter((cell) => {
+            const content = getComputedStyle(cell, '::before').content
+            return content !== 'none' && content !== 'normal' && content !== '""'
+          }).length,
+      )
+      expect(repeatedLabels).toBe(0)
       await sort.click()
       const labels = await headers.evaluateAll((items) =>
         items.map((item) => item.getAttribute('aria-label')),
@@ -611,7 +628,9 @@ test(
           await first
             .locator('.roster-field')
             .evaluateAll((fields) =>
-              fields.every((field) => getComputedStyle(field, '::before').display === 'none'),
+              fields.every((field) =>
+                ['none', 'normal', '""'].includes(getComputedStyle(field, '::before').content),
+              ),
             ),
         ).toBe(true)
         await expect(
@@ -685,7 +704,7 @@ test(
       await historyDisclosure.locator('summary').click()
       await back.scrollIntoViewIfNeeded()
       await expect(history.locator('tbody tr')).toHaveCount(3)
-      await expect(history.locator('thead')).toBeHidden()
+      await expect(history.locator('thead')).toBeVisible()
       for (const width of [320, 360, 390, 430]) {
         await page.setViewportSize({ width, height: 844 })
         const backBounds = await back.boundingBox()

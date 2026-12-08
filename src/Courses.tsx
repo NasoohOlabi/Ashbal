@@ -1171,7 +1171,7 @@ export function Courses({
                     <option value="books">{ar ? 'المستلزمات' : 'Materials'}</option>
                   </select>
                 </label>
-                <div className="flex min-w-0 flex-[1_0_10rem] items-end gap-2">
+                <div className="flex min-w-0 flex-[1_1_10rem] items-end gap-2">
                   <label className="min-w-0 flex-1">
                     {ar ? 'البحث عن طالب' : 'Find a student'}
                     <input
@@ -1412,7 +1412,9 @@ export function Courses({
                           </td>
                           {query.studentMode !== 'books' && (
                             <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
-                              <bdi>{student.groupName || '—'}</bdi>
+                              <bdi className={student.groupName ? 'table-pill' : undefined}>
+                                {student.groupName || '—'}
+                              </bdi>
                             </td>
                           )}
                           {query.studentMode !== 'books' && (

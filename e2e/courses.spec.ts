@@ -859,7 +859,13 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.reload()
   await expect(level).toHaveText('Assigned group')
   await mkdir('.artifacts/verification', { recursive: true })
-  if (testInfo.project.name === 'chromium') await page.setViewportSize({ width: 1715, height: 993 })
+  if (testInfo.project.name === 'chromium') {
+    await page.setViewportSize({ width: 1040, height: 900 })
+    expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
+      true,
+    )
+    await page.setViewportSize({ width: 1715, height: 993 })
+  }
   await expectCompactGroup(list)
   if (testInfo.project.name === 'mobile') {
     for (const width of [320, 390, 430, 844]) {
@@ -944,7 +950,13 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     'الحالة',
     'الإجراءات',
   ])
-  if (testInfo.project.name === 'mobile') {
+  if (testInfo.project.name === 'chromium') {
+    await page.setViewportSize({ width: 1040, height: 900 })
+    expect(
+      await arabicList.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+    ).toBe(true)
+    await page.setViewportSize({ width: 1715, height: 993 })
+  } else {
     for (const width of [320, 390, 430]) {
       await page.setViewportSize({ width, height: 844 })
       await expect(arabicList).toHaveAttribute('tabindex', '0')
@@ -1211,7 +1223,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
       const table = page.getByRole('region', {
         name: '\u0637\u0644\u0627\u0628 \u0627\u0644\u062f\u0648\u0631\u0629',
       })
-      await expect(table.locator('thead')).toBeHidden()
+      await expect(table.locator('thead')).toBeVisible()
       await expect(page.getByRole('button', { name: 'العودة للدورات' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'خيارات الفرز' })).toBeVisible()
       expect(await table.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
@@ -1792,27 +1804,36 @@ test('course roster modes focus the table and save a group across searches', asy
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         )
-        expect(
-          await table
-            .locator('..')
-            .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
-        ).toBe(true)
+        const { scrollWidth, clientWidth } = await table.locator('..').evaluate((element) => ({
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+        }))
+        expect(scrollWidth, `${language} ${width} ${mode}`).toBeLessThanOrEqual(clientWidth + 1)
         const firstRowFields = mode === 'books' ? 2 : 3
         for (const row of await table.locator('tbody tr').all()) {
           const fields = await row.locator('td').evaluateAll((cells) =>
-            cells.map((cell) => ({
-              top: cell.getBoundingClientRect().top,
-              fits: cell.scrollWidth <= cell.clientWidth,
-            })),
+            cells.map((cell) => {
+              const rect = cell.getBoundingClientRect()
+              return {
+                top: rect.top,
+                center: rect.top + rect.height / 2,
+                fits: cell.scrollWidth <= cell.clientWidth,
+              }
+            }),
           )
           const tops = fields.map((field) => field.top)
           if (width === 1440) {
             expect(new Set(tops).size).toBe(1)
           } else {
-            expect(new Set(tops.slice(0, firstRowFields)).size).toBe(1)
-            expect(tops.slice(firstRowFields).every((top) => top > tops[0])).toBe(true)
-            expect(tops[firstRowFields]).toBeGreaterThan(tops[0])
-            if (mode !== 'groups') expect(tops.at(-1)).toBe(tops.at(-2))
+            const identityBottom = Math.max(...tops.slice(0, firstRowFields))
+            expect(tops.slice(firstRowFields).every((top) => top > identityBottom)).toBe(true)
+            if (mode === 'groups') {
+              expect(Math.abs(fields[4].center - fields[3].center)).toBeLessThanOrEqual(2)
+            } else {
+              const controlTops = tops.slice(mode === 'books' ? 2 : 4)
+              expect(new Set(controlTops).size).toBe(1)
+              if (mode === 'all') expect(controlTops[0]).toBeGreaterThan(tops[3])
+            }
             expect(fields.every((field) => field.fits)).toBe(true)
           }
         }

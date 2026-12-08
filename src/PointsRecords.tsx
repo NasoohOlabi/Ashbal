@@ -165,15 +165,19 @@ export function PointsRecords({
               const last = group[group.length - 1]
               return (
                 <tr key={record.id}>
-                  <td data-label={tr('Student', 'الطالب')}>
+                  <td className="points-record-student" data-label={tr('Student', 'الطالب')}>
                     {withNameQualifier(record.studentName, record.nameQualifier)}
                   </td>
-                  <td data-label={tr('Date', 'التاريخ')}>{record.date}</td>
+                  <td className="points-record-date" data-label={tr('Date', 'التاريخ')}>
+                    {record.date}
+                  </td>
                   {kind !== 'cst' && (
-                    <td data-label={tr('Teacher', 'المعلم')}>{record.teacherName ?? '—'}</td>
+                    <td className="points-record-meta" data-label={tr('Teacher', 'المعلم')}>
+                      {record.teacherName ?? '—'}
+                    </td>
                   )}
                   {'pageNumber' in record ? (
-                    <td data-label={tr('Page', 'الصفحة')}>
+                    <td className="points-record-value" data-label={tr('Page', 'الصفحة')}>
                       <bdi dir="ltr">
                         {pageRange(
                           record.pageNumber,
@@ -183,13 +187,21 @@ export function PointsRecords({
                     </td>
                   ) : 'points' in record ? (
                     <>
-                      <td data-label={tr('Points', 'النقاط')}>{record.points}</td>
-                      <td data-label={tr('Reason', 'السبب')}>{record.reason}</td>
+                      <td className="points-record-value" data-label={tr('Points', 'النقاط')}>
+                        {record.points}
+                      </td>
+                      <td className="points-record-reason" data-label={tr('Reason', 'السبب')}>
+                        {record.reason}
+                      </td>
                     </>
                   ) : (
                     <>
-                      <td data-label={tr('Assessment', 'السبر')}>{record.sabr}</td>
-                      <td data-label={tr('Mark', 'العلامة')}>{record.mark ?? '—'}</td>
+                      <td className="points-record-meta" data-label={tr('Assessment', 'السبر')}>
+                        {record.sabr}
+                      </td>
+                      <td className="points-record-value" data-label={tr('Mark', 'العلامة')}>
+                        <span className="points-record-mark">{record.mark ?? '—'}</span>
+                      </td>
                     </>
                   )}
                 </tr>

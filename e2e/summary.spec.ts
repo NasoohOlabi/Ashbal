@@ -636,7 +636,7 @@ test(
     const row = page.getByRole('row', { name: /Synthetic Student/ })
     await expect(row).toContainText('Synthetic Student')
     await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
-    await expect(row.locator('td').first()).toHaveCSS('text-align', wide ? 'center' : 'start')
+    await expect(row.locator('td').first()).toHaveCSS('text-align', 'center')
     await expect(page.getByRole('row', { name: /Former Student/ }).locator('td')).toHaveText([
       '0',
       '0',

@@ -554,7 +554,7 @@
   width: 7rem;
 }
 .roster-students-table {
-  min-width: 48rem;
+  min-width: 0;
 }
 .roster-courses-column {
   width: 35%;
@@ -578,6 +578,7 @@
     display: block;
   }
   .roster-courses-mobile summary {
+    align-content: center;
     cursor: pointer;
     width: fit-content;
     min-width: 44px;
@@ -585,7 +586,7 @@
   }
 }
 .roster-active-column {
-  width: 7rem;
+  width: 6%;
 }
 .roster-attendance-column {
   width: calc(98px + 1.6rem);
@@ -873,11 +874,8 @@
   }
 }
 
-.roster-students-table {
-  min-width: 70rem;
-}
 .roster-phone-column {
-  width: 13rem;
+  width: 21%;
 }
 .student-details {
   --student-divider: #e8e4d4;
@@ -1113,17 +1111,20 @@
   }
 }
 .roster-name-column {
-  width: 12rem;
+  width: 19%;
 }
 .roster-summary-column {
-  width: 11rem;
+  width: 11%;
 }
 .roster-students-table .roster-courses-column {
-  width: 14rem;
+  width: auto;
 }
-@media (max-width: 700px) {
-  .roster-students-table .roster-courses-column {
-    width: 8rem;
+.roster-students-table .roster-actions-column {
+  width: calc(44px + 1.6rem);
+}
+@media (max-width: 75rem) {
+  .roster-name-column {
+    width: 15%;
   }
 }
 
@@ -1291,6 +1292,25 @@
   flex: none;
   align-items: center;
   gap: 0.5rem;
+}
+@media (max-width: 480px) {
+  .workspace .panel:has(:is(.summary-table, .course-students-table, .roster-students-table)) {
+    padding-inline: 16px;
+  }
+  :is(.workspace-page-actions, .course-student-tools, .table-toolbar-actions) .icon-button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+  }
+  .table-toolbar-actions {
+    gap: 8px;
+  }
+  .table-toolbar:has(.roster-count) {
+    flex-wrap: wrap;
+  }
+  .table-toolbar:has(.roster-count) > .title {
+    flex: 1 0 5ch;
+  }
 }
 .workspace-page-header > nav {
   width: 100%;
@@ -1591,11 +1611,13 @@
 }
 
 .summary-student-group {
-  display: block;
-  color: var(--dark-muted, #626552);
-  font-size: 0.8125rem;
-  font-weight: 400;
-  overflow-wrap: anywhere;
+  margin-inline-start: 0.375rem;
+}
+
+@media (max-width: 64rem) {
+  .summary-student-group {
+    margin-inline-start: 0;
+  }
 }
 
 .summary-table td {

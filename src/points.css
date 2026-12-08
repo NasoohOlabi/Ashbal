@@ -63,38 +63,114 @@
 }
 .points-records table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .points-records th,
 .points-records td {
   text-align: start;
   padding: 10px;
-  border-bottom: 1px solid var(--dark-border, #e8e4d4);
   overflow-wrap: anywhere;
+}
+.points-records thead th {
+  background: var(--table-header-bg, #f5f3e8);
+  color: var(--table-header-text, #595c4a);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-bottom: 1px solid var(--table-border, #e5e1d0);
+}
+.points-records thead th:first-child {
+  border-start-start-radius: 0.5rem;
+}
+.points-records thead th:last-child {
+  border-start-end-radius: 0.5rem;
+}
+.points-records tbody td {
+  border-bottom: 1px solid var(--table-border, #e5e1d0);
+}
+.points-records tbody tr:last-child td {
+  border-bottom: 0;
+}
+@media (hover: hover) {
+  .points-records tbody tr:hover {
+    background: var(--table-row-hover, #faf8ef);
+  }
+}
+.points-records .points-record-value {
+  font-weight: 600;
+  text-align: end;
+}
+.points-record-value,
+.points-record-date {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.points-record-mark {
+  white-space: normal;
 }
 @media (max-width: 700px) {
   .points-records table,
-  .points-records tbody,
-  .points-records tr,
-  .points-records td {
+  .points-records tbody {
     display: block;
   }
   .points-records thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .points-records tr {
-    padding: 8px 0;
-    border-bottom: 1px solid var(--dark-border, #e8e4d4);
+  .points-records tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.625rem;
+    row-gap: 0.2rem;
+    padding-block: 0.625rem;
+    border-bottom: 1px solid var(--table-border, #e5e1d0);
   }
-  .points-records td {
-    display: grid;
-    grid-template-columns: minmax(90px, 1fr) 2fr;
-    gap: 8px;
+  .points-records tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .points-records tbody td {
+    min-width: 0;
+    padding: 0;
     border: 0;
-    padding: 4px;
   }
-  .points-records td::before {
-    content: attr(data-label);
+  .points-record-student {
+    order: 1;
+    flex: 1 1 55%;
     font-weight: 600;
+  }
+  .points-records .points-record-value {
+    order: 2;
+    flex: 0 0 auto;
+    max-width: 100%;
+    margin-inline-start: auto;
+    font-weight: 700;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: var(--table-pill-bg, #efeedf);
+    color: var(--table-pill-text, #4c5135);
+    font-size: 0.875rem;
+  }
+  .points-record-date,
+  .points-record-meta {
+    font-size: 0.8125rem;
+    color: var(--table-muted, #696d59);
+  }
+  .points-record-date {
+    order: 3;
+    flex: 0 1 auto;
+  }
+  .points-record-meta {
+    order: 4;
+    flex: 1 1 auto;
+  }
+  .points-record-reason {
+    order: 5;
+    flex: 1 0 100%;
+    font-size: 0.875rem;
+    color: var(--table-muted, #696d59);
   }
 }

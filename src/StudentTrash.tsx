@@ -277,7 +277,7 @@ export function StudentTrash({
         ) : !load.students.length ? (
           <p role="status">{ar ? 'لا يوجد طلاب محذوفون.' : 'No deleted students.'}</p>
         ) : (
-          <table className="mobile-record-table role-table">
+          <table className="mobile-record-table role-table student-trash-table">
             <thead>
               <tr>
                 <th scope="col">{t('Student')}</th>
@@ -290,15 +290,15 @@ export function StudentTrash({
                 const { studentId, name, deletedAt, canPurge } = student
                 return (
                   <tr key={`${studentId}:${deletedAt}`}>
-                    <td data-label={t('Student')} className="col-span-full break-words">
+                    <td data-label={t('Student')}>
                       <bdi>{name}</bdi>
                     </td>
-                    <td data-label={deletedLabel} className="col-span-full">
+                    <td data-label={deletedLabel}>
                       <time dateTime={deletedAt}>
                         {trashTime[language].format(new Date(deletedAt))}
                       </time>
                     </td>
-                    <td data-label={actionsLabel} className="col-span-full">
+                    <td data-label={actionsLabel}>
                       <div className="flex flex-wrap items-center gap-1">
                         <ConfirmStudentTrash
                           action={{ kind: 'restore', studentId, deletedAt }}

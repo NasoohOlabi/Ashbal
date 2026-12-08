@@ -128,7 +128,7 @@ export function StudentAttendance({
               </p>
             )}
             {attendance.length ? (
-              <table className="mobile-record-table role-table">
+              <table className="compact-record-table role-table">
                 <TableHeader model={attendanceTable} />
                 <tbody>
                   {attendanceTable.rows.map((item) => (
@@ -136,7 +136,7 @@ export function StudentAttendance({
                       <td data-label={ar ? 'الدورة' : 'Course'}>
                         {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
                       </td>
-                      <td data-label={t('Date')}>
+                      <td className="tabular-nums" data-label={t('Date')}>
                         <bdi>{item.date}</bdi>
                       </td>
                       <td data-label={ar ? 'الحالة' : 'Status'}>{t(item.status)}</td>

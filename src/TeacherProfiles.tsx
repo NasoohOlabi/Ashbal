@@ -46,7 +46,7 @@ export function TeacherProfiles({
             <UserRoundPlus size={22} aria-hidden="true" />
           </button>
         </div>
-        <table className="mobile-record-table role-table">
+        <table className="mobile-record-table role-table teacher-profiles-table">
           <thead>
             <tr>
               <th scope="col">{t('Name', 'الاسم')}</th>
@@ -73,9 +73,11 @@ export function TeacherProfiles({
                   {item.groups.join(ar ? '، ' : ', ') || '—'}
                 </td>
                 <td data-label={t('Access', 'الوصول')}>
-                  {item.approvedAccess
-                    ? t('Approved access', 'وصول معتمد')
-                    : t('No active access', 'لا وصول نشط')}
+                  <span className="table-pill">
+                    {item.approvedAccess
+                      ? t('Approved access', 'وصول معتمد')
+                      : t('No active access', 'لا وصول نشط')}
+                  </span>
                 </td>
               </tr>
             ))}

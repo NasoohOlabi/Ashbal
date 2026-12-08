@@ -14,6 +14,13 @@
   --dark-present: #9ed3ae;
   --dark-absent: #ef7777;
   --dark-excused: #efc17e;
+  --table-border: var(--dark-border);
+  --table-header-bg: var(--dark-raised);
+  --table-header-text: var(--dark-muted);
+  --table-row-hover: color-mix(in srgb, var(--dark-active) 55%, transparent);
+  --table-pill-bg: var(--dark-raised);
+  --table-pill-text: var(--dark-text);
+  --table-muted: var(--dark-muted);
 }
 :root[data-theme='dark'] body,
 :root[data-theme='dark'] .workspace,
@@ -58,7 +65,6 @@
 :root[data-theme='dark'] .table-control-popup,
 :root[data-theme='dark'] .sort-help-popover,
 :root[data-theme='dark'] .dashboard-actions,
-:root[data-theme='dark'] .grade-table-scroll thead th,
 :root[data-theme='dark'] input:not([type='checkbox']),
 :root[data-theme='dark'] select,
 :root[data-theme='dark'] textarea,
@@ -86,7 +92,6 @@
 }
 :root[data-theme='dark'] label,
 :root[data-theme='dark'] ::placeholder,
-:root[data-theme='dark'] .mobile-record-table td::before,
 :root[data-theme='dark'] .student-detail-fields dt,
 :root[data-theme='dark'] .muted,
 :root[data-theme='dark'] .workspace-metrics span,
@@ -154,9 +159,6 @@
 :root[data-theme='dark'] .role-header,
 :root[data-theme='dark'] .role-account,
 :root[data-theme='dark'] .role-row,
-:root[data-theme='dark'] .role-table th,
-:root[data-theme='dark'] .role-table td,
-:root[data-theme='dark'] .mobile-record-table tbody tr,
 :root[data-theme='dark'] .table-popup-header,
 :root[data-theme='dark'] .sort-pill,
 :root[data-theme='dark'] .profile-panel .preference-group {

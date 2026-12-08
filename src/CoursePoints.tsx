@@ -191,7 +191,7 @@ export function CoursePoints({
       ) : students.length === 0 ? (
         <p>{ar ? 'لا يوجد طلاب في هذه الدورة.' : 'No students in this course.'}</p>
       ) : (
-        <table className="mobile-record-table role-table w-full">
+        <table className="mobile-record-table role-table course-points-table">
           <TableHeader model={table} />
           <tbody>
             {table.rows.map((row) => (
@@ -209,7 +209,9 @@ export function CoursePoints({
                   {withNameQualifier(row.lastName || '—', row.nameQualifier)}
                 </td>
                 <td data-label={labels[2]}>
-                  <bdi>{row.groupName || '—'}</bdi>
+                  <bdi className={row.groupName ? 'table-pill' : undefined}>
+                    {row.groupName || '—'}
+                  </bdi>
                 </td>
                 <td data-label={labels[3]}>{row.pages}</td>
                 <td data-label={labels[4]}>{row.assessments}</td>

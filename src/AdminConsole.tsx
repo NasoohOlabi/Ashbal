@@ -665,7 +665,9 @@ export function AdminConsole({
                               {withNameQualifier(student.lastName || '—', student.nameQualifier)}
                             </td>
                             <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
-                              <bdi>{student.groupName || '—'}</bdi>
+                              <bdi className={student.groupName ? 'table-pill' : undefined}>
+                                {student.groupName || '—'}
+                              </bdi>
                             </td>
                             <td
                               className="roster-student-phone"
@@ -680,13 +682,15 @@ export function AdminConsole({
                             </td>
                             {query.studentStatus === 'all' && (
                               <td data-label={ar ? 'الحالة' : 'Status'}>
-                                {student.active
-                                  ? ar
-                                    ? 'نشط'
-                                    : 'Active'
-                                  : ar
-                                    ? 'غير نشط'
-                                    : 'Inactive'}
+                                <span className="table-pill">
+                                  {student.active
+                                    ? ar
+                                      ? 'نشط'
+                                      : 'Active'
+                                    : ar
+                                      ? 'غير نشط'
+                                      : 'Inactive'}
+                                </span>
                               </td>
                             )}
                             <td
