@@ -4180,3 +4180,5 @@ Synthetic browser checks covered the three PNG downloads, account changes, phone
 ### Offline coverage follow-up
 
 Browser shard 1 stopped at the offline coverage audit because the two poster cases had no offline counterpart. Added a reconnect scenario that checks the homepage remains usable, private posters disappear offline and the browser fetches them again on reconnect. Both poster cases now map to that scenario. The coverage audit passed, and the isolated offline run passed six desktop and mobile cases covering the milestone posters and the local design drafts.
+
+The mobile copy-link regression returned to the homepage as a synthetic administrator. Its shared mock lacked the new milestone request, so the preview server returned HTTP 401. The shared fixture now provides an empty private response for the signed-in administrator. The original mobile case passed on rerun.
