@@ -18,7 +18,7 @@ The same station link works on later days and can reconnect a replacement device
 
 Each station has its own on/off switch. Switching off pauses scans and keeps the browser paired. Scanning also pauses when the activating sign-in or grant expires, after four hours, or at Damascus midnight, whichever comes first. Switch the station on again from today's session to accept scans. A valid scan for an unmarked student waits for the station owner to review it. The station shows a generic submission receipt.
 
-On the paired device, open **Station progress** to see how many check-ins were approved for today and yesterday, using Damascus attendance dates. The daily rank compares stations in the same course that have at least one approved check-in today. Tied totals share a rank, and pausing a station preserves its rank. The panel requires a connection and shows aggregate counts only.
+On the paired device, open **Station progress** to see how many check-ins were approved for today and yesterday, using Damascus attendance dates. The daily rank compares stations in the same course that have at least one approved check-in today. Tied totals share a rank, and pausing a station preserves its rank. Below the rank, **Station competition** opens on **Today** and highlights the paired station with **This station** beside its name. Switch to **Yesterday** or **All** to see those standings, including qualifying archived stations. The panel requires a connection and shows station names and aggregate counts.
 
 Choose **Install station** on the paired device to add an icon that opens the scanner directly. On iPhone or iPad, use **Share → Add to Home Screen** in Safari and open the new icon. If the installed app asks to pair, ask the station owner to help reconnect it. [Station installation](pwa.md#attendance-station-setup)
 
@@ -40,4 +40,4 @@ Apply migrations 033, 034, 038, 040 and 041 before exposing QR routes. A code is
 
 Selective backup format 18 includes issued QR codes and rotation fields. Retain private full database archives and end restored stations before serving traffic. An existing imported-roster group and course conflict blocked a selective restore rehearsal with all migrations enabled. Resolve and verify that recovery path before production rollout.
 
-Course summary and Set up self-checkout show live station competition when the course has stations. Today includes active stations; Yesterday and All include qualifying archived stations. Standings require an online response.
+Course summary and Set up self-checkout also show live station competition when the course has stations. Today includes active stations. Yesterday and All include qualifying archived stations. Standings require an online response.

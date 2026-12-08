@@ -2,7 +2,9 @@ import { Button } from '@base-ui/react/button'
 import { ChartNoAxesColumn, Trophy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
+import { stationCompetitionSchema } from '../shared/stationCompetition'
 import { StationDialog, stationIconButton } from './QrStationDialog'
+import { StationCompetitionBoard } from './StationCompetitionChart'
 
 const countSchema = z.number().int().nonnegative()
 const progressSchema = z
@@ -11,6 +13,7 @@ const progressSchema = z
     yesterday: countSchema,
     rank: z.number().int().positive().nullable(),
     rankedStations: countSchema,
+    competition: stationCompetitionSchema.optional(),
   })
   .refine(({ today, rank, rankedStations }) =>
     rank === null ? today === 0 : today > 0 && rank <= rankedStations,
@@ -86,11 +89,11 @@ function ProgressContent({ ar }: { ar: boolean }) {
     )
   }
 
-  const { today, yesterday, rank, rankedStations } = state.progress
+  const { today, yesterday, rank, rankedStations, competition } = state.progress
   const count = new Intl.NumberFormat(ar ? 'ar-SY' : 'en')
   const leading = rank === 1 && rankedStations > 1
   return (
-    <div className="qr-station-progress grid gap-3">
+    <div className="qr-station-progress grid min-w-0 gap-3">
       <dl className="grid grid-cols-2">
         <div className="min-w-0 pe-3">
           <dt className="text-sm font-semibold">{ar ? 'اليوم' : 'Today'}</dt>
@@ -133,6 +136,9 @@ function ProgressContent({ ar }: { ar: boolean }) {
           )}
         </div>
       </div>
+      {competition && competition.stations.length > 0 && (
+        <StationCompetitionBoard data={competition} ar={ar} defaultMode="today" />
+      )}
     </div>
   )
 }

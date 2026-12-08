@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import jsQR from 'jsqr'
 import { create } from 'qrcode'
 import { z } from 'zod'
+import type { StationCompetition } from '../shared/stationCompetition'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const qrPayload = `ABQ1.${'A'.repeat(22)}`
@@ -609,10 +610,12 @@ mountedTest(
 for (const language of ['en', 'ar']) {
   mountedTest(`shows fresh paired station progress in ${language}`, async ({ page }, testInfo) => {
     const ar = language === 'ar'
+    const theme = ar ? 'dark' : 'light'
+    await page.emulateMedia({ colorScheme: theme })
     if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
     await page.addInitScript((value) => {
       localStorage.setItem('halaqa-language-preference', value)
-      localStorage.setItem('halaqa-theme', value === 'ar' ? 'dark' : 'light')
+      localStorage.setItem('halaqa-theme', 'system')
       // iOS Safari 17.2 supports the installed station without AbortSignal.any.
       Object.defineProperty(AbortSignal, 'any', { configurable: true, value: undefined })
     }, language)
@@ -632,12 +635,65 @@ for (const language of ['en', 'ar']) {
       route.fulfill({ json: { outcome: 'submitted' } }),
     )
     let progressRequests = 0
+    const currentName = ar
+      ? 'محطة المدخل الجانبي للقاعة الرئيسية'
+      : 'Main hall side entrance station'
+    const secondName = ar ? 'محطة باب الحديقة' : 'Garden gate station'
+    const archivedName = ar ? 'محطة الباب القديم' : 'Old gate station'
+    const competition: StationCompetition = {
+      today: stationDate,
+      yesterday: '2026-12-03',
+      stations: [
+        {
+          name: currentName,
+          active: true,
+          current: true,
+          today: 12,
+          yesterday: 8,
+          total: 20,
+          todayRank: 1,
+          yesterdayRank: 2,
+          totalRank: 2,
+        },
+        {
+          name: secondName,
+          active: true,
+          today: 9,
+          yesterday: 4,
+          total: 13,
+          todayRank: 2,
+          yesterdayRank: 3,
+          totalRank: 3,
+        },
+        {
+          name: ar ? 'محطة الساحة' : 'Courtyard station',
+          active: true,
+          today: 3,
+          yesterday: 0,
+          total: 3,
+          todayRank: 3,
+          yesterdayRank: null,
+          totalRank: 4,
+        },
+        {
+          name: archivedName,
+          active: false,
+          today: 0,
+          yesterday: 11,
+          total: 22,
+          todayRank: null,
+          yesterdayRank: 1,
+          totalRank: 1,
+        },
+      ],
+    }
     let progress: {
       today: number
       yesterday: number
       rank: number | null
       rankedStations: number
-    } = { today: 12, yesterday: 8, rank: 1, rankedStations: 3 }
+      competition?: StationCompetition
+    } = { today: 12, yesterday: 8, rank: 1, rankedStations: 3, competition }
     await page.route('**/attendance-station/progress', (route) => {
       expect(route.request().method()).toBe('GET')
       progressRequests += 1
@@ -647,6 +703,7 @@ for (const language of ['en', 'ar']) {
     })
 
     await page.goto('/attendance-station')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     const label = ar ? 'تقدّم المحطة' : 'Station progress'
     const trigger = page.getByRole('button', { name: label, exact: true })
     await expect(trigger).toHaveCount(0)
@@ -679,14 +736,60 @@ for (const language of ['en', 'ar']) {
     await expect(dialog.getByText(ar ? 'المركز الأول اليوم' : 'First place today')).toBeVisible()
     await expect(dialog.getByText(ar ? 'الترتيب ١ من ٣' : 'Rank 1 of 3')).toBeVisible()
     await expect(dialog.locator('dl')).toHaveText(ar ? 'اليوم١٢أمس٨' : 'Today12Yesterday8')
+    const chart = dialog.getByRole('region', {
+      name: ar ? 'منافسة المحطات' : 'Station competition',
+    })
+    const current = chart.locator('li[data-current="true"]')
+    const currentLabel = ar ? 'هذه المحطة' : 'This station'
+    const today = chart.getByRole('button', { name: ar ? 'اليوم' : 'Today', exact: true })
+    const yesterday = chart.getByRole('button', { name: ar ? 'أمس' : 'Yesterday', exact: true })
+    const all = chart.getByRole('button', { name: ar ? 'الكل' : 'All', exact: true })
+    const archived = chart.getByRole('listitem').filter({ hasText: archivedName })
+    const expectNoOverflow = async () => {
+      for (const element of [dialog, chart]) {
+        expect(
+          await element.evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth),
+        ).toBeLessThanOrEqual(0)
+      }
+    }
+    await expect(chart).toBeVisible()
+    await expect(today).toHaveAttribute('aria-pressed', 'true')
+    await expect(chart.getByRole('listitem').first()).toHaveAttribute('data-current', 'true')
+    await expect(current.getByText(currentName, { exact: true })).toBeVisible()
+    await expect(current.getByText(currentLabel, { exact: true })).toBeVisible()
+    await expect(current).toHaveAttribute('aria-label', new RegExp(currentLabel))
+    await expect(chart.getByText(secondName, { exact: true })).toBeVisible()
+    await expect(archived).toHaveCount(0)
     await expect(dialog).toBeInViewport({ ratio: 1 })
-    expect(
-      await dialog.evaluate((element) => element.scrollWidth - element.clientWidth),
-    ).toBeLessThanOrEqual(1)
+    await expectNoOverflow()
     await testInfo.attach(`station-progress-${language}`, {
       body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
       contentType: 'image/png',
     })
+    const alternateTheme = ar ? 'light' : 'dark'
+    await page.emulateMedia({ colorScheme: alternateTheme })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', alternateTheme)
+    await expect(current.getByText(currentLabel, { exact: true })).toBeVisible()
+    await expectNoOverflow()
+    await testInfo.attach(`station-progress-${language}-${alternateTheme}`, {
+      body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+      contentType: 'image/png',
+    })
+    await yesterday.click()
+    await expect(yesterday).toHaveAttribute('aria-pressed', 'true')
+    await expect(chart.getByRole('listitem').first()).toContainText(archivedName)
+    await expect(archived.getByText(ar ? 'محذوفة' : 'Archived', { exact: true })).toBeVisible()
+    await expect(current.getByText(currentLabel, { exact: true })).toBeVisible()
+    await expectNoOverflow()
+    await all.click()
+    await expect(all).toHaveAttribute('aria-pressed', 'true')
+    await expect(chart.getByText(ar ? 'كل الجلسات' : 'All sessions', { exact: true })).toBeVisible()
+    await expect(chart.getByRole('listitem')).toHaveCount(4)
+    await expect(current.getByText(currentLabel, { exact: true })).toBeVisible()
+    await expectNoOverflow()
+    await today.click()
+    await expect(today).toHaveAttribute('aria-pressed', 'true')
+    await expect(archived).toHaveCount(0)
 
     const scanned = page.waitForRequest('**/attendance-station/scan')
     await showCard(page)
@@ -701,9 +804,18 @@ for (const language of ['en', 'ar']) {
     await expect(page.getByText(ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused')).toBeVisible()
     await trigger.click()
     await expect(dialog.getByText(ar ? 'الترتيب ١ من ١' : 'Rank 1 of 1')).toBeVisible()
+    await expect(chart).toHaveCount(0)
     await close.click()
 
-    progress = { today: 0, yesterday: 12, rank: null, rankedStations: 2 }
+    progress = {
+      today: 0,
+      yesterday: 12,
+      rank: null,
+      rankedStations: 2,
+      competition: { ...competition, stations: [] },
+    }
+    await page.reload()
+    await expect(page.getByText(ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused')).toBeVisible()
     await trigger.click()
     await expect(
       dialog.getByText(
@@ -712,6 +824,7 @@ for (const language of ['en', 'ar']) {
           : 'Your rank appears after your first approval today.',
       ),
     ).toBeVisible()
+    await expect(chart).toHaveCount(0)
     expect(progressRequests).toBe(4)
   })
 }

@@ -667,42 +667,17 @@ async fn station_progress(State(state): State<QrState>, req: Request) -> Respons
             let (station, _, _) = authorize(&tx, &key, Access::Progress).await?;
             let id: String = station.get("session_id");
             let digest: String = station.get("cookie_hash");
-            let progress = tx
-                .query_opt(
-                    r#"WITH paired AS (
-                         SELECT q.id, q.course_id
-                         FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
-                         WHERE q.id=$1::text::uuid AND q.cookie_hash=$2 AND NOT q.ended AND c.open
-                       ), day AS (
-                         SELECT (statement_timestamp() AT TIME ZONE 'Asia/Damascus')::date AS today
-                       ), totals AS (
-                         SELECT q.id,
-                           count(*) FILTER (WHERE a.session_date=day.today) AS today,
-                           count(*) FILTER (WHERE a.session_date=day.today-1) AS yesterday
-                         FROM paired
-                         JOIN qr_scan_sessions q ON q.course_id=paired.course_id
-                           AND q.mode='mounted' AND NOT q.ended
-                         CROSS JOIN day
-                         LEFT JOIN qr_station_activity a ON a.station_id=q.id AND a.kind='approved'
-                           AND (a.session_date=day.today OR (q.id=paired.id AND a.session_date=day.today-1))
-                         GROUP BY q.id
-                       ), ranked AS (
-                         SELECT id, today, yesterday,
-                           CASE WHEN today>0 THEN rank() OVER (ORDER BY today DESC) END AS rank,
-                           count(*) FILTER (WHERE today>0) OVER () AS ranked_stations
-                         FROM totals
-                       )
-                       SELECT today, yesterday, rank, ranked_stations FROM ranked JOIN paired USING (id)"#,
-                    &[&id, &digest],
-                )
-                .await
-                .map_err(unavailable)?
+            let rows = course_competition(&tx, &id, Some(&digest)).await?;
+            let progress = rows
+                .iter()
+                .find(|row| row.get::<_, Option<&str>>("session_id") == Some(id.as_str()))
                 .ok_or(StatusCode::GONE)?;
             let value = json!({
                 "today": progress.get::<_, i64>("today"),
                 "yesterday": progress.get::<_, i64>("yesterday"),
-                "rank": progress.get::<_, Option<i64>>("rank"),
+                "rank": progress.get::<_, Option<i64>>("today_rank"),
                 "rankedStations": progress.get::<_, i64>("ranked_stations"),
+                "competition": competition_value(&rows, Some(&id)),
             });
             tx.commit().await.map_err(unavailable)?;
             Ok((value, None))
@@ -716,57 +691,109 @@ async fn competition(
     Query(input): Query<CompetitionQuery>,
     req: Request,
 ) -> Response {
-    respond(async move {
-        let (owner, token) = browser(&state, req.headers())?;
-        if !ledger::valid_uuid(&input.course_id) {
-            return Err(StatusCode::BAD_REQUEST);
+    respond(
+        async move {
+            let (owner, token) = browser(&state, req.headers())?;
+            if !ledger::valid_uuid(&input.course_id) {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let mut db = state.pool.get().await.map_err(unavailable)?;
+            let tx = db
+                .build_transaction()
+                .read_only(true)
+                .start()
+                .await
+                .map_err(unavailable)?;
+            browser_session(&tx, &owner, &token).await?;
+            access::load_with_lock(&tx, &owner, false)
+                .await
+                .map_err(unavailable)?
+                .filter(|g| !g.is_student() && g.can_read() && !g.requires_setup())
+                .ok_or(StatusCode::FORBIDDEN)?;
+            tx.query_opt(
+                "SELECT 1 FROM courses WHERE id=$1::text::uuid",
+                &[&input.course_id],
+            )
+            .await
+            .map_err(unavailable)?
+            .ok_or(StatusCode::NOT_FOUND)?;
+            let rows = course_competition(&tx, &input.course_id, None).await?;
+            let value = competition_value(&rows, None);
+            tx.commit().await.map_err(unavailable)?;
+            Ok((value, None))
         }
-        let mut db = state.pool.get().await.map_err(unavailable)?;
-        let tx = db.build_transaction().read_only(true).start().await.map_err(unavailable)?;
-        browser_session(&tx, &owner, &token).await?;
-        access::load_with_lock(&tx, &owner, false).await.map_err(unavailable)?
-            .filter(|g| !g.is_student() && g.can_read() && !g.requires_setup())
-            .ok_or(StatusCode::FORBIDDEN)?;
-        tx.query_opt("SELECT 1 FROM courses WHERE id=$1::text::uuid", &[&input.course_id])
-            .await.map_err(unavailable)?.ok_or(StatusCode::NOT_FOUND)?;
-        let rows = tx.query(r#"WITH day AS (
+        .await,
+    )
+}
+
+async fn course_competition(
+    tx: &Transaction<'_>,
+    course_or_station_id: &str,
+    cookie_hash: Option<&str>,
+) -> Result<Vec<Row>, StatusCode> {
+    tx.query(
+        r#"WITH course AS (
+            SELECT $1::text::uuid AS id WHERE $2::text IS NULL
+            UNION ALL
+            SELECT q.course_id
+            FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
+            WHERE q.id=$1::text::uuid AND q.cookie_hash=$2 AND NOT q.ended AND c.open
+          ), day AS (
             SELECT (statement_timestamp() AT TIME ZONE 'Asia/Damascus')::date AS today
           ), totals AS (
             SELECT q.id::text AS session_id, q.station_name, NOT q.ended AS active,
               count(*) FILTER (WHERE a.session_date=day.today) AS today,
               count(*) FILTER (WHERE a.session_date=day.today-1) AS yesterday,
               count(a.sequence) AS total
-            FROM qr_scan_sessions q CROSS JOIN day
+            FROM course JOIN qr_scan_sessions q ON q.course_id=course.id CROSS JOIN day
             LEFT JOIN qr_station_activity a ON a.station_id=q.id AND a.kind='approved'
-            WHERE q.course_id=$1::text::uuid AND q.mode='mounted'
+            WHERE q.mode='mounted'
             GROUP BY q.id, q.station_name, q.ended
-            HAVING NOT q.ended OR count(a.sequence)>0
+            HAVING NOT q.ended OR count(a.sequence) > 0
           ), ranked AS (
             SELECT *,
               CASE WHEN active AND today>0 THEN rank() OVER (PARTITION BY active ORDER BY today DESC) END AS today_rank,
               CASE WHEN yesterday>0 THEN rank() OVER (ORDER BY yesterday DESC) END AS yesterday_rank,
-              CASE WHEN total>0 THEN rank() OVER (ORDER BY total DESC) END AS total_rank
+              CASE WHEN total>0 THEN rank() OVER (ORDER BY total DESC) END AS total_rank,
+              count(*) FILTER (WHERE active AND today>0) OVER () AS ranked_stations
             FROM totals
           )
           SELECT day.today::text AS day_today, (day.today-1)::text AS day_yesterday, ranked.*
-          FROM day LEFT JOIN ranked ON true
+          FROM course CROSS JOIN day LEFT JOIN ranked ON true
           ORDER BY active DESC, ranked.today DESC, total DESC, station_name ASC, session_id ASC"#,
-          &[&input.course_id]).await.map_err(unavailable)?;
-        let stations: Vec<Value> = rows.iter().filter_map(|row| {
-            row.get::<_, Option<String>>("session_id").map(|id| json!({
-                "sessionId": id, "name": row.get::<_, String>("station_name"),
-                "active": row.get::<_, bool>("active"), "today": row.get::<_, i64>("today"),
-                "yesterday": row.get::<_, i64>("yesterday"), "total": row.get::<_, i64>("total"),
+        &[&course_or_station_id, &cookie_hash],
+    )
+    .await
+    .map_err(unavailable)
+}
+
+fn competition_value(rows: &[Row], paired_id: Option<&str>) -> Value {
+    let stations: Vec<Value> = rows
+        .iter()
+        .filter_map(|row| {
+            let id = row.get::<_, Option<&str>>("session_id")?;
+            let mut value = json!({
+                "name": row.get::<_, &str>("station_name"),
+                "active": row.get::<_, bool>("active"),
+                "today": row.get::<_, i64>("today"),
+                "yesterday": row.get::<_, i64>("yesterday"),
+                "total": row.get::<_, i64>("total"),
                 "todayRank": row.get::<_, Option<i64>>("today_rank"),
                 "yesterdayRank": row.get::<_, Option<i64>>("yesterday_rank"),
                 "totalRank": row.get::<_, Option<i64>>("total_rank"),
-            }))
-        }).collect();
-        let value = json!({"today": rows[0].get::<_, String>("day_today"),
-            "yesterday": rows[0].get::<_, String>("day_yesterday"), "stations": stations});
-        tx.commit().await.map_err(unavailable)?;
-        Ok((value, None))
-    }.await)
+            });
+            match paired_id {
+                Some(paired_id) => value["current"] = json!(id == paired_id),
+                None => value["sessionId"] = json!(id),
+            }
+            Some(value)
+        })
+        .collect();
+    json!({
+        "today": rows[0].get::<_, &str>("day_today"),
+        "yesterday": rows[0].get::<_, &str>("day_yesterday"),
+        "stations": stations,
+    })
 }
 
 async fn record_activity(

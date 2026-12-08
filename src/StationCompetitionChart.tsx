@@ -31,11 +31,7 @@ function CompetitionChart({
   refreshKey = 0,
   framed = false,
 }: Props) {
-  const titleId = useId()
   const [result, setResult] = useState<{ courseId: string; data: StationCompetition } | null>(null)
-  const [override, setOverride] = useState<{ courseId: string; period: CompetitionPeriod } | null>(
-    null,
-  )
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
@@ -73,12 +69,38 @@ function CompetitionChart({
       window.removeEventListener('online', online)
     }
   }, [courseId, userId, refreshKey])
-  if (!result || result.courseId !== courseId) return null
-  const data = result.data
-  const period =
-    override?.courseId === courseId ? override.period : defaultCompetitionPeriod(data, defaultMode)
+  return (
+    <StationCompetitionBoard
+      data={result?.courseId === courseId ? result.data : null}
+      ar={ar}
+      defaultMode={defaultMode}
+      framed={framed}
+    />
+  )
+}
+
+type BoardProps = {
+  data: StationCompetition | null
+  ar: boolean
+  defaultMode?: Props['defaultMode']
+  framed?: boolean
+}
+
+export function StationCompetitionBoard({
+  resetKey,
+  ...props
+}: BoardProps & { resetKey?: string | number }) {
+  return <CompetitionBoard key={resetKey} {...props} />
+}
+
+function CompetitionBoard({ data, ar, defaultMode = 'auto', framed = false }: BoardProps) {
+  const titleId = useId()
+  const [override, setOverride] = useState<CompetitionPeriod | null>(null)
+  if (!data) return null
+  const period = override ?? defaultCompetitionPeriod(data, defaultMode)
   const { rows, maxCount, totalApproved } = stationCompetitionRows(data, period, ar ? 'ar' : 'en')
   const format = new Intl.NumberFormat(ar ? 'ar-SY' : 'en')
+  const currentLabel = ar ? 'هذه المحطة' : 'This station'
   const periods: { value: CompetitionPeriod; label: string }[] = [
     { value: 'today', label: ar ? 'اليوم' : 'Today' },
     { value: 'yesterday', label: ar ? 'أمس' : 'Yesterday' },
@@ -116,7 +138,7 @@ function CompetitionChart({
               key={item.value}
               className="min-h-11"
               aria-pressed={period === item.value}
-              onClick={() => setOverride({ courseId, period: item.value })}
+              onClick={() => setOverride(item.value)}
             >
               {item.label}
             </Button>
@@ -156,9 +178,10 @@ function CompetitionChart({
                 : `Rank ${format.format(row.rank)}`
           return (
             <li
-              key={row.sessionId}
+              key={row.key}
               data-leader={row.isLeader}
-              aria-label={`${rank}, ${row.name}, ${ar ? 'الحضور المعتمد' : 'approved check-ins'}: ${format.format(row.count)}`}
+              data-current={row.current || undefined}
+              aria-label={`${rank}, ${row.name}${row.current ? `, ${currentLabel}` : ''}, ${ar ? 'الحضور المعتمد' : 'approved check-ins'}: ${format.format(row.count)}`}
             >
               <div className="station-competition-row">
                 <span className="station-competition-rank">
@@ -171,6 +194,9 @@ function CompetitionChart({
                 </span>
                 <span className="station-competition-name">
                   <bdi>{row.name}</bdi>
+                  {row.current && (
+                    <small className="station-competition-current">{currentLabel}</small>
+                  )}
                   {!row.active && <small>{ar ? 'محذوفة' : 'Archived'}</small>}
                 </span>
                 <strong className="tabular-nums">{format.format(row.count)}</strong>
