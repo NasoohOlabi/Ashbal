@@ -580,6 +580,9 @@
   .roster-courses-mobile summary {
     align-content: center;
     cursor: pointer;
+    width: fit-content;
+    min-width: 44px;
+    line-height: 44px;
   }
 }
 .roster-active-column {

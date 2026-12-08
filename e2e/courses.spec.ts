@@ -2172,7 +2172,9 @@ test('administrator no-course Students includes the complete inactive register',
   await expect(unassigned.locator('td[data-label="Courses"]')).toHaveText('None')
   await expect(unassigned.locator('td[data-label="Attendance"]')).toHaveText('Not recorded')
   await expect(historical.locator('td[data-label="Attendance"]')).toContainText('50.0%')
-  await expect(historical.locator('td[data-label="Attendance"]')).toContainText('2 sessions')
+  await expect(historical.locator('td[data-label="Attendance"]')).toContainText(
+    'Recorded sessions: 2',
+  )
   await historical.getByRole('button', { name: 'Open student' }).click()
   const detail = page.locator('.student-details')
   await expect(detail.getByText('Not provided')).toBeVisible()

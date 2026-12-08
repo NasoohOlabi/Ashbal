@@ -33,10 +33,12 @@ import {
   Download,
   MapPin,
   Pencil,
+  Phone,
   RefreshCw,
   StickyNote,
   UserRound,
   UserRoundPlus,
+  UsersRound,
   X,
 } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
@@ -807,7 +809,7 @@ function Notebook({
           </p>
         )}
         <div
-          className="workspace-course-filters mb-6 flex flex-wrap items-end gap-3"
+          className={`workspace-course-filters flex flex-wrap items-end gap-3 ${tab === 'roster' ? 'mb-3' : 'mb-6'}`}
           hidden={
             tab === 'dashboard' ||
             tab === 'attendance' ||
@@ -818,7 +820,9 @@ function Notebook({
         >
           <div className="flex min-w-0 grow basis-64 items-end gap-3">
             <label className="flex-1">
-              {t('Find a student')}
+              <span className={tab === 'roster' ? 'sr-only' : undefined}>
+                {t('Find a student')}
+              </span>
               <input
                 type="search"
                 value={query.q}
@@ -2394,7 +2398,7 @@ function RosterView({
     </p>
   )
   return (
-    <section className="panel">
+    <section className="panel max-[1024px]:py-3">
       {selectedCourse && (
         <div className="roster-sections flex flex-wrap items-center gap-x-3">
           <WorkspaceSectionLinks
@@ -2422,7 +2426,7 @@ function RosterView({
       )}
       <TableToolbar
         model={rosterTable}
-        className={selectedCourse ? 'mb-3 flex-wrap' : 'mb-3'}
+        className={`mb-1 min-[1025px]:mb-3 ${selectedCourse ? 'flex-wrap' : ''}`}
         actions={
           selectedCourse ? (
             <>
@@ -2573,7 +2577,15 @@ function RosterView({
                     <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
                       <bdi>{withNameQualifier(student.lastName || '—', student.nameQualifier)}</bdi>
                     </td>
-                    <td className="roster-student-phone" data-label={ar ? 'رقم الهاتف' : 'Phone'}>
+                    <td
+                      className="roster-field roster-student-phone"
+                      data-label={ar ? 'رقم الهاتف' : 'Phone'}
+                    >
+                      <Phone
+                        className="roster-field-icon"
+                        role="img"
+                        aria-label={ar ? 'رقم الهاتف' : 'Phone'}
+                      />
                       {student.whatsapp ? (
                         <PhoneNumber value={student.whatsapp} />
                       ) : ar ? (
@@ -2582,7 +2594,12 @@ function RosterView({
                         'Not provided'
                       )}
                     </td>
-                    <td data-label={ar ? 'الحضور' : 'Attendance'}>
+                    <td className="roster-field" data-label={ar ? 'الحضور' : 'Attendance'}>
+                      <ClipboardCheck
+                        className="roster-field-icon"
+                        role="img"
+                        aria-label={ar ? 'الحضور' : 'Attendance'}
+                      />
                       {(() => {
                         const records = attendance.filter(
                           ({ value }) => value.studentId === student.studentId,
@@ -2592,28 +2609,36 @@ function RosterView({
                           ({ value }) => value.status === 'present',
                         ).length
                         return (
-                          <>
+                          <span>
                             <strong className="tabular-nums">
                               <bdi>{((present / records.length) * 100).toFixed(1)}%</bdi>
                             </strong>
-                            <br />
-                            <small className="muted">
-                              {ar
-                                ? `${records.length} ${records.length === 1 ? 'جلسة' : 'جلسات'}`
-                                : `${records.length} ${records.length === 1 ? 'session' : 'sessions'}`}
+                            <small className="roster-session-count">
+                              <span>{ar ? 'الجلسات المسجلة' : 'Recorded sessions'}: </span>
+                              {records.length}
                             </small>
-                          </>
+                          </span>
                         )
                       })()}
                     </td>
-                    <td data-label={groupNameLabel}>
+                    <td className="roster-field" data-label={groupNameLabel}>
+                      <UsersRound
+                        className="roster-field-icon"
+                        role="img"
+                        aria-label={groupNameLabel}
+                      />
                       {studentGroup(student) ? (
                         <bdi className="table-pill">{studentGroup(student)}</bdi>
                       ) : (
                         <span className="muted">—</span>
                       )}
                     </td>
-                    <td data-label={ar ? 'الدورات' : 'Courses'}>
+                    <td className="roster-field" data-label={ar ? 'الدورات' : 'Courses'}>
+                      <BookOpen
+                        className="roster-field-icon"
+                        role="img"
+                        aria-label={ar ? 'الدورات' : 'Courses'}
+                      />
                       {(() => {
                         const names = courses.filter((course) =>
                           allEnrollments.some(
@@ -2638,11 +2663,7 @@ function RosterView({
                                   ar ? `الدورات (${names.length})` : `Courses (${names.length})`
                                 }
                               >
-                                {ar
-                                  ? names.length === 1
-                                    ? 'دورة واحدة'
-                                    : `${names.length} دورات`
-                                  : `${names.length} ${names.length === 1 ? 'course' : 'courses'}`}
+                                {names.length}
                               </summary>
                               <div>
                                 {names.map((course) => (

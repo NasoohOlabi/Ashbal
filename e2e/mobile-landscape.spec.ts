@@ -258,7 +258,22 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.locator('.workspace-count')).toHaveCount(0)
       const groups = page.getByRole('link', { name: ar ? 'حسب المجموعة' : 'By group' })
       await touchTarget(groups)
+      const rosterRow = page.locator('.roster-students-table tbody tr').first()
+      await expect(
+        rosterRow.getByRole('img', { name: ar ? 'اسم المجموعة' : 'Group name', exact: true }),
+      ).toBeVisible()
+      const rosterCourses = rosterRow.locator('.roster-courses-mobile summary')
+      const metadata = await rosterRow
+        .locator('.roster-field')
+        .evaluateAll((fields) => fields.map((field) => field.getBoundingClientRect().top))
+      expect(new Set(metadata).size).toBe(1)
       await capture(page, testInfo, `students-${language}`)
+      await rosterCourses.scrollIntoViewIfNeeded()
+      await touchTarget(rosterCourses)
+      await rosterCourses.tap()
+      await expect(rosterRow.locator('.roster-course-badge:visible')).toHaveCount(1)
+      await capture(page, testInfo, `students-courses-${language}`)
+      await rosterCourses.tap()
       await groups.tap()
       await expect(groups).toHaveAttribute('aria-current', 'page')
       await expect(rosterCount).toBeInViewport()

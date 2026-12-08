@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-08 10:59 Asia/Damascus (UTC+03:00) - Compact the Students list
+
+Removed the visible search caption and replaced repeated phone, attendance, group and course labels with accessible icons in compact rows. The attendance count fits beside its percentage, course names expand from the count, and the four values share a single line at 800 × 360. Desktop retains sortable column labels.
+
+`bun run verify`, 15 focused browser checks and all 32 Android landscape checks passed. Browser checks used synthetic data on desktop and emulated phones in Arabic and English. Authenticated Railway behavior requires separate verification.
+
 ## 2026-12-03 11:31 Asia/Damascus (UTC+03:00) - Make saved accounts easy to sign in with
 
 The sign-in page gives each saved account a full-width button with its name, phone and a localized sign-in action. Selecting it opens the workspace through the existing device session. The password form remains available for another account.
@@ -4148,3 +4154,5 @@ The owner requested making the UI more standard-looking by removing repetitive p
 - Updated `AGENTS.md`, `docs/user-journey-sitemap.md`, `.agents/skills/verify-halaqa/features/README.md`, `e2e/table-pages.spec.ts`, `e2e/mobile.spec.ts`, `e2e/courses.spec.ts`, `e2e/summary.spec.ts`, and `e2e/mobile-landscape.spec.ts`.
 
 Recovered the staged redesign after the previous run ended and integrated it with `f470c9b`. Made the Students table fluid, kept the dial and WhatsApp links together, and preserved the spoken teacher label on compact attendance rows. `bun run verify` passed with 186 tests and 19 optional database skips. Focused Chromium checks covered bilingual roster, exports and contact controls, course modes, 1040px desktop, 320–430px portrait, and 800 × 360 landscape. Reports and synthetic screenshots are under `.artifacts/verification/standard-mobile-tables-*`. The delivery PR records final release and deployment checks. Authenticated production behavior and physical devices were outside the synthetic checks.
+
+At 11:24 Asia/Damascus, integrated `d7b9a1e` and preserved the new field icons, compact search, and single metadata row in landscape. The branch passed `bun run verify:release` before this integration with 486 browser and 161 offline cases. Afterward, 13 focused browser cases passed, with one expected desktop-only skip. The final GitHub validation reruns both complete browser suites against the integrated revision.
