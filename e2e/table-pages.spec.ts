@@ -596,6 +596,11 @@ test(
         name: ar ? 'فتح الطالب: Zulu Family' : 'Open student: Zulu Family',
       })
       await expect(open).toHaveText('Zulu Family')
+      for (const field of ar
+        ? ['رقم الهاتف', 'الحضور', 'اسم المجموعة', 'الدورات']
+        : ['Phone', 'Attendance', 'Group name', 'Courses']) {
+        await expect(first.getByRole('img', { name: field, exact: true })).toBeVisible()
+      }
       for (const width of [320, 390, 430]) {
         await page.setViewportSize({ width, height: 844 })
         const heading = await title.boundingBox()
@@ -607,6 +612,15 @@ test(
         if (!phone || !group || !courses) throw new Error('Roster fields are hidden')
         expect(phone.y).toBe(attendance?.y)
         expect(group.y).toBe(courses.y)
+        const row = await first.boundingBox()
+        expect(row?.height).toBeLessThanOrEqual(142)
+        expect(
+          await first
+            .locator('.roster-field')
+            .evaluateAll((fields) =>
+              fields.every((field) => getComputedStyle(field, '::before').display === 'none'),
+            ),
+        ).toBe(true)
         await expect(
           first.locator('td[data-label="Birth year"],td[data-label="سنة الميلاد"]'),
         ).toHaveCount(0)
