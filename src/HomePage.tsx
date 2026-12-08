@@ -3,7 +3,6 @@ import { AshbalLogo } from './brand/components'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { DawnAttendanceJourney } from './DawnAttendanceJourney'
 import { DawnMilestonePosters } from './DawnMilestonePosters'
-import { DawnCallouts } from './DawnCallouts'
 import { LanguageSwitch } from './i18n'
 import { checkForPwaUpdate, supportsPwaUpdates } from './pwa'
 import { useLanguage } from './useLanguage'
@@ -262,11 +261,8 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
         </section>
         <div className="home-journey-wrap">
           <DawnAttendanceJourney language={language} adminUserId={adminUserId} />
-          {adminUserId && (
-            <DawnMilestonePosters key={adminUserId} userId={adminUserId} language={language} />
-          )}
         </div>
-        <DawnCallouts language={language} />
+        <DawnMilestonePosters language={language} adminUserId={adminUserId} />
         <section id="features" className="home-features home-wrap">
           <h2>{c.outcomes}</h2>
           <p>{c.outcomesIntro}</p>

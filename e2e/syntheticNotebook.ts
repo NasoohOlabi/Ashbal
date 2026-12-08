@@ -139,11 +139,6 @@ export async function mockSyntheticNotebook(
         })
       case '/api/admin':
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
-      case '/api/admin/dawn-attendance-journey':
-        if (signedIn && role === 'administrator' && url.search === '?milestones=1') {
-          return route.fulfill({ json: { dates: [], students: [] } })
-        }
-        return route.fallback()
       case '/api/dawn-attendance':
         return route.fulfill({ json: { attendance: [] } })
       case '/api/attendance/qr/competition':

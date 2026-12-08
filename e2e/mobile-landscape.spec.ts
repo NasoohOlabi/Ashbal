@@ -218,20 +218,28 @@ for (const language of ['en', 'ar'] as const) {
         (value) => localStorage.setItem('halaqa-language-preference', value),
         language,
       )
-      const dates = ['2026-11-01', '2026-11-02']
-      await page.route('**/api/public/dawn-attendance-journey', (route) =>
-        route.fulfill({ json: { dates, patterns: {} } }),
+      const dates = Array.from(
+        { length: 10 },
+        (_, index) => `2026-11-${String(index + 1).padStart(2, '0')}`,
       )
-      await page.route('**/api/admin/dawn-attendance-journey**', (route) => {
-        const milestones = new URL(route.request().url()).searchParams.has('milestones')
-        return route.fulfill({
-          json: { dates, students: milestones ? [{ name: 'Synthetic student', days: 10 }] : [] },
-        })
-      })
+      const students = [10, 9, 8].flatMap((days) =>
+        Array.from({ length: days === 10 ? 23 : 2 }, (_, index) => ({
+          name:
+            language === 'ar'
+              ? `عبد الرحمن أحمد التجريبي ${index + 1}`
+              : `Synthetic Dawn learner ${index + 1}`,
+          days,
+        })),
+      )
+      await page.route('**/api/public/dawn-milestones', (route) =>
+        route.fulfill({ json: { dates, students } }),
+      )
       await page.goto('/')
       const posters = page.locator('[data-dawn-milestone-posters]')
-      await expect(posters.locator('canvas')).toHaveCount(3)
-      const button = posters.locator('button').first()
+      await expect(posters.locator('[data-dawn-milestone]')).toHaveCount(3)
+      await expect(posters.locator('[data-dawn-milestone="10"] li')).toHaveCount(23)
+      const button = posters.getByRole('button', { name: /Download|تنزيل/ }).first()
+      await expect(button).toBeEnabled()
       await button.scrollIntoViewIfNeeded()
       await touchTarget(button)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

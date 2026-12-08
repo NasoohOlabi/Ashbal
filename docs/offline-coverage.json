@@ -285,13 +285,14 @@
     ]
   },
   {
-    "reason": "Named milestone posters require a live administrator session. Disconnecting clears the previews and downloads until authorization is checked again after reconnecting.",
+    "reason": "The public milestone posters already open on the homepage remain visible offline. Administrator download controls require a live role check and return after reconnecting.",
     "tests": [
-      "dawn-milestone-posters.spec.ts :: Dawn milestone posters hide offline and reload after reconnect"
+      "dawn-milestone-posters.spec.ts :: Dawn milestone names stay visible offline and admin downloads return on reconnect"
     ],
     "cases": [
-      "dawn-milestone-posters.spec.ts :: admin downloads all milestone PNGs and clears them on sign out",
-      "dawn-milestone-posters.spec.ts :: teachers never request milestone names"
+      "dawn-milestone-posters.spec.ts :: admin downloads the combined milestone PNGs and sign out keeps the names visible",
+      "dawn-milestone-posters.spec.ts :: guests see all names with the matching illustrations and can play the tower",
+      "dawn-milestone-posters.spec.ts :: teachers see public names without a download button"
     ]
   },
   {

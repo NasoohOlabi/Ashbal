@@ -4182,3 +4182,11 @@ Synthetic browser checks covered the three PNG downloads, account changes, phone
 Browser shard 1 stopped at the offline coverage audit because the two poster cases had no offline counterpart. Added a reconnect scenario that checks the homepage remains usable, private posters disappear offline and the browser fetches them again on reconnect. Both poster cases now map to that scenario. The coverage audit passed, and the isolated offline run passed six desktop and mobile cases covering the milestone posters and the local design drafts.
 
 The mobile copy-link regression returned to the homepage as a synthetic administrator. Its shared mock lacked the new milestone request, so the preview server returned HTTP 401. The shared fixture now provides an empty private response for the signed-in administrator. The original mobile case passed on rerun.
+
+## 2026-12-08 19:26 Asia/Damascus (UTC+03:00) - Publish the combined Dawn milestone posters
+
+The owner asked to make all three named posters public and keep the PNG download buttons available to administrators. The 10-day poster pairs the names with برج المواظبة, and the 9- and 8-day posters use the kite and tea illustrations. Each card retains its animation control. The original callouts cover groups with no published names.
+
+The homepage reads a public, fixed-course milestone projection for the first ten recorded attendance dates. The response includes only the shared date range and each qualifying student's name and day count. Trashed profiles are excluded. The admin journey endpoints retain their access checks. An open homepage keeps public posters while offline and rechecks access and names on reconnect.
+
+A locked Rust Docker build and real HTTP check with disposable PostgreSQL verified the 23-, 19- and 9-student cohorts, excluded a trashed profile, checked the response fields and confirmed anonymous denial on the private endpoint. Twelve focused browser cases passed with synthetic names. They cover guest, teacher and administrator views, animation, PNG download, disconnect, sign-out and English and Arabic Android landscape. Existing local Cargo lockfile edits are excluded.
