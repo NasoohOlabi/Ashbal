@@ -369,6 +369,41 @@ for (const language of ['en', 'ar'] as const) {
       await expect(minutes.getByRole('heading', { name: /^\d{2}:\d{2}$/ })).toBeInViewport()
       await expect(minutes.getByText('أحمد', { exact: true })).toBeInViewport()
       await capture(page, testInfo, `attendance-recording-time-${language}`)
+      const summaryTable = page.locator('.summary-table')
+      await summaryTable.scrollIntoViewIfNeeded()
+      await expect(summaryTable.locator('thead')).toBeVisible()
+      expect(
+        await summaryTable.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+      ).toBe(true)
+      expect(
+        await summaryTable.locator('tbody td').evaluateAll(
+          (cells) =>
+            cells.filter((cell) => {
+              const content = getComputedStyle(cell, '::before').content
+              return content !== 'none' && content !== 'normal' && content !== '""'
+            }).length,
+        ),
+      ).toBe(0)
+      await capture(page, testInfo, `summary-table-${language}`)
+
+      await page.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true }).tap()
+      await page.getByRole('link', { name: ar ? 'الكل' : 'All', exact: true }).tap()
+      const rosterTable = page.locator('.roster-students-table')
+      await expect(rosterTable).toBeVisible()
+      expect(
+        await rosterTable.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+      ).toBe(true)
+      expect(
+        await rosterTable.locator('tbody td').evaluateAll(
+          (cells) =>
+            cells.filter((cell) => {
+              const content = getComputedStyle(cell, '::before').content
+              return content !== 'none' && content !== 'normal' && content !== '""'
+            }).length,
+        ),
+      ).toBe(0)
+      await capture(page, testInfo, `roster-table-${language}`)
+      await page.getByRole('button', { name: ar ? 'الحضور' : 'Attendance', exact: true }).tap()
 
       await page.getByRole('link', { name: 'QR', exact: true }).tap()
       const start = page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' })

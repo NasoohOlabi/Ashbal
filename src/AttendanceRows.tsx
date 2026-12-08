@@ -133,7 +133,8 @@ export function AttendanceRows({
                         )}
                         {showTeacher && row.teacherName && (
                           <span className="attendance-teacher-mobile">
-                            {teacherLabel}: <bdi>{row.teacherName}</bdi>
+                            <span className="sr-only">{teacherLabel}: </span>
+                            <bdi>{row.teacherName}</bdi>
                           </span>
                         )}
                       </div>

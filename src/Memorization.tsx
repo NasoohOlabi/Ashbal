@@ -412,7 +412,7 @@ export function StudentMemorization({
             {visible.length === 0 ? (
               <p>{tr('No pages recorded yet.', 'لا توجد صفحات مسجلة بعد.')}</p>
             ) : (
-              <table>
+              <table className="memorization-pages-table">
                 <thead>
                   <tr>
                     <th>{tr('Page', 'الصفحة')}</th>
@@ -615,7 +615,7 @@ export function CourseMemorization({
       ) : data.students.length === 0 ? (
         <p>{tr('No students in this course.', 'لا يوجد طلاب في هذه الدورة.')}</p>
       ) : (
-        <table>
+        <table className="memorization-summary-table">
           <thead>
             <tr>
               <th>{tr('Student', 'الطالب')}</th>

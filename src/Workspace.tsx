@@ -1555,11 +1555,13 @@ function StudentDetails({
           {administrator && memberships.length > 0 && (
             <div className="student-course-results">
               <h3>{ar ? 'الحضور في الدورات' : 'Course attendance'}</h3>
-              <table className="mobile-record-table role-table">
+              <table className="compact-record-table role-table">
                 <thead>
                   <tr>
-                    <th>{ar ? 'الدورة' : 'Course'}</th>
-                    <th>{ar ? 'نسبة الحضور' : 'Attendance rate'}</th>
+                    <th scope="col">{ar ? 'الدورة' : 'Course'}</th>
+                    <th scope="col" className="attendance-rate">
+                      {ar ? 'نسبة الحضور' : 'Attendance rate'}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1574,7 +1576,10 @@ function StudentDetails({
                           {!course.open && ` (${ar ? 'مغلقة' : 'Closed'})`}
                           {!entry.active && ` (${ar ? 'منسحب' : 'Withdrawn'})`}
                         </td>
-                        <td data-label={ar ? 'نسبة الحضور' : 'Attendance rate'}>
+                        <td
+                          className="attendance-rate tabular-nums"
+                          data-label={ar ? 'نسبة الحضور' : 'Attendance rate'}
+                        >
                           <bdi>{ratio === null ? '—' : `${ratio.toFixed(1)}%`}</bdi>
                         </td>
                       </tr>
@@ -1711,12 +1716,14 @@ function StudentDetails({
                   role="region"
                   aria-label={historyLabel}
                 >
-                  <table className="mobile-record-table role-table">
+                  <table className="compact-record-table role-table">
                     <TableHeader model={detailTable} />
                     <tbody>
                       {detailTable.rows.map(({ event, value }) => (
                         <tr key={event.id}>
-                          <td data-label={ar ? 'التاريخ' : 'Date'}>{value.date}</td>
+                          <td className="tabular-nums" data-label={ar ? 'التاريخ' : 'Date'}>
+                            <bdi>{value.date}</bdi>
+                          </td>
                           <td data-label={ar ? 'الدورة' : 'Course'}>
                             {courses.find((course) =>
                               memberships.some(
@@ -1743,7 +1750,7 @@ function StudentDetails({
           <h2 id="student-materials-title">{ar ? 'سجل المستلزمات' : 'Materials record'}</h2>
         </header>
         {materialMemberships.length ? (
-          <table className="mobile-record-table role-table">
+          <table className="compact-record-table role-table">
             <thead>
               <tr>
                 <th scope="col">{ar ? 'الدورة' : 'Course'}</th>
@@ -1757,10 +1764,13 @@ function StudentDetails({
                   <td data-label={ar ? 'الدورة' : 'Course'}>
                     <bdi>{courses.find((course) => course.id === entry.courseId)?.name ?? '—'}</bdi>
                   </td>
-                  <td data-label={ar ? 'استلم الملف' : 'Folder received'}>
+                  <td className="tabular-nums" data-label={ar ? 'استلم الملف' : 'Folder received'}>
                     <bdi>{entry.folderReceivedOn ?? '—'}</bdi>
                   </td>
-                  <td data-label={ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}>
+                  <td
+                    className="tabular-nums"
+                    data-label={ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}
+                  >
                     <bdi>{entry.quranJuzReceivedOn ?? '—'}</bdi>
                   </td>
                 </tr>
@@ -2583,17 +2593,25 @@ function RosterView({
                         ).length
                         return (
                           <>
-                            <strong>{((present / records.length) * 100).toFixed(1)}%</strong>
+                            <strong className="tabular-nums">
+                              <bdi>{((present / records.length) * 100).toFixed(1)}%</bdi>
+                            </strong>
                             <br />
-                            <small>
-                              {ar ? 'الجلسات المسجلة' : 'Recorded sessions'}: {records.length}
+                            <small className="muted">
+                              {ar
+                                ? `${records.length} ${records.length === 1 ? 'جلسة' : 'جلسات'}`
+                                : `${records.length} ${records.length === 1 ? 'session' : 'sessions'}`}
                             </small>
                           </>
                         )
                       })()}
                     </td>
                     <td data-label={groupNameLabel}>
-                      <bdi>{studentGroup(student) || '—'}</bdi>
+                      {studentGroup(student) ? (
+                        <bdi className="table-pill">{studentGroup(student)}</bdi>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
                     </td>
                     <td data-label={ar ? 'الدورات' : 'Courses'}>
                       {(() => {
@@ -2620,7 +2638,11 @@ function RosterView({
                                   ar ? `الدورات (${names.length})` : `Courses (${names.length})`
                                 }
                               >
-                                {names.length}
+                                {ar
+                                  ? names.length === 1
+                                    ? 'دورة واحدة'
+                                    : `${names.length} دورات`
+                                  : `${names.length} ${names.length === 1 ? 'course' : 'courses'}`}
                               </summary>
                               <div>
                                 {names.map((course) => (
@@ -2980,21 +3002,17 @@ function Summary({
               )}
             </div>
           )}
-          <table className="mobile-record-table role-table summary-table min-w-[42rem] table-fixed text-start text-sm">
+          <table className="mobile-record-table role-table summary-table table-fixed text-sm">
             <TableHeader model={summaryTable} />
             <tbody>
               {visibleRows.map((student) => {
                 const group = student.groupName || student.group
                 const notes = count(student, 'notes')
                 return (
-                  <tr key={student.studentId} className="border-t border-slate-100">
-                    <th scope="row" className="record-title p-3 text-start font-medium">
+                  <tr key={student.studentId}>
+                    <th scope="row" className="record-title font-medium">
                       <bdi>{studentDisplayName(student)}</bdi>
-                      {group && (
-                        <span className="summary-student-group">
-                          <bdi>{group}</bdi>
-                        </span>
-                      )}
+                      {group && <bdi className="summary-student-group table-pill">{group}</bdi>}
                     </th>
                     {statuses.map((status) => {
                       const value = count(student, status)
@@ -3002,16 +3020,13 @@ function Summary({
                         <td
                           data-label={t(status)}
                           key={status}
-                          className={`p-3 ${value ? `summary-cell-${status}` : 'summary-cell-zero'}`}
+                          className={value ? `summary-cell-${status}` : 'summary-cell-zero'}
                         >
                           {value}
                         </td>
                       )
                     })}
-                    <td
-                      data-label={t('Notes')}
-                      className={`p-3${notes ? '' : ' summary-cell-zero'}`}
-                    >
+                    <td data-label={t('Notes')} className={notes ? undefined : 'summary-cell-zero'}>
                       {notes}
                     </td>
                   </tr>

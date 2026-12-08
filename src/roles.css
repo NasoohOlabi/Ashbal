@@ -1,3 +1,13 @@
+:root {
+  --table-border: #e5e1d0;
+  --table-header-bg: #f5f3e8;
+  --table-header-text: #595c4a;
+  --table-row-hover: #faf8ef;
+  --table-pill-bg: #efeedf;
+  --table-pill-text: #4c5135;
+  --table-muted: #696d59;
+}
+
 .role-page {
   max-width: 80rem;
   margin: auto;
@@ -147,23 +157,64 @@
 .role-table {
   width: 100%;
   text-align: start;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow-wrap: anywhere;
 }
 .role-table th,
 .role-table td {
   text-align: start;
   padding: 0.8rem;
-  border-bottom: 1px solid #dce9e8;
+  border-bottom: 1px solid var(--table-border);
+}
+.role-table thead th {
+  background: var(--table-header-bg);
+  color: var(--table-header-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.role-table thead th:first-child {
+  border-start-start-radius: 0.5rem;
+}
+.role-table thead th:last-child {
+  border-start-end-radius: 0.5rem;
 }
 .role-table tbody td {
   padding-block: 0.5rem;
 }
+.role-table tbody tr:last-child > :is(th, td) {
+  border-bottom: 0;
+}
+@media (hover: hover) {
+  .role-table tbody tr:hover {
+    background: var(--table-row-hover);
+  }
+}
+.table-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--table-pill-bg);
+  color: var(--table-pill-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.compact-record-table {
+  display: table;
+  table-layout: auto;
+}
+.compact-record-table .attendance-rate {
+  text-align: end;
+}
+.compact-record-table td.attendance-rate {
+  white-space: nowrap;
+}
 .role-table-scroll {
   max-width: 100%;
   overflow-x: auto;
-}
-.role-students-table {
-  min-width: 64rem;
 }
 @media (max-width: 40rem) {
   .role-page {
@@ -246,8 +297,15 @@
   min-width: 0;
   table-layout: fixed;
 }
-.course-students-table th {
-  overflow-wrap: anywhere;
+@media (min-width: 64.001rem) {
+  .course-students-all th:nth-child(4) {
+    width: 20%;
+  }
+  .course-students-all :is(th, td):nth-child(n + 5),
+  .course-students-books :is(th, td):nth-child(n + 3) {
+    width: 11%;
+    text-align: center;
+  }
 }
 .course-students-table input[role='switch'] {
   appearance: none;
@@ -295,6 +353,7 @@
   display: inline;
   position: relative;
   min-width: 44px;
+  max-width: 100%;
   padding: 0.25rem 0.5rem;
   font: inherit;
   color: inherit;
@@ -342,16 +401,14 @@
 .table-filter-row .table-reset {
   flex: 0 0 44px;
 }
-.summary-table thead th {
-  padding: 0.75rem;
-  text-align: center;
-}
 .summary-table thead th:first-child {
-  width: 10rem;
-  text-align: start;
+  width: 36%;
 }
-.summary-table tbody td {
+.summary-table :is(thead th:not(:first-child), td) {
   text-align: center;
+}
+.summary-table thead .table-sort {
+  text-transform: capitalize;
 }
 
 .roster-students-table .roster-mobile-open,
@@ -365,9 +422,41 @@
 }
 .roster-student-phone a[href^='https://wa.me/'] {
   flex: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+.roster-student-phone a[href^='https://wa.me/'] svg {
+  width: 20px;
+  height: 20px;
 }
 
 @media (max-width: 64rem) {
+  .compact-record-table :is(th, td),
+  .compact-record-table tbody td {
+    padding: 0.5rem 0.375rem;
+    font-size: 0.875rem;
+  }
+  .compact-record-table thead th {
+    padding: 0.45rem 0.375rem;
+    font-size: 0.75rem;
+  }
+  .compact-record-table thead .table-sort {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.2rem;
+    min-width: 44px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.25rem 0.125rem;
+  }
+  :is(.compact-record-table, .summary-table, .course-points-table, .course-students-table)
+    thead
+    .table-sort-chevron {
+    position: static;
+    transform: none;
+    flex: none;
+  }
   table.mobile-record-table {
     display: block;
     min-width: 0;
@@ -387,65 +476,17 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 1rem;
     padding-block: 0.5rem;
-    border-bottom: 1px solid #dce9e8;
+    border-bottom: 1px solid var(--table-border);
+  }
+  .mobile-record-table tbody tr:last-child {
+    border-bottom: 0;
   }
   .roster-students-table tbody tr {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.2fr) minmax(0, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     column-gap: 0.5rem;
   }
-  .role-students-table tbody tr {
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) 44px;
-    column-gap: 0.375rem;
-  }
-  .role-students-table td:nth-child(1) {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .role-students-table td:nth-child(2) {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .role-students-table td:nth-child(3) {
-    grid-column: 1;
-    grid-row: 3;
-  }
-  .role-students-table .roster-student-phone {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .role-students-table td:nth-child(5) {
-    grid-column: 2 / -1;
-    grid-row: 3;
-  }
-  .role-students-table td:nth-child(6):not(.role-student-edit) {
-    grid-column: 1 / -1;
-  }
-  .role-students-table .role-student-edit {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .role-students-table .role-student-edit::before {
-    display: none;
-  }
-  .course-students-table:not(.course-students-books) tbody tr {
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.9fr) minmax(0, 1fr);
-    column-gap: 0.375rem;
-  }
-  .course-student-teacher,
-  .course-students-all td:last-child {
-    grid-column: span 2;
-  }
-  .course-students-books td:nth-child(3) {
-    grid-column: 1 / -1;
-  }
-  .course-student-teacher select {
-    width: 100%;
-    padding-inline: 0.25rem;
-  }
-  .role-table.mobile-record-table tbody td,
-  .mobile-record-table td,
-  .mobile-record-table th[scope='row'],
-  .roster-table.mobile-record-table td:not(:first-child) {
+  .mobile-record-table tbody td,
+  .mobile-record-table th[scope='row'] {
     display: block;
     width: 100%;
     min-width: 0;
@@ -454,23 +495,9 @@
     text-align: start;
     overflow-wrap: anywhere;
   }
-  .mobile-record-table td::before {
-    content: attr(data-label);
-    display: block;
-    color: #52676a;
-    font-size: 0.875rem;
-    font-weight: 600;
-    text-align: start;
-  }
   .roster-table.mobile-record-table td:last-child,
   .mobile-record-table th[scope='row'] {
     grid-column: 1 / -1;
-  }
-  [dir='rtl'] .mobile-record-table td::before {
-    direction: rtl;
-  }
-  [dir='ltr'] .mobile-record-table td::before {
-    direction: ltr;
   }
   .mobile-record-table input:not([type='checkbox']),
   .mobile-record-table select {
@@ -482,8 +509,6 @@
   .role-table.roster-students-table tbody .roster-last-name,
   .role-table.roster-students-table tbody .roster-student-status,
   .role-table.roster-students-table tbody .roster-desktop-action,
-  .mobile-record-table .roster-student-name::before,
-  .mobile-record-table .record-title::before,
   .roster-student-name .roster-first-name {
     display: none;
   }
@@ -518,7 +543,7 @@
   }
   .attendance-table .attendance-teacher-mobile {
     display: block;
-    color: var(--dark-muted, #52676a);
+    color: var(--table-muted);
     font-size: 0.8125rem;
     font-weight: 400;
   }
@@ -528,9 +553,6 @@
   .attendance-table.roster-table.mobile-record-table .attendance-actions {
     flex: none;
     width: auto;
-  }
-  .attendance-table .attendance-actions::before {
-    display: none;
   }
   .attendance-row-controls-correctable {
     /* Keep the marks at the inline end when the correction button appears. */
@@ -550,18 +572,22 @@
   .roster-mobile-status {
     display: inline-flex;
     flex: none;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--table-pill-bg);
+    color: var(--table-pill-text);
   }
-  .roster-students-table tbody td:nth-child(3) {
+  .roster-students-table tbody td:is(:nth-child(3), :nth-child(5)) {
     grid-column: 1 / 3;
+    padding-inline: 0;
   }
-  .roster-students-table tbody td:nth-child(4) {
+  .roster-students-table tbody td:is(:nth-child(4), :nth-child(6)) {
     grid-column: 3 / 5;
+    padding-inline: 0;
+    text-align: end;
   }
-  .roster-students-table tbody td:nth-child(5) {
-    grid-column: 1;
-  }
-  .roster-students-table tbody td:nth-child(6) {
-    grid-column: 2 / -1;
+  .roster-students-table td:nth-child(4) strong {
+    white-space: nowrap;
   }
   .roster-students-table .roster-mobile-open {
     display: flex;
@@ -573,6 +599,275 @@
     text-align: start;
     font-size: 1.125rem;
     font-weight: 600;
+  }
+
+  :is(.summary-table, .course-points-table, .course-students-table) thead {
+    display: block;
+  }
+  :is(.summary-table, .course-points-table) thead tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--table-header-bg);
+    border-radius: 0.5rem;
+  }
+  :is(.course-students-books, .course-students-all) thead tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    background: var(--table-header-bg);
+    border-radius: 0.5rem;
+  }
+  .course-students-groups thead tr {
+    position: relative;
+    box-sizing: border-box;
+    overflow: clip;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 0.25rem;
+    background: var(--table-header-bg);
+    border-radius: 0.5rem;
+  }
+  :is(.summary-table, .course-points-table, .course-students-table) thead th {
+    min-width: 0;
+    padding: 0.25rem 2px;
+    border-bottom: 0;
+    text-align: center;
+  }
+  .summary-table thead th:first-child,
+  .course-points-table thead th:nth-child(-n + 3),
+  .course-students-books thead th:nth-child(-n + 2),
+  .course-students-all thead th:nth-child(-n + 4),
+  .course-students-groups thead th:nth-child(n + 2):nth-child(-n + 4) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    padding: 0;
+
+    .table-sort {
+      visibility: hidden;
+    }
+  }
+  .course-students-groups thead th:first-child {
+    text-align: start;
+  }
+  .course-students-groups thead th:last-child {
+    text-align: end;
+  }
+  :is(.summary-table, .course-points-table, .course-students-table) thead .table-sort {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 0.15rem;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.2rem 1px;
+    font-size: clamp(0.6875rem, 2.8vw, 0.8125rem);
+  }
+  :is(.compact-record-table, .summary-table, .course-points-table, .course-students-table)
+    .table-sort:not(.is-sorted)
+    .table-sort-chevron {
+    display: none;
+  }
+  :is(.compact-record-table, .summary-table, .course-points-table, .course-students-table)
+    .table-sort-priority {
+    margin-inline-start: 0;
+  }
+  .summary-table tbody tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.25rem 0;
+    padding-block: 0.625rem;
+  }
+  .summary-table th[scope='row'] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.375rem;
+    padding: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  :is(
+      .course-points-table,
+      .course-students-table,
+      .role-students-table,
+      .teacher-profiles-table,
+      .student-trash-table
+    )
+    tbody
+    tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    padding-block: 0.625rem;
+  }
+  :is(
+      .course-points-table,
+      .course-students-table,
+      .role-students-table,
+      .teacher-profiles-table,
+      .student-trash-table
+    )
+    tbody
+    td {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 100%;
+    padding: 0;
+  }
+  :is(.course-points-table, .course-students-table) tbody tr {
+    column-gap: 0;
+  }
+  .course-points-table tbody tr {
+    align-items: baseline;
+    row-gap: 0.35rem;
+  }
+  :is(.course-students-all, .course-students-groups) tbody tr {
+    row-gap: 0.375rem;
+  }
+  :is(.course-points-table, .course-students-table, .role-students-table) td:nth-child(-n + 2),
+  :is(.teacher-profiles-table, .student-trash-table) td:first-child {
+    font-weight: 600;
+  }
+  :is(.course-points-table, .course-students-table) td:first-child {
+    padding-inline-end: 0.3rem;
+  }
+  .course-students-books td:nth-child(2),
+  :is(.course-points-table, .course-students-all, .course-students-groups) td:nth-child(3) {
+    flex-grow: 1;
+  }
+  .course-students-table .course-student-check {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .course-students-table .course-name-link {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .course-students-table td:nth-child(-n + 2),
+  :is(.course-students-all, .course-students-groups) td:nth-child(3) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .course-students-all td:nth-child(3) {
+    justify-content: flex-end;
+  }
+  :is(.course-points-table, .course-students-all) td:nth-child(3) {
+    padding-inline-start: 0.5rem;
+    text-align: end;
+  }
+  .course-students-groups td:nth-child(3) {
+    padding-inline: 0.375rem;
+  }
+  .course-students-table .course-student-teacher {
+    flex: 1 0 100%;
+  }
+  .course-student-teacher select {
+    width: 100%;
+    padding-inline: 0.25rem;
+  }
+  .course-students-groups .course-student-teacher {
+    order: 2;
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+  .course-students-groups td:nth-child(5) {
+    order: 2;
+    flex: 0 0 auto;
+    max-width: 50%;
+    margin-inline-start: 0.5rem;
+    text-align: end;
+  }
+
+  /* The name fields wrap independently of the aligned values on the next line. */
+  :is(.course-points-table, .course-students-books, .course-students-groups) tbody tr::after {
+    content: '';
+    flex: 0 0 100%;
+    order: 1;
+  }
+  .course-points-table td:nth-child(n + 4),
+  .course-students-books td:nth-child(n + 3) {
+    order: 2;
+  }
+  .summary-table tbody td,
+  .course-points-table td:nth-child(n + 4) {
+    padding: 0.125rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .course-points-table td:nth-child(n + 4) {
+    flex: 0 0 25%;
+  }
+  .course-students-books td:nth-child(n + 3),
+  .course-students-all td:nth-child(n + 5) {
+    flex: 0 0 calc(100% / 3);
+  }
+  .course-points-table td:nth-child(7) {
+    font-weight: 700;
+  }
+  .course-students-books td:nth-child(n + 3),
+  .course-students-all td:nth-child(n + 5) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .course-students-table td label:has(> input[type='checkbox']) {
+    width: 44px;
+    height: 44px;
+  }
+  .course-students-table td label > input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+  }
+
+  :is(.role-students-table, .teacher-profiles-table) tbody tr::after {
+    content: '';
+    flex: 0 0 100%;
+    order: 1;
+  }
+  .role-students-table .role-student-edit {
+    margin-inline-start: auto;
+  }
+  .role-students-table td:is(:nth-child(3), :nth-child(5)),
+  .teacher-profiles-table td:is(:nth-child(2), :nth-child(3)) {
+    order: 2;
+  }
+  .role-students-table .roster-student-phone {
+    flex: 1 0 100%;
+    order: 3;
+    font-size: 0.875rem;
+  }
+  .role-students-table td:nth-child(5),
+  .teacher-profiles-table td:first-child,
+  .teacher-profiles-table td:nth-child(3),
+  .student-trash-table td:nth-child(2) {
+    flex-grow: 1;
+  }
+  .role-students-table td:nth-child(5),
+  .teacher-profiles-table td:is(:nth-child(2), :nth-child(3)),
+  .student-trash-table td:nth-child(2) {
+    color: var(--table-muted);
+    font-size: 0.875rem;
+  }
+  .teacher-profiles-table tbody tr {
+    column-gap: 0.625rem;
+  }
+  .student-trash-table td:first-child {
+    flex: 1 0 100%;
+  }
+  .student-trash-table td:nth-child(2) {
+    font-size: 0.8125rem;
   }
 }
 
@@ -909,7 +1204,7 @@
     grid-template-columns: minmax(0, 1fr) repeat(2, 1rem) minmax(0, 1fr);
     padding: 1rem;
     row-gap: 0.5rem;
-    border: 1px solid #dce9e8;
+    border: 1px solid var(--table-border);
     border-radius: 0.75rem;
   }
   .grade-table-scroll td:nth-child(-n + 6) {
@@ -926,9 +1221,6 @@
     align-items: start;
     justify-content: end;
     white-space: normal;
-  }
-  .grade-actions::before {
-    grid-column: 1 / -1;
   }
   .grade-actions > form > button {
     max-width: 100%;
@@ -948,7 +1240,7 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    background: #fff;
+    background: var(--table-header-bg);
   }
 }
 

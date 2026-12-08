@@ -20,12 +20,14 @@
 }
 .roster-groups-link {
   min-height: 44px;
+  max-width: 100%;
   background: transparent;
   border: 0;
   padding-inline: 0;
   font-weight: 600;
   text-decoration: underline;
   text-align: start;
+  overflow-wrap: anywhere;
 }
 .roster-groups-form {
   display: grid;
@@ -49,47 +51,54 @@
   color: var(--dark-absent, #9a342e);
 }
 .roster-groups table {
+  display: table;
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .roster-groups th,
 .roster-groups td {
   text-align: start;
   padding: 8px;
-  border-bottom: 1px solid var(--dark-border, #e8e4d4);
   overflow-wrap: anywhere;
 }
-.roster-groups th {
-  color: var(--dark-muted, #696d59);
-  font-size: 0.875rem;
+.roster-groups thead th {
+  background: var(--table-header-bg, #f5f3e8);
+  color: var(--table-header-text, #595c4a);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-bottom: 1px solid var(--table-border, #e5e1d0);
+}
+.roster-groups thead th:first-child {
+  border-start-start-radius: 0.5rem;
+}
+.roster-groups thead th:last-child {
+  border-start-end-radius: 0.5rem;
+}
+.roster-groups tbody td {
+  border-bottom: 1px solid var(--table-border, #e5e1d0);
+}
+.roster-groups tbody tr:last-child td {
+  border-bottom: 0;
+}
+.roster-groups th:last-child,
+.roster-groups td:last-child {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .roster-groups tbody tr:hover {
+    background: var(--table-row-hover, #faf8ef);
+  }
 }
 @media (max-width: 700px) {
-  .roster-groups table,
-  .roster-groups tbody,
-  .roster-groups tr,
   .roster-groups td {
-    display: block;
+    padding: 0.5rem 0.375rem;
+    font-size: 0.875rem;
   }
-  .roster-groups thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .roster-groups tr {
-    border-bottom: 1px solid var(--dark-border, #e8e4d4);
-    padding: 8px 0;
-  }
-  .roster-groups td {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 8px;
-    border: 0;
-    padding: 3px 0;
-  }
-  .roster-groups td::before {
-    content: attr(data-label);
-    color: var(--dark-muted, #696d59);
+  .roster-groups thead th {
+    padding: 0.45rem 0.375rem;
+    font-size: 0.75rem;
   }
 }
