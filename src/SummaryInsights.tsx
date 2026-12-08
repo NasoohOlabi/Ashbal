@@ -14,6 +14,7 @@ import {
 import { AttendanceHistogram } from './AttendanceHistogram'
 import { AttendanceRecordingTable } from './AttendanceRecordingTable'
 import { AttendanceTrend } from './AttendanceTrend'
+import { StationCompetitionChart } from './StationCompetitionChart'
 import { setQuery, useQueryState } from './queryState'
 import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
@@ -25,12 +26,16 @@ export function SummaryInsights({
   students,
   records,
   histogram,
+  courseId,
+  userId,
   course,
   enrollments,
   selectedDaysBucket,
   onSelectDaysBucket,
   onOpenStudent,
 }: {
+  courseId?: string
+  userId?: string
   students: NeonRosterStudent[]
   records: AttendanceRecord[]
   histogram: AttendanceHistogramBucket[]
@@ -206,6 +211,15 @@ export function SummaryInsights({
             names={names}
           />
         </div>
+      )}
+      {courseId && userId && (
+        <StationCompetitionChart
+          courseId={courseId}
+          userId={userId}
+          ar={ar}
+          defaultMode="auto"
+          framed
+        />
       )}
       {weekdays.length > 0 && (
         <WeekdayPattern id={`${insightsId}-weekdays`} weekdays={weekdays} ar={ar} />

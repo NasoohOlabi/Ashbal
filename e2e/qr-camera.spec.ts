@@ -1502,3 +1502,92 @@ for (const language of ['en', 'ar']) {
     },
   )
 }
+
+for (const language of ['en', 'ar']) {
+  mountedTest(
+    `station competition in self-checkout in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const ar = language === 'ar'
+      const mounted = mockMountedStations()
+      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await mounted.installStaff(page)
+      await page.route('**/api/attendance/qr/competition?*', (route) =>
+        route.fulfill({
+          json: {
+            today: '2026-12-08',
+            yesterday: '2026-12-07',
+            stations: [
+              {
+                sessionId: 'one',
+                name: 'Alpha',
+                active: true,
+                today: 2,
+                yesterday: 1,
+                total: 3,
+                todayRank: 1,
+                yesterdayRank: 1,
+                totalRank: 1,
+              },
+              {
+                sessionId: 'two',
+                name: 'Beta',
+                active: true,
+                today: 2,
+                yesterday: 0,
+                total: 2,
+                todayRank: 1,
+                yesterdayRank: null,
+                totalRank: 2,
+              },
+              {
+                sessionId: 'old',
+                name: 'Old',
+                active: false,
+                today: 0,
+                yesterday: 1,
+                total: 1,
+                todayRank: null,
+                yesterdayRank: 1,
+                totalRank: 3,
+              },
+            ],
+          },
+        }),
+      )
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      if (testInfo.project.name === 'mobile')
+        await page.setViewportSize({ width: 320, height: 720 })
+      await page.goto(stationAttendancePath)
+      await page.getByRole('link', { name: 'QR', exact: true }).click()
+      await page
+        .getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' })
+        .click()
+      const chart = page.getByRole('region', {
+        name: ar ? 'منافسة المحطات' : 'Station competition',
+      })
+      await expect(chart).toBeVisible()
+      await expect(chart.getByRole('button', { name: ar ? 'اليوم' : 'Today' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      await expect(chart.locator('[data-leader="true"]')).toHaveCount(2)
+      await chart.getByRole('button', { name: ar ? 'أمس' : 'Yesterday' }).click()
+      await expect(chart.getByText(ar ? 'محذوفة' : 'Archived')).toBeVisible()
+      await chart.getByRole('button', { name: ar ? 'الكل' : 'All', exact: true }).click()
+      await expect(chart.getByText('Alpha')).toBeVisible()
+      await testInfo.attach(`station-competition-${language}`, {
+        body: await chart.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true)
+    },
+  )
+}

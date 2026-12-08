@@ -73,6 +73,12 @@ struct StationList {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CompetitionQuery {
+    course_id: String,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum StationAction {
     Rename { name: String },
@@ -113,6 +119,7 @@ const ACTIVITY_PAGE_SIZE: usize = 50;
 pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
     Router::new()
         .route("/api/attendance/qr/sessions", get(stations).post(create))
+        .route("/api/attendance/qr/competition", get(competition))
         .route("/api/attendance/qr/sessions/{id}", get(staff_status))
         .route("/api/attendance/qr/sessions/{id}/end", post(end))
         .route("/api/attendance/qr/sessions/{id}/scan", post(staff_scan))
@@ -702,6 +709,64 @@ async fn station_progress(State(state): State<QrState>, req: Request) -> Respons
         }
         .await,
     )
+}
+
+async fn competition(
+    State(state): State<QrState>,
+    Query(input): Query<CompetitionQuery>,
+    req: Request,
+) -> Response {
+    respond(async move {
+        let (owner, token) = browser(&state, req.headers())?;
+        if !ledger::valid_uuid(&input.course_id) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        let mut db = state.pool.get().await.map_err(unavailable)?;
+        let tx = db.build_transaction().read_only(true).start().await.map_err(unavailable)?;
+        browser_session(&tx, &owner, &token).await?;
+        access::load_with_lock(&tx, &owner, false).await.map_err(unavailable)?
+            .filter(|g| !g.is_student() && g.can_read() && !g.requires_setup())
+            .ok_or(StatusCode::FORBIDDEN)?;
+        tx.query_opt("SELECT 1 FROM courses WHERE id=$1::text::uuid", &[&input.course_id])
+            .await.map_err(unavailable)?.ok_or(StatusCode::NOT_FOUND)?;
+        let rows = tx.query(r#"WITH day AS (
+            SELECT (statement_timestamp() AT TIME ZONE 'Asia/Damascus')::date AS today
+          ), totals AS (
+            SELECT q.id::text AS session_id, q.station_name, NOT q.ended AS active,
+              count(*) FILTER (WHERE a.session_date=day.today) AS today,
+              count(*) FILTER (WHERE a.session_date=day.today-1) AS yesterday,
+              count(a.sequence) AS total
+            FROM qr_scan_sessions q CROSS JOIN day
+            LEFT JOIN qr_station_activity a ON a.station_id=q.id AND a.kind='approved'
+            WHERE q.course_id=$1::text::uuid AND q.mode='mounted'
+            GROUP BY q.id, q.station_name, q.ended
+            HAVING NOT q.ended OR count(a.sequence)>0
+          ), ranked AS (
+            SELECT *,
+              CASE WHEN active AND today>0 THEN rank() OVER (PARTITION BY active ORDER BY today DESC) END AS today_rank,
+              CASE WHEN yesterday>0 THEN rank() OVER (ORDER BY yesterday DESC) END AS yesterday_rank,
+              CASE WHEN total>0 THEN rank() OVER (ORDER BY total DESC) END AS total_rank
+            FROM totals
+          )
+          SELECT day.today::text AS day_today, (day.today-1)::text AS day_yesterday, ranked.*
+          FROM day LEFT JOIN ranked ON true
+          ORDER BY active DESC, ranked.today DESC, total DESC, station_name ASC, session_id ASC"#,
+          &[&input.course_id]).await.map_err(unavailable)?;
+        let stations: Vec<Value> = rows.iter().filter_map(|row| {
+            row.get::<_, Option<String>>("session_id").map(|id| json!({
+                "sessionId": id, "name": row.get::<_, String>("station_name"),
+                "active": row.get::<_, bool>("active"), "today": row.get::<_, i64>("today"),
+                "yesterday": row.get::<_, i64>("yesterday"), "total": row.get::<_, i64>("total"),
+                "todayRank": row.get::<_, Option<i64>>("today_rank"),
+                "yesterdayRank": row.get::<_, Option<i64>>("yesterday_rank"),
+                "totalRank": row.get::<_, Option<i64>>("total_rank"),
+            }))
+        }).collect();
+        let value = json!({"today": rows[0].get::<_, String>("day_today"),
+            "yesterday": rows[0].get::<_, String>("day_yesterday"), "stations": stations});
+        tx.commit().await.map_err(unavailable)?;
+        Ok((value, None))
+    }.await)
 }
 
 async fn record_activity(

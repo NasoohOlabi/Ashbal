@@ -678,6 +678,64 @@ parity(
       }
       const [gate, hall] = await Promise.all([createStation(), createStation()])
       expect(gate.sessionId).not.toBe(hall.sessionId)
+      const competitionUrl = `${rust.origin}/api/attendance/qr/competition?courseId=${publicCourseId}`
+      const competitionSchema = z
+        .object({
+          today: z.iso.date(),
+          yesterday: z.iso.date(),
+          stations: z.array(
+            z
+              .object({
+                sessionId: z.uuid(),
+                name: z.string(),
+                active: z.boolean(),
+                today: z.number(),
+                yesterday: z.number(),
+                total: z.number(),
+                todayRank: z.number().nullable(),
+                yesterdayRank: z.number().nullable(),
+                totalRank: z.number().nullable(),
+              })
+              .strict(),
+          ),
+        })
+        .strict()
+      const readCompetition = async (principal = teacher) => {
+        const response = await fetch(competitionUrl, {
+          headers: principal,
+          signal: AbortSignal.timeout(3000),
+        })
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        return competitionSchema.parse(await response.json())
+      }
+      expect((await fetch(competitionUrl)).status).toBe(401)
+      expect((await fetch(competitionUrl, { headers: student })).status).toBe(403)
+      expect(
+        (
+          await fetch(`${rust.origin}/api/attendance/qr/competition?courseId=invalid`, {
+            headers: teacher,
+          })
+        ).status,
+      ).toBe(400)
+      expect(
+        (
+          await fetch(`${rust.origin}/api/attendance/qr/competition?courseId=${uuid()}`, {
+            headers: teacher,
+          })
+        ).status,
+      ).toBe(404)
+      const emptyCompetition = await fetch(
+        `${rust.origin}/api/attendance/qr/competition?courseId=${courseIds[0]}`,
+        { headers: admin },
+      )
+      expect(await emptyCompetition.json()).toEqual({ today, yesterday, stations: [] })
+      expect(await readCompetition(admin)).toEqual(await readCompetition())
+      await pool.query("UPDATE teachers SET access_mode = 'read_only' WHERE id = $1", [adminId])
+      await pool.query("UPDATE teachers SET access_mode = 'read_only' WHERE id = $1", [teacherId])
+      expect(await readCompetition(admin)).toEqual(await readCompetition())
+      await pool.query("UPDATE teachers SET access_mode = 'read_write' WHERE id = $1", [adminId])
+      await pool.query("UPDATE teachers SET access_mode = 'read_write' WHERE id = $1", [teacherId])
       const stationList = `${qrSessions}?courseId=${publicCourseId}&date=${today}`
       const listed = await fetch(stationList, { headers: teacher })
       expect(listed.status).toBe(200)
@@ -746,6 +804,11 @@ parity(
           rank: null,
           rankedStations: 0,
         })
+        expect((await readCompetition()).stations).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ sessionId: gate.sessionId, todayRank: null }),
+          ]),
+        )
       } finally {
         await locks.query('ROLLBACK')
         locks.release()
@@ -851,6 +914,88 @@ parity(
         rank: null,
         rankedStations: 1,
       })
+      const chart = await readCompetition()
+      expect(chart).toMatchObject({ today, yesterday })
+      for (const [station, cookie] of [
+        [gate, gateCookie],
+        [hall, hallCookie],
+      ] as const) {
+        const progress = await readProgress(cookie)
+        expect(chart.stations.find((item) => item.sessionId === station.sessionId)).toMatchObject({
+          today: progress.today,
+          yesterday: progress.yesterday,
+          todayRank: progress.rank,
+        })
+      }
+      const extraResponse = await postQr(
+        qrSessions,
+        { courseId: publicCourseId, date: today, mode: 'mounted' },
+        admin,
+      )
+      expect(extraResponse.status).toBe(200)
+      const extra = stationSchema.parse(await extraResponse.json())
+      const archivedCompetitionStation = await createStation()
+      const emptyArchived = await createStation()
+      const syntheticActivity = await pool.query<{ sequence: string }>(
+        `WITH pending AS (
+           INSERT INTO qr_station_activity(station_id,session_date,kind,student_id)
+           VALUES ($1,$4::date,'pending',$6),($2,$4::date,'pending',$6),($3,$5::date,'pending',$6)
+           RETURNING sequence,station_id,session_date,student_id
+         ), approved AS (
+           INSERT INTO qr_station_activity(station_id,session_date,kind,student_id,review_of)
+           SELECT station_id,session_date,'approved',student_id,sequence FROM pending RETURNING sequence
+         ) SELECT sequence::text FROM pending UNION ALL SELECT sequence::text FROM approved`,
+        [
+          gate.sessionId,
+          extra.sessionId,
+          archivedCompetitionStation.sessionId,
+          today,
+          yesterday,
+          studentId,
+        ],
+      )
+      await pool.query('UPDATE qr_scan_sessions SET ended=true WHERE id=ANY($1::uuid[])', [
+        [archivedCompetitionStation.sessionId, emptyArchived.sessionId],
+      ])
+      const tied = await readCompetition(admin)
+      expect(
+        tied.stations
+          .filter((item) =>
+            [gate.sessionId, hall.sessionId, extra.sessionId].includes(item.sessionId),
+          )
+          .map((item) => item.todayRank),
+      ).toEqual([1, 1, 1])
+      for (const [station, cookie] of [
+        [gate, gateCookie],
+        [hall, hallCookie],
+      ] as const) {
+        const progress = await readProgress(cookie)
+        expect(tied.stations.find((item) => item.sessionId === station.sessionId)).toMatchObject({
+          today: progress.today,
+          yesterday: progress.yesterday,
+          todayRank: progress.rank,
+        })
+      }
+      expect(
+        tied.stations.find((item) => item.sessionId === archivedCompetitionStation.sessionId),
+      ).toMatchObject({
+        active: false,
+        todayRank: null,
+        yesterday: 1,
+        yesterdayRank: 1,
+        totalRank: 1,
+      })
+      expect(tied.stations.some((item) => item.sessionId === emptyArchived.sessionId)).toBe(false)
+      expect((await readCompetition()).stations).toEqual(tied.stations)
+      await pool.query('DELETE FROM qr_station_activity WHERE sequence=ANY($1::bigint[])', [
+        syntheticActivity.rows.map((row) => row.sequence),
+      ])
+      await pool.query('DELETE FROM qr_station_activity WHERE station_id=ANY($1::uuid[])', [
+        [extra.sessionId, archivedCompetitionStation.sessionId, emptyArchived.sessionId],
+      ])
+      await pool.query('DELETE FROM qr_scan_sessions WHERE id=ANY($1::uuid[])', [
+        [extra.sessionId, archivedCompetitionStation.sessionId, emptyArchived.sessionId],
+      ])
 
       const gateLink = await updateGate({ action: 'get_link' })
       expect(gateLink.status).toBe(200)

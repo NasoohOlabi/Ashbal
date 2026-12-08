@@ -528,5 +528,17 @@
     ],
     "benchmark": ["local-language-theme"],
     "cases": ["theme.spec.ts :: saved dark colors apply before the application module runs"]
+  },
+  {
+    "reason": "Competition standings require the live station endpoint; the offline notebook remains available without the chart.",
+    "tests": [
+      "offline-contracts.spec.ts :: an unprepared device keeps private pages locked and can retry when reconnected"
+    ],
+    "cases": [
+      "summary.spec.ts :: station competition in course summary in en",
+      "summary.spec.ts :: station competition in course summary in ar",
+      "qr-camera.spec.ts :: station competition in self-checkout in en",
+      "qr-camera.spec.ts :: station competition in self-checkout in ar"
+    ]
   }
 ]
