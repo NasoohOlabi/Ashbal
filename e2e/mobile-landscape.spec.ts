@@ -217,6 +217,8 @@ for (const language of ['en', 'ar'] as const) {
       const { enrollments, events, students, teacher } = await mockSyntheticNotebook(page, {
         names: ['أحمد', 'Omar', ...participants],
       })
+      const fatherName = ar ? 'والد تجريبي' : 'Sample Parent'
+      students[1].fatherName = fatherName
       events[0].receivedAt = new Date(Date.now() + 2 * 86_400_000).toISOString()
       const attendance = events[0].payload
       if (attendance.kind !== 'attendance') throw new Error('Expected synthetic attendance')
@@ -393,6 +395,12 @@ for (const language of ['en', 'ar'] as const) {
       ).toBe(true)
       await capture(page, testInfo, `dashboard-${language}`)
       await followup.tap()
+      const profile = page.locator('.student-detail-profile')
+      await expect(profile.getByText(ar ? /^اسم الأب/ : /^Father’s name/)).toBeVisible()
+      const father = profile.getByText(fatherName, { exact: true })
+      await father.scrollIntoViewIfNeeded()
+      await expect(father).toBeInViewport()
+      await capture(page, testInfo, `student-information-${language}`)
       await page.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note', exact: true }).tap()
       const note = page.getByRole('textbox', { name: ar ? 'الملاحظة' : 'Note', exact: true })
       await note.fill('Synthetic draft مسودة تجريبية')

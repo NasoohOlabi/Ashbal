@@ -420,6 +420,9 @@ test(
   async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'chromium')
     const { writes, snapshot } = await syntheticTables(page)
+    const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
+    if (!profileStudent) throw new Error('Synthetic profile student is missing')
+    profileStudent.fatherName = 'Sample Parent'
     snapshot.events.push(
       makeEvent('synthetic-table-check', {
         kind: 'note',
@@ -441,6 +444,8 @@ test(
       const overview = details.getByRole('heading', {
         name: ar ? 'معلومات الطالب' : 'Student information',
       })
+      await expect(details.getByText(ar ? /^اسم الأب/ : /^Father’s name/)).toBeVisible()
+      await expect(details.getByText('Sample Parent', { exact: true })).toBeVisible()
       const edit = details.getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student' })
       const backLabel = ar ? 'العودة إلى الطلاب' : 'Back to students'
       const back = details.getByRole('button', { name: backLabel, exact: true })
@@ -555,6 +560,7 @@ test(
     await page.setViewportSize({ width: 1624, height: 900 })
     await page.goto('/?page=app&view=student&student=20000000-0000-4000-8000-000000000007')
     await details.locator('.student-details-history summary').click()
+    await expect(details.getByText(/^اسم الأب/)).toHaveCount(0)
     await expect(details.getByText('لا توجد سجلات حضور')).toBeVisible()
     await expect(details.getByText('لا توجد ملاحظات')).toBeVisible()
     await page.screenshot({ path: '.artifacts/verification/student-detail-empty-ar.png' })
@@ -573,6 +579,7 @@ test(
     if (!profileStudent) throw new Error('Synthetic profile student is missing')
     profileStudent.whatsapp = '0912345678'
     profileStudent.location = 'حمص'
+    profileStudent.fatherName = 'والد تجريبي طويل للاختبار على شاشات الهواتف الصغيرة'
     await page.goto('/?page=app&tab=roster')
     const offline = await offlineCheckpoint(page)
     const table = page.locator('.roster-students-table')
@@ -635,6 +642,8 @@ test(
       })
       await expect(profileTitle).toBeVisible()
       const profile = details.locator('.student-detail-profile')
+      await expect(profile.getByText(ar ? /^اسم الأب/ : /^Father’s name/)).toBeVisible()
+      await expect(profile.getByText(profileStudent.fatherName, { exact: true })).toBeVisible()
       const name = profile.locator('.student-detail-name')
       const level = profile.locator('.student-detail-group')
       const chat = profile.getByRole('link', { name: ar ? /محادثة واتساب/ : /WhatsApp chat/ })
