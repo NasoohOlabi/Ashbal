@@ -210,10 +210,11 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
-    `Dawn milestone posters fit Android landscape in ${language}`,
+    `Dawn honor roll fits Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
       await mockSyntheticNotebook(page)
+      await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.addInitScript(
         (value) => localStorage.setItem('halaqa-language-preference', value),
         language,
@@ -240,23 +241,46 @@ for (const language of ['en', 'ar'] as const) {
       )
       await page.goto('/')
       const posters = page.locator('[data-dawn-milestone-posters]')
-      await expect(posters.locator('[data-dawn-milestone]')).toHaveCount(3)
-      await expect(posters.locator('[data-dawn-poster-scene]')).toHaveCount(3)
-      const bricks = posters.locator('[data-dawn-poster-scene="tower"] li')
-      await expect(bricks).toHaveCount(23)
-      const firstBrick = await bricks.nth(0).boundingBox()
-      const nextBrick = await bricks.nth(1).boundingBox()
-      if (!firstBrick || !nextBrick) throw new Error('Dawn brick layout is missing')
-      expect(language === 'ar' ? firstBrick.x > nextBrick.x : firstBrick.x < nextBrick.x).toBe(true)
-      await expect(posters.locator('[data-dawn-poster-scene="arch"] [data-dawn-lamp]')).toHaveCount(
-        9,
+      const cards = posters.getByRole('article')
+      await expect(cards).toHaveCount(3)
+      const towerNames = cards.nth(0).getByRole('listitem')
+      await expect(towerNames).toHaveCount(23)
+      const firstName = await towerNames.nth(0).boundingBox()
+      const nextName = await towerNames.nth(1).boundingBox()
+      if (!firstName || !nextName) throw new Error('Dawn student names are missing')
+      expect(firstName.x).toBeGreaterThan(nextName.x)
+      const bounds = await cards.evaluateAll((items) =>
+        items.map((item) => {
+          const { x, y, bottom } = item.getBoundingClientRect()
+          return { x, y, bottom }
+        }),
       )
-      await expect(posters.locator('[data-dawn-poster-scene="gate"] [data-dawn-lamp]')).toHaveCount(
-        8,
+      expect(bounds.map(({ x }) => x)).toEqual(bounds.map(() => bounds[0].x))
+      expect(bounds[1].y).toBeGreaterThan(bounds[0].bottom)
+      expect(bounds[2].y).toBeGreaterThan(bounds[1].bottom)
+      const arc = cards.nth(1).locator('.dawn-lantern-arc')
+      const lanterns = arc.locator('[data-dawn-lamp]')
+      const frameBoxes = await lanterns.locator('.lantern-frame').evaluateAll((frames) =>
+        frames.map((frame) => {
+          const { x, width } = frame.getBoundingClientRect()
+          return { center: x + width / 2, width }
+        }),
       )
+      expect(frameBoxes).toHaveLength(10)
+      const arcBox = await arc.boundingBox()
+      if (!arcBox) throw new Error('Dawn lantern arc is missing')
+      const span = (frameBoxes[0].center - frameBoxes[9].center) / arcBox.width
+      expect(span).toBeGreaterThan(0.8)
+      expect(span).toBeLessThan(0.9)
+      expect(frameBoxes[0].width).toBeLessThan(30)
+      await expect(cards.nth(1).locator('[data-dawn-lamp="lit"]')).toHaveCount(9)
+      await expect(cards.nth(2).locator('[data-dawn-lamp="lit"]')).toHaveCount(8)
       const button = posters.getByRole('button', { name: /Download|تنزيل/ }).first()
       await expect(button).toBeEnabled()
-      await button.scrollIntoViewIfNeeded()
+      await cards
+        .first()
+        .locator('header')
+        .evaluate((header) => header.scrollIntoView({ block: 'start' }))
       await touchTarget(button)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,

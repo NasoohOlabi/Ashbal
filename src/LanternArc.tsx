@@ -1,0 +1,153 @@
+import { useEffect, useId, useRef } from 'react'
+import type { DawnArtwork } from './dawnCalloutArt'
+
+const watermarks = {
+  tower:
+    'M49 126V64h22v62M46 64h28L60 43ZM60 43v-7M54 82h12m-12 5h12m-7 12v15M289 126V64h22v62m-25-62h28l-14-21Zm14-21v-7m-6 46h12m-12 5h12m-7 12v15M80 126v-18h22m156 0h22v18',
+  arch: 'M79 126V85c0-26 35-56 101-83 66 27 101 57 101 83v41M62 126h34m168 0h34',
+  gate: 'M102 126l41-15V63l-41 23m156 40-41-15V63l41 23M114 122V85m11 33V79m10 35V74m111 48V85m-11 33V79m-10 35V74',
+}
+
+function WeakLanternLight({ paused }: { paused: boolean }) {
+  const light = useRef<SVGGElement>(null)
+
+  useEffect(() => {
+    const wick = light.current
+    if (!wick || paused) return
+
+    const motion = window.matchMedia('(prefers-reduced-motion: no-preference)')
+    let timer: number | undefined
+    const clearBurst = () => {
+      window.clearTimeout(timer)
+      wick.removeAttribute('data-lantern-burst')
+    }
+    const sputter = () => {
+      const chance = Math.random()
+      const burst = chance < 0.65 ? 'single' : chance < 0.9 ? 'double' : 'triple'
+      const duration = burst === 'single' ? 45 + Math.random() * 45 : 180 + Math.random() * 140
+      wick.style.setProperty('--lantern-burst-duration', `${duration}ms`)
+      wick.setAttribute('data-lantern-burst', burst)
+      timer = window.setTimeout(() => {
+        wick.removeAttribute('data-lantern-burst')
+        wait()
+      }, duration)
+    }
+    function wait() {
+      timer = window.setTimeout(sputter, 1400 + Math.random() * 2800)
+    }
+    function syncMotion() {
+      clearBurst()
+      if (motion.matches && !document.hidden) wait()
+    }
+    syncMotion()
+    motion.addEventListener('change', syncMotion)
+    document.addEventListener('visibilitychange', syncMotion)
+
+    return () => {
+      clearBurst()
+      motion.removeEventListener('change', syncMotion)
+      document.removeEventListener('visibilitychange', syncMotion)
+    }
+  }, [paused])
+
+  return (
+    <g className="lantern-light" ref={light}>
+      <LanternGlass fill="#8c7a53" core="#4a5558" />
+    </g>
+  )
+}
+
+function LanternGlass({ fill, core }: { fill: string; core: string }) {
+  return (
+    <>
+      <path className="lantern-glass" fill={fill} d="M-10 14h20L7 34H-7Z" />
+      <path
+        className="lantern-core"
+        fill={core}
+        d="M0 19c.6 3.6 3.4 4.9 3.4 7.6a3.4 3.4 0 0 1-6.8 0c0-2.7 2.8-4 3.4-7.6Z"
+      />
+    </>
+  )
+}
+
+export function LanternArc({
+  litCount,
+  total,
+  tier,
+  paused,
+}: {
+  litCount: 8 | 9 | 10
+  total: 10
+  tier: DawnArtwork
+  paused: boolean
+}) {
+  const id = useId()
+  const missed = total - litCount
+
+  return (
+    <svg className="dawn-lantern-arc" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id={`${id}-halo`}>
+          <stop offset="0" stopColor="#ffce66" stopOpacity="0.45" />
+          <stop offset="0.42" stopColor="#ffce66" stopOpacity="0.22" />
+          <stop offset="1" stopColor="#ffce66" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${id}-glass`} cx="50%" cy="46%" r="58%">
+          <stop offset="0" stopColor="#ffe89e" />
+          <stop offset="1" stopColor="#f2a93b" />
+        </radialGradient>
+        <g id={`${id}-frame`} strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round">
+          <circle cy="2.5" r="2.3" fill="none" />
+          <path
+            d="M0 5v2m-11 7h22c-2.1-1.6-2.4-3.3-5-4.9C4 8 1.8 7.9 0 6.7c-1.8 1.2-4 1.3-6 2.4-2.6 1.6-2.9 3.3-5 4.9Zm3.2 20.4h15.6l-4.6 4.4H-3.2L-7.8 34.4ZM0 39v3.8l1.7-1.7L0 39l-1.7 2.1Z"
+            fill="currentColor"
+            fillOpacity="0.28"
+          />
+          <path
+            d="M-10 14h20L7 34H-7Zm4.8 1.2 1.6 17.5m8.8-17.5L3.6 32.7M-9.2 18h18.4m-16.5 13h14.6"
+            fill="none"
+          />
+        </g>
+      </defs>
+      <svg width="100%" height="100%" viewBox="0 0 360 128">
+        <g className="lantern-watermark" fill="none" strokeWidth="1.15" strokeLinejoin="round">
+          <path d="M102 126V88c0-23 27-48 78-72 51 24 78 49 78 72v38M91 126h178" />
+          <path d={watermarks[tier]} />
+        </g>
+      </svg>
+      <svg width="100%" height="100%" viewBox="0 0 360 128" preserveAspectRatio="none">
+        <path
+          className="lantern-guide"
+          d="M30 74.5Q180-1.5 330 74.5"
+          fill="none"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      {Array.from({ length: total }, (_, index) => {
+        const progress = index / (total - 1)
+        const x = ((330 - 300 * progress) / 360) * 100
+        const y = ((34 + 38 * (2 * progress - 1) ** 2) / 128) * 100
+        const off = (missed > 0 && index === total - 1) || (missed === 2 && index === 0)
+        return (
+          <g
+            key={index}
+            data-dawn-lamp={off ? 'off' : 'lit'}
+            style={{ transform: `translate(${x.toFixed(2)}%, ${y.toFixed(2)}%)` }}
+          >
+            {off ? (
+              <WeakLanternLight paused={paused} />
+            ) : (
+              <g className="lantern-glow" style={{ animationDelay: `${-0.39 * index}s` }}>
+                <circle className="lantern-halo" cy="24" r="34" fill={`url(#${id}-halo)`} />
+                <g className="lantern-light">
+                  <LanternGlass fill={`url(#${id}-glass)`} core="#fff8cf" />
+                </g>
+              </g>
+            )}
+            <use className="lantern-frame" href={`#${id}-frame`} />
+          </g>
+        )
+      })}
+    </svg>
+  )
+}

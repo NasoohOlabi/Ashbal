@@ -977,7 +977,7 @@ for (const { language, width, home, app, studentAccess } of [
 }
 
 test(
-  'shows exactly three public Dawn scenes when milestone data is unavailable',
+  'shows exactly three public Dawn honor roll cards when milestone data is unavailable',
   { tag: '@offline' },
   async ({ page }) => {
     await page.route('**/api/public/dawn-milestones', (route) => {
@@ -988,27 +988,13 @@ test(
     const section = page.getByRole('region', { name: 'Dawn milestone posters' })
     const titles = ['The tower of steady practice', 'The lantern arch', 'The open gate']
     await expect(section.getByRole('heading', { level: 3 })).toHaveText(titles)
-    const scenes = section.locator('[data-dawn-poster-scene]')
-    await expect(scenes).toHaveCount(3)
-    await expect(page.locator('#dawn-callouts')).toHaveCount(0)
-    await expect(scenes.locator('li')).toHaveCount(0)
+    const cards = section.getByRole('article')
+    await expect(cards).toHaveCount(3)
+    await expect(section.getByRole('listitem')).toHaveCount(0)
     await offlineCheckpoint(page, 'public')
 
-    for (const title of titles) {
-      const card = section
-        .getByRole('article')
-        .filter({ has: page.getByRole('heading', { name: title }) })
-      const scene = card.locator('[data-dawn-poster-scene]')
-      await expect(scene).toBeVisible()
-      await expect(scene).not.toHaveAttribute('data-dawn-poster-playing', 'true')
-      const play = card.getByRole('button', { name: `Play animation for «${title}»` })
-      await play.press('Enter')
-      await expect(scene).toHaveAttribute('data-dawn-poster-playing', 'true')
-      const stop = card.getByRole('button', { name: `Stop animation for «${title}»` })
-      await expect(stop).toBeFocused()
-      await stop.press('Enter')
-      await expect(scene).not.toHaveAttribute('data-dawn-poster-playing', 'true')
-    }
+    await expect(section.locator('svg [data-dawn-lamp]')).toHaveCount(30)
+    await expect(section.getByRole('button', { name: 'Pause lantern animation' })).toBeHidden()
 
     await page.setViewportSize({ width: 320, height: 740 })
     await page.getByRole('button', { name: 'العربية', exact: true }).click()
@@ -1018,9 +1004,7 @@ test(
       'قوس الفوانيس',
       'البوابة المفتوحة',
     ])
-    await expect(
-      arabic.getByRole('button', { name: 'تشغيل الحركة في «قوس الفوانيس»' }),
-    ).toBeVisible()
+    await expect(arabic.getByText('مستويات الحضور والالتزام')).toBeVisible()
     await mobileLayout(page)
   },
 )
