@@ -4214,3 +4214,9 @@ The owner approved the name-width tower bricks and asked to publish the courtyar
 The homepage and PNG renderer share the scene geometry. The public feed continues to supply names and totals, and administrators can download the corresponding PNGs. The discarded rollout stayed paused while the owner reviewed the mockups. This release publishes the selected direction in a new revision.
 
 Twelve focused browser cases passed with synthetic names on desktop, phone portrait and English and Arabic Android landscape. They cover all three posters, the nine and eight lamps, single-line names at 320px, RTL reading order, PNG downloads, sign-out and reconnect. The offline coverage audit and scoped TypeScript and lint checks also passed.
+
+## 2026-12-09 08:20 Asia/Damascus (UTC+03:00) - Export the two Summary attendance charts
+
+The owner asked for download buttons on Attendance by date and Attendance by days present. Each chart header has a localized download icon that creates a light-background PNG from the current course's aggregate values. The date export follows Total or Breakdown, and the histogram includes all buckets, including zero counts. Images use the active language and reading direction.
+
+Fourteen focused Chromium cases passed on desktop, 320px portrait and 800 × 360 Android landscape. Four more passed on a prepared offline device. The checks decoded downloads, compared modes and courses, and verified touch targets. Synthetic English and Arabic PNGs and landscape screenshots were inspected. Physical phone download handling and the Railway rollout were pending at commit time.

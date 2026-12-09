@@ -4,8 +4,16 @@ import {
   attendanceHistogramTicks,
   type AttendanceHistogramBucket,
 } from '../shared/attendanceHistogram'
+import { SummaryChartDownload } from './SummaryChartPng'
 import { useLanguage } from './useLanguage'
 import './AttendanceHistogram.css'
+
+const tierColors = { low: '#8ca997', mid: '#45876b', high: '#166534' }
+
+function histogramTier(days: number, maxDays: number) {
+  const ratio = days / maxDays
+  return ratio <= 1 / 3 ? 'low' : ratio <= 2 / 3 ? 'mid' : 'high'
+}
 
 export function AttendanceHistogram({
   buckets,
@@ -23,6 +31,9 @@ export function AttendanceHistogram({
   if (!buckets.length) return null
 
   const ar = language === 'ar'
+  const title = ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present'
+  const studentsLabel = ar ? 'الطلاب' : 'Students'
+  const daysLabel = ar ? 'أيام الحضور' : 'Days present'
   const sorted = [...buckets].sort((a, b) => b.days - a.days)
   const maxDays = sorted[0].days
   const ticks = attendanceHistogramTicks(sorted)
@@ -31,12 +42,36 @@ export function AttendanceHistogram({
 
   return (
     <section aria-labelledby={titleId} className="min-w-0" dir={ar ? 'rtl' : 'ltr'}>
-      <h3 id={titleId} className="font-semibold">
-        {ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present'}
-      </h3>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+        <h3 id={titleId} className="font-semibold">
+          {title}
+        </h3>
+        <SummaryChartDownload
+          ar={ar}
+          label={
+            ar
+              ? 'تنزيل الحضور حسب عدد الأيام كصورة PNG'
+              : 'Download attendance by days present as PNG'
+          }
+          filename="attendance-by-days-present.png"
+          getChart={() => ({
+            kind: 'histogram',
+            title,
+            valueLabel: studentsLabel,
+            axisLabel: daysLabel,
+            ticks,
+            max,
+            bars: sorted.map(({ days, students }) => ({
+              label: String(days),
+              count: students,
+              segments: [{ count: students, color: tierColors[histogramTier(days, maxDays)] }],
+            })),
+          })}
+        />
+      </div>
       <div className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-start">
         <p id={studentsLabelId} className="attendance-histogram-axis col-span-2 text-sm">
-          {ar ? 'الطلاب' : 'Students'}
+          {studentsLabel}
         </p>
         <div
           aria-hidden="true"
@@ -73,8 +108,7 @@ export function AttendanceHistogram({
                 const label = ar
                   ? `أيام الحضور: ${days}، عدد الطلاب: ${students}`
                   : `Days present: ${days}, students: ${students}`
-                const ratio = days / maxDays
-                const tier = ratio <= 1 / 3 ? 'low' : ratio <= 2 / 3 ? 'mid' : 'high'
+                const tier = histogramTier(days, maxDays)
                 const selected = days === selectedDays
                 const select = students > 0 ? onSelectDays : undefined
                 const Control = select ? Button : 'div'
@@ -119,7 +153,7 @@ export function AttendanceHistogram({
           id={daysLabelId}
           className="attendance-histogram-axis col-start-2 pt-2 text-center text-xs"
         >
-          {ar ? 'أيام الحضور' : 'Days present'}
+          {daysLabel}
         </p>
       </div>
     </section>

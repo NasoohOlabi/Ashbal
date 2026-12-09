@@ -1,6 +1,7 @@
 import { Button } from '@base-ui/react/button'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { DailyRetentionPoint } from '../shared/summaryAnalytics'
+import { SummaryChartDownload } from './SummaryChartPng'
 import { useLanguage } from './useLanguage'
 import './AttendanceTrend.css'
 
@@ -8,10 +9,10 @@ const fullDateWidth = 76
 const shortDateWidth = 36
 
 const retentionLabels = {
-  streak: { en: '3+ in a row', ar: '٣ جلسات متتالية فأكثر' },
-  repeat: { en: '2 in a row', ar: 'جلستان متتاليتان' },
-  returned: { en: 'Returned', ar: 'عاد بعد انقطاع' },
-  first: { en: 'First session', ar: 'أول حضور' },
+  streak: { en: '3+ in a row', ar: '٣ جلسات متتالية فأكثر', color: '#166534' },
+  repeat: { en: '2 in a row', ar: 'جلستان متتاليتان', color: '#21836c' },
+  returned: { en: 'Returned', ar: 'عاد بعد انقطاع', color: '#3168a5' },
+  first: { en: 'First session', ar: 'أول حضور', color: '#a16207' },
 }
 const retentionKinds: (keyof typeof retentionLabels)[] = ['streak', 'repeat', 'returned', 'first']
 
@@ -35,7 +36,12 @@ export function AttendanceTrend({
   const titleId = useId()
   const [showBreakdown, setShowBreakdown] = useState(false)
   const ar = language === 'ar'
+  const title = ar ? 'الحضور حسب التاريخ' : 'Attendance by date'
   const presentLabel = ar ? 'عدد الحاضرين' : 'Present count'
+  const totalLabel = ar ? 'الكل' : 'Total'
+  const breakdownLabel = ar ? 'التفصيل' : 'Breakdown'
+  const earlier = ar ? 'الأقدم' : 'Earlier'
+  const later = ar ? 'الأحدث' : 'Later'
   const Heading = headingLevel === 2 ? 'h2' : 'h3'
   const presentDays = days
     .filter((day) => day.present > 0)
@@ -44,21 +50,29 @@ export function AttendanceTrend({
 
   const maxPresent = presentDays.reduce((highest, day) => Math.max(highest, day.present), 1)
   const average = presentDays.reduce((sum, day) => sum + day.present, 0) / presentDays.length
-  const averageLabel = new Intl.NumberFormat(ar ? 'ar' : 'en', {
+  const formattedAverage = new Intl.NumberFormat(language, {
     maximumFractionDigits: 1,
   }).format(average)
+  const averageLabel = ar ? `المتوسط: ${formattedAverage}` : `Avg: ${formattedAverage}`
   const hasBreakdown = breakdown !== undefined && breakdown.length >= 2
   const showSegments = hasBreakdown && showBreakdown
+  const retention = new Map(showSegments ? breakdown.map((point) => [point.date, point]) : [])
 
   return (
-    <section aria-labelledby={titleId} className="summary-trend min-w-0" dir={ar ? 'rtl' : 'ltr'}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    <section
+      aria-labelledby={titleId}
+      className="summary-trend @container min-w-0"
+      dir={ar ? 'rtl' : 'ltr'}
+    >
+      <div
+        className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 ${hasBreakdown ? '@min-[25rem]:grid-cols-[minmax(0,1fr)_auto_auto]' : ''}`}
+      >
         <Heading id={titleId} className="font-semibold">
-          {ar ? 'الحضور حسب التاريخ' : 'Attendance by date'}
+          {title}
         </Heading>
         {hasBreakdown && (
           <div
-            className="summary-trend-modes"
+            className="summary-trend-modes order-1 col-span-full justify-self-start @min-[25rem]:order-none @min-[25rem]:col-span-1"
             role="group"
             aria-label={ar ? 'عرض الحضور' : 'Attendance display'}
           >
@@ -67,24 +81,57 @@ export function AttendanceTrend({
               aria-pressed={!showBreakdown}
               onClick={() => setShowBreakdown(false)}
             >
-              {ar ? 'الكل' : 'Total'}
+              {totalLabel}
             </Button>
             <Button
               type="button"
               aria-pressed={showBreakdown}
               onClick={() => setShowBreakdown(true)}
             >
-              {ar ? 'التفصيل' : 'Breakdown'}
+              {breakdownLabel}
             </Button>
           </div>
         )}
+        <SummaryChartDownload
+          ar={ar}
+          label={ar ? 'تنزيل الحضور حسب التاريخ كصورة PNG' : 'Download attendance by date as PNG'}
+          filename="attendance-by-date.png"
+          getChart={() => ({
+            kind: 'trend',
+            title,
+            valueLabel: presentLabel,
+            mode: showSegments ? breakdownLabel : totalLabel,
+            max: maxPresent,
+            average,
+            averageLabel,
+            earlier,
+            later,
+            legend: showSegments
+              ? retentionKinds.map((kind) => ({
+                  label: retentionLabels[kind][language],
+                  color: retentionLabels[kind].color,
+                }))
+              : [],
+            bars: presentDays.map(({ date, present }) => {
+              const point = retention.get(date)
+              return {
+                label: date,
+                count: present,
+                segments: point
+                  ? retentionKinds.map((kind) => ({
+                      count: (present * point[kind]) / point.total,
+                      color: retentionLabels[kind].color,
+                    }))
+                  : [{ count: present, color: retentionLabels.streak.color }],
+              }
+            }),
+          })}
+        />
       </div>
       <div className="summary-trend-label mt-1 flex flex-wrap gap-x-3 text-xs">
         <span>{presentLabel}</span>
         {presentDays.length > 1 && (
-          <span className="summary-trend-average-label">
-            {ar ? `المتوسط: ${averageLabel}` : `Avg: ${averageLabel}`}
-          </span>
+          <span className="summary-trend-average-label">{averageLabel}</span>
         )}
       </div>
       <div className="pt-7 pb-2">
@@ -94,22 +141,22 @@ export function AttendanceTrend({
           average={average}
           presentLabel={presentLabel}
           ar={ar}
-          breakdown={showSegments ? breakdown : undefined}
+          retention={retention}
           selectedDate={selectedDate}
           onSelectDate={onSelectDate}
         />
       </div>
       <div className="summary-trend-direction summary-trend-label flex items-center gap-2 text-xs">
-        <span>{ar ? 'الأقدم' : 'Earlier'}</span>
+        <span>{earlier}</span>
         <span aria-hidden="true" className="summary-trend-axis relative flex-1" />
-        <span>{ar ? 'الأحدث' : 'Later'}</span>
+        <span>{later}</span>
       </div>
       {showSegments && (
         <div className="summary-trend-legend summary-trend-label mt-2 text-xs">
           {retentionKinds.map((kind) => (
             <span key={kind}>
               <span className="summary-trend-swatch" data-retention={kind} aria-hidden="true" />
-              {retentionLabels[kind][ar ? 'ar' : 'en']}
+              {retentionLabels[kind][language]}
             </span>
           ))}
         </div>
@@ -124,7 +171,7 @@ function TrendRow({
   average,
   presentLabel,
   ar,
-  breakdown,
+  retention,
   selectedDate,
   onSelectDate,
 }: {
@@ -133,7 +180,7 @@ function TrendRow({
   average: number
   presentLabel: string
   ar: boolean
-  breakdown?: DailyRetentionPoint[]
+  retention: ReadonlyMap<string, DailyRetentionPoint>
 } & TrendSelection) {
   const arrowId = useId()
   const plot = useRef<HTMLDivElement>(null)
@@ -152,7 +199,6 @@ function TrendRow({
   const compact = slotWidth < fullDateWidth
   const labelStep = Math.ceil(shortDateWidth / Math.max(1, slotWidth))
   const lastIndex = days.length - 1
-  const retention = new Map(breakdown?.map((point) => [point.date, point]))
   const Control = onSelectDate ? Button : 'div'
   const points = days.map((day, index) => {
     const height = (day.present / maxPresent) * 100
