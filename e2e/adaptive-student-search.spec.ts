@@ -52,7 +52,7 @@ test(
     const rows = studentRows(page, label('Attendance list', 'قائمة الحضور'))
     const search = page.getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
     await expect(rows).toHaveCount(2)
-    await expect(rows.first()).toHaveAttribute('data-student-id', students[1].studentId)
+    await expect(rows.first()).toHaveAttribute('data-student-id', students[0].studentId)
 
     await search.fill(label('Nora', 'نور'))
     await expect(rows).toHaveCount(2)
@@ -88,6 +88,54 @@ test(
     await expect(rows.first()).toHaveAttribute('data-student-id', students[1].studentId)
   },
 )
+
+test('Session sorts by course Present count when recent marks are loaded separately', async ({
+  page,
+}, testInfo) => {
+  const label = await useSearchLanguage(page, testInfo.project.name === 'mobile')
+  const names = [
+    label('Amal Said', 'أمل سعيد'),
+    label('Basma Said', 'بسمة سعيد'),
+    label('Dina Said', 'دينا سعيد'),
+    label('Hana Said', 'هناء سعيد'),
+  ]
+  const courses = [{ id: courseId, name: 'Synthetic course', open: true }]
+  const { students, enrollments, events, teacher } = await mockSyntheticNotebook(page, {
+    names,
+    courses,
+  })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
+  })
+  await page.route('**/api/notebook?focusView=session&**', (route) =>
+    route.fulfill({
+      json: {
+        students,
+        enrollments,
+        events,
+        teacher,
+        courses,
+        focus: {
+          kind: 'session',
+          recordedEnrollmentIds: enrollments.slice(0, 3).map(({ id }) => id),
+          presentCountsByStudentId: {
+            [students[0].studentId]: 2,
+            [students[1].studentId]: 2,
+            [students[2].studentId]: 10,
+          },
+        },
+      },
+    }),
+  )
+  await page.goto(attendanceUrl)
+  const rows = studentRows(page, label('Attendance list', 'قائمة الحضور'))
+  await expect(rows.locator('.student-name-link')).toHaveText([
+    names[2],
+    names[0],
+    names[1],
+    names[3],
+  ])
+})
 
 test(
   'opening the fourth attendance search result promotes it for the same query after returning and reloading',

@@ -512,10 +512,11 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
-    `attendance search puts walk-ins last in Android landscape in ${language}`,
+    `Session ranks enrolled students by attendance and keeps walk-ins last in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
       const regularName = ar ? 'نور عابد' : 'Nour Abed'
+      const otherName = ar ? 'أمل سعيد' : 'Amal Said'
       const walkInName = ar ? 'نور' : 'Nour'
       const courses = [
         {
@@ -527,7 +528,7 @@ for (const language of ['en', 'ar'] as const) {
       ]
       const { enrollments } = await mockSyntheticNotebook(page, {
         courses,
-        names: [regularName, walkInName],
+        names: [regularName, walkInName, otherName],
       })
       enrollments[1].provisional = true
       await page.addInitScript(
@@ -537,7 +538,10 @@ for (const language of ['en', 'ar'] as const) {
       await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
       const list = page.getByRole('region', { name: ar ? 'قائمة الحضور' : 'Attendance list' })
       const names = list.locator('.student-name-link')
-      await expect(names).toHaveText([regularName])
+      await expect(names).toHaveText([regularName, otherName])
+      await names.last().scrollIntoViewIfNeeded()
+      await expect(names.first()).toBeInViewport()
+      await capture(page, testInfo, `attendance-count-order-${language}`)
       const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
       await search.fill(walkInName)
       await expect(names).toHaveText([regularName, walkInName])

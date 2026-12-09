@@ -42,7 +42,7 @@ import {
   X,
 } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { attendanceExitDuration, AttendanceRows } from './AttendanceRows'
 import {
   attendanceScopeKey,
@@ -1121,6 +1121,11 @@ function Notebook({
                 courseName={selectedCourse?.name}
                 students={selectedCourse?.open ? students : []}
                 projected={projected}
+                presentCountsByStudentId={
+                  ledger.focus?.kind === 'session'
+                    ? ledger.focus.presentCountsByStudentId
+                    : undefined
+                }
                 disabled={disabled}
                 saveError={
                   ledger.error || ledger.storageBlocked
@@ -1828,6 +1833,7 @@ function AttendanceView({
   onMark,
   students,
   projected,
+  presentCountsByStudentId,
   date,
   save,
   enrollments,
@@ -1852,6 +1858,7 @@ function AttendanceView({
   enrollments: import('../shared/neon').Enrollment[]
   students: Student[]
   projected: Projection
+  presentCountsByStudentId?: Record<string, number>
   date: string
   save: Save
 }) {
@@ -1860,7 +1867,7 @@ function AttendanceView({
   const [recordFilter, setRecordFilter] = useState(query.attendanceRecords)
   const showWithoutRecords = query.attendanceRecords === 'without'
   const [retainedRows, setRetainedRows] = useState<
-    Partial<Record<string, { status: Status; exiting: boolean }>>
+    Partial<Record<string, { status: Status; exiting: boolean; daysPresent: number }>>
   >({})
   const rowHolds = useRef(new Map<string, { timer: number | undefined }>())
   if (recordFilter !== query.attendanceRecords) {
@@ -1912,9 +1919,24 @@ function AttendanceView({
     () => new Set(enrollments.filter((entry) => entry.provisional).map((entry) => entry.studentId)),
     [enrollments],
   )
+  const projectedCounts = useMemo(
+    () => (presentCountsByStudentId ? undefined : countAttendance(projected.attendance)),
+    [presentCountsByStudentId, projected.attendance],
+  )
+  const daysPresent = useCallback(
+    (id: string) =>
+      retainedRows[id]?.daysPresent ??
+      presentCountsByStudentId?.[id] ??
+      projectedCounts?.get(id)?.present ??
+      0,
+    [retainedRows, presentCountsByStudentId, projectedCounts],
+  )
   const regulars = useMemo(
-    () => candidates.filter((student) => !walkInIds.has(student.studentId)),
-    [candidates, walkInIds],
+    () =>
+      candidates
+        .filter((student) => !walkInIds.has(student.studentId))
+        .sort((a, b) => daysPresent(b.studentId) - daysPresent(a.studentId)),
+    [candidates, walkInIds, daysPresent],
   )
   const searching = Boolean(query.q.trim())
   const columnCandidates = searching ? candidates : regulars
@@ -1995,8 +2017,12 @@ function AttendanceView({
       return
     }
     const hold: { timer: number | undefined } = { timer: undefined }
+    const previousDaysPresent = daysPresent(id)
     rowHolds.current.set(id, hold)
-    setRetainedRows((previous) => ({ ...previous, [id]: { status, exiting: false } }))
+    setRetainedRows((previous) => ({
+      ...previous,
+      [id]: { status, exiting: false, daysPresent: previousDaysPresent },
+    }))
     const saved = await onMark(id, status)
     if (rowHolds.current.get(id) !== hold) return
     if (!saved) {
@@ -2004,7 +2030,10 @@ function AttendanceView({
       return
     }
     hold.timer = window.setTimeout(() => {
-      setRetainedRows((previous) => ({ ...previous, [id]: { status, exiting: true } }))
+      setRetainedRows((previous) => ({
+        ...previous,
+        [id]: { status, exiting: true, daysPresent: previousDaysPresent },
+      }))
       hold.timer = window.setTimeout(() => releaseRetainedRow(id), attendanceExitDuration)
     }, 650)
   }

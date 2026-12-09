@@ -10,12 +10,13 @@ use tokio_postgres::Transaction;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
-/// A partial projection for the selected course (or legacy unscoped attendance).
-/// Never persist this as a complete notebook or use it for history and totals.
+/// Recent events and all-date attendance aggregates for the selected course.
+/// Never persist the event slice as a complete notebook.
 pub(crate) struct FocusEvents {
     pub(crate) events: Vec<Value>,
     /// Enrollment IDs with at least one effective non-null mark, including future dates.
     pub(crate) recorded_enrollment_ids: Vec<String>,
+    pub(crate) present_counts_by_student_id: BTreeMap<String, usize>,
 }
 
 pub(crate) async fn events(
@@ -74,6 +75,7 @@ struct Fold<'a> {
     recent: BTreeMap<String, Vec<(i64, Value)>>,
     selected_clears: Vec<(i64, Value)>,
     recorded: HashSet<String>,
+    present_counts_by_student_id: BTreeMap<String, usize>,
 }
 
 impl<'a> Fold<'a> {
@@ -85,6 +87,7 @@ impl<'a> Fold<'a> {
             recent: BTreeMap::new(),
             selected_clears: Vec::new(),
             recorded: HashSet::new(),
+            present_counts_by_student_id: BTreeMap::new(),
         }
     }
 
@@ -118,6 +121,12 @@ impl<'a> Fold<'a> {
         if status.is_some() && !enrollment.is_empty() {
             self.recorded.insert(enrollment.to_owned());
         }
+        if matches!(status, Some("present" | "early" | "late")) {
+            *self
+                .present_counts_by_student_id
+                .entry(student_id.to_owned())
+                .or_default() += 1;
+        }
         if date == self.date && status.is_none() {
             self.selected_clears
                 .push((sequence, serde_json::to_value(event)?));
@@ -149,6 +158,7 @@ impl<'a> Fold<'a> {
         FocusEvents {
             events: events.into_iter().map(|(_, event)| event).collect(),
             recorded_enrollment_ids,
+            present_counts_by_student_id: self.present_counts_by_student_id,
         }
     }
 }
@@ -158,7 +168,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reverse_scan_keeps_revealed_marks_clears_and_all_date_readiness() {
+    fn reverse_scan_keeps_recent_marks_and_all_date_present_counts() {
         let mark = |id, date, status| {
             Event::fixture(
                 id,
@@ -188,12 +198,16 @@ mod tests {
             mark("clear", "2026-01-08", None),
             mark("revealed", "2026-01-08", Some("late")),
             mark("7", "2026-01-07", Some("absent")),
+            mark("superseded", "2026-01-07", Some("present")),
             mark("6", "2026-01-06", Some("present")),
             mark("5", "2026-01-05", Some("present")),
             mark("4", "2026-01-04", Some("present")),
             mark("2", "2026-01-02", Some("present")),
             mark("3", "2026-01-03", Some("present")),
-            mark("1", "2026-01-01", Some("present")),
+            mark("1", "2026-01-01", Some("early")),
+            mark("excused", "2025-12-31", Some("excused")),
+            mark("kept-clear", "2025-12-30", None),
+            mark("cleared", "2025-12-30", Some("present")),
         ];
         for (i, event) in input.into_iter().enumerate() {
             fold.push(100 - i as i64, event).unwrap();
@@ -206,5 +220,9 @@ mod tests {
             .collect();
         assert_eq!(ids, ["3", "4", "5", "6", "7", "revealed"]);
         assert_eq!(result.recorded_enrollment_ids, ["enrollment"]);
+        assert_eq!(
+            result.present_counts_by_student_id,
+            BTreeMap::from([(String::from("student"), 8)])
+        );
     }
 }

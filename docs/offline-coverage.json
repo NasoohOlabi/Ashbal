@@ -1,5 +1,14 @@
 [
   {
+    "reason": "A focused Session response needs a connection. The cached notebook orders the roster using its stored course attendance, which the shared search case checks after disconnecting.",
+    "tests": [
+      "adaptive-student-search.spec.ts :: attendance uses prior presence in similar-name results and keeps rows still during marking"
+    ],
+    "cases": [
+      "adaptive-student-search.spec.ts :: Session sorts by course Present count when recent marks are loaded separately"
+    ]
+  },
+  {
     "reason": "Switching or provisioning identities requires a live session. A disconnected device only uses its existing grant, and cold access can resume after reconnect.",
     "tests": [
       "offline-contracts.spec.ts :: an unprepared device keeps private pages locked and can retry when reconnected",
