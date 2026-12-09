@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { disconnect, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -7,14 +7,14 @@ const dates = Array.from(
   (_, index) => `2026-11-${String(index + 1).padStart(2, '0')}`,
 )
 const groups = [
-  { days: 10, count: 23, artwork: 'tower', title: 'The tower of steady practice', lamps: 0 },
-  { days: 9, count: 19, artwork: 'arch', title: 'The lantern arch', lamps: 9 },
-  { days: 8, count: 9, artwork: 'gate', title: 'The open gate', lamps: 8 },
+  { days: 10, count: 40, title: 'The tower of steady practice', off: [] },
+  { days: 9, count: 18, title: 'The lantern arch', off: [9] },
+  { days: 8, count: 4, title: 'The open gate', off: [0, 9] },
 ]
 const studentName = (days: number, index = 1) => {
   if (index === 1) return `Ziad test ${days}`
   if (index === 2) return `Adil test ${days}`
-  if (index === 5) return `Abdul Rahman test ${days}`
+  if (index === 4) return `عبد الرحمن محمد مصطفى عبد الكريم الطويل ${days}`
   return `Sample ${days} ${index}`
 }
 const students = groups.flatMap(({ days, count }) =>
@@ -35,37 +35,6 @@ const posters = (page: Page) => page.locator('[data-dawn-milestone-posters]')
 const downloadButtons = (page: Page) => posters(page).getByRole('button', { name: /^Download / })
 const poster = (page: Page, days: number) =>
   posters(page).locator(`[data-dawn-milestone="${days}"]`)
-
-async function verifySingleLineNames(scene: Locator) {
-  await expect
-    .poll(() =>
-      scene.getByRole('listitem').evaluateAll((items) => {
-        const rows = new Map<string, number>()
-        for (const item of items) {
-          const row = item.getAttribute('data-dawn-name-row') ?? 'missing'
-          rows.set(row, (rows.get(row) ?? 0) + 1)
-          const cell = item.getBoundingClientRect()
-          const label = item.querySelector('bdi')
-          if (!label) return false
-          const range = document.createRange()
-          range.selectNodeContents(label)
-          const lines = [...range.getClientRects()].filter((rect) => rect.width > 0)
-          if (
-            new Set(lines.map(({ top }) => Math.round(top))).size !== 1 ||
-            lines.some(({ left, right }) => left < cell.left - 1 || right > cell.right + 1)
-          ) {
-            return false
-          }
-        }
-        return (
-          !rows.has('missing') &&
-          rows.size > 0 &&
-          [...rows.values()].every((size) => size === 3 || size === 4)
-        )
-      }),
-    )
-    .toBe(true)
-}
 
 test('admin downloads the combined milestone PNGs and sign out keeps the names visible', async ({
   page,
@@ -104,56 +73,153 @@ test('admin downloads the combined milestone PNGs and sign out keeps the names v
   await expect(poster(page, 10).getByText(studentName(10), { exact: true })).toBeVisible()
 })
 
-test('guests see all names with the matching illustrations and can play the tower', async ({
+test('guests see all names in the RTL honor roll with the matching lantern streaks', async ({
   page,
-}) => {
+}, testInfo) => {
   await mockMilestones(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
-  await expect(page.locator('[data-dawn-poster-scene]')).toHaveCount(3)
-  await expect(page.locator('#dawn-callouts')).toHaveCount(0)
-  await page.evaluate(async () => {
-    await document.fonts.ready
-  })
-  for (const { days, artwork, count, title, lamps } of groups) {
+  const section = posters(page)
+  const desktop = (page.viewportSize()?.width ?? 0) >= 1024
+  if (!desktop) await page.setViewportSize({ width: 320, height: 740 })
+  await expect(section).toHaveAttribute('dir', 'rtl')
+  await expect(section).toContainText(/1.*10.*2026/)
+  await expect(section.locator('canvas, img')).toHaveCount(0)
+  for (const { days, count, title, off } of groups) {
     const card = poster(page, days)
     await expect(card.getByRole('heading', { name: title })).toBeVisible()
-    const scene = card.locator(`[data-dawn-poster-scene="${artwork}"]`)
-    await expect(scene).toBeVisible()
-    await expect(scene.locator('li')).toHaveText(
+    await expect(card.getByText(`${days}/10`, { exact: true })).toBeVisible()
+    await expect(card.getByText(`${count} students`, { exact: true })).toBeVisible()
+    await expect(card.getByRole('listitem')).toHaveText(
       Array.from({ length: count }, (_, index) => studentName(days, index + 1)),
     )
-    await verifySingleLineNames(scene)
-    await expect(scene.locator('[data-dawn-lamp]')).toHaveCount(lamps)
-    if (lamps) {
-      await card.getByRole('button', { name: `Play animation for «${title}»` }).click()
-      await expect(scene).toHaveAttribute('data-dawn-poster-playing', 'true')
-      await card.getByRole('button', { name: `Stop animation for «${title}»` }).click()
-    }
-    await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1)
+    const lamps = card.locator('svg [data-dawn-lamp]')
+    await expect(lamps).toHaveCount(10)
+    expect(
+      await lamps.evaluateAll((items) => items.map((item) => item.getAttribute('data-dawn-lamp'))),
+    ).toEqual(Array.from({ length: 10 }, (_, index) => (off.includes(index) ? 'off' : 'lit')))
+    const first = await lamps.first().boundingBox()
+    const center = await lamps.nth(4).boundingBox()
+    const last = await lamps.last().boundingBox()
+    const arc = await card.locator('.dawn-lantern-arc').boundingBox()
+    if (!first || !center || !last || !arc) throw new Error('Dawn lantern positions are missing')
+    const span = (first.x + first.width / 2 - last.x - last.width / 2) / arc.width
+    expect(span).toBeGreaterThan(0.8)
+    expect(span).toBeLessThan(0.9)
+    expect(center.y).toBeLessThan(Math.min(first.y, last.y))
   }
   await expect(downloadButtons(page)).toHaveCount(0)
-  const tower = poster(page, 10)
-  const title = groups[0].title
-  const scene = tower.locator('[data-dawn-poster-scene="tower"]')
-  await tower.getByRole('button', { name: `Play animation for «${title}»` }).click()
-  await expect(scene).toHaveAttribute('data-dawn-poster-playing', 'true')
-  await expect(tower.getByText(studentName(10), { exact: true })).toBeVisible()
-  await tower.getByRole('button', { name: `Stop animation for «${title}»` }).click()
-  await expect(scene).not.toHaveAttribute('data-dawn-poster-playing', 'true')
-  if ((page.viewportSize()?.width ?? 0) < 500) {
-    await page.setViewportSize({ width: 320, height: 740 })
-    for (const { artwork } of groups) {
-      await verifySingleLineNames(page.locator(`[data-dawn-poster-scene="${artwork}"]`))
+  const cards = section.getByRole('article')
+  const bounds = await cards.evaluateAll((items) =>
+    items.map((item) => {
+      const { x, y, height, width } = item.getBoundingClientRect()
+      return { x, y, height, width }
+    }),
+  )
+  if (desktop) {
+    for (const { y, height, width } of bounds.slice(1)) {
+      expect(y).toBe(bounds[0].y)
+      expect(height).toBe(bounds[0].height)
+      expect(Math.abs(width - bounds[0].width)).toBeLessThan(1)
     }
+    expect(bounds[0].x).toBeGreaterThan(bounds[1].x)
+    expect(bounds[1].x).toBeGreaterThan(bounds[2].x)
+  } else {
+    expect(bounds.map(({ x }) => x)).toEqual(bounds.map(() => bounds[0].x))
+    expect(bounds[1].y).toBeGreaterThan(bounds[0].y + bounds[0].height)
+    expect(bounds[2].y).toBeGreaterThan(bounds[1].y + bounds[1].height)
   }
+  expect(
+    await section
+      .getByRole('listitem')
+      .evaluateAll((items) =>
+        items.every(
+          (item) =>
+            item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1,
+        ),
+      ),
+  ).toBe(true)
+  if (desktop) {
+    const footerBottoms = await cards
+      .locator('footer')
+      .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().bottom))
+    expect(footerBottoms).toHaveLength(3)
+    expect(Math.max(...footerBottoms) - Math.min(...footerBottoms)).toBeLessThan(1)
+  }
+  await testInfo.attach('honor-roll-en', {
+    body: await section.screenshot(),
+    contentType: 'image/png',
+  })
+
+  await page.getByRole('button', { name: 'العربية', exact: true }).click()
+  await expect(section.getByRole('heading', { level: 2 })).toHaveText('لوحات إنجاز رجال الفجر')
+  await expect(section.getByText('مستويات الحضور والالتزام')).toBeVisible()
+  await expect(section.getByRole('heading', { level: 3 })).toHaveText([
+    'برج المواظبة',
+    'قوس الفوانيس',
+    'البوابة المفتوحة',
+  ])
+  await testInfo.attach('honor-roll-ar', {
+    body: await section.screenshot(),
+    contentType: 'image/png',
+  })
+
+  const offLamps = poster(page, 8).locator('[data-dawn-lamp="off"]')
+  for (const lamp of await offLamps.all()) {
+    await expect(lamp.locator('.lantern-frame')).toHaveCSS('opacity', '0.25')
+  }
+  // Give the independent timers distinct waits even when browser events share a paint frame.
+  await page.evaluate(() => {
+    let draw = 0
+    Math.random = () => (++draw % 4) / 4
+  })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const steady = poster(page, 10).locator('.lantern-light').first()
+  await expect(steady).toHaveCSS('animation-name', 'lantern-breathe')
+  const bursts = await offLamps.evaluateAll((lamps) =>
+    Promise.all(
+      lamps.map(
+        (lamp) =>
+          new Promise<number>((resolve) => {
+            const onStart = (event: Event) => {
+              if (
+                !(event instanceof AnimationEvent) ||
+                !event.animationName.startsWith('lantern-sputter')
+              )
+                return
+              lamp.removeEventListener('animationstart', onStart)
+              window.clearTimeout(timeout)
+              resolve(performance.now())
+            }
+            const timeout = window.setTimeout(() => {
+              lamp.removeEventListener('animationstart', onStart)
+              resolve(-1)
+            }, 7000)
+            lamp.addEventListener('animationstart', onStart)
+          }),
+      ),
+    ),
+  )
+  expect(bursts.every((time) => time >= 0)).toBe(true)
+  expect(bursts[0]).not.toBe(bursts[1])
+  const pause = section.getByRole('button', { name: 'إيقاف حركة الفوانيس' })
+  await pause.press('Enter')
+  const resume = section.getByRole('button', { name: 'استئناف حركة الفوانيس' })
+  await expect(resume).toBeFocused()
+  await expect(section.locator('[data-lantern-burst]')).toHaveCount(0)
+  await resume.press('Enter')
+  await expect(steady).toHaveCSS('animation-name', 'lantern-breathe')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(steady).toHaveCSS('animation-name', 'none')
 
   await page.route('**/api/public/dawn-milestones', (route) =>
     route.fulfill({ json: { dates, students: students.filter(({ days }) => days === 10) } }),
   )
   await page.reload()
-  await expect(scene.locator('li')).toHaveCount(23)
-  await expect(page.locator('[data-dawn-poster-scene]')).toHaveCount(3)
-  await expect(page.locator('#dawn-callouts')).toHaveCount(0)
+  await expect(poster(page, 10).getByRole('listitem')).toHaveCount(40)
+  await expect(poster(page, 9).getByRole('listitem')).toHaveCount(0)
+  await expect(poster(page, 8).getByRole('listitem')).toHaveCount(0)
+  await expect(section.locator('[data-dawn-lamp]')).toHaveCount(30)
 })
 
 test('teachers see public names without a download button', async ({ page }) => {

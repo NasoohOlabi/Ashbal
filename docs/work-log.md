@@ -4214,3 +4214,9 @@ The owner approved the name-width tower bricks and asked to publish the courtyar
 The homepage and PNG renderer share the scene geometry. The public feed continues to supply names and totals, and administrators can download the corresponding PNGs. The discarded rollout stayed paused while the owner reviewed the mockups. This release publishes the selected direction in a new revision.
 
 Twelve focused browser cases passed with synthetic names on desktop, phone portrait and English and Arabic Android landscape. They cover all three posters, the nine and eight lamps, single-line names at 320px, RTL reading order, PNG downloads, sign-out and reconnect. The offline coverage audit and scoped TypeScript and lint checks also passed.
+
+## 2026-12-09 08:43 Asia/Damascus (UTC+03:00) - Redesign the Fajr honor roll
+
+The owner asked for three RTL honor roll cards with ten-lantern arcs and readable student lists. The public homepage now shows the 10/10, 9/10 and 8/10 cards with distinct gradients, attendance counts and the existing dates and captions. The weak lanterns sputter on independent timers. The pause control stops the animation, and reduced motion shows static arcs. The public feed still supplies the arrival-ordered names. Administrators can download the existing courtyard poster PNGs.
+
+Twelve focused Chromium cases passed with synthetic students on desktop, 320px phone portrait and 800 × 360 Android landscape. They checked Arabic and English, the arc span, 4-, 18- and 40-name lists, partial and empty feeds, animation and reduced motion, PNG downloads, sign-out and reconnect. The browser evidence is saved under `.artifacts/verification/fajr-honor-roll-responsive`. The PR records release checks and Railway verification.

@@ -294,13 +294,13 @@
     ]
   },
   {
-    "reason": "The public milestone posters already open on the homepage remain visible offline. Administrator download controls require a live role check and return after reconnecting.",
+    "reason": "An open public Dawn honor roll keeps its names and lantern cards offline. Administrator download controls require a live role check and return after reconnecting.",
     "tests": [
       "dawn-milestone-posters.spec.ts :: Dawn milestone names stay visible offline and admin downloads return on reconnect"
     ],
     "cases": [
       "dawn-milestone-posters.spec.ts :: admin downloads the combined milestone PNGs and sign out keeps the names visible",
-      "dawn-milestone-posters.spec.ts :: guests see all names with the matching illustrations and can play the tower",
+      "dawn-milestone-posters.spec.ts :: guests see all names in the RTL honor roll with the matching lantern streaks",
       "dawn-milestone-posters.spec.ts :: teachers see public names without a download button"
     ]
   },

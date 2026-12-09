@@ -1,10 +1,9 @@
 import { Button } from '@base-ui/react/button'
-import { Download } from 'lucide-react'
+import { Download, Pause, Play } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { dawnCalloutArt, type DawnArtwork } from './dawnCalloutArt'
-import { DawnPosterMotion } from './DawnCallouts'
-import { drawMilestone, layoutMilestone, paintMilestoneScene } from './milestonePosterCanvas'
+import { LanternArc } from './LanternArc'
 import type { Language } from './useLanguage'
 import './dawn-milestone-posters.css'
 
@@ -18,50 +17,107 @@ const responseSchema = z.strictObject({
   ),
 })
 type Data = z.infer<typeof responseSchema>
-const illustrations: { days: Data['students'][number]['days']; artwork: DawnArtwork }[] = [
+const tiers = [
   { days: 10, artwork: 'tower' },
   { days: 9, artwork: 'arch' },
   { days: 8, artwork: 'gate' },
-]
+] satisfies { days: Data['students'][number]['days']; artwork: DawnArtwork }[]
+const totalMornings = 10
+const copy = {
+  en: {
+    title: 'Dawn milestone posters',
+    description: 'Attendance and commitment levels',
+    pause: 'Pause lantern animation',
+    resume: 'Resume lantern animation',
+  },
+  ar: {
+    title: 'لوحات إنجاز رجال الفجر',
+    description: 'مستويات الحضور والالتزام',
+    pause: 'إيقاف حركة الفوانيس',
+    resume: 'استئناف حركة الفوانيس',
+  },
+}
+
+async function loadTowerRoof() {
+  const roof = new Image()
+  roof.src = '/brand/ashbal/dawn-callouts/tower.webp'
+  try {
+    await roof.decode()
+    return roof
+  } catch {
+    return undefined
+  }
+}
 
 function PosterDownload({
-  filename,
-  label,
+  artwork,
+  days,
+  names,
+  dates,
   language,
-  paint,
+  title,
+  heading,
+  count,
 }: {
-  filename: string
-  label: string
+  days: Data['students'][number]['days']
+  artwork: DawnArtwork
+  names: string[]
+  dates: string
   language: Language
-  paint: () => HTMLCanvasElement
+  title: string
+  heading: string
+  count: string
 }) {
-  const [failed, setFailed] = useState(false)
-  const download = () => {
+  const [status, setStatus] = useState<'idle' | 'preparing' | 'failed'>('idle')
+  const button = useRef<HTMLButtonElement>(null)
+  const label = language === 'ar' ? `تنزيل ${heading}` : `Download ${heading}`
+
+  async function download() {
     if (!navigator.onLine) return
+    setStatus('preparing')
     try {
+      const [{ drawMilestone, layoutMilestone }, roof] = await Promise.all([
+        import('./milestonePosterCanvas'),
+        artwork === 'tower' ? loadTowerRoof() : undefined,
+        Promise.allSettled([
+          document.fonts.load('600 16px "Ashbal Plex Arabic"', 'برج المواظبة'),
+          document.fonts.load('600 16px "Ashbal Plex"', 'Dawn'),
+        ]),
+      ])
+      if (!button.current) return
+      if (!navigator.onLine) {
+        setStatus('idle')
+        return
+      }
+      const scene = layoutMilestone(artwork, names, language, true)
       const link = document.createElement('a')
-      link.href = paint().toDataURL('image/png')
+      link.href = drawMilestone({ scene, roof, title, heading, count, dates }).toDataURL(
+        'image/png',
+      )
       if (link.href === 'data:,') throw new Error('PNG unavailable')
-      link.download = filename
+      link.download = `dawn-milestone-${days}.png`
       link.click()
-      setFailed(false)
+      setStatus('idle')
     } catch {
-      setFailed(true)
+      if (button.current) setStatus('failed')
     }
   }
+
   return (
     <>
       <Button
+        ref={button}
         type="button"
-        className="home-callout-motion"
+        className="home-callout-motion dawn-poster-download"
         title={label}
         aria-label={label}
-        onClick={download}
+        disabled={status === 'preparing'}
+        onClick={() => void download()}
       >
         <Download size={20} aria-hidden="true" />
       </Button>
-      {failed && (
-        <p role="alert" className="dawn-poster-error">
+      {status === 'failed' && (
+        <p role="alert" className="dawn-poster-error" dir="auto">
           {language === 'ar' ? 'تعذّر تنزيل الصورة' : 'Could not download the image'}
         </p>
       )}
@@ -69,136 +125,66 @@ function PosterDownload({
   )
 }
 
-function Poster({
+function HonorRollCard({
   days,
   artwork,
   names,
   dates,
   language,
   adminUserId,
-  fontReady,
-}: (typeof illustrations)[number] & {
+  paused,
+}: (typeof tiers)[number] & {
   names: string[]
   dates: string
   language: Language
   adminUserId: string | null
-  fontReady: boolean
+  paused: boolean
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const [roof, setRoof] = useState<HTMLImageElement>()
-  const [playing, setPlaying] = useState(false)
   const ar = language === 'ar'
   const number = new Intl.NumberFormat(ar ? 'ar-SY-u-nu-arab' : 'en')
   const heading = ar
-    ? `حضور ${number.format(days)} من ${number.format(10)}`
-    : `${days} of 10 mornings`
+    ? `حضور ${number.format(days)} من ${number.format(totalMornings)}`
+    : `${days} of ${totalMornings} mornings`
   const count = ar
     ? `عدد الطلاب ${number.format(names.length)}`
     : `${names.length} ${names.length === 1 ? 'student' : 'students'}`
-  const { title, message, description, namedDescription } = dawnCalloutArt[artwork][language]
-  // Re-measure once the poster fonts finish loading.
-  const scene = useMemo(
-    () => layoutMilestone(artwork, names, language, fontReady),
-    [artwork, names, language, fontReady],
-  )
-
-  useEffect(() => {
-    if (artwork !== 'tower') return
-    let active = true
-    const still = new Image()
-    still.src = '/brand/ashbal/dawn-callouts/tower.webp'
-    void still
-      .decode()
-      .then(() => {
-        if (active) setRoof(still)
-      })
-      .catch(() => undefined)
-    return () => {
-      active = false
-    }
-  }, [artwork])
-
-  useEffect(() => {
-    if (canvas.current) paintMilestoneScene(canvas.current, scene, roof)
-  }, [roof, scene])
+  const { title, message } = dawnCalloutArt[artwork][language]
 
   return (
     <article className="dawn-poster" data-dawn-milestone={days}>
-      <div className="dawn-poster-plate">
-        <header className="dawn-poster-heading">
-          <div>
-            <h3>{title}</h3>
-            <p className="dawn-poster-days">{heading}</p>
-            {names.length > 0 && <p className="dawn-poster-count">{count}</p>}
-          </div>
-          <div className="dawn-poster-actions">
-            <DawnPosterMotion
-              language={language}
-              title={title}
-              playing={playing}
-              onToggle={() => setPlaying((current) => !current)}
+      <header className="dawn-poster-heading">
+        <div className="dawn-poster-actions">
+          <span dir="ltr" className="dawn-poster-score">{`${days}/${totalMornings}`}</span>
+          {adminUserId && names.length > 0 && (
+            <PosterDownload
+              key={adminUserId}
+              {...{ artwork, days, names, dates, language, title, heading, count }}
             />
-            {adminUserId && names.length > 0 && (
-              <PosterDownload
-                key={adminUserId}
-                filename={`dawn-milestone-${days}.png`}
-                label={ar ? `تنزيل ${heading}` : `Download ${heading}`}
-                language={language}
-                paint={() => drawMilestone({ scene, roof, title, heading, count, dates })}
-              />
-            )}
-          </div>
-        </header>
-        <div
-          className="dawn-poster-scene"
-          data-dawn-poster-scene={artwork}
-          data-dawn-poster-playing={playing}
-          style={{ aspectRatio: `${scene.width} / ${scene.height}` }}
-        >
-          <canvas
-            ref={canvas}
-            role="img"
-            aria-label={names.length ? namedDescription : description}
-          />
-          {scene.lamps.map(([x, y], index) => (
-            <span
-              key={x}
-              className="dawn-poster-lamp"
-              data-dawn-lamp
-              aria-hidden="true"
-              style={{
-                left: `${(x / scene.width) * 100}%`,
-                top: `${(y / scene.height) * 100}%`,
-                animationDelay: `${-index * 0.19}s`,
-              }}
-            />
-          ))}
-          {names.length > 0 && (
-            <ul className="dawn-poster-names" role="list" aria-label={heading}>
-              {scene.rows.flatMap(({ tiles }, row) =>
-                tiles.map(({ name, x, y, width, height, scale }, column) => (
-                  <li
-                    key={`${row}-${column}`}
-                    data-dawn-name-row={row}
-                    style={{
-                      left: `${(x / scene.width) * 100}%`,
-                      top: `${(y / scene.height) * 100}%`,
-                      width: `${(width / scene.width) * 100}%`,
-                      height: `${(height / scene.height) * 100}%`,
-                      fontSize: `${(scene.size / scene.width) * 100}cqi`,
-                    }}
-                  >
-                    <bdi style={{ transform: `translate(-50%, -50%) scaleX(${scale})` }}>
-                      {name}
-                    </bdi>
-                  </li>
-                )),
-              )}
-            </ul>
           )}
         </div>
+        <h3>
+          <bdi>{title}</bdi>
+        </h3>
+        <p className="dawn-poster-meta">
+          <bdi>{heading}</bdi>
+          <bdi>{count}</bdi>
+        </p>
+        <LanternArc litCount={days} total={totalMornings} tier={artwork} paused={paused} />
+      </header>
+      <div className="dawn-poster-body">
+        {names.length > 0 && (
+          <ul className="dawn-poster-names" role="list" aria-label={heading}>
+            {names.map((name, index) => (
+              <li key={`${name}-${index}`}>
+                <bdi>{name}</bdi>
+              </li>
+            ))}
+          </ul>
+        )}
+        <footer className="dawn-poster-message">
+          <bdi>{message}</bdi>
+        </footer>
       </div>
-      <p className="dawn-poster-message">{message}</p>
     </article>
   )
 }
@@ -211,19 +197,7 @@ export function DawnMilestonePosters({
   language: Language
 }) {
   const [data, setData] = useState<Data>()
-  const [fontReady, setFontReady] = useState(false)
-  useEffect(() => {
-    let active = true
-    void Promise.allSettled([
-      document.fonts.load('600 16px "Ashbal Plex Arabic"', 'برج المواظبة'),
-      document.fonts.load('600 16px "Ashbal Plex"', 'Dawn'),
-    ]).then(() => {
-      if (active) setFontReady(true)
-    })
-    return () => {
-      active = false
-    }
-  }, [])
+  const [paused, setPaused] = useState(false)
 
   useEffect(() => {
     let request: AbortController | undefined
@@ -255,16 +229,18 @@ export function DawnMilestonePosters({
 
   const groups = useMemo(
     () =>
-      illustrations.map((illustration) => ({
-        ...illustration,
+      tiers.map((tier) => ({
+        ...tier,
         names: (data?.students ?? [])
-          .filter(({ days }) => days === illustration.days)
+          .filter(({ days }) => days === tier.days)
           .map(({ name }) => name),
       })),
     [data],
   )
   const ar = language === 'ar'
-  const title = ar ? 'لوحات إنجاز رجال الفجر' : 'Dawn milestone posters'
+  const labels = copy[language]
+  const motionLabel = paused ? labels.resume : labels.pause
+  const MotionIcon = paused ? Play : Pause
   const dateFormat = new Intl.DateTimeFormat(ar ? 'ar-SY-u-nu-arab' : 'en-GB', {
     dateStyle: 'medium',
     timeZone: 'UTC',
@@ -276,22 +252,41 @@ export function DawnMilestonePosters({
   return (
     <section
       className="dawn-posters home-wrap"
+      dir="rtl"
       aria-labelledby="dawn-milestone-posters-title"
       data-dawn-milestone-posters
+      data-dawn-motion={paused ? 'paused' : 'playing'}
     >
       <header className="dawn-posters-header">
-        <h2 id="dawn-milestone-posters-title">{title}</h2>
-        {dates && <p>{dates}</p>}
+        <div>
+          <h2 id="dawn-milestone-posters-title">
+            <bdi>{labels.title}</bdi>
+          </h2>
+          <p className="dawn-posters-meta">
+            {dates && <bdi>{dates}</bdi>}
+            <bdi>{labels.description}</bdi>
+          </p>
+        </div>
+        <Button
+          type="button"
+          className="home-callout-motion dawn-posters-motion"
+          title={motionLabel}
+          aria-label={motionLabel}
+          onClick={() => setPaused((current) => !current)}
+        >
+          <MotionIcon
+            size={20}
+            aria-hidden="true"
+            className={paused ? 'dawn-poster-play-icon' : undefined}
+          />
+        </Button>
       </header>
       <div className="dawn-poster-grid">
         {groups.map((group) => (
-          <Poster
+          <HonorRollCard
             key={group.days}
             {...group}
-            dates={dates}
-            language={language}
-            adminUserId={adminUserId}
-            fontReady={fontReady}
+            {...{ dates, language, adminUserId, paused }}
           />
         ))}
       </div>
