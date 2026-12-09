@@ -6,6 +6,8 @@ Attendance → Session defaults to the most days Present across the selected cou
 
 `bun run verify`, the focused Rust regression in Docker, 54 synthetic Chromium checks and eight offline browser checks passed. The browser checks covered desktop, phone portrait and English and Arabic Android landscape. Authenticated Railway behavior is pending deployment. Synthetic reports are under `.artifacts/verification/session-attendance-count*`.
 
+At 07:01 Asia/Damascus, Browser tests (1) stopped at the offline coverage audit. Mapped the focused-response test to the existing offline test that verifies roster ordering from cached course attendance. `bun run verify:offline:coverage` passed with 237 cases audited.
+
 ## 2026-12-08 10:59 Asia/Damascus (UTC+03:00) - Compact the Students list
 
 Removed the visible search caption and replaced repeated phone, attendance, group and course labels with accessible icons in compact rows. The attendance count fits beside its percentage, course names expand from the count, and the four values share a single line at 800 × 360. Desktop retains sortable column labels.
