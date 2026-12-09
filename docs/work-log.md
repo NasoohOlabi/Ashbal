@@ -4215,8 +4215,14 @@ The homepage and PNG renderer share the scene geometry. The public feed continue
 
 Twelve focused browser cases passed with synthetic names on desktop, phone portrait and English and Arabic Android landscape. They cover all three posters, the nine and eight lamps, single-line names at 320px, RTL reading order, PNG downloads, sign-out and reconnect. The offline coverage audit and scoped TypeScript and lint checks also passed.
 
+## 2026-12-09 08:20 Asia/Damascus (UTC+03:00) - Export the two Summary attendance charts
+
+The owner asked for download buttons on Attendance by date and Attendance by days present. Each chart header has a localized download icon that creates a light-background PNG from the current course's aggregate values. The date export follows Total or Breakdown, and the histogram includes all buckets, including zero counts. Images use the active language and reading direction.
+
+Fourteen focused Chromium cases passed on desktop, 320px portrait and 800 × 360 Android landscape. Four more passed on a prepared offline device. The checks decoded downloads, compared modes and courses, and verified touch targets. Synthetic English and Arabic PNGs and landscape screenshots were inspected. Physical phone download handling and the Railway rollout were pending at commit time.
+
 ## 2026-12-09 08:43 Asia/Damascus (UTC+03:00) - Redesign the Fajr honor roll
 
 The owner asked for three RTL honor roll cards with ten-lantern arcs and readable student lists. The public homepage now shows the 10/10, 9/10 and 8/10 cards with distinct gradients, attendance counts and the existing dates and captions. The weak lanterns sputter on independent timers. The pause control stops the animation, and reduced motion shows static arcs. The public feed still supplies the arrival-ordered names. Administrators can download the existing courtyard poster PNGs.
 
-Twelve focused Chromium cases passed with synthetic students on desktop, 320px phone portrait and 800 × 360 Android landscape. They checked Arabic and English, the arc span, 4-, 18- and 40-name lists, partial and empty feeds, animation and reduced motion, PNG downloads, sign-out and reconnect. The browser evidence is saved under `.artifacts/verification/fajr-honor-roll-responsive`. The PR records release checks and Railway verification.
+Twelve focused Chromium cases passed with synthetic students on desktop, 320px phone portrait and 800 × 360 Android landscape. They checked Arabic and English, the arc span, 4-, 18- and 40-name lists, partial and empty feeds, animation and reduced motion, PNG downloads, sign-out and reconnect. The full release gate passed before the Summary chart integration, with 498 online and 163 offline browser cases passing. The evidence is saved under `.artifacts/verification/fajr-honor-roll-responsive`. The PR records the integration checks and Railway verification.
