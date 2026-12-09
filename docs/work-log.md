@@ -4232,3 +4232,7 @@ Twelve focused Chromium cases passed with synthetic students on desktop, 320px p
 The owner asked for brighter, more frequent flicker on the missed-session lanterns. Each dim interval now lasts 650–1,350 ms, and the first amber flash reaches 94% opacity. Double and triple flashes drop back to dim between peaks. The lit lanterns still breathe gently, and reduced motion keeps the missed lanterns static.
 
 The stronger-flicker browser check failed on the old animation. Twelve focused Chromium cases passed with the update on desktop, 320px phone portrait and 800 × 360 Android landscape in English and Arabic. Synthetic evidence is under `.artifacts/verification/fajr-flicker-*`. The PR records the release gate and Railway verification.
+
+## 2026-12-09 12:11 Asia/Damascus (UTC+03:00) - Record the lantern flash in the landscape check
+
+The English Android landscape case missed a brief flash in main CI. The browser check now scrolls the arc into view and records the actual CSS animation start as it happens. Six repeated synthetic runs passed at 800 × 360 in Arabic and English. The production animation is the same as in PR #160.
