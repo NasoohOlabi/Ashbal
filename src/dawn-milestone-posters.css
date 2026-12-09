@@ -305,7 +305,7 @@
   }
   @keyframes lantern-sputter-single {
     0% {
-      opacity: 0.54;
+      opacity: 0.94;
     }
     100% {
       opacity: 0.09;
@@ -313,13 +313,13 @@
   }
   @keyframes lantern-sputter-double {
     0% {
-      opacity: 0.5;
+      opacity: 0.94;
     }
     24% {
       opacity: 0.1;
     }
     50% {
-      opacity: 0.38;
+      opacity: 0.78;
     }
     72% {
       opacity: 0.06;
@@ -330,19 +330,19 @@
   }
   @keyframes lantern-sputter-triple {
     0% {
-      opacity: 0.5;
+      opacity: 0.94;
     }
     19% {
       opacity: 0.08;
     }
     38% {
-      opacity: 0.43;
+      opacity: 0.82;
     }
     56% {
       opacity: 0.1;
     }
     71% {
-      opacity: 0.34;
+      opacity: 0.7;
     }
     94% {
       opacity: 0.06;
