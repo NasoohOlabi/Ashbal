@@ -1,11 +1,36 @@
 import { offlineCheckpoint } from './offlineCheckpoint'
 import { clickAccountAction } from './profileActions'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { unzipSync } from 'fflate'
 
 test.use({ trace: 'off' })
+
+async function downloadSummaryPng(
+  page: Page,
+  testInfo: TestInfo,
+  button: Locator,
+  filename: string,
+  evidence: string,
+) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()])
+  expect(download.suggestedFilename()).toBe(filename)
+  const path = testInfo.outputPath(evidence)
+  await download.saveAs(path)
+  const png = await readFile(path)
+  expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+  const dimensions = await page.evaluate(async (encoded) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${encoded}`
+    await image.decode()
+    return [image.naturalWidth, image.naturalHeight]
+  }, png.toString('base64'))
+  expect(dimensions[0]).toBeGreaterThan(320)
+  expect(dimensions[1]).toBeGreaterThan(150)
+  await testInfo.attach(evidence, { path, contentType: 'image/png' })
+  return png
+}
 
 async function expectChartLabelsToFit(chart: Locator) {
   await expect
@@ -397,6 +422,39 @@ for (const ar of [false, true]) {
       const trend = page.getByRole('region', {
         name: ar ? 'الحضور حسب التاريخ' : 'Attendance by date',
       })
+      const histogramDownload = histogram.getByRole('button', {
+        name: ar
+          ? 'تنزيل الحضور حسب عدد الأيام كصورة PNG'
+          : 'Download attendance by days present as PNG',
+      })
+      const histogramFilename = 'attendance-by-days-present.png'
+      const originalHistogram =
+        recording === 'full'
+          ? await downloadSummaryPng(
+              page,
+              testInfo,
+              histogramDownload,
+              histogramFilename,
+              'days-present-course-a.png',
+            )
+          : undefined
+      if (recording === 'full') {
+        const download = trend.getByRole('button', {
+          name: ar ? 'تنزيل الحضور حسب التاريخ كصورة PNG' : 'Download attendance by date as PNG',
+        })
+        const trendFilename = 'attendance-by-date.png'
+        const total = await downloadSummaryPng(page, testInfo, download, trendFilename, 'total.png')
+        await trend.getByRole('button', { name: ar ? 'التفصيل' : 'Breakdown', exact: true }).click()
+        const breakdown = await downloadSummaryPng(
+          page,
+          testInfo,
+          download,
+          trendFilename,
+          'breakdown.png',
+        )
+        expect(breakdown.equals(total)).toBe(false)
+        await trend.getByRole('button', { name: ar ? 'الكل' : 'Total', exact: true }).click()
+      }
       await trend.getByRole('button', { name: /2020-01-01/ }).click()
       await expect(picker).toHaveValue('2020-01-01')
       await expect(page).toHaveURL(/recordingDay=2020-01-01/)
@@ -479,6 +537,16 @@ for (const ar of [false, true]) {
       await expect(buckets.first()).toHaveAccessibleName(bucket(6, 1))
       await expect(buckets.nth(1)).toHaveAccessibleName(bucket(5, 0))
       await expect(buckets.last()).toHaveAccessibleName(bucket(1, 12))
+      if (originalHistogram) {
+        const newHistogram = await downloadSummaryPng(
+          page,
+          testInfo,
+          histogramDownload,
+          histogramFilename,
+          'days-present-course-b.png',
+        )
+        expect(newHistogram.equals(originalHistogram)).toBe(false)
+      }
       expect(
         await buckets.evaluateAll((items, ar) => {
           const first = items[0].getBoundingClientRect()

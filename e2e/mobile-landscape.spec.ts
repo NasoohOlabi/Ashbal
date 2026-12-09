@@ -392,6 +392,11 @@ for (const language of ['en', 'ar'] as const) {
       await touchTarget(breakdownButton)
       await breakdownButton.tap()
       await expect(trend.locator('.summary-trend-legend')).toBeVisible()
+      await touchTarget(
+        trend.getByRole('button', {
+          name: ar ? 'تنزيل الحضور حسب التاريخ كصورة PNG' : 'Download attendance by date as PNG',
+        }),
+      )
       await capture(page, testInfo, `attendance-by-date-${language}`)
       const histogram = page.getByRole('region', {
         name: ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present',
@@ -406,7 +411,14 @@ for (const language of ['en', 'ar'] as const) {
       )
       await histogram.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       await expect(histogram).toBeInViewport({ ratio: 0.9 })
-      await histogram.getByRole('button').first().tap()
+      await touchTarget(
+        histogram.getByRole('button', {
+          name: ar
+            ? 'تنزيل الحضور حسب عدد الأيام كصورة PNG'
+            : 'Download attendance by days present as PNG',
+        }),
+      )
+      await buckets.first().getByRole('button').tap()
       const bucketChip = page.getByRole('button', {
         name: ar ? 'أيام الحضور: 7' : 'Days present: 7',
         exact: true,
