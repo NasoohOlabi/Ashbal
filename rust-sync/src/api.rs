@@ -620,7 +620,11 @@ async fn notebook_slice(
                 .map_err(Error::Other)?;
             (
                 focused.events,
-                json!({"kind":"session","recordedEnrollmentIds":focused.recorded_enrollment_ids}),
+                json!({
+                    "kind": "session",
+                    "recordedEnrollmentIds": focused.recorded_enrollment_ids,
+                    "presentCountsByStudentId": focused.present_counts_by_student_id,
+                }),
             )
         }
         Scope::Summary(course, all_courses) => {

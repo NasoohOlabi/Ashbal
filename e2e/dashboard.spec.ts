@@ -56,7 +56,7 @@ test('dashboard fits the session controls and add-student icon in both direction
 })
 
 test(
-  'dashboard charts and alphabetic attendance reflect immediate marks',
+  'dashboard charts and unmarked attendance reflect immediate marks',
   { tag: '@offline' },
   async ({ page }, testInfo) => {
     await mockSyntheticNotebook(page)
@@ -72,11 +72,9 @@ test(
     await clickAccountAction(page, 'English')
     await page.getByRole('button', { name: /Continue attendance/i }).click()
     await expect(page.locator('details.attendance-group')).toHaveCount(0)
-    const names = await page
-      .getByRole('region', { name: 'Attendance list' })
-      .locator('.student-name-link')
-      .allTextContents()
-    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'en')))
+    await expect(
+      page.getByRole('region', { name: 'Attendance list' }).locator('.student-name-link'),
+    ).toHaveText(['Omar'])
     await expect(
       page
         .getByRole('region', { name: 'Attendance list' })

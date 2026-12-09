@@ -68,7 +68,11 @@ const privateReadPaths = new Set(['/api/notebook', '/api/admin', '/api/student/a
 const notebookViewSchema = neonSnapshotSchema.extend({
   focus: z
     .discriminatedUnion('kind', [
-      z.object({ kind: z.literal('session'), recordedEnrollmentIds: z.array(z.uuid()) }),
+      z.object({
+        kind: z.literal('session'),
+        recordedEnrollmentIds: z.array(z.uuid()),
+        presentCountsByStudentId: z.record(z.uuid(), z.number().int().positive()).optional(),
+      }),
       z.object({ kind: z.literal('summary'), summary: notebookSummarySchema }),
       z.object({ kind: z.literal('register'), summary: notebookSummarySchema }),
       z.object({ kind: z.literal('student') }),

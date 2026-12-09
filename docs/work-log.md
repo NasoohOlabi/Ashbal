@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-09 06:55 Asia/Damascus (UTC+03:00) - Order Session by days present
+
+Attendance → Session defaults to the most days Present across the selected course, with ties by name. Focused notebook reads count the full course history while returning only recent event records. In Unmarked, each saved row keeps its position until it finishes fading out.
+
+`bun run verify`, the focused Rust regression in Docker, 54 synthetic Chromium checks and eight offline browser checks passed. The browser checks covered desktop, phone portrait and English and Arabic Android landscape. Authenticated Railway behavior is pending deployment. Synthetic reports are under `.artifacts/verification/session-attendance-count*`.
+
 ## 2026-12-08 10:59 Asia/Damascus (UTC+03:00) - Compact the Students list
 
 Removed the visible search caption and replaced repeated phone, attendance, group and course labels with accessible icons in compact rows. The attendance count fits beside its percentage, course names expand from the count, and the four values share a single line at 800 × 360. Desktop retains sortable column labels.
