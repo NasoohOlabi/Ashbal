@@ -4236,3 +4236,9 @@ The stronger-flicker browser check failed on the old animation. Twelve focused C
 ## 2026-12-09 12:11 Asia/Damascus (UTC+03:00) - Record the lantern flash in the landscape check
 
 The English Android landscape case missed a brief flash in main CI. The browser check now scrolls the arc into view and records the actual CSS animation start as it happens. Six repeated synthetic runs passed at 800 × 360 in Arabic and English. The production animation is the same as in PR #160.
+
+## 2026-12-09 13:25 Asia/Damascus (UTC+03:00) - Speed up and brighten the missed Fajr lanterns
+
+The owner asked for even faster, brighter flicker. The dim gaps now last 280–520 ms. Single flashes last 65–100 ms and multi-flash bursts finish within 250 ms. The pale gold glass, near-white wick and small halo brighten each peak. Each lantern still runs independently, and pause and reduced motion still apply.
+
+All 12 focused Chromium cases passed, including English and Arabic Android landscape. The checks capture real animation starts and assert peak opacity and burst duration. Synthetic evidence is under `.artifacts/verification/fajr-flicker-faster`. The PR records release checks and Railway verification.

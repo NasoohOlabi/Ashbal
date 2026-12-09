@@ -170,8 +170,9 @@ test('guests see all names in the RTL honor roll with the matching lantern strea
   }
   // Give the independent timers distinct waits even when browser events share a paint frame.
   await page.evaluate(() => {
+    const firstWaits = [0.5, 0, 0.99]
     let draw = 0
-    Math.random = () => (++draw % 4) / 4
+    Math.random = () => firstWaits[draw++] ?? (draw % 4) / 4
   })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const steady = poster(page, 10).locator('.lantern-light').first()
@@ -180,7 +181,7 @@ test('guests see all names in the RTL honor roll with the matching lantern strea
     Promise.all(
       lamps.map(
         (lamp) =>
-          new Promise<{ time: number; peakOpacity: number }>((resolve) => {
+          new Promise<{ time: number; peakOpacity: number; duration: number }>((resolve) => {
             const onStart = (event: Event) => {
               if (
                 !(event instanceof AnimationEvent) ||
@@ -201,20 +202,25 @@ test('guests see all names in the RTL honor roll with the matching lantern strea
                   : 0
               lamp.removeEventListener('animationstart', onStart)
               window.clearTimeout(timeout)
-              resolve({ time: performance.now(), peakOpacity })
+              resolve({
+                time: performance.now(),
+                peakOpacity,
+                duration: Number(effect?.getTiming().duration),
+              })
             }
             const timeout = window.setTimeout(() => {
               lamp.removeEventListener('animationstart', onStart)
-              resolve({ time: -1, peakOpacity: 0 })
+              resolve({ time: -1, peakOpacity: 0, duration: 0 })
             }, 2500)
             lamp.addEventListener('animationstart', onStart)
           }),
       ),
     ),
   )
-  for (const { time, peakOpacity } of bursts) {
+  for (const { time, peakOpacity, duration } of bursts) {
     expect(time, 'the missed lantern starts a burst within 2.5 seconds').toBeGreaterThanOrEqual(0)
-    expect(peakOpacity, 'the burst has a visible bright peak').toBeGreaterThanOrEqual(0.85)
+    expect(peakOpacity, 'the burst reaches full flash brightness').toBe(1)
+    expect(duration, 'the flash burst lasts no longer than 250 ms').toBeLessThanOrEqual(250)
   }
   expect(bursts[0].time).not.toBe(bursts[1].time)
   const pause = section.getByRole('button', { name: 'إيقاف حركة الفوانيس' })

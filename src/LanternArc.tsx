@@ -8,7 +8,7 @@ const watermarks = {
   gate: 'M102 126l41-15V63l-41 23m156 40-41-15V63l41 23M114 122V85m11 33V79m10 35V74m111 48V85m-11 33V79m-10 35V74',
 }
 
-function WeakLanternLight({ paused }: { paused: boolean }) {
+function WeakLanternLight({ paused, haloFill }: { paused: boolean; haloFill: string }) {
   const light = useRef<SVGGElement>(null)
 
   useEffect(() => {
@@ -23,8 +23,8 @@ function WeakLanternLight({ paused }: { paused: boolean }) {
     }
     const sputter = () => {
       const chance = Math.random()
-      const burst = chance < 0.35 ? 'single' : chance < 0.8 ? 'double' : 'triple'
-      const duration = burst === 'single' ? 90 + Math.random() * 50 : 320 + Math.random() * 100
+      const burst = chance < 0.2 ? 'single' : chance < 0.85 ? 'double' : 'triple'
+      const duration = burst === 'single' ? 65 + Math.random() * 35 : 180 + Math.random() * 70
       wick.style.setProperty('--lantern-burst-duration', `${duration}ms`)
       wick.setAttribute('data-lantern-burst', burst)
       timer = window.setTimeout(() => {
@@ -33,7 +33,7 @@ function WeakLanternLight({ paused }: { paused: boolean }) {
       }, duration)
     }
     function wait() {
-      timer = window.setTimeout(sputter, 650 + Math.random() * 700)
+      timer = window.setTimeout(sputter, 280 + Math.random() * 240)
     }
     function syncMotion() {
       clearBurst()
@@ -52,7 +52,8 @@ function WeakLanternLight({ paused }: { paused: boolean }) {
 
   return (
     <g className="lantern-light" ref={light}>
-      <LanternGlass fill="#dfa659" core="#ffe1a0" />
+      <circle cy="24" r="20" fill={haloFill} opacity="0.62" />
+      <LanternGlass fill="#ffe1a0" core="#fffbea" />
     </g>
   )
 }
@@ -135,7 +136,7 @@ export function LanternArc({
             style={{ transform: `translate(${x.toFixed(2)}%, ${y.toFixed(2)}%)` }}
           >
             {off ? (
-              <WeakLanternLight paused={paused} />
+              <WeakLanternLight paused={paused} haloFill={`url(#${id}-halo)`} />
             ) : (
               <g className="lantern-glow" style={{ animationDelay: `${-0.39 * index}s` }}>
                 <circle className="lantern-halo" cy="24" r="34" fill={`url(#${id}-halo)`} />
