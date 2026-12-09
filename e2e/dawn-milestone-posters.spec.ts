@@ -180,28 +180,43 @@ test('guests see all names in the RTL honor roll with the matching lantern strea
     Promise.all(
       lamps.map(
         (lamp) =>
-          new Promise<number>((resolve) => {
+          new Promise<{ time: number; peakOpacity: number }>((resolve) => {
             const onStart = (event: Event) => {
               if (
                 !(event instanceof AnimationEvent) ||
-                !event.animationName.startsWith('lantern-sputter')
+                !event.animationName.startsWith('lantern-sputter') ||
+                !(event.target instanceof SVGGElement)
               )
                 return
+              const animation = event.target
+                .getAnimations()
+                .find(
+                  (item) =>
+                    item instanceof CSSAnimation && item.animationName === event.animationName,
+                )
+              const effect = animation?.effect
+              const peakOpacity =
+                effect instanceof KeyframeEffect
+                  ? Math.max(...effect.getKeyframes().map((frame) => Number(frame.opacity)))
+                  : 0
               lamp.removeEventListener('animationstart', onStart)
               window.clearTimeout(timeout)
-              resolve(performance.now())
+              resolve({ time: performance.now(), peakOpacity })
             }
             const timeout = window.setTimeout(() => {
               lamp.removeEventListener('animationstart', onStart)
-              resolve(-1)
-            }, 7000)
+              resolve({ time: -1, peakOpacity: 0 })
+            }, 2500)
             lamp.addEventListener('animationstart', onStart)
           }),
       ),
     ),
   )
-  expect(bursts.every((time) => time >= 0)).toBe(true)
-  expect(bursts[0]).not.toBe(bursts[1])
+  for (const { time, peakOpacity } of bursts) {
+    expect(time, 'the missed lantern starts a burst within 2.5 seconds').toBeGreaterThanOrEqual(0)
+    expect(peakOpacity, 'the burst has a visible bright peak').toBeGreaterThanOrEqual(0.85)
+  }
+  expect(bursts[0].time).not.toBe(bursts[1].time)
   const pause = section.getByRole('button', { name: 'إيقاف حركة الفوانيس' })
   await pause.press('Enter')
   const resume = section.getByRole('button', { name: 'استئناف حركة الفوانيس' })

@@ -23,8 +23,8 @@ function WeakLanternLight({ paused }: { paused: boolean }) {
     }
     const sputter = () => {
       const chance = Math.random()
-      const burst = chance < 0.65 ? 'single' : chance < 0.9 ? 'double' : 'triple'
-      const duration = burst === 'single' ? 45 + Math.random() * 45 : 180 + Math.random() * 140
+      const burst = chance < 0.35 ? 'single' : chance < 0.8 ? 'double' : 'triple'
+      const duration = burst === 'single' ? 90 + Math.random() * 50 : 320 + Math.random() * 100
       wick.style.setProperty('--lantern-burst-duration', `${duration}ms`)
       wick.setAttribute('data-lantern-burst', burst)
       timer = window.setTimeout(() => {
@@ -33,7 +33,7 @@ function WeakLanternLight({ paused }: { paused: boolean }) {
       }, duration)
     }
     function wait() {
-      timer = window.setTimeout(sputter, 1400 + Math.random() * 2800)
+      timer = window.setTimeout(sputter, 650 + Math.random() * 700)
     }
     function syncMotion() {
       clearBurst()
@@ -52,7 +52,7 @@ function WeakLanternLight({ paused }: { paused: boolean }) {
 
   return (
     <g className="lantern-light" ref={light}>
-      <LanternGlass fill="#8c7a53" core="#4a5558" />
+      <LanternGlass fill="#dfa659" core="#ffe1a0" />
     </g>
   )
 }

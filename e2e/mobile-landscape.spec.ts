@@ -275,6 +275,9 @@ for (const language of ['en', 'ar'] as const) {
       expect(frameBoxes[0].width).toBeLessThan(30)
       await expect(cards.nth(1).locator('[data-dawn-lamp="lit"]')).toHaveCount(9)
       await expect(cards.nth(2).locator('[data-dawn-lamp="lit"]')).toHaveCount(8)
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await expect(arc.locator('[data-lantern-burst]')).toBeAttached()
+      await page.emulateMedia({ reducedMotion: 'reduce' })
       const button = posters.getByRole('button', { name: /Download|تنزيل/ }).first()
       await expect(button).toBeEnabled()
       await cards

@@ -4226,3 +4226,9 @@ Fourteen focused Chromium cases passed on desktop, 320px portrait and 800 × 360
 The owner asked for three RTL honor roll cards with ten-lantern arcs and readable student lists. The public homepage now shows the 10/10, 9/10 and 8/10 cards with distinct gradients, attendance counts and the existing dates and captions. The weak lanterns sputter on independent timers. The pause control stops the animation, and reduced motion shows static arcs. The public feed still supplies the arrival-ordered names. Administrators can download the existing courtyard poster PNGs.
 
 Twelve focused Chromium cases passed with synthetic students on desktop, 320px phone portrait and 800 × 360 Android landscape. They checked Arabic and English, the arc span, 4-, 18- and 40-name lists, partial and empty feeds, animation and reduced motion, PNG downloads, sign-out and reconnect. The full release gate passed before the Summary chart integration, with 498 online and 163 offline browser cases passing. The evidence is saved under `.artifacts/verification/fajr-honor-roll-responsive`. The PR records the integration checks and Railway verification.
+
+## 2026-12-09 11:40 Asia/Damascus (UTC+03:00) - Make the missed Fajr lanterns easier to see
+
+The owner asked for brighter, more frequent flicker on the missed-session lanterns. Each dim interval now lasts 650–1,350 ms, and the first amber flash reaches 94% opacity. Double and triple flashes drop back to dim between peaks. The lit lanterns still breathe gently, and reduced motion keeps the missed lanterns static.
+
+The stronger-flicker browser check failed on the old animation. Twelve focused Chromium cases passed with the update on desktop, 320px phone portrait and 800 × 360 Android landscape in English and Arabic. Synthetic evidence is under `.artifacts/verification/fajr-flicker-*`. The PR records the release gate and Railway verification.
