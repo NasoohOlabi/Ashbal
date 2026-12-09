@@ -275,8 +275,21 @@ for (const language of ['en', 'ar'] as const) {
       expect(frameBoxes[0].width).toBeLessThan(30)
       await expect(cards.nth(1).locator('[data-dawn-lamp="lit"]')).toHaveCount(9)
       await expect(cards.nth(2).locator('[data-dawn-lamp="lit"]')).toHaveCount(8)
+      await arc.scrollIntoViewIfNeeded()
+      await arc.evaluate((element) => {
+        const recordFlash = (event: Event) => {
+          if (
+            !(event instanceof AnimationEvent) ||
+            !event.animationName.startsWith('lantern-sputter')
+          )
+            return
+          element.setAttribute('data-test-lantern-animation', event.animationName)
+          element.removeEventListener('animationstart', recordFlash)
+        }
+        element.addEventListener('animationstart', recordFlash)
+      })
       await page.emulateMedia({ reducedMotion: 'no-preference' })
-      await expect(arc.locator('[data-lantern-burst]')).toBeAttached()
+      await expect(arc).toHaveAttribute('data-test-lantern-animation', /^lantern-sputter-/)
       await page.emulateMedia({ reducedMotion: 'reduce' })
       const button = posters.getByRole('button', { name: /Download|تنزيل/ }).first()
       await expect(button).toBeEnabled()
