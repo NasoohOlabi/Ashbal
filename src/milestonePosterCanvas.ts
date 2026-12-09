@@ -1,39 +1,27 @@
-import type { DawnArtwork } from './dawnCalloutArt'
+﻿import type { DawnArtwork } from './dawnCalloutArt'
 import type { Language } from './useLanguage'
 
-const width = 360
+const width = 390
+const center = width / 2
 const font = '"Ashbal Plex Arabic", "Ashbal Plex", sans-serif'
-const nameFont = `600 16px ${font}`
-const lineHeight = 19
+const preferredSize = 16
+const brickColors = ['#d59877', '#d6a07d', '#dba480', '#c98e71', '#d29a78', '#dca985']
+const ink = '#35241f'
+const dawnLight = '#fde2b1'
+const dawnSky = '#1b303a'
 
-type Box = { x: number; y: number; width: number; height: number }
-type Tile = Box & { name: string; lines: string[] }
-type Row = Box & { tiles: Tile[] }
+type Point = [x: number, y: number]
+type Band = { x: number; width: number }
+type MeasuredName = { name: string; width: number }
+type Tile = Band & { name: string; y: number; height: number; scale: number }
+type Row = Band & { y: number; height: number; tiles: Tile[] }
 type Scene = ReturnType<typeof layoutMilestone>
-type Point = [number, number]
 
-const palettes = {
-  tower: {
-    glow: '#82705a',
-    dusk: '#182f39',
-    ground: '#285048',
-    light: '#ffe2a3',
-    tiles: ['#f4dea0', '#e7bf7f', '#dfb780', '#f9dda4'],
-  },
-  kite: {
-    glow: '#855f5c',
-    dusk: '#1e3540',
-    ground: '#30554d',
-    light: '#ffd094',
-    tiles: ['#ffcc83', '#f7a984', '#f7bb76', '#ffd39a'],
-  },
-  tea: {
-    glow: '#896960',
-    dusk: '#403645',
-    ground: '#505652',
-    light: '#ffdaa7',
-    tiles: ['#f9dfbb', '#efc99f', '#eac29e', '#f7d8b0'],
-  },
+const leftWing = { x: 8, width: 156 }
+const rightWing = { x: width - leftWing.x - leftWing.width, width: leftWing.width }
+const door = {
+  arch: { top: 123, pitch: 32, rows: 5, lamps: 9 },
+  gate: { top: 151, pitch: 36, rows: 3, lamps: 8 },
 }
 
 export function layoutMilestone(
@@ -43,76 +31,107 @@ export function layoutMilestone(
   fontReady: boolean,
 ) {
   const measure = document.createElement('canvas').getContext('2d')
+  if (measure) measure.font = `600 ${preferredSize}px ${fontReady ? font : 'sans-serif'}`
+  const measured = names.map((name) => ({
+    name,
+    width: measure?.measureText(name).width ?? name.length * 9,
+  }))
   const rtl = language === 'ar'
-  if (!measure || names.length === 0) return { artwork, width, height: 249, rows: [], rtl }
-  measure.font = fontReady ? nameFont : '600 16px sans-serif'
-  const rows: Row[] = []
-  let y = { tower: 122, kite: 100, tea: 146 }[artwork]
-  const rowCount = Math.ceil(names.length / 2)
-  const firstKiteTile = artwork === 'kite' && names.length % 2 === 1
+  const gate = artwork === 'tower' ? undefined : door[artwork]
+  const top = gate?.top ?? 83
+  const pitch = gate?.pitch ?? 34
+  const rowCount = Math.ceil(names.length / 4)
+  const bands = []
+  let offset = 0
 
-  for (let index = 0; index < names.length;) {
-    const rowIndex = rows.length
-    const position = rowCount === 1 ? 0.5 : rowIndex / (rowCount - 1)
-    const margin = Math.round(
-      {
-        tower: 32 - position * 13,
-        kite: 12 + Math.abs(position - 0.5) * 70,
-        tea: 24 + position ** 3 * 28,
-      }[artwork],
-    )
-    const rowWidth = width - 2 * margin
-    const splitOffset = artwork === 'tower' ? (rowIndex % 2 === 0 ? 13 : -13) : 0
-    const split = Math.round(rowWidth / 2 + splitOffset)
-    const count = index === 0 && firstKiteTile ? 1 : Math.min(2, names.length - index)
-    const tiles = names.slice(index, index + count).map((name, column) => {
-      const left = (rtl ? count - column - 1 : column) === 0
-      const offset = left ? 0 : split
-      const tileWidth = count === 1 ? rowWidth : left ? split : rowWidth - split
-      const inset = artwork === 'tower' ? 3 : 1
-      const lines = wrapName(measure, name, tileWidth - 2 * inset - 12)
-      return { x: margin + offset + inset, y, width: tileWidth - 2 * inset, name, lines }
-    })
-    const height = Math.max(
-      34,
-      12 + lineHeight * Math.max(...tiles.map(({ lines }) => lines.length)),
-    )
-    rows.push({
-      x: margin,
+  for (let index = 0; index < rowCount; index++) {
+    // Spread names over full rows in arrival order, with the shorter rows at the top.
+    const count = Math.floor((names.length - offset) / (rowCount - index))
+    const rowNames = measured.slice(offset, offset + count)
+    offset += count
+    const spread = rowCount > 1 ? index / (rowCount - 1) : 0.5
+    const rowWidth = gate ? width : 263 + spread * 74
+    const x = (width - rowWidth) / 2
+    const y = top + index * pitch
+    const wings = rtl ? [rightWing, leftWing] : [leftWing, rightWing]
+    // On a row of three, give the longer outside name its own door leaf.
+    const split = count === 3 && rowNames[0].width < rowNames[2].width ? 2 : Math.max(1, count - 2)
+    bands.push({
+      x,
       y,
       width: rowWidth,
-      height,
-      tiles: tiles.map((tile) => ({ ...tile, height })),
+      height: pitch,
+      parts: gate
+        ? [
+            { ...wings[0], names: rowNames.slice(0, split) },
+            { ...wings[1], names: rowNames.slice(split) },
+          ]
+        : [{ x, width: rowWidth, names: rowNames }],
     })
-    index += count
-    y += height + (artwork === 'tower' ? 3 : 0)
   }
-  return { artwork, width, height: y + { tower: 52, kite: 146, tea: 63 }[artwork], rows, rtl }
+
+  const padding = gate ? 7 : 12
+  const fit = ({ width, names }: Band & { names: MeasuredName[] }) =>
+    (width - padding * names.length) /
+    Math.max(
+      1,
+      names.reduce((sum, name) => sum + name.width, 0),
+    )
+  const size = Math.max(
+    13.5,
+    preferredSize * Math.min(1, ...bands.flatMap(({ parts }) => parts.map(fit))),
+  )
+  const rows: Row[] = bands.map(({ parts, ...row }) => ({
+    ...row,
+    tiles: parts.flatMap((part) => {
+      const scale = Math.min(1, (fit(part) * preferredSize) / size)
+      const widths = part.names.map((name) => (name.width * size * scale) / preferredSize)
+      const space =
+        (part.width - widths.reduce((sum, value) => sum + value, 0)) /
+        Math.max(1, part.names.length)
+      let edge = rtl ? part.x + part.width : part.x
+      return part.names.map(({ name }, index) => {
+        const width = widths[index] + space
+        const x = rtl ? edge - width : edge
+        edge += rtl ? -width : width
+        return { name, x, y: row.y, width, height: row.height, scale }
+      })
+    }),
+  }))
+  const bottom = gate ? Math.max(311, top + rowCount * pitch + 19) : top + (rowCount || 6) * pitch
+  const height = Math.max(360, bottom + (gate ? 49 : 73))
+  const lamps = Array.from({ length: gate?.lamps ?? 0 }, (_, index): Point => {
+    const x = artwork === 'arch' ? center + (index - 4) * 35 : center + (index - 3.5) * 42
+    const y = artwork === 'arch' ? 39 + 0.00385 * (x - center) ** 2 : 88
+    return [x, y]
+  })
+
+  return { artwork, width, height, bottom, rows, rtl, size, lamps }
 }
 
 export function paintMilestoneScene(
   canvas: HTMLCanvasElement,
   scene: Scene,
-  image: HTMLImageElement | undefined,
+  roof: HTMLImageElement | undefined,
 ) {
   canvas.width = scene.width * 3
   canvas.height = scene.height * 3
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   ctx.scale(3, 3)
-  paintScene(ctx, scene, image)
+  paintScene(ctx, scene, roof)
 }
 
 export function drawMilestone({
   scene,
-  image,
+  roof,
   title,
   heading,
   count,
   dates,
 }: {
   scene: Scene
-  image: HTMLImageElement | undefined
+  roof: HTMLImageElement | undefined
   title: string
   heading: string
   count: string
@@ -121,35 +140,39 @@ export function drawMilestone({
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas unavailable')
-  const header = 79
+  const header = 83
   canvas.width = scene.width * 4
   canvas.height = (header + scene.height + (dates ? 46 : 32)) * 4
   ctx.scale(4, 4)
-  const { dusk, light } = palettes[scene.artwork]
-  ctx.fillStyle = dusk
+  ctx.fillStyle = dawnSky
   ctx.fillRect(0, 0, scene.width, canvas.height / 4)
+
   ctx.save()
   ctx.translate(0, header)
-  paintScene(ctx, scene, image)
-  ctx.fillStyle = '#292a25'
-  ctx.font = nameFont
+  paintScene(ctx, scene, roof)
+  ctx.fillStyle = ink
+  ctx.font = `600 ${scene.size}px ${font}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  for (const row of scene.rows) {
-    for (const { name, lines, x, y, width, height } of row.tiles) {
+  for (const { tiles } of scene.rows) {
+    for (const { name, x, y, width, height, scale } of tiles) {
       const firstLetter = name.match(/\p{Letter}/u)?.[0]
       ctx.direction =
         firstLetter && /[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(firstLetter) ? 'rtl' : 'ltr'
-      lines.forEach((line, index) => {
-        ctx.fillText(
-          line,
-          x + width / 2,
-          y + height / 2 + (index - (lines.length - 1) / 2) * lineHeight,
-        )
-      })
+      ctx.save()
+      ctx.translate(x + width / 2, y + height / 2)
+      ctx.scale(scale, 1)
+      if (scene.artwork !== 'tower') {
+        ctx.fillStyle = '#f9d4a9'
+        ctx.fillText(name, 0, 1)
+        ctx.fillStyle = ink
+      }
+      ctx.fillText(name, 0, 0)
+      ctx.restore()
     }
   }
   ctx.restore()
+
   ctx.direction = scene.rtl ? 'rtl' : 'ltr'
   ctx.textAlign = 'start'
   ctx.textBaseline = 'middle'
@@ -158,21 +181,17 @@ export function drawMilestone({
   ctx.font = `700 22px ${font}`
   ctx.fillText(title, start, 24, scene.width - 32)
   ctx.font = `700 16px ${font}`
-  ctx.fillStyle = light
+  ctx.fillStyle = dawnLight
   ctx.fillText(heading, start, 48, scene.width - 32)
   ctx.font = `400 13px ${font}`
   ctx.fillStyle = '#fff3da'
   ctx.fillText(count, start, 67, scene.width - 32)
   ctx.textAlign = 'center'
   ctx.font = `600 13px ${font}`
-  ctx.fillText(
-    scene.rtl ? 'رجال الفجر' : 'Men of Dawn',
-    scene.width / 2,
-    header + scene.height + 16,
-  )
+  ctx.fillText(scene.rtl ? 'رجال الفجر' : 'Men of Dawn', center, header + scene.height + 16)
   if (dates) {
     ctx.font = `400 12px ${font}`
-    ctx.fillText(dates, scene.width / 2, header + scene.height + 32)
+    ctx.fillText(dates, center, header + scene.height + 32)
   }
   return canvas
 }
@@ -180,361 +199,405 @@ export function drawMilestone({
 function paintScene(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
-  image: HTMLImageElement | undefined,
+  roof: HTMLImageElement | undefined,
 ) {
-  const { artwork, width, height, rows } = scene
-  const { glow, dusk, ground, light, tiles } = palettes[artwork]
-  const sky = ctx.createLinearGradient(0, 0, width, height * 0.4)
-  sky.addColorStop(0, glow)
-  sky.addColorStop(0.73, dusk)
-  sky.addColorStop(1, dusk)
+  const { artwork, height } = scene
+  const sky = ctx.createLinearGradient(0, 0, 16, height)
+  sky.addColorStop(0, dawnSky)
+  sky.addColorStop(0.52, '#725b58')
+  sky.addColorStop(1, '#c49973')
   ctx.fillStyle = sky
   ctx.fillRect(0, 0, width, height)
-  if (rows.length === 0 && image) {
-    ctx.drawImage(image, 0, 0, width, height)
-    return
+  for (const [x, y, radius] of [
+    [45, 28, 0.9],
+    [28, 73, 1.15],
+    [82, 5, 0.75],
+    [310, 35, 0.8],
+    [367, 7, 1.1],
+    [350, 72, 1.2],
+    [289, 9, 0.95],
+    [23, 133, 0.7],
+    [366, 143, 0.8],
+  ]) {
+    dot(ctx, '#ffe7b0a1', x, y, radius)
   }
-
-  const horizon = height - 33
-  polygon(ctx, ground, [
-    [0, horizon + 6],
-    [56, horizon - 14],
-    [146, horizon + 4],
-    [239, horizon - 19],
-    [298, horizon + 1],
-    [360, horizon - 9],
-    [360, height],
+  polygon(ctx, '#394b47', [
+    [0, height - 41],
+    [74, height - 84],
+    [126, height - 57],
+    [221, height - 103],
+    [300, height - 64],
+    [width, height - 89],
+    [width, height],
     [0, height],
   ])
-  if (image) {
-    ctx.drawImage(image, 0, 432, 680, 38, 0, height - 20, width, 20)
-    ctx.globalAlpha = 0.5
-    ctx.drawImage(image, 0, 0, 680, 57, 0, 0, width, 30)
-    ctx.globalAlpha = 1
-  }
-  for (const [x, y, radius] of [
-    [22, 24, 0.9],
-    [53, 56, 1.15],
-    [84, 19, 0.85],
-    [111, 32, 0.65],
-    [245, 24, 0.7],
-    [316, 26, 1],
-    [331, 82, 0.75],
-    [285, 53, 0.7],
-    [28, 93, 0.85],
-    [304, 102, 0.9],
-  ]) {
-    ctx.fillStyle = '#fce2a26e'
-    ctx.beginPath()
-    ctx.arc(x, y, radius, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  const moon: Point = artwork === 'kite' ? [260, 70] : [182, 69]
-  const radius = artwork === 'tower' ? 48 : 43
-  ctx.fillStyle = light
-  ctx.beginPath()
-  ctx.arc(...moon, radius, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.strokeStyle = `${light}7a`
-  ctx.lineWidth = 0.65
-  ctx.beginPath()
-  ctx.arc(...moon, radius + 5, 0, Math.PI * 2)
-  ctx.stroke()
+  polygon(ctx, '#22353c', [
+    [0, height - 23],
+    [91, height - 48],
+    [185, height - 16],
+    [289, height - 52],
+    [width, height - 31],
+    [width, height],
+    [0, height],
+  ])
 
-  const first = rows[0] ?? { x: 45, y: 120, width: 270, height: 0 }
-  const last = rows.at(-1) ?? first
-  const foot = last.y + last.height
-  switch (artwork) {
-    case 'tower':
-      paintTower(ctx, image, first, last, foot)
-      break
-    case 'kite':
-      paintKite(ctx, image, rows, first, last, foot)
-      break
-    case 'tea':
-      paintTea(ctx, image, first, last, foot)
-      break
+  if (artwork === 'tower') {
+    paintTower(ctx, scene, roof)
+  } else {
+    paintGate(ctx, { artwork, bottom: scene.bottom, rows: scene.rows, lamps: scene.lamps, height })
   }
-
-  let tileIndex = 0
-  for (const row of rows) {
-    for (const { x, y, width, height } of row.tiles) {
-      const tower = artwork === 'tower'
-      ctx.fillStyle = tiles[tileIndex++ % tiles.length]
-      ctx.beginPath()
-      ctx.roundRect(
-        x,
-        y,
-        width,
-        height - (tower ? 0 : 1),
-        artwork === 'tea'
-          ? [
-              row === first ? 12 : 4,
-              row === first ? 12 : 4,
-              row === last ? 9 : 4,
-              row === last ? 9 : 4,
-            ]
-          : 2,
-      )
-      ctx.fill()
-      ctx.fillStyle = '#fff7da80'
-      ctx.fillRect(x + 2, y + 2, width - 4, 1)
-      if (tower) {
-        ctx.fillStyle = '#63462e48'
-        ctx.fillRect(x + 2, y + height - 3, width - 4, 2)
-      }
-    }
+  // An even dusting of grain ties together the sky, clay, and timber.
+  let grain = 123
+  for (let i = 0; i < 1450; i++) {
+    grain = (Math.imul(grain, 1664525) + 1013904223) >>> 0
+    const x = (grain / 4294967296) * width
+    grain = (Math.imul(grain, 1664525) + 1013904223) >>> 0
+    ctx.fillStyle = i % 2 ? '#fdf1cc17' : '#151d2817'
+    ctx.fillRect(x, (grain / 4294967296) * height, 0.9, 0.9)
   }
 }
 
 function paintTower(
   ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement | undefined,
-  first: Box,
-  last: Box,
-  foot: number,
+  { rows, bottom }: Scene,
+  roof: HTMLImageElement | undefined,
 ) {
-  const roof: Point[] = [
-    [first.x - 12, first.y - 5],
-    [180, 51],
-    [first.x + first.width + 12, first.y - 5],
-  ]
-  polygon(ctx, '#23383a', roof)
-  if (image) {
+  const roofTop = 26
+  const eave = 82
+  const first = rows[0] ?? { x: 63.5, width: 263 }
+  const last = rows.at(-1) ?? { x: 26.5, width: 337 }
+  const eaveLeft = first.x - 16
+  const eaveRight = width - eaveLeft
+  const baseWidth = last.width + 3
+  const baseLeft = (width - baseWidth) / 2
+  dot(ctx, dawnLight, center - 3, 58, 52)
+  ctx.beginPath()
+  ctx.arc(center - 3, 58, 57, 0, Math.PI * 2)
+  ctx.strokeStyle = '#ffe2a883'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  polygon(ctx, '#254551', [
+    [eaveLeft, eave],
+    [center - 3, roofTop],
+    [eaveRight, eave],
+  ])
+  if (roof) {
     ctx.save()
     ctx.clip()
-    ctx.drawImage(image, 247, 110, 125, 64, first.x - 12, 51, first.width + 24, first.y - 56)
+    ctx.globalAlpha = 0.55
+    ctx.drawImage(roof, 244, 106, 141, 73, eaveLeft, roofTop, eaveRight - eaveLeft, eave - roofTop)
     ctx.restore()
   }
-  ctx.fillStyle = '#a08e61'
-  ctx.fillRect(first.x - 11, first.y - 6, first.width + 22, 5)
-  polygon(ctx, '#334943', [
-    [first.x - 2, first.y - 2],
-    [first.x + first.width + 2, first.y - 2],
-    [last.x + last.width + 4, foot + 24],
-    [last.x - 4, foot + 24],
+  polygon(ctx, '#18283961', [
+    [center - 3, roofTop],
+    [eaveRight, eave],
+    [center - 2, eave],
   ])
-  ctx.fillStyle = '#ffe0a2'
-  ctx.beginPath()
-  ctx.roundRect(168, foot + 2, 24, 23, [12, 12, 0, 0])
-  ctx.fill()
-  ctx.fillStyle = '#213a36'
-  ctx.fillRect(last.x - 10, foot + 24, last.width + 20, 7)
-  ctx.fillStyle = '#cbb779'
-  ctx.fillRect(last.x - 16, foot + 31, last.width + 32, 2)
+  rect(ctx, '#ba976c', eaveLeft - 2, eave - 3, eaveRight - eaveLeft + 4, 5)
+
+  const masonry =
+    rows.length > 0
+      ? rows
+      : Array.from({ length: 6 }, (_, index) => {
+          const rowWidth = 263 + (74 * index) / 5
+          const x = (width - rowWidth) / 2
+          const y = 83 + index * 34
+          const count = index === 0 ? 3 : 4
+          const brickWidth = rowWidth / count
+          return {
+            x,
+            y,
+            width: rowWidth,
+            height: 34,
+            tiles: Array.from({ length: count }, (_, column) => ({
+              x: x + column * brickWidth,
+              y,
+              width: brickWidth,
+              height: 34,
+            })),
+          }
+        })
+
+  let brick = 0
+  for (const [index, row] of masonry.entries()) {
+    rect(ctx, index < 3 ? '#613e36' : '#684c42', row.x - 4, row.y, row.width + 8, row.height + 2, 1)
+    if (index > 0 && index % 2 === 0) {
+      rect(ctx, '#254551', row.x - 9, row.y - 2, row.width + 18, 5)
+    }
+    for (const { x, y, width, height } of row.tiles) {
+      rect(
+        ctx,
+        brickColors[(brick + index * 2) % brickColors.length],
+        x + 1.35,
+        y + 2,
+        width - 2.7,
+        height - 3.1,
+        1.1,
+      )
+      stroke(ctx, '#ffe7bd87', [x + 3, y + 3.4], [x + width - 3, y + 3.4])
+      stroke(ctx, '#68433750', [x + 3, y + height - 2], [x + width - 3, y + height - 2])
+      for (let speck = 0; speck < 7; speck++) {
+        const dx = (brick * 17 + speck * 11) % Math.max(1, width - 8)
+        const dy = (speck * 13) % (height - 10)
+        dot(ctx, speck % 2 ? '#fff0c76b' : '#603e333e', x + 4 + dx, y + 5 + dy, 0.55)
+      }
+      brick++
+    }
+  }
+  rect(ctx, '#613e36', baseLeft, bottom, baseWidth, 36, 2)
+  rect(ctx, '#283f44', center - 25, bottom + 7, 50, 32, [24, 24, 0, 0])
+  rect(ctx, '#f2bd78', center - 19, bottom + 11, 38, 29, [18, 18, 0, 0])
+  stroke(ctx, '#bd8658', [center, bottom + 13], [center, bottom + 39])
+  rect(ctx, '#254551', baseLeft - 7, bottom + 35, baseWidth + 14, 7, 1)
+  rect(ctx, '#e1ba7d', baseLeft + 4, bottom + 43, baseWidth - 8, 2, 1)
 }
 
-function paintKite(
+function paintGate(
   ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement | undefined,
-  rows: Row[],
-  first: Box,
-  last: Box,
-  foot: number,
+  {
+    artwork,
+    bottom,
+    rows,
+    lamps,
+    height,
+  }: Pick<Scene, 'rows' | 'lamps' | 'height' | 'bottom'> & {
+    artwork: 'arch' | 'gate'
+  },
 ) {
-  const tip = 178
-  polygon(ctx, '#eeb66d', [
-    [tip, 26],
-    ...rows.map(({ x, y }): Point => [x - 3, y]),
-    [last.x - 3, foot],
-    [tip, foot + 47],
-    [last.x + last.width + 3, foot],
-    ...rows.map(({ x, y, width }): Point => [x + width + 3, y]).reverse(),
-  ])
-  polygon(ctx, '#f4a476', [
-    [tip, 26],
-    [tip, first.y],
-    [first.x + first.width, first.y],
-  ])
-  polygon(ctx, '#ef9e75', [
-    [tip, foot],
-    [last.x + last.width, foot],
-    [tip, foot + 47],
-  ])
-  ctx.beginPath()
-  ctx.moveTo(tip, 30)
-  ctx.lineTo(tip, first.y)
-  ctx.moveTo(tip, foot)
-  ctx.lineTo(tip, foot + 47)
-  ctx.bezierCurveTo(199, foot + 81, 160, foot + 98, 116, foot + 108)
-  ctx.moveTo(tip, foot + 47)
-  ctx.quadraticCurveTo(211, foot + 81, 260, foot + 92)
-  ctx.strokeStyle = '#fff1b9'
-  ctx.lineWidth = 1.5
-  ctx.stroke()
-  polygon(ctx, '#f6b681', [
-    [175, foot + 70],
-    [206, foot + 85],
-    [179, foot + 83],
-  ])
-  polygon(ctx, '#f6cc92', [
-    [147, foot + 89],
-    [161, foot + 114],
-    [160, foot + 97],
-  ])
-  if (image) {
-    // The string ends at the runner cut from the original kite illustration.
-    piece(
-      ctx,
-      image,
-      [
-        [359, 244],
-        [374, 234],
-        [404, 234],
-        [420, 252],
-        [414, 282],
-        [432, 301],
-        [449, 342],
-        [428, 356],
-        [422, 414],
-        [402, 416],
-        [400, 388],
-        [393, 416],
-        [364, 421],
-        [367, 399],
-        [368, 354],
-        [344, 326],
-        [346, 307],
-        [361, 315],
-        [367, 290],
-        [365, 270],
-      ],
-      251,
-      foot + 57,
-      47,
-      83,
-    )
-  }
-}
+  const rounded = artwork === 'arch'
+  const spring = rounded ? 130 : 106
+  const frame = portal(spring, bottom, 159, rounded ? 114 : 34)
+  const entrance = portal(spring + 4, bottom, 125, rounded ? 82 : 14)
+  ctx.fillStyle = '#785643'
+  ctx.fill(frame)
+  ctx.strokeStyle = '#d9ac79'
+  ctx.lineWidth = 2
+  ctx.stroke(frame)
 
-function paintTea(
-  ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement | undefined,
-  first: Box,
-  last: Box,
-  foot: number,
-) {
-  if (image) {
-    piece(
-      ctx,
-      image,
-      [
-        [348, 280],
-        [355, 274],
-        [411, 275],
-        [417, 288],
-        [418, 374],
-        [429, 419],
-        [422, 422],
-        [405, 375],
-        [368, 374],
-        [368, 420],
-        [360, 419],
-        [357, 376],
-        [345, 369],
-      ],
-      283,
-      foot - 58,
-      60,
-      94,
-    )
+  ctx.save()
+  ctx.clip(frame)
+  for (let y = spring; y < bottom; y += 24) {
+    stroke(ctx, '#bb936a', [32, y], [358, y])
+    const offset = y % 48 ? 16 : 0
+    for (const x of [49 + offset, 319 + offset]) stroke(ctx, '#513933', [x, y], [x, y + 24])
   }
-  ctx.lineWidth = 8
-  ctx.strokeStyle = '#bd8b69'
+  if (rounded) {
+    for (let i = 1; i < 10; i++) {
+      const angle = (i * Math.PI) / 10
+      stroke(
+        ctx,
+        '#d9ac7970',
+        [center + Math.cos(angle) * 124, spring - Math.sin(angle) * 79],
+        [center + Math.cos(angle) * 159, spring - Math.sin(angle) * 114],
+      )
+    }
+  } else {
+    rect(ctx, '#b6865b', 34, 73, 322, 20)
+    rect(ctx, '#edc792', 30, 71, 330, 4)
+    rect(ctx, '#54413b', 30, 94, 330, 4)
+  }
+  ctx.restore()
+
+  ctx.save()
+  ctx.clip(entrance)
+  const passage = ctx.createLinearGradient(0, spring - 66, 0, bottom)
+  passage.addColorStop(0, '#55495b')
+  passage.addColorStop(0.57, '#e9a874')
+  passage.addColorStop(0.73, '#ffe2ac')
+  passage.addColorStop(1, '#a47053')
+  ctx.fillStyle = passage
+  ctx.fillRect(0, 0, width, bottom)
+  const horizon = bottom - 72
+  dot(ctx, '#ffedbd', center + 4, horizon - 38, 20)
+  polygon(ctx, '#9d6d50', [
+    [63, horizon],
+    [95, horizon - 21],
+    [141, horizon],
+    [162, horizon - 22],
+    [188, horizon - 5],
+    [227, horizon - 21],
+    [270, horizon - 6],
+    [310, horizon - 16],
+    [328, horizon + 16],
+    [63, horizon + 16],
+  ])
+  rect(ctx, '#6d5647', 174, horizon - 15, 42, 16)
+  ctx.fillStyle = '#6d5647'
   ctx.beginPath()
-  ctx.moveTo(first.x + first.width - 8, first.y + 13)
-  ctx.bezierCurveTo(369, first.y + 4, 353, first.y + 76, first.x + first.width - 20, first.y + 83)
-  ctx.stroke()
-  ctx.fillStyle = '#bf906d'
-  ctx.beginPath()
-  ctx.moveTo(first.x, first.y - 8)
-  ctx.lineTo(first.x + first.width, first.y - 8)
-  ctx.bezierCurveTo(first.x + first.width, foot - 6, last.x + last.width, foot + 17, 180, foot + 18)
-  ctx.bezierCurveTo(last.x, foot + 17, first.x, foot - 6, first.x, first.y - 8)
+  ctx.ellipse(center, horizon - 15, 21, 17, 0, Math.PI, 0)
   ctx.fill()
-  ellipse(ctx, '#eab98b', 180, first.y - 7, first.width / 2, 20)
-  ellipse(ctx, '#805145', 180, first.y - 10, first.width / 2 - 5, 13)
-  ellipse(ctx, '#c99972', 180, foot + 24, 126, 8)
-  ellipse(ctx, '#e3b891', 180, foot + 20, 133, 5)
-  ctx.lineWidth = 1.8
-  ctx.lineCap = 'round'
-  ctx.strokeStyle = '#fbe3c6b0'
-  for (const x of [165, 187, 208]) {
-    ctx.beginPath()
-    ctx.moveTo(x, 123)
-    ctx.bezierCurveTo(x + 19, 106, x - 14, 102, x + 1, 86)
-    ctx.stroke()
+  rect(ctx, '#6d5647', 223, horizon - 47, 5, 47)
+  polygon(ctx, '#6d5647', [
+    [221, horizon - 47],
+    [225.5, horizon - 57],
+    [230, horizon - 47],
+  ])
+  polygon(ctx, '#d6a77a', [
+    [176, horizon],
+    [213, horizon],
+    [289, bottom],
+    [101, bottom],
+  ])
+  for (const x of [108, 158, 232, 282]) {
+    stroke(ctx, '#86604d', [center + (x - center) * 0.2, horizon], [x, bottom])
   }
+  for (const offset of [8, 20, 36, 57]) {
+    stroke(ctx, '#9a6f53', [122, horizon + offset], [268, horizon + offset])
+  }
+  ctx.restore()
+
+  rect(ctx, '#c89868', 14, bottom - 2, 362, 9, 1)
+  rect(ctx, '#87634f', 9, bottom + 6, 372, 6, 1)
+  polygon(ctx, '#c69a70', [
+    [145, bottom + 12],
+    [245, bottom + 12],
+    [287, height],
+    [103, height],
+  ])
+  stroke(ctx, '#eee0ae80', [111, height - 8], [279, height - 8])
+  stroke(ctx, '#79523f88', [151, bottom + 12], [126, height])
+  stroke(ctx, '#79523f88', [239, bottom + 12], [264, height])
+
+  const { top, pitch, rows: blankRows } = door[artwork]
+  const panelRows =
+    rows.length > 0
+      ? rows
+      : Array.from({ length: blankRows }, (_, index) => ({ y: top + index * pitch, height: pitch }))
+  paintDoor(ctx, leftWing, top, bottom, panelRows, false)
+  paintDoor(ctx, rightWing, top, bottom, panelRows, true)
+
+  ctx.beginPath()
+  for (const [index, [x, y]] of lamps.entries()) {
+    if (index === 0) ctx.moveTo(x, y - 10)
+    else ctx.lineTo(x, y - 10)
+  }
+  ctx.strokeStyle = '#583d2b'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+  for (const [x, y] of lamps) paintLamp(ctx, x, y)
 }
 
-function ellipse(
+function portal(spring: number, bottom: number, radiusX: number, radiusY: number) {
+  const path = new Path2D()
+  path.moveTo(center - radiusX, bottom)
+  path.lineTo(center - radiusX, spring)
+  path.ellipse(center, spring, radiusX, radiusY, 0, Math.PI, 0)
+  path.lineTo(center + radiusX, bottom)
+  path.closePath()
+  return path
+}
+
+function paintDoor(
   ctx: CanvasRenderingContext2D,
-  color: string,
+  wing: Band,
+  top: number,
+  bottom: number,
+  rows: Pick<Row, 'y' | 'height'>[],
+  right: boolean,
+) {
+  const { x, width } = wing
+  const edge = x + width
+  const outer = right ? edge + 4 : x - 4
+  const hinge = right ? x : edge
+  const shape: Point[] = [
+    [outer, top - 25],
+    [hinge, top - 9],
+    [hinge, bottom],
+    [outer, bottom + 15],
+  ]
+  const timber = ctx.createLinearGradient(x, top, edge, top)
+  timber.addColorStop(0, right ? '#674535' : '#91613f')
+  timber.addColorStop(0.55, '#a26c47')
+  timber.addColorStop(1, right ? '#91613f' : '#674535')
+  polygon(ctx, timber, shape)
+  ctx.save()
+  ctx.clip()
+  for (const { y, height } of rows) {
+    const panel = ctx.createLinearGradient(0, y, 0, y + height)
+    panel.addColorStop(0, '#a07250')
+    panel.addColorStop(0.22, '#c18e62')
+    panel.addColorStop(1, '#c79569')
+    rect(ctx, '#664332', x + 1, y + 1, width - 2, height - 2, 2)
+    rect(ctx, panel, x + 3, y + 3, width - 6, height - 6, 2)
+    stroke(ctx, '#f7d0a788', [x + 4, y + height - 4], [edge - 4, y + height - 4])
+    for (let knot = 0; knot < 3; knot++) {
+      const at = y + 6 + knot * (height / 4)
+      ctx.beginPath()
+      ctx.moveTo(x + 4, at)
+      ctx.bezierCurveTo(x + 47, at + 3, x + 65, at - 5, edge - 4, at + (knot % 2) * 3)
+      ctx.strokeStyle = knot % 2 ? '#75452e26' : '#ffedc934'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
+    }
+  }
+  stroke(
+    ctx,
+    '#e1b182',
+    [outer + (right ? -2 : 2), top - 25],
+    [outer + (right ? -2 : 2), bottom + 15],
+    2.5,
+  )
+  stroke(ctx, '#e1b182', [outer, top - 24], [hinge, top - 8], 2)
+  stroke(ctx, '#5e3b2b', [outer, bottom + 9], [hinge, bottom - 5], 3)
+  ctx.restore()
+  stroke(ctx, '#2f2a29', [hinge, top - 8], [hinge, bottom], 3)
+  rect(ctx, '#916947', right ? hinge + 1 : hinge - 9, bottom - 24, 8, 17, 2)
+  dot(ctx, '#f2bf75', right ? hinge + 5 : hinge - 5, bottom - 20, 1.7)
+}
+
+function paintLamp(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  const light = ctx.createRadialGradient(x, y, 2, x, y, 20)
+  light.addColorStop(0, '#ffc47787')
+  light.addColorStop(1, '#ffc47700')
+  rect(ctx, light, x - 20, y - 20, 40, 40)
+  stroke(ctx, '#503628', [x, y - 12], [x, y - 7], 1.4)
+  polygon(ctx, '#52382c', [
+    [x - 6, y - 5],
+    [x, y - 10],
+    [x + 6, y - 5],
+  ])
+  rect(ctx, '#684331', x - 5, y - 5, 10, 12, 2)
+  rect(ctx, '#ffcc80', x - 3.5, y - 4, 7, 8, 1.6)
+  dot(ctx, '#fff0ae', x, y + 1, 2.7)
+  stroke(ctx, '#9b663a', [x, y - 4], [x, y + 4], 0.75)
+  rect(ctx, '#52382c', x - 6, y + 5, 12, 2, 1)
+}
+
+function rect(
+  ctx: CanvasRenderingContext2D,
+  color: string | CanvasGradient,
   x: number,
   y: number,
-  radiusX: number,
-  radiusY: number,
+  width: number,
+  height: number,
+  radius: number | number[] = 0,
 ) {
   ctx.fillStyle = color
   ctx.beginPath()
-  ctx.ellipse(x, y, radiusX, radiusY, 0, 0, Math.PI * 2)
+  ctx.roundRect(x, y, width, height, radius)
   ctx.fill()
 }
 
-function polygon(ctx: CanvasRenderingContext2D, color: string, points: Point[]) {
+function dot(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, radius: number) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.arc(x, y, radius, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+function stroke(ctx: CanvasRenderingContext2D, color: string, from: Point, to: Point, width = 1) {
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
+  ctx.beginPath()
+  ctx.moveTo(...from)
+  ctx.lineTo(...to)
+  ctx.stroke()
+}
+
+function polygon(ctx: CanvasRenderingContext2D, color: string | CanvasGradient, points: Point[]) {
   ctx.fillStyle = color
   ctx.beginPath()
   for (const [x, y] of points) ctx.lineTo(x, y)
   ctx.closePath()
   ctx.fill()
-}
-
-function piece(
-  ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
-  outline: Point[],
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-) {
-  const pointsX = outline.map(([x]) => x)
-  const pointsY = outline.map(([, y]) => y)
-  const left = Math.min(...pointsX)
-  const top = Math.min(...pointsY)
-  const sourceWidth = Math.max(...pointsX) - left
-  const sourceHeight = Math.max(...pointsY) - top
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.scale(width / sourceWidth, height / sourceHeight)
-  ctx.translate(-left, -top)
-  ctx.beginPath()
-  for (const [pointX, pointY] of outline) ctx.lineTo(pointX, pointY)
-  ctx.closePath()
-  ctx.clip()
-  ctx.drawImage(image, 0, 0)
-  ctx.restore()
-}
-
-function wrapName(ctx: CanvasRenderingContext2D, name: string, width: number) {
-  const lines: string[] = []
-  let line = ''
-  for (const word of name.trim().split(/\s+/)) {
-    const candidate = line ? `${line} ${word}` : word
-    if (ctx.measureText(candidate).width <= width) {
-      line = candidate
-      continue
-    }
-    if (line) lines.push(line)
-    line = ''
-    for (const glyph of Array.from(word)) {
-      if (ctx.measureText(line + glyph).width > width) {
-        lines.push(line)
-        line = ''
-      }
-      line += glyph
-    }
-  }
-  if (line) lines.push(line)
-  return lines
 }
