@@ -4198,3 +4198,11 @@ The owner asked to follow the Dawn attendance PDF's arrival-time order and use a
 The milestone projection shares the PDF's same-day arrival calculation and averages it over the first ten course dates. Missing recorded times fall last within each group. Fresh requests to both production origins confirmed the preceding release was active and served names in alphabetical order. A locked Rust build and HTTP checks with disposable PostgreSQL verified the order for 23-, 19- and 9-student synthetic groups and anonymous denial on the admin endpoint. The SQL test covered reversals, historical enrollments, missing arrival times and the first-ten-date cutoff.
 
 Sixteen focused browser checks passed on desktop, phone portrait and Android landscape. They cover exactly three scenes with full, partial and empty feeds, preserving arrival order in the scene, all three administrator PNGs, sign-out and reconnect. The browser evidence uses synthetic names.
+
+## 2026-12-09 06:47 Asia/Damascus (UTC+03:00) - Publish the Dawn courtyard posters
+
+The owner approved the name-width tower bricks and asked to publish the courtyard direction after exploring alternatives for nine and eight mornings. The three milestone posters show the tower, a rounded gate with nine lamps and a courtyard gate with eight lamps. The lamps count attended mornings. The names form the bricks or the gate panels in single-line rows and retain their arrival order.
+
+The homepage and PNG renderer share the scene geometry. The public feed continues to supply names and totals, and administrators can download the corresponding PNGs. The discarded rollout stayed paused while the owner reviewed the mockups. This release publishes the selected direction in a new revision.
+
+Twelve focused browser cases passed with synthetic names on desktop, phone portrait and English and Arabic Android landscape. They cover all three posters, the nine and eight lamps, single-line names at 320px, RTL reading order, PNG downloads, sign-out and reconnect. The offline coverage audit and scoped TypeScript and lint checks also passed.

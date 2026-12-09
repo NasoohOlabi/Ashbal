@@ -222,12 +222,16 @@ for (const language of ['en', 'ar'] as const) {
         { length: 10 },
         (_, index) => `2026-11-${String(index + 1).padStart(2, '0')}`,
       )
-      const students = [10, 9, 8].flatMap((days) =>
-        Array.from({ length: days === 10 ? 23 : 2 }, (_, index) => ({
+      const students = [
+        { days: 10, count: 23 },
+        { days: 9, count: 19 },
+        { days: 8, count: 9 },
+      ].flatMap(({ days, count }) =>
+        Array.from({ length: count }, (_, index) => ({
           name:
             language === 'ar'
-              ? `عبد الرحمن أحمد التجريبي ${index + 1}`
-              : `Synthetic Dawn learner ${index + 1}`,
+              ? `${index === 5 ? 'عبد الرحمن' : 'اسم'} تجريبي ${index + 1}`
+              : `${index === 5 ? 'Abdul Rahman' : 'Sample'} ${index + 1}`,
           days,
         })),
       )
@@ -238,7 +242,18 @@ for (const language of ['en', 'ar'] as const) {
       const posters = page.locator('[data-dawn-milestone-posters]')
       await expect(posters.locator('[data-dawn-milestone]')).toHaveCount(3)
       await expect(posters.locator('[data-dawn-poster-scene]')).toHaveCount(3)
-      await expect(posters.locator('[data-dawn-poster-scene="tower"] li')).toHaveCount(23)
+      const bricks = posters.locator('[data-dawn-poster-scene="tower"] li')
+      await expect(bricks).toHaveCount(23)
+      const firstBrick = await bricks.nth(0).boundingBox()
+      const nextBrick = await bricks.nth(1).boundingBox()
+      if (!firstBrick || !nextBrick) throw new Error('Dawn brick layout is missing')
+      expect(language === 'ar' ? firstBrick.x > nextBrick.x : firstBrick.x < nextBrick.x).toBe(true)
+      await expect(posters.locator('[data-dawn-poster-scene="arch"] [data-dawn-lamp]')).toHaveCount(
+        9,
+      )
+      await expect(posters.locator('[data-dawn-poster-scene="gate"] [data-dawn-lamp]')).toHaveCount(
+        8,
+      )
       const button = posters.getByRole('button', { name: /Download|تنزيل/ }).first()
       await expect(button).toBeEnabled()
       await button.scrollIntoViewIfNeeded()

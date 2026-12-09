@@ -2,7 +2,7 @@ import { Button } from '@base-ui/react/button'
 import { Download } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
-import { dawnArtworkSource, dawnCalloutArt, type DawnArtwork } from './dawnCalloutArt'
+import { dawnCalloutArt, type DawnArtwork } from './dawnCalloutArt'
 import { DawnPosterMotion } from './DawnCallouts'
 import { drawMilestone, layoutMilestone, paintMilestoneScene } from './milestonePosterCanvas'
 import type { Language } from './useLanguage'
@@ -20,8 +20,8 @@ const responseSchema = z.strictObject({
 type Data = z.infer<typeof responseSchema>
 const illustrations: { days: Data['students'][number]['days']; artwork: DawnArtwork }[] = [
   { days: 10, artwork: 'tower' },
-  { days: 9, artwork: 'kite' },
-  { days: 8, artwork: 'tea' },
+  { days: 9, artwork: 'arch' },
+  { days: 8, artwork: 'gate' },
 ]
 
 function PosterDownload({
@@ -85,28 +85,32 @@ function Poster({
   fontReady: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [image, setImage] = useState<HTMLImageElement>()
+  const [roof, setRoof] = useState<HTMLImageElement>()
   const [playing, setPlaying] = useState(false)
   const ar = language === 'ar'
   const number = new Intl.NumberFormat(ar ? 'ar-SY-u-nu-arab' : 'en')
-  const heading = ar ? `${number.format(days)} أيام حضور` : `${days} attendance days`
+  const heading = ar
+    ? `حضور ${number.format(days)} من ${number.format(10)}`
+    : `${days} of 10 mornings`
   const count = ar
     ? `عدد الطلاب ${number.format(names.length)}`
     : `${names.length} ${names.length === 1 ? 'student' : 'students'}`
   const { title, message, description, namedDescription } = dawnCalloutArt[artwork][language]
+  // Re-measure once the poster fonts finish loading.
   const scene = useMemo(
     () => layoutMilestone(artwork, names, language, fontReady),
     [artwork, names, language, fontReady],
   )
 
   useEffect(() => {
+    if (artwork !== 'tower') return
     let active = true
     const still = new Image()
-    still.src = dawnArtworkSource(artwork)
+    still.src = '/brand/ashbal/dawn-callouts/tower.webp'
     void still
       .decode()
       .then(() => {
-        if (active) setImage(still)
+        if (active) setRoof(still)
       })
       .catch(() => undefined)
     return () => {
@@ -115,8 +119,8 @@ function Poster({
   }, [artwork])
 
   useEffect(() => {
-    if (canvas.current) paintMilestoneScene(canvas.current, scene, image)
-  }, [image, scene])
+    if (canvas.current) paintMilestoneScene(canvas.current, scene, roof)
+  }, [roof, scene])
 
   return (
     <article className="dawn-poster" data-dawn-milestone={days}>
@@ -140,7 +144,7 @@ function Poster({
                 filename={`dawn-milestone-${days}.png`}
                 label={ar ? `تنزيل ${heading}` : `Download ${heading}`}
                 language={language}
-                paint={() => drawMilestone({ scene, image, title, heading, count, dates })}
+                paint={() => drawMilestone({ scene, roof, title, heading, count, dates })}
               />
             )}
           </div>
@@ -156,23 +160,40 @@ function Poster({
             role="img"
             aria-label={names.length ? namedDescription : description}
           />
+          {scene.lamps.map(([x, y], index) => (
+            <span
+              key={x}
+              className="dawn-poster-lamp"
+              data-dawn-lamp
+              aria-hidden="true"
+              style={{
+                left: `${(x / scene.width) * 100}%`,
+                top: `${(y / scene.height) * 100}%`,
+                animationDelay: `${-index * 0.19}s`,
+              }}
+            />
+          ))}
           {names.length > 0 && (
             <ul className="dawn-poster-names" role="list" aria-label={heading}>
-              {scene.rows
-                .flatMap(({ tiles }) => tiles)
-                .map(({ name, x, y, width, height }, index) => (
+              {scene.rows.flatMap(({ tiles }, row) =>
+                tiles.map(({ name, x, y, width, height, scale }, column) => (
                   <li
-                    key={`${name}-${index}`}
+                    key={`${row}-${column}`}
+                    data-dawn-name-row={row}
                     style={{
                       left: `${(x / scene.width) * 100}%`,
                       top: `${(y / scene.height) * 100}%`,
                       width: `${(width / scene.width) * 100}%`,
                       height: `${(height / scene.height) * 100}%`,
+                      fontSize: `${(scene.size / scene.width) * 100}cqi`,
                     }}
                   >
-                    <bdi>{name}</bdi>
+                    <bdi style={{ transform: `translate(-50%, -50%) scaleX(${scale})` }}>
+                      {name}
+                    </bdi>
                   </li>
-                ))}
+                )),
+              )}
             </ul>
           )}
         </div>

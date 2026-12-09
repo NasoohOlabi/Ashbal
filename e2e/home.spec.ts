@@ -986,11 +986,7 @@ test(
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
     const section = page.getByRole('region', { name: 'Dawn milestone posters' })
-    const titles = [
-      'The tower of steady practice',
-      'We continue from here',
-      'There’s a place for you',
-    ]
+    const titles = ['The tower of steady practice', 'The lantern arch', 'The open gate']
     await expect(section.getByRole('heading', { level: 3 })).toHaveText(titles)
     const scenes = section.locator('[data-dawn-poster-scene]')
     await expect(scenes).toHaveCount(3)
@@ -1019,11 +1015,11 @@ test(
     const arabic = page.getByRole('region', { name: 'لوحات إنجاز رجال الفجر' })
     await expect(arabic.getByRole('heading', { level: 3 })).toHaveText([
       'برج المواظبة',
-      'من هنا نكمل',
-      'مكانك بيننا',
+      'قوس الفوانيس',
+      'البوابة المفتوحة',
     ])
     await expect(
-      arabic.getByRole('button', { name: 'تشغيل الحركة في «من هنا نكمل»' }),
+      arabic.getByRole('button', { name: 'تشغيل الحركة في «قوس الفوانيس»' }),
     ).toBeVisible()
     await mobileLayout(page)
   },
