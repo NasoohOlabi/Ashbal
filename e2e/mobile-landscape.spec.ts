@@ -313,6 +313,7 @@ for (const language of ['en', 'ar'] as const) {
       const arabicStudent = 'طالب جمعة'
       const participants = Array.from({ length: 18 }, (_, index) => `Participant ${index}`)
       const { enrollments, events, students, teacher } = await mockSyntheticNotebook(page, {
+        courses: [{ id: courseId, name: 'رجال الفجر', open: true }],
         names: ['أحمد', 'Omar', ...participants, arabicStudent],
       })
       const fatherName = ar ? 'والد تجريبي' : 'Sample Parent'
@@ -399,6 +400,16 @@ for (const language of ['en', 'ar'] as const) {
       expect(attendBox.y + attendBox.height).toBeGreaterThan(dateBox.y)
       await touchTarget(add)
       await attend.tap()
+
+      const attendancePages = page.getByRole('navigation', {
+        name: ar ? 'صفحات الحضور' : 'Attendance pages',
+      })
+      const session = attendancePages.getByRole('button', { name: ar ? 'الجلسة' : 'Session' })
+      await expect(session).toHaveAttribute('aria-current', 'page')
+      await expect(session).toHaveCSS('color', 'rgb(255, 247, 231)')
+      await expect(page.getByRole('main')).toHaveCSS('background-image', /linear-gradient/)
+      await touchTarget(session)
+      await capture(page, testInfo, `dawn-attendance-${language}`)
 
       const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
       await search.tap()

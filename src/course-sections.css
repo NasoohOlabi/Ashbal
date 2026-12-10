@@ -37,7 +37,7 @@
 }
 
 /* The sky belongs to the workspace, while the rail keeps its usual appearance. */
-.workspace-main:has(> .course-dawn-header) {
+.workspace-main:is(:has(> .course-dawn-header), .workspace-dawn-attendance) {
   background:
     radial-gradient(circle at 14% 34px, #f8e5bb 0 1px, transparent 1.5px),
     radial-gradient(circle at 27% 97px, #c9d9ef99 0 1px, transparent 1.5px),
@@ -48,10 +48,20 @@
     radial-gradient(circle at 94% 42px, #f8e5bb99 0 1px, transparent 1.5px),
     linear-gradient(to bottom, #0e1730, #1b3a5c 165px, #c18164 248px, transparent 338px);
 }
-.course-dawn-header ~ :is(.workspace-course-filters:not([hidden]), .workspace-course-closed) {
+.course-dawn-header ~ :is(.workspace-course-filters:not([hidden]), .workspace-course-closed),
+.workspace-dawn-attendance > .workspace-course-closed {
   padding: 0.75rem;
   border-radius: 0.75rem;
   color: var(--dark-text, #343a28);
+  background: var(--dark-card, #fff);
+}
+.workspace-dawn-attendance > .workspace-ledger-warning {
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+.workspace-dawn-attendance .qr-scanner {
+  border-radius: 0.75rem;
   background: var(--dark-card, #fff);
 }
 .course-dawn-header {
@@ -104,13 +114,18 @@
   ):focus-visible {
   outline-color: #f0c56a;
 }
-.course-dawn-header .workspace-sections {
+:is(.course-dawn-header .workspace-sections, .workspace-dawn-attendance .attendance-sections) {
   padding-inline: 0.375rem;
   border-color: #c2c7d066;
+  color: #fff7e7;
   background: #14203a;
 }
-.course-dawn-header .workspace-sections :is(a, button):is([aria-current='page'], [data-active]) {
+:is(.course-dawn-header .workspace-sections, .workspace-dawn-attendance .attendance-sections)
+  :is(a, button):is([aria-current='page'], [data-active]) {
   border-block-end-color: #f2c770;
+}
+.workspace-dawn-attendance .attendance-sections :is(a, button):focus-visible {
+  outline-color: #f0c56a;
 }
 .course-dawn-lantern {
   position: absolute;
