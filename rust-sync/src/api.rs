@@ -25,8 +25,8 @@ use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
     auth_telegram, catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization,
     notebook_focus, notebook_history, notebook_student, notebook_summary, qr_cards, roster_admin,
-    session_identity, staff_reads, student_search, student_trash, student_writes, telegram_conversations, telegram_student,
-    writes::Error,
+    session_identity, staff_reads, student_flags, student_search, student_trash, student_writes,
+    telegram_conversations, telegram_student, writes::Error,
 };
 
 const WRITE_PATHS: &[&str] = &[
@@ -137,6 +137,7 @@ impl Api {
             .route("/api/dawn-attendance", any(handle))
             .route("/api/dawn-report", any(handle))
             .route("/api/admin/dawn-attendance-journey", any(handle))
+            .route("/api/admin/student-flags", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/student-search", any(handle))
             .route("/api/public/dawn-attendance", get(public_dawn_attendance))
@@ -273,6 +274,7 @@ enum Route {
     DawnAttendance,
     DawnReport,
     AdminDawnJourney,
+    AdminStudentFlags,
     StudentAttendance,
     StudentSearch,
     Admin,
@@ -344,6 +346,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/dawn-attendance" => Route::DawnAttendance,
             "/api/dawn-report" => Route::DawnReport,
             "/api/admin/dawn-attendance-journey" => Route::AdminDawnJourney,
+            "/api/admin/student-flags" => Route::AdminStudentFlags,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/student-search" => Route::StudentSearch,
             "/api/admin" => Route::Admin,
@@ -695,10 +698,12 @@ async fn authorized(
             | Route::DawnAttendance
             | Route::DawnReport
             | Route::AdminDawnJourney
+            | Route::AdminStudentFlags
             | Route::Admin
             | Route::StudentAttendance
             | Route::Groups
-    ) || (matches!(route, Route::StudentSearch | Route::StudentTrash) && parts.method == Method::GET);
+    ) || (matches!(route, Route::StudentSearch | Route::StudentTrash)
+        && parts.method == Method::GET);
     let tx = if snapshot_read {
         client
             .build_transaction()
@@ -808,6 +813,18 @@ async fn authorized(
                 return Err(Error::Invalid);
             }
             points_records::course_tally(&tx, &id).await?
+        }
+        Route::AdminStudentFlags if grant.is_admin() && grant.can_read() => {
+            let query = parts.uri.query().unwrap_or_default();
+            let mut params = url::form_urlencoded::parse(query.as_bytes());
+            let (key, id) = params.next().ok_or(Error::Invalid)?;
+            if key != "studentId" || !ledger::valid_uuid(&id) || params.next().is_some() {
+                return Err(Error::Invalid);
+            }
+            let Some(flags) = student_flags::for_student(&tx, &id).await? else {
+                return Ok(error(StatusCode::NOT_FOUND, "Not found"));
+            };
+            json!({"flags": flags})
         }
         Route::Memorization if !grant.is_student() && grant.can_read() => {
             memorization::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?

@@ -10,6 +10,15 @@ const actorId = '10000000-0000-4000-8000-000000000001'
 const courseId = '30000000-0000-4000-8000-000000000001'
 const studentIds = [1, 2, 3, 4, 5, 6].map((n) => `20000000-0000-4000-8000-00000000000${n}`)
 const scores: (number | null)[] = [2, 10, 100, 0, null]
+const customStudentFlag = `متابعة-${'long-custom-flag-'.repeat(5)}2026`
+
+async function mockProfileFlags(page: Page, flags = ['card-printed', customStudentFlag]) {
+  await page.route('**/api/admin/student-flags?*', (route) => {
+    expect(route.request().method()).toBe('GET')
+    const student = new URL(route.request().url()).searchParams.get('studentId')
+    return route.fulfill({ json: { flags: student === studentIds[0] ? flags : [] } })
+  })
+}
 
 async function syntheticTables(
   page: Page,
@@ -437,6 +446,8 @@ test(
   async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'chromium')
     const { writes, snapshot } = await syntheticTables(page)
+    const flags = ['card-printed']
+    await mockProfileFlags(page, flags)
     const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
     if (!profileStudent) throw new Error('Synthetic profile student is missing')
     profileStudent.fatherName = 'Sample Parent'
@@ -489,6 +500,17 @@ test(
       )
       const profile = details.locator('.student-detail-profile')
       await expect(profile.locator('.student-detail-name')).toHaveText('Zulu Family')
+      const printed = profile.getByText(ar ? 'طُبعت البطاقة' : 'Card printed', { exact: true })
+      if (offline) await expect(printed).toHaveCount(0)
+      else {
+        await expect(printed).toBeVisible()
+        if (!ar) {
+          await expect(profile.getByText(customStudentFlag, { exact: true })).toHaveCount(0)
+          flags.push(customStudentFlag)
+          await details.getByRole('button', { name: 'Refresh', exact: true }).click()
+        }
+        await expect(profile.getByText(customStudentFlag, { exact: true })).toBeVisible()
+      }
       await expect(profile.getByRole('link', { name: 'Alpha course' })).toBeVisible()
       const notes = details.getByRole('region', { name: ar ? 'ملاحظات الطالب' : 'Student notes' })
       await expect(notes.getByText('Review the next passage.')).toBeVisible()
@@ -526,6 +548,7 @@ test(
       await sort.click()
       await page.setViewportSize({ width: 1624, height: 900 })
       await clickAccountAction(page, ar ? 'داكن' : 'Light')
+      await overview.scrollIntoViewIfNeeded()
       await page.screenshot({
         path: `.artifacts/verification/student-detail-wide-${ar ? 'ar' : 'en'}.png`,
       })
@@ -577,6 +600,7 @@ test(
     await page.setViewportSize({ width: 1624, height: 900 })
     await page.goto('/?page=app&view=student&student=20000000-0000-4000-8000-000000000007')
     await details.locator('.student-details-history summary').click()
+    await expect(details.getByText(customStudentFlag, { exact: true })).toHaveCount(0)
     await expect(details.getByText(/^اسم الأب/)).toHaveCount(0)
     await expect(details.getByText('لا توجد سجلات حضور')).toBeVisible()
     await expect(details.getByText('لا توجد ملاحظات')).toBeVisible()
@@ -592,6 +616,7 @@ test(
     test.skip(testInfo.project.name !== 'mobile')
     const courseName = 'أشبال 5'
     const { writes, snapshot } = await syntheticTables(page, 'administrator', courseName)
+    await mockProfileFlags(page)
     const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
     if (!profileStudent) throw new Error('Synthetic profile student is missing')
     profileStudent.whatsapp = '0912345678'
@@ -676,6 +701,14 @@ test(
       await expect(profileTitle).toBeVisible()
       const profile = details.locator('.student-detail-profile')
       await expect(profile.getByText(ar ? /^اسم الأب/ : /^Father’s name/)).toBeVisible()
+      const customFlag = profile.getByText(customStudentFlag, { exact: true })
+      if (offline) await expect(customFlag).toHaveCount(0)
+      else {
+        await expect(
+          profile.getByText(ar ? 'طُبعت البطاقة' : 'Card printed', { exact: true }),
+        ).toBeVisible()
+        await expect(customFlag).toBeVisible()
+      }
       await expect(profile.getByText(profileStudent.fatherName, { exact: true })).toBeVisible()
       const name = profile.locator('.student-detail-name')
       const level = profile.locator('.student-detail-group')

@@ -4254,3 +4254,15 @@ Eight focused browser cases passed in English and Arabic on desktop, 320px portr
 PR #163 exposed an existing dashboard failure online and offline on Linux. At a 662px viewport, six two-digit December dates and their gaps needed about 588px within the 572px follow-up row. Reduced the horizontal padding and gaps while retaining the date labels and natural wrapping on narrow phones. The regression fixture now uses the dates that failed in CI.
 
 Unchanged main failed three times in Linux Chromium. With the fix, six online, four offline and two bilingual Android landscape checks passed. Synthetic screenshots are saved with the station evidence under `.artifacts/verification/trusted-stations-9608670f`.
+
+## 2026-12-10 15:25 Asia/Damascus (UTC+03:00) - Show student flags on the profile
+
+The owner asked to see student flags on the Student information card. The card now shows saved flags to online administrators through a private, non-cacheable read of the selected student. The printed-card flag displays in English and Arabic, custom labels retain their text, and Refresh checks for changes.
+
+`bun run verify` and the offline coverage audit passed. Four focused browser cases verified the profile on synthetic desktop, phone and bilingual Android landscape, and two prepared offline journeys verified that flags are hidden. Synthetic screenshots and reports are under `.artifacts/verification/student-profile-flags-20261210` and `.artifacts/verification/student-profile-flags-offline-20261210`. The native HTTP parity suite checks saved flags and access with disposable PostgreSQL in CI. Live administrator behavior and the Railway rollout are pending.
+
+## 2026-12-10 15:38 Asia/Damascus (UTC+03:00) - Complete the synthetic flags fixture
+
+All three browser shards for PR #164 reported unauthorized flag requests in notebook journeys. Local traces reproduced the error on desktop and phone and showed the new endpoint was missing from the shared synthetic notebook responses. The fixture now returns empty flags for its signed-in administrators and rejects other roles.
+
+Ten online and eight prepared offline notebook cases passed, including both Android landscape profile checks. Synthetic evidence is under `.artifacts/verification/student-profile-flags-ci-fix` and `.artifacts/verification/student-profile-flags-ci-offline`.

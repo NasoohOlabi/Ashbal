@@ -141,6 +141,10 @@ export async function mockSyntheticNotebook(
         })
       case '/api/admin':
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
+      case '/api/admin/student-flags':
+        if (!signedIn) return route.fulfill({ status: 401 })
+        if (role !== 'administrator') return route.fulfill({ status: 403 })
+        return route.fulfill({ json: { flags: [] } })
       case '/api/dawn-attendance':
         return route.fulfill({ json: { attendance: [] } })
       case '/api/attendance/qr/competition':

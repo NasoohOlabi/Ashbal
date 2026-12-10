@@ -51,6 +51,20 @@ pub(crate) fn clear_arguments(value: &Value) -> Result<Value, ()> {
     Ok(json!({"flag": parse_clear(value)?}))
 }
 
+pub(crate) async fn for_student(
+    tx: &Transaction<'_>,
+    student_id: &str,
+) -> Result<Option<Vec<String>>, Error> {
+    let row = tx
+        .query_opt(
+            "SELECT ARRAY(SELECT flag FROM student_flags WHERE student_id = s.id ORDER BY flag) \
+             FROM students s WHERE s.id = $1::text::uuid",
+            &[&student_id],
+        )
+        .await?;
+    Ok(row.map(|row| row.get(0)))
+}
+
 pub(crate) async fn list(tx: &Transaction<'_>, body: &Value) -> Result<Value, Error> {
     let query = parse_list(body).map_err(|()| Error::Invalid)?;
     let fetch = query.limit + 1;

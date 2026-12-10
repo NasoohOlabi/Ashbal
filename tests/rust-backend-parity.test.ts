@@ -1443,6 +1443,35 @@ parity(
         "UPDATE students SET active = true, first_name = 'Synthetic', last_name = 'learner' WHERE id = $1",
         [peerId],
       )
+      const flagsUrl = `${rust.origin}/api/admin/student-flags`
+      const profileFlags = `${flagsUrl}?studentId=${studentId}`
+      await pool.query(
+        "INSERT INTO student_flags (student_id,flag) VALUES ($1,'card-printed'), ($1,'متابعة'), ($2,'separate-student')",
+        [studentId, peerId],
+      )
+      try {
+        const flags = await fetch(profileFlags, { headers: admin })
+        expect(flags.status).toBe(200)
+        expect(flags.headers.get('cache-control')).toContain('no-store')
+        expect(await flags.json()).toEqual({ flags: ['card-printed', 'متابعة'] })
+        expect((await fetch(profileFlags, { headers: teacher })).status).toBe(403)
+        expect((await fetch(profileFlags, { headers: student })).status).toBe(403)
+        expect((await fetch(profileFlags)).status).toBe(401)
+        expect((await fetch(flagsUrl, { headers: admin })).status).toBe(400)
+        expect((await fetch(`${flagsUrl}?studentId=bad`, { headers: admin })).status).toBe(400)
+        expect(
+          (await fetch(`${flagsUrl}?studentId=${crypto.randomUUID()}`, { headers: admin })).status,
+        ).toBe(404)
+        await pool.query('DELETE FROM student_flags WHERE student_id = $1', [studentId])
+        const emptyFlags = await fetch(profileFlags, { headers: admin })
+        expect(emptyFlags.status).toBe(200)
+        expect(await emptyFlags.json()).toEqual({ flags: [] })
+      } finally {
+        await pool.query('DELETE FROM student_flags WHERE student_id IN ($1,$2)', [
+          studentId,
+          peerId,
+        ])
+      }
       const cardExport = `${rust.origin}/api/admin/qr-cards/export`
       const exportCard = async (studentId: string): Promise<unknown> => {
         const response = await fetch(cardExport, {
