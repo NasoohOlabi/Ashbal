@@ -90,6 +90,7 @@ import { WorkspaceLoading } from './WorkspaceLoading'
 import { AdminConsole, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
 import { StudentAttendance } from './StudentAttendance'
+import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
 import { StudentFlags } from './StudentFlags'
 import { CoursePageHeader, Courses, dawnCourseName } from './Courses'
 import dawnLantern from './assets/dawn-lantern.png'
@@ -1396,30 +1397,6 @@ function StudentDetails({
   const detailRecords = projected.attendance.filter(
     ({ value }) => value.studentId === student?.studentId,
   )
-  const detailTable = useDataTable('student-history', detailRecords, [
-    {
-      id: 'date',
-      filterMode: 'literal',
-      label: ar ? 'التاريخ' : 'Date',
-      value: (row) => row.value.date,
-    },
-    {
-      id: 'course',
-      label: ar ? 'الدورة' : 'Course',
-      value: (row) =>
-        courses.find((course) =>
-          enrollments.some(
-            (entry) => entry.id === row.value.enrollmentId && entry.courseId === course.id,
-          ),
-        )?.name ?? (ar ? 'بلا دورة' : 'No course'),
-    },
-    {
-      id: 'status',
-      choices: [t('present'), t('absent'), t('excused')],
-      label: ar ? 'الحالة' : 'Status',
-      value: (row) => t(row.value.status),
-    },
-  ])
   if (!student)
     return (
       <section className="panel">
@@ -1839,45 +1816,15 @@ function StudentDetails({
           )}
         </section>
         <section className="panel student-details-history">
-          <details key={courseId} open={selectedCourse?.open === true}>
+          <details key={`${student.studentId}:${courseId}`} open={selectedCourse?.open === true}>
             <summary>{historyLabel}</summary>
-            {detailRecords.length ? (
-              <>
-                <TableToolbar model={detailTable} className="mb-2 justify-end">
-                  {null}
-                </TableToolbar>
-                <div
-                  className="role-table-scroll"
-                  tabIndex={0}
-                  role="region"
-                  aria-label={historyLabel}
-                >
-                  <table className="compact-record-table role-table">
-                    <TableHeader model={detailTable} />
-                    <tbody>
-                      {detailTable.rows.map(({ event, value }) => (
-                        <tr key={event.id}>
-                          <td className="tabular-nums" data-label={ar ? 'التاريخ' : 'Date'}>
-                            <bdi>{value.date}</bdi>
-                          </td>
-                          <td data-label={ar ? 'الدورة' : 'Course'}>
-                            {courses.find((course) =>
-                              memberships.some(
-                                (entry) =>
-                                  entry.id === value.enrollmentId && entry.courseId === course.id,
-                              ),
-                            )?.name || (ar ? 'بلا دورة' : 'No course')}
-                          </td>
-                          <td data-label={ar ? 'الحالة' : 'Status'}>{t(value.status)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            ) : (
-              <p className="muted">{ar ? 'لا توجد سجلات حضور' : 'No attendance records'}</p>
-            )}
+            <div role="region" aria-label={historyLabel}>
+              <StudentAttendanceCalendar
+                records={detailRecords}
+                courses={courses}
+                memberships={memberships}
+              />
+            </div>
           </details>
         </section>
       </div>

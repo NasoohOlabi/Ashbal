@@ -4291,6 +4291,14 @@ The owner asked for `[lum` to find `جمعة` in Attendance. Ranked student sear
 
 Eight focused unit tests, ten synthetic browser cases and the offline coverage audit passed. The browser cases cover Attendance and Students on desktop and phone portrait, plus Attendance at 800 × 360 in both languages. Reports and synthetic screenshots are under `.artifacts/verification/arabic-keyboard-search-20261210`. This run simulated keyboard input and used synthetic accounts. The PR records release checks and Railway verification.
 
+## 2026-12-10 16:49 Asia/Damascus (UTC+03:00) - Put student attendance history on a calendar
+
+The owner asked for a calendar after finding the attendance history hard to read and the date order confusing. The staff student profile now opens the latest recorded month with Present, Absent and Excused marks on their dates. Selecting a marked day shows all projected records for that day in the current course scope. The existing disclosure defaults still apply in open courses, closed courses and All students.
+
+`bun run verify` passed. Ten focused synthetic Chromium cases passed across desktop, 320px portrait and 800 × 360 Android landscape in English and Arabic. They exercised month navigation across an empty month, keyboard day selection, multiple records on a date and course scope. Screenshots and reports are under `.artifacts/verification/student-attendance-calendar-20261210-browser`. Signed-in production behavior requires live provider verification after deployment.
+
+`bun run verify:release` passed on the calendar commit with 498 online and 163 offline browser cases. After integrating the attendance enrollment update from `main`, 20 focused calendar and enrollment cases passed. The combined report is under `.artifacts/verification/student-attendance-calendar-20261210-integration`.
+
 ## 2026-12-10 17:15 Asia/Damascus (UTC+03:00) - Scroll past the first attendance result in offline CI
 
 The Arabic phone case in PR #166 stopped at the scroll setup. The Linux browser trace showed that a fixed 900-pixel scroll left part of the target row in the viewport. The check now scrolls to the last row before editing or clearing search and still verifies that the first result comes back into view.

@@ -382,19 +382,17 @@ test('every staff table column sorts and filters without writes', async ({ page 
     [`view=courses&course=${courseId}&courseView=points`, 7, false],
     ['tab=roster', 6, true],
     ['tab=roster&rosterStudentStatus=all', 7, true],
-    [`view=student&student=${studentIds[0]}`, 3, false],
     [`tab=attendance&course=${courseId}`, 4, false],
     [`tab=attendance&course=${courseId}&q=Alpha`, 4, false],
     [`tab=summary&course=${courseId}`, 5, false],
   ] satisfies [string, number, boolean][]) {
     await page.goto(`/?page=app&${query}`)
-    let table = page.locator('table').first()
-    if (query.startsWith('view=student&')) {
-      const history = page.locator('.student-details-history')
-      await history.locator('summary').click()
-      table = history.locator('table')
-    }
-    await everyColumn(table, columns, actions, !query.includes('courseView=points'))
+    await everyColumn(
+      page.locator('table').first(),
+      columns,
+      actions,
+      !query.includes('courseView=points'),
+    )
   }
   for (const raw of [
     '{broken',
@@ -451,6 +449,7 @@ test(
     const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
     if (!profileStudent) throw new Error('Synthetic profile student is missing')
     profileStudent.fatherName = 'Sample Parent'
+    const [enrollment] = snapshot.enrollments
     snapshot.events.push(
       makeEvent('synthetic-table-check', {
         kind: 'note',
@@ -458,6 +457,20 @@ test(
         date: '2026-11-14',
         tags: ['revision'],
         text: 'Review the next passage.',
+      }),
+      makeEvent('synthetic-table-check', {
+        kind: 'attendance',
+        studentId: profileStudent.studentId,
+        enrollmentId: enrollment.id,
+        date: '2026-09-30',
+        status: 'excused',
+      }),
+      makeEvent('synthetic-table-check', {
+        kind: 'attendance',
+        studentId: profileStudent.studentId,
+        enrollmentId: enrollment.id,
+        date: '2026-11-01',
+        status: 'present',
       }),
     )
     await page.setViewportSize({ width: 1920, height: 560 })
@@ -488,7 +501,16 @@ test(
       const history = details.getByRole('region', {
         name: ar ? 'سجل الحضور' : 'Attendance history',
       })
-      const rows = history.locator('tbody tr')
+      const calendar = history.getByRole('table')
+      const recordedDates = calendar.locator('button time')
+      const day = (date: string) =>
+        calendar.getByRole('button').filter({ has: page.locator(`time[datetime="${date}"]`) })
+      const previousMonth = history.getByRole('button', {
+        name: ar ? 'الشهر السابق' : 'Previous month',
+      })
+      const nextMonth = history.getByRole('button', {
+        name: ar ? 'الشهر التالي' : 'Next month',
+      })
       const results = details.locator('.student-course-results')
       await expect(
         results.getByRole('heading', {
@@ -515,7 +537,31 @@ test(
       const notes = details.getByRole('region', { name: ar ? 'ملاحظات الطالب' : 'Student notes' })
       await expect(notes.getByText('Review the next passage.')).toBeVisible()
       await expect(notes.locator('time')).toHaveAttribute('datetime', '2026-11-14')
-      await expect(rows).toHaveCount(3)
+      await expect(calendar.getByRole('columnheader')).toHaveCount(7)
+      await expect(recordedDates).toHaveCount(4)
+      expect(
+        await recordedDates.evaluateAll((dates) =>
+          dates.map((date) => date.getAttribute('datetime')),
+        ),
+      ).toEqual(['2026-11-01', '2026-11-12', '2026-11-13', '2026-11-14'])
+      const latestDay = day('2026-11-14')
+      await expect(latestDay).toHaveAccessibleName(ar ? /غائب/ : /absent/i)
+      await expect(latestDay).toHaveAttribute('aria-pressed', 'true')
+      await expect(history.getByText('Alpha course', { exact: true })).toBeVisible()
+      const firstDay = day('2026-11-12')
+      const [firstBox, secondBox] = await Promise.all([
+        firstDay.boundingBox(),
+        day('2026-11-13').boundingBox(),
+      ])
+      if (!firstBox || !secondBox) throw new Error('Recorded days are hidden')
+      expect(ar ? firstBox.x > secondBox.x : firstBox.x < secondBox.x).toBe(true)
+      await firstDay.press('Enter')
+      await expect(firstDay).toHaveAttribute('aria-pressed', 'true')
+      await expect(history.getByRole('region').locator('time')).toHaveAttribute(
+        'datetime',
+        '2026-11-12',
+      )
+      await latestDay.click()
       for (const width of [1624, 1920, 2560]) {
         await page.setViewportSize({ width, height: 560 })
         await page.evaluate(() => window.scrollTo(0, 0))
@@ -540,17 +586,29 @@ test(
         if (ar) expect(notesBounds.x + notesBounds.width).toBeLessThan(attendanceBounds.x)
         else expect(notesBounds.x).toBeGreaterThan(attendanceBounds.x + attendanceBounds.width)
       }
-      const sort = history.getByRole('button', { name: ar ? 'ترتيب حسب التاريخ' : 'Sort by Date' })
-      await sort.click()
-      await expect(rows.first().locator('td').first()).toHaveText('2026-11-12')
-      await sort.click()
-      await expect(rows.first().locator('td').first()).toHaveText('2026-11-14')
-      await sort.click()
+      await expect(nextMonth).toBeDisabled()
+      await previousMonth.click()
+      await expect(recordedDates).toHaveCount(0)
+      await expect(
+        history.getByText(
+          ar ? 'لا توجد سجلات حضور في هذا الشهر' : 'No attendance records this month',
+        ),
+      ).toBeVisible()
+      await previousMonth.click()
+      await expect(day('2026-09-30')).toHaveAccessibleName(ar ? /معذور/ : /excused/i)
+      await expect(previousMonth).toBeDisabled()
+      await nextMonth.click()
+      await nextMonth.click()
+      await expect(latestDay).toHaveAttribute('aria-pressed', 'true')
       await page.setViewportSize({ width: 1624, height: 900 })
       await clickAccountAction(page, ar ? 'داكن' : 'Light')
       await overview.scrollIntoViewIfNeeded()
       await page.screenshot({
         path: `.artifacts/verification/student-detail-wide-${ar ? 'ar' : 'en'}.png`,
+      })
+      await testInfo.attach(`student-attendance-calendar-desktop-${ar ? 'ar' : 'en'}`, {
+        body: await history.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
       })
       await page.setViewportSize({ width: 894, height: 759 })
       for (const button of [edit, back, attendance, note]) {
@@ -565,6 +623,20 @@ test(
       if (ar) expect(editBounds.x + editBounds.width).toBeLessThan(titleBounds.x)
       else expect(editBounds.x).toBeGreaterThan(titleBounds.x + titleBounds.width)
       await page.setViewportSize({ width: 320, height: 844 })
+      for (const control of [previousMonth, nextMonth, latestDay]) {
+        const bounds = await control.boundingBox()
+        if (!bounds) throw new Error('Attendance calendar control is hidden')
+        expect(bounds.height).toBeGreaterThanOrEqual(44)
+        expect(bounds.x).toBeGreaterThanOrEqual(0)
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        320,
+      )
+      await testInfo.attach(`student-attendance-calendar-portrait-${ar ? 'ar' : 'en'}`, {
+        body: await history.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
+      })
       for (const control of [sessionDate, excused]) {
         const bounds = await control.boundingBox()
         if (!bounds) throw new Error('Student attendance control is hidden')
@@ -745,7 +817,7 @@ test(
       await expect(historyDisclosure).not.toHaveAttribute('open', '')
       await historyDisclosure.locator('summary').click()
       await back.scrollIntoViewIfNeeded()
-      await expect(history.locator('tbody tr')).toHaveCount(3)
+      await expect(history.locator('table button time')).toHaveCount(3)
       await expect(history.locator('thead')).toBeVisible()
       for (const width of [320, 360, 390, 430]) {
         await page.setViewportSize({ width, height: 844 })
