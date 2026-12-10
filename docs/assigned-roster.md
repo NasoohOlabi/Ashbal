@@ -30,7 +30,7 @@ Attendance shows Present divided by effective recorded sessions, rounded to one 
 
 The **Student information** card shows a saved **Father’s name** beneath the student’s name, even when the student has a unique name. The heading shares a row with the pencil and Refresh icons when those actions are available. Each has a localized accessible name and tooltip.
 
-Administrators see saved student flags below the name and group while online. The `card-printed` flag appears as **Card printed** in English and **طُبعت البطاقة** in Arabic. The card displays other flag labels as saved. Use Refresh to check for changes and the [student flags MCP tools](mcp.md#student-flags) to manage them.
+Online administrators see a **Student flags** section below **Student information**. It shows **No flags** when the student has no saved flags. The `card-printed` flag appears as **Card printed** in English and **طُبعت البطاقة** in Arabic. Other flag labels appear as saved. Use Refresh to check for changes and the [student flags MCP tools](mcp.md#student-flags) to manage them.
 
 Spreadsheet recovery respects explicit phone number formats: numeric cells with zero placeholders retain their displayed leading zeros. It does not invent country prefixes, clear an owner's changed contact value or create phone numbers where the source is blank. Keep the workbook, source mapping and repair backup private.
 

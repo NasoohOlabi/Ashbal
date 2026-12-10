@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { z } from 'zod'
 import { accountFetch } from './accountRequest'
 import { subscribeWorkspaceReconnect } from './syncStream'
 
 const studentFlagsSchema = z.object({ flags: z.array(z.string()) })
-const emptyFlags: string[] = []
 
 export function StudentFlags({
   studentId,
@@ -15,13 +14,14 @@ export function StudentFlags({
   userId: string
   ar: boolean
 }) {
-  const [flags, setFlags] = useState(emptyFlags)
+  const titleId = useId()
+  const [result, setResult] = useState<z.infer<typeof studentFlagsSchema> | null>(null)
 
   useEffect(() => {
     let request: AbortController | undefined
     const clear = () => {
       request?.abort()
-      setFlags(emptyFlags)
+      setResult(null)
     }
     async function load() {
       clear()
@@ -40,8 +40,8 @@ export function StudentFlags({
           controller.signal,
         )
         if (!response.ok) return
-        const result = studentFlagsSchema.parse(await response.json())
-        if (!controller.signal.aborted && navigator.onLine) setFlags(result.flags)
+        const data = studentFlagsSchema.parse(await response.json())
+        if (!controller.signal.aborted && navigator.onLine) setResult(data)
       } catch {
         // Keep the flags hidden until the profile can read them again.
       }
@@ -60,20 +60,28 @@ export function StudentFlags({
     }
   }, [studentId, userId])
 
-  if (!flags.length) return null
+  if (result === null) return null
   return (
-    <ul
-      className="mb-1 flex min-w-0 flex-wrap gap-1"
-      role="list"
-      aria-label={ar ? 'علامات الطالب' : 'Student flags'}
+    <section
+      className="panel student-details-flags flex flex-wrap items-center gap-x-3 gap-y-1"
+      aria-labelledby={titleId}
     >
-      {flags.map((flag) => (
-        <li key={flag} className="min-w-0 max-w-full">
-          <bdi className="table-pill whitespace-pre-wrap">
-            {flag === 'card-printed' ? (ar ? 'طُبعت البطاقة' : 'Card printed') : flag}
-          </bdi>
-        </li>
-      ))}
-    </ul>
+      <h2 id={titleId} className="text-lg font-semibold">
+        {ar ? 'علامات الطالب' : 'Student flags'}
+      </h2>
+      {result.flags.length ? (
+        <ul className="flex min-w-0 max-w-full flex-wrap gap-1" role="list">
+          {result.flags.map((flag) => (
+            <li key={flag} className="min-w-0 max-w-full">
+              <bdi className="table-pill whitespace-pre-wrap">
+                {flag === 'card-printed' ? (ar ? 'طُبعت البطاقة' : 'Card printed') : flag}
+              </bdi>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">{ar ? 'لا توجد علامات' : 'No flags'}</p>
+      )}
+    </section>
   )
 }
