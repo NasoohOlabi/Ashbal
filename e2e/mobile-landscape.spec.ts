@@ -381,6 +381,9 @@ for (const language of ['en', 'ar'] as const) {
       await touchTarget(rosterCourses)
       await rosterCourses.tap()
       await expect(rosterRow.locator('.roster-course-badge:visible')).toHaveCount(1)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
       await capture(page, testInfo, `students-courses-${language}`)
       await rosterCourses.tap()
       await groups.tap()

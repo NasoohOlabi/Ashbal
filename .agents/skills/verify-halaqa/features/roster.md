@@ -56,7 +56,7 @@ The Administrator register stacks distinctly labelled fields at phone widths. Ve
 
 Verify optional WhatsApp, location and birth year fields on create and edit, including blank clearing, reload and distinct labelled roster columns at 320/390px in both languages. Birth year is a year only.
 
-Check notebook Students and grouped/searched attendance column geometry on desktop in both languages: Group name stays compact, Student receives the remaining width, and group text is centered under its header even when the text direction differs. Check labelled mobile fields, direct actions and readable longer group names without horizontal scrolling. `expectCompactGroup` in `e2e/courses.spec.ts` measures actual rendered widths and text alignment.
+Check notebook Students and grouped/searched attendance column geometry on desktop in both languages. Group name stays compact and its text is centered under the header. In Students, Courses receives the remaining width and four short badges fit in at most two rows at 1440px. In Attendance, Student receives the remaining width. Check the course disclosure, direct actions and readable longer group names on compact screens without horizontal scrolling. `e2e/courses.spec.ts` measures rendered geometry and `e2e/mobile-landscape.spec.ts` checks the expanded disclosure at 800 × 360.
 
 The notebook Students status uses a circled check for active students and a circled minus for inactive students. Verify localized accessible image names and tooltips in English and Arabic. Desktop icons are centered in the status column. On compact screens check that the icon shares the name row and there is no standalone status row.
 

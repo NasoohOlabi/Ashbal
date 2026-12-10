@@ -4305,6 +4305,14 @@ The owner asked for a dedicated flags section on the student page. Online admini
 
 Four online and two prepared offline journeys passed, covering desktop, phone portrait and bilingual Android landscape. They exercised the heading, populated and empty states, refresh and privacy boundaries. Synthetic evidence is under `.artifacts/verification/student-flags-panel-responsive-20261210` and `.artifacts/verification/student-flags-panel-offline-20261210`. Railway rollout and live administrator rendering are pending.
 
+## 2026-12-10 17:11 Asia/Damascus (UTC+03:00) - Rebalance the Students roster columns
+
+The owner reported cramped course badges in the Arabic desktop roster. The desktop table gives Courses the remaining width, with smaller name columns, bounded phone and group columns, and compact status and action columns. Course badges flow across each row. Compact screens use the course-count disclosure.
+
+The original desktop layout broke short fixture labels across up to four lines. With the new widths, four badges fit in two rows at 1440px in English and Arabic. Twelve synthetic browser cases passed, including phone and WhatsApp alignment at 1280px, portrait course disclosure, and 800 × 360 Android landscape. The offline coverage audit checked 239 cases. Screenshots and reports are under `.artifacts/verification/roster-column-widths-verified`. The PR tracks Railway rollout. Live signed-in verification requires a synthetic production account.
+
+`bun run verify:release` passed on the roster commit with 504 online and 167 offline browser cases before integrating the calendar update from `main`. The integrated branch passed 13 focused browser cases covering the roster and student history. The report is under `.artifacts/verification/roster-column-widths-integration`.
+
 ## 2026-12-10 17:15 Asia/Damascus (UTC+03:00) - Scroll past the first attendance result in offline CI
 
 The Arabic phone case in PR #166 stopped at the scroll setup. The Linux browser trace showed that a fixed 900-pixel scroll left part of the target row in the viewport. The check now scrolls to the last row before editing or clearing search and still verifies that the first result comes back into view.
@@ -4315,6 +4323,14 @@ All 12 repeated offline search checks passed in English and Arabic on desktop an
 
 After PR #169 merged, preserved both student profile changes and their documentation. The Android landscape journey now captures the flags section and exercises calendar navigation in the same profile. Four online and two prepared offline journeys passed. Synthetic reports are under `.artifacts/verification/student-flags-panel-calendar-20261210` and `.artifacts/verification/student-flags-panel-calendar-offline-20261210`.
 
+## 2026-12-10 17:44 Asia/Damascus (UTC+03:00) - Sync the roster fix with the flags panel
+
+PR #170 conflicted with the flags panel update in the work log. Preserved both entries. Fourteen focused Chromium cases passed on the integrated branch, covering roster widths and student profiles on desktop, phone portrait and bilingual Android landscape. Synthetic evidence is under `.artifacts/verification/roster-column-widths-flags-integration`. Required CI and Railway rollout are pending.
+
 ## 2026-12-10 17:51 Asia/Damascus (UTC+03:00) - Integrate keyboard search with the flags section
 
 Required CI and `bun run verify:release` passed on keyboard-search commit `2402689`. The local release run passed 504 online and 167 prepared offline browser cases. PR #168 merged while the release suite ran. The integration keeps both user journeys and the existing search implementation. Rechecked the affected browser journeys and repository checks on the combined branch. Railway rollout and the deployed search check are tracked in PR #166.
+
+## 2026-12-10 18:06 Asia/Damascus (UTC+03:00) - Sync the roster fix with keyboard search
+
+Integrated PR #166 into the roster branch and kept both sets of work-log entries. Twenty focused Chromium cases passed on the combined branch, including roster widths, keyboard search and the shared-search offline retry journey. Synthetic evidence is under `.artifacts/verification/roster-column-widths-search-integration`. Required CI and Railway rollout are pending.

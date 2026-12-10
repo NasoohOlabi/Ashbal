@@ -553,11 +553,43 @@
 .roster-group-column {
   width: 7rem;
 }
+.role-table-scroll:has(> .roster-students-table) {
+  container-type: inline-size;
+}
 .roster-students-table {
   min-width: 0;
 }
+.roster-students-table thead th:first-child {
+  padding-inline: 0.5rem;
+}
+.roster-name-column {
+  width: 11%;
+}
+.roster-phone-column {
+  width: min(21cqw, 12.5rem);
+}
+.roster-summary-column {
+  width: 12%;
+}
+.roster-students-table .roster-group-column {
+  width: clamp(5.5rem, 11cqw, 7rem);
+}
+.roster-students-table .roster-actions-column {
+  width: calc(44px + 1.6rem);
+}
+/* Give the remaining space to the course badges. */
 .roster-courses-column {
-  width: 35%;
+  width: auto;
+}
+.roster-courses-desktop {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem;
+}
+.roster-courses-desktop .roster-course-badge {
+  margin: 0;
+  font-size: 0.875rem;
 }
 .roster-courses-mobile {
   display: none;
@@ -586,7 +618,7 @@
   }
 }
 .roster-active-column {
-  width: 6%;
+  width: 4.5rem;
 }
 .roster-attendance-column {
   width: calc(98px + 1.6rem);
@@ -874,9 +906,6 @@
   }
 }
 
-.roster-phone-column {
-  width: 21%;
-}
 .student-details {
   --student-divider: #e8e4d4;
   container-type: inline-size;
@@ -1231,24 +1260,6 @@ button.student-calendar-day {
     grid-row: 1 / span 2;
   }
 }
-.roster-name-column {
-  width: 19%;
-}
-.roster-summary-column {
-  width: 11%;
-}
-.roster-students-table .roster-courses-column {
-  width: auto;
-}
-.roster-students-table .roster-actions-column {
-  width: calc(44px + 1.6rem);
-}
-@media (max-width: 75rem) {
-  .roster-name-column {
-    width: 15%;
-  }
-}
-
 .workspace-course-name {
   color: white;
   font-size: 20px;
