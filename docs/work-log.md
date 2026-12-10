@@ -4290,3 +4290,9 @@ PR #165 surfaced a shared-tab test that expected the same underline color for Po
 The owner asked for `[lum` to find `جمعة` in Attendance. Ranked student search now retries unmatched English keystrokes as Arabic (101) letters. The input keeps the original query. Direct text matches take priority, and phone lookups stay literal.
 
 Eight focused unit tests, ten synthetic browser cases and the offline coverage audit passed. The browser cases cover Attendance and Students on desktop and phone portrait, plus Attendance at 800 × 360 in both languages. Reports and synthetic screenshots are under `.artifacts/verification/arabic-keyboard-search-20261210`. This run simulated keyboard input and used synthetic accounts. The PR records release checks and Railway verification.
+
+## 2026-12-10 17:15 Asia/Damascus (UTC+03:00) - Scroll past the first attendance result in offline CI
+
+The Arabic phone case in PR #166 stopped at the scroll setup. The Linux browser trace showed that a fixed 900-pixel scroll left part of the target row in the viewport. The check now scrolls to the last row before editing or clearing search and still verifies that the first result comes back into view.
+
+All 12 repeated offline search checks passed in English and Arabic on desktop and phone Chromium for Windows. Local reports are under `.artifacts/verification/arabic-keyboard-search-ci-166`. PR #166 tracks Linux confirmation.
