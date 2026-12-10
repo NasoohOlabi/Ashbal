@@ -7,6 +7,7 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const qrPayload = `ABQ1.${'A'.repeat(22)}`
 const alternateQrPayload = `ABQ1.${'B'.repeat(21)}A`
+const autoApprovalQrPayload = `ABQ1.${'C'.repeat(21)}A`
 const sessionId = 'synthetic-qr-session'
 // It is December 3 in the browser and already December 4 in Damascus.
 const stationTime = new Date('2026-12-03T22:30:00.000Z')
@@ -27,6 +28,7 @@ const stationCreationSchema = z.object({
 const stationActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('rename'), name: z.string() }),
   z.object({ action: z.literal('set_enabled'), enabled: z.boolean(), date: z.string().optional() }),
+  z.object({ action: z.literal('set_auto_approve'), autoApprove: z.boolean() }),
   z.object({ action: z.literal('new_code') }),
   z.object({ action: z.literal('get_link') }),
   z.object({ action: z.literal('rotate_link') }),
@@ -49,6 +51,7 @@ type MountedStation = {
   sessionId: string
   name: string
   enabled: boolean
+  autoApprove: boolean
   paired: boolean
   ended: boolean
   expiresAt: string
@@ -70,16 +73,26 @@ type StationActivity = {
     | 'disabled'
     | 'pending'
     | 'approved'
+    | 'saved'
     | 'rejected'
     | 'link_rotated'
     | 'deleted'
+  autoApproved?: true
   studentName: string | null
 }
 
 type PendingAttendance = Pick<StationActivity, 'id' | 'at' | 'date'> & { studentName: string }
 
-function stationSummary({ sessionId, name, enabled, paired, ended, expiresAt }: MountedStation) {
-  return { sessionId, name, enabled, paired, ended, expiresAt }
+function stationSummary({
+  sessionId,
+  name,
+  enabled,
+  autoApprove,
+  paired,
+  ended,
+  expiresAt,
+}: MountedStation) {
+  return { sessionId, name, enabled, autoApprove, paired, ended, expiresAt }
 }
 
 function stationPairingId({ sessionId, deviceRevision }: MountedStation) {
@@ -95,7 +108,7 @@ function mockMountedStations({ interruptFirstScan = false } = {}) {
   let scanOutcome: ScanOutcome = 'submitted'
   const lastAccepted = new Map<
     MountedStation,
-    { scan: z.infer<typeof mountedScanSchema>; outcome: ScanOutcome }
+    { scan: z.infer<typeof mountedScanSchema>; outcome: ScanOutcome | 'saved' }
   >()
   let scanFailure: 'unavailable' | 'lost-response' | null = interruptFirstScan
     ? 'unavailable'
@@ -108,7 +121,7 @@ function mockMountedStations({ interruptFirstScan = false } = {}) {
     kind: StationActivity['kind'],
     studentName: string | null = null,
   ) {
-    const entry = {
+    const entry: StationActivity = {
       id: String(++latestActivityId),
       at: new Date(stationTime.getTime() + latestActivityId * 60_000).toISOString(),
       date: stationStatus.date,
@@ -150,6 +163,7 @@ function mockMountedStations({ interruptFirstScan = false } = {}) {
             sessionId: `${sessionId}-${number}`,
             name: name ?? `Station ${stations.length + 1}`,
             enabled: true,
+            autoApprove: false,
             paired: false,
             ended: false,
             expiresAt: stationStatus.expiresAt,
@@ -181,6 +195,7 @@ function mockMountedStations({ interruptFirstScan = false } = {}) {
           station.enabled = action.enabled
           record(station, action.enabled ? 'enabled' : 'disabled')
         }
+        if (action.action === 'set_auto_approve') station.autoApprove = action.autoApprove
         if (action.action === 'rotate_link') {
           station.magicCode = newMagicCode()
           station.deviceRevision += 1
@@ -328,20 +343,27 @@ function mockMountedStations({ interruptFirstScan = false } = {}) {
           expect(scan).toEqual(previous.scan)
           return route.fulfill({ json: { outcome: previous.outcome } })
         }
-        expect([qrPayload, alternateQrPayload]).toContain(qr)
+        const studentName = {
+          [qrPayload]: 'Omar',
+          [alternateQrPayload]: 'Amal',
+          [autoApprovalQrPayload]: 'Bilal',
+        }[qr]
+        if (!studentName) throw new Error('Unexpected synthetic QR payload')
         expect(sequence).toBe(station.nextSequence)
         if (scanFailure === 'unavailable') {
           scanFailure = 'lost-response'
           return route.fulfill({ status: 503, json: {} })
         }
         station.nextSequence += 1
-        if (scanOutcome === 'submitted') submit(station, qr === qrPayload ? 'Omar' : 'Amal')
-        lastAccepted.set(station, { scan, outcome: scanOutcome })
+        const outcome = scanOutcome === 'submitted' && station.autoApprove ? 'saved' : scanOutcome
+        if (outcome === 'submitted') submit(station, studentName)
+        if (outcome === 'saved') record(station, 'saved', studentName).autoApproved = true
+        lastAccepted.set(station, { scan, outcome })
         if (scanFailure === 'lost-response') {
           scanFailure = null
           return route.abort('failed')
         }
-        return route.fulfill({ json: { outcome: scanOutcome } })
+        return route.fulfill({ json: { outcome } })
       })
       return attempts
     },
@@ -355,7 +377,7 @@ function syntheticQrPattern(text: string) {
 
 async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing') {
   await page.addInitScript(
-    ({ pattern, alternate, vibrate }) => {
+    ({ pattern, alternate, autoApproval, vibrate }) => {
       const pulses: string[] = []
       const originalStart = OscillatorNode.prototype.start
       OscillatorNode.prototype.start = function (...args) {
@@ -394,7 +416,8 @@ async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing')
             context.fillStyle = '#ffffff'
             context.fillRect(0, 0, canvas.width, canvas.height)
             const frame = document.body.dataset.qrFrame
-            const card = frame === 'alternate' ? alternate : pattern
+            const card =
+              frame === 'alternate' ? alternate : frame === 'auto' ? autoApproval : pattern
             if (frame !== 'clear') {
               context.fillStyle = '#000000'
               for (let row = 0; row < card.size; row += 1) {
@@ -420,6 +443,7 @@ async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing')
     {
       pattern: syntheticQrPattern(qrPayload),
       alternate: syntheticQrPattern(alternateQrPayload),
+      autoApproval: syntheticQrPattern(autoApprovalQrPayload),
       vibrate,
     },
   )
@@ -893,10 +917,14 @@ for (const language of ['en', 'ar']) {
       const linkButton = firstRow.getByRole('button', { name: linkLabel, exact: true })
       const activityLabel = ar ? 'نشاط المحطة' : 'Station activity'
       const activityButton = firstRow.getByRole('button', { name: activityLabel, exact: true })
+      const autoApproveLabel = ar ? 'اعتماد المسح تلقائيًا' : 'Auto-approve scans'
+      const autoApprove = (row: Locator) =>
+        row.getByRole('switch', { name: autoApproveLabel, exact: true })
       for (const [control, name] of [
         [deleteStation, deleteLabel],
         [linkButton, linkLabel],
         [activityButton, activityLabel],
+        [autoApprove(firstRow), autoApproveLabel],
       ] as const) {
         await expect(control).toHaveAttribute('title', name)
         const bounds = await control.boundingBox()
@@ -1097,12 +1125,36 @@ for (const language of ['en', 'ar']) {
         await expect(video).toHaveClass('qr-camera-mirrored')
         await stopCamera.click()
 
+        await page.bringToFront()
+        await expect(autoApprove(firstRow)).not.toBeChecked()
+        await autoApprove(firstRow).click()
+        await expect(autoApprove(firstRow)).toBeChecked()
+        await expect(autoApprove(secondRow)).not.toBeChecked()
+        mounted.setScanOutcome('submitted')
+        await station.bringToFront()
+        await station.locator('body').evaluate((body) => {
+          body.dataset.qrFrame = 'auto'
+        })
+        const saved = station.waitForResponse('**/attendance-station/scan')
+        await startCamera.click()
+        expect(await (await saved).json()).toEqual({ outcome: 'saved' })
+        await expect(feedback).toHaveClass(/accepted/)
+        await expect(feedback.locator('.lucide-check')).toBeVisible()
+        await expect(station.getByRole('status')).toContainText(
+          ar ? 'تم تسجيل الحضور' : 'Present saved',
+        )
+        await expect(station.getByText('Bilal', { exact: true })).toHaveCount(0)
+        await expect(station.locator('body')).toHaveAttribute('data-qr-sounds', '3')
+        await captureStation(station, 'auto-approved')
+        await stopCamera.click()
+
         const enabled = (row: Locator) =>
           row.getByRole('switch', { name: ar ? 'تشغيل المحطة' : 'Station enabled', exact: true })
         const paused = (device: Page) =>
           device.getByText(ar ? 'المحطة متوقفة مؤقتًا' : 'Station paused', { exact: true })
         await page.bringToFront()
         await openStations()
+        await expect(autoApprove(firstRow)).toBeChecked()
         await linkButton.click()
         expect(await decodeDisplayedQr(page, stationLinkQr)).toBe(magicLink)
         await page.locator('body').evaluate((body) => {
@@ -1120,6 +1172,7 @@ for (const language of ['en', 'ar']) {
         await expect(enabled(secondRow)).toBeChecked()
         await enabled(firstRow).click()
         await expect(enabled(firstRow)).not.toBeChecked()
+        await expect(autoApprove(firstRow)).toBeChecked()
         await expect(enabled(secondRow)).toBeChecked()
         await expect.poll(() => first.enabled).toBe(false)
 
@@ -1140,6 +1193,7 @@ for (const language of ['en', 'ar']) {
         await page.bringToFront()
         await enabled(firstRow).click()
         await expect(enabled(firstRow)).toBeChecked()
+        await expect(autoApprove(firstRow)).toBeChecked()
         await expect.poll(() => first.enabled).toBe(true)
         await replacement.bringToFront()
         await replacement.clock.fastForward(15000)
@@ -1149,20 +1203,26 @@ for (const language of ['en', 'ar']) {
         await page.bringToFront()
         const reviewLabel = ar ? 'مراجعة الحضور' : 'Review attendance'
         await firstRow.getByRole('button', { name: reviewLabel, exact: true }).click()
-        await expect(
-          page.getByRole('dialog', { name: reviewLabel }).getByText('Omar', { exact: true }),
-        ).toBeVisible()
+        const review = page.getByRole('dialog', { name: reviewLabel })
+        const pending = review.getByRole('listitem').filter({ hasText: 'Omar' })
+        await expect(pending).toBeVisible()
+        await expect(review.getByText('Bilal', { exact: true })).toHaveCount(0)
+        await pending.getByRole('button', { name: ar ? 'موافقة' : 'Approve', exact: true }).click()
+        await expect(review.getByRole('listitem')).toHaveCount(0)
+        expect(first.pending).toEqual([])
         await page.keyboard.press('Escape')
         await activityButton.click()
         const activity = page.getByRole('dialog')
-        await expect(activity.getByText('Omar', { exact: true })).toHaveCount(0)
+        await expect(activity.getByText('Omar', { exact: true })).toBeVisible()
         const older = activity.getByRole('button', {
           name: ar ? 'نشاط أقدم' : 'Older activity',
           exact: true,
         })
-        await older.click()
-        await older.click()
-        await expect(activity.getByText('Omar', { exact: true })).toBeVisible()
+        for (let shown = 2; shown < first.activity.length; shown += 2) await older.click()
+        const automaticActivity = activity.getByRole('listitem').filter({
+          hasText: ar ? 'تم اعتماد الحضور تلقائيًا' : 'Attendance auto-approved',
+        })
+        await expect(automaticActivity.getByText('Bilal', { exact: true })).toBeVisible()
         const activityTimes = activity.locator('time')
         await expect(activityTimes).toHaveCount(first.activity.length)
         const timestamps = await activityTimes.evaluateAll((times) =>
@@ -1207,10 +1267,16 @@ for (const language of ['en', 'ar']) {
         await connect(replacement, newLink, first, replacementAttempts)
 
         await page.bringToFront()
+        await expect(autoApprove(firstRow)).toBeChecked()
+        await autoApprove(firstRow).click()
+        await expect(autoApprove(firstRow)).not.toBeChecked()
+        await openStations()
+        await expect(autoApprove(firstRow)).not.toBeChecked()
         await deleteStation.click()
         await expect(secondRow).toBeHidden()
         await expect(enabled(firstRow)).toBeChecked()
         await page.getByText(ar ? 'المحطات المحذوفة' : 'Archived stations', { exact: true }).click()
+        await expect(autoApprove(secondRow)).toHaveCount(0)
         await secondRow.getByRole('button', { name: activityLabel, exact: true }).click()
         await expect(page.getByRole('dialog').getByText(secondName, { exact: true })).toBeVisible()
         await expect(

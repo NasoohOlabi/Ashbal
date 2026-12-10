@@ -81,8 +81,17 @@ struct CompetitionQuery {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum StationAction {
-    Rename { name: String },
-    SetEnabled { enabled: bool, date: Option<String> },
+    Rename {
+        name: String,
+    },
+    SetEnabled {
+        enabled: bool,
+        date: Option<String>,
+    },
+    SetAutoApprove {
+        #[serde(rename = "autoApprove")]
+        auto_approve: bool,
+    },
     NewCode,
     GetLink,
     RotateLink,
@@ -103,7 +112,7 @@ const PARENT_ALIVE: &str = r#"EXISTS (
 const ACTIVE_WINDOW: &str = "NOT q.ended AND q.expires_at>clock_timestamp() AND c.open
     AND (q.mode='handheld' OR q.session_date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date)";
 const STATION_PROJECTION: &str = r#"q.id::text AS session_id, q.station_name, q.enabled AS switched_on,
-    q.ended, q.cookie_hash IS NOT NULL AS paired, q.session_date::text AS date,
+    q.ended, q.auto_approve, q.cookie_hash IS NOT NULL AS paired, q.session_date::text AS date,
     to_char(q.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiry"#;
 const SESSION_PROJECTION: &str = r#"q.mode, q.owner_id, q.auth_session_id, q.course_id::text AS course,
     q.last_student_id::text AS last_student, q.last_sequence, q.last_digest, q.last_outcome,
@@ -333,6 +342,7 @@ fn station_summary(row: &Row, selected_date: Option<&str>) -> Value {
         "sessionId": row.get::<_, String>("session_id"),
         "name": row.get::<_, String>("station_name"),
         "enabled": enabled(row) && for_date,
+        "autoApprove": row.get::<_, bool>("auto_approve"),
         "ended": row.get::<_, bool>("ended"),
         "paired": row.get::<_, bool>("paired"),
         "expiresAt": row.get::<_, String>("expiry"),
@@ -357,6 +367,7 @@ fn status(row: &Row, station_cookie_digest: Option<&str>) -> Value {
         value["enabled"] = json!(enabled(row));
         if station_cookie_digest.is_none() {
             value["ended"] = json!(row.get::<_, bool>("ended"));
+            value["autoApprove"] = json!(row.get::<_, bool>("auto_approve"));
         }
     }
     value
@@ -746,7 +757,7 @@ async fn course_competition(
               count(*) FILTER (WHERE a.session_date=day.today-1) AS yesterday,
               count(a.sequence) AS total
             FROM course JOIN qr_scan_sessions q ON q.course_id=course.id CROSS JOIN day
-            LEFT JOIN qr_station_activity a ON a.station_id=q.id AND a.kind='approved'
+            LEFT JOIN qr_station_activity a ON a.station_id=q.id AND (a.kind='approved' OR a.auto_approved)
             WHERE q.mode='mounted'
             GROUP BY q.id, q.station_name, q.ended
             HAVING NOT q.ended OR count(a.sequence) > 0
@@ -804,8 +815,9 @@ async fn record_activity(
     student_id: Option<&str>,
 ) -> Result<(), StatusCode> {
     tx.execute(
-        "INSERT INTO qr_station_activity(station_id,session_date,kind,student_id)
-         VALUES ($1::text::uuid,$2::text::date,$3,$4::text::uuid)",
+        "INSERT INTO qr_station_activity(station_id,session_date,kind,student_id,auto_approved)
+         VALUES ($1::text::uuid,$2::text::date,
+           CASE WHEN $3='auto_approved' THEN 'saved' ELSE $3 END,$4::text::uuid,$3='auto_approved')",
         &[&id, &date, &kind, &student_id],
     )
     .await
@@ -833,7 +845,7 @@ async fn station_activity(
             }
             let rows = tx
                 .query(
-                    r#"SELECT a.sequence::text AS id, a.session_date::text AS date, a.kind,
+                    r#"SELECT a.sequence::text AS id, a.session_date::text AS date, a.kind, a.auto_approved,
                         to_char(a.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
                         s.name, public.ashbal_student_name_qualifier(
                           s.id,s.name,s.first_name,s.last_name,s.father_name,s.birth_year
@@ -852,13 +864,17 @@ async fn station_activity(
                     let name = row.get::<_, Option<String>>("name").map(|name| {
                         crate::staff_reads::student_display_name(name, row.get("qualifier"))
                     });
-                    json!({
+                    let mut entry = json!({
                         "id":row.get::<_, String>("id"),
                         "at":row.get::<_, String>("at"),
                         "date":row.get::<_, String>("date"),
                         "kind":row.get::<_, String>("kind"),
                         "studentName":name,
-                    })
+                    });
+                    if row.get::<_, bool>("auto_approved") {
+                        entry["autoApproved"] = json!(true);
+                    }
+                    entry
                 })
                 .collect();
             let next_before = (rows.len() > ACTIVITY_PAGE_SIZE)
@@ -929,6 +945,14 @@ async fn update_station_session(state: &QrState, id: String, req: Request) -> Re
                 .map_err(unavailable)?;
                 record_activity(&tx, &id, row.get("date"), "disabled", None).await?;
             }
+        }
+        StationAction::SetAutoApprove { auto_approve } => {
+            tx.execute(
+                "UPDATE qr_scan_sessions SET auto_approve=$2 WHERE id=$1::text::uuid",
+                &[&id, &auto_approve],
+            )
+            .await
+            .map_err(unavailable)?;
         }
         StationAction::NewCode => {
             if row.get::<_, bool>("paired") || !enabled(&row) {
@@ -1199,7 +1223,7 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
             )
         }
     } else if input.sequence == last + 1 {
-        let mode = if key.mounted() {
+        let mode = if key.mounted() && !row.get::<_, bool>("auto_approve") {
             qr_scan::ScanMode::Submit
         } else {
             qr_scan::ScanMode::Record
@@ -1221,14 +1245,11 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
             )
             .await?;
         } else if key.mounted() {
-            record_activity(
-                &tx,
-                &id,
-                &date,
-                result.outcome,
-                result.student_id.as_deref(),
-            )
-            .await?;
+            let kind = match result.outcome {
+                "saved" => "auto_approved",
+                outcome => outcome,
+            };
+            record_activity(&tx, &id, &date, kind, result.student_id.as_deref()).await?;
         }
         (
             result.outcome.to_owned(),

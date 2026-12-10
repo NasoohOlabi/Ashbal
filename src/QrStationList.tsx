@@ -24,6 +24,7 @@ const stationSchema = z.object({
   sessionId: z.string(),
   name: z.string(),
   enabled: z.boolean(),
+  autoApprove: z.boolean(),
   paired: z.boolean(),
   expiresAt: z.string(),
   ended: z.boolean().default(false),
@@ -46,6 +47,7 @@ const stationActionSchema = z.discriminatedUnion('action', [
     enabled: z.boolean(),
     date: z.iso.date().optional(),
   }),
+  z.object({ action: z.literal('set_auto_approve'), autoApprove: z.boolean() }),
   z.object({ action: z.literal('new_code') }),
 ])
 
@@ -64,6 +66,10 @@ const damascusDay = new Intl.DateTimeFormat('sv-SE', {
   month: '2-digit',
   day: '2-digit',
 })
+const switchClass =
+  'group inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg data-disabled:cursor-wait data-disabled:opacity-50'
+const switchTrack =
+  'flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-[#868169] p-0.5 group-data-checked:justify-end group-data-checked:bg-[#625d30]'
 
 function readSetup(data: unknown): Station {
   const { pairingCode, pairingExpiresAt, magicCode, ...station } = setupSchema.parse(data)
@@ -125,6 +131,7 @@ function StationRow({
   const saveLabel = ar ? 'حفظ الاسم' : 'Save name'
   const cancelLabel = ar ? 'إلغاء' : 'Cancel'
   const switchLabel = ar ? 'تشغيل المحطة' : 'Station enabled'
+  const autoApproveLabel = ar ? 'اعتماد المسح تلقائيًا' : 'Auto-approve scans'
   const setupLabel = ar ? 'رمز إعداد جديد' : 'New setup QR'
   const deleteLabel = ar ? 'حذف المحطة' : 'Delete station'
   const dialogProps = { stationId: station.sessionId, name: station.name, ar, userId }
@@ -162,7 +169,7 @@ function StationRow({
           <StationReview {...dialogProps} />
           <Switch.Root
             checked={station.enabled}
-            className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg data-disabled:cursor-wait data-disabled:opacity-50"
+            className={switchClass}
             aria-label={switchLabel}
             title={switchLabel}
             disabled={busy || !currentDate}
@@ -170,9 +177,7 @@ function StationRow({
               void update({ action: 'set_enabled', enabled, ...(enabled ? { date } : {}) })
             }
           >
-            <span
-              className={`flex h-5 w-9 items-center rounded-full p-0.5 ${station.enabled ? 'justify-end bg-[#625d30]' : 'justify-start bg-[#868169]'}`}
-            >
+            <span className={switchTrack}>
               <Switch.Thumb className="size-4 rounded-full bg-white" />
             </span>
           </Switch.Root>
@@ -208,6 +213,21 @@ function StationRow({
             <Trash2 size={18} aria-hidden="true" />
           </Button>
         </div>
+        <Switch.Root
+          checked={station.autoApprove}
+          className={`${switchClass} max-w-full gap-2 text-start text-sm`}
+          aria-label={autoApproveLabel}
+          title={autoApproveLabel}
+          disabled={busy}
+          onCheckedChange={(autoApprove) =>
+            void update({ action: 'set_auto_approve', autoApprove })
+          }
+        >
+          <span className={switchTrack}>
+            <Switch.Thumb className="size-4 rounded-full bg-white" />
+          </span>
+          <span>{autoApproveLabel}</span>
+        </Switch.Root>
       </div>
       {editing !== null && (
         <form
@@ -385,13 +405,18 @@ export function QrStationList({
           input.kind === 'add' || input.action.action === 'new_code'
             ? readSetup(data)
             : stationSchema.parse(data)
+        const autoApproveChanged =
+          input.kind === 'update' && input.action.action === 'set_auto_approve'
         setStations((current) => {
           const previous = current ?? []
           if (!previous.some(({ sessionId }) => sessionId === station.sessionId))
             return [station, ...previous]
-          return previous.map((entry) =>
-            entry.sessionId === station.sessionId ? keepSetup(station, entry) : entry,
-          )
+          return previous.map((entry) => {
+            if (entry.sessionId !== station.sessionId) return entry
+            return autoApproveChanged
+              ? { ...entry, autoApprove: station.autoApprove }
+              : keepSetup(station, entry)
+          })
         })
       }
       setRefreshTick((tick) => tick + 1)

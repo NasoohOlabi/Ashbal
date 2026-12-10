@@ -658,8 +658,9 @@ parity(
 
       const qr = `ABQ1.${randomBytes(16).toString('base64url')}`
       await pool.query('UPDATE students SET qr_token = $2 WHERE id = $1', [studentId, qr])
-      const qrSessions = `${rust.origin}/api/attendance/qr/sessions`
-      const postQr = (url: string, body: object, principal = teacher) =>
+      const rustOrigin = rust.origin
+      const qrSessions = `${rustOrigin}/api/attendance/qr/sessions`
+      const postQr = (url: string, body: object, principal: Record<string, string> = teacher) =>
         fetch(url, {
           method: 'POST',
           headers: { ...principal, 'Content-Type': 'application/json' },
@@ -672,6 +673,8 @@ parity(
       })
       expect(started.status).toBe(200)
       const { sessionId } = z.object({ sessionId: z.uuid() }).parse(await started.json())
+      const trustOn = { action: 'set_auto_approve', autoApprove: true }
+      expect((await postQr(`${qrSessions}/${sessionId}/station`, trustOn)).status).toBe(403)
       for (const _ of [1, 2]) {
         const scan = await postQr(`${qrSessions}/${sessionId}/scan`, { sequence: 1, qr })
         expect(scan.status).toBe(200)
@@ -694,6 +697,7 @@ parity(
         sessionId: z.uuid(),
         name: z.string().min(1),
         enabled: z.boolean(),
+        autoApprove: z.boolean(),
         paired: z.boolean(),
         pairingCode: z.string().length(10),
         magicCode: z.base64url().length(43),
@@ -709,6 +713,7 @@ parity(
       }
       const [gate, hall] = await Promise.all([createStation(), createStation()])
       expect(gate.sessionId).not.toBe(hall.sessionId)
+      expect([gate.autoApprove, hall.autoApprove]).toEqual([false, false])
       const competitionUrl = `${rust.origin}/api/attendance/qr/competition?courseId=${publicCourseId}`
       const competitionStationSchema = z.strictObject({
         name: z.string(),
@@ -818,13 +823,19 @@ parity(
       expect(stationRows.parse(await listed.json()).stations).toEqual(
         expect.arrayContaining(
           [gate, hall].map(({ sessionId, name }) =>
-            expect.objectContaining({ sessionId, name, enabled: true, paired: false }),
+            expect.objectContaining({
+              sessionId,
+              name,
+              enabled: true,
+              paired: false,
+              autoApprove: false,
+            }),
           ),
         ),
       )
       const otherList = await fetch(stationList, { headers: admin })
       expect(await otherList.json()).toEqual({ stations: [] })
-      const updateGate = (action: object, principal = teacher) =>
+      const updateGate = (action: object, principal: Record<string, string> = teacher) =>
         postQr(`${qrSessions}/${gate.sessionId}/station`, action, principal)
       const gateName = 'الباب الرئيسي'
       const renamed = await updateGate({ action: 'rename', name: gateName })
@@ -856,6 +867,11 @@ parity(
       }
       const { cookie: gateCookie, pairingId: gatePairing } = await connectStation(gate.pairingCode)
       const { cookie: hallCookie, pairingId: hallPairing } = await connectStation(hall.pairingCode)
+      expect((await updateGate(trustOn, admin)).status).toBe(403)
+      expect((await updateGate(trustOn, { cookie: gateCookie, origin })).status).toBe(401)
+      expect((await updateGate({ action: 'set_auto_approve', autoApprove: 'true' })).status).toBe(
+        400,
+      )
       expect(gatePairing).not.toBe(hallPairing)
       expect((await pairStation(gate.pairingCode)).status).toBe(410)
       expect((await updateGate({ action: 'set_enabled', enabled: false })).status).toBe(200)
@@ -1089,6 +1105,12 @@ parity(
       expect(gateLink.headers.get('cache-control')).toBe('no-store')
       expect(await gateLink.json()).toMatchObject({ magicCode: gate.magicCode })
       expect((await updateGate({ action: 'get_link' }, admin)).status).toBe(403)
+      const trustGate = await updateGate(trustOn)
+      expect(trustGate.status).toBe(200)
+      expect(await trustGate.json()).toMatchObject({ enabled: true, autoApprove: true })
+      const pausedGate = await updateGate({ action: 'set_enabled', enabled: false })
+      expect(pausedGate.status).toBe(200)
+      expect(await pausedGate.json()).toMatchObject({ enabled: false, autoApprove: true })
 
       // Simulate yesterday's activation expiring without changing the saved station link.
       const previousDate = '2000-01-01'
@@ -1100,7 +1122,8 @@ parity(
       const inactiveList = await fetch(stationList, { headers: nextSignIn })
       expect(await inactiveList.json()).toMatchObject({
         stations: expect.arrayContaining([
-          expect.objectContaining({ sessionId: gate.sessionId, enabled: false }),
+          expect.objectContaining({ sessionId: gate.sessionId, enabled: false, autoApprove: true }),
+          expect.objectContaining({ sessionId: hall.sessionId, autoApprove: false }),
         ]),
       })
       const { cookie: firstLinkCookie, pairingId: firstLinkPairing } = await connectStation(
@@ -1124,11 +1147,16 @@ parity(
       expect(sameDevice.headers.getSetCookie()).toEqual([])
       expect(pairing.parse(await sameDevice.json()).pairingId).toBe(secondLinkPairing)
       const recoveredLink = await updateGate({ action: 'get_link' }, nextSignIn)
-      expect(await recoveredLink.json()).toMatchObject({ magicCode: gate.magicCode })
-      expect(
-        (await updateGate({ action: 'set_enabled', enabled: true, date: today }, nextSignIn))
-          .status,
-      ).toBe(200)
+      expect(await recoveredLink.json()).toMatchObject({
+        magicCode: gate.magicCode,
+        autoApprove: true,
+      })
+      const resumedGate = await updateGate(
+        { action: 'set_enabled', enabled: true, date: today },
+        nextSignIn,
+      )
+      expect(resumedGate.status).toBe(200)
+      expect(await resumedGate.json()).toMatchObject({ enabled: true, autoApprove: true })
       expect((await scanStation(firstLinkCookie, 2, today, qr, firstLinkPairing)).status).toBe(410)
       expect((await scanStation(secondLinkCookie, 2, today, qr, firstLinkPairing)).status).toBe(409)
       expect(
@@ -1149,10 +1177,11 @@ parity(
 
       const rotated = await updateGate({ action: 'rotate_link' }, nextSignIn)
       expect(rotated.status).toBe(200)
-      const { magicCode: replacementLink } = stationSchema
-        .pick({ magicCode: true })
+      const { magicCode: replacementLink, autoApprove: rotatedTrust } = stationSchema
+        .pick({ magicCode: true, autoApprove: true })
         .parse(await rotated.json())
       expect(replacementLink).not.toBe(gate.magicCode)
+      expect(rotatedTrust).toBe(true)
       expect((await linkStatus(secondLinkCookie)).status).toBe(410)
       expect((await pairStation(gate.magicCode)).status).toBe(410)
       const { cookie: replacementCookie } = await connectStation(replacementLink)
@@ -1185,6 +1214,7 @@ parity(
             date: z.iso.date(),
             kind: z.string(),
             studentName: z.string().nullable(),
+            autoApproved: z.literal(true).optional(),
           }),
         ),
         nextBefore: z.string().nullable(),
@@ -1213,22 +1243,25 @@ parity(
       ])
       const archivedQueue = await readReview(gate.sessionId, nextSignIn)
       expect(archivedQueue.pendingCount).toBe(1)
-      const manualAbsence = await postQr(
-        `${rust.origin}/api/events`,
-        {
-          events: [
-            {
-              id: uuid(),
-              actor: 'Synthetic teacher',
-              clientTime: new Date().toISOString(),
-              receivedAt: '',
-              payload: { ...mark('absent', publicEnrollmentId), date: today },
-            },
-          ],
-        },
-        nextSignIn,
-      )
-      expect(manualAbsence.status).toBe(200)
+      const recordManualAbsence = async () => {
+        const response = await postQr(
+          `${rustOrigin}/api/events`,
+          {
+            events: [
+              {
+                id: uuid(),
+                actor: 'Synthetic teacher',
+                clientTime: new Date().toISOString(),
+                receivedAt: '',
+                payload: { ...mark('absent', publicEnrollmentId), date: today },
+              },
+            ],
+          },
+          nextSignIn,
+        )
+        expect(response.status).toBe(200)
+      }
+      await recordManualAbsence()
       const beforeApproval = await attendanceDates([today])
       expect(beforeApproval.map(({ status }) => status).sort()).toEqual(['absent', 'present'])
       expect(
@@ -1319,6 +1352,91 @@ parity(
         "DELETE FROM events WHERE enrollment_id=$1 AND payload->>'date'=ANY($2::text[])",
         [publicEnrollmentId, [today, ...bulkDates]],
       )
+
+      await pool.query(
+        "INSERT INTO qr_station_activity(station_id,session_date,kind,student_id) VALUES ($1,$2,'saved',$3)",
+        [hall.sessionId, today, studentId],
+      )
+      await expectProgress(hallCookie, hall.sessionId, await readCompetition(nextSignIn), {
+        today: 2,
+        yesterday: 1,
+        rank: 1,
+        rankedStations: 3,
+      })
+      const readHallScan = async (sequence: number) => {
+        const response = await scanStation(hallCookie, sequence, today, qr, hallPairing)
+        expect(response.status).toBe(200)
+        return response.json()
+      }
+      const setHallTrust = async (autoApprove: boolean) => {
+        const response = await postQr(
+          `${qrSessions}/${hall.sessionId}/station`,
+          { action: 'set_auto_approve', autoApprove },
+          nextSignIn,
+        )
+        expect(response.status).toBe(200)
+        expect(await response.json()).toMatchObject({ autoApprove })
+      }
+      expect(await readHallScan(4)).toEqual({ outcome: 'submitted' })
+      const pendingBeforeTrust = await readReview(hall.sessionId, nextSignIn)
+      expect(pendingBeforeTrust.pendingCount).toBe(1)
+      await setHallTrust(true)
+      expect(await readHallScan(4)).toEqual({ outcome: 'submitted' })
+      expect(await attendanceDates([today])).toEqual([])
+
+      // Discard the first receipt and retry even after switching back to manual review.
+      const discardedReceipt = await scanStation(hallCookie, 5, today, qr, hallPairing)
+      expect(discardedReceipt.status).toBe(200)
+      await discardedReceipt.body?.cancel()
+      await setHallTrust(false)
+      expect(await readHallScan(5)).toEqual({ outcome: 'saved' })
+      expect(await attendanceDates([today])).toEqual([{ date: today, status: 'present' }])
+      expect(await readReview(hall.sessionId, nextSignIn)).toEqual(pendingBeforeTrust)
+      await setHallTrust(true)
+      expect(await readHallScan(6)).toEqual({ outcome: 'already_present' })
+      expect(await attendanceDates([today])).toEqual([{ date: today, status: 'present' }])
+      expect(
+        await decide(
+          hall.sessionId,
+          {
+            decision: 'approve',
+            target: { kind: 'record', id: pendingBeforeTrust.entries[0].id },
+          },
+          nextSignIn,
+        ),
+      ).toMatchObject({ skipped: 1 })
+      expect((await readReview(hall.sessionId, nextSignIn)).pendingCount).toBe(0)
+      await recordManualAbsence()
+      const priorMark = await attendanceDates([today])
+      expect(await readHallScan(7)).toEqual({ outcome: 'ask_staff' })
+      expect(await attendanceDates([today])).toEqual(priorMark)
+      await expectProgress(hallCookie, hall.sessionId, await readCompetition(nextSignIn), {
+        today: 3,
+        yesterday: 1,
+        rank: 1,
+        rankedStations: 3,
+      })
+      const trustedActivity = await fetch(`${qrSessions}/${hall.sessionId}/activity`, {
+        headers: nextSignIn,
+      })
+      const trustedEntries = activity.parse(await trustedActivity.json()).entries
+      expect(trustedEntries.filter(({ autoApproved }) => autoApproved)).toEqual([
+        expect.objectContaining({
+          kind: 'saved',
+          date: today,
+          studentName: 'Synthetic learner (Parent)',
+        }),
+      ])
+      expect(
+        trustedEntries.filter(({ kind, autoApproved }) => kind === 'saved' && !autoApproved),
+      ).toHaveLength(1)
+      await pool.query("DELETE FROM events WHERE enrollment_id=$1 AND payload->>'date'=$2", [
+        publicEnrollmentId,
+        today,
+      ])
+      await setHallTrust(false)
+      expect(await readHallScan(8)).toEqual({ outcome: 'submitted' })
+      expect(await attendanceDates([today])).toEqual([])
 
       const peerId = nameChecks[6]
       await pool.query(
@@ -2044,7 +2162,6 @@ parity(
         receivedAt: '',
         payload: { kind: 'reversal', targetId: events[3].id, reason: 'Synthetic correction' },
       }
-      const rustOrigin = rust.origin
       const correct = (principal: typeof teacher, event = correction) =>
         fetch(`${rustOrigin}/api/events/correct`, jsonPost(principal, { events: [event] }))
       expect((await correct(teacher)).status).toBe(403)

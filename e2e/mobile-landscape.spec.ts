@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { z } from 'zod'
 import { makeEvent } from '../shared/ledger'
 import { clickAccountAction } from './profileActions'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
@@ -639,6 +640,7 @@ for (const language of ['en', 'ar'] as const) {
         sessionId: '4d184490-978f-47dd-ac83-07433ec313f0',
         name: ar ? 'محطة المدخل الجانبي للقاعة' : 'Side entrance to the main hall',
         enabled: true,
+        autoApprove: false,
         paired: true,
         ended: false,
         expiresAt: '2099-01-01T00:00:00.000Z',
@@ -648,7 +650,16 @@ for (const language of ['en', 'ar'] as const) {
         (route) => route.fulfill({ json: { stations: [station] } }),
       )
       await page.route(`**${sessionsPath}/${station.sessionId}/station`, (route) => {
-        expect(route.request().postDataJSON()).toEqual({ action: 'get_link' })
+        const action = z
+          .discriminatedUnion('action', [
+            z.object({ action: z.literal('get_link') }),
+            z.object({ action: z.literal('set_auto_approve'), autoApprove: z.boolean() }),
+          ])
+          .parse(route.request().postDataJSON())
+        if (action.action === 'set_auto_approve') {
+          station.autoApprove = action.autoApprove
+          return route.fulfill({ json: station })
+        }
         return route.fulfill({ json: { ...station, magicCode: 'L'.repeat(43) } })
       })
       await page.route(`**${sessionsPath}/${station.sessionId}/activity`, (route) =>
@@ -660,6 +671,7 @@ for (const language of ['en', 'ar'] as const) {
                 at: '2026-12-01T04:30:00.000Z',
                 date: '2026-12-01',
                 kind: 'saved',
+                autoApproved: true,
                 studentName: ar ? 'أحمد' : 'Omar',
               },
             ],
@@ -695,6 +707,15 @@ for (const language of ['en', 'ar'] as const) {
       })
       const reviewLabel = ar ? 'مراجعة الحضور' : 'Review attendance'
       const reviewTrigger = row.getByRole('button', { name: reviewLabel, exact: true })
+      const autoApprove = row.getByRole('switch', {
+        name: ar ? 'اعتماد المسح تلقائيًا' : 'Auto-approve scans',
+        exact: true,
+      })
+      await autoApprove.scrollIntoViewIfNeeded()
+      await touchTarget(autoApprove)
+      await expect(autoApprove).not.toBeChecked()
+      await autoApprove.tap()
+      await expect(autoApprove).toBeChecked()
       await link.scrollIntoViewIfNeeded()
       await touchTarget(link)
       await touchTarget(history)
@@ -709,6 +730,11 @@ for (const language of ['en', 'ar'] as const) {
       await history.tap()
       const activity = page.getByRole('dialog')
       await expect(activity.getByText(ar ? 'أحمد' : 'Omar', { exact: true })).toBeVisible()
+      await expect(
+        activity.getByText(ar ? 'تم اعتماد الحضور تلقائيًا' : 'Attendance auto-approved', {
+          exact: true,
+        }),
+      ).toBeVisible()
       const refresh = activity.getByRole('button', {
         name: ar ? 'تحديث النشاط' : 'Refresh activity',
       })

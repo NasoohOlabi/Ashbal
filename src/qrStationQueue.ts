@@ -22,7 +22,7 @@ const scanSchema = scopeSchema.extend({
   qr: cardSchema,
 })
 const outcomeSchema = z.object({
-  outcome: z.enum(['submitted', 'already_present', 'ask_staff']),
+  outcome: z.enum(['submitted', 'saved', 'already_present', 'ask_staff']),
 })
 const queueSchema = z.object({
   revision: z.number().int().nonnegative(),
