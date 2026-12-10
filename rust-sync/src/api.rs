@@ -46,6 +46,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/events",
     "/api/events/correct",
     "/api/attendance/sync",
+    "/api/admin/attendance/enroll-present",
     "/api/student/update",
     "/api/student/sync",
     "/api/admin/courses",
@@ -987,6 +988,8 @@ async fn authorized(
                 teacher_profiles::write(&tx, path, &input).await?
             } else if path == "/api/admin/students/attendance" {
                 roster_admin::apply_attendance(&tx, &grant, input).await?
+            } else if path == "/api/admin/attendance/enroll-present" {
+                roster_admin::enroll_present(&tx, &grant, input).await?
             } else if matches!(path, "/api/admin/students" | "/api/admin/students/enroll") {
                 let mut input = input;
                 let update_only = if path == "/api/admin/students" {

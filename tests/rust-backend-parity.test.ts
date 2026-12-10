@@ -2511,6 +2511,274 @@ parity(
 )
 
 parity(
+  'Rust enrolls or rejoins an existing student with one Present mark',
+  async () => {
+    if (!databaseUrl || !binary)
+      throw new Error('A disposable database and Rust binary are required')
+    const pool = new Pool({ connectionString: databaseUrl })
+    const uuid = () => crypto.randomUUID()
+    const [adminId, teacherId, adminUser, teacherUser, withdrawnId, otherEnrollment] = Array.from(
+      { length: 6 },
+      uuid,
+    )
+    const students = Array.from({ length: 5 }, uuid)
+    const [withdrawn, firstManual, firstAutomatic, inactive, deleted] = students
+    const courses = Array.from({ length: 3 }, uuid)
+    const [manual, automatic, closed] = courses
+    const slot = await listenFetch(() => new Response(null, { status: 404 }), {
+      hostname: '127.0.0.1',
+      port: 0,
+    })
+    const { origin } = slot
+    await slot.close()
+    let rust: Awaited<ReturnType<typeof startRustBackend>> | undefined
+    const password = 'synthetic-enroll-present-password'
+    const actor = 'Synthetic enrollment administrator'
+    const date = '2026-11-20'
+    const request = (courseId: string, studentId: string) => ({
+      courseId,
+      studentId,
+      attendance: { id: uuid(), date, clientTime: new Date().toISOString() },
+    })
+    const endpoint = '/api/admin/attendance/enroll-present'
+    try {
+      rust = await startRustBackend(
+        binary,
+        databaseUrl,
+        { publicOrigin: origin, port: new URL(origin).port },
+        randomBytes(32).toString('hex'),
+      )
+      const signIn = async (
+        id: string,
+        user: ReturnType<typeof uuid>,
+        role: 'administrator' | 'teacher',
+        phone: string,
+      ) => {
+        await createIdentity(pool, actor, password, user)
+        await pool.query(
+          "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1,$2,$3,'read_write')",
+          [id, user, actor],
+        )
+        await pool.query(
+          'INSERT INTO app_accounts (auth_user_id,role,teacher_id,verified_phone) VALUES ($1,$2,$3,$4)',
+          [user, role, id, phone],
+        )
+        const response = await fetch(`${origin}/api/auth/sign-in/phone`, {
+          method: 'POST',
+          headers: { origin, 'content-type': 'application/json' },
+          body: JSON.stringify({ phone, password }),
+        })
+        expect(response.status).toBe(200)
+        return {
+          origin,
+          cookie: response.headers
+            .getSetCookie()
+            .map((item) => item.split(';')[0])
+            .join('; '),
+          'x-user-id': user,
+          'content-type': 'application/json',
+        }
+      }
+      const admin = await signIn(adminId, adminUser, 'administrator', '+12025550185')
+      const teacher = await signIn(teacherId, teacherUser, 'teacher', '+12025550186')
+      const post = (body: ReturnType<typeof request>, headers = admin) =>
+        fetch(`${origin}${endpoint}`, {
+          method: 'POST',
+          headers: {
+            ...headers,
+            'x-edit-id': body.attendance.id,
+            'x-edit-time': body.attendance.clientTime,
+          },
+          body: JSON.stringify(body),
+        })
+      await pool.query(
+        `INSERT INTO students (id,name,teacher_id,active,deleted_at)
+         VALUES ($1,'Withdrawn learner',$6,true,NULL),($2,'Manual learner',NULL,true,NULL),
+                ($3,'Automatic learner',NULL,true,NULL),($4,'Inactive learner',NULL,false,NULL),
+                ($5,'Deleted learner',NULL,false,now())`,
+        [...students, teacherId],
+      )
+      await pool.query(
+        "INSERT INTO courses (id,name,requires_enrollment,open) VALUES ($1,'Manual',true,true),($2,'Automatic',false,true),($3,'Closed',true,false)",
+        courses,
+      )
+      await pool.query(
+        `INSERT INTO course_enrollments (id,course_id,student_id,teacher_id,active,level,practical,theory,notes,folder_received_on,quran_juz_received_on)
+         VALUES ($1,$2,$3,$4,false,'Level 2',87.5,91,'Keep grades','2026-11-18','2026-11-19'),
+                ($5,$6,$3,NULL,false,'Other course',NULL,NULL,'Other course',NULL,NULL)`,
+        [withdrawnId, manual, withdrawn, teacherId, otherEnrollment, automatic],
+      )
+      const memberships = async () =>
+        (
+          await pool.query(
+            `SELECT id,course_id,student_id,teacher_id,active,level,practical,theory,notes,
+                    folder_received_on::text,quran_juz_received_on::text
+             FROM course_enrollments WHERE student_id=ANY($1::uuid[]) ORDER BY id`,
+            [students],
+          )
+        ).rows
+      const initial = await memberships()
+      const rejoin = request(manual, withdrawn)
+      expect((await post(rejoin, teacher)).status).toBe(403)
+      await pool.query("UPDATE teachers SET access_mode='read_only' WHERE id=$1", [adminId])
+      expect((await post(rejoin)).status).toBe(403)
+      await pool.query("UPDATE teachers SET access_mode='read_write' WHERE id=$1", [adminId])
+      expect((await post(request(manual, inactive))).status).toBe(409)
+      expect((await post(request(manual, deleted))).status).toBe(409)
+      expect((await post(request(closed, firstManual))).status).toBe(409)
+      expect(
+        (await post({ ...rejoin, attendance: { ...rejoin.attendance, date: '2026-02-30' } }))
+          .status,
+      ).toBe(400)
+      expect(await memberships()).toEqual(initial)
+
+      // Force the ledger insert to fail after the membership update.
+      await pool.query(
+        `ALTER TABLE events ADD CONSTRAINT enroll_present_test_reject CHECK (id <> '${rejoin.attendance.id}') NOT VALID`,
+      )
+      expect((await post(rejoin)).status).toBe(500)
+      expect(await memberships()).toEqual(initial)
+      await pool.query('ALTER TABLE events DROP CONSTRAINT enroll_present_test_reject')
+
+      const rejoinResponses = await Promise.all([post(rejoin), post(rejoin)])
+      for (const response of rejoinResponses) {
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({ saved: true })
+      }
+      expect(await memberships()).toEqual(
+        initial.map((row) => (row.id === withdrawnId ? { ...row, active: true } : row)),
+      )
+      const first = request(manual, firstManual)
+      const competingRequest = request(manual, firstManual)
+      const competing = await Promise.all([post(first), post(competingRequest)])
+      expect(competing.map((response) => response.status).sort()).toEqual([200, 409])
+      const auto = request(automatic, firstAutomatic)
+      expect((await post(auto)).status).toBe(200)
+      const findFirstMarks = async () =>
+        (
+          await pool.query<{ id: string; course_id: string; provisional_preserved: boolean }>(
+            `SELECT e.id, ce.course_id, ce.id=ashbal_provisional_enrollment(ce.course_id,ce.student_id) AS provisional_preserved
+           FROM events e JOIN course_enrollments ce ON ce.id=e.enrollment_id
+           WHERE e.student_id=ANY($1::uuid[]) AND ce.active AND e.payload->>'status'='present'
+           ORDER BY e.sequence`,
+            [[firstManual, firstAutomatic]],
+          )
+        ).rows
+      expect(await findFirstMarks()).toEqual([
+        {
+          id: (competing[0].ok ? first : competingRequest).attendance.id,
+          course_id: manual,
+          provisional_preserved: false,
+        },
+        { id: auto.attendance.id, course_id: automatic, provisional_preserved: true },
+      ])
+      const { rows: withdrawals } = await pool.query<{ next_time: Date }>(
+        `UPDATE course_enrollments SET active=false WHERE course_id=$1 AND student_id=$2
+         RETURNING edit_time + interval '1 millisecond' AS next_time`,
+        [automatic, firstAutomatic],
+      )
+      const autoRejoin = request(automatic, firstAutomatic)
+      autoRejoin.attendance.clientTime = withdrawals[0].next_time.toISOString()
+      expect((await post(autoRejoin)).status).toBe(200)
+      expect(await findFirstMarks()).toContainEqual({
+        id: autoRejoin.attendance.id,
+        course_id: automatic,
+        provisional_preserved: true,
+      })
+      const marks = async () =>
+        (
+          await pool.query(
+            `SELECT id,actor,wartaq_event_payload(payload,payload_packed,student_id,enrollment_id) AS payload
+             FROM events WHERE student_id=$1 ORDER BY sequence`,
+            [withdrawn],
+          )
+        ).rows
+      const present = {
+        kind: 'attendance',
+        studentId: withdrawn,
+        enrollmentId: withdrawnId,
+        date,
+        status: 'present',
+      }
+      expect(await marks()).toEqual([{ id: rejoin.attendance.id, actor, payload: present }])
+      const later = {
+        id: uuid(),
+        actor,
+        clientTime: `${date}T06:10:00.000Z`,
+        receivedAt: `${date}T06:10:00.000Z`,
+        payload: { ...present, status: 'excused' },
+      }
+      const edit = await fetch(`${origin}/api/attendance/sync`, {
+        method: 'POST',
+        headers: admin,
+        body: JSON.stringify({
+          accountId: adminUser,
+          records: [{ event: later, expectedEventId: rejoin.attendance.id }],
+        }),
+      })
+      expect(edit.status).toBe(200)
+      expect(await edit.json()).toMatchObject({ outcomes: [{ kind: 'saved' }] })
+      await pool.query('UPDATE course_enrollments SET active=false WHERE id=$1', [withdrawnId])
+      expect((await post(rejoin)).status).toBe(200)
+      expect(
+        (await post({ ...rejoin, attendance: { ...rejoin.attendance, date: '2026-11-21' } }))
+          .status,
+      ).toBe(409)
+      expect(await memberships()).toEqual(expect.arrayContaining(initial))
+      expect(await marks()).toEqual([
+        { id: rejoin.attendance.id, actor, payload: present },
+        { id: later.id, actor, payload: later.payload },
+      ])
+
+      // Different grants, courses and students can race with the same event ID.
+      await pool.query("UPDATE app_accounts SET role='administrator' WHERE auth_user_id=$1", [
+        teacherUser,
+      ])
+      const crossCourse = request(automatic, firstManual)
+      const otherCrossCourse = {
+        ...request(manual, firstAutomatic),
+        attendance: crossCourse.attendance,
+      }
+      const crossResponses = await Promise.all([post(crossCourse), post(otherCrossCourse, teacher)])
+      expect(crossResponses.map((response) => response.status).sort()).toEqual([200, 409])
+      const winner = crossResponses[0].ok ? crossCourse : otherCrossCourse
+      expect(
+        (
+          await pool.query(
+            `SELECT course_id,student_id FROM course_enrollments
+           WHERE (course_id=$1 AND student_id=$2) OR (course_id=$3 AND student_id=$4)`,
+            [automatic, firstManual, manual, firstAutomatic],
+          )
+        ).rows,
+      ).toEqual([{ course_id: winner.courseId, student_id: winner.studentId }])
+      expect(
+        (await pool.query('SELECT student_id FROM events WHERE id=$1', [winner.attendance.id]))
+          .rows,
+      ).toEqual([{ student_id: winner.studentId }])
+    } finally {
+      await rust?.close()
+      await pool.query('ALTER TABLE events DROP CONSTRAINT IF EXISTS enroll_present_test_reject')
+      await pool.query('DELETE FROM events WHERE student_id=ANY($1::uuid[])', [students])
+      await pool.query('DELETE FROM course_enrollments WHERE course_id=ANY($1::uuid[])', [courses])
+      await pool.query('DELETE FROM courses WHERE id=ANY($1::uuid[])', [courses])
+      await pool.query('DELETE FROM students WHERE id=ANY($1::uuid[])', [students])
+      await pool.query('DELETE FROM app_accounts WHERE auth_user_id=ANY($1::text[])', [
+        [adminUser, teacherUser],
+      ])
+      await pool.query('DELETE FROM groups WHERE teacher_id=ANY($1::uuid[])', [
+        [adminId, teacherId],
+      ])
+      await pool.query('DELETE FROM teachers WHERE id=ANY($1::uuid[])', [[adminId, teacherId]])
+      await pool.query('DELETE FROM neon_auth."user" WHERE id=ANY($1::uuid[])', [
+        [adminUser, teacherUser],
+      ])
+      await pool.end()
+    }
+  },
+  30_000,
+)
+
+parity(
   'the Rust teacher notebook records across groups and enrolls eligible students on their first save',
   async () => {
     if (!databaseUrl || !binary)
