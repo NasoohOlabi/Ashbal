@@ -548,14 +548,22 @@ for (const language of ['en', 'ar']) {
       contentType: 'image/png',
     })
 
+    const qr = attendance.getByRole('link', { name: 'QR', exact: true })
     for (const section of [
       attendance.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }),
-      attendance.getByRole('link', { name: 'QR', exact: true }),
+      qr,
       session,
     ]) {
       await section.click()
       await expect(section).toHaveAttribute('aria-current', 'page')
       await expect(main).toHaveCSS('background-image', dawnSky)
+      if (section === qr) {
+        await expect(main.locator('.qr-toolbar')).toBeVisible()
+        await info.attach(`dawn-qr-${language}`, {
+          body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+          contentType: 'image/png',
+        })
+      }
     }
 
     await page.goto(`/?page=app&view=notebook&tab=attendance&course=${courseB}`)

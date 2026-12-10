@@ -46,7 +46,8 @@
     radial-gradient(circle at 69% 114px, #c9d9ef99 0 1px, transparent 1.5px),
     radial-gradient(circle at 84% 78px, #c9d9ef 0 1.5px, transparent 2px),
     radial-gradient(circle at 94% 42px, #f8e5bb99 0 1px, transparent 1.5px),
-    linear-gradient(to bottom, #0e1730, #1b3a5c 165px, #c18164 248px, transparent 338px);
+    linear-gradient(to bottom, #0e1730, #1b3a5c 46%, #c18164 68%, #c1816433 88%, transparent) top /
+      100% min(100%, 360px) no-repeat;
 }
 .course-dawn-header ~ :is(.workspace-course-filters:not([hidden]), .workspace-course-closed),
 .workspace-dawn-attendance > .workspace-course-closed {

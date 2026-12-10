@@ -416,6 +416,14 @@ for (const language of ['en', 'ar'] as const) {
       await touchTarget(session)
       await capture(page, testInfo, `dawn-attendance-${language}`)
 
+      const qr = attendancePages.getByRole('link', { name: 'QR', exact: true })
+      await touchTarget(qr)
+      await qr.tap()
+      await expect(qr).toHaveAttribute('aria-current', 'page')
+      await expect(page.locator('.qr-toolbar')).toBeInViewport({ ratio: 0.99 })
+      await capture(page, testInfo, `dawn-qr-${language}`)
+      await session.tap()
+
       const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
       await search.tap()
       await page.evaluate(() => window.scrollTo(0, 650))
