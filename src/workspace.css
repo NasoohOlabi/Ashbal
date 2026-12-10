@@ -913,7 +913,7 @@
 .student-details .panel {
   padding: 1rem clamp(1rem, 2cqi, 1.5rem);
 }
-.student-details .student-details-overview {
+.student-details :is(.student-details-overview, .student-details-flags) {
   padding-block: 0.625rem;
 }
 :root[data-theme='dark'] :is(.student-details, .attendance-table) {
@@ -1040,6 +1040,7 @@
   align-items: center;
   min-height: 44px;
 }
+.student-details-flags,
 .student-details-memorization {
   margin-block-start: 1rem;
 }
@@ -1231,6 +1232,11 @@ button.student-calendar-day {
 @container (min-width: 62rem) {
   .student-detail-profile {
     margin-block-start: 0;
+  }
+  .student-details-sections {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
+    column-gap: 1rem;
   }
   .student-details-activity {
     grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);

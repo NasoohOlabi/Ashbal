@@ -4293,6 +4293,12 @@ The owner asked for a calendar after finding the attendance history hard to read
 
 `bun run verify:release` passed on the calendar commit with 498 online and 163 offline browser cases. After integrating the attendance enrollment update from `main`, 20 focused calendar and enrollment cases passed. The combined report is under `.artifacts/verification/student-attendance-calendar-20261210-integration`.
 
+## 2026-12-10 17:08 Asia/Damascus (UTC+03:00) - Give student flags their own section
+
+The owner asked for a dedicated flags section on the student page. Online administrators now see the saved labels or a localized empty state in a separate panel below Student information. On wide screens the panel shares a row with Memorization so the attendance controls fit on a short desktop window.
+
+Four online and two prepared offline journeys passed, covering desktop, phone portrait and bilingual Android landscape. They exercised the heading, populated and empty states, refresh and privacy boundaries. Synthetic evidence is under `.artifacts/verification/student-flags-panel-responsive-20261210` and `.artifacts/verification/student-flags-panel-offline-20261210`. Railway rollout and live administrator rendering are pending.
+
 ## 2026-12-10 17:11 Asia/Damascus (UTC+03:00) - Rebalance the Students roster columns
 
 The owner reported cramped course badges in the Arabic desktop roster. The desktop table gives Courses the remaining width, with smaller name columns, bounded phone and group columns, and compact status and action columns. Course badges flow across each row. Compact screens use the course-count disclosure.
@@ -4300,3 +4306,11 @@ The owner reported cramped course badges in the Arabic desktop roster. The deskt
 The original desktop layout broke short fixture labels across up to four lines. With the new widths, four badges fit in two rows at 1440px in English and Arabic. Twelve synthetic browser cases passed, including phone and WhatsApp alignment at 1280px, portrait course disclosure, and 800 × 360 Android landscape. The offline coverage audit checked 239 cases. Screenshots and reports are under `.artifacts/verification/roster-column-widths-verified`. The PR tracks Railway rollout. Live signed-in verification requires a synthetic production account.
 
 `bun run verify:release` passed on the roster commit with 504 online and 167 offline browser cases before integrating the calendar update from `main`. The integrated branch passed 13 focused browser cases covering the roster and student history. The report is under `.artifacts/verification/roster-column-widths-integration`.
+
+## 2026-12-10 17:27 Asia/Damascus (UTC+03:00) - Integrate the flags section with the attendance calendar
+
+After PR #169 merged, preserved both student profile changes and their documentation. The Android landscape journey now captures the flags section and exercises calendar navigation in the same profile. Four online and two prepared offline journeys passed. Synthetic reports are under `.artifacts/verification/student-flags-panel-calendar-20261210` and `.artifacts/verification/student-flags-panel-calendar-offline-20261210`.
+
+## 2026-12-10 17:44 Asia/Damascus (UTC+03:00) - Sync the roster fix with the flags panel
+
+PR #170 conflicted with the flags panel update in the work log. Preserved both entries. Fourteen focused Chromium cases passed on the integrated branch, covering roster widths and student profiles on desktop, phone portrait and bilingual Android landscape. Synthetic evidence is under `.artifacts/verification/roster-column-widths-flags-integration`. Required CI and Railway rollout are pending.
