@@ -89,6 +89,7 @@ import { WorkspaceLoading } from './WorkspaceLoading'
 import { AdminConsole, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
 import { StudentAttendance } from './StudentAttendance'
+import { StudentFlags } from './StudentFlags'
 import { CoursePageHeader, Courses, dawnCourseName } from './Courses'
 import dawnLantern from './assets/dawn-lantern.png'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -990,6 +991,15 @@ function Notebook({
             attendanceDisabled={disabled}
             onMarkAttendance={markAttendance}
             administrator={administrator}
+            flagsUserId={
+              administrator &&
+              access.role === 'administrator' &&
+              access.canRead &&
+              !cached &&
+              !ledger.offline
+                ? userId
+                : undefined
+            }
             userId={userId}
             onBack={returnToList}
             backLabel={studentBackLabel}
@@ -1249,6 +1259,7 @@ function StudentDetails({
   saveStudentProfile,
   date,
   administrator,
+  flagsUserId,
   attendanceStatus,
   canMarkAttendance,
   attendanceDisabled,
@@ -1274,6 +1285,7 @@ function StudentDetails({
   saveStudentProfile: SaveStudentProfile
   date: string
   administrator: boolean
+  flagsUserId?: string
   attendanceStatus: Status | null
   canMarkAttendance: boolean
   attendanceDisabled: boolean
@@ -1286,6 +1298,7 @@ function StudentDetails({
   const [tags, setTags] = useState('')
   const [addingNote, setAddingNote] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [flagsRefresh, setFlagsRefresh] = useState(0)
   const detailRecords = projected.attendance.filter(
     ({ value }) => value.studentId === student?.studentId,
   )
@@ -1388,7 +1401,10 @@ function StudentDetails({
                   aria-label={t('Refresh')}
                   title={t('Refresh')}
                   disabled={busy}
-                  onClick={() => void refresh()}
+                  onClick={() => {
+                    setFlagsRefresh((current) => current + 1)
+                    void refresh()
+                  }}
                 >
                   <RefreshCw size={20} aria-hidden="true" />
                 </button>
@@ -1424,6 +1440,14 @@ function StudentDetails({
             )}
             {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
           </div>
+          {flagsUserId && (
+            <StudentFlags
+              key={`${flagsUserId}:${student.studentId}:${flagsRefresh}`}
+              studentId={student.studentId}
+              userId={flagsUserId}
+              ar={ar}
+            />
+          )}
           {fatherName && (
             <dl className="mb-1 flex flex-wrap gap-x-1.5 text-sm">
               <dt>{ar ? 'اسم الأب' : 'Father’s name'}</dt>
