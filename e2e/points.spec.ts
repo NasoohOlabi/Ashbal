@@ -385,7 +385,7 @@ for (const ar of [false, true]) {
     })
     expect(
       await style(attendance.getByRole('button', { name: ar ? 'الجلسة' : 'Session' })),
-    ).toEqual(line)
+    ).toEqual({ ...line, borderBlockEndColor: 'rgb(242, 199, 112)' })
     await checkSpacing(attendance.getByRole('button').or(attendance.getByRole('link')), 3)
 
     await page.getByRole('button', { name: ar ? 'الإعدادات' : 'Settings', exact: true }).click()

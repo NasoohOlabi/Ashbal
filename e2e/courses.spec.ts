@@ -433,7 +433,9 @@ async function setupCourses(page: Page) {
 }
 
 for (const language of ['en', 'ar']) {
-  test(`Dawn course artwork carries into Attendance in ${language}`, async ({ page }, info) => {
+  test(`Dawn course artwork keeps course controls usable in ${language}`, async ({
+    page,
+  }, info) => {
     const ar = language === 'ar'
     const courseName = 'رجال الفجر'
     const { courses } = await setupCourses(page)
