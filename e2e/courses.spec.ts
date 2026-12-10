@@ -2151,7 +2151,7 @@ test('administrator no-course Students includes the complete inactive register',
       payload: {
         kind: 'attendance',
         studentId: secondStudentId,
-        date: '2026-01-03',
+        date: '2026-01-01',
         status: 'excused',
       },
     },
@@ -2245,9 +2245,13 @@ test('administrator no-course Students includes the complete inactive register',
   const history = detail.locator('details')
   await expect(history).not.toHaveAttribute('open', '')
   await history.locator('summary').click()
-  await expect(
-    detail.getByRole('region', { name: 'Attendance history' }).locator('tbody tr'),
-  ).toHaveCount(2)
+  const calendar = detail.getByRole('region', { name: 'Attendance history' })
+  const recordedDays = calendar.getByRole('table').getByRole('button')
+  await expect(recordedDays).toHaveCount(1)
+  await expect(recordedDays).toHaveAccessibleName(/present/i)
+  await expect(recordedDays).toHaveAccessibleName(/excused/i)
+  await expect(calendar.getByText('Synthetic Course', { exact: true })).toBeVisible()
+  await expect(calendar.getByText('No course', { exact: true })).toBeVisible()
   await page.reload()
   await expect(
     detail.locator('.student-detail-totals').getByText('50.0%', { exact: true }),
