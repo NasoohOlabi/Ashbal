@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { z } from 'zod'
 import { makeEvent } from '../shared/ledger'
+import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { clickAccountAction } from './profileActions'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { syntheticInvitation } from './inviteRecipient'
@@ -602,6 +603,14 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `enroll an existing student and mark Present in Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await verifyAttendanceEnrollment(page, testInfo, language)
+    },
+  )
+
+  test(
     `Session ranks enrolled students by attendance and keeps walk-ins last in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
@@ -619,6 +628,7 @@ for (const language of ['en', 'ar'] as const) {
       const { enrollments } = await mockSyntheticNotebook(page, {
         courses,
         names: [regularName, walkInName, otherName],
+        role: 'teacher',
       })
       enrollments[1].provisional = true
       await page.addInitScript(

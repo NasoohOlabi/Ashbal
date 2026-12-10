@@ -4266,3 +4266,9 @@ The owner asked to see student flags on the Student information card. The card n
 All three browser shards for PR #164 reported unauthorized flag requests in notebook journeys. Local traces reproduced the error on desktop and phone and showed the new endpoint was missing from the shared synthetic notebook responses. The fixture now returns empty flags for its signed-in administrators and rejects other roles.
 
 Ten online and eight prepared offline notebook cases passed, including both Android landscape profile checks. Synthetic evidence is under `.artifacts/verification/student-profile-flags-ci-fix` and `.artifacts/verification/student-profile-flags-ci-offline`.
+
+## 2026-12-10 16:09 Asia/Damascus (UTC+03:00) - Enroll existing students during attendance
+
+The owner asked to find students who left رجال الفجر or have yet to enroll. Online administrators now see matching active roster students under **Not enrolled** in Session search. A single tap enrolls the existing student and marks Present for the selected date. Returning students keep their enrollment details, grades, materials and history. Unconfirmed saves retry with the same event ID.
+
+`bun run verify` and the offline coverage audit passed. Fourteen focused Chromium cases passed in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. Synthetic screenshots are under `.artifacts/verification/enroll-attendance-20261210`. The native HTTP case passed six times against migrated PostgreSQL 17, including permissions, rollback, concurrent conflict and exact retry. The full release gate and production deployment are pending.

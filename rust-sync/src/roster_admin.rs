@@ -406,6 +406,117 @@ pub(crate) async fn apply(
         .map_err(Error::Other)
 }
 
+struct PresentAttendance<'a> {
+    id: &'a str,
+    client_time: &'a str,
+    date: &'a str,
+}
+
+fn present_attendance(attendance: &Value) -> Result<PresentAttendance<'_>, Error> {
+    strict(attendance, &["id", "date", "clientTime"])?;
+    let id = uuid(attendance, "id")?;
+    let date = attendance
+        .get("date")
+        .and_then(Value::as_str)
+        .filter(|value| crate::ledger::date(value))
+        .ok_or(Error::Invalid)?;
+    let client_time = attendance
+        .get("clientTime")
+        .and_then(Value::as_str)
+        .filter(|value| crate::ledger::iso_datetime(value))
+        .ok_or(Error::Invalid)?;
+    Ok(PresentAttendance {
+        id,
+        client_time,
+        date,
+    })
+}
+
+impl PresentAttendance<'_> {
+    fn event(&self, student_id: &str, enrollment_id: &str) -> Value {
+        json!({
+            "id": self.id,
+            "clientTime": self.client_time,
+            "payload": {
+                "kind": "attendance",
+                "studentId": student_id,
+                "date": self.date,
+                "status": "present",
+                "enrollmentId": enrollment_id,
+            },
+        })
+    }
+}
+
+pub(crate) async fn enroll_present(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    body: Value,
+) -> Result<Value, Error> {
+    strict(&body, &["courseId", "studentId", "attendance"])?;
+    let course = uuid(&body, "courseId")?.to_ascii_lowercase();
+    let student_id = uuid(&body, "studentId")?.to_ascii_lowercase();
+    let attendance = present_attendance(&body["attendance"])?;
+    lock_course(tx, &course).await?;
+    lock_student_id(tx, &student_id).await?;
+    // Membership changes lock the student for update. Ordinary attendance takes a share lock
+    // before checking eligibility, so it cannot mark this student while we enroll them.
+    let student = tx
+        .query_opt(
+            "SELECT active AND deleted_at IS NULL FROM students WHERE id = $1::text::uuid FOR UPDATE",
+            &[&student_id],
+        )
+        .await?;
+    if tx
+        .query_opt(
+            "SELECT 1 FROM events WHERE id = $1::text::uuid",
+            &[&attendance.id],
+        )
+        .await?
+        .is_some()
+    {
+        let enrollment = tx.query_opt(
+            "SELECT id::text FROM course_enrollments WHERE course_id = $1::text::uuid AND student_id = $2::text::uuid",
+            &[&course, &student_id],
+        ).await?.ok_or(Error::Conflict)?;
+        let event = attendance.event(&student_id, enrollment.get(0));
+        if !crate::ledger_writes::same_stored_event(tx, grant, &event, &event["payload"]).await? {
+            return Err(Error::Conflict);
+        }
+        return Ok(json!({"saved": true}));
+    }
+    if !student.is_some_and(|row| row.get::<_, bool>(0)) {
+        return Err(Error::Forbidden);
+    }
+    let course_row = tx
+        .query_opt(
+            "SELECT open, CASE WHEN requires_enrollment THEN gen_random_uuid()
+                               ELSE ashbal_provisional_enrollment(id, $2::text::uuid) END::text
+             FROM courses WHERE id = $1::text::uuid FOR SHARE",
+            &[&course, &student_id],
+        )
+        .await?
+        .ok_or(Error::Invalid)?;
+    if !course_row.get::<_, bool>(0) {
+        return Err(Error::Conflict);
+    }
+    let new_enrollment: &str = course_row.get(1);
+    let enrollment = tx
+        .query_opt(
+            "INSERT INTO course_enrollments (id, course_id, student_id, active)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, true)
+             ON CONFLICT (course_id, student_id) DO UPDATE SET active = true
+               WHERE NOT course_enrollments.active
+             RETURNING id::text",
+            &[&new_enrollment, &course, &student_id],
+        )
+        .await?
+        .ok_or(Error::Conflict)?;
+    let event = attendance.event(&student_id, enrollment.get(0));
+    crate::ledger_writes::insert(tx, grant, &event, &event["payload"], false, None).await?;
+    Ok(json!({"saved": true}))
+}
+
 pub(crate) async fn apply_attendance(
     tx: &Transaction<'_>,
     grant: &Grant,
@@ -417,32 +528,10 @@ pub(crate) async fn apply_attendance(
     strict(enrollment, &["id", "courseId"])?;
     let course = uuid(enrollment, "courseId")?;
     let enrollment_id = uuid(enrollment, "id")?;
-    let attendance = body.get("attendance").ok_or(Error::Invalid)?;
-    strict(attendance, &["id", "date", "clientTime"])?;
-    let attendance_id = uuid(attendance, "id")?;
-    let date = attendance
-        .get("date")
-        .and_then(Value::as_str)
-        .filter(|value| crate::ledger::date(value))
-        .ok_or(Error::Invalid)?;
-    let client_time = attendance
-        .get("clientTime")
-        .and_then(Value::as_str)
-        .filter(|value| crate::ledger::iso_datetime(value))
-        .ok_or(Error::Invalid)?;
+    let attendance = present_attendance(&body["attendance"])?;
     let year = validate_birth_year(tx, student.birth_year).await?;
-    let payload = json!({
-        "kind": "attendance",
-        "studentId": student.id,
-        "date": date,
-        "status": "present",
-        "enrollmentId": enrollment_id,
-    });
-    let event = json!({
-        "id": attendance_id,
-        "clientTime": client_time,
-        "payload": payload,
-    });
+    let event = attendance.event(student.id, enrollment_id);
+    let payload = &event["payload"];
     // The request already holds the caller's teacher and account locks. Do not take the
     // attendance-ledger lock: a teacher marking attendance holds this grant and waits on it.
     lock_course(tx, course).await?;
@@ -457,12 +546,12 @@ pub(crate) async fn apply_attendance(
     if tx
         .query_opt(
             "SELECT 1 FROM events WHERE id = $1::text::uuid",
-            &[&attendance_id],
+            &[&attendance.id],
         )
         .await?
         .is_some()
     {
-        if !crate::ledger_writes::same_stored_event(tx, grant, &event, &payload).await? {
+        if !crate::ledger_writes::same_stored_event(tx, grant, &event, payload).await? {
             return Err(Error::Conflict);
         }
         let matched = tx
@@ -541,7 +630,7 @@ pub(crate) async fn apply_attendance(
         }),
     )
     .await?;
-    crate::ledger_writes::insert(tx, grant, &event, &payload, false, None).await?;
+    crate::ledger_writes::insert(tx, grant, &event, payload, false, None).await?;
     crate::staff_reads::admin_board(tx)
         .await
         .map_err(Error::Other)

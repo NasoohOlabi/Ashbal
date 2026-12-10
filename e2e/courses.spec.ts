@@ -2465,7 +2465,7 @@ test('automatic enrollment settings and provisional membership', async ({ page }
   })
 })
 
-test('attendance search ranks walk-ins after regulars and can mark them', async ({
+test('teacher attendance search ranks walk-ins after regulars and can mark them', async ({
   page,
 }, testInfo) => {
   if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
@@ -2477,6 +2477,7 @@ test('attendance search ranks walk-ins after regulars and can mark them', async 
   const { enrollments, events } = await mockSyntheticNotebook(page, {
     courses,
     names: ['Nour Daher', 'Nour Abed', 'Nour', 'Nour Khalil'],
+    role: 'teacher',
   })
   events.shift()
   const [first, second, walkIn, withdrawn] = enrollments
@@ -2503,6 +2504,7 @@ test('attendance search ranks walk-ins after regulars and can mark them', async 
   await expect(names).toHaveText(regularNames)
   await search.fill('Nour')
   await expect(names).toHaveText([...regularNames, 'Nour'])
+  await expect(page.getByRole('region', { name: 'Not enrolled' })).toHaveCount(0)
   if (testInfo.project.name === 'chromium') {
     await page.getByRole('button', { name: 'Sort by Student' }).click()
     await expect(names).toHaveText([...regularNames, 'Nour'])

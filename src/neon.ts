@@ -9,7 +9,7 @@ import {
   studentNameErrorSchema,
   type StudentNameError,
 } from '../shared/neon'
-import type { LedgerEvent } from '../shared/ledger'
+import type { Attendance, LedgerEvent } from '../shared/ledger'
 import { notebookSummarySchema } from './notebookSummary'
 
 export const apiUrl = window.location.origin
@@ -257,4 +257,22 @@ export async function postCorrections(userId: string, events: LedgerEvent[]) {
     .parse(await request('/api/events/correct', userId, neonBatchSchema.parse({ events })))
   if (saved !== events.length)
     throw new Error('The correction response did not match the submitted batch.')
+}
+
+export type EnrollPresentRequest = Pick<Attendance, 'studentId'> & {
+  courseId: string
+  attendance: Pick<LedgerEvent, 'clientTime'> &
+    Pick<Attendance, 'date'> & { id: ReturnType<typeof newEditVersion>['id'] }
+}
+
+const enrollPresentResultSchema = z.object({ saved: z.literal(true) })
+
+export async function enrollAndMarkPresent(userId: string, body: EnrollPresentRequest) {
+  const { id, clientTime } = body.attendance
+  return enrollPresentResultSchema.parse(
+    await request('/api/admin/attendance/enroll-present', userId, body, true, {
+      id,
+      time: clientTime,
+    }),
+  )
 }
