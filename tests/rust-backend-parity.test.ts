@@ -2623,8 +2623,8 @@ parity(
       await pool.query("UPDATE teachers SET access_mode='read_only' WHERE id=$1", [adminId])
       expect((await post(rejoin)).status).toBe(403)
       await pool.query("UPDATE teachers SET access_mode='read_write' WHERE id=$1", [adminId])
-      expect((await post(request(manual, inactive))).status).toBe(403)
-      expect((await post(request(manual, deleted))).status).toBe(403)
+      expect((await post(request(manual, inactive))).status).toBe(409)
+      expect((await post(request(manual, deleted))).status).toBe(409)
       expect((await post(request(closed, firstManual))).status).toBe(409)
       expect(
         (await post({ ...rejoin, attendance: { ...rejoin.attendance, date: '2026-02-30' } }))

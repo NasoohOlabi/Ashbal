@@ -4272,3 +4272,5 @@ Ten online and eight prepared offline notebook cases passed, including both Andr
 The owner asked to find students who left رجال الفجر or have yet to enroll. Online administrators now see matching active roster students under **Not enrolled** in Session search. A single tap enrolls the existing student and marks Present for the selected date. Returning students keep their enrollment details, grades, materials and history. Unconfirmed saves retry with the same event ID.
 
 `bun run verify` and the offline coverage audit passed. Fourteen focused Chromium cases passed in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. Synthetic screenshots are under `.artifacts/verification/enroll-attendance-20261210`. The native HTTP case passed six times against migrated PostgreSQL 17, including permissions, rollback, concurrent conflict and exact retry. The full release gate and production deployment are pending.
+
+During review, the endpoint was updated to report a roster conflict if the selected student becomes inactive after the search loads. The administrator can then continue using the same session.

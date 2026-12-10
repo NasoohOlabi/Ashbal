@@ -486,7 +486,7 @@ pub(crate) async fn enroll_present(
         return Ok(json!({"saved": true}));
     }
     if !student.is_some_and(|row| row.get::<_, bool>(0)) {
-        return Err(Error::Forbidden);
+        return Err(Error::Conflict);
     }
     let course_row = tx
         .query_opt(
