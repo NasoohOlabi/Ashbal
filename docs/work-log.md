@@ -4334,3 +4334,9 @@ Required CI and `bun run verify:release` passed on keyboard-search commit `24026
 ## 2026-12-10 18:06 Asia/Damascus (UTC+03:00) - Sync the roster fix with keyboard search
 
 Integrated PR #166 into the roster branch and kept both sets of work-log entries. Twenty focused Chromium cases passed on the combined branch, including roster widths, keyboard search and the shared-search offline retry journey. Synthetic evidence is under `.artifacts/verification/roster-column-widths-search-integration`. Required CI and Railway rollout are pending.
+
+## 2026-12-10 19:56 Asia/Damascus (UTC+03:00) - Smooth the Dawn QR background fade
+
+The owner reported a hard edge below the QR controls. The shared Dawn gradient now fits within short workspace views and tapers into the light or dark surface. The desktop gradient is capped at 360px.
+
+Six synthetic Chromium cases passed on desktop, 320px portrait and 800 × 360 Android landscape in English and Arabic. In the portrait QR screenshots, the largest adjacent pixel change in the fade fell from 141 to 4 RGB channel levels in light mode and from 125 to 4 in dark mode. Evidence is under `.artifacts/verification/dawn-fade-before` and `.artifacts/verification/dawn-fade-after`. Production deployment checks are tracked in the PR.
