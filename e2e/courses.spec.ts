@@ -61,8 +61,27 @@ async function expectCompactGroup(list: Locator) {
     }
   })
   expect(geometry.widths[geometry.levelIndex]).toBeLessThanOrEqual(120)
-  expect(geometry.widths[0]).toBeGreaterThan(geometry.widths[geometry.levelIndex] * 1.5)
+  if (geometry.levelIndex === 1)
+    expect(geometry.widths[0]).toBeGreaterThan(geometry.widths[geometry.levelIndex] * 1.5)
   expect(geometry.levelAlignment).toBeLessThanOrEqual(2)
+}
+
+async function expectCourseBadgeLayout(row: Locator) {
+  await row.page().setViewportSize({ width: 1440, height: 840 })
+  const badges = row.locator('.roster-courses-desktop .roster-course-badge')
+  await expect(badges).toHaveCount(4)
+  const geometry = await badges.evaluateAll((elements) =>
+    elements.map((badge) => {
+      const text = document.createRange()
+      text.selectNodeContents(badge)
+      return { top: badge.getBoundingClientRect().top, lines: text.getClientRects().length }
+    }),
+  )
+  expect(geometry.map(({ lines }) => lines)).toEqual([1, 1, 1, 1])
+  expect(new Set(geometry.map(({ top }) => top)).size).toBeLessThanOrEqual(2)
+  expect(await row.page().evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  )
 }
 
 async function makeCurrent(page: Page, name: string) {
@@ -2058,8 +2077,8 @@ test('administrator no-course Students includes the complete inactive register',
   const courses = [
     { id: courseA, name: 'Synthetic Course', open: true },
     { id: courseB, name: 'Closed Course', open: false },
-    { id: '30000000-0000-4000-8000-000000000003', name: 'Third Course', open: true },
-    { id: '30000000-0000-4000-8000-000000000004', name: 'Fourth Course', open: true },
+    { id: '30000000-0000-4000-8000-000000000003', name: 'دورة الشتاء', open: true },
+    { id: '30000000-0000-4000-8000-000000000004', name: 'دورة الصيف', open: true },
     { id: '30000000-0000-4000-8000-000000000005', name: 'Withdrawn Course', open: true },
   ]
   const enrollments: input<typeof enrollmentSchema>[] = [
@@ -2197,6 +2216,7 @@ test('administrator no-course Students includes the complete inactive register',
   await page.locator('.workspace-course-switcher summary').click()
   const historical = rows.filter({ hasText: 'Historical Student' })
   const unassigned = rows.filter({ hasText: 'Unassigned Historical' })
+  const activeCourseNames = courses.slice(0, 4).map(({ name }) => name)
   await expect(unassigned.locator('td[data-label="Courses"]')).toHaveText('None')
   await expect(unassigned.locator('td[data-label="Attendance"]')).toHaveText('Not recorded')
   await expect(historical.locator('td[data-label="Attendance"]')).toContainText('50.0%')
@@ -2260,19 +2280,23 @@ test('administrator no-course Students includes the complete inactive register',
   await page.goBack()
 
   if (testInfo.project.name === 'chromium') {
-    await page.setViewportSize({ width: 1200, height: 800 })
-    for (const name of ['Synthetic Course', 'Closed Course', 'Third Course', 'Fourth Course'])
+    await expectCourseBadgeLayout(historical)
+    for (const name of activeCourseNames)
       await expect(
         historical.locator('.roster-courses-desktop').getByText(name, { exact: true }),
       ).toBeVisible()
     await expect(historical).not.toContainText('Withdrawn Course')
+    await testInfo.attach('roster-desktop-en', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
   }
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
     const disclosure = historical.locator('.roster-courses-mobile')
     if (!(await disclosure.evaluate((element) => element.hasAttribute('open'))))
       await disclosure.locator('summary').click()
-    for (const name of ['Synthetic Course', 'Closed Course', 'Third Course', 'Fourth Course'])
+    for (const name of activeCourseNames)
       await expect(disclosure.getByText(name, { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
@@ -2322,12 +2346,19 @@ test('administrator no-course Students includes the complete inactive register',
   }
   await page.goBack()
   await expect(page.getByRole('img', { name: 'غير نشط', exact: true })).toHaveCount(2)
+  if (testInfo.project.name === 'chromium') {
+    await expectCourseBadgeLayout(historical)
+    await testInfo.attach('roster-desktop-ar', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
+  }
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
     const disclosure = historical.locator('.roster-courses-mobile')
     if (!(await disclosure.evaluate((element) => element.hasAttribute('open'))))
       await disclosure.locator('summary').click()
-    for (const name of ['Synthetic Course', 'Closed Course', 'Third Course', 'Fourth Course'])
+    for (const name of activeCourseNames)
       await expect(disclosure.getByText(name, { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }

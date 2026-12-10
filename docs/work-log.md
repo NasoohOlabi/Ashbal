@@ -4284,3 +4284,9 @@ The owner asked for the course management background on Attendance. Session, Cou
 ## 2026-12-10 16:27 Asia/Damascus (UTC+03:00) - Align the shared tab checks with Dawn styling
 
 PR #165 surfaced a shared-tab test that expected the same underline color for Points and Dawn Attendance. The check now expects the gold underline for Dawn and still compares tab sizing and spacing. Restored the existing Dawn journey title so its offline coverage reference stays valid. `bun run verify:offline:coverage` audited 237 cases. The focused browser report is under `.artifacts/verification/attendance-night-20261210-sections`.
+
+## 2026-12-10 17:11 Asia/Damascus (UTC+03:00) - Rebalance the Students roster columns
+
+The owner reported cramped course badges in the Arabic desktop roster. The desktop table gives Courses the remaining width, with smaller name columns, bounded phone and group columns, and compact status and action columns. Course badges flow across each row. Compact screens use the course-count disclosure.
+
+The original desktop layout broke short fixture labels across up to four lines. With the new widths, four badges fit in two rows at 1440px in English and Arabic. Twelve synthetic browser cases passed, including phone and WhatsApp alignment at 1280px, portrait course disclosure, and 800 × 360 Android landscape. The offline coverage audit checked 239 cases. Screenshots and reports are under `.artifacts/verification/roster-column-widths-verified`. The PR tracks release checks and Railway rollout. Live signed-in verification requires a synthetic production account.
