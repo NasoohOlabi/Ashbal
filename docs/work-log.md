@@ -4284,3 +4284,11 @@ The owner asked for the course management background on Attendance. Session, Cou
 ## 2026-12-10 16:27 Asia/Damascus (UTC+03:00) - Align the shared tab checks with Dawn styling
 
 PR #165 surfaced a shared-tab test that expected the same underline color for Points and Dawn Attendance. The check now expects the gold underline for Dawn and still compares tab sizing and spacing. Restored the existing Dawn journey title so its offline coverage reference stays valid. `bun run verify:offline:coverage` audited 237 cases. The focused browser report is under `.artifacts/verification/attendance-night-20261210-sections`.
+
+## 2026-12-10 16:49 Asia/Damascus (UTC+03:00) - Put student attendance history on a calendar
+
+The owner asked for a calendar after finding the attendance history hard to read and the date order confusing. The staff student profile now opens the latest recorded month with Present, Absent and Excused marks on their dates. Selecting a marked day shows all projected records for that day in the current course scope. The existing disclosure defaults still apply in open courses, closed courses and All students.
+
+`bun run verify` passed. Ten focused synthetic Chromium cases passed across desktop, 320px portrait and 800 × 360 Android landscape in English and Arabic. They exercised month navigation across an empty month, keyboard day selection, multiple records on a date and course scope. Screenshots and reports are under `.artifacts/verification/student-attendance-calendar-20261210-browser`. Signed-in production behavior requires live provider verification after deployment.
+
+`bun run verify:release` passed on the calendar commit with 498 online and 163 offline browser cases. After integrating the attendance enrollment update from `main`, 20 focused calendar and enrollment cases passed. The combined report is under `.artifacts/verification/student-attendance-calendar-20261210-integration`.

@@ -74,7 +74,7 @@ Inactive enrollments remain available for historical attendance, corrections and
 
 On a student's profile, a warning names the selected course if the student has no active enrollment in it. Choose **General info** in the app bar to clear the course for that profile and see the student's attendance across accessible courses. The saved default course stays in effect when opening the bare app link.
 
-In **Student information**, administrators can review the attendance rate by course, including closed courses and withdrawn enrollments. Unavailable attendance displays as an em dash. Open **Attendance history** to see individual dates, marks and table controls. History starts collapsed in All students and closed courses, and opens by default in a selected open course.
+In **Student information**, administrators can review the attendance rate by course, including closed courses and withdrawn enrollments. Unavailable attendance displays as an em dash. **Attendance history** opens to the latest recorded month. Use the month arrows to browse and select a marked day to see its courses and marks. Days without an attendance record appear unmarked. History starts collapsed in All students and closed courses, and opens by default in a selected open course.
 
 Migration `neon/005-active-enrollments.sql` adds an active membership flag, defaulting existing enrollments to active, without deleting data. Backup versions 4 and later preserve that flag; versions 1–3 remain supported without silently hiding inactive memberships. Test against a disposable database first; synthetic tests do not verify the live provider.
 
