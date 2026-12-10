@@ -396,6 +396,7 @@ for (const language of ['en', 'ar'] as const) {
       })
       const date = controls.locator('input[type="date"]')
       const [dateBox, attendBox] = await Promise.all([touchTarget(date), touchTarget(attend)])
+      const sessionDay = await date.inputValue()
       expect(attendBox.y).toBeLessThan(dateBox.y + dateBox.height)
       expect(attendBox.y + attendBox.height).toBeGreaterThan(dateBox.y)
       await touchTarget(add)
@@ -597,6 +598,28 @@ for (const language of ['en', 'ar'] as const) {
       await capture(page, testInfo, `student-information-${language}`)
       await flags.scrollIntoViewIfNeeded()
       await capture(page, testInfo, `student-flags-${language}`)
+      const history = page.getByRole('region', {
+        name: ar ? 'سجل الحضور' : 'Attendance history',
+      })
+      const sessionMark = history
+        .getByRole('table')
+        .getByRole('button')
+        .filter({ has: page.locator(`time[datetime="${sessionDay}"]`) })
+      const previousMonth = history.getByRole('button', {
+        name: ar ? 'الشهر السابق' : 'Previous month',
+      })
+      const nextMonth = history.getByRole('button', {
+        name: ar ? 'الشهر التالي' : 'Next month',
+      })
+      await expect(sessionMark).toHaveAccessibleName(ar ? /غائب/ : /absent/i)
+      await previousMonth.evaluate((control) => control.scrollIntoView({ block: 'start' }))
+      await touchTarget(previousMonth)
+      await touchTarget(nextMonth)
+      await capture(page, testInfo, `student-attendance-calendar-${language}`)
+      await previousMonth.tap()
+      await expect(sessionMark).toHaveCount(0)
+      await nextMonth.tap()
+      await expect(sessionMark).toHaveAttribute('aria-pressed', 'true')
       await page.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note', exact: true }).tap()
       const note = page.getByRole('textbox', { name: ar ? 'الملاحظة' : 'Note', exact: true })
       await note.fill('Synthetic draft مسودة تجريبية')
