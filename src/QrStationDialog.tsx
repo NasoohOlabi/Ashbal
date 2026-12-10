@@ -284,6 +284,7 @@ const activityPageSchema = z.object({
       at: z.iso.datetime({ offset: true }),
       date: z.iso.date(),
       kind: activityKinds,
+      autoApproved: z.literal(true).optional(),
       studentName: z.string().nullable(),
     }),
   ),
@@ -305,6 +306,7 @@ const activityLabels: Record<z.infer<typeof activityKinds>, { en: string; ar: st
   rejected: { en: 'Attendance rejected', ar: 'تم رفض الحضور' },
   review_skipped: { en: 'Approval skipped', ar: 'تم تخطي الموافقة' },
 }
+const autoApprovedLabel = { en: 'Attendance auto-approved', ar: 'تم اعتماد الحضور تلقائيًا' }
 
 export function StationActivity(props: StationDialogProps) {
   return (
@@ -401,7 +403,11 @@ function ActivityContent({ stationId, userId, ar }: StationDialogProps) {
               className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2"
             >
               <div className="min-w-0 break-words">
-                <strong>{activityLabels[entry.kind][language]}</strong>
+                <strong>
+                  {entry.kind === 'saved' && entry.autoApproved
+                    ? autoApprovedLabel[language]
+                    : activityLabels[entry.kind][language]}
+                </strong>
                 {entry.studentName && (
                   <span className="block">
                     <bdi>{entry.studentName}</bdi>

@@ -180,7 +180,9 @@ function Scanner({
   const stationReceipt =
     cameraActive && stationFeedback?.outcome !== 'queued' ? stationFeedback : null
   const stationAccepted =
-    stationReceipt?.outcome === 'submitted' || stationReceipt?.outcome === 'already_present'
+    stationReceipt?.outcome === 'submitted' ||
+    stationReceipt?.outcome === 'saved' ||
+    stationReceipt?.outcome === 'already_present'
   const handheldReceipt =
     result?.outcome === 'saved' || result?.outcome === 'already_present' ? result : null
   const receipt = station ? stationReceipt : handheldReceipt

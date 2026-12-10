@@ -152,12 +152,11 @@ test(
 test(
   'follow-up uses recorded absences through the selected date',
   { tag: '@offline' },
-  async ({ page }) => {
-    await mockSyntheticNotebook(page, { role: 'teacher' })
-    await page.goto('/?page=app')
+  async ({ page }, testInfo) => {
+    const firstDate = '2026-12-10'
+    await mockSyntheticNotebook(page, { role: 'teacher', sessionDate: firstDate })
+    await page.goto(`/?page=app&date=${firstDate}`)
     await offlineCheckpoint(page)
-    const dateInput = page.getByLabel('Session date')
-    const firstDate = await dateInput.inputValue()
     const nextDate = new Date(`${firstDate}T00:00:00Z`)
     const daysUntilWednesday = (3 - nextDate.getUTCDay() + 7) % 7 || 7
     nextDate.setUTCDate(nextDate.getUTCDate() + daysUntilWednesday)
@@ -242,6 +241,12 @@ test(
         expect(layout.viewportFits, label).toBe(true)
         if (width === 1280 || (width === 662 && language === 'ar')) {
           expect(layout.rows, label).toBe(1)
+        }
+        if (width === 662 && language === 'ar') {
+          await testInfo.attach('arabic-follow-up-dates', {
+            body: await page.locator('.dashboard-strip').screenshot(),
+            contentType: 'image/png',
+          })
         }
         if (width === 320) expect(layout.rows, label).toBeGreaterThan(1)
       }

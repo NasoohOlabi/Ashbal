@@ -22,6 +22,8 @@ Update the PWA related application ID, Telegram's `ASHBAL_ORIGIN`, and external 
 
 ### Historical deployment and upgrades
 
+Apply [migration 043](../neon/043-trusted-qr-stations.sql) after 041 through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying station auto-approval. Existing stations start in manual review. Readiness checks both new columns. Keep the migration, station activity and attendance ledger on rollback. A full private database backup preserves the settings. Selective notebook transfers omit station configuration and activity.
+
 Apply `neon/042-student-trash.sql` after 041 through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying student trash. Confirm that `public.students.deleted_at` is present and health passes after deployment. Keep the migration and deleted rows on rollback. Older images can display deleted rows in their inactive register. Selective backup version 21 retains deletion timestamps. Older backups can restore into a migrated empty target, and comparison rejects older backups when deleted records are present.
 
 Apply `neon/041-qr-station-review.sql` after 040 through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1`. The current web image requires the review schema. Keep 041 and the saved review records during rollback. Images from before 041 can write Present directly from a station scan. Pause self-checkout before deploying such an image and leave it off until the review workflow is restored.

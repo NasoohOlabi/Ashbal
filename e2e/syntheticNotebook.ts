@@ -25,6 +25,7 @@ export async function mockSyntheticNotebook(
     studentDetails = [],
     userId = defaultUserId,
     sharedRoster,
+    sessionDate = today(),
   }: {
     phone?: string | null
     names?: string[]
@@ -32,6 +33,7 @@ export async function mockSyntheticNotebook(
     includeGroupNames?: boolean
     courses?: (typeof course)[]
     userId?: string
+    sessionDate?: string
     sharedRoster?: Pick<NeonSnapshot, 'students' | 'enrollments'>
     studentDetails?: Pick<
       NeonRosterStudent,
@@ -79,13 +81,13 @@ export async function mockSyntheticNotebook(
         kind: 'attendance',
         studentId: students[0].studentId,
         enrollmentId: enrollments[0].id,
-        date: today(),
+        date: sessionDate,
         status: 'present',
       }),
       makeEvent(teacher.name, {
         kind: 'note',
         studentId: students[0].studentId,
-        date: today(),
+        date: sessionDate,
         tags: ['revision', 'follow-up'],
         text: 'Review the last two pages together next session.',
       }),
