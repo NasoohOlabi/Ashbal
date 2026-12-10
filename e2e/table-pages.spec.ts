@@ -500,16 +500,22 @@ test(
       )
       const profile = details.locator('.student-detail-profile')
       await expect(profile.locator('.student-detail-name')).toHaveText('Zulu Family')
-      const printed = profile.getByText(ar ? 'طُبعت البطاقة' : 'Card printed', { exact: true })
-      if (offline) await expect(printed).toHaveCount(0)
+      const flagsHeading = ar ? 'علامات الطالب' : 'Student flags'
+      const flagsPanel = details.getByRole('region', { name: flagsHeading })
+      const printedLabel = ar ? 'طُبعت البطاقة' : 'Card printed'
+      await expect(profile.getByText(printedLabel, { exact: true })).toHaveCount(0)
+      if (offline) await expect(flagsPanel).toHaveCount(0)
       else {
-        await expect(printed).toBeVisible()
+        await expect(
+          flagsPanel.getByRole('heading', { name: flagsHeading, level: 2 }),
+        ).toBeVisible()
+        await expect(flagsPanel.getByText(printedLabel, { exact: true })).toBeVisible()
         if (!ar) {
-          await expect(profile.getByText(customStudentFlag, { exact: true })).toHaveCount(0)
+          await expect(flagsPanel.getByText(customStudentFlag, { exact: true })).toHaveCount(0)
           flags.push(customStudentFlag)
           await details.getByRole('button', { name: 'Refresh', exact: true }).click()
         }
-        await expect(profile.getByText(customStudentFlag, { exact: true })).toBeVisible()
+        await expect(flagsPanel.getByText(customStudentFlag, { exact: true })).toBeVisible()
       }
       await expect(profile.getByRole('link', { name: 'Alpha course' })).toBeVisible()
       const notes = details.getByRole('region', { name: ar ? 'ملاحظات الطالب' : 'Student notes' })
@@ -532,6 +538,7 @@ test(
         else {
           const bounds = await memorization.boundingBox()
           if (!bounds) throw new Error('Student memorization is hidden')
+          expect(bounds.y).toBe((await flagsPanel.boundingBox())?.y)
           expect(bounds.y - profileBounds.y - profileBounds.height).toBeGreaterThanOrEqual(16)
         }
         expect(attendanceBounds.y).toBeGreaterThan(profileBounds.y + profileBounds.height)
@@ -600,6 +607,9 @@ test(
     await page.setViewportSize({ width: 1624, height: 900 })
     await page.goto('/?page=app&view=student&student=20000000-0000-4000-8000-000000000007')
     await details.locator('.student-details-history summary').click()
+    const emptyFlags = details.getByRole('region', { name: 'علامات الطالب' })
+    if (offline) await expect(emptyFlags).toHaveCount(0)
+    else await expect(emptyFlags.getByText('لا توجد علامات', { exact: true })).toBeVisible()
     await expect(details.getByText(customStudentFlag, { exact: true })).toHaveCount(0)
     await expect(details.getByText(/^اسم الأب/)).toHaveCount(0)
     await expect(details.getByText('لا توجد سجلات حضور')).toBeVisible()
@@ -701,13 +711,15 @@ test(
       await expect(profileTitle).toBeVisible()
       const profile = details.locator('.student-detail-profile')
       await expect(profile.getByText(ar ? /^اسم الأب/ : /^Father’s name/)).toBeVisible()
-      const customFlag = profile.getByText(customStudentFlag, { exact: true })
-      if (offline) await expect(customFlag).toHaveCount(0)
+      const flagsPanel = details.getByRole('region', {
+        name: ar ? 'علامات الطالب' : 'Student flags',
+      })
+      if (offline) await expect(flagsPanel).toHaveCount(0)
       else {
         await expect(
-          profile.getByText(ar ? 'طُبعت البطاقة' : 'Card printed', { exact: true }),
+          flagsPanel.getByText(ar ? 'طُبعت البطاقة' : 'Card printed', { exact: true }),
         ).toBeVisible()
-        await expect(customFlag).toBeVisible()
+        await expect(flagsPanel.getByText(customStudentFlag, { exact: true })).toBeVisible()
       }
       await expect(profile.getByText(profileStudent.fatherName, { exact: true })).toBeVisible()
       const name = profile.locator('.student-detail-name')

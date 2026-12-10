@@ -4284,3 +4284,9 @@ The owner asked for the course management background on Attendance. Session, Cou
 ## 2026-12-10 16:27 Asia/Damascus (UTC+03:00) - Align the shared tab checks with Dawn styling
 
 PR #165 surfaced a shared-tab test that expected the same underline color for Points and Dawn Attendance. The check now expects the gold underline for Dawn and still compares tab sizing and spacing. Restored the existing Dawn journey title so its offline coverage reference stays valid. `bun run verify:offline:coverage` audited 237 cases. The focused browser report is under `.artifacts/verification/attendance-night-20261210-sections`.
+
+## 2026-12-10 17:08 Asia/Damascus (UTC+03:00) - Give student flags their own section
+
+The owner asked for a dedicated flags section on the student page. Online administrators now see the saved labels or a localized empty state in a separate panel below Student information. On wide screens the panel shares a row with Memorization so the attendance controls fit on a short desktop window.
+
+Four online and two prepared offline journeys passed, covering desktop, phone portrait and bilingual Android landscape. They exercised the heading, populated and empty states, refresh and privacy boundaries. Synthetic evidence is under `.artifacts/verification/student-flags-panel-responsive-20261210` and `.artifacts/verification/student-flags-panel-offline-20261210`. Railway rollout and live administrator rendering are pending.
