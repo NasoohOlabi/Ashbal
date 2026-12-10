@@ -4267,6 +4267,14 @@ All three browser shards for PR #164 reported unauthorized flag requests in note
 
 Ten online and eight prepared offline notebook cases passed, including both Android landscape profile checks. Synthetic evidence is under `.artifacts/verification/student-profile-flags-ci-fix` and `.artifacts/verification/student-profile-flags-ci-offline`.
 
+## 2026-12-10 16:09 Asia/Damascus (UTC+03:00) - Enroll existing students during attendance
+
+The owner asked to find students who left رجال الفجر or have yet to enroll. Online administrators now see matching active roster students under **Not enrolled** in Session search. A single tap enrolls the existing student and marks Present for the selected date. Returning students keep their enrollment details, grades, materials and history. Unconfirmed saves retry with the same event ID.
+
+`bun run verify` and the offline coverage audit passed. The release run passed 504 online and 166 offline browser cases. The offline mobile logo case timed out and passed when rerun on its own. The dependency audit and history scan passed. Synthetic screenshots and reports are under `.artifacts/verification/enroll-attendance-20261210`. Native HTTP checks on PostgreSQL 17 covered permissions, rollback, concurrent conflict and exact retry. Production deployment is pending.
+
+During review, the endpoint was updated to report a roster conflict if the selected student becomes inactive after the search loads. The administrator can then continue using the same session. The focused PostgreSQL check passed on the updated Rust build.
+
 ## 2026-12-10 16:09 Asia/Damascus (UTC+03:00) - Reuse the night sky on Dawn attendance
 
 The owner asked for the course management background on Attendance. Session, Course summary and QR for رجال الفجر share the existing starry gradient. The tabs use the same cream text and gold selection underline as course management.
@@ -4282,3 +4290,5 @@ PR #165 surfaced a shared-tab test that expected the same underline color for Po
 The owner asked for a calendar after finding the attendance history hard to read and the date order confusing. The staff student profile now opens the latest recorded month with Present, Absent and Excused marks on their dates. Selecting a marked day shows all projected records for that day in the current course scope. The existing disclosure defaults still apply in open courses, closed courses and All students.
 
 `bun run verify` passed. Ten focused synthetic Chromium cases passed across desktop, 320px portrait and 800 × 360 Android landscape in English and Arabic. They exercised month navigation across an empty month, keyboard day selection, multiple records on a date and course scope. Screenshots and reports are under `.artifacts/verification/student-attendance-calendar-20261210-browser`. Signed-in production behavior requires live provider verification after deployment.
+
+`bun run verify:release` passed on the calendar commit with 498 online and 163 offline browser cases. After integrating the attendance enrollment update from `main`, 20 focused calendar and enrollment cases passed. The combined report is under `.artifacts/verification/student-attendance-calendar-20261210-integration`.

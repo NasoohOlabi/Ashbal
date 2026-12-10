@@ -84,7 +84,8 @@ import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
 import type { CachedAccess } from './offlineAccess'
 import { AdminReplicaProvider } from './useRoleReplica'
 import { GradeSyncNotice } from './gradeSyncNotice'
-import type { NotebookFocus } from './neon'
+import { enrollAndMarkPresent, type EnrollPresentRequest, type NotebookFocus } from './neon'
+import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspaceLoading } from './WorkspaceLoading'
 import { AdminConsole, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
@@ -113,6 +114,7 @@ import { TeacherStudentScope } from './TeacherStudentScope'
 type Projection = ReturnType<typeof projectEvents>
 type Student = NeonRosterStudent
 type Save = (payloads: Payload[]) => Promise<boolean>
+type EnrollPresentAttempt = { body: EnrollPresentRequest; status: 'pending' | 'failed' }
 
 const maximumBirthYear = new Date().getFullYear()
 
@@ -290,6 +292,7 @@ function Notebook({
   profile: Profile
 }) {
   const { t, language, errorMessage } = useLanguage()
+  const notify = useWorkspaceToast()
   const query = useQueryState()
   const administrator = neon.teacher.role === 'administrator'
   const settingsHistory = query.view === 'history' && administrator
@@ -310,6 +313,10 @@ function Notebook({
   const [sessionMarks, setSessionMarks] = useState<Record<string, AttendanceMarks>>({})
   const sessionKey = `${query.courseScope}:${query.date}`
   const attendanceSaves = useRef<Promise<void>>(Promise.resolve())
+  const enrollmentAttempts = useRef(new Map<string, EnrollPresentAttempt>())
+  const [enrollmentStatuses, setEnrollmentStatuses] = useState(
+    () => new Map<string, EnrollPresentAttempt['status']>(),
+  )
   const listOrigin = useRef<{ trigger: HTMLElement; top: number; search: string } | null>(null)
   const previousView = useRef(query.view)
   useLayoutEffect(() => {
@@ -399,6 +406,32 @@ function Notebook({
   const activeEnrollments = useMemo(
     () => selectedEnrollments.filter((entry) => entry.active),
     [selectedEnrollments],
+  )
+  const canEnrollFromAttendance =
+    administrator &&
+    access.role === 'administrator' &&
+    access.canWrite &&
+    query.view === 'notebook' &&
+    tab === 'attendance' &&
+    !cached &&
+    !ledger.offline &&
+    selectedCourse?.open === true
+  const savedEnrollmentIds = useMemo(
+    () =>
+      new Set(
+        activeEnrollments.filter((entry) => !entry.provisional).map((entry) => entry.studentId),
+      ),
+    [activeEnrollments],
+  )
+  const unenrolledStudents = useMemo(
+    () =>
+      canEnrollFromAttendance
+        ? ledger.roster.filter(
+            (student) =>
+              student.active && !student.deleted && !savedEnrollmentIds.has(student.studentId),
+          )
+        : undefined,
+    [canEnrollFromAttendance, ledger.roster, savedEnrollmentIds],
   )
   const scopedProjection = useMemo(() => {
     if (historyPage)
@@ -504,7 +537,14 @@ function Notebook({
   )
   const searchScope = JSON.stringify([userId, access.id, access.role, tab, query.course])
   const searchReady = ledger.loaded && !ledger.invalidSnapshot && !ledger.offlineExpired
-  const visibleIds = new Set(students.map((student) => student.studentId))
+  const attendanceStudents = useMemo(
+    () =>
+      canEnrollFromAttendance
+        ? students.filter((student) => savedEnrollmentIds.has(student.studentId))
+        : students,
+    [canEnrollFromAttendance, students, savedEnrollmentIds],
+  )
+  const visibleIds = new Set(attendanceStudents.map((student) => student.studentId))
   const markedToday = projected.attendance.filter(
     ({ value }) => value.date === query.date && visibleIds.has(value.studentId),
   ).length
@@ -518,6 +558,46 @@ function Notebook({
     ledger.offlineExpired ||
     (ledger.offline && !ledger.offlinePrepared)
   const studentPendingMark = sessionMarks[sessionKey]?.[query.student]
+  const enrollmentAttemptKey = (studentId: string) => `${query.course}:${query.date}:${studentId}`
+  async function enrollPresent(studentId: string) {
+    if (
+      !canEnrollFromAttendance ||
+      disabled ||
+      !navigator.onLine ||
+      !unenrolledStudents?.some((student) => student.studentId === studentId)
+    )
+      return false
+    const key = enrollmentAttemptKey(studentId)
+    const previous = enrollmentAttempts.current.get(key)
+    if (previous?.status === 'pending') return false
+    const body = previous?.body ?? {
+      courseId: query.course,
+      studentId,
+      attendance: {
+        id: crypto.randomUUID(),
+        clientTime: new Date().toISOString(),
+        date: query.date,
+      },
+    }
+    enrollmentAttempts.current.set(key, { body, status: 'pending' })
+    setEnrollmentStatuses((current) => new Map(current).set(key, 'pending'))
+    try {
+      await enrollAndMarkPresent(userId, body)
+      if (!(await ledger.refreshAfterWrite())) throw new Error('Attendance refresh failed')
+      enrollmentAttempts.current.delete(key)
+      setEnrollmentStatuses((current) => {
+        const next = new Map(current)
+        next.delete(key)
+        return next
+      })
+      notify({ kind: 'success', message: t('Student enrolled and marked Present.') })
+      return true
+    } catch {
+      enrollmentAttempts.current.set(key, { body, status: 'failed' })
+      setEnrollmentStatuses((current) => new Map(current).set(key, 'failed'))
+      return false
+    }
+  }
   async function markAttendance(studentId: string, status: Status | null) {
     const enrollment = activeEnrollments.find((entry) => entry.studentId === studentId)
     if (!enrollment) return false
@@ -1136,9 +1216,15 @@ function Notebook({
                 pendingMarks={sessionMarks[sessionKey] ?? {}}
                 onMark={markAttendance}
                 enrollments={activeEnrollments}
-                courseSelected={!!query.course}
                 courseName={selectedCourse?.name}
-                students={selectedCourse?.open ? students : []}
+                students={selectedCourse?.open ? attendanceStudents : []}
+                enrollmentSearch={
+                  unenrolledStudents && {
+                    students: unenrolledStudents,
+                    status: (studentId) => enrollmentStatuses.get(enrollmentAttemptKey(studentId)),
+                    save: enrollPresent,
+                  }
+                }
                 projected={projected}
                 presentCountsByStudentId={
                   ledger.focus?.kind === 'session'
@@ -1236,7 +1322,7 @@ function Notebook({
                 <h2>{t('Summary')}</h2>
                 <div className="workspace-metrics">
                   <div>
-                    <strong>{students.filter((student) => student.active).length}</strong>
+                    <strong>{attendanceStudents.filter((student) => student.active).length}</strong>
                     <span>{t('Students')}</span>
                   </div>
                   <div>
@@ -1822,6 +1908,7 @@ function AttendanceView({
   canCorrect,
   onOpenStudent,
   onAddStudent,
+  enrollmentSearch,
 }: {
   searchScope: string
   searchReady: boolean
@@ -1832,7 +1919,6 @@ function AttendanceView({
   onAddStudent?: () => void
   disabled: boolean
   saveError: string
-  courseSelected: boolean
   courseName?: string
   enrollments: import('../shared/neon').Enrollment[]
   students: Student[]
@@ -1840,6 +1926,11 @@ function AttendanceView({
   presentCountsByStudentId?: Record<string, number>
   date: string
   save: Save
+  enrollmentSearch?: {
+    students: Student[]
+    status: (studentId: string) => EnrollPresentAttempt['status'] | undefined
+    save: (studentId: string) => Promise<boolean>
+  }
 }) {
   const { t, language } = useLanguage()
   const query = useQueryState()
@@ -1858,6 +1949,7 @@ function AttendanceView({
   const correctionDialog = useRef<HTMLDialogElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const searchStart = useRef<HTMLDivElement>(null)
+  const unenrolledHeading = useId()
   const previousSearch = useRef(query.q)
   useLayoutEffect(() => {
     if (previousSearch.current === query.q) return
@@ -1884,16 +1976,16 @@ function AttendanceView({
     const pending = pendingMarks[id]
     return pending ? pending.status : (current.get(id) ?? null)
   }
+  const teacherNames = useMemo(
+    () => new Map(enrollments.map((entry) => [entry.studentId, entry.teacherName ?? ''])),
+    [enrollments],
+  )
   const candidates = useMemo(() => {
     const collator = new Intl.Collator(language)
     return [...students].sort((a, b) =>
       collator.compare(studentDisplayName(a), studentDisplayName(b)),
     )
   }, [students, language])
-  const teacherNames = useMemo(
-    () => new Map(enrollments.map((entry) => [entry.studentId, entry.teacherName ?? ''])),
-    [enrollments],
-  )
   const walkInIds = useMemo(
     () => new Set(enrollments.filter((entry) => entry.provisional).map((entry) => entry.studentId)),
     [enrollments],
@@ -1926,6 +2018,17 @@ function AttendanceView({
     () => createStudentSearch(candidates, { displayName: attendanceStudentName }),
     [candidates],
   )
+  const unenrolled = enrollmentSearch?.students
+  const canSearch = candidates.length > 0 || !!unenrolled?.length
+  const noMatchingStudents = language === 'ar' ? 'لا يوجد طلاب مطابقون.' : 'No matching students.'
+  const rankUnenrolled = useMemo(() => {
+    if (!unenrolled) return undefined
+    const collator = new Intl.Collator(language)
+    const ordered = unenrolled.toSorted((a, b) =>
+      collator.compare(attendanceStudentName(a), attendanceStudentName(b)),
+    )
+    return createStudentSearch(ordered, { displayName: attendanceStudentName })
+  }, [unenrolled, language])
   const counts = useMemo(() => {
     const days = new Set<string>()
     for (const { value } of projected.attendance) if (value.date < date) days.add(value.date)
@@ -1945,6 +2048,8 @@ function AttendanceView({
         : regulars,
     [searching, rank, query.q, preference, counts, regulars],
   )
+  const unenrolledMatches =
+    searchReady && searching ? (rankUnenrolled?.(query.q, { preference }) ?? []) : []
   const attendanceTable = useDataTable('attendance', matches, [
     { id: 'student', label: t('Student'), value: attendanceStudentName },
     ...(showGroupName
@@ -1985,14 +2090,14 @@ function AttendanceView({
       return next
     })
   }
-  async function markRow(id: string, status: Status | null) {
+  async function markRow(id: string, status: Status | null, saveMark = () => onMark(id, status)) {
     if (!showWithoutRecords) {
-      await onMark(id, status)
+      await saveMark()
       return
     }
     releaseRetainedRow(id)
     if (!status) {
-      await onMark(id, null)
+      await saveMark()
       return
     }
     const hold: { timer: number | undefined } = { timer: undefined }
@@ -2002,7 +2107,7 @@ function AttendanceView({
       ...previous,
       [id]: { status, exiting: false, daysPresent: previousDaysPresent },
     }))
-    const saved = await onMark(id, status)
+    const saved = await saveMark()
     if (rowHolds.current.get(id) !== hold) return
     if (!saved) {
       releaseRetainedRow(id)
@@ -2039,7 +2144,8 @@ function AttendanceView({
           return showWithoutRecords ? !hasRecord || !!retainedRows[studentId] : hasRecord
         })
   useLayoutEffect(() => {
-    if (searchReady && query.q.trim()) learning.observe(visible.map((student) => student.studentId))
+    if (searchReady && searching)
+      learning.observe([...visible, ...unenrolledMatches].map((student) => student.studentId))
   })
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
@@ -2139,7 +2245,7 @@ function AttendanceView({
       </TableToolbar>
       <div ref={searchStart} />
       <div className="attendance-session-controls mb-6 mt-2">
-        {candidates.length > 0 && (
+        {canSearch && (
           <div className="attendance-search">
             <label>
               <span className="sr-only">{t('Find a student')}</span>
@@ -2181,21 +2287,20 @@ function AttendanceView({
           }}
         />
       </div>
-      {!columnCandidates.length ? (
+      {!columnCandidates.length && !unenrolledMatches.length && (
         <Empty
           text={
-            language === 'ar'
-              ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0637\u0644\u0627\u0628 \u0645\u0633\u062c\u0644\u0648\u0646.'
-              : 'No enrolled students.'
+            searching && canSearch
+              ? noMatchingStudents
+              : language === 'ar'
+                ? 'لا يوجد طلاب مسجلون.'
+                : 'No enrolled students.'
           }
         />
-      ) : (
+      )}
+      {columnCandidates.length > 0 && (visible.length > 0 || !unenrolledMatches.length) && (
         <div className="attendance-results">
-          {query.q && !visible.length && (
-            <p role="status">
-              {language === 'ar' ? 'لا يوجد طلاب مطابقون.' : 'No matching students.'}
-            </p>
-          )}
+          {query.q && !visible.length && <p role="status">{noMatchingStudents}</p>}
           <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
             <AttendanceRows
               rows={attendanceRows}
@@ -2228,6 +2333,73 @@ function AttendanceView({
             />
           </DirectionProvider>
         </div>
+      )}
+      {enrollmentSearch && unenrolledMatches.length > 0 && (
+        <section aria-labelledby={unenrolledHeading} className="mt-4">
+          <h2 id={unenrolledHeading} className="text-base font-semibold">
+            {t('Not enrolled')}
+          </h2>
+          <ul className="m-0 list-none p-0" role="list">
+            {unenrolledMatches.map((student) => {
+              const { studentId, groupName } = student
+              const name = attendanceStudentName(student)
+              const status = enrollmentSearch.status(studentId)
+              const pending = status === 'pending'
+              const action = t('Enroll and mark Present')
+              const label = `${action}: ${name}`
+              return (
+                <li key={studentId} className="border-b border-current/10 py-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <bdi className="min-w-0 [overflow-wrap:anywhere]">{name}</bdi>
+                      {groupName && (
+                        <bdi className="attendance-group-pill" title={groupName}>
+                          {groupName}
+                        </bdi>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      className="icon-button shrink-0"
+                      aria-label={label}
+                      title={action}
+                      disabled={disabled || pending}
+                      aria-busy={pending}
+                      onMouseDown={(event) => {
+                        if (document.activeElement === searchInput.current) event.preventDefault()
+                      }}
+                      onClick={() => {
+                        searchInput.current?.focus({ preventScroll: true })
+                        learning.select(studentId)
+                        void markRow(studentId, 'present', () => enrollmentSearch.save(studentId))
+                      }}
+                    >
+                      {pending ? (
+                        <RefreshCw
+                          size={21}
+                          className="motion-safe:animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <UserRoundPlus size={22} aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                  {pending && (
+                    <p role="status" className="sr-only">
+                      {t('Enrolling and marking Present…')}
+                    </p>
+                  )}
+                  {status === 'failed' && (
+                    <p role="alert" className="pb-2 text-sm text-red-700 dark:text-red-300">
+                      {t('Could not enroll and mark Present. Try again.')}
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       )}
     </section>
   )

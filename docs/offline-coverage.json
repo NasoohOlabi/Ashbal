@@ -157,7 +157,7 @@
       "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
     ],
     "cases": [
-      "courses.spec.ts :: attendance search ranks walk-ins after regulars and can mark them"
+      "courses.spec.ts :: teacher attendance search ranks walk-ins after regulars and can mark them"
     ]
   },
   {
