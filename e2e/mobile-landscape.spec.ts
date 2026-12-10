@@ -588,13 +588,16 @@ for (const language of ['en', 'ar'] as const) {
       const profile = page.locator('.student-detail-profile')
       await expect(profile.getByText(ar ? /^اسم الأب/ : /^Father’s name/)).toBeVisible()
       const father = profile.getByText(fatherName, { exact: true })
+      const flags = page.getByRole('region', { name: ar ? 'علامات الطالب' : 'Student flags' })
       await expect(
-        profile.getByText(ar ? 'طُبعت البطاقة' : 'Card printed', { exact: true }),
+        flags.getByText(ar ? 'طُبعت البطاقة' : 'Card printed', { exact: true }),
       ).toBeVisible()
-      await expect(profile.getByText(customFlag, { exact: true })).toBeVisible()
+      await expect(flags.getByText(customFlag, { exact: true })).toBeVisible()
       await father.scrollIntoViewIfNeeded()
       await expect(father).toBeInViewport()
       await capture(page, testInfo, `student-information-${language}`)
+      await flags.scrollIntoViewIfNeeded()
+      await capture(page, testInfo, `student-flags-${language}`)
       const history = page.getByRole('region', {
         name: ar ? 'سجل الحضور' : 'Attendance history',
       })

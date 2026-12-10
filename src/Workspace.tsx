@@ -1511,14 +1511,6 @@ function StudentDetails({
             )}
             {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
           </div>
-          {flagsUserId && (
-            <StudentFlags
-              key={`${flagsUserId}:${student.studentId}:${flagsRefresh}`}
-              studentId={student.studentId}
-              userId={flagsUserId}
-              ar={ar}
-            />
-          )}
           {fatherName && (
             <dl className="mb-1 flex flex-wrap gap-x-1.5 text-sm">
               <dt>{ar ? 'اسم الأب' : 'Father’s name'}</dt>
@@ -1595,27 +1587,37 @@ function StudentDetails({
           </div>
         </div>
       </section>
-      {userId && !offline && (
-        <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
-          <button
-            className="icon-button"
-            aria-label={
-              ar
-                ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
-                : 'Open memorization'
-            }
-            title={
-              ar
-                ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
-                : 'Open memorization'
-            }
-            onClick={() => openChildView({ view: 'memorization', student: student.studentId })}
-          >
-            <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-          </button>
-        </section>
-      )}
+      <div className="student-details-sections">
+        {flagsUserId && (
+          <StudentFlags
+            key={`${flagsUserId}:${student.studentId}:${flagsRefresh}`}
+            studentId={student.studentId}
+            userId={flagsUserId}
+            ar={ar}
+          />
+        )}
+        {userId && !offline && (
+          <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
+            <button
+              className="icon-button"
+              aria-label={
+                ar
+                  ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                  : 'Open memorization'
+              }
+              title={
+                ar
+                  ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                  : 'Open memorization'
+              }
+              onClick={() => openChildView({ view: 'memorization', student: student.studentId })}
+            >
+              <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+            </button>
+          </section>
+        )}
+      </div>
       <div className="student-details-activity">
         <section
           className="panel student-details-attendance"
