@@ -4266,3 +4266,9 @@ The owner asked to see student flags on the Student information card. The card n
 All three browser shards for PR #164 reported unauthorized flag requests in notebook journeys. Local traces reproduced the error on desktop and phone and showed the new endpoint was missing from the shared synthetic notebook responses. The fixture now returns empty flags for its signed-in administrators and rejects other roles.
 
 Ten online and eight prepared offline notebook cases passed, including both Android landscape profile checks. Synthetic evidence is under `.artifacts/verification/student-profile-flags-ci-fix` and `.artifacts/verification/student-profile-flags-ci-offline`.
+
+## 2026-12-10 16:44 Asia/Damascus (UTC+03:00) - Find Arabic names typed on an English keyboard
+
+The owner asked for `[lum` to find `جمعة` in Attendance. Ranked student search now retries unmatched English keystrokes as Arabic (101) letters. The input keeps the original query. Direct text matches take priority, and phone lookups stay literal.
+
+Eight focused unit tests, ten synthetic browser cases and the offline coverage audit passed. The browser cases cover Attendance and Students on desktop and phone portrait, plus Attendance at 800 × 360 in both languages. Reports and synthetic screenshots are under `.artifacts/verification/arabic-keyboard-search-20261210`. This run simulated keyboard input and used synthetic accounts. The PR records release checks and Railway verification.

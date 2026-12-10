@@ -310,9 +310,10 @@ for (const language of ['en', 'ar'] as const) {
     `notebook controls and a draft survive Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
+      const arabicStudent = 'طالب جمعة'
       const participants = Array.from({ length: 18 }, (_, index) => `Participant ${index}`)
       const { enrollments, events, students, teacher } = await mockSyntheticNotebook(page, {
-        names: ['أحمد', 'Omar', ...participants],
+        names: ['أحمد', 'Omar', ...participants, arabicStudent],
       })
       const fatherName = ar ? 'والد تجريبي' : 'Sample Parent'
       students[1].fatherName = fatherName
@@ -414,6 +415,13 @@ for (const language of ['en', 'ar'] as const) {
         ratio: 1,
       })
       await expect(search).toBeFocused()
+
+      await search.pressSequentially('[lum')
+      await expect(search).toHaveValue('[lum')
+      await expect(page.getByRole('button', { name: arabicStudent, exact: true })).toBeInViewport()
+      await expect(page.locator('.attendance-session tbody tr')).toHaveCount(1)
+      await capture(page, testInfo, `attendance-keyboard-search-${language}`)
+      await page.getByRole('button', { name: ar ? 'مسح البحث' : 'Clear search' }).tap()
 
       const row = page.getByRole('row').filter({ hasText: 'Omar' })
       const absent = row.getByRole('button', { name: ar ? 'غائب' : 'absent', exact: true })

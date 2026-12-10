@@ -172,7 +172,12 @@ for (const language of ['en', 'ar']) {
       await page.addInitScript((locale) => {
         localStorage.setItem('halaqa-language-preference', locale)
       }, language)
-      const roster = [...names, ...Array.from({ length: 30 }, (_, index) => `Participant ${index}`)]
+      const arabicStudent = 'طالب جمعة'
+      const roster = [
+        ...names,
+        arabicStudent,
+        ...Array.from({ length: 30 }, (_, index) => `Participant ${index}`),
+      ]
       await mockSyntheticNotebook(page, {
         names: roster,
         role: 'teacher',
@@ -285,6 +290,12 @@ for (const language of ['en', 'ar']) {
       await expect(matches).toHaveCount(roster.length)
       await expect(matches.first()).toBeInViewport({ ratio: 1 })
       await expect(search).toBeFocused()
+
+      await search.pressSequentially('[lum')
+      await expect(search).toHaveValue('[lum')
+      await expect(attendance(arabicStudent)).toBeInViewport({ ratio: 1 })
+      await expect(matches).toHaveCount(1)
+      await search.fill('')
 
       await search.pressSequentially(term)
       await expect(search).toBeFocused()

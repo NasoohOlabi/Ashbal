@@ -19,6 +19,44 @@ type Ranking = {
 const wordsIn = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? []
 const matchPriority = { exact: 0, name: 1, group: 2 }
 
+// Arabic (101) letters at the corresponding US QWERTY key positions.
+const arabicKeys: Partial<Record<string, string>> = {
+  '`': 'ذ',
+  q: 'ض',
+  w: 'ص',
+  e: 'ث',
+  r: 'ق',
+  t: 'ف',
+  y: 'غ',
+  u: 'ع',
+  i: 'ه',
+  o: 'خ',
+  p: 'ح',
+  '[': 'ج',
+  ']': 'د',
+  a: 'ش',
+  s: 'س',
+  d: 'ي',
+  f: 'ب',
+  g: 'ل',
+  h: 'ا',
+  j: 'ت',
+  k: 'ن',
+  l: 'م',
+  ';': 'ك',
+  "'": 'ط',
+  z: 'ئ',
+  x: 'ء',
+  c: 'ؤ',
+  v: 'ر',
+  b: 'لا',
+  n: 'ى',
+  m: 'ة',
+  ',': 'و',
+  '.': 'ز',
+  '/': 'ظ',
+}
+
 function transposedPrefix(word: string, term: string) {
   if (term.length < 4 || word.length < term.length) return false
   let mismatch = 0
@@ -113,7 +151,9 @@ function indexStudents<T extends SearchStudent>(
   let fuse: Fuse<string> | undefined
 
   type Match = { entry: (typeof entries)[number]; kind: keyof typeof matchPriority; cost: number }
-  function textMatches(term: string, terms: string[]) {
+  function textMatches(term: string) {
+    const terms = wordsIn(term)
+    if (!terms.length) return []
     const shortest = term.length < 3
     const longestFirst = [...terms].sort((a, b) => b.length - a.length)
     const numericTerms = terms.filter((word) => /^\p{N}+$/u.test(word))
@@ -164,9 +204,14 @@ function indexStudents<T extends SearchStudent>(
         return entries.filter(({ phone }) => phone.includes(number)).map(({ student }) => student)
     }
     const term = normalizeSearchText(query)
-    const terms = wordsIn(term)
-    if (!terms.length) return []
-    if (last?.term !== term) last = { term, matches: textMatches(term, terms) }
+    if (last?.term !== term) {
+      let matches = textMatches(term)
+      if (!matches.length && /[a-z]/.test(term)) {
+        const arabicTerm = normalizeSearchText(term.replace(/./gu, (key) => arabicKeys[key] ?? key))
+        matches = textMatches(arabicTerm)
+      }
+      last = { term, matches }
+    }
     const ranked = last.matches.map(({ entry, kind, cost }) => ({
       entry,
       kind,
