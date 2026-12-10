@@ -393,6 +393,10 @@ function Notebook({
   const baseProjection = useMemo(() => projectEvents(ledger.events), [ledger.events])
   const historyPage = ledger.focus?.kind === 'history' ? ledger.focus : undefined
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
+  const dawnAttendance =
+    attendancePage &&
+    (query.view === 'notebook' || qrAttendance) &&
+    selectedCourse?.name === dawnCourseName
   const closedCourse = selectedCourse?.open === false ? selectedCourse : undefined
   const selectedEnrollments = useMemo(
     () => ledger.enrollments.filter((entry) => entry.courseId === query.course),
@@ -853,7 +857,11 @@ function Notebook({
   return (
     <div className="workspace">
       {navigation}
-      <main id="main-content" tabIndex={-1} className="workspace-main">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={dawnAttendance ? 'workspace-main workspace-dawn-attendance' : 'workspace-main'}
+      >
         {offlineNotice}
         {(settingsHistory || (administrator && query.view === 'courses' && !query.courseView)) && (
           <WorkspacePageHeader
@@ -982,14 +990,14 @@ function Notebook({
           </p>
         )}
         {projected.conflicts > 0 && (
-          <p role="alert" className="mb-4 text-red-800">
+          <p role="alert" className="workspace-ledger-warning mb-4 text-red-800">
             {language === 'ar'
               ? `تم اكتشاف ${projected.conflicts} معرّفات مكررة متعارضة. اطلب من المسؤول فحص الجدول.`
               : `${projected.conflicts} conflicting duplicate IDs detected. Ask the manager to inspect the records.`}
           </p>
         )}
         {(ledger.invalid > 0 || projected.invalidReversals > 0) && (
-          <p role="status" className="mb-4 text-amber-800">
+          <p role="status" className="workspace-ledger-warning mb-4 text-amber-800">
             {language === 'ar'
               ? `تم تجاوز ${ledger.invalid} صفوف غير صالحة و${projected.invalidReversals} تصحيحات غير صالحة. اطلب من المسؤول فحص الجدول.`
               : `${ledger.invalid} invalid rows and ${projected.invalidReversals} invalid corrections were skipped. Ask the manager to inspect the records.`}
@@ -1118,7 +1126,7 @@ function Notebook({
             )}
             {attendancePage && (
               <WorkspaceSections
-                className="mb-3"
+                className="attendance-sections mb-3"
                 label={
                   language === 'ar'
                     ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'

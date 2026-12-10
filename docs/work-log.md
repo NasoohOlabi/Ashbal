@@ -4271,6 +4271,16 @@ Ten online and eight prepared offline notebook cases passed, including both Andr
 
 The owner asked to find students who left رجال الفجر or have yet to enroll. Online administrators now see matching active roster students under **Not enrolled** in Session search. A single tap enrolls the existing student and marks Present for the selected date. Returning students keep their enrollment details, grades, materials and history. Unconfirmed saves retry with the same event ID.
 
-`bun run verify` and the offline coverage audit passed. Fourteen focused Chromium cases passed in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. Synthetic screenshots are under `.artifacts/verification/enroll-attendance-20261210`. The native HTTP case passed six times against migrated PostgreSQL 17, including permissions, rollback, concurrent conflict and exact retry. The full release gate and production deployment are pending.
+`bun run verify` and the offline coverage audit passed. The release run passed 504 online and 166 offline browser cases. The offline mobile logo case timed out and passed when rerun on its own. The dependency audit and history scan passed. Synthetic screenshots and reports are under `.artifacts/verification/enroll-attendance-20261210`. Native HTTP checks on PostgreSQL 17 covered permissions, rollback, concurrent conflict and exact retry. Production deployment is pending.
 
-During review, the endpoint was updated to report a roster conflict if the selected student becomes inactive after the search loads. The administrator can then continue using the same session.
+During review, the endpoint was updated to report a roster conflict if the selected student becomes inactive after the search loads. The administrator can then continue using the same session. The focused PostgreSQL check passed on the updated Rust build.
+
+## 2026-12-10 16:09 Asia/Damascus (UTC+03:00) - Reuse the night sky on Dawn attendance
+
+The owner asked for the course management background on Attendance. Session, Course summary and QR for رجال الفجر share the existing starry gradient. The tabs use the same cream text and gold selection underline as course management.
+
+`bun run verify` and six synthetic Chromium cases passed in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. The browser cases compared the rendered backgrounds, switched Attendance tabs, checked another course and exercised attendance controls. Screenshots and reports are under `.artifacts/verification/attendance-night-20261210-browser`. The PR tracks release checks and Railway rollout. Live signed-in Attendance was outside the synthetic run.
+
+## 2026-12-10 16:27 Asia/Damascus (UTC+03:00) - Align the shared tab checks with Dawn styling
+
+PR #165 surfaced a shared-tab test that expected the same underline color for Points and Dawn Attendance. The check now expects the gold underline for Dawn and still compares tab sizing and spacing. Restored the existing Dawn journey title so its offline coverage reference stays valid. `bun run verify:offline:coverage` audited 237 cases. The focused browser report is under `.artifacts/verification/attendance-night-20261210-sections`.

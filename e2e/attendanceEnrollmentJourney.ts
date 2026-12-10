@@ -28,7 +28,7 @@ export async function verifyAttendanceEnrollment(
   const courses = [
     {
       id: courseId,
-      name: ar ? 'دورة تجريبية' : 'Synthetic course',
+      name: 'رجال الفجر',
       open: true,
       requiresEnrollment: !ar,
     },
@@ -76,6 +76,7 @@ export async function verifyAttendanceEnrollment(
   })
 
   await page.goto(`/?page=app&tab=attendance&course=${courseId}&date=${date}`)
+  await expect(page.locator('#main-content')).toHaveClass(/workspace-dawn-attendance/)
   const list = page.getByRole('region', { name: ar ? 'قائمة الحضور' : 'Attendance list' })
   const sectionName = ar ? 'غير المسجلين' : 'Not enrolled'
   const unenrolled = page.getByRole('region', { name: sectionName })
