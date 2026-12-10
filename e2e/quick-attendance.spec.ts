@@ -3,13 +3,22 @@ import { expect, test } from '@playwright/test'
 import { z } from 'zod'
 import { enrollmentSchema, neonAdminStudentEnrollSchema } from '../shared/neon'
 import { today } from '../src/queryState'
+import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const quickAttendance = neonAdminStudentEnrollSchema.extend({
   attendance: z.object({ id: z.uuid(), date: z.iso.date(), clientTime: z.iso.datetime() }),
 })
 
-for (const language of ['en', 'ar']) {
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `enroll an existing student and mark Present in ${language}`,
+    { tag: '@offline' },
+    async ({ page }, testInfo) => {
+      await verifyAttendanceEnrollment(page, testInfo, language)
+    },
+  )
+
   test(
     `add a student and mark Present from attendance in ${language}`,
     { tag: '@offline' },
