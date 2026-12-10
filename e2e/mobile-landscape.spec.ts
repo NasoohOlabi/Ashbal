@@ -544,6 +544,17 @@ for (const language of ['en', 'ar'] as const) {
       await touchTarget(followup)
       const count = page.locator('.dashboard-followup-heading strong').first()
       await expect(count).toBeInViewport()
+      const recentDates = page.locator('.dashboard-strip time')
+      await expect(recentDates.first()).toBeVisible()
+      expect(
+        await recentDates.evaluateAll((dates) =>
+          dates.every((date) => {
+            const label = date.getBoundingClientRect()
+            const card = date.parentElement?.getBoundingClientRect()
+            return card && label.left >= card.left && label.right <= card.right
+          }),
+        ),
+      ).toBe(true)
       expect(
         await count.evaluate((element) => {
           const { left, right, top, height } = element.getBoundingClientRect()

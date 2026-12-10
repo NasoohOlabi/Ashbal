@@ -4248,3 +4248,9 @@ All 12 focused Chromium cases passed, including English and Arabic Android lands
 The owner asked for a trust setting on attendance stations. The station owner can turn on **Auto-approve scans** per station. The server records Present for eligible unmarked scans, preserves existing marks and keeps earlier submissions in the review queue. Auto-approved scans appear in station activity and count toward progress. Migration 043 adds the setting and audit marker with defaults that preserve manual review.
 
 Eight focused browser cases passed in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. They exercised setting persistence, older pending submissions and the paired scanner's generic confirmation. The Docker PostgreSQL 17 and Rust HTTP suite passed all three parity cases, covering owner authorization, receipt replay after switching off, existing marks and station totals. `bun run verify` passed. Synthetic screenshots and the browser report are under `.artifacts/verification/trusted-stations-9608670f`. Physical cameras remain unverified. The PR records release checks and Railway rollout.
+
+## 2026-12-10 12:19 Asia/Damascus (UTC+03:00) - Fit the Arabic dashboard follow-up dates
+
+PR #163 exposed an existing dashboard failure online and offline on Linux. At a 662px viewport, six two-digit December dates and their gaps needed about 588px within the 572px follow-up row. Reduced the horizontal padding and gaps while retaining the date labels and natural wrapping on narrow phones. The regression fixture now uses the dates that failed in CI.
+
+Unchanged main failed three times in Linux Chromium. With the fix, six online, four offline and two bilingual Android landscape checks passed. Synthetic screenshots are saved with the station evidence under `.artifacts/verification/trusted-stations-9608670f`.
