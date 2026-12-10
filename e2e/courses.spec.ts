@@ -433,9 +433,7 @@ async function setupCourses(page: Page) {
 }
 
 for (const language of ['en', 'ar']) {
-  test(`Dawn course artwork keeps course controls usable in ${language}`, async ({
-    page,
-  }, info) => {
+  test(`Dawn course artwork carries into Attendance in ${language}`, async ({ page }, info) => {
     const ar = language === 'ar'
     const courseName = 'رجال الفجر'
     const { courses } = await setupCourses(page)
@@ -464,6 +462,7 @@ for (const language of ['en', 'ar']) {
     await expect(lantern).toHaveCSS('animation-name', 'none')
     const main = page.getByRole('main')
     await expect(main).toHaveCSS('background-image', /linear-gradient/)
+    const dawnSky = await main.evaluate((element) => getComputedStyle(element).backgroundImage)
     const header = main.locator(':scope > .course-dawn-header')
     const heading = header.getByRole('heading', { name: new RegExp(courseName) })
     const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
@@ -513,6 +512,33 @@ for (const language of ['en', 'ar']) {
     await page.getByRole('link', { name: 'Course B', exact: true }).click()
     await expect(page.getByRole('heading', { name: /Course B/ })).toBeVisible()
     await expect(lantern).toHaveCount(0)
+    await expect(main).toHaveCSS('background-image', 'none')
+
+    await page.goto(`/?page=app&view=notebook&tab=attendance&course=${courseA}`)
+    const attendance = page.getByRole('navigation', {
+      name: ar ? 'صفحات الحضور' : 'Attendance pages',
+    })
+    const session = attendance.getByRole('button', { name: ar ? 'الجلسة' : 'Session' })
+    await expect(session).toHaveAttribute('aria-current', 'page')
+    await expect(session).toHaveCSS('color', 'rgb(255, 247, 231)')
+    await expect(main).toHaveCSS('background-image', dawnSky)
+    await info.attach(`dawn-attendance-${language}`, {
+      body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+      contentType: 'image/png',
+    })
+
+    for (const section of [
+      attendance.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }),
+      attendance.getByRole('link', { name: 'QR', exact: true }),
+      session,
+    ]) {
+      await section.click()
+      await expect(section).toHaveAttribute('aria-current', 'page')
+      await expect(main).toHaveCSS('background-image', dawnSky)
+    }
+
+    await page.goto(`/?page=app&view=notebook&tab=attendance&course=${courseB}`)
+    await expect(page.getByRole('heading', { name: 'Course B', exact: true })).toBeVisible()
     await expect(main).toHaveCSS('background-image', 'none')
   })
 }
