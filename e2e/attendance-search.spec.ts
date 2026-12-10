@@ -172,7 +172,12 @@ for (const language of ['en', 'ar']) {
       await page.addInitScript((locale) => {
         localStorage.setItem('halaqa-language-preference', locale)
       }, language)
-      const roster = [...names, ...Array.from({ length: 30 }, (_, index) => `Participant ${index}`)]
+      const arabicStudent = 'طالب جمعة'
+      const roster = [
+        ...names,
+        arabicStudent,
+        ...Array.from({ length: 30 }, (_, index) => `Participant ${index}`),
+      ]
       await mockSyntheticNotebook(page, {
         names: roster,
         role: 'teacher',
@@ -271,13 +276,14 @@ for (const language of ['en', 'ar']) {
       else await search.click()
       await expect(heading).not.toBeInViewport()
       if (mobile) await page.setViewportSize({ width: 320, height: 450 })
-      await page.evaluate(() => window.scrollTo(0, 900))
+      const lastAttendanceRow = page.locator('.attendance-session tbody tr').last()
+      await lastAttendanceRow.scrollIntoViewIfNeeded()
       await expect(attendance('Participant 0')).not.toBeInViewport()
       await page.keyboard.insertText('Participant')
       await expect(attendance('Participant 0')).toBeInViewport({ ratio: 1 })
       await expect(search).toBeFocused()
 
-      await page.evaluate(() => window.scrollTo(0, 900))
+      await lastAttendanceRow.scrollIntoViewIfNeeded()
       await expect(attendance('Participant 0')).not.toBeInViewport()
       await page.keyboard.press('ControlOrMeta+a')
       await page.keyboard.press('Backspace')
@@ -285,6 +291,12 @@ for (const language of ['en', 'ar']) {
       await expect(matches).toHaveCount(roster.length)
       await expect(matches.first()).toBeInViewport({ ratio: 1 })
       await expect(search).toBeFocused()
+
+      await search.pressSequentially('[lum')
+      await expect(search).toHaveValue('[lum')
+      await expect(attendance(arabicStudent)).toBeInViewport({ ratio: 1 })
+      await expect(matches).toHaveCount(1)
+      await search.fill('')
 
       await search.pressSequentially(term)
       await expect(search).toBeFocused()
