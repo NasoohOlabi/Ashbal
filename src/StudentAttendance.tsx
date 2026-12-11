@@ -1,4 +1,4 @@
-import { today, useCoursePreference, useQueryState } from './queryState'
+import { attendanceToday, useCoursePreference, useQueryState } from './queryState'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { RefreshCw } from 'lucide-react'
@@ -120,7 +120,7 @@ export function StudentAttendance({
         {error && <p role="alert">{errorMessage(error)}</p>}
         {data && (
           <section className="panel">
-            {!attendance.some((item) => item.date === today()) && (
+            {!attendance.some((item) => item.date === attendanceToday()) && (
               <p>
                 {ar
                   ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'

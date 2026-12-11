@@ -122,6 +122,12 @@ export async function verifyAttendanceEnrollment(
   })
 
   await rejoin.click()
+  await page
+    .getByRole('button', {
+      name: ar ? 'التسجيل لهذا التاريخ' : 'Record for this date',
+      exact: true,
+    })
+    .click()
   await expect(
     page.getByText(ar ? /تعذّر تسجيل الطالب/ : /Could not enroll and mark Present/),
   ).toBeVisible()

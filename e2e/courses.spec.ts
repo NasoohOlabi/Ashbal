@@ -2596,6 +2596,7 @@ test('teacher attendance search ranks walk-ins after regulars and can mark them'
   })
   const saved = page.waitForResponse('**/api/attendance/sync')
   await present.click()
+  await page.getByRole('button', { name: 'Record for this date', exact: true }).click()
   expect((await saved).ok()).toBe(true)
   await expect(present).toHaveAttribute('aria-pressed', 'true')
   await search.fill('')

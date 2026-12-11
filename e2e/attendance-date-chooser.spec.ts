@@ -1,5 +1,6 @@
 import { offlineCheckpoint } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
+import { verifyAttendanceDateGuard, verifyAttendanceDateNavigation } from './attendanceDateJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 test.use({
@@ -7,6 +8,19 @@ test.use({
     args: ['--disable-blink-features=InputMultipleFieldsUI,InputMultipleFieldsUIWithPointerChecks'],
   },
 })
+
+test('fresh attendance navigation uses today and Back restores the original session', async ({
+  page,
+}) => {
+  await verifyAttendanceDateNavigation(page)
+})
+
+for (const language of ['en', 'ar'] as const) {
+  test(`confirms past attendance before saving in ${language}`, async ({ page }, testInfo) => {
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
+    await verifyAttendanceDateGuard(page, testInfo, language)
+  })
+}
 
 test(
   'keeps the native chevron clear of the date in Arabic',

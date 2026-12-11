@@ -54,6 +54,9 @@ export function WorkspaceNavigation({
   const points = query.view === 'points'
   const addAttendanceStudent = query.view === 'add-attendance-student'
   const roster = query.view === 'notebook' && query.tab === 'roster'
+  const inAttendance =
+    query.view === 'qr-scanner' ||
+    (query.view === 'notebook' && (query.tab === 'attendance' || query.tab === 'summary'))
   const generalCourse = student
     ? { id: 'all', name: ar ? 'جميع الدورات' : 'All courses' }
     : points
@@ -333,6 +336,7 @@ export function WorkspaceNavigation({
                         student: '',
                         account: '',
                         courseView: '',
+                        ...(tab.id === 'attendance' && !inAttendance ? { date: '' } : {}),
                       },
                     )
                   }

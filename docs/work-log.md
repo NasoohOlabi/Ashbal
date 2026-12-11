@@ -4340,3 +4340,13 @@ Integrated PR #166 into the roster branch and kept both sets of work-log entries
 The owner reported a hard edge below the QR controls. The shared Dawn gradient now fits within short workspace views and tapers into the light or dark surface. The desktop gradient is capped at 360px.
 
 Six synthetic Chromium cases passed on desktop, 320px portrait and 800 × 360 Android landscape in English and Arabic. In the portrait QR screenshots, the largest adjacent pixel change in the fade fell from 141 to 4 RGB channel levels in light mode and from 125 to 4 in dark mode. Evidence is under `.artifacts/verification/dawn-fade-before` and `.artifacts/verification/dawn-fade-after`. Production deployment checks are tracked in the PR.
+
+## 2026-12-11 17:55 Asia/Damascus (UTC+03:00) - Confirm attendance for a different date
+
+The owner reported recording attendance against the previous session after navigating away. The previous build reproduced Settings → Attendance retaining the earlier date in the URL. The main Attendance shortcut now starts on the current Damascus date. Saved links, browser Back and explicit Dashboard attendance actions still open their selected dates.
+
+The first mark, clear, enrollment with Present, profile Excused change or handheld QR start for another date shows the full date and requires confirmation. Cancel leaves the saved mark and offline queue as they were. Navigation, date or course changes, and putting the app in the background reset confirmation. A handheld scanner pauses if the Damascus date changes before the next scan.
+
+The owner clarified two 10 December absences. One was already recorded. A guarded production transaction appended the other mark, and readback confirmed both dates for the two records. No identifying data is included in the repository or verification evidence.
+
+The broad browser run passed 272 cases and exposed three failures in historical search and Dashboard fixtures. Preserved the Dashboard's date navigation and updated those fixtures for confirmation. The corrected run passed 18 focused browser cases, eight prepared offline cases and two repeated handheld QR cases with a simulated Damascus date rollover. The baseline and final synthetic evidence are under `.artifacts/verification/attendance-date-baseline` and `.artifacts/verification/attendance-date-final-targeted`. Physical Android and camera hardware were emulated. The disposable database browser check and deployment evidence are tracked in the PR.

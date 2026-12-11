@@ -161,18 +161,21 @@ test(
     const daysUntilWednesday = (3 - nextDate.getUTCDay() + 7) % 7 || 7
     nextDate.setUTCDate(nextDate.getUTCDate() + daysUntilWednesday)
     const secondDate = nextDate.toISOString().slice(0, 10)
+    const confirmDate = page.getByRole('button', { name: 'Record for this date', exact: true })
 
     await page.getByRole('button', { name: /Continue attendance/i }).click()
     await page
       .getByLabel('Attendance for Omar')
       .getByRole('button', { name: 'absent', exact: true })
       .click()
+    await confirmDate.click()
     await page.getByLabel('Session date').fill(secondDate)
     await page.getByRole('button', { name: 'Omar', exact: true }).click()
     await page
       .getByRole('region', { name: 'Attendance', exact: true })
       .getByRole('button', { name: 'excused', exact: true })
       .click()
+    await confirmDate.click()
     await page.goBack()
     const followingDate = new Date(nextDate)
     for (let index = 0; index < 4; index += 1) {
@@ -182,6 +185,7 @@ test(
         .getByLabel('Attendance for Omar')
         .getByRole('button', { name: 'present', exact: true })
         .click()
+      await confirmDate.click()
     }
     await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
     const strip = page.getByRole('list', { name: 'Recent attendance for Omar' })

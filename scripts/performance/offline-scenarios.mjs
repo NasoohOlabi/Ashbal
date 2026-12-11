@@ -149,7 +149,10 @@ function attendanceMutation(status, clear = false) {
           await verify(control(page)).toBeEnabled()
           await verify(control(page)).toHaveAttribute('aria-pressed', clear ? 'true' : 'false')
         },
-        submit: (page) => control(page).click(),
+        async submit(page) {
+          await control(page).click()
+          await button(page, 'Record for this date').click()
+        },
         async local(page, verify) {
           await verifyMark(page, verify)
           if (!(await page.evaluate(() => navigator.onLine)))

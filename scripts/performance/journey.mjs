@@ -197,6 +197,7 @@ try {
         (response) => new URL(response.url()).pathname === '/api/attendance/sync',
       )
       await present.click()
+      await administrator.page.getByRole('button', { name: 'Record for this date' }).click()
       const response = await delivery
       if (!response.ok() || (await response.json()).outcomes[0]?.kind !== 'saved')
         throw new Error('Administrator mark was not saved in Postgres')
@@ -301,6 +302,7 @@ try {
     await step('online-mark-propagation', async () => {
       await checking(present).toHaveAttribute('aria-pressed', 'false')
       await present.click()
+      await staff.page.getByRole('button', { name: 'Record for this date' }).click()
       await checking(present).toHaveAttribute('aria-pressed', 'true')
       await checking(learnerMark(learner.page, 'present')).toBeVisible()
     })
@@ -337,6 +339,7 @@ try {
       await staff.page.reload({ waitUntil: 'domcontentloaded' })
       await checking(present).toHaveAttribute('aria-pressed', 'true')
       await absent.click()
+      await staff.page.getByRole('button', { name: 'Record for this date' }).click()
       const pending = staff.page
         .getByRole('status')
         .filter({ hasText: 'Offline · 1 pending changes' })

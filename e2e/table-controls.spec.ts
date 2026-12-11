@@ -17,6 +17,7 @@ test(
       .getByLabel('Attendance for Omar')
       .getByRole('button', { name: 'absent', exact: true })
       .click()
+    await page.getByRole('button', { name: 'Record for this date', exact: true }).click()
     await page.getByRole('button', { name: 'Filter options' }).first().click()
     await page.getByLabel('Add filter').selectOption({ label: 'Student' })
     const filter = page.getByLabel('Filter Student').first()

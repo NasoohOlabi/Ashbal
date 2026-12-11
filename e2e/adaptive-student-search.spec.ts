@@ -1,7 +1,7 @@
 import { expectQueued, offlineCheckpoint } from './offlineCheckpoint'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { makeEvent } from '../shared/ledger'
-import { today } from '../src/queryState'
+import { attendanceToday } from '../src/queryState'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const attendanceUrl = `/?page=app&tab=attendance&course=${courseId}`
@@ -39,14 +39,14 @@ test(
         kind: 'attendance',
         studentId: students[1].studentId,
         enrollmentId: enrollments[1].id,
-        date: today(),
+        date: attendanceToday(),
         status: 'absent',
       }),
     )
     // Open the following session so the fixture's Present and Absent marks are prior attendance.
-    const nextSession = new Date()
-    nextSession.setDate(nextSession.getDate() + 1)
-    await page.goto(`${attendanceUrl}&date=${nextSession.toLocaleDateString('sv-SE')}`)
+    const nextSession = new Date(`${attendanceToday()}T12:00:00Z`)
+    nextSession.setUTCDate(nextSession.getUTCDate() + 1)
+    await page.goto(`${attendanceUrl}&date=${nextSession.toISOString().slice(0, 10)}`)
 
     const offline = await offlineCheckpoint(page)
     const rows = studentRows(page, label('Attendance list', 'قائمة الحضور'))
@@ -69,6 +69,9 @@ test(
       .getByRole('button', { name: label('absent', 'غائب'), exact: true })
     await expect(absent).toHaveAttribute('aria-pressed', 'false')
     await absent.click()
+    await page
+      .getByRole('button', { name: label('Record for this date', 'التسجيل لهذا التاريخ') })
+      .click()
     await expect(absent).toHaveAttribute('aria-pressed', 'true')
 
     const present = rows

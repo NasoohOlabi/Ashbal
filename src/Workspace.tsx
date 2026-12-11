@@ -57,6 +57,7 @@ import {
   type Status,
 } from '../shared/ledger'
 import {
+  attendanceToday,
   courseListBack,
   navigateNotebook,
   openChildView,
@@ -64,11 +65,11 @@ import {
   returnToParent,
   setQuery,
   studentStatusSchema,
-  today,
   useCoursePreference,
   useQueryState,
 } from './queryState'
 import { AttendanceChartExport } from './AttendanceChartExport'
+import { useAttendanceDateConfirmation } from './useAttendanceDateConfirmation'
 import { SummaryInsights } from './SummaryInsights'
 import { SummaryKpiStrip } from './SummaryKpiStrip'
 import { attendanceHistogram } from '../shared/attendanceHistogram'
@@ -312,6 +313,10 @@ function Notebook({
   }, [administrator, query.view])
   const [sessionMarks, setSessionMarks] = useState<Record<string, AttendanceMarks>>({})
   const sessionKey = `${query.courseScope}:${query.date}`
+  const { request: confirmDate, dialog: attendanceDateDialog } = useAttendanceDateConfirmation(
+    `${neon.userId}:${query.view}:${tab}:${query.courseScope}:${query.student}`,
+    query.date,
+  )
   const attendanceSaves = useRef<Promise<void>>(Promise.resolve())
   const enrollmentAttempts = useRef(new Map<string, EnrollPresentAttempt>())
   const [enrollmentStatuses, setEnrollmentStatuses] = useState(
@@ -858,6 +863,7 @@ function Notebook({
   return (
     <div className="workspace">
       {navigation}
+      {attendanceDateDialog}
       <main
         id="main-content"
         tabIndex={-1}
@@ -1078,7 +1084,9 @@ function Notebook({
               activeEnrollments.some((entry) => entry.studentId === query.student)
             }
             attendanceDisabled={disabled}
-            onMarkAttendance={markAttendance}
+            onMarkAttendance={(studentId, status) =>
+              confirmDate(() => void markAttendance(studentId, status))
+            }
             administrator={administrator}
             flagsUserId={
               administrator &&
@@ -1173,6 +1181,7 @@ function Notebook({
                 courseId={selectedCourse.id}
                 courseName={selectedCourse.name}
                 date={query.date}
+                confirmDate={confirmDate}
               />
             )}
             {qrAttendance && selectedCourse?.open && (disabled || ledger.offline) && (
@@ -1215,6 +1224,7 @@ function Notebook({
                 searchReady={searchReady}
                 pendingMarks={sessionMarks[sessionKey] ?? {}}
                 onMark={markAttendance}
+                confirmDate={confirmDate}
                 enrollments={activeEnrollments}
                 courseName={selectedCourse?.name}
                 students={selectedCourse?.open ? attendanceStudents : []}
@@ -1248,9 +1258,9 @@ function Notebook({
                   !disabled &&
                   !ledger.offline &&
                   selectedCourse?.open &&
-                  query.date === today()
+                  query.date === attendanceToday()
                     ? () => {
-                        if (query.date !== today()) return
+                        if (query.date !== attendanceToday()) return
                         if (!query.explicitDate) setQuery({ date: query.date })
                         openChildView({
                           view: 'add-attendance-student',
@@ -1384,7 +1394,7 @@ function StudentDetails({
   attendanceStatus: Status | null
   canMarkAttendance: boolean
   attendanceDisabled: boolean
-  onMarkAttendance: (studentId: string, status: Status | null) => Promise<boolean>
+  onMarkAttendance: (studentId: string, status: Status | null) => void
 }) {
   const { t, language } = useLanguage()
   const ar = language === 'ar'
@@ -1660,7 +1670,7 @@ function StudentDetails({
                 title={t('excused')}
                 pressed={attendanceStatus === 'excused'}
                 onPressedChange={(pressed) =>
-                  void onMarkAttendance(student.studentId, pressed ? 'excused' : null)
+                  onMarkAttendance(student.studentId, pressed ? 'excused' : null)
                 }
               >
                 <CircleMinus size={20} aria-hidden="true" />
@@ -1898,6 +1908,7 @@ function AttendanceView({
   searchReady,
   pendingMarks,
   onMark,
+  confirmDate,
   students,
   projected,
   presentCountsByStudentId,
@@ -1916,6 +1927,7 @@ function AttendanceView({
   searchReady: boolean
   pendingMarks: AttendanceMarks
   onMark: (studentId: string, status: Status | null) => Promise<boolean>
+  confirmDate: (action: () => void) => void
   canCorrect: boolean
   onOpenStudent: (studentId: string, element: HTMLElement) => void
   onAddStudent?: () => void
@@ -2318,8 +2330,11 @@ function AttendanceView({
               }}
               onMark={(id, value) => {
                 const status = statusSchema.safeParse(value[0]).data
-                if (status) learning.select(id)
-                if (status || value.length === 0) void markRow(id, status ?? null)
+                if (status || value.length === 0)
+                  confirmDate(() => {
+                    if (status) learning.select(id)
+                    void markRow(id, status ?? null)
+                  })
               }}
               onCorrect={(id) => {
                 const record = projected.attendance.find(
@@ -2372,8 +2387,10 @@ function AttendanceView({
                       }}
                       onClick={() => {
                         searchInput.current?.focus({ preventScroll: true })
-                        learning.select(studentId)
-                        void markRow(studentId, 'present', () => enrollmentSearch.save(studentId))
+                        confirmDate(() => {
+                          learning.select(studentId)
+                          void markRow(studentId, 'present', () => enrollmentSearch.save(studentId))
+                        })
                       }}
                     >
                       {pending ? (

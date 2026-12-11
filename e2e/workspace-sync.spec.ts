@@ -108,6 +108,7 @@ test(
       await staff.setOffline(true)
       await teacher.reload()
       await mark.click()
+      await teacher.getByRole('button', { name: 'Record for this date', exact: true }).click()
       await expect(teacher.getByText('Offline · 1 pending changes', { exact: true })).toBeVisible()
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'true')
@@ -137,6 +138,7 @@ test(
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'true')
       await mark.click()
+      await teacher.getByRole('button', { name: 'Record for this date', exact: true }).click()
       await expect(teacher.getByText('Offline · 1 pending changes', { exact: true })).toBeVisible()
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'false')
@@ -155,6 +157,7 @@ test(
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'false')
       await mark.click()
+      await teacher.getByRole('button', { name: 'Record for this date', exact: true }).click()
       await expect(student.getByRole('cell', { name: 'present', exact: true })).toBeVisible({
         timeout: 12000,
       })
