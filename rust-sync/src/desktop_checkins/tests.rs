@@ -113,9 +113,25 @@ async fn post(app: &Router, token: Option<&str>, body: &Value) -> (StatusCode, V
 }
 
 async fn profile(app: &Router, token: Option<&str>, student: &str) -> (StatusCode, Value) {
-    let mut request = Request::builder().uri(format!(
-        "/api/auth/oauth2/attendance-profile?studentId={student}"
-    ));
+    read_desktop(
+        app,
+        token,
+        format!("attendance-profile?studentId={student}"),
+    )
+    .await
+}
+
+async fn dashboard(app: &Router, token: Option<&str>, course: &str) -> (StatusCode, Value) {
+    read_desktop(
+        app,
+        token,
+        format!("attendance-dashboard?courseId={course}"),
+    )
+    .await
+}
+
+async fn read_desktop(app: &Router, token: Option<&str>, path: String) -> (StatusCode, Value) {
+    let mut request = Request::builder().uri(format!("/api/auth/oauth2/{path}"));
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
@@ -154,6 +170,27 @@ async fn notebook_read(app: &Router, user: &str, origin: &str, tag: Option<&str>
         .unwrap()
 }
 
+async fn browser_mark(app: &Router, user: &str, origin: &str, record: Value) {
+    let cookie =
+        crate::auth_get_session::signed_cookie("session_token", user, SECRET, false, false);
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/attendance/sync")
+        .header(header::ORIGIN, origin)
+        .header("x-user-id", user)
+        .header(header::COOKIE, cookie.split(';').next().unwrap())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"accountId":user,"records":[record]}).to_string(),
+        ))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1024).await.unwrap()).unwrap();
+    assert_eq!(body["outcomes"][0]["kind"], "saved");
+}
+
 #[tokio::test]
 async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
@@ -170,7 +207,7 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     let db = pool.get().await.unwrap();
     let ids = db
         .query_one(
-            "SELECT ARRAY(SELECT gen_random_uuid()::text FROM generate_series(1,11))",
+            "SELECT ARRAY(SELECT gen_random_uuid()::text FROM generate_series(1,14))",
             &[],
         )
         .await
@@ -188,6 +225,9 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
         no_overwrite,
         protected_undo,
         later_checkin,
+        hidden_course,
+        withdrawn,
+        inactive,
     ] = ids.as_slice()
     else {
         unreachable!()
@@ -218,6 +258,14 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     db.execute("INSERT INTO groups (id,course_id,name,teacher_id) VALUES ($1::text::uuid,$1::text::uuid,'Synthetic group',$2::text::uuid)", &[course,user]).await.unwrap();
     db.execute("UPDATE students SET whatsapp='+12025550123',father_name='Synthetic parent',birth_year=2015,group_id=$2::text::uuid WHERE id=$1::text::uuid", &[student,course]).await.unwrap();
     let read = issue(&app, &origin, user, "identity attendance:courses").await;
+    let identity = issue(&app, &origin, user, "identity").await;
+    let fingerprints = issue(
+        &app,
+        &origin,
+        user,
+        "identity attendance:courses attendance:fingerprints",
+    )
+    .await;
     let previous = issue(
         &app,
         &origin,
@@ -248,6 +296,32 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     assert_ne!(rotated["refresh_token"].as_str().unwrap(), refresh_token);
     let token = rotated["access_token"].as_str().unwrap();
     let profile_token = profiles["access_token"].as_str();
+    let course_token = read["access_token"].as_str();
+    let empty = (StatusCode::OK, json!({"days":[]}));
+    assert_eq!(
+        dashboard(&app, None, course).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        dashboard(&app, identity["access_token"].as_str(), course)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        dashboard(&app, course_token, "malformed").await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        dashboard(&app, course_token, mark).await.0,
+        StatusCode::NOT_FOUND
+    );
+    for grant in [&read, &previous, &profiles, &fingerprints, &rotated] {
+        assert_eq!(
+            dashboard(&app, grant["access_token"].as_str(), course).await,
+            empty
+        );
+    }
     let expected_profile = json!({"whatsapp":"+12025550123","fatherName":"Synthetic parent","birthYear":2015,"group":"Synthetic group","teacherName":"Desktop test teacher"});
     assert_eq!(
         profile(&app, None, student).await.0,
@@ -338,6 +412,13 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
         submit(first.clone())
     );
     assert_eq!(concurrent, (synced.clone(), synced.clone()));
+    assert_eq!(
+        dashboard(&app, course_token, course).await,
+        (
+            StatusCode::OK,
+            json!({"days":[{"date":"2026-03-11","count":1}]})
+        )
+    );
     let checkin_connections = db
         .query_one(
             "SELECT array(SELECT pid FROM pg_stat_activity WHERE application_name=$1)",
@@ -378,6 +459,7 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     assert_eq!(submit(reverse.clone()).await, synced);
     assert_eq!(submit(reverse).await, synced);
     assert_eq!(submit(repeated).await, unchanged);
+    assert_eq!(dashboard(&app, course_token, course).await, empty);
 
     let enrollment = db.query_one("SELECT id::text FROM course_enrollments WHERE course_id=$1::text::uuid AND student_id=$2::text::uuid", &[course, student]).await.unwrap().get::<_, String>(0);
     let mut later = first.clone();
@@ -385,10 +467,19 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     later["at"] = json!("2026-03-11T03:01:00.000Z");
     assert_eq!(submit(later).await, synced);
     let manual = json!({"kind":"attendance", "studentId":student, "enrollmentId":enrollment, "date":first["date"], "status":"absent"});
-    db.execute(
-        "INSERT INTO events (id, teacher_id, student_id, enrollment_id, actor, client_time, payload) VALUES ($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,'Synthetic website mark',now(),$5)",
-        &[web_mark, user, student, &enrollment, &manual],
-    ).await.unwrap();
+    browser_mark(&web, user, &origin, json!({
+        "expectedEventId":later_checkin, "event":{
+                "id":web_mark, "actor":"Desktop test teacher", "clientTime":"2026-03-11T04:00:00.000Z",
+                "receivedAt":"2026-03-11T04:00:00.000Z", "payload":manual
+        }
+    })).await;
+    assert_eq!(
+        dashboard(&app, course_token, course).await,
+        (
+            StatusCode::OK,
+            json!({"days":[{"date":"2026-03-11","count":0}]})
+        )
+    );
     let mut checkin = first.clone();
     checkin["id"] = json!(no_overwrite);
     assert_eq!(submit(checkin.clone()).await, unchanged);
@@ -413,6 +504,89 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     );
 
     db.execute(
+        "INSERT INTO courses (id,name,requires_enrollment) VALUES ($1::text::uuid,$1,true)",
+        &[hidden_course],
+    )
+    .await
+    .unwrap();
+    db.execute("INSERT INTO students (id,name,teacher_id,active) VALUES ($1::text::uuid,$1,$3::text::uuid,true),($2::text::uuid,$2,$3::text::uuid,false)", &[withdrawn,inactive,user]).await.unwrap();
+    db.execute(
+        "INSERT INTO course_enrollments (id,course_id,student_id,active) VALUES
+          (gen_random_uuid(),$1::text::uuid,$2::text::uuid,true),
+          (gen_random_uuid(),$3::text::uuid,$2::text::uuid,true),
+          (gen_random_uuid(),$1::text::uuid,$4::text::uuid,false),
+          (gen_random_uuid(),$1::text::uuid,$5::text::uuid,true)",
+        &[course, unassigned, hidden_course, withdrawn, inactive],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "INSERT INTO events (id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
+         SELECT gen_random_uuid(),$1::text::uuid,ce.student_id,ce.id,'Synthetic ledger fixture',now(),
+                jsonb_build_object('kind','attendance','studentId',ce.student_id,'enrollmentId',ce.id,'date',d.day,'status',d.status)
+         FROM course_enrollments ce JOIN (VALUES
+           (1,$2::text::uuid,'2026-03-11','early'),(2,$3::text::uuid,'2026-03-11','present'),(3,$4::text::uuid,'2026-03-11','present'),
+           (4,$5::text::uuid,'2099-12-31','present'),(5,$5::text::uuid,'2026-03-12','present'),(6,$5::text::uuid,'2026-03-12',NULL)
+         ) AS d(sequence,student_id,day,status) ON d.student_id=ce.student_id
+         WHERE ce.course_id=$6::text::uuid ORDER BY d.sequence",
+        &[user,unassigned,withdrawn,inactive,student,course],
+    ).await.unwrap();
+    db.execute(
+        "INSERT INTO events (id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
+         SELECT gen_random_uuid(),$1::text::uuid,$2::text::uuid,$3::text::uuid,'Synthetic older mark',now(),
+                jsonb_build_object('kind','attendance','studentId',$2,'enrollmentId',$3,'date',to_char(d,'YYYY-MM-DD'),
+                                   'status',CASE WHEN extract(day FROM d) = 15 THEN 'late' ELSE 'excused' END)
+         FROM generate_series(date '2026-02-01', date '2026-02-15', interval '1 day') d",
+        &[user,student,&enrollment],
+    ).await.unwrap();
+    let mut expected_days: Vec<_> = (3..=15)
+        .map(|day| json!({"date":format!("2026-02-{day:02}"),"count":usize::from(day == 15)}))
+        .collect();
+    expected_days.push(json!({"date":"2026-03-11","count":0}));
+    assert_eq!(
+        dashboard(&app, course_token, course).await,
+        (StatusCode::OK, json!({"days":expected_days}))
+    );
+    assert_eq!(
+        dashboard(&app, course_token, hidden_course).await.0,
+        StatusCode::NOT_FOUND
+    );
+    db.execute(
+        "UPDATE app_accounts SET role='administrator' WHERE auth_user_id=$1",
+        &[user],
+    )
+    .await
+    .unwrap();
+    expected_days.last_mut().unwrap()["count"] = json!(1);
+    assert_eq!(
+        dashboard(&app, course_token, course).await,
+        (StatusCode::OK, json!({"days":expected_days}))
+    );
+    assert_eq!(dashboard(&app, course_token, hidden_course).await, empty);
+    db.execute(
+        "UPDATE app_accounts SET role='teacher' WHERE auth_user_id=$1",
+        &[user],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "UPDATE courses SET open=false WHERE id=$1::text::uuid",
+        &[course],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        dashboard(&app, course_token, course).await.0,
+        StatusCode::NOT_FOUND
+    );
+    db.execute(
+        "UPDATE courses SET open=true WHERE id=$1::text::uuid",
+        &[course],
+    )
+    .await
+    .unwrap();
+
+    db.execute(
         "UPDATE teachers SET access_mode='read_only' WHERE id=$1::text::uuid",
         &[user],
     )
@@ -431,6 +605,10 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     .unwrap();
     assert_eq!(submit(first).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(
+        dashboard(&app, course_token, course).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
         profile(&app, profile_token, student).await.0,
         StatusCode::UNAUTHORIZED
     );
@@ -442,29 +620,32 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     .await
     .unwrap();
     db.execute(
-        "DELETE FROM events WHERE student_id=$1::text::uuid",
-        &[student],
+        "DELETE FROM events WHERE student_id::text=ANY($1)",
+        &[&vec![student, unassigned, withdrawn, inactive]],
     )
     .await
     .unwrap();
     db.execute(
-        "DELETE FROM course_enrollments WHERE course_id=$1::text::uuid",
-        &[course],
+        "DELETE FROM course_enrollments WHERE course_id::text=ANY($1)",
+        &[&vec![course, hidden_course]],
     )
     .await
     .unwrap();
     db.execute(
         "DELETE FROM students WHERE id::text=ANY($1)",
-        &[&vec![student, unassigned]],
+        &[&vec![student, unassigned, withdrawn, inactive]],
     )
     .await
     .unwrap();
     db.execute("DELETE FROM groups WHERE id=$1::text::uuid", &[course])
         .await
         .unwrap();
-    db.execute("DELETE FROM courses WHERE id=$1::text::uuid", &[course])
-        .await
-        .unwrap();
+    db.execute(
+        "DELETE FROM courses WHERE id::text=ANY($1)",
+        &[&vec![course, hidden_course]],
+    )
+    .await
+    .unwrap();
     db.execute("DELETE FROM app_accounts WHERE auth_user_id=$1", &[user])
         .await
         .unwrap();

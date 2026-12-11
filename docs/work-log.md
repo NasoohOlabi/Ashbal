@@ -4362,3 +4362,9 @@ All 63 native tests passed on disposable PostgreSQL 17. The new route test exerc
 The owner asked to see the matched student's Ashbal phone and basic profile in Masjid Attendance. The desktop OAuth grant can separately authorize a private lookup with or without check-in sync. It returns contact and roster assignment details for active students within the staff member's scope. The response omits internal identifiers. A teacher's unassigned students and unknown records return the same response.
 
 The production Rust target built, all 63 native tests passed on disposable PostgreSQL 17, and `bun run verify` and all 13 consent browser cases passed. The native test checks the exact profile fields, assignments, scope combinations, revocation and check-in retries. Consent is covered in English and Arabic at 320px, 800 × 360 and desktop. No schema change is required. Verification used synthetic profiles and left production data untouched.
+
+## 2026-12-11 21:14 Asia/Damascus (UTC+03:00) - Read course dashboard totals from Ashbal
+
+The owner asked for the desktop dashboard and reports to use the site's attendance. The existing desktop course grant now authorizes up to fourteen recorded Damascus dates for the selected open course. Totals use effective website, QR and desktop marks for active enrollments in the staff member's roster scope. The desktop Reports button opens the official course Summary in Ashbal.
+
+The production Rust target built, all 63 native tests passed on disposable PostgreSQL 17, all 13 bilingual consent browser cases passed, and `bun run verify` passed. Tests exercised website and desktop writes, undo, clears, staff scope, count ordering and the date boundary. This change requires no migration. Production verification is tracked in the pull request.

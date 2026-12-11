@@ -1113,27 +1113,66 @@ pub(crate) async fn attendance_courses(pool: &deadpool_postgres::Pool, issuer: &
     if !scheme.eq_ignore_ascii_case("Bearer") { return Ok(None) }
     let mut db = pool.get().await.map_err(|_| Error::Internal)?;
     let tx = db.transaction().await?;
+    let Some((grant, expires)) = attendance_course_grant(&tx, issuer, &oauth::hash(token.as_bytes())).await? else { return Ok(None) };
+    let courses = if include_courses { desktop_course_list(&tx, &grant).await? } else { Value::Null };
+    tx.commit().await?;
+    Ok(Some((courses, expires)))
+}
+
+pub(crate) async fn attendance_course_grant(
+    tx: &tokio_postgres::Transaction<'_>,
+    issuer: &str,
+    token_hash: &str,
+) -> Result<Option<(crate::access::Grant, i64)>, Error> {
     let resource = format!("{issuer}/oauth2/userinfo");
-    let Some(row) = access_row(&*tx, &oauth::hash(token.as_bytes()), Some(&resource)).await? else { return Ok(None) };
+    let Some(row) = access_row(tx, token_hash, Some(&resource)).await? else { return Ok(None) };
     let scopes: Vec<String> = serde_json::from_value(row.get("scopes")).map_err(|_| Error::Internal)?;
     let resources: Vec<String> = serde_json::from_value(row.get("resources")).map_err(|_| Error::Internal)?;
     if row.get::<_, String>("client") != oauth_client::ATTENDANCE || !oauth_client::attendance_scopes(&scopes) || !scopes.iter().any(|s| s == "attendance:courses") || resources != [resource.as_str()] || row.get::<_, Option<Value>>("confirmation").is_some() { return Ok(None) }
     let available: bool = tx.query_one(r#"SELECT EXISTS (SELECT 1 FROM neon_auth."oauthResource" r JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false))"#, &[&resource, &oauth_client::ATTENDANCE]).await?.get(0);
     if !available { return Ok(None) }
     let user: String = row.get("user");
-    let Some(grant) = crate::access::load(&tx, &user).await? else { return Ok(None) };
+    let Some(grant) = crate::access::load(tx, &user).await? else { return Ok(None) };
     if grant.requires_setup() || grant.is_student() || !grant.can_read() { return Ok(None) }
-    let courses = if include_courses { desktop_course_list(&tx, &grant).await? } else { Value::Null };
-    let expires = row.get("expires");
-    tx.commit().await?;
-    Ok(Some((courses, expires)))
+    Ok(Some((grant, row.get("expires"))))
 }
 
+// Match the desktop picker, including automatic courses and retained enrollment history.
+const DESKTOP_COURSE_VISIBLE: &str = "c.open AND ($1 OR EXISTS (
+    SELECT 1 FROM students s WHERE s.teacher_id=$2::text::uuid AND s.active AND
+      (NOT c.requires_enrollment OR EXISTS (
+        SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id
+      ))
+))";
+
 async fn desktop_course_list(tx: &tokio_postgres::Transaction<'_>, grant: &crate::access::Grant) -> Result<Value, Error> {
-    let rows = if grant.is_admin() {
-        tx.query("SELECT id::text, name FROM courses WHERE open ORDER BY name,id", &[]).await?
-    } else {
-        tx.query("SELECT c.id::text, c.name FROM courses c WHERE c.open AND EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=$1::text::uuid AND s.active AND (EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id) OR (NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id)))) ORDER BY c.name,c.id", &[&grant.id()]).await?
-    };
+    let rows = tx.query(
+        &format!("SELECT c.id::text, c.name FROM courses c WHERE {DESKTOP_COURSE_VISIBLE} ORDER BY c.name,c.id"),
+        &[&grant.is_admin(), &grant.id()],
+    ).await?;
     Ok(json!(rows.iter().map(|row| json!({"id":row.get::<_, String>(0),"name":row.get::<_, String>(1)})).collect::<Vec<_>>()))
+}
+
+pub(crate) async fn desktop_course_dashboard(
+    tx: &tokio_postgres::Transaction<'_>,
+    grant: &crate::access::Grant,
+    course_id: &str,
+) -> Result<Option<Value>, Error> {
+    let course = format!("SELECT c.id FROM courses c WHERE c.id=$3::text::uuid AND {DESKTOP_COURSE_VISIBLE}");
+    let today = "to_char(statement_timestamp() AT TIME ZONE 'Asia/Damascus', 'YYYY-MM-DD')";
+    let scope = format!("ce.active AND s.active AND ($1 OR s.teacher_id=$2::text::uuid) AND (e.payload->>'date') COLLATE \"C\" <= {today}");
+    let projection = crate::public_attendance::effective_attendance_ctes(&course, &scope);
+    let query = format!(r#"{projection}, recent AS (
+        SELECT day COLLATE "C" AS day,
+               count(*) FILTER (WHERE status IN ('present', 'early', 'late')) AS count
+        FROM latest
+        WHERE status IN ('present', 'early', 'late', 'absent', 'excused')
+          AND day COLLATE "C" ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
+          AND pg_input_is_valid(CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END, 'date')
+        GROUP BY day COLLATE "C" ORDER BY day DESC LIMIT 14
+      )
+      SELECT jsonb_build_object('days', COALESCE(
+        (SELECT jsonb_agg(jsonb_build_object('date', day, 'count', count) ORDER BY day) FROM recent),
+        '[]'::jsonb)) FROM course"#);
+    Ok(tx.query_opt(&query, &[&grant.is_admin(), &grant.id(), &course_id]).await?.map(|row| row.get(0)))
 }

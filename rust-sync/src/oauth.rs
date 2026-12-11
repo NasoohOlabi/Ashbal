@@ -55,6 +55,7 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/oauth2/token", post(machine))
         .route("/api/auth/oauth2/userinfo", get(userinfo))
         .route("/api/auth/oauth2/attendance-courses", get(attendance_courses))
+        .route("/api/auth/oauth2/attendance-dashboard", get(attendance_dashboard))
         .route("/api/auth/oauth2/attendance-profile", get(attendance_profile))
         .route(
             "/api/auth/oauth2/attendance-checkins",
@@ -1101,6 +1102,37 @@ async fn attendance_courses(State(app): State<App>, request: Request) -> Respons
         Ok(None) => Error::denied().response(),
         Err(error) => error.response(),
     }
+}
+
+async fn attendance_dashboard(State(app): State<App>, request: Request) -> Response {
+    match attendance_dashboard_inner(&app, request).await {
+        Ok(dashboard) => json_response(StatusCode::OK, dashboard),
+        Err(status) => ([(header::CACHE_CONTROL, "no-store")], status).into_response(),
+    }
+}
+
+async fn attendance_dashboard_inner(app: &App, request: Request) -> Result<Value, StatusCode> {
+    let token_hash = attendance_token_hash(request.headers())?;
+    let params = Pairs::parse(request.uri().query().unwrap_or_default());
+    let [(key, course_id)] = params.0.as_slice() else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    if key != "courseId" || !crate::ledger::valid_uuid(course_id) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    let mut db = app.pool.get().await.map_err(|_| unavailable)?;
+    let tx = db.transaction().await.map_err(|_| unavailable)?;
+    let (grant, _) = oauth_grant::attendance_course_grant(&tx, &app.issuer, &token_hash)
+        .await
+        .map_err(|_| unavailable)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let dashboard = oauth_grant::desktop_course_dashboard(&tx, &grant, course_id)
+        .await
+        .map_err(|_| unavailable)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    tx.commit().await.map_err(|_| unavailable)?;
+    Ok(dashboard)
 }
 
 async fn attendance_profile(State(app): State<App>, request: Request) -> Response {

@@ -180,6 +180,9 @@ for (const { viewport, hasTouch, size } of [
           })
           await page.goto(`${baseURL}${path}?${desktop}`)
           await expect(page.locator('#permissions')).toContainText(
+            language === 'ar' ? 'إجماليات حضورها' : 'aggregate course attendance totals',
+          )
+          await expect(page.locator('#permissions')).toContainText(
             language === 'ar' ? 'حفظ تسجيلات الحضور الجديدة' : 'Save new check-ins',
           )
           await expect(page.locator('#permissions')).toContainText(

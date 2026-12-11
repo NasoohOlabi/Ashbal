@@ -22,14 +22,12 @@ pub(crate) enum AdminJourney {
     Milestones,
 }
 
-// The selected course and eligible roster are fixed on the server. Reversals
-// have no enrollment ID, so match them to candidate marks by target ID.
-fn effective_attendance_ctes(scope: &str) -> String {
+// Reversals have no enrollment ID, so match them to candidate marks by target ID.
+pub(crate) fn effective_attendance_ctes(course: &str, scope: &str) -> String {
     format!(
         r#"
 WITH course AS MATERIALIZED (
-    SELECT id FROM courses WHERE name = 'رجال الفجر'
-      AND (SELECT count(*) FROM courses WHERE name = 'رجال الفجر') = 1
+    {course}
 ), marks AS MATERIALIZED (
     SELECT e.id, e.sequence, e.student_id, e.enrollment_id, e.received_at, e.payload->>'date' AS day,
            e.payload->>'status' AS status
@@ -52,6 +50,14 @@ WITH course AS MATERIALIZED (
     )
 }
 
+fn dawn_attendance_ctes(scope: &str) -> String {
+    effective_attendance_ctes(
+        "SELECT id FROM courses WHERE name = 'رجال الفجر'
+           AND (SELECT count(*) FROM courses WHERE name = 'رجال الفجر') = 1",
+        scope,
+    )
+}
+
 fn present_days_with_arrival(from: &str) -> String {
     format!(
         r#", present_days AS (
@@ -68,7 +74,7 @@ fn present_days_with_arrival(from: &str) -> String {
 }
 
 fn ranking_query(scope: &str, selection: &str) -> String {
-    let ctes = effective_attendance_ctes(scope);
+    let ctes = dawn_attendance_ctes(scope);
     let arrivals = present_days_with_arrival("latest l");
     format!(
         r#"{ctes}{arrivals}, totals AS (
@@ -92,7 +98,7 @@ fn public_query() -> String {
 }
 
 fn trend_query() -> String {
-    let ctes = effective_attendance_ctes(ACTIVE_ROSTER);
+    let ctes = dawn_attendance_ctes(ACTIVE_ROSTER);
     format!(
         "{ctes} SELECT day, count(*) FROM latest WHERE status IN ('present', 'early', 'late')
          GROUP BY day ORDER BY day COLLATE \"C\""
@@ -100,7 +106,7 @@ fn trend_query() -> String {
 }
 
 fn journey_window_ctes() -> String {
-    let ctes = effective_attendance_ctes(ACTIVE_ROSTER);
+    let ctes = dawn_attendance_ctes(ACTIVE_ROSTER);
     // Validate ISO dates before applying the limit. The ledger accepts
     // year 0000, which has the same leap cycle as 0400.
     format!(
@@ -150,7 +156,7 @@ SELECT jsonb_build_object(
 
 // Historical milestones retain withdrawn students and use the first ten course dates.
 fn milestones_query() -> String {
-    let ctes = effective_attendance_ctes("TRUE");
+    let ctes = dawn_attendance_ctes("TRUE");
     let arrivals = present_days_with_arrival("latest l JOIN days d ON d.day = l.day");
     format!(
         r#"{ctes}, present AS (
