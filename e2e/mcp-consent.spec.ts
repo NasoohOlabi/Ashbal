@@ -171,6 +171,7 @@ for (const { viewport, hasTouch, size } of [
         )
         await page.locator(path === '/mcp/consent' ? '#accept' : '#resume').click()
         await expect.poll(() => consentQuery).toBe(query)
+        await expect(page).toHaveURL(`${baseURL}/synthetic-finished`)
         if (path === '/mcp/consent') {
           const desktop = new URLSearchParams({
             client_id: 'ashbal-attendance-app',
