@@ -171,6 +171,27 @@ for (const { viewport, hasTouch, size } of [
         )
         await page.locator(path === '/mcp/consent' ? '#accept' : '#resume').click()
         await expect.poll(() => consentQuery).toBe(query)
+        await expect(page).toHaveURL(`${baseURL}/synthetic-finished`)
+        if (path === '/mcp/consent') {
+          const desktop = new URLSearchParams({
+            client_id: 'ashbal-attendance-app',
+            scope: 'identity attendance:courses attendance:checkins',
+            signed: 'synthetic-signature',
+          })
+          await page.goto(`${baseURL}${path}?${desktop}`)
+          await expect(page.locator('#permissions')).toContainText(
+            language === 'ar' ? 'حفظ تسجيلات الحضور الجديدة' : 'Save new check-ins',
+          )
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(viewport.width)
+          if (viewport.height === 360) {
+            await testInfo.attach(`desktop-checkin-consent-${language}`, {
+              body: await page.screenshot({ scale: 'css' }),
+              contentType: 'image/png',
+            })
+          }
+        }
         await context.close()
       })
     }

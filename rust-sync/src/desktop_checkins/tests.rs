@@ -1,0 +1,419 @@
+use super::*;
+use axum::{Router, body::Body, http::Method};
+use deadpool_postgres::{Manager, Pool, Runtime};
+use std::{future::poll_fn, time::Duration};
+use tokio_postgres::{AsyncMessage, NoTls};
+use tower::ServiceExt;
+
+const PATH: &str = "/api/auth/oauth2/attendance-checkins";
+const SECRET: &str = "synthetic check-in signing fixture";
+
+async fn issue(app: &Router, origin: &str, user: &str, scope: &str) -> Value {
+    let resource = format!("{origin}/api/auth/oauth2/userinfo");
+    let redirect = "http://127.0.0.1:39147/oauth/ashbal/callback";
+    let cookie =
+        crate::auth_get_session::signed_cookie("session_token", user, SECRET, false, false);
+    let cookie = cookie.split(';').next().unwrap();
+    let verifier = oauth::random_token().unwrap();
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([
+            ("client_id", oauth_client::ATTENDANCE),
+            ("response_type", "code"),
+            ("redirect_uri", redirect),
+            ("scope", scope),
+            ("resource", &resource),
+            ("state", "desktop-test"),
+            ("code_challenge_method", "S256"),
+            ("code_challenge", &oauth::hash(verifier.as_bytes())),
+        ])
+        .finish();
+    let authorize = Request::builder()
+        .uri(format!("/api/auth/oauth2/authorize?{query}"))
+        .header(header::ACCEPT, "application/json")
+        .header(header::COOKIE, cookie)
+        .body(Body::empty())
+        .unwrap();
+    let prompt = app.clone().oneshot(authorize).await.unwrap();
+    assert_eq!(prompt.status(), StatusCode::OK);
+    let prompt: Value =
+        serde_json::from_slice(&to_bytes(prompt.into_body(), 8192).await.unwrap()).unwrap();
+    let destination = url::Url::parse(origin)
+        .unwrap()
+        .join(prompt["url"].as_str().unwrap())
+        .unwrap();
+    let consent = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/oauth2/consent")
+        .header(header::ORIGIN, origin)
+        .header("x-user-id", user)
+        .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json")
+        .body(Body::from(
+            json!({"accept":true,"oauth_query":destination.query().unwrap()}).to_string(),
+        ))
+        .unwrap();
+    let approved = app.clone().oneshot(consent).await.unwrap();
+    assert_eq!(approved.status(), StatusCode::OK);
+    let approved: Value =
+        serde_json::from_slice(&to_bytes(approved.into_body(), 8192).await.unwrap()).unwrap();
+    let callback = url::Url::parse(approved["url"].as_str().unwrap()).unwrap();
+    let code = callback
+        .query_pairs()
+        .find(|(key, _)| key == "code")
+        .unwrap()
+        .1;
+    token(
+        app,
+        [
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("redirect_uri", redirect),
+            ("resource", &resource),
+            ("code_verifier", &verifier),
+        ],
+    )
+    .await
+}
+
+async fn token<const N: usize>(app: &Router, pairs: [(&str, &str); N]) -> Value {
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("client_id", oauth_client::ATTENDANCE)
+        .extend_pairs(pairs)
+        .finish();
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/oauth2/token")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(form))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_slice(&to_bytes(response.into_body(), 2048).await.unwrap()).unwrap()
+}
+
+async fn post(app: &Router, token: Option<&str>, body: &Value) -> (StatusCode, Value) {
+    let mut request = Request::builder().method("POST").uri(PATH);
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let response = app
+        .clone()
+        .oneshot(request.body(Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let status = response.status();
+    let result = if status == StatusCode::OK {
+        serde_json::from_slice(&to_bytes(response.into_body(), 128).await.unwrap()).unwrap()
+    } else {
+        Value::Null
+    };
+    (status, result)
+}
+
+async fn notebook_read(app: &Router, user: &str, origin: &str, tag: Option<&str>) -> Response {
+    let cookie =
+        crate::auth_get_session::signed_cookie("session_token", user, SECRET, false, false);
+    let mut request = Request::builder()
+        .uri("/api/notebook")
+        .header(header::ORIGIN, origin)
+        .header("x-user-id", user)
+        .header(header::COOKIE, cookie.split(';').next().unwrap());
+    if let Some(tag) = tag {
+        request = request.header(header::IF_NONE_MATCH, tag);
+    }
+    app.clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn desktop_checkins_preserve_web_marks_and_retry_a_scoped_checkin_and_undo() {
+    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
+        return;
+    };
+    let application_name = format!("checkins-{}", oauth::random_token().unwrap());
+    let mut config: tokio_postgres::Config = url.parse().unwrap();
+    config.application_name(&application_name);
+    let pool = Pool::builder(Manager::new(config, NoTls))
+        .runtime(Runtime::Tokio1)
+        .max_size(4)
+        .build()
+        .unwrap();
+    let db = pool.get().await.unwrap();
+    let ids = db
+        .query_one(
+            "SELECT ARRAY(SELECT gen_random_uuid()::text FROM generate_series(1,11))",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get::<_, Vec<String>>(0);
+    let [
+        user,
+        course,
+        student,
+        unassigned,
+        mark,
+        undo,
+        repeat,
+        web_mark,
+        no_overwrite,
+        protected_undo,
+        later_checkin,
+    ] = ids.as_slice()
+    else {
+        unreachable!()
+    };
+    let all_requests = vec![
+        mark,
+        undo,
+        repeat,
+        no_overwrite,
+        protected_undo,
+        later_checkin,
+    ];
+    let origin = format!("http://desktop-checkins-{user}.localhost");
+    let resource = format!("{origin}/api/auth/oauth2/userinfo");
+    let app = oauth::router(pool.clone(), origin.parse().unwrap(), SECRET.into(), false);
+    let client = oauth_client::ATTENDANCE;
+    db.execute(r#"INSERT INTO neon_auth."user" (id, name, email) VALUES ($1::text::uuid,'Desktop test user',$1 || '@example.test')"#, &[user]).await.unwrap();
+    db.execute(r#"INSERT INTO neon_auth.session ("userId", token, "expiresAt") VALUES ($1::text::uuid,$1,now() + interval '1 hour')"#, &[user]).await.unwrap();
+    db.execute("INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1::text::uuid,$1,'Desktop test teacher','read_write')", &[user]).await.unwrap();
+    db.execute("INSERT INTO app_accounts (auth_user_id, role, teacher_id) VALUES ($1,'teacher',$1::text::uuid)", &[user]).await.unwrap();
+    db.execute("INSERT INTO students (id, name, teacher_id) VALUES ($1::text::uuid, $1, $3::text::uuid),($2::text::uuid,$2,NULL)", &[student, unassigned, user]).await.unwrap();
+    db.execute(
+        "INSERT INTO courses (id, name, requires_enrollment) VALUES ($1::text::uuid,$1,false)",
+        &[course],
+    )
+    .await
+    .unwrap();
+    let read = issue(&app, &origin, user, "identity attendance:courses").await;
+    let scope = oauth_client::ATTENDANCE_CHECKIN_SCOPES.join(" ");
+    let granted = issue(&app, &origin, user, &scope).await;
+    let refresh_token = granted["refresh_token"].as_str().unwrap();
+    let rotated = token(
+        &app,
+        [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("resource", &resource),
+        ],
+    )
+    .await;
+    assert_eq!(rotated["scope"], scope);
+    assert_ne!(rotated["refresh_token"].as_str().unwrap(), refresh_token);
+    let token = rotated["access_token"].as_str().unwrap();
+
+    let first = json!({"id":mark, "courseId":course, "studentId":student, "date":"2026-03-11", "at":"2026-03-10T21:05:00.000Z"});
+    assert_eq!(post(&app, None, &first).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        post(&app, read["access_token"].as_str(), &first).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let submit = |body: Value| {
+        let app = &app;
+        async move { post(app, Some(token), &body).await }
+    };
+    let mut other = first.clone();
+    other["studentId"] = json!(unassigned);
+    assert_eq!(submit(other).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut wrong_day = first.clone();
+    wrong_day["date"] = json!("2026-03-10");
+    assert_eq!(submit(wrong_day).await.0, StatusCode::BAD_REQUEST);
+
+    let web = crate::api::create(&url, &origin, SECRET.into(), None)
+        .unwrap()
+        .router();
+    let before = notebook_read(&web, user, &origin, None).await;
+    assert_eq!(before.status(), StatusCode::OK);
+    let previous_tag = before.headers()[header::ETAG].to_str().unwrap().to_owned();
+
+    let (listener, mut listener_connection) = tokio_postgres::connect(&url, NoTls).await.unwrap();
+    let (send_notification, mut notifications) = tokio::sync::mpsc::unbounded_channel();
+    let watch = tokio::spawn(async move {
+        while let Some(Ok(message)) = poll_fn(|cx| listener_connection.poll_message(cx)).await {
+            if let AsyncMessage::Notification(notice) = message
+                && notice.channel() == "wartaq_workspace_changed"
+                && notice.payload() == "ledger"
+                && send_notification.send(notice.process_id()).is_err()
+            {
+                break;
+            }
+        }
+    });
+    listener
+        .batch_execute("LISTEN wartaq_workspace_changed")
+        .await
+        .unwrap();
+    let synced = (StatusCode::OK, json!({"status":"synced"}));
+    let unchanged = (StatusCode::OK, json!({"status":"unchanged"}));
+    let concurrent = tokio::join!(submit(first.clone()), submit(first.clone()));
+    assert_eq!(concurrent, (synced.clone(), synced.clone()));
+    let checkin_connections = db
+        .query_one(
+            "SELECT array(SELECT pid FROM pg_stat_activity WHERE application_name=$1)",
+            &[&application_name],
+        )
+        .await
+        .unwrap()
+        .get::<_, Vec<i32>>(0);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !checkin_connections.contains(&notifications.recv().await.unwrap()) {}
+    })
+    .await
+    .expect("desktop check-in must publish a ledger notification");
+    drop(listener);
+    watch.abort();
+    let refreshed = notebook_read(&web, user, &origin, Some(&previous_tag)).await;
+    assert_eq!(refreshed.status(), StatusCode::OK);
+    assert_ne!(refreshed.headers()[header::ETAG], previous_tag);
+    let snapshot: Value =
+        serde_json::from_slice(&to_bytes(refreshed.into_body(), 2_000_000).await.unwrap()).unwrap();
+    assert!(
+        snapshot["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| { event["id"] == *mark && event["payload"]["status"] == "present" })
+    );
+    let mut conflict = first.clone();
+    conflict["at"] = json!("2026-03-10T21:06:00.000Z");
+    assert_eq!(submit(conflict).await.0, StatusCode::CONFLICT);
+
+    let mut repeated = first.clone();
+    repeated["id"] = json!(repeat);
+    assert_eq!(submit(repeated.clone()).await, unchanged);
+    let mut reverse = first.clone();
+    reverse["id"] = json!(undo);
+    reverse["undoOf"] = json!(mark);
+    assert_eq!(submit(reverse.clone()).await, synced);
+    assert_eq!(submit(reverse).await, synced);
+    assert_eq!(submit(repeated).await, unchanged);
+
+    let enrollment = db.query_one("SELECT id::text FROM course_enrollments WHERE course_id=$1::text::uuid AND student_id=$2::text::uuid", &[course, student]).await.unwrap().get::<_, String>(0);
+    let mut later = first.clone();
+    later["id"] = json!(later_checkin);
+    later["at"] = json!("2026-03-11T03:01:00.000Z");
+    assert_eq!(submit(later).await, synced);
+    let manual = json!({"kind":"attendance", "studentId":student, "enrollmentId":enrollment, "date":first["date"], "status":"absent"});
+    db.execute(
+        "INSERT INTO events (id, teacher_id, student_id, enrollment_id, actor, client_time, payload) VALUES ($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,'Synthetic website mark',now(),$5)",
+        &[web_mark, user, student, &enrollment, &manual],
+    ).await.unwrap();
+    let mut checkin = first.clone();
+    checkin["id"] = json!(no_overwrite);
+    assert_eq!(submit(checkin.clone()).await, unchanged);
+    let mut undo_changed = checkin;
+    undo_changed["id"] = json!(protected_undo);
+    undo_changed["undoOf"] = json!(later_checkin);
+    assert_eq!(submit(undo_changed).await, unchanged);
+
+    let rows = db.query("SELECT id::text, payload->>'kind', payload->>'status' FROM events WHERE student_id=$1::text::uuid ORDER BY sequence", &[student]).await.unwrap();
+    let stored: Vec<(&str, &str, Option<&str>)> = rows
+        .iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .collect();
+    assert_eq!(
+        stored,
+        vec![
+            (mark.as_str(), "attendance", Some("present")),
+            (undo.as_str(), "reversal", None),
+            (later_checkin.as_str(), "attendance", Some("present")),
+            (web_mark.as_str(), "attendance", Some("absent"))
+        ]
+    );
+
+    db.execute(
+        "UPDATE teachers SET access_mode='read_only' WHERE id=$1::text::uuid",
+        &[user],
+    )
+    .await
+    .unwrap();
+    assert_eq!(submit(first.clone()).await.0, StatusCode::FORBIDDEN);
+    db.execute(
+        r#"DELETE FROM neon_auth.session WHERE "userId"=$1::text::uuid"#,
+        &[user],
+    )
+    .await
+    .unwrap();
+    assert_eq!(submit(first).await.0, StatusCode::UNAUTHORIZED);
+
+    db.execute(
+        "DELETE FROM desktop_checkin_receipts WHERE id::text=ANY($1)",
+        &[&all_requests],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "DELETE FROM events WHERE student_id=$1::text::uuid",
+        &[student],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "DELETE FROM course_enrollments WHERE course_id=$1::text::uuid",
+        &[course],
+    )
+    .await
+    .unwrap();
+    db.execute("DELETE FROM courses WHERE id=$1::text::uuid", &[course])
+        .await
+        .unwrap();
+    db.execute(
+        "DELETE FROM students WHERE id::text=ANY($1)",
+        &[&vec![student, unassigned]],
+    )
+    .await
+    .unwrap();
+    db.execute("DELETE FROM app_accounts WHERE auth_user_id=$1", &[user])
+        .await
+        .unwrap();
+    db.execute(
+        "DELETE FROM groups WHERE teacher_id=$1::text::uuid",
+        &[user],
+    )
+    .await
+    .unwrap();
+    db.execute("DELETE FROM teachers WHERE id=$1::text::uuid", &[user])
+        .await
+        .unwrap();
+    db.execute(
+        r#"DELETE FROM neon_auth."oauthAccessToken" WHERE "userId"=$1::text::uuid"#,
+        &[user],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        r#"DELETE FROM neon_auth."oauthRefreshToken" WHERE "userId"=$1::text::uuid"#,
+        &[user],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        r#"DELETE FROM neon_auth."oauthConsent" WHERE "userId"=$1::text::uuid"#,
+        &[user],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        r#"DELETE FROM neon_auth."user" WHERE id=$1::text::uuid"#,
+        &[user],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        r#"DELETE FROM neon_auth."oauthClientResource" WHERE "clientId"=$1 AND "resourceId"=$2"#,
+        &[&client, &resource],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        r#"DELETE FROM neon_auth."oauthResource" WHERE identifier=ANY($1)"#,
+        &[&vec![resource, format!("{origin}/mcp")]],
+    )
+    .await
+    .unwrap();
+}
