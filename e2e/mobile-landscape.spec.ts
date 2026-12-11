@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { z } from 'zod'
 import { makeEvent } from '../shared/ledger'
+import { verifyAttendanceDateGuard } from './attendanceDateJourney'
 import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { clickAccountAction } from './profileActions'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
@@ -28,6 +29,14 @@ async function touchTarget(control: Locator, minimum = 44) {
 
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
+
+  test(
+    `past attendance confirmation fits Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await verifyAttendanceDateGuard(page, testInfo, language)
+    },
+  )
 
   test(
     `student trash and confirmations fit Android landscape in ${language}`,

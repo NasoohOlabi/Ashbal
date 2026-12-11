@@ -14,6 +14,7 @@ import {
 import { StationReview } from './QrStationReview'
 import { accountFetch } from './accountRequest'
 import { StationCompetitionChart } from './StationCompetitionChart'
+import { attendanceToday } from './queryState'
 import {
   stationAddress,
   stationLinkCodeSchema,
@@ -60,12 +61,6 @@ type StationChange =
   | { kind: 'update'; sessionId: string; action: StationAction }
   | { kind: 'end'; sessionId: string }
 
-const damascusDay = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Asia/Damascus',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
 const switchClass =
   'group inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg data-disabled:cursor-wait data-disabled:opacity-50'
 const switchTrack =
@@ -297,7 +292,7 @@ export function QrStationList({
   const [refreshTick, setRefreshTick] = useState(0)
   const [error, setError] = useState<'load' | 'save' | null>(null)
   const [busy, setBusy] = useState(false)
-  const [today, setToday] = useState(() => damascusDay.format(new Date()))
+  const [today, setToday] = useState(attendanceToday)
   const mutation = useRef<AbortController | null>(null)
   const revision = useRef(0)
   const listPath = `${sessionsPath}?${new URLSearchParams({ courseId, date })}`
@@ -317,7 +312,7 @@ export function QrStationList({
     let reading = false
     async function refresh() {
       if (reading || mutation.current || document.hidden) return
-      setToday(damascusDay.format(new Date()))
+      setToday(attendanceToday())
       reading = true
       const currentRevision = revision.current
       try {

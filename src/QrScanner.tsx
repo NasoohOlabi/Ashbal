@@ -21,6 +21,7 @@ import { QrStationList } from './QrStationList'
 import { QrStationProgress } from './QrStationProgress'
 import { accountFetch } from './accountRequest'
 import { isStandalone } from './installPrompt'
+import { attendanceToday } from './queryState'
 import type { StationConnection } from './qrStationCredentials'
 import { useQrStationQueue } from './qrStationQueue'
 import { useLanguage } from './useLanguage'
@@ -89,13 +90,15 @@ export function QrScanner({
   courseId,
   courseName,
   date,
+  confirmDate,
 }: {
   userId: string
   courseId: string
   courseName: string
   date: string
+  confirmDate: (action: () => void) => void
 }) {
-  return <Scanner userId={userId} course={{ courseId, courseName, date }} />
+  return <Scanner userId={userId} course={{ courseId, courseName, date, confirmDate }} />
 }
 export function QrStation({ connection }: { connection?: StationConnection }) {
   return <Scanner connection={connection} />
@@ -133,7 +136,12 @@ function Scanner({
   userId,
   connection,
 }: {
-  course?: { courseId: string; courseName: string; date: string }
+  course?: {
+    courseId: string
+    courseName: string
+    date: string
+    confirmDate: (action: () => void) => void
+  }
   userId?: string
   connection?: StationConnection
 }) {
@@ -151,6 +159,19 @@ function Scanner({
         ? 'التبديل إلى الكاميرا الخلفية'
         : 'Switch to rear camera'
   const [active, setActive] = useState(false)
+  const handheldDate = course?.date
+  const handheldVisibility = useRef(0)
+  const handheldStartedOn = useRef('')
+  useEffect(() => {
+    if (!handheldDate) return
+    function pauseOtherDate() {
+      if (handheldDate === attendanceToday()) return
+      handheldVisibility.current++
+      setActive(false)
+    }
+    document.addEventListener('visibilitychange', pauseOtherDate)
+    return () => document.removeEventListener('visibilitychange', pauseOtherDate)
+  }, [handheldDate])
   const [session, setSession] = useState('')
   const [showStations, setShowStations] = useState(false)
   const [code, setCode] = useState(connection?.kind === 'code' ? connection.code : '')
@@ -339,6 +360,10 @@ function Scanner({
       return
     }
     if (station) return
+    if (handheldStartedOn.current !== attendanceToday()) {
+      setActive(false)
+      return
+    }
     if (pending.current || inFlight.current || Date.now() < nextAllowed.current) return
     cardRemoved.current = false
     const item = {
@@ -350,6 +375,8 @@ function Scanner({
   }
   async function start() {
     if (!course) return
+    const visibility = handheldVisibility.current
+    handheldStartedOn.current = attendanceToday()
     try {
       const next = createSchema.parse(
         await request(
@@ -368,7 +395,7 @@ function Scanner({
         nextSequence: 1,
       })
       sequence.current = 1
-      setActive(true)
+      setActive(visibility === handheldVisibility.current)
       setMessage('')
     } catch {
       setMessage(ar ? 'تعذر بدء الجلسة.' : 'Could not start session.')
@@ -418,10 +445,12 @@ function Scanner({
       setMessage('')
       return
     }
+    const visibility = handheldVisibility.current
+    handheldStartedOn.current = attendanceToday()
     try {
       showStatus(await getStatus())
       setResult(null)
-      setActive(true)
+      setActive(visibility === handheldVisibility.current)
     } catch {
       setMessage(ar ? 'تعذر استئناف الجلسة.' : 'Could not resume the session.')
     }
@@ -717,7 +746,7 @@ function Scanner({
                 primary
                 icon={ScanLine}
                 label={ar ? 'بدء المسح' : 'Start scanning'}
-                onClick={() => void start()}
+                onClick={() => course?.confirmDate(() => void start())}
               />
               <ScannerAction
                 icon={Monitor}
@@ -744,7 +773,7 @@ function Scanner({
                     primary
                     icon={Video}
                     label={resumeLabel}
-                    onClick={() => void resume()}
+                    onClick={() => course?.confirmDate(() => void resume())}
                   />
                 )
               )}

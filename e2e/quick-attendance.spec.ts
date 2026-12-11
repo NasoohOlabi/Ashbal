@@ -2,7 +2,7 @@ import { offlineCheckpoint } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
 import { z } from 'zod'
 import { enrollmentSchema, neonAdminStudentEnrollSchema } from '../shared/neon'
-import { today } from '../src/queryState'
+import { attendanceToday } from '../src/queryState'
 import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -78,7 +78,7 @@ for (const language of ['en', 'ar'] as const) {
         }
         await route.fulfill({ json: { accounts: [], teachers: [], students: notebook.students } })
       })
-      const session = `/?page=app&view=notebook&tab=attendance&course=${courseId}&date=${today()}`
+      const session = `/?page=app&view=notebook&tab=attendance&course=${courseId}&date=${attendanceToday()}`
       await page.goto(session + '&q=Omar')
       const heading = page.getByRole('heading', { level: 1, name: courseName, exact: true })
       await expect(heading).toBeVisible()
@@ -123,7 +123,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(saves[0]).toMatchObject({
         student: { firstName: first, lastName: last, active: true },
         enrollment: { courseId },
-        attendance: { date: today() },
+        attendance: { date: attendanceToday() },
       })
       const row = page.locator('.attendance-table tbody tr').filter({
         has: page.getByRole('button', { name: `${first} ${last}`, exact: true }),
@@ -144,7 +144,7 @@ for (const language of ['en', 'ar'] as const) {
         await expect(save).toBeDisabled()
         expect(saves).toHaveLength(2)
       }
-      await page.goto(session.replace(today(), '2020-01-01'))
+      await page.goto(session.replace(attendanceToday(), '2020-01-01'))
       await expect(heading).toBeVisible()
       await expect(add).toHaveCount(0)
     },

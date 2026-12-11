@@ -451,11 +451,13 @@ async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing')
 
 function mockQrSession(page: Page, studentName = 'Omar') {
   const scans: { sequence: number; qr: string }[] = []
+  const starts: unknown[] = []
   let outcome: 'saved' | 'already_present' | 'ask_staff' | 'fail' = 'saved'
   let nextSequence = 1
   const expiresAt = '2099-01-01T00:00:00.000Z'
   return {
     scans,
+    starts,
     setOutcome(next: typeof outcome) {
       outcome = next
     },
@@ -463,6 +465,7 @@ function mockQrSession(page: Page, studentName = 'Omar') {
       await page.route('**/api/attendance/qr/**', (route) => {
         const { pathname } = new URL(route.request().url())
         if (route.request().method() === 'POST' && pathname === '/api/attendance/qr/sessions') {
+          starts.push(route.request().postDataJSON())
           return route.fulfill({ json: { sessionId, expiresAt } })
         }
         if (pathname === `/api/attendance/qr/sessions/${sessionId}`) {
@@ -492,6 +495,39 @@ function mockQrSession(page: Page, studentName = 'Omar') {
     },
   }
 }
+
+test('handheld QR confirms the historical date before starting a session', async ({ page }) => {
+  const date = '2026-01-01'
+  await page.clock.setFixedTime(stationTime)
+  await mockSyntheticNotebook(page)
+  await installSyntheticCamera(page, 'missing')
+  const qr = mockQrSession(page)
+  await qr.install()
+  await page.goto(`/?page=app&tab=attendance&course=${courseId}&date=${date}`)
+  await page.getByRole('link', { name: 'QR', exact: true }).click()
+  const start = page.getByRole('button', { name: 'Start scanning', exact: true })
+  const dialog = page.getByRole('alertdialog', { name: 'Confirm attendance date' })
+  await start.click()
+  await expect(dialog.locator('time')).toHaveAttribute('datetime', date)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(start).toBeVisible()
+  expect(qr.starts).toHaveLength(0)
+
+  await start.click()
+  await dialog.getByRole('button', { name: 'Record for this date', exact: true }).click()
+  await expect.poll(() => qr.scans).toHaveLength(1)
+  expect(qr.starts).toEqual([{ mode: 'handheld', date, courseId }])
+
+  await page.clock.setFixedTime(new Date(stationTime.getTime() + 86_400_000))
+  await removeCard(page, page.locator('.qr-scanner [role="status"]'))
+  await showCard(page)
+  const resume = page.getByRole('button', { name: 'Start camera', exact: true })
+  await expect(resume).toBeVisible()
+  expect(qr.scans).toHaveLength(1)
+  await resume.click()
+  await expect(dialog.locator('time')).toHaveAttribute('datetime', date)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+})
 
 async function startHandheldScan(page: Page, ar = false) {
   await page.goto(`/?page=app&tab=attendance&course=${courseId}`)

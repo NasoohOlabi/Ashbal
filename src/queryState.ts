@@ -16,6 +16,18 @@ export function today() {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
+
+const damascusDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Damascus',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+export function attendanceToday() {
+  return damascusDay.format(new Date())
+}
+
 function subscribe(callback: () => void) {
   window.addEventListener('popstate', callback)
   return () => window.removeEventListener('popstate', callback)
@@ -64,7 +76,7 @@ export function useQueryState() {
       studentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
     tab: view === 'add-attendance-student' ? 'attendance' : (explicitTab ?? 'dashboard'),
     explicitTab,
-    date: explicitDate ?? today(),
+    date: explicitDate ?? attendanceToday(),
     explicitDate,
     recordingDay: z.iso.date().safeParse(query.get('recordingDay')).data ?? '',
     from: z.iso.date().safeParse(query.get('from')).data ?? today().slice(0, 7) + '-01',

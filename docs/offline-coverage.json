@@ -1,5 +1,18 @@
 [
   {
+    "reason": "The prepared notebook keeps explicit dates offline. It confirms historical edits before queuing them and cancel leaves the queue empty. The Settings and public Homepage transitions use the signed-in online browser journey.",
+    "tests": [
+      "attendance-date-chooser.spec.ts :: keeps the native chevron clear of the date in Arabic",
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+    ],
+    "benchmark": ["attendance-present", "attendance-clear"],
+    "cases": [
+      "attendance-date-chooser.spec.ts :: fresh attendance navigation uses today and Back restores the original session",
+      "attendance-date-chooser.spec.ts :: confirms past attendance before saving in en",
+      "attendance-date-chooser.spec.ts :: confirms past attendance before saving in ar"
+    ]
+  },
+  {
     "reason": "A focused Session response needs a connection. The cached notebook orders the roster using its stored course attendance, which the shared search case checks after disconnecting.",
     "tests": [
       "adaptive-student-search.spec.ts :: attendance uses prior presence in similar-name results and keeps rows still during marking"
@@ -416,6 +429,7 @@
       "qr-camera.spec.ts :: shows fresh paired station progress in ar",
       "pwa.spec.ts :: selects and installs the station manifest independently of the notebook",
       "pwa.spec.ts :: gives home-screen guidance on iPhone and hides install when opened standalone",
+      "qr-camera.spec.ts :: handheld QR confirms the historical date before starting a session",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in ar light",
       "qr-camera.spec.ts :: switches cameras during handheld QR attendance in en dark",

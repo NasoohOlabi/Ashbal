@@ -6,7 +6,7 @@ import {
   type NeonRosterStudent,
   type NeonSnapshot,
 } from '../shared/neon'
-import { today } from '../src/queryState'
+import { attendanceToday } from '../src/queryState'
 import { clickAccountAction } from './profileActions'
 import { acceptSyntheticSync } from './syntheticSync'
 
@@ -25,7 +25,7 @@ export async function mockSyntheticNotebook(
     studentDetails = [],
     userId = defaultUserId,
     sharedRoster,
-    sessionDate = today(),
+    sessionDate = attendanceToday(),
   }: {
     phone?: string | null
     names?: string[]
@@ -148,7 +148,9 @@ export async function mockSyntheticNotebook(
       case '/api/dawn-attendance':
         return route.fulfill({ json: { attendance: [] } })
       case '/api/attendance/qr/competition':
-        return route.fulfill({ json: { today: today(), yesterday: today(), stations: [] } })
+        return route.fulfill({
+          json: { today: attendanceToday(), yesterday: attendanceToday(), stations: [] },
+        })
       case '/api/attendance/sync':
       case '/api/student/sync':
         return route.fulfill({
