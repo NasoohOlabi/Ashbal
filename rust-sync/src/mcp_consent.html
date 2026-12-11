@@ -382,6 +382,13 @@
               'حفظ تسجيلات الحضور الجديدة للطلاب ضمن صلاحياتك والتراجع عن التسجيلات المحفوظة من تطبيق سطح المكتب.',
             ),
           )
+        if (isAttendance && scopes.includes('attendance:profiles'))
+          lines.push(
+            tr(
+              'Read student contact details and basic profiles for students within your access.',
+              'قراءة بيانات الاتصال والمعلومات الأساسية للطلاب ضمن صلاحياتك.',
+            ),
+          )
         if (isAttendance && scopes.includes('attendance:students'))
           lines.push(
             tr(

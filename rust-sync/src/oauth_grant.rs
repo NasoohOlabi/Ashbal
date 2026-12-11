@@ -181,7 +181,7 @@ pub(crate) async fn policy(
         }
         result.access_ttl = 300;
     } else if scopes.iter().any(|scope| scope == "identity")
-        || scopes.iter().any(|scope| matches!(scope.as_str(), "attendance:courses" | "attendance:fingerprints" | "attendance:students" | oauth_client::ATTENDANCE_CHECKINS))
+        || scopes.iter().any(|scope| matches!(scope.as_str(), "attendance:courses" | "attendance:fingerprints" | "attendance:students" | oauth_client::ATTENDANCE_CHECKINS | oauth_client::ATTENDANCE_PROFILES))
         || resources.iter().any(|resource| resource == &identity)
     {
         return Err(invalid());
@@ -1085,7 +1085,8 @@ pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Va
     if grant.requires_setup()
         || (scopes.iter().any(|scope| scope == "attendance:students")
             && !(grant.is_admin() && grant.can_read() && grant.can_write()))
-        || (scopes == oauth_client::ATTENDANCE_CHECKIN_SCOPES && !can_sync_attendance(&grant))
+        || (scopes.iter().any(|scope| scope == oauth_client::ATTENDANCE_CHECKINS)
+            && !can_sync_attendance(&grant))
     {
         return Ok(None);
     }

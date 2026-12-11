@@ -112,6 +112,31 @@ async fn post(app: &Router, token: Option<&str>, body: &Value) -> (StatusCode, V
     (status, result)
 }
 
+async fn profile(app: &Router, token: Option<&str>, student: &str) -> (StatusCode, Value) {
+    let mut request = Request::builder().uri(format!(
+        "/api/auth/oauth2/attendance-profile?studentId={student}"
+    ));
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let response = app
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1024).await.unwrap();
+    (
+        status,
+        if body.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&body).unwrap()
+        },
+    )
+}
+
 async fn notebook_read(app: &Router, user: &str, origin: &str, tag: Option<&str>) -> Response {
     let cookie =
         crate::auth_get_session::signed_cookie("session_token", user, SECRET, false, false);
@@ -130,7 +155,7 @@ async fn notebook_read(app: &Router, user: &str, origin: &str, tag: Option<&str>
 }
 
 #[tokio::test]
-async fn desktop_checkins_preserve_web_marks_and_retry_a_scoped_checkin_and_undo() {
+async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
         return;
     };
@@ -190,8 +215,24 @@ async fn desktop_checkins_preserve_web_marks_and_retry_a_scoped_checkin_and_undo
     )
     .await
     .unwrap();
+    db.execute("INSERT INTO groups (id,course_id,name,teacher_id) VALUES ($1::text::uuid,$1::text::uuid,'Synthetic group',$2::text::uuid)", &[course,user]).await.unwrap();
+    db.execute("UPDATE students SET whatsapp='+12025550123',father_name='Synthetic parent',birth_year=2015,group_id=$2::text::uuid WHERE id=$1::text::uuid", &[student,course]).await.unwrap();
     let read = issue(&app, &origin, user, "identity attendance:courses").await;
-    let scope = oauth_client::ATTENDANCE_CHECKIN_SCOPES.join(" ");
+    let previous = issue(
+        &app,
+        &origin,
+        user,
+        &oauth_client::ATTENDANCE_CHECKIN_SCOPES.join(" "),
+    )
+    .await;
+    let profiles = issue(
+        &app,
+        &origin,
+        user,
+        &oauth_client::ATTENDANCE_PROFILE_SCOPES.join(" "),
+    )
+    .await;
+    let scope = oauth_client::ATTENDANCE_CHECKIN_PROFILE_SCOPES.join(" ");
     let granted = issue(&app, &origin, user, &scope).await;
     let refresh_token = granted["refresh_token"].as_str().unwrap();
     let rotated = token(
@@ -206,11 +247,53 @@ async fn desktop_checkins_preserve_web_marks_and_retry_a_scoped_checkin_and_undo
     assert_eq!(rotated["scope"], scope);
     assert_ne!(rotated["refresh_token"].as_str().unwrap(), refresh_token);
     let token = rotated["access_token"].as_str().unwrap();
+    let profile_token = profiles["access_token"].as_str();
+    let expected_profile = json!({"whatsapp":"+12025550123","fatherName":"Synthetic parent","birthYear":2015,"group":"Synthetic group","teacherName":"Desktop test teacher"});
+    assert_eq!(
+        profile(&app, None, student).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        profile(&app, read["access_token"].as_str(), student)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        profile(&app, previous["access_token"].as_str(), student)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        profile(&app, profile_token, "malformed").await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        profile(&app, profile_token, unassigned).await,
+        (StatusCode::NOT_FOUND, Value::Null)
+    );
+    assert_eq!(
+        profile(&app, profile_token, course).await,
+        (StatusCode::NOT_FOUND, Value::Null)
+    );
+    assert_eq!(
+        profile(&app, profile_token, student).await,
+        (StatusCode::OK, expected_profile.clone())
+    );
+    assert_eq!(
+        profile(&app, Some(token), student).await,
+        (StatusCode::OK, expected_profile)
+    );
 
     let first = json!({"id":mark, "courseId":course, "studentId":student, "date":"2026-03-11", "at":"2026-03-10T21:05:00.000Z"});
     assert_eq!(post(&app, None, &first).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(
         post(&app, read["access_token"].as_str(), &first).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&app, profile_token, &first).await.0,
         StatusCode::FORBIDDEN
     );
     let submit = |body: Value| {
@@ -250,7 +333,10 @@ async fn desktop_checkins_preserve_web_marks_and_retry_a_scoped_checkin_and_undo
         .unwrap();
     let synced = (StatusCode::OK, json!({"status":"synced"}));
     let unchanged = (StatusCode::OK, json!({"status":"unchanged"}));
-    let concurrent = tokio::join!(submit(first.clone()), submit(first.clone()));
+    let concurrent = tokio::join!(
+        post(&app, previous["access_token"].as_str(), &first),
+        submit(first.clone())
+    );
     assert_eq!(concurrent, (synced.clone(), synced.clone()));
     let checkin_connections = db
         .query_one(
@@ -333,6 +419,10 @@ async fn desktop_checkins_preserve_web_marks_and_retry_a_scoped_checkin_and_undo
     .await
     .unwrap();
     assert_eq!(submit(first.clone()).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        profile(&app, profile_token, student).await.0,
+        StatusCode::OK
+    );
     db.execute(
         r#"DELETE FROM neon_auth.session WHERE "userId"=$1::text::uuid"#,
         &[user],
@@ -340,6 +430,10 @@ async fn desktop_checkins_preserve_web_marks_and_retry_a_scoped_checkin_and_undo
     .await
     .unwrap();
     assert_eq!(submit(first).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        profile(&app, profile_token, student).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 
     db.execute(
         "DELETE FROM desktop_checkin_receipts WHERE id::text=ANY($1)",
@@ -359,15 +453,18 @@ async fn desktop_checkins_preserve_web_marks_and_retry_a_scoped_checkin_and_undo
     )
     .await
     .unwrap();
-    db.execute("DELETE FROM courses WHERE id=$1::text::uuid", &[course])
-        .await
-        .unwrap();
     db.execute(
         "DELETE FROM students WHERE id::text=ANY($1)",
         &[&vec![student, unassigned]],
     )
     .await
     .unwrap();
+    db.execute("DELETE FROM groups WHERE id=$1::text::uuid", &[course])
+        .await
+        .unwrap();
+    db.execute("DELETE FROM courses WHERE id=$1::text::uuid", &[course])
+        .await
+        .unwrap();
     db.execute("DELETE FROM app_accounts WHERE auth_user_id=$1", &[user])
         .await
         .unwrap();

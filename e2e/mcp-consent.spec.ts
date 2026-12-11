@@ -175,12 +175,15 @@ for (const { viewport, hasTouch, size } of [
         if (path === '/mcp/consent') {
           const desktop = new URLSearchParams({
             client_id: 'ashbal-attendance-app',
-            scope: 'identity attendance:courses attendance:checkins',
+            scope: 'identity attendance:courses attendance:checkins attendance:profiles',
             signed: 'synthetic-signature',
           })
           await page.goto(`${baseURL}${path}?${desktop}`)
           await expect(page.locator('#permissions')).toContainText(
             language === 'ar' ? 'حفظ تسجيلات الحضور الجديدة' : 'Save new check-ins',
+          )
+          await expect(page.locator('#permissions')).toContainText(
+            language === 'ar' ? 'قراءة بيانات الاتصال' : 'Read student contact details',
           )
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth),

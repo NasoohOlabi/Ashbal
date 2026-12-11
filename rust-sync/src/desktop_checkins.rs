@@ -91,7 +91,10 @@ async fn handle(app: &oauth::App, request: Request) -> Result<bool, StatusCode> 
         app,
         &tx,
         &token_hash,
-        oauth_client::ATTENDANCE_CHECKIN_SCOPES,
+        &[
+            oauth_client::ATTENDANCE_CHECKIN_SCOPES,
+            oauth_client::ATTENDANCE_CHECKIN_PROFILE_SCOPES,
+        ],
     )
     .await?;
     if !oauth_grant::can_sync_attendance(&grant) {

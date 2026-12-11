@@ -81,6 +81,12 @@ Send an authenticated JSON `POST` to `/api/auth/oauth2/attendance-checkins` with
 
 The course must be open and the student must be active and eligible for attendance. A successful response is `200 { "status": "synced" }` when the ledger changed or `200 { "status": "unchanged" }` when it stayed as it was. Ashbal preserves existing marks and newer corrections. Undo reverses only the current mark from the original desktop check-in saved by the same account. Earlier local records stay off the queue. An expired token returns `401`, insufficient permission returns `403`, a reused ID with different details returns `409` and an ineligible student or course returns `422`.
 
+## Read a matched student's profile
+
+Request `identity attendance:courses attendance:profiles` or `identity attendance:courses attendance:checkins attendance:profiles`. Browser consent names contact and basic profile access. This uses the renewable course grant. A combined grant also authorizes check-ins for writable staff.
+
+Send `GET /api/auth/oauth2/attendance-profile?studentId=<UUID>` with the bearer token. The `no-store` response contains nullable `whatsapp`, `fatherName`, `birthYear`, `group` and `teacherName` values for an active student. `group` and `teacherName` come from the roster assignment. Administrators with read access can read across the active roster. Teachers can read their assigned active students. Both unknown and out-of-scope students return `404`. Invalid IDs return `400`, expired tokens return `401` and missing permissions return `403`.
+
 ## Search for or create a student
 
 Authorize with `scope=identity attendance:students` and the same userinfo resource. An administrator with read and write access can use this scope. Fetch userinfo first and verify that `sub` matches the desktop account. The five-minute token has no refresh token. Discard it after the operation and use a new browser flow after a rejection or expiry.
