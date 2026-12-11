@@ -157,7 +157,7 @@ async fn serve(pool: &Pool, origin: &str, request: Request) -> Response {
         Ok(None) => return StatusCode::FORBIDDEN.into_response(),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    if grant.requires_setup() || !grant.can_upload_fingerprints() {
+    if grant.requires_setup() || !grant.can_write_desktop() {
         return StatusCode::FORBIDDEN.into_response();
     }
     let row = match tx.query_opt("SELECT id::text, active, teacher_id::text FROM students WHERE id = $1::text::uuid AND id::text = $1 FOR SHARE", &[&input.student_id]).await {

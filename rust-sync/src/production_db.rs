@@ -34,6 +34,7 @@ pub(crate) async fn health(pool: &Pool) -> Response {
             .await?;
         db.query("SELECT students.qr_revision, students.deleted_at, qr_scan_sessions.last_student_id, qr_scan_sessions.link_nonce, qr_scan_sessions.link_hash, qr_scan_sessions.auto_approve, qr_pair_limits.attempts, qr_station_activity.review_of, qr_station_activity.auto_approved FROM students, qr_scan_sessions, qr_pair_limits, qr_station_activity LIMIT 0", &[]).await?;
         db.query("SELECT public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) FROM public.students LIMIT 0", &[]).await?;
+        db.query("SELECT id, auth_user_id, request_hash, applied FROM public.desktop_checkin_receipts LIMIT 0", &[]).await?;
         db.query(
             "SELECT student_id, flag FROM public.student_flags LIMIT 0",
             &[],

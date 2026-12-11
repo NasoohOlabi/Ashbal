@@ -28,7 +28,17 @@ pub(crate) fn allows_attendance_scopes(grant: &crate::access::Grant, scopes: &[S
         && (!scopes.iter().any(|scope| scope == "attendance:students")
             || (grant.is_admin() && grant.can_read() && grant.can_write()))
         && (!scopes.iter().any(|scope| scope == "attendance:fingerprints")
-            || grant.can_upload_fingerprints())
+            || grant.can_write_desktop())
+        && (!scopes.iter().any(|scope| scope == oauth_client::ATTENDANCE_CHECKINS)
+            || can_sync_attendance(grant))
+}
+
+pub(crate) fn can_sync_attendance(grant: &crate::access::Grant) -> bool {
+    !grant.requires_setup()
+        && !grant.is_student()
+        && grant.can_read()
+        && grant.can_write()
+        && grant.can_write_desktop()
 }
 
 impl Grant {
@@ -171,7 +181,7 @@ pub(crate) async fn policy(
         }
         result.access_ttl = 300;
     } else if scopes.iter().any(|scope| scope == "identity")
-        || scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints" || scope == "attendance:students")
+        || scopes.iter().any(|scope| matches!(scope.as_str(), "attendance:courses" | "attendance:fingerprints" | "attendance:students" | oauth_client::ATTENDANCE_CHECKINS))
         || resources.iter().any(|resource| resource == &identity)
     {
         return Err(invalid());
@@ -1075,6 +1085,7 @@ pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Va
     if grant.requires_setup()
         || (scopes.iter().any(|scope| scope == "attendance:students")
             && !(grant.is_admin() && grant.can_read() && grant.can_write()))
+        || (scopes == oauth_client::ATTENDANCE_CHECKIN_SCOPES && !can_sync_attendance(&grant))
     {
         return Ok(None);
     }

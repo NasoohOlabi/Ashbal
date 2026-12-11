@@ -22,6 +22,9 @@ use url::{Host, Url};
 
 pub(crate) const SCOPES: &[&str] = &["mcp:read", "mcp:write", "offline_access"];
 pub(crate) const ATTENDANCE: &str = "ashbal-attendance-app";
+pub(crate) const ATTENDANCE_CHECKINS: &str = "attendance:checkins";
+pub(crate) const ATTENDANCE_CHECKIN_SCOPES: &[&str] =
+    &["identity", "attendance:courses", ATTENDANCE_CHECKINS];
 pub(crate) const GRANTS: &[&str] = &["authorization_code", "refresh_token"];
 
 #[derive(Deserialize)]
@@ -1203,7 +1206,12 @@ mod tests {
 }
 
 pub(crate) fn attendance_scopes(scopes: &[String]) -> bool {
-    scopes == ["identity", "attendance:students"] || scopes == ["identity"] || scopes == ["identity", "attendance:courses"] || scopes == ["identity", "attendance:fingerprints"] || scopes == ["identity", "attendance:courses", "attendance:fingerprints"]
+    scopes == ["identity"]
+        || scopes == ["identity", "attendance:students"]
+        || scopes == ["identity", "attendance:courses"]
+        || scopes == ["identity", "attendance:fingerprints"]
+        || scopes == ["identity", "attendance:courses", "attendance:fingerprints"]
+        || scopes == ATTENDANCE_CHECKIN_SCOPES
 }
 
 #[cfg(test)]
@@ -1216,6 +1224,8 @@ mod attendance_scope_tests {
         assert!(attendance_scopes(&scopes(&["identity", "attendance:students"])));
         assert!(!attendance_scopes(&scopes(&["identity", "attendance:students", "attendance:courses"])));
         assert!(attendance_scopes(&scopes(&["identity", "attendance:courses"])));
+        assert!(attendance_scopes(&scopes(&["identity", "attendance:courses", "attendance:checkins"])));
+        assert!(!attendance_scopes(&scopes(&["identity", "attendance:checkins"])));
         assert!(!attendance_scopes(&scopes(&["attendance:courses"])));
         assert!(!attendance_scopes(&scopes(&["identity", "mcp:read"])));
         assert!(!attendance_scopes(&scopes(&["identity", "attendance:courses", "offline_access"])));

@@ -11,7 +11,7 @@ pub(crate) struct Grant {
     group: Option<String>,
     can_read: bool,
     can_write: bool,
-    can_upload_fingerprints: bool,
+    can_write_desktop: bool,
     expires_at: Option<String>,
     invitation: Option<Value>,
     requires_setup: bool,
@@ -59,8 +59,8 @@ impl Grant {
     pub(crate) fn can_write(&self) -> bool {
         self.can_write
     }
-    pub(crate) fn can_upload_fingerprints(&self) -> bool {
-        self.can_upload_fingerprints
+    pub(crate) fn can_write_desktop(&self) -> bool {
+        self.can_write_desktop
     }
     pub(crate) fn id(&self) -> &str {
         &self.id
@@ -121,7 +121,7 @@ pub(crate) async fn load_with_lock(
             "hasPassword": account.get::<_, bool>("has_password"),
         })
     });
-    let (id, name, group, can_read, can_write, can_upload_fingerprints, expires_at) = if role
+    let (id, name, group, can_read, can_write, can_write_desktop, expires_at) = if role
         == "student"
     {
         let Some(id) = account.get::<_, Option<String>>("student_id") else {
@@ -169,7 +169,7 @@ pub(crate) async fn load_with_lock(
             None,
             role == "teacher" || mode != "write_only",
             role == "teacher" || mode != "read_only",
-            // Fingerprint uploads honor the stored mode even for a Teacher grant.
+            // Desktop write grants honor the stored mode even for a Teacher grant.
             role == "administrator" || mode != "read_only",
             row.get("expiry"),
         )
@@ -184,7 +184,7 @@ pub(crate) async fn load_with_lock(
         group,
         can_read,
         can_write,
-        can_upload_fingerprints,
+        can_write_desktop,
         expires_at,
         invitation,
         requires_setup: invited && setup,

@@ -56,6 +56,10 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/oauth2/userinfo", get(userinfo))
         .route("/api/auth/oauth2/attendance-courses", get(attendance_courses))
         .route(
+            "/api/auth/oauth2/attendance-checkins",
+            post(crate::desktop_checkins::route),
+        )
+        .route(
             "/api/auth/oauth2/attendance-students",
             get(attendance_students).post(attendance_students),
         )
@@ -1108,7 +1112,7 @@ async fn attendance_students(State(app): State<App>, request: Request) -> Respon
 }
 
 async fn attendance_students_inner(app: &App, request: Request) -> Response {
-    let token_hash = match attendance_student_token_hash(request.headers()) {
+    let token_hash = match attendance_token_hash(request.headers()) {
         Ok(token_hash) => token_hash,
         Err(status) => return status.into_response(),
     };
@@ -1159,7 +1163,7 @@ async fn search_attendance_students_inner(
     app: &App,
     request: Request,
 ) -> Result<Vec<Value>, StatusCode> {
-    let token_hash = attendance_student_token_hash(request.headers())?;
+    let token_hash = attendance_token_hash(request.headers())?;
     let params = Pairs::parse(request.uri().query().unwrap_or_default());
     let [(key, query)] = params.0.as_slice() else {
         return Err(StatusCode::BAD_REQUEST);
@@ -1211,7 +1215,7 @@ async fn search_attendance_students_inner(
     Ok(matched.into_iter().map(|row| row.get(0)).collect())
 }
 
-fn attendance_student_token_hash(headers: &HeaderMap) -> Result<String, StatusCode> {
+pub(crate) fn attendance_token_hash(headers: &HeaderMap) -> Result<String, StatusCode> {
     let value = crate::oauth_dpop::one_header(headers, "authorization", 4096)
         .ok()
         .flatten()
@@ -1228,6 +1232,19 @@ async fn check_attendance_student_grant(
     tx: &Transaction<'_>,
     token_hash: &str,
 ) -> Result<(), StatusCode> {
+    let (_, grant) = attendance_grant(app, tx, token_hash, &["identity", "attendance:students"]).await?;
+    if !grant.is_admin() || !oauth_grant::can_sync_attendance(&grant) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(())
+}
+
+pub(crate) async fn attendance_grant(
+    app: &App,
+    tx: &Transaction<'_>,
+    token_hash: &str,
+    required_scopes: &[&str],
+) -> Result<(String, crate::access::Grant), StatusCode> {
     let resource = format!("{}/oauth2/userinfo", app.issuer);
     let row = oauth_grant::access_row(tx, token_hash, Some(&resource))
         .await
@@ -1236,7 +1253,7 @@ async fn check_attendance_student_grant(
     let scopes = serde_json::from_value::<Vec<String>>(row.get("scopes"));
     let resources = serde_json::from_value::<Vec<String>>(row.get("resources"));
     if row.get::<_, String>("client") != oauth_client::ATTENDANCE
-        || !matches!(scopes, Ok(ref s) if s == &["identity", "attendance:students"])
+        || !matches!(scopes, Ok(ref s) if s == required_scopes)
         || !matches!(resources, Ok(ref r) if r == &[resource.as_str()])
         || row.get::<_, Option<Value>>("confirmation").is_some()
     {
@@ -1262,8 +1279,5 @@ async fn check_attendance_student_grant(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::FORBIDDEN)?;
-    if grant.requires_setup() || !grant.is_admin() || !grant.can_read() || !grant.can_write() {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    Ok(())
+    Ok((user, grant))
 }

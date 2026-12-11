@@ -13,6 +13,7 @@ mod automatic_enrollment;
 mod catalog;
 mod catalog_legacy;
 mod credentials;
+mod desktop_checkins;
 mod device_sessions;
 mod grade_sync;
 mod fingerprints;

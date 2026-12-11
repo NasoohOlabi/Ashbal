@@ -73,6 +73,14 @@ For the combined scope, userinfo adds `courses`, an array of `{id, name}` for cu
 
 For change hints, connect to the Socket.IO default namespace at `/socket.io/`, sending the same bearer in the `Authorization` HTTP header and `{ "token": "<access_token>" }` as Socket.IO auth. A rejected or expired token cannot connect; an established connection closes when its token expires. `workspace:changed` contains only an empty payload or the literal `ledger`; fetch the course endpoint after any hint, connect, reconnect and window focus. Never put tokens in query parameters.
 
+## Save new desktop check-ins
+
+Request `identity attendance:courses attendance:checkins` to enable attendance sync. The browser asks for consent to save new check-ins and undo desktop marks. Use the same userinfo resource and rotating refresh grant as course sync. Administrators with write access can record eligible students across the roster. Writable teachers can record eligible students assigned to them.
+
+Send an authenticated JSON `POST` to `/api/auth/oauth2/attendance-checkins` with `id`, `courseId`, `studentId`, `date` and `at`. Use UUIDs, a UTC ISO timestamp and its matching date in `Asia/Damascus`. For undo, add `undoOf` with the original check-in ID and supply a new operation ID. Replay the same payload and ID after an uncertain response. Submit a student's check-in and undo in order.
+
+The course must be open and the student must be active and eligible for attendance. A successful response is `200 { "status": "synced" }` when the ledger changed or `200 { "status": "unchanged" }` when it stayed as it was. Ashbal preserves existing marks and newer corrections. Undo reverses only the current mark from the original desktop check-in saved by the same account. Earlier local records stay off the queue. An expired token returns `401`, insufficient permission returns `403`, a reused ID with different details returns `409` and an ineligible student or course returns `422`.
+
 ## Search for or create a student
 
 Authorize with `scope=identity attendance:students` and the same userinfo resource. An administrator with read and write access can use this scope. Fetch userinfo first and verify that `sub` matches the desktop account. The five-minute token has no refresh token. Discard it after the operation and use a new browser flow after a rejection or expiry.

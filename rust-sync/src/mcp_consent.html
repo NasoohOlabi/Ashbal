@@ -375,6 +375,13 @@
               'قراءة أسماء الدورات المفتوحة ومواصلة الوصول إليها ما دامت جلستك نشطة.',
             ),
           )
+        if (isAttendance && scopes.includes('attendance:checkins'))
+          lines.push(
+            tr(
+              'Save new check-ins for students within your access and undo check-ins saved through the desktop app.',
+              'حفظ تسجيلات الحضور الجديدة للطلاب ضمن صلاحياتك والتراجع عن التسجيلات المحفوظة من تطبيق سطح المكتب.',
+            ),
+          )
         if (isAttendance && scopes.includes('attendance:students'))
           lines.push(
             tr(
