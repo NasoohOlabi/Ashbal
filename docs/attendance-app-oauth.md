@@ -65,13 +65,15 @@ The native browser and loopback flow follows [RFC 8252](https://www.rfc-editor.o
 
 ## Open course synchronization
 
-To synchronize courses, request `identity attendance:courses` with the same resource and PKCE flow. This scope is available to approved staff with read access. Consent also covers retaining access while the browser session is active. Identity-only clients retain the original response and do not receive a refresh token.
+To synchronize courses and read aggregate attendance, request `identity attendance:courses` with the same resource and PKCE flow. This scope is available to approved staff with read access. Consent also covers retaining access while the browser session is active. Identity-only clients retain the original response and do not receive a refresh token.
 
 The token response includes `expires_in` and a rotating `refresh_token`. Keep the refresh token encrypted in the main process. POST `grant_type=refresh_token`, `client_id=ashbal-attendance-app`, the current `refresh_token`, and the same `resource` to the token endpoint. Atomically replace the saved refresh token with the response. A replay revokes the token family; an ambiguous refresh response requires a new browser sign-in. Sign-out, session expiry, account withdrawal, loss of staff read access, or resource revocation prevents further refresh.
 
 For the combined scope, userinfo adds `courses`, an array of `{id, name}` for currently open courses visible in the account's notebook. Fetch `GET /api/auth/oauth2/attendance-courses` with `Authorization: Bearer <access_token>` to refresh the same list. The response is `{ "courses": [...] }`; each request checks the token, session and current staff access. Do not cache the bearer beyond its expiry.
 
-For change hints, connect to the Socket.IO default namespace at `/socket.io/`, sending the same bearer in the `Authorization` HTTP header and `{ "token": "<access_token>" }` as Socket.IO auth. A rejected or expired token cannot connect; an established connection closes when its token expires. `workspace:changed` contains only an empty payload or the literal `ledger`; fetch the course endpoint after any hint, connect, reconnect and window focus. Never put tokens in query parameters.
+Send `GET /api/auth/oauth2/attendance-dashboard?courseId=<UUID>` with the same bearer for a selected open course's dashboard and reports. The `no-store` response is `{ "days": [{ "date": "2026-03-11", "count": 1 }] }`, with up to 14 recorded Damascus dates through today, oldest first. `count` is the effective Present total among active enrollments and students within the staff scope. Teachers see totals for their assigned students. A day with only Absent or Excused marks has count zero. Clears and reversals are applied before counting. Unknown, closed or inaccessible courses return `404`. Invalid IDs return `400` and missing or expired course grants return `401`.
+
+For change hints, connect to the Socket.IO default namespace at `/socket.io/`, sending the same bearer in the `Authorization` HTTP header and `{ "token": "<access_token>" }` as Socket.IO auth. A rejected or expired token cannot connect. An established connection closes when its token expires. `workspace:changed` contains only an empty payload or the literal `ledger`. Refresh the courses and selected dashboard after a hint, connect, reconnect or window focus. Never put tokens in query parameters.
 
 ## Save new desktop check-ins
 
