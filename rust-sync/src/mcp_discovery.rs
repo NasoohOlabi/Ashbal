@@ -21,7 +21,7 @@ const AUTHORIZATION_SERVER: &str = concat!(
     r#"{"client_id_metadata_document_supported":true,"#,
     r#""scopes_supported":["mcp:read","#,
     r#""mcp:write","#,
-    r#""offline_access","identity","attendance:courses","attendance:checkins","attendance:fingerprints","attendance:students"],"#,
+    r#""offline_access","identity","attendance:courses","attendance:checkins","attendance:profiles","attendance:fingerprints","attendance:students"],"#,
     r#""issuer":"ORIGIN/api/auth","#,
     r#""authorization_endpoint":"ORIGIN/api/auth/oauth2/authorize","#,
     r#""token_endpoint":"ORIGIN/api/auth/oauth2/token","#,

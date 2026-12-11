@@ -25,6 +25,15 @@ pub(crate) const ATTENDANCE: &str = "ashbal-attendance-app";
 pub(crate) const ATTENDANCE_CHECKINS: &str = "attendance:checkins";
 pub(crate) const ATTENDANCE_CHECKIN_SCOPES: &[&str] =
     &["identity", "attendance:courses", ATTENDANCE_CHECKINS];
+pub(crate) const ATTENDANCE_PROFILES: &str = "attendance:profiles";
+pub(crate) const ATTENDANCE_PROFILE_SCOPES: &[&str] =
+    &["identity", "attendance:courses", ATTENDANCE_PROFILES];
+pub(crate) const ATTENDANCE_CHECKIN_PROFILE_SCOPES: &[&str] = &[
+    "identity",
+    "attendance:courses",
+    ATTENDANCE_CHECKINS,
+    ATTENDANCE_PROFILES,
+];
 pub(crate) const GRANTS: &[&str] = &["authorization_code", "refresh_token"];
 
 #[derive(Deserialize)]
@@ -1212,6 +1221,8 @@ pub(crate) fn attendance_scopes(scopes: &[String]) -> bool {
         || scopes == ["identity", "attendance:fingerprints"]
         || scopes == ["identity", "attendance:courses", "attendance:fingerprints"]
         || scopes == ATTENDANCE_CHECKIN_SCOPES
+        || scopes == ATTENDANCE_PROFILE_SCOPES
+        || scopes == ATTENDANCE_CHECKIN_PROFILE_SCOPES
 }
 
 #[cfg(test)]
@@ -1224,6 +1235,9 @@ mod attendance_scope_tests {
         assert!(attendance_scopes(&scopes(&["identity", "attendance:students"])));
         assert!(!attendance_scopes(&scopes(&["identity", "attendance:students", "attendance:courses"])));
         assert!(attendance_scopes(&scopes(&["identity", "attendance:courses"])));
+        assert!(attendance_scopes(&scopes(&["identity", "attendance:courses", "attendance:profiles"])));
+        assert!(attendance_scopes(&scopes(&["identity", "attendance:courses", "attendance:checkins", "attendance:profiles"])));
+        assert!(!attendance_scopes(&scopes(&["identity", "attendance:profiles"])));
         assert!(attendance_scopes(&scopes(&["identity", "attendance:courses", "attendance:checkins"])));
         assert!(!attendance_scopes(&scopes(&["identity", "attendance:checkins"])));
         assert!(!attendance_scopes(&scopes(&["attendance:courses"])));

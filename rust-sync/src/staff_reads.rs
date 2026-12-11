@@ -17,6 +17,26 @@ pub(crate) fn student_display_name(name: String, qualifier: Option<String>) -> S
     }
 }
 
+pub(crate) async fn attendance_profile(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    student_id: &str,
+) -> Result<Option<Value>, tokio_postgres::Error> {
+    Ok(tx
+        .query_opt(
+            "SELECT jsonb_build_object('whatsapp',s.whatsapp,'fatherName',s.father_name,
+                     'birthYear',s.birth_year,'group',g.name,'teacherName',t.name)
+               FROM students s LEFT JOIN groups g ON g.id=s.group_id
+               LEFT JOIN teachers t ON t.id=s.teacher_id
+              WHERE s.id=$1::text::uuid AND s.active AND s.deleted_at IS NULL
+                AND ($2 OR s.teacher_id=$3::text::uuid)",
+            &[&student_id, &grant.all_students(), &grant.id()],
+        )
+        .await?
+        .as_ref()
+        .map(object))
+}
+
 const STUDENT_NAME_QUALIFIER: &str = "public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)";
 const DUPLICATE_STUDENT_NAMES: &str = "LEFT JOIN (
     SELECT id FROM (

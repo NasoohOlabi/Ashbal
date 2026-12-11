@@ -55,6 +55,7 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/oauth2/token", post(machine))
         .route("/api/auth/oauth2/userinfo", get(userinfo))
         .route("/api/auth/oauth2/attendance-courses", get(attendance_courses))
+        .route("/api/auth/oauth2/attendance-profile", get(attendance_profile))
         .route(
             "/api/auth/oauth2/attendance-checkins",
             post(crate::desktop_checkins::route),
@@ -1102,6 +1103,46 @@ async fn attendance_courses(State(app): State<App>, request: Request) -> Respons
     }
 }
 
+async fn attendance_profile(State(app): State<App>, request: Request) -> Response {
+    match attendance_profile_inner(&app, request).await {
+        Ok(profile) => json_response(StatusCode::OK, profile),
+        Err(status) => ([(header::CACHE_CONTROL, "no-store")], status).into_response(),
+    }
+}
+
+async fn attendance_profile_inner(app: &App, request: Request) -> Result<Value, StatusCode> {
+    let token_hash = attendance_token_hash(request.headers())?;
+    let params = Pairs::parse(request.uri().query().unwrap_or_default());
+    let [(key, student_id)] = params.0.as_slice() else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    if key != "studentId" || !crate::ledger::valid_uuid(student_id) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    let mut db = app.pool.get().await.map_err(|_| unavailable)?;
+    let tx = db.transaction().await.map_err(|_| unavailable)?;
+    let (_, grant) = attendance_grant(
+        app,
+        &tx,
+        &token_hash,
+        &[
+            oauth_client::ATTENDANCE_PROFILE_SCOPES,
+            oauth_client::ATTENDANCE_CHECKIN_PROFILE_SCOPES,
+        ],
+    )
+    .await?;
+    if grant.requires_setup() || grant.is_student() || !grant.can_read() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let profile = crate::staff_reads::attendance_profile(&tx, &grant, student_id)
+        .await
+        .map_err(|_| unavailable)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    tx.commit().await.map_err(|_| unavailable)?;
+    Ok(profile)
+}
+
 async fn attendance_students(State(app): State<App>, request: Request) -> Response {
     let mut response = attendance_students_inner(&app, request).await;
     response.headers_mut().insert(
@@ -1232,7 +1273,8 @@ async fn check_attendance_student_grant(
     tx: &Transaction<'_>,
     token_hash: &str,
 ) -> Result<(), StatusCode> {
-    let (_, grant) = attendance_grant(app, tx, token_hash, &["identity", "attendance:students"]).await?;
+    let (_, grant) =
+        attendance_grant(app, tx, token_hash, &[&["identity", "attendance:students"]]).await?;
     if !grant.is_admin() || !oauth_grant::can_sync_attendance(&grant) {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -1243,7 +1285,7 @@ pub(crate) async fn attendance_grant(
     app: &App,
     tx: &Transaction<'_>,
     token_hash: &str,
-    required_scopes: &[&str],
+    allowed_scopes: &[&[&str]],
 ) -> Result<(String, crate::access::Grant), StatusCode> {
     let resource = format!("{}/oauth2/userinfo", app.issuer);
     let row = oauth_grant::access_row(tx, token_hash, Some(&resource))
@@ -1253,7 +1295,7 @@ pub(crate) async fn attendance_grant(
     let scopes = serde_json::from_value::<Vec<String>>(row.get("scopes"));
     let resources = serde_json::from_value::<Vec<String>>(row.get("resources"));
     if row.get::<_, String>("client") != oauth_client::ATTENDANCE
-        || !matches!(scopes, Ok(ref s) if s == required_scopes)
+        || !matches!(scopes, Ok(ref s) if allowed_scopes.iter().any(|allowed| s.as_slice() == *allowed))
         || !matches!(resources, Ok(ref r) if r == &[resource.as_str()])
         || row.get::<_, Option<Value>>("confirmation").is_some()
     {
