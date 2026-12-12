@@ -107,11 +107,45 @@ async fn roster_accounts_keep_their_login_and_profiles_across_role_changes() {
     let teacher_user = teacher_row["authUserId"].as_str().unwrap();
     assert_eq!(student_row["role"], "student");
     assert_eq!(teacher_row["role"], "teacher");
-    for id in [user, teacher_user] {
+    for (id, number) in [(user, contact), (teacher_user, login)] {
         let account = row(&board, "accounts", "authUserId", id);
         assert_eq!(account["rosterProvisioned"], true);
         assert_eq!(account["accessActive"], true);
-        assert!(account["verifiedPhone"].is_null());
+        assert_eq!(account["verifiedPhone"], number);
+    }
+    assert_eq!(
+        ok(telegram(board_phone(login)).await).await["role"],
+        "teacher"
+    );
+    let updated = "+12025550126";
+    for number in [Some(updated), None] {
+        ok(write(
+            "/api/admin/teachers/save",
+            json!({"id":teacher,"name":"Roster test teacher","phone":number,"email":null,"notes":null}),
+        ).await).await;
+        let account = db
+            .query_one(
+                "SELECT verified_phone FROM app_accounts WHERE auth_user_id = $1",
+                &[&teacher_user],
+            )
+            .await
+            .unwrap();
+        assert_eq!(account.get::<_, Option<&str>>(0), number);
+        assert_eq!(
+            telegram(board_phone(login)).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        if number.is_some() {
+            assert_eq!(
+                ok(telegram(board_phone(updated)).await).await["role"],
+                "teacher"
+            );
+        } else {
+            assert_eq!(
+                telegram(board_phone(updated)).await.status(),
+                StatusCode::FORBIDDEN
+            );
+        }
     }
     db.execute(
         r#"DELETE FROM neon_auth.account WHERE "userId" = $1::text::uuid"#,
@@ -144,7 +178,7 @@ async fn roster_accounts_keep_their_login_and_profiles_across_role_changes() {
     let second = ok(write(REISSUE, json!({"authUserId":user})).await).await;
     let old_code = first["invitations"][0]["code"].as_str().unwrap();
     let code = second["invitations"][0]["code"].as_str().unwrap();
-    assert_eq!(second["invitations"][0]["phone"], "");
+    assert_eq!(second["invitations"][0]["phone"], contact);
     assert!(matches!(
         redeem_invitation(&mut db, old_code, "", "", &[])
             .await
@@ -154,7 +188,7 @@ async fn roster_accounts_keep_their_login_and_profiles_across_role_changes() {
     let SignInOutcome::SignedIn(invited) =
         redeem_invitation(&mut db, code, "", "", &[]).await.unwrap()
     else {
-        panic!("the current link must sign in without a verified phone");
+        panic!("the current link must sign in before password setup");
     };
     assert_eq!(invited.user_id, user);
     assert!(matches!(

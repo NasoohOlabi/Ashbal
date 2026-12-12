@@ -112,6 +112,7 @@ function columnsFor(
       ...invitationColumns,
       ...(version >= 13 ? ['verified_phone'] : []),
       ...(version >= 23 ? ['roster_provisioned'] : []),
+      ...(version >= 25 ? ['roster_sign_in_phone'] : []),
     ]
   if (table.name === 'public.teachers' && version >= 23)
     return [...table.columns, 'phone', 'email', 'notes', 'archived_at']
@@ -178,6 +179,7 @@ const backupSchema = z.strictObject({
     z.literal(22),
     z.literal(23),
     z.literal(24),
+    z.literal(25),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -287,7 +289,10 @@ function validateBackup(backup: Backup) {
       grades.parse(row)
   }
   if (backup.version >= 23) {
-    const rosterGrant = z.object({ roster_provisioned: z.boolean() })
+    const rosterGrant = z.object({
+      roster_provisioned: z.boolean(),
+      ...(backup.version >= 25 ? { roster_sign_in_phone: z.string().nullable() } : {}),
+    })
     for (const row of backup.tables.find((table) => table.name === 'public.app_accounts')?.rows ??
       [])
       rosterGrant.parse(row)
@@ -332,18 +337,25 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       AND data_type = 'text') AS contact_fields,
     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
       AND table_name = 'app_accounts' AND column_name = 'roster_provisioned') AS marker,
-    to_regprocedure('public.ashbal_backfill_roster_accounts()') IS NOT NULL AS backfill`,
+    to_regprocedure('public.ashbal_backfill_roster_accounts()') IS NOT NULL AS backfill,
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'app_accounts' AND column_name = 'roster_sign_in_phone') AS phones,
+    to_regprocedure('public.ashbal_refresh_roster_sign_in(text[])') IS NOT NULL AS refresh`,
     [contactPhoneColumns],
   )
   const roster = z
     .object({
       marker: z.boolean(),
       backfill: z.boolean(),
+      phones: z.boolean(),
+      refresh: z.boolean(),
       contacts: z.number(),
       contact_fields: z.number(),
     })
     .parse(rosterSchema.rows[0])
   if (roster.marker !== roster.backfill) throw new Error('Incomplete roster account migration')
+  if (roster.phones !== roster.refresh || (roster.phones && !roster.contacts))
+    throw new Error('Incomplete roster sign-in migration')
   if (roster.contacts && (!roster.marker || roster.contact_fields !== contactPhoneColumns.length))
     throw new Error('Incomplete student phone migration')
   const editSchema = await db.query(
@@ -555,7 +567,7 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     if (student_trash_column) {
       const groups = await hasCourseOwnedGroups(db)
       if (roster.marker && !groups) throw new Error('Incomplete roster accounts schema')
-      if (roster.contacts) return 24
+      if (roster.contacts) return roster.phones ? 25 : 24
       return groups ? (roster.marker ? 23 : 22) : 21
     }
     if (student_flags) return 20
@@ -680,6 +692,12 @@ async function main() {
             await db.query(`ALTER TABLE public.${quote(table)} DISABLE TRIGGER wartaq_edit_version`)
         if (needsLegacyGroups)
           await db.query('ALTER TABLE public.students DISABLE TRIGGER sync_student_group')
+        // Load all explicit reservations before assigning any roster phone. The
+        // source snapshot must compare exactly, including intentional blanks.
+        if (targetVersion >= 25)
+          await db.query(
+            'ALTER TABLE public.app_accounts DISABLE TRIGGER ashbal_roster_account_phone_changed',
+          )
         for (const table of backup.tables) {
           for (const row of table.rows) {
             const columns = Object.keys(row)
@@ -821,6 +839,12 @@ async function main() {
         if (extra.rowCount)
           throw new Error('Legacy backup cannot represent additional student phones')
       }
+      if (command === 'compare' && backup.version < 25 && targetVersion >= 25) {
+        const extra = await db.query(
+          'SELECT 1 FROM app_accounts WHERE roster_sign_in_phone IS NOT NULL LIMIT 1',
+        )
+        if (extra.rowCount) throw new Error('Legacy backup cannot represent roster sign-in phones')
+      }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {
         const other = actual.tables[index]
@@ -853,8 +877,14 @@ async function main() {
         if (targetVersion >= 15)
           for (const table of versionedTables)
             await db.query(`ALTER TABLE public.${quote(table)} ENABLE TRIGGER wartaq_edit_version`)
+        if (targetVersion >= 25)
+          await db.query(
+            'ALTER TABLE public.app_accounts ENABLE TRIGGER ashbal_roster_account_phone_changed',
+          )
         if (targetVersion >= 23 && backup.version < 23)
           await db.query('SELECT public.ashbal_backfill_roster_accounts()')
+        if (targetVersion >= 25 && backup.version < 25)
+          await db.query('SELECT public.ashbal_refresh_roster_sign_in()')
         const result = await db.query(
           'SELECT COALESCE(max(sequence), 0)::text AS latest FROM events',
         )

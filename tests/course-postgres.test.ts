@@ -761,6 +761,13 @@ integration(
       expect(privateResponse).not.toContain('whatsapp')
       expect(privateResponse).not.toContain('location')
       await pool.query('DELETE FROM course_enrollments WHERE student_id = $1', [newStudent])
+      const removed = await pool.query(
+        `WITH removed AS (
+           DELETE FROM app_accounts WHERE student_id = $1 AND roster_provisioned RETURNING auth_user_id
+         ) DELETE FROM neon_auth."user" WHERE id::text IN (SELECT auth_user_id FROM removed)`,
+        [newStudent],
+      )
+      expect(removed.rowCount).toBe(1)
       await pool.query('DELETE FROM students WHERE id = $1', [newStudent])
       const count = await pool.query(
         'SELECT enrollment_id FROM events WHERE student_id = $1 ORDER BY sequence',

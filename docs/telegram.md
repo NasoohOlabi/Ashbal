@@ -2,9 +2,9 @@
 
 Open [@alboutibot](https://t.me/alboutibot) in a private chat and tap **Start**. The previous bot has a separate chat and users sign in again with this bot.
 
-To use the website inside Telegram, choose **Open App** on the bot profile or open the [Mini App link](https://t.me/alboutibot?startapp). In the Telegram app on your phone or desktop, choose **Sign in with Telegram** on Ashbal’s sign-in screen and confirm the request to share your number. If it matches the verified sign-in phone on your eligible Ashbal web account, you’ll enter the notebook or your student view. If you received a one-time web invitation, use its link to sign in and create a password in Profile settings before signing into the Mini App. Students with a roster match can use **My attendance** in chat before they have a web account.
+To use the website inside Telegram, choose **Open App** on the bot profile or open the [Mini App link](https://t.me/alboutibot?startapp). In the Telegram app on your phone or desktop, choose **Sign in with Telegram** on Ashbal’s sign-in screen and confirm the request to share your number. If it matches the verified sign-in phone on your eligible Ashbal web account, you’ll enter the notebook or your student view. If you received a one-time web invitation, use its link to sign in and create a password in Profile settings before signing into the Mini App. Students can use **My attendance** in chat before setting a password.
 
-The private chat asks for your phone number. Enter it, then tap **Share my phone** to confirm it with Telegram. Syrian mobile numbers can use `09` or `+9639`. Send `/sharephone` to open the sharing button directly. Open the bot keyboard beside the message field if the button is hidden. When your Telegram number matches one active student record, **My attendance** opens without a Ashbal account or an additional verification step. If the number is missing or shared across active student records, ask your teacher to check it in the roster. Approved Teachers and Students can also use their verified Ashbal sign-in number. Teachers open the Teacher menu.
+The private chat asks for your phone number. Enter it, then tap **Share my phone** to confirm it with Telegram. Syrian mobile numbers can use `09` or `+9639`. Send `/sharephone` to open the sharing button directly. Open the bot keyboard beside the message field if the button is hidden. The bot checks the sign-in number of an active account. Students open **My attendance** and teachers open the Teacher menu. Ask staff to check your primary WhatsApp number (student) or phone (teacher) if the number is missing or shared. After a phone change or a previous roster-only login, send `/sharephone` again.
 
 Administrators use `/linkaccount` to connect their account. The bot shows this command at the sign-in prompt and when phone sign-in fails. Teachers and Students can also use it. Tap **Link account** to open Ashbal in your browser, sign in and approve the connection. On the confirmation page, choose **Copy code**, then **Open Telegram**. Paste the eight digits into the same private chat and send them within five minutes. Returning to the bot or changing its language keeps the pending link. To discard it, use `/cancel`.
 
@@ -80,7 +80,7 @@ stateDiagram-v2
     [*] --> Link: Start in private chat
     Link --> Consent: /linkaccount
     Link --> Share: Type phone or use /sharephone
-    Share --> Mine: Match student roster or sign-in phone
+    Share --> Mine: Match student account phone
     Share --> Home: Confirm verified teacher phone
     Consent --> Code: Sign in and approve on Ashbal
     Code --> Home: Redeem in original chat

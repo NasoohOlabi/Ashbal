@@ -338,12 +338,14 @@ parity(
       expect(trend.status).toBe(200)
       expect(trend.headers.get('cache-control')).toBe('public, max-age=30')
       expect(await trend.json()).toEqual({ attendance: [{ date, present: 1 }] })
-      const signIn = async (phone: string, userId: string, endpoint = origin) => {
-        const response = await fetch(`${endpoint}/api/auth/sign-in/phone`, {
+      const requestSignIn = (phone: string, endpoint: string) =>
+        fetch(`${endpoint}/api/auth/sign-in/phone`, {
           method: 'POST',
           headers: { origin, 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone, password }),
         })
+      const signIn = async (phone: string, userId: string, endpoint = origin) => {
+        const response = await requestSignIn(phone, endpoint)
         expect(response.status).toBe(200)
         const cookie = response.headers
           .getSetCookie()
@@ -353,7 +355,8 @@ parity(
       }
       const teacher = await signIn('+12025550181', users[0])
       const admin = await signIn('+12025550182', users[1])
-      const student = await signIn('+12025550183', users[2])
+      const originalPhone = '+12025550183'
+      let student = await signIn(originalPhone, users[2])
       const search = `${rust.origin}/api/student-search`
       const queryHash = createHash('sha256').update(`synthetic-search-${trace}`).digest('hex')
       const vote = { queryHash, studentId, observedAt: Date.now() }
@@ -2274,6 +2277,11 @@ parity(
           other_phone_label: 'Sister',
         },
       ])
+      await same('/api/student/attendance', 401, { headers: student })
+      for (const endpoint of endpoints)
+        expect((await requestSignIn(originalPhone, endpoint)).status).toBe(401)
+      const updatedPhone = '+12025550199'
+      student = await signIn(updatedPhone, users[2])
       await same('/api/student/attendance', 200, { headers: student })
       expect(await same('/api/diagnostics', 400, post(teacher, {}))).toEqual({
         error: 'Website diagnostics retired',
@@ -2579,7 +2587,7 @@ parity(
       )
       await same('/api/student/attendance', 403, { headers: student })
       await same('/api/me/invitation-profile', 400, jsonPost(student, { newPassword: password }))
-      const otherStudentSession = await signIn('+12025550183', users[2], rust.origin)
+      const otherStudentSession = await signIn(updatedPhone, users[2], rust.origin)
       const invitation = await fetch(
         `${rust.origin}/api/me/invitation-profile`,
         jsonPost(student, { newPassword: changedPassword }),

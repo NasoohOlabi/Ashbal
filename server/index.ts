@@ -9,11 +9,8 @@ import { z } from 'zod'
 import { createHandler } from '../functions/notebook-service'
 import { invitationCodeSchema, phoneSchema } from '../shared/invitations'
 import {
-  rosterGrantBinding,
-  rosterStudentForPhone,
   telegramGrantBinding,
   telegramGrantPrefix,
-  telegramRosterSubjectPrefix,
   telegramTeacherGrantBinding,
 } from '../shared/telegram-grants'
 import { diagnostics } from './diagnostics'
@@ -428,8 +425,9 @@ async function telegramStudent(request: Request) {
            LEFT JOIN teachers t ON t.id = a.teacher_id
            WHERE a.verified_phone = $1 AND a.active
              AND (a.expires_at IS NULL OR a.expires_at > now())
-             AND ((a.role = 'student' AND s.active) OR
-               ($2::boolean AND a.role = 'teacher' AND t.active AND (t.expires_at IS NULL OR t.expires_at > now())))
+             AND ((a.role = 'student' AND s.active AND s.deleted_at IS NULL) OR
+               ($2::boolean AND a.role = 'teacher' AND t.active AND t.archived_at IS NULL
+                 AND (t.expires_at IS NULL OR t.expires_at > now())))
            FOR UPDATE OF a`,
         [input.data.phone, input.data.action === 'login-phone'],
       )
@@ -450,40 +448,26 @@ async function telegramStudent(request: Request) {
         ])
         .optional()
         .parse(result.rows[0])
-      const rosterStudent =
-        !row && input.data.action === 'login-phone'
-          ? await rosterStudentForPhone(db, input.data.phone)
-          : null
-      const grant = row
-        ? {
-            subject: row.auth_user_id,
-            role: row.role,
-            binding:
-              row.role === 'student'
-                ? telegramGrantBinding(row.auth_user_id, row.verified_phone, row.student_id)
-                : telegramTeacherGrantBinding(row.auth_user_id, row.verified_phone, row.teacher_id),
-          }
-        : rosterStudent && {
-            subject: `${telegramRosterSubjectPrefix}${rosterStudent}`,
-            role: 'student',
-            binding: rosterGrantBinding(rosterStudent, input.data.phone),
-          }
-      if (!grant) {
+      if (!row) {
         await db.query('ROLLBACK')
         return reply({ error: 'Unavailable' }, 403)
       }
+      const binding =
+        row.role === 'student'
+          ? telegramGrantBinding(row.auth_user_id, row.verified_phone, row.student_id)
+          : telegramTeacherGrantBinding(row.auth_user_id, row.verified_phone, row.teacher_id)
       const token = randomBytes(32).toString('base64url')
-      const identifier = `${telegramGrantPrefix}${createHash('sha256').update(token).digest('hex')}:${grant.subject}`
+      const identifier = `${telegramGrantPrefix}${createHash('sha256').update(token).digest('hex')}:${row.auth_user_id}`
       await db.query(
         `DELETE FROM neon_auth.verification WHERE starts_with(identifier, $1) AND "expiresAt" <= now()`,
         [telegramGrantPrefix],
       )
       await db.query(
         `INSERT INTO neon_auth.verification (id, identifier, value, "expiresAt") VALUES (gen_random_uuid(), $1, $2, now() + interval '30 days')`,
-        [identifier, grant.binding],
+        [identifier, binding],
       )
       await db.query('COMMIT')
-      return reply(input.data.action === 'login' ? { token } : { token, role: grant.role })
+      return reply(input.data.action === 'login' ? { token } : { token, role: row.role })
     } catch (error) {
       await db.query('ROLLBACK')
       throw error
@@ -504,11 +488,7 @@ async function telegramStudent(request: Request) {
   )
   if (!found.rowCount) return reply({ error: 'Unavailable' }, 403)
   const identifier = z.string().parse(found.rows[0].identifier)
-  const suffix = identifier.slice(prefix.length)
-  const roster = suffix.startsWith(telegramRosterSubjectPrefix)
-  const parsed = z
-    .uuid()
-    .safeParse(roster ? suffix.slice(telegramRosterSubjectPrefix.length) : suffix)
+  const parsed = z.uuid().safeParse(identifier.slice(prefix.length))
   if (!parsed.success) return reply({ error: 'Unavailable' }, 403)
   const subject = parsed.data
   const handler = createHandler(
@@ -517,7 +497,7 @@ async function telegramStudent(request: Request) {
     [origin],
     async () => ({ subject }),
     undefined,
-    roster ? { identifier, role: 'roster-student' } : { identifier, role: 'student' },
+    { identifier, role: 'student' },
   )
   const result = await handler(new Request(new URL('/api/student/attendance', origin)))
   const headers = new Headers(result.headers)

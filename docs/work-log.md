@@ -4511,8 +4511,24 @@ The site uses current saved memberships because enrollment dates are unavailable
 
 `bun run verify:release` passed including `bun run verify`, security scans, 213 unit tests, 556 online and 171 offline browser checks (20, 10 and 5 skipped). Four Node and Rust HTTP parity checks passed on disposable PostgreSQL 17 in Docker, including peer changes, reversals and private student reads. English and Arabic synthetic evidence for desktop, 320px phones and 800 × 360 Android landscape is under `.artifacts/verification/present-1212-first`, `present-1212-recheck` and `present-1212-layout`. Rechecks passed after fixing row movement, calendar targets and test locators. Live provider and physical device behavior remain unverified locally.
 
+## 2026-12-12 17:21 Asia/Damascus - Keep roster phones and account sign-in together
+
+The owner reported a teacher Telegram mismatch and requested an account at creation even without a phone or password. The Rust creation paths already provisioned those identities. The reference server now does too. Migration 048 assigns unique primary contacts to the current Student or Teacher role, tracks their source, protects explicit reservations and withdraws old grants when numbers change. Telegram requires a linked account. Version 25 transfers preserve automatic phone assignments.
+
+Disposable PostgreSQL 17 checks passed for all 70 Rust tests, 220 JS tests with the integration database, legacy migration replay and versioned backup transfer. The release suite passed with 556 online and 171 offline browser checks (10 and 5 skipped), security scans and audit. Integrated the attendance update from cd9f595 after the run. The shared server keeps its exclusion of deleted students for all sessions. Rehearsed 048 with rollback on Railway, then applied the same guarded transaction. The roster identity check found no missing people. Existing roles, access flags and administrator sign-ins were preserved. The reported teacher now has exactly one eligible match and health passed. The owner must share their own Telegram contact to exercise the provider. The PR tracks CI and web rollout.
+
 ## 2026-12-12 17:24 Asia/Damascus - Integrate the attendance release into PR #186
 
 Merged `main` at `cd9f595` and kept both work log entries. On `11b8814`, `bun run verify:release` passed locally. The mobile worker replacement test timed out in CI while the installed worker waited to activate. All six local repeats passed. The timeout remains unexplained.
 
 On the merged branch, `bun run verify` passed with 213 tests and 20 skips. All six focused desktop and mobile Chromium cases passed for deployment, scheduled updates and draft preservation.
+
+## 2026-12-12 17:43 Asia/Damascus - Check sign-in after a synced phone edit
+
+The production web image job on PR #188 expected a revoked student session to keep reading attendance. Reproduced its 401 on Docker PostgreSQL 17. Updated the parity journey to check session revocation, rejection of the old phone on both servers and sign-in on the same account with the new phone and unchanged password. Gave the Telegram fixture a distinct student name to avoid overlapping the device account invitation fixture.
+
+The release Rust binary passed all nine parity and sync checks and seven native integration checks on a fresh synthetic database. The live Telegram contact and CI image build remain external checks.
+
+## 2026-12-12 17:45 Asia/Damascus - Integrate PWA guidance into PR #188
+
+Merged main at `1c2e400` to resolve the shared work log conflict. Preserved entries from both branches and checked that the PWA documentation and agent instructions match main. No runtime or navigation changes were needed. The push gate checks the combined tree.

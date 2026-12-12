@@ -151,14 +151,16 @@ integration(
     const initialLevel = await render(add.prompt, 'Telegram synthetic created')
     if (!initialLevel.prompt) throw new Error('Missing initial level prompt')
     expect((await render(initialLevel.prompt, '2')).text).toContain('saved')
-    if (process.env.TEST_RUST_WEB_BINARY) {
-      const account = await pool.query(
-        `SELECT a.role, a.roster_provisioned FROM app_accounts a
-         JOIN neon_auth."user" u ON u.id::text = a.auth_user_id WHERE a.student_id = $1`,
-        [createdStudentId],
-      )
-      expect(account.rows).toEqual([{ role: 'student', roster_provisioned: true }])
-    }
+    const account = await pool.query(
+      `SELECT a.role, a.roster_provisioned, a.verified_phone, c.password IS NULL AS passwordless FROM app_accounts a
+         JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+         JOIN neon_auth.account c ON c."userId" = u.id AND c."providerId" = 'credential'
+         WHERE a.student_id = $1`,
+      [createdStudentId],
+    )
+    expect(account.rows).toEqual([
+      { role: 'student', roster_provisioned: true, verified_phone: null, passwordless: true },
+    ])
     expect(
       (await render({ route: 'nb.students' })).rows.flat().map((item) => item.label),
     ).toContain('Telegram synthetic created')

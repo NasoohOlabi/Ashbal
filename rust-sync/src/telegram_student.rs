@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
-use crate::ledger;
+use crate::{auth_browser, ledger};
 
 const PREFIX: &str = "wartaq:telegram:";
 
@@ -31,55 +31,16 @@ enum Input {
     Unlink { token: String },
 }
 
-fn phone(value: &str, roster: bool) -> Option<String> {
-    let value = ledger::js_trim(value);
-    if value.encode_utf16().count() > 40 {
-        return None;
-    }
-    let roster_compact: String = value
-        .chars()
-        .filter(|c| !matches!(c, ' ' | '(' | ')' | '-'))
-        .collect();
-    let add_plus = roster
-        && (11..=15).contains(&roster_compact.len())
-        && !roster_compact.starts_with('0')
-        && roster_compact.bytes().all(|c| c.is_ascii_digit());
-    let compact: String = value
-        .chars()
-        .filter_map(|c| match c {
-            '\u{0660}'..='\u{0669}' => Some(char::from(b'0' + (c as u32 - 0x660) as u8)),
-            '\u{06f0}'..='\u{06f9}' => Some(char::from(b'0' + (c as u32 - 0x6f0) as u8)),
-            ' ' | '(' | ')' | '-' => None,
-            _ => Some(c),
-        })
-        .collect();
-    let compact = if let Some(rest) = compact.strip_prefix("00") {
-        format!("+{rest}")
-    } else if compact.len() == 10
-        && compact.starts_with("09")
-        && compact.bytes().all(|c| c.is_ascii_digit())
-    {
-        format!("+963{}", &compact[1..])
-    } else if add_plus {
-        format!("+{compact}")
-    } else {
-        compact
-    };
-    let bytes = compact.as_bytes();
-    (bytes.len() >= 8
-        && bytes.len() <= 16
-        && bytes[0] == b'+'
-        && (b'1'..=b'9').contains(&bytes[1])
-        && bytes[2..].iter().all(u8::is_ascii_digit))
-    .then_some(compact)
-}
-
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 pub(crate) fn hash(value: &[u8]) -> String {
     hex(digest::digest(&digest::SHA256, value).as_ref())
+}
+
+pub(crate) fn token_prefix(token: &str) -> String {
+    format!("{PREFIX}{}:", hash(token.as_bytes()))
 }
 
 pub(crate) fn binding(fields: &[&str]) -> String {
@@ -106,28 +67,24 @@ fn unavailable() -> Response {
     reply(StatusCode::FORBIDDEN, json!({"error":"Unavailable"}))
 }
 
-async fn roster_student(
+// Check the credential after locking the account so revocations and phone changes
+// cannot race an authorized operation.
+pub(crate) async fn grant_is_live(
     tx: &Transaction<'_>,
-    expected: &str,
-) -> Result<Option<String>, tokio_postgres::Error> {
-    let rows = tx
-        .query(
-            "SELECT s.id::text, s.whatsapp,
-        (a.auth_user_id IS NULL OR (a.role = 'student' AND a.active
-            AND (a.expires_at IS NULL OR a.expires_at > now()))) AS allowed
-        FROM students s LEFT JOIN app_accounts a ON a.student_id = s.id
-        WHERE s.active AND s.deleted_at IS NULL AND s.whatsapp IS NOT NULL",
-            &[],
+    identifier: &str,
+    binding: &str,
+    subject: &str,
+) -> Result<bool, tokio_postgres::Error> {
+    Ok(tx
+        .query_opt(
+            r#"SELECT 1 FROM neon_auth.verification
+               WHERE identifier = $1 AND value = $2 AND "expiresAt" > now()
+                 AND EXISTS (SELECT 1 FROM neon_auth."user" WHERE id = $3::text::uuid)
+               FOR SHARE"#,
+            &[&identifier, &binding, &subject],
         )
-        .await?;
-    let mut matching = rows
-        .iter()
-        .filter(|row| phone(row.get::<_, &str>(1), true).as_deref() == Some(expected));
-    let first = matching.next();
-    Ok(match (first, matching.next()) {
-        (Some(row), None) if row.get::<_, bool>(2) => Some(row.get(0)),
-        _ => None,
-    })
+        .await?
+        .is_some())
 }
 
 async fn login(
@@ -135,57 +92,44 @@ async fn login(
     value: &str,
     allow_teacher: bool,
 ) -> Result<Response, Box<dyn std::error::Error + Send + Sync>> {
-    let Some(phone) = phone(value, false) else {
+    let Some(phone) = auth_browser::phone(value) else {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
-    let row = tx.query_opt(r#"SELECT a.auth_user_id, a.verified_phone, a.student_id::text, a.teacher_id::text, a.role
-        FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
-        LEFT JOIN students s ON s.id = a.student_id LEFT JOIN teachers t ON t.id = a.teacher_id
-        WHERE a.verified_phone = $1 AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
-        AND ((a.role = 'student' AND s.active AND s.deleted_at IS NULL)
-          OR ($2::boolean AND a.role = 'teacher' AND t.active AND t.archived_at IS NULL
-              AND (t.expires_at IS NULL OR t.expires_at > now()))) FOR UPDATE OF a"#, &[&phone, &allow_teacher]).await?;
-    let grant = if let Some(row) = row {
-        let subject: String = row.get(0);
-        let verified: String = row.get(1);
-        let role: String = row.get(4);
-        let id: Option<String> = if role == "student" {
-            row.get(2)
-        } else {
-            row.get(3)
-        };
-        let Some(id) = id else {
-            return Ok(unavailable());
-        };
-        if !ledger::valid_uuid(&subject) || !ledger::valid_uuid(&id) {
-            return Ok(unavailable());
-        }
-        let binding = if role == "student" {
-            binding(&[&subject, &verified, &id])
-        } else {
-            binding(&["teacher", &subject, &verified, &id])
-        };
-        Some((subject, role, binding))
-    } else if allow_teacher {
-        roster_student(tx, &phone).await?.map(|id| {
-            (
-                format!("roster:{id}"),
-                "student".into(),
-                binding(&["roster", &id, &phone]),
-            )
-        })
-    } else {
-        None
-    };
-    let Some((subject, role, grant_binding)) = grant else {
+    // Roster phone matches must never override a missing or unavailable sign-in account.
+    let Some(row) = tx
+        .query_opt(
+            r#"SELECT a.auth_user_id, a.role,
+                      (CASE a.role WHEN 'student' THEN a.student_id ELSE a.teacher_id END)::text
+               FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+               LEFT JOIN students s ON s.id = a.student_id LEFT JOIN teachers t ON t.id = a.teacher_id
+               WHERE a.verified_phone = $1 AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
+                 AND ((a.role = 'student' AND s.active AND s.deleted_at IS NULL)
+                   OR ($2::boolean AND a.role = 'teacher' AND t.active AND t.archived_at IS NULL
+                       AND (t.expires_at IS NULL OR t.expires_at > now())))
+               FOR UPDATE OF a"#,
+            &[&phone, &allow_teacher],
+        )
+        .await?
+    else {
         return Ok(unavailable());
+    };
+    let subject: &str = row.get(0);
+    let role: &str = row.get(1);
+    let id: &str = row.get(2);
+    if !ledger::valid_uuid(subject) || !ledger::valid_uuid(id) {
+        return Ok(unavailable());
+    }
+    let grant_binding = if role == "student" {
+        binding(&[subject, &phone, id])
+    } else {
+        binding(&["teacher", subject, &phone, id])
     };
     let mut random = [0u8; 32];
     SystemRandom::new()
         .fill(&mut random)
         .map_err(|_| "random generation failed")?;
     let token = URL_SAFE_NO_PAD.encode(random);
-    let identifier = format!("{PREFIX}{}:{subject}", hash(token.as_bytes()));
+    let identifier = format!("{}{subject}", token_prefix(&token));
     tx.execute("DELETE FROM neon_auth.verification WHERE starts_with(identifier, $1) AND \"expiresAt\" <= now()", &[&PREFIX]).await?;
     tx.execute("INSERT INTO neon_auth.verification (id, identifier, value, \"expiresAt\") VALUES (gen_random_uuid(), $1, $2, now() + interval '30 days')", &[&identifier, &grant_binding]).await?;
     Ok(reply(
@@ -202,47 +146,41 @@ async fn attendance(
     tx: &Transaction<'_>,
     token: &str,
 ) -> Result<Response, Box<dyn std::error::Error + Send + Sync>> {
-    let prefix = format!("{PREFIX}{}:", hash(token.as_bytes()));
-    let Some(credential) = tx.query_opt("SELECT identifier, value FROM neon_auth.verification WHERE starts_with(identifier, $1) AND \"expiresAt\" > now()", &[&prefix]).await? else { return Ok(unavailable()); };
-    let identifier: String = credential.get(0);
-    let expected: String = credential.get(1);
-    let suffix = &identifier[prefix.len()..];
-    let roster = suffix.strip_prefix("roster:");
-    let subject = roster.unwrap_or(suffix);
+    let prefix = token_prefix(token);
+    let Some(credential) = tx.query_opt("SELECT identifier FROM neon_auth.verification WHERE starts_with(identifier, $1) AND \"expiresAt\" > now()", &[&prefix]).await? else { return Ok(unavailable()); };
+    let identifier: &str = credential.get(0);
+    let subject = &identifier[prefix.len()..];
+    // Older roster-only grants have no account subject. Require a fresh contact.
     if !ledger::valid_uuid(subject) {
         return Ok(unavailable());
     }
-    let student = if roster.is_some() {
-        let Some(row) = tx.query_opt("SELECT id::text, name, group_name, whatsapp FROM students WHERE id = $1::text::uuid AND active", &[&subject]).await? else { return Ok(unavailable()); };
-        let Some(number) = row
-            .get::<_, Option<String>>(3)
-            .and_then(|value| phone(&value, true))
-        else {
-            return Ok(unavailable());
-        };
-        if binding(&["roster", subject, &number]) != expected
-            || roster_student(tx, &number).await?.as_deref() != Some(subject)
-        {
-            return Ok(unavailable());
-        }
-        row
-    } else {
-        let Some(account) = tx.query_opt("SELECT a.student_id::text, a.verified_phone FROM app_accounts a JOIN neon_auth.\"user\" u ON u.id::text = a.auth_user_id WHERE a.auth_user_id = $1 AND a.role = 'student' AND a.active AND (a.expires_at IS NULL OR a.expires_at > now()) FOR UPDATE OF a", &[&subject]).await? else { return Ok(unavailable()); };
-        let Some(id) = account.get::<_, Option<String>>(0) else {
-            return Ok(unavailable());
-        };
-        let Some(number) = account
-            .get::<_, Option<String>>(1)
-            .filter(|v| !v.is_empty())
-        else {
-            return Ok(unavailable());
-        };
-        if binding(&[subject, &number, &id]) != expected {
-            return Ok(unavailable());
-        }
-        if tx.query_opt("SELECT 1 FROM neon_auth.verification WHERE identifier = $1 AND value = $2 AND \"expiresAt\" > now() FOR SHARE", &[&identifier, &expected]).await?.is_none() { return Ok(unavailable()); }
-        let Some(row) = tx.query_opt("SELECT id::text, name, group_name, whatsapp FROM students WHERE id = $1::text::uuid AND active FOR SHARE", &[&id]).await? else { return Ok(unavailable()); };
-        row
+    let Some(account) = tx
+        .query_opt(
+            "SELECT student_id::text, verified_phone FROM app_accounts
+         WHERE auth_user_id = $1 AND role = 'student' AND active
+           AND (expires_at IS NULL OR expires_at > now()) FOR UPDATE",
+            &[&subject],
+        )
+        .await?
+    else {
+        return Ok(unavailable());
+    };
+    let id: &str = account.get(0);
+    let Some(number) = account.get::<_, Option<&str>>(1).filter(|v| !v.is_empty()) else {
+        return Ok(unavailable());
+    };
+    if !grant_is_live(tx, identifier, &binding(&[subject, number, id]), subject).await? {
+        return Ok(unavailable());
+    }
+    let Some(student) = tx
+        .query_opt(
+            "SELECT id::text, name, group_name FROM students
+         WHERE id = $1::text::uuid AND active AND deleted_at IS NULL FOR SHARE",
+            &[&id],
+        )
+        .await?
+    else {
+        return Ok(unavailable());
     };
     let result =
         ledger::student_attendance(tx, student.get(0), student.get(1), student.get(2)).await?;
@@ -291,7 +229,7 @@ pub(crate) async fn handle(
         }
         Input::Attendance { token } => attendance(&tx, &token).await,
         Input::Unlink { token } => {
-            let prefix = format!("{PREFIX}{}:", hash(token.as_bytes()));
+            let prefix = token_prefix(&token);
             tx.execute(
                 "DELETE FROM neon_auth.verification WHERE starts_with(identifier, $1)",
                 &[&prefix],
@@ -325,7 +263,7 @@ pub(crate) fn valid_token(token: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{binding, handle, phone, valid_token};
+    use super::{binding, handle, token_prefix, valid_token};
     use axum::{
         body::{Body, to_bytes},
         http::{Request, StatusCode},
@@ -334,23 +272,13 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn normalization_and_grant_binding() {
-        assert_eq!(
-            phone("0995 120 034", false).as_deref(),
-            Some("+963995120034")
-        );
-        assert_eq!(
-            phone("1 202 555 0791", true).as_deref(),
-            Some("+12025550791")
-        );
-        assert_eq!(phone("1 202 555 0791", false), None);
-        assert_eq!(binding(&["roster", "student", "+1234567"]).len(), 64);
+    fn validates_grant_tokens() {
         assert!(valid_token(&"A".repeat(43)));
         assert!(!valid_token(&"A".repeat(42)));
     }
 
     #[tokio::test]
-    async fn roster_grant_round_trip_in_disposable_database() {
+    async fn student_phone_grants_require_a_current_account_in_disposable_database() {
         let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
             return;
         };
@@ -365,7 +293,8 @@ mod tests {
         let db = pool.get().await.unwrap();
         let mut random = [0u8; 4];
         SystemRandom::new().fill(&mut random).unwrap();
-        let phone = format!("+199{:09}", u32::from_be_bytes(random) % 1_000_000_000);
+        let suffix = u32::from_be_bytes(random) % 1_000_000_000;
+        let phone = format!("+199{suffix:09}");
         let row = db.query_one("INSERT INTO students (id, name, whatsapp) VALUES (gen_random_uuid(), 'Synthetic telegram test', $1) RETURNING id::text", &[&phone]).await.unwrap();
         let student: String = row.get(0);
         let request = |value: Value| {
@@ -377,42 +306,121 @@ mod tests {
                 .body(Body::from(value.to_string()))
                 .unwrap()
         };
-        let response = handle(
-            &pool,
-            request(json!({"action":"login-phone", "phone":phone})),
-            Some("synthetic-secret"),
+        let call = |value| handle(&pool, request(value), Some("synthetic-secret"));
+        let sign_in = |phone: &str| call(json!({"action":"login-phone", "phone":phone}));
+        let attendance = |token: &str| call(json!({"action":"attendance", "token":token}));
+        assert_eq!(sign_in(&phone).await.status(), StatusCode::FORBIDDEN);
+
+        let legacy_token = format!("{suffix:09}{}", "R".repeat(34));
+        let legacy_identifier = format!("{}roster:{student}", token_prefix(&legacy_token));
+        let legacy_binding = binding(&["roster", &student, &phone]);
+        db.execute(
+            r#"INSERT INTO neon_auth.verification (identifier, value, "expiresAt")
+               VALUES ($1, $2, now() + interval '1 day')"#,
+            &[&legacy_identifier, &legacy_binding],
         )
-        .await;
+        .await
+        .unwrap();
+
+        let teacher: String = db
+            .query_one(
+                "INSERT INTO teachers (id, auth_user_id, name, access_mode, phone)
+                 SELECT id, id::text, 'Synthetic Telegram duplicate', 'read_write', $1
+                 FROM (SELECT gen_random_uuid() id) v RETURNING id::text",
+                &[&phone],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        let account: String = db
+            .query_one(
+                "SELECT ashbal_provision_roster_student($1::text::uuid)",
+                &[&student],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(sign_in(&phone).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            attendance(&legacy_token).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        db.execute(
+            "DELETE FROM teachers WHERE id = $1::text::uuid",
+            &[&teacher],
+        )
+        .await
+        .unwrap();
+        let response = sign_in(&phone).await;
         assert_eq!(response.status(), StatusCode::OK);
         let login: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
         assert_eq!(login["role"], "student");
+        let unused: bool = db.query_one(
+            "SELECT ashbal_unused_roster_student(a) FROM app_accounts a WHERE auth_user_id = $1",
+            &[&account],
+        ).await.unwrap().get(0);
+        assert!(
+            !unused,
+            "a live Telegram grant must prevent identity adoption"
+        );
         let token = login["token"].as_str().unwrap();
-        let response = handle(
-            &pool,
-            request(json!({"action":"attendance", "token":token})),
-            Some("synthetic-secret"),
-        )
-        .await;
+        let response = attendance(token).await;
         assert_eq!(response.status(), StatusCode::OK);
-        let attendance: Value =
+        let result: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
-        assert_eq!(attendance["student"]["studentId"], student);
-        assert_eq!(attendance["attendance"], json!([]));
-        let response = handle(
-            &pool,
-            request(json!({"action":"unlink", "token":token})),
-            Some("synthetic-secret"),
+        assert_eq!(result["student"]["studentId"], student);
+        assert_eq!(result["attendance"], json!([]));
+        assert_eq!(
+            attendance(&legacy_token).await.status(),
+            StatusCode::FORBIDDEN
+        );
+
+        let replacement = format!("+198{suffix:09}");
+        db.execute(
+            "UPDATE app_accounts SET verified_phone = $2 WHERE auth_user_id = $1",
+            &[&account, &replacement],
         )
-        .await;
+        .await
+        .unwrap();
+        assert_eq!(sign_in(&phone).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(attendance(token).await.status(), StatusCode::FORBIDDEN);
+        let response = sign_in(&replacement).await;
         assert_eq!(response.status(), StatusCode::OK);
-        let response = handle(
-            &pool,
-            request(json!({"action":"attendance", "token":token})),
-            Some("synthetic-secret"),
+        let replacement_login: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        let replacement_token = replacement_login["token"].as_str().unwrap();
+        db.execute(
+            "UPDATE app_accounts SET active = false WHERE auth_user_id = $1",
+            &[&account],
         )
-        .await;
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        .await
+        .unwrap();
+        assert_eq!(sign_in(&replacement).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            attendance(replacement_token).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        for token in [token, replacement_token, &legacy_token] {
+            assert_eq!(
+                call(json!({"action":"unlink", "token":token}))
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        db.execute(
+            "DELETE FROM app_accounts WHERE auth_user_id = $1",
+            &[&account],
+        )
+        .await
+        .unwrap();
+        db.execute(
+            r#"DELETE FROM neon_auth."user" WHERE id = $1::text::uuid"#,
+            &[&account],
+        )
+        .await
+        .unwrap();
         db.execute(
             "DELETE FROM students WHERE id = $1::text::uuid",
             &[&student],

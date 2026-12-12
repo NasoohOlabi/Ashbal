@@ -390,6 +390,7 @@ pub(crate) async fn apply(
         None
     };
     lock_student_id(tx, student.id).await?;
+    crate::student_writes::lock_student_account(tx, student.id).await?;
     let current = tx
         .query_opt(
             "SELECT teacher_id::text, deleted_at IS NOT NULL FROM students WHERE id = $1::text::uuid FOR UPDATE",
