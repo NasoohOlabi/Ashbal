@@ -343,6 +343,10 @@ test(
       .fill('Synthetic location')
     await offlinePage.getByRole('spinbutton', { name: 'Birth year' }).fill('2010')
     await phone.fill(updatedPhone)
+    const additionalPhones = offlinePage.getByRole('button', { name: 'Additional phone numbers' })
+    await additionalPhones.click()
+    await offlinePage.getByLabel('Other phone', { exact: true }).fill('0900000004')
+    await offlinePage.getByLabel('Phone label', { exact: true }).fill('Sister')
     await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(offlinePage.getByText(/5 pending changes/)).toBeVisible()
     expect(
@@ -351,8 +355,12 @@ test(
     await offlinePage.reload()
     await expect(savedNotes.getByText('First offline note', { exact: true })).toHaveCount(1)
     await expect(savedNotes.getByText('Second offline note', { exact: true })).toHaveCount(1)
+    await expect(offlinePage.getByText('Sister', { exact: true })).toBeVisible()
+    await expect(offlinePage.locator('a[href="tel:0900000004"]')).toBeVisible()
     await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
     await expect(phone).toHaveValue(updatedPhone)
+    await additionalPhones.click()
+    await expect(offlinePage.getByLabel('Phone label', { exact: true })).toHaveValue('Sister')
     await expect(offlinePage.getByRole('textbox', { name: 'Last name', exact: true })).toHaveValue(
       'Student',
     )
@@ -429,6 +437,8 @@ test(
       firstName: 'Updated',
       lastName: 'Student',
       whatsapp: updatedPhone,
+      otherPhone: '0900000004',
+      otherPhoneLabel: 'Sister',
       location: 'Other synthetic location',
       birthYear: 2010,
     })

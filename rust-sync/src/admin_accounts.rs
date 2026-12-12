@@ -970,7 +970,9 @@ pub(crate) async fn apply(
         }
         _ => return Err(Error::NotFound),
     }
-    admin_board(tx).await.map_err(Error::Other)
+    admin_board(tx, matches!(delivery, InvitationDelivery::Browser(_)))
+        .await
+        .map_err(Error::Other)
 }
 
 #[cfg(test)]
