@@ -4447,6 +4447,14 @@ Integrated the teacher invitation changes from c325274, preserving both journey 
 
 PR #182 Core checks failed because the student name fixture stopped at migration 030. Reproduced the missing personal_phone column on PostgreSQL 17. The test now discovers ordered application migrations, retains legacy replay checks, accounts for provisioned identities and checks the custom contact in version 24 backups, older writes and student privacy. The integration test passed on fresh and reused disposable databases. Cleanup left no test students, teachers, grants or Auth users. No production code or data changed in this fix.
 
+## 2026-12-12 15:07 Asia/Damascus - Separate the profile save forms
+
+The owner asked for a clear boundary between the two Save buttons. Profile settings now places Name and photo and Personal details in separate cards with their own headings and actions.
+
+`bun run verify` and all 48 selected Playwright cases passed. The profile and invitation journeys check the gap and form ownership in English and Arabic on desktop, 320px phone portrait and 800 × 360 Android landscape. Synthetic screenshots are attached to the report under `.artifacts/verification/separate-profile-cards-1212`. Railway rollout verification follows the merge.
+
+After merging `main` at `b46ed8c`, all 16 focused profile and Teacher Home browser checks passed. The combined report is under `.artifacts/verification/separate-profile-cards-1212-main`.
+
 ## 2026-12-12 15:12 Asia/Damascus - Keep both mobile journeys in PR #182
 
 Merged main at b46ed8c. Resolved overlapping additions in the landscape suite and work log by keeping the phone and teacher Home checks and both work histories. All 12 focused synthetic browser cases passed across English and Arabic desktop, 320px portrait and 800 × 360 landscape. The offline coverage audit mapped all 252 cases. Evidence remains under `.artifacts/verification/phones-1212-home-merge`. These checks do not prove live provider behavior.
@@ -4464,3 +4472,11 @@ At 15:21 Asia/Damascus, integrated teacher Home from b46ed8c. All 38 combined Po
 ## 2026-12-12 15:31 Asia/Damascus - Resolve the Add pages conflict with student contacts
 
 Merged main at 3c28c76 into PR #185 and retained both work histories. All 38 synthetic Points and additional student phone checks passed in English and Arabic on desktop, 320px portrait and 800 × 360 landscape. The offline coverage audit mapped 257 cases. Evidence remains under `.artifacts/verification/pages-185-contacts`. This merge did not test live Railway writes.
+
+## 2026-12-12 15:45 Asia/Damascus - Integrate the profile cards into PR #185
+
+Merged main at 1ee5245 and preserved the profile and Add pages work logs. All 44 synthetic browser checks passed for Points and invited profiles in English and Arabic across desktop, narrow portrait and 800 × 360 landscape. The offline audit mapped 257 cases. Evidence remains under `.artifacts/verification/pages-185-profile`. Live Railway behavior requires separate verification.
+
+## 2026-12-12 15:28 Asia/Damascus - Check profile cards with the student phone update
+
+Merged `main` at `3c28c76` and preserved both work logs. After an offline student-search test timed out in CI, it passed all eight local Chromium repeats. Twelve focused browser cases passed on the combined branch, covering profile cards, student contact phones and offline search. The reports are under `.artifacts/verification/profile-cards-ci-triage` and `.artifacts/verification/separate-profile-cards-1212-phones`.
