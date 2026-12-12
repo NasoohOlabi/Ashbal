@@ -4516,3 +4516,11 @@ The site uses current saved memberships because enrollment dates are unavailable
 Merged `main` at `cd9f595` and kept both work log entries. On `11b8814`, `bun run verify:release` passed locally. The mobile worker replacement test timed out in CI while the installed worker waited to activate. All six local repeats passed. The timeout remains unexplained.
 
 On the merged branch, `bun run verify` passed with 213 tests and 20 skips. All six focused desktop and mobile Chromium cases passed for deployment, scheduled updates and draft preservation.
+
+## 2026-12-12 17:21 Asia/Damascus - Use the workspace course on Add pages
+
+The owner asked to remove the second course selector. Pages and Surah now use the eligible enrollment for the course chosen at the top. All points and missing enrollments save without credit. Kept manual and assessment controls and updated the browser audit and offline scenario.
+
+The local verification gate passed with 209 unit tests and 20 environment-dependent skips. Twelve synthetic English and Arabic layout checks passed on desktop, 320px portrait and 800 × 360 landscape. Two offline checks and two additional desktop and phone checks of course switching during a retry passed. Evidence is in `.artifacts/verification/top-course-layout`. These tests use simulated saves and emulated phones.
+
+The full `bun run verify:release` passed with 209 unit, 556 online and 171 offline browser tests and 20, 10 and 5 skips respectively. After integrating main at `1c2e400`, all 32 focused Points checks passed again, including changing the course mid-entry and choosing All points. The offline coverage audit mapped 257 cases. See `.artifacts/verification/top-course-integrated` for screenshots and `.artifacts/verification/top-course-final/release.log` for release results.

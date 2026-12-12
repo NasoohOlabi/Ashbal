@@ -93,8 +93,7 @@
   gap: 0.625rem;
   padding: clamp(0.625rem, 2cqi, 1.25rem);
 }
-.points-pages > fieldset,
-.points-pages .points-pages-meta {
+.points-pages > fieldset {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.625rem;
   align-items: end;
@@ -108,7 +107,7 @@
   font-weight: 600;
   line-height: 1.25;
 }
-.points-pages :is(.points-page-field, .points-choice, .points-pages-meta) :is(input, select) {
+.points-pages :is(.points-page-field, .points-choice, .points-pages-date) input {
   padding: 0.5rem 0.625rem;
   border-color: var(--dark-control-border, #d8d3be);
 }
@@ -161,18 +160,7 @@
   gap: 0.625rem;
   align-items: end;
 }
-.points-pages .points-pages-meta {
-  grid-template-columns: minmax(7.25rem, 0.9fr) minmax(0, 1.1fr);
-  column-gap: 0.5rem;
-}
-.points-pages .points-pages-meta:not(:has(select)) {
-  grid-template-columns: minmax(0, 1fr);
-}
-.points-pages .points-pages-meta select {
-  padding-inline: 0.375rem;
-  text-overflow: ellipsis;
-}
-.workspace .points-pages .points-pages-meta input[type='date'] {
+.workspace .points-pages .points-pages-date input {
   padding-inline: 0.375rem;
   font-size: 0.875rem;
 }
@@ -237,12 +225,11 @@
     grid-template-columns: 3rem minmax(0, 1fr);
   }
   .points-pages .points-choice,
-  .points-pages .points-pages-meta {
+  .points-pages .points-pages-date {
     grid-column: 1 / -1;
   }
-  .points-pages .points-pages-meta {
+  .points-pages .points-pages-date {
     grid-row: 1;
-    grid-template-columns: minmax(8rem, 0.9fr) minmax(0, 1.1fr);
   }
   .points-pages .points-page-range {
     grid-column: 2;
@@ -267,7 +254,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .points-pages-footer {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) 3rem;
+    grid-template-columns: minmax(0, 1fr) 12rem 3rem;
   }
   .points-page-range {
     grid-column: auto;

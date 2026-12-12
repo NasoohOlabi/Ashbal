@@ -340,7 +340,7 @@ export function Points({
   const rangeIsEmpty = isSurah ? surahNumber === null : !from.trim() && !to?.trim()
   const eligibleEnrollments = options?.enrollments.filter((entry) => entry.studentId === student)
   const enrollmentId = eligibleEnrollments?.find((entry) =>
-    courseCredit === null ? entry.courseId === course : entry.id === courseCredit,
+    isPages || courseCredit === null ? entry.courseId === course : entry.id === courseCredit,
   )?.id
   useEffect(() => {
     if (pointsAction !== 'add' || !canWrite) return
@@ -514,12 +514,13 @@ export function Points({
   }
   const fieldsDisabled = !canWrite || busy || !options || !!pending
   const dateField = (
-    <label>
+    <label className={isPages ? 'points-pages-date' : undefined}>
       {tr('Date', 'التاريخ')}
       <input
         ref={dateRef}
         type="date"
         value={date}
+        disabled={fieldsDisabled}
         onChange={(event) => setDate(event.target.value)}
         onKeyDown={(event) => advance(event, () => submitRef.current?.focus())}
       />
@@ -818,10 +819,7 @@ export function Points({
                         </>
                       )}
                     </output>
-                    <fieldset className="points-pages-meta" disabled={fieldsDisabled}>
-                      {dateField}
-                      {creditField}
-                    </fieldset>
+                    {dateField}
                     {save}
                   </div>
                 ) : (

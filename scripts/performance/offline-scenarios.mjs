@@ -192,10 +192,15 @@ function pointsMutation(view) {
         const picker = page.getByRole('combobox', { name: 'Student', exact: true })
         await picker.fill(learner)
         await picker.press('Enter')
-        await page
-          .getByRole('combobox', { name: 'Course credit' })
-          .selectOption({ label: courseName })
+        if (view !== 'pages')
+          await page
+            .getByRole('combobox', { name: 'Course credit' })
+            .selectOption({ label: courseName })
         if (view === 'pages') {
+          await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+            'title',
+            courseName,
+          )
           await field(page, 'From page or surah').fill(pageNumber)
           await field(page, 'To page or surah').fill(pageNumber)
         } else if (view === 'manual') {

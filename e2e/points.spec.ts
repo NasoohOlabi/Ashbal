@@ -142,7 +142,7 @@ for (const ar of [false, true]) {
     await studentField.press('Tab')
     await expect(teacherField).toBeFocused()
     await expect(teacherField).toHaveValue(teacher.name)
-    await expect(courseCreditField).toHaveValue(courseCredit)
+    await expect(courseCreditField).toHaveCount(0)
     await teacherField.press('ArrowUp')
     await teacherField.press('Enter')
     await expect(teacherField).toHaveValue(other.name)
@@ -201,7 +201,7 @@ for (const ar of [false, true]) {
   test(`selects and switches Points courses in ${ar ? 'Arabic' : 'English'}`, async ({
     page,
   }, testInfo) => {
-    await pointsFixtures(page, {
+    const writes = await pointsFixtures(page, {
       courses: [closedCourse, { id: courseId, name: 'Synthetic course', open: true }, secondCourse],
     })
     const t = (en: string, arabic: string) => (ar ? arabic : en)
@@ -240,6 +240,30 @@ for (const ar of [false, true]) {
     await page.reload()
     await expect(page).toHaveURL(/course=all/)
     await expect(page.getByText('Earlier bonus')).toBeVisible()
+
+    await page.getByRole('tab', { name: t('Pages', 'الصفحات'), exact: true }).click()
+    await page.getByRole('button', { name: t('Add pages', 'إضافة صفحات'), exact: true }).click()
+    const studentField = page.getByRole('combobox', { name: t('Student', 'الطالب') })
+    const from = page.getByLabel(t('From page or surah', 'من صفحة أو سورة'))
+    const save = page.getByRole('button', { name: t('Save', 'حفظ'), exact: true })
+    for (const [name, selectedCourse, pageNumber] of [
+      ['Synthetic course', courseId, 5],
+      [t('All points', 'كل النقاط'), 'all', 6],
+    ] as const) {
+      await studentField.click()
+      await page.getByRole('option', { name: student.name, exact: true }).click()
+      await from.fill(String(pageNumber))
+      await changeCourse.click()
+      await page.getByRole('button', { name, exact: true }).click()
+      await expect(page).toHaveURL(new RegExp(`course=${selectedCourse}(?:&|$)`))
+      await expect(page).toHaveURL(/pointsAction=add/)
+      await save.click()
+      await expect(studentField).toBeFocused()
+    }
+    expect(writes).toEqual([
+      expect.objectContaining({ studentId: student.id, fromPage: 5, enrollmentId: courseCredit }),
+      expect.objectContaining({ studentId: student.id, fromPage: 6, enrollmentId: null }),
+    ])
   })
 }
 
