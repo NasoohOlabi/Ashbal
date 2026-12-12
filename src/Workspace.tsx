@@ -17,6 +17,7 @@ import {
   studentStatusSchema,
   useCoursePreference,
   useQueryState,
+  type InvitedCoursePreference,
 } from './queryState'
 import { useAttendanceDateConfirmation } from './useAttendanceDateConfirmation'
 import { NotebookDashboard } from './NotebookDashboard'
@@ -84,12 +85,14 @@ export default function Workspace({
   signOut,
   profile,
   cached,
+  invitedCourse,
 }: {
   userId: string
   account: NeonAccount
   signOut: () => void
   profile: Profile
   cached?: CachedAccess
+  invitedCourse?: InvitedCoursePreference
 }) {
   const query = useQueryState()
   const { language, t } = useLanguage()
@@ -182,6 +185,7 @@ export default function Workspace({
           leave={signOut}
           profile={profile}
           cached={cached}
+          invitedCourse={invitedCourse}
         />
       )}
     </>
@@ -217,8 +221,10 @@ function Notebook({
   neon,
   profile,
   cached,
+  invitedCourse,
 }: {
   cached?: CachedAccess
+  invitedCourse?: InvitedCoursePreference
   neon: { userId: string; teacher: NeonTeacher }
   leave: () => void
   profile: Profile
@@ -313,6 +319,10 @@ function Notebook({
     { loaded: ledger.loaded, defaultsReady: ledger.serverLoaded || ledger.offline },
     ledger.courses,
     query,
+    invitedCourse && {
+      ...invitedCourse,
+      confirmed: !cached && !ledger.offline && ledger.serverLoaded && access.role === 'teacher',
+    },
   )
   const fullRegister =
     administrator &&

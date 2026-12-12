@@ -9,10 +9,11 @@ export function syntheticInvitation() {
   let submissions = 0
   let password: string | null = null
   return {
+    code,
     href: `/?page=app#invite=${code}`,
     submissions: () => submissions,
-    async mock(page: Page) {
-      const { teacher } = await mockSyntheticNotebook(page, { role: 'teacher' })
+    async mock(page: Page, options?: Parameters<typeof mockSyntheticNotebook>[1]) {
+      const { teacher } = await mockSyntheticNotebook(page, { role: 'teacher', ...options })
       const userId = teacher.id
       const now = new Date().toISOString()
       const session = {

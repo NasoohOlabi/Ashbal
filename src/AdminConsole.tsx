@@ -1140,7 +1140,7 @@ function AccountForm({
         </p>
       )}
       {!offline && recovery.kind === 'invited' && (
-        <CopyableInvitation ar={ar} invitation={recovery.invitation}>
+        <CopyableInvitation ar={ar} invitation={recovery.invitation} userId={userId}>
           <button type="button" className="secondary" onClick={() => setRecovery({ kind: 'idle' })}>
             {ar ? 'إغلاق' : 'Close'}
           </button>

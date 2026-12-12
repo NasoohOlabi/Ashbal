@@ -4411,8 +4411,24 @@ PR #179 browser shards 1 and 3 still expected seven sections after the Accounts 
 
 The desktop roster and account branches both updated the journey map and work log. Merged main at 805ca32, preserving the desktop search and Telegram account checks and both work histories. Seven local sync and navigation tests passed. The database transport case needs a disposable database.
 
+## 2026-12-12 14:08 Asia/Damascus - Open a teacher invitation on a chosen course
+
+The owner asked for the teacher's magic link to set the default course immediately. In Settings, admins can select an open course before copying a new or reissued teacher invitation. After redemption, the matching teacher's live notebook checks that the course is still open and saves it as the personal default in this browser. Omitted or unavailable courses preserve the usual default. Access, enrollment, the global default and private MCP receipts are unchanged.
+
+All 30 focused synthetic browser cases passed, including English and Arabic desktop, 320px portrait and 800 × 360 landscape. The release gate passed with 203 unit and integration checks, 522 online and 167 offline browser cases, with 20, 10 and 5 skips respectively. The release build preceded the main branch refresh for #178. No real invitations were issued. Live Railway behavior requires deployment verification.
+
+After integrating #178, bun run verify passed with 205 checks and 20 skips. All 30 focused browser cases passed again.
+
+## 2026-12-12 14:13 Asia/Damascus - Integrate invitations with roster accounts
+
+PR #179 moved new account creation to Settings → Teachers and replacement links to Account access. Merged that change and checked both paths, including teachers without a verified phone and student links without a course picker. All 36 focused synthetic browser cases passed. The offline audit mapped 248 cases and `bun run verify` passed with 205 checks and 20 skips. The full release run above preceded this integration.
+
 ## 2026-12-12 14:46 Asia/Damascus - Teacher Home student actions
 
 Teachers requested faster access to individual students from Home while keeping the administrator dashboard and all other pages unchanged. Search the current roster or tap a follow-up name to add a note, award points, record memorization or open the profile. The sheet uses the selected date and course. Back restores search, focus and scroll. Notes can queue offline. Online awards and page entries keep their original request for retry.
 
 The bilingual Halaqa run passed 18 checks on desktop, 320px portrait and 800 × 360 landscape. The screenshots caught a clipped first name and a previous save notification covering fields. Fixed both and added regression checks. `bun run verify:release` passed with 205 unit, 526 browser and 171 offline tests passing and 20, 10 and 5 skipped respectively. Local synthetic checks do not prove live provider writes or physical device behavior.
+
+## 2026-12-12 14:50 Asia/Damascus - Check Home with course invitations
+
+Merged main at c325274 after the invitation change shipped to main. Kept both work histories. All 20 focused browser checks passed on the combined branch, including teacher Home and invitation redemption in English and Arabic. The offline coverage audit mapped all 250 cases. The full local release run above preceded this integration. Railway was waiting for CI on c325274 at integration time.

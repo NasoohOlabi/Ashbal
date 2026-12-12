@@ -7,6 +7,7 @@ import { clickAccountAction } from './profileActions'
 import { verifyRosterAccounts } from './rosterAccountJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { syntheticInvitation } from './inviteRecipient'
+import { verifyCourseInvitation } from './inviteCourseJourney'
 import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 
@@ -31,6 +32,13 @@ async function touchTarget(control: Locator, minimum = 44) {
 
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
+  test(
+    `teacher invitation opens and saves the chosen course in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await verifyCourseInvitation(page, testInfo, language)
+    },
+  )
 
   test(
     `teacher Home quick actions fit Android landscape in ${language}`,
