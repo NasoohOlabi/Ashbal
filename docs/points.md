@@ -15,7 +15,7 @@ In **Add pages**, choose **Pages** or **Surah**. The instructor defaults to the 
 
 An empty entry can suggest the next unsaved page after the highest page on the most recent memorization date. In Surah mode, a suggestion requires a clear boundary and a whole unrecorded surah. Tap a suggestion to fill the entry, then check it before saving. Entry still works if history is unavailable.
 
-Advance to the date and then to Save. **Course credit** starts on the selected course when the student is eligible, and can be changed or set to **Without a course**. Page credit can also be changed from the student’s memorization history.
+Advance to the date and then to Save. Both entry modes use the course selected at the top of the workspace. Choose **All points** to save without course credit. Students without an eligible enrollment in the selected course also receive no course credit. You can change credit later in the student's memorization history.
 
 **Manual points** records the teacher, a positive whole number, reason, and date. **سبر أوقاف** records the assessment, an optional mark, and the date. Both use the student's record and the append-only ledger. An uncertain save can be retried with the same request ID.
 

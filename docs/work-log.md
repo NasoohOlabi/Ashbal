@@ -4523,6 +4523,18 @@ Merged `main` at `cd9f595` and kept both work log entries. On `11b8814`, `bun ru
 
 On the merged branch, `bun run verify` passed with 213 tests and 20 skips. All six focused desktop and mobile Chromium cases passed for deployment, scheduled updates and draft preservation.
 
+## 2026-12-12 17:21 Asia/Damascus - Use the workspace course on Add pages
+
+The owner asked to remove the second course selector. Pages and Surah now use the eligible enrollment for the course chosen at the top. All points and missing enrollments save without credit. Kept manual and assessment controls and updated the browser audit and offline scenario.
+
+The local verification gate passed with 209 unit tests and 20 environment-dependent skips. Twelve synthetic English and Arabic layout checks passed on desktop, 320px portrait and 800 × 360 landscape. Two offline checks and two additional desktop and phone checks of course switching during a retry passed. Evidence is in `.artifacts/verification/top-course-layout`. These tests use simulated saves and emulated phones.
+
+The full `bun run verify:release` passed with 209 unit, 556 online and 171 offline browser tests and 20, 10 and 5 skips respectively. After integrating main at `1c2e400`, all 32 focused Points checks passed again, including changing the course mid-entry and choosing All points. The offline coverage audit mapped 257 cases. See `.artifacts/verification/top-course-integrated` for screenshots and `.artifacts/verification/top-course-final/release.log` for release results.
+
+## 2026-12-12 17:58 Asia/Damascus - Keep both work histories for PR #189
+
+Merged main at `b40318c` after the roster sign-in change. Only the work log conflicted. All 32 synthetic Points cases passed across desktop, phone portrait and landscape in both languages. The offline audit mapped 257 cases. Evidence is in `.artifacts/verification/top-course-signin`. Production deployment requires separate verification.
+
 ## 2026-12-12 17:43 Asia/Damascus - Check sign-in after a synced phone edit
 
 The production web image job on PR #188 expected a revoked student session to keep reading attendance. Reproduced its 401 on Docker PostgreSQL 17. Updated the parity journey to check session revocation, rejection of the old phone on both servers and sign-in on the same account with the new phone and unchanged password. Gave the Telegram fixture a distinct student name to avoid overlapping the device account invitation fixture.

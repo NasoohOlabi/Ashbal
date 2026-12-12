@@ -116,6 +116,9 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
   await activate(option)
   await expect(from).toBeFocused()
   await expect(instructor).toHaveValue(teacher.name)
+  await expect(page.getByLabel(language === 'ar' ? 'احتساب الدورة' : 'Course credit')).toHaveCount(
+    0,
+  )
   const suggestion = summary.getByRole('button', { name: /2/ })
   await expect(suggestion).toBeVisible()
   await expect(from).toHaveValue('')
@@ -204,6 +207,7 @@ export async function verifySurahEntry(page: Page, testInfo: TestInfo, language:
   await activate(surah)
   await expect(picker).toBeFocused()
   await expect(from).toHaveCount(0)
+  await expect(page.getByLabel(ar ? 'احتساب الدورة' : 'Course credit')).toHaveCount(0)
   await expect(summary).toHaveAttribute('data-state', 'empty')
   const first = page.getByRole('option', { name: /الفاتحة/ })
   await expect(first).toBeInViewport({ ratio: 0.99 })

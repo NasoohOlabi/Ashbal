@@ -280,9 +280,11 @@ try {
     const student = page.getByRole('combobox', { name: 'Student' })
     await student.fill(name)
     await student.press('Enter')
-    await page
-      .getByRole('combobox', { name: 'Course credit' })
-      .selectOption({ label: renamedCourse })
+    await check(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+      'title',
+      renamedCourse,
+    )
+    await check(page.getByRole('combobox', { name: 'Course credit' })).toHaveCount(0)
     await page.getByLabel('From page or surah').fill('5')
     await page.getByLabel('To page or surah').fill('6')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
