@@ -93,6 +93,12 @@ Request `identity attendance:courses attendance:profiles` or `identity attendanc
 
 Send `GET /api/auth/oauth2/attendance-profile?studentId=<UUID>` with the bearer token. The `no-store` response contains nullable `whatsapp`, `fatherName`, `birthYear`, `group` and `teacherName` values for an active student. `group` and `teacherName` come from the roster assignment. Administrators with read access can read across the active roster. Teachers can read their assigned active students. Both unknown and out-of-scope students return `404`. Invalid IDs return `400`, expired tokens return `401` and missing permissions return `403`.
 
+## Search the course roster offline
+
+With the combined identity, courses, check-ins and profiles grant, request `GET /api/auth/oauth2/attendance-roster?courseId=<UUID>`. The open course must be visible to the current account. The server checks current read and attendance permissions. Administrators receive active students and teachers receive their assigned active students. A read never enrolls a student or changes attendance.
+
+The response contains `courseId` and `students`. Each student has an Ashbal `id`, `name`, optional `firstName`, `lastName` and `nameQualifier`, and an `enrolled` flag for the selected course. Use the same qualified attendance name and separate search sections as the course page. Keep distinct IDs even if the names match. Responses use `Cache-Control: no-store`. The desktop keeps its offline copy encrypted with the account, scoped by environment and course. Sign-out or grant withdrawal clears it.
+
 ## Search for or create a student
 
 Authorize with `scope=identity attendance:students` and the same userinfo resource. An administrator with read and write access can use this scope. Fetch userinfo first and verify that `sub` matches the desktop account. The five-minute token has no refresh token. Discard it after the operation and use a new browser flow after a rejection or expiry.

@@ -4385,6 +4385,14 @@ Docker PostgreSQL 17 passed 65 Rust tests, four Rust and Node parity tests, the 
 
 Older desktop fingerprints have local IDs. Added a combined-grant exact-name lookup that returns an eligible student ID only for a globally unique full name. Reused the check-in permission and course eligibility rules. The two desktop check-in Rust tests passed against an isolated migrated PostgreSQL 17 database, including ambiguous names, teacher scope and invalid grants. No live marks were submitted. Production rollout depends on main CI and Railway.
 
+## 2026-12-12 13:33 Asia/Damascus - Offline desktop course roster
+
+Desktop search showed historical namesakes without the information needed to distinguish them. Added the J38 read-only roster endpoint for the combined grant, with current course, staff, active student and assignment checks. It returns names, qualifiers and enrollment for offline search. Three desktop Rust tests passed against synthetic PostgreSQL 17 in Docker. The application verification suite passed with 203 tests and 20 environment-dependent skips. Live provider and Windows cache verification follow deployment.
+
+## 2026-12-12 13:38 Asia/Damascus - Share workspace refresh scheduling
+
+The website and desktop can now use one implementation for coalescing change hints, scheduling a trailing read and repairing missed updates. Browser visibility, grants and ledger filtering remain in the website transport. Four transport tests passed, including timer and teardown coverage. The database case requires a disposable database.
+
 ## 2026-12-12 13:38 Asia/Damascus - Provision student and teacher accounts
 
 The owner asked for every student and teacher to have an account and for roles to remain editable after removing the Accounts tab. Settings opens Students. Student and Teacher edit pages manage role, expiry, suspension and sign-in invitations. Migration 046 provisions missing identities while preserving existing sign-ins and role grants. A role change keeps both profile links. Account setup uses private one-time links and explicit phone verification for password sign-in.
@@ -4398,3 +4406,7 @@ The production web image check in PR #179 failed when the Telegram test deleted 
 ## 2026-12-12 13:56 Asia/Damascus - Check six Settings sections
 
 PR #179 browser shards 1 and 3 still expected seven sections after the Accounts tab was removed. Updated the spacing check to require six links and confirm the Accounts link is absent. Six synthetic Playwright cases passed in English and Arabic across 1280px desktop, 320px phone and 800 × 360 landscape. The aggregate Verify job depends on the browser and production image jobs.
+
+## 2026-12-12 13:58 Asia/Damascus - Integrate desktop roster changes
+
+The desktop roster and account branches both updated the journey map and work log. Merged main at 805ca32, preserving the desktop search and Telegram account checks and both work histories. Seven local sync and navigation tests passed. The database transport case needs a disposable database.
