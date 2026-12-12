@@ -4497,6 +4497,12 @@ Merged `main` at `3c28c76` and preserved both work logs. After an offline studen
 
 Integrated `main` at `1ee5245`. The photo editor stays in Name and photo, while invited users save contact and password changes under Personal details. Eighteen focused synthetic browser checks passed on desktop, 320px portrait and 800 × 360 Android landscape. Evidence is in `.artifacts/verification/profile-photo-zoom-card-refresh`.
 
+## 2026-12-12 16:48 Asia/Damascus - Review PWA updates when designing pages
+
+The owner asked future agents to consider whether a new screen or a return after saving can safely apply a ready update. The repository instructions now direct agents to classify each affected transition in the journey sitemap. The PWA guide defines a major repaint and gives examples of when to defer.
+
+Checked the criteria against Attendance → Settings, the confirmed Add student return and in-place marks. Verified that the instruction links to the criteria and the two-revision deployment fixture. `bun run verify` passed with 209 tests and 20 skips. This change documents the design decision. In-app navigation still uses the running build.
+
 ## 2026-12-12 17:12 Asia/Damascus - Mark only students who attend
 
 Teachers asked to skip absent students during roll call. Session now has one Present toggle. Excused remains available on the profile. A surviving attendance mark establishes a course date. Unchecked active members then count as absent across the dashboard, filters, roster, summaries, calendars, student portal and workbooks. Clearing the last mark removes the date. Inferred absences have no event, recording time or correction action. Historical explicit marks and offline retry identities are preserved.
@@ -4511,8 +4517,18 @@ The owner reported a teacher Telegram mismatch and requested an account at creat
 
 Disposable PostgreSQL 17 checks passed for all 70 Rust tests, 220 JS tests with the integration database, legacy migration replay and versioned backup transfer. The release suite passed with 556 online and 171 offline browser checks (10 and 5 skipped), security scans and audit. Integrated the attendance update from cd9f595 after the run. The shared server keeps its exclusion of deleted students for all sessions. Rehearsed 048 with rollback on Railway, then applied the same guarded transaction. The roster identity check found no missing people. Existing roles, access flags and administrator sign-ins were preserved. The reported teacher now has exactly one eligible match and health passed. The owner must share their own Telegram contact to exercise the provider. The PR tracks CI and web rollout.
 
+## 2026-12-12 17:24 Asia/Damascus - Integrate the attendance release into PR #186
+
+Merged `main` at `cd9f595` and kept both work log entries. On `11b8814`, `bun run verify:release` passed locally. The mobile worker replacement test timed out in CI while the installed worker waited to activate. All six local repeats passed. The timeout remains unexplained.
+
+On the merged branch, `bun run verify` passed with 213 tests and 20 skips. All six focused desktop and mobile Chromium cases passed for deployment, scheduled updates and draft preservation.
+
 ## 2026-12-12 17:43 Asia/Damascus - Check sign-in after a synced phone edit
 
 The production web image job on PR #188 expected a revoked student session to keep reading attendance. Reproduced its 401 on Docker PostgreSQL 17. Updated the parity journey to check session revocation, rejection of the old phone on both servers and sign-in on the same account with the new phone and unchanged password. Gave the Telegram fixture a distinct student name to avoid overlapping the device account invitation fixture.
 
 The release Rust binary passed all nine parity and sync checks and seven native integration checks on a fresh synthetic database. The live Telegram contact and CI image build remain external checks.
+
+## 2026-12-12 17:45 Asia/Damascus - Integrate PWA guidance into PR #188
+
+Merged main at `1c2e400` to resolve the shared work log conflict. Preserved entries from both branches and checked that the PWA documentation and agent instructions match main. No runtime or navigation changes were needed. The push gate checks the combined tree.
