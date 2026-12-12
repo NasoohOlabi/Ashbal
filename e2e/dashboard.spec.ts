@@ -2,8 +2,20 @@ import { expectQueued, offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook, openNotebookHistory } from './syntheticNotebook'
 import { clickRecordAction } from './recordActions'
 import { clickAccountAction } from './profileActions'
+import { verifyTeacherHome } from './teacherHomeJourney'
 import { expect, test } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
+
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `teachers use student quick actions on Home in ${language}`,
+    { tag: '@offline' },
+    async ({ page, isMobile }, testInfo) => {
+      await page.setViewportSize({ width: isMobile ? 320 : 1280, height: isMobile ? 720 : 840 })
+      await verifyTeacherHome(page, testInfo, language)
+    },
+  )
+}
 
 test('dashboard fits the session controls and add-student icon in both directions', async ({
   page,
@@ -15,6 +27,7 @@ test('dashboard fits the session controls and add-student icon in both direction
     const ar = language === 'ar'
     if (ar) await clickAccountAction(page, 'العربية')
     const controls = page.locator('.dashboard-actions')
+    await expect(page.locator('.dashboard').getByRole('searchbox')).toHaveCount(0)
     const dateInput = controls.locator('input[type="date"]')
     const status = controls.locator('.dashboard-status')
     const attendance = controls.getByRole('button', {
@@ -259,6 +272,7 @@ test(
     await page.getByLabel('Session date').fill(firstDate)
     await expect(strip.locator('li')).toHaveCount(1)
     await page.getByRole('button', { name: 'Omar', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'View full profile' }).click()
     await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
   },
 )
