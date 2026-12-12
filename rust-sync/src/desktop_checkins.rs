@@ -13,6 +13,8 @@ use crate::{
     writes::Error,
 };
 
+pub(crate) mod roster;
+
 #[cfg(test)]
 mod tests;
 
