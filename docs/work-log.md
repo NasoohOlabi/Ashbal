@@ -4423,6 +4423,16 @@ After integrating #178, bun run verify passed with 205 checks and 20 skips. All 
 
 PR #179 moved new account creation to Settings → Teachers and replacement links to Account access. Merged that change and checked both paths, including teachers without a verified phone and student links without a course picker. All 36 focused synthetic browser cases passed. The offline audit mapped 248 cases and `bun run verify` passed with 205 checks and 20 skips. The full release run above preceded this integration.
 
+## 2026-12-12 14:46 Asia/Damascus - Teacher Home student actions
+
+Teachers requested faster access to individual students from Home while keeping the administrator dashboard and all other pages unchanged. Search the current roster or tap a follow-up name to add a note, award points, record memorization or open the profile. The sheet uses the selected date and course. Back restores search, focus and scroll. Notes can queue offline. Online awards and page entries keep their original request for retry.
+
+The bilingual Halaqa run passed 18 checks on desktop, 320px portrait and 800 × 360 landscape. The screenshots caught a clipped first name and a previous save notification covering fields. Fixed both and added regression checks. `bun run verify:release` passed with 205 unit, 526 browser and 171 offline tests passing and 20, 10 and 5 skipped respectively. Local synthetic checks do not prove live provider writes or physical device behavior.
+
+## 2026-12-12 14:50 Asia/Damascus - Check Home with course invitations
+
+Merged main at c325274 after the invitation change shipped to main. Kept both work histories. All 20 focused browser checks passed on the combined branch, including teacher Home and invitation redemption in English and Arabic. The offline coverage audit mapped all 250 cases. The full local release run above preceded this integration. Railway was waiting for CI on c325274 at integration time.
+
 ## 2026-12-12 15:12 Asia/Damascus - Edit and zoom profile photos
 
 The owner asked to make their face larger in an existing profile picture. Profile settings can now crop an existing, uploaded or captured photo. Zoom, drag or use the arrow keys to frame it. Apply stages the crop, Save changes saves it, and cancel keeps the previous picture.

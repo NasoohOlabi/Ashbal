@@ -10,6 +10,7 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { syntheticInvitation } from './inviteRecipient'
 import { verifyCourseInvitation } from './inviteCourseJourney'
 import { verifyStudentTrash } from './studentTrashJourney'
+import { verifyTeacherHome } from './teacherHomeJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -94,6 +95,12 @@ for (const language of ['en', 'ar'] as const) {
     async ({ page }, testInfo) => {
       await verifyCourseInvitation(page, testInfo, language)
     },
+  )
+
+  test(
+    `teacher Home quick actions fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => verifyTeacherHome(page, testInfo, language),
   )
 
   test(
