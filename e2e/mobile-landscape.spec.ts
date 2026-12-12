@@ -36,6 +36,57 @@ async function touchTarget(control: Locator, minimum = 44) {
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
   test(
+    `course teacher selector distinguishes same-name accounts in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const { students, enrollments } = await mockSyntheticNotebook(page, {
+        names: ['Sample Student'],
+      })
+      const name = ar ? 'معلم تجريبي' : 'Sample Teacher'
+      const accounts = (['administrator', 'teacher'] as const).map((role) => ({
+        authUserId: crypto.randomUUID(),
+        teacherId: crypto.randomUUID(),
+        studentId: null,
+        name,
+        role,
+        active: true,
+        expiresAt: null,
+      }))
+      await page.route('**/api/admin', (route) =>
+        route.fulfill({
+          json: {
+            accounts,
+            teachers: accounts.map(({ teacherId, role }) => ({
+              teacherId,
+              name,
+              active: role === 'teacher',
+            })),
+            students: students.map((student) => ({
+              ...student,
+              firstName: 'Sample',
+              lastName: 'Student',
+              teacherId: accounts[0].teacherId,
+            })),
+          },
+        }),
+      )
+      Object.assign(enrollments[0], { teacherId: accounts[1].teacherId, teacherName: name })
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.goto(`/?page=app&view=courses&courseView=students&course=${courseId}`)
+      const selector = page.getByLabel(ar ? 'المعلم: Sample Student' : 'Teacher: Sample Student')
+      const choices = selector.locator('option').filter({ hasText: name })
+      await expect(choices).toHaveCount(1)
+      await expect(selector).toHaveValue(accounts[1].teacherId)
+      await selector.scrollIntoViewIfNeeded()
+      await touchTarget(selector)
+      await capture(page, testInfo, `course-teacher-selector-${language}`)
+    },
+  )
+
+  test(
     `profile photo zoom and touch repositioning fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page, context }, testInfo) => {

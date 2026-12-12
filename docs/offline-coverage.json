@@ -187,6 +187,7 @@
       "courses.spec.ts :: course group move modal cancels and retries one enrollment assignment",
       "courses.spec.ts :: course groups accept a student drag onto a collapsed group",
       "courses.spec.ts :: course drag scrolls to a populated teacher below the phone viewport",
+      "courses.spec.ts :: course teacher pickers offer only the Teacher role for same-name accounts",
       "courses.spec.ts :: course roster modes focus the table and save a group across searches"
     ]
   },

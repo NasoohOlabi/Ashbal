@@ -30,6 +30,8 @@ Teacher groups appear when they have active enrollments. Use **Move** to assign 
 
 Teacher choices save immediately for students with an enrollment. The enrollment switch moves on the first tap and stays locked until the save settles. If Ashbal cannot confirm the save, the switch returns to the last confirmed state and offers Retry. Withdrawal and rejoining preserve history and grades. Manage students shows the saved enrollment for students whose roster record is inactive. Course membership changes preserve the student's roster status. A student can have different teachers in different courses. The notebook uses the named roster group for **My students**. Course teacher assignments are independent. Switching off blocks new attendance for that enrollment on the server.
 
+Course assignment choices use accounts with the Teacher role. A saved assignment outside that role appears as **Unavailable teacher** in Manage students until an administrator changes or clears it.
+
 Successful saves on Courses and Manage students show a brief confirmation in the lower corner, above the navigation on phones. Save errors appear in the page.
 
 The **+** icon beside student search opens **Add new student to this course** with the course context. Saving creates the roster entry and active enrollment in one transaction, then returns to managing that course. Cancel returns without creating either. Stable IDs make a retry safe if a response is lost. The ordinary dashboard Add student flow remains separate from courses.

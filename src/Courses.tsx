@@ -184,12 +184,14 @@ function GroupSection({
 function CourseGroups({
   ar,
   board,
+  assignmentTeachers,
   enrollments,
   disabled,
   move,
 }: {
   ar: boolean
   board: Board
+  assignmentTeachers: Board['teachers']
   enrollments: Enrollment[]
   disabled: boolean
   move: (enrollmentId: string, teacherId: Enrollment['teacherId']) => void
@@ -228,7 +230,7 @@ function CourseGroups({
     groups.set(entry.teacherId, group)
   }
   const destinations = [
-    ...board.teachers.map(({ teacherId, name }) => ({ teacherId, name })),
+    ...assignmentTeachers.map(({ teacherId, name }) => ({ teacherId, name })),
     { teacherId: null, name: unassigned },
   ]
   const visibleGroups = [...groups].filter(
@@ -521,6 +523,13 @@ export function Courses({
   const course = courses.find((item) => item.id === query.course)
   const globalDefault = courses.find((item) => item.globalDefault)?.id ?? ''
   const { data: board, error: boardError, refresh: refreshBoard } = useAdminBoardReplica()
+  const assignmentTeachers = useMemo(() => {
+    if (!board) return []
+    const teacherIds = new Set(
+      board.accounts.filter(({ role }) => role === 'teacher').map(({ teacherId }) => teacherId),
+    )
+    return board.teachers.filter(({ teacherId }) => teacherIds.has(teacherId))
+  }, [board])
   const offline = Boolean(cached)
   const offlineRef = useRef(offline)
   useEffect(() => {
@@ -537,7 +546,12 @@ export function Courses({
     attendance: { value: Attendance }[]
   } | null>(null)
   const [selected, setSelected] = useState<Record<string, string[]>>({})
-  const [bulkTeacher, setBulkTeacher] = useState('unchanged')
+  const [selectedBulkTeacher, setBulkTeacher] = useState('unchanged')
+  const bulkTeacher =
+    selectedBulkTeacher === 'none' ||
+    assignmentTeachers.some(({ teacherId }) => teacherId === selectedBulkTeacher)
+      ? selectedBulkTeacher
+      : 'unchanged'
   const [failedSaves, setFailedSaves] = useState<Record<string, () => void>>({})
   const [pendingMembership, setPendingMembership] = useState<Record<string, boolean>>({})
   const revisions = useRef(new CatalogRevisions())
@@ -1131,6 +1145,7 @@ export function Courses({
               key={course.id}
               ar={ar}
               board={board}
+              assignmentTeachers={assignmentTeachers}
               enrollments={courseEntries}
               disabled={busy || offline}
               move={(id, teacherId) =>
@@ -1245,7 +1260,7 @@ export function Courses({
                         >
                           <option value="unchanged">{ar ? 'بدون تغيير' : 'Keep unchanged'}</option>
                           <option value="none">{ar ? 'بلا معلم' : 'No teacher'}</option>
-                          {board?.teachers.map((teacher) => (
+                          {assignmentTeachers.map((teacher) => (
                             <option key={teacher.teacherId} value={teacher.teacherId}>
                               {teacher.name}
                             </option>
@@ -1464,7 +1479,15 @@ export function Courses({
                                 }}
                               >
                                 <option value="">{ar ? 'بلا معلم' : 'No teacher'}</option>
-                                {board?.teachers.map((teacher) => (
+                                {draft.teacherId &&
+                                  !assignmentTeachers.some(
+                                    ({ teacherId }) => teacherId === draft.teacherId,
+                                  ) && (
+                                    <option value={draft.teacherId} hidden disabled>
+                                      {ar ? 'معلم غير متاح' : 'Unavailable teacher'}
+                                    </option>
+                                  )}
+                                {assignmentTeachers.map((teacher) => (
                                   <option key={teacher.teacherId} value={teacher.teacherId}>
                                     {teacher.name}
                                   </option>
