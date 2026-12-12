@@ -190,7 +190,8 @@ async fn roster_requires_current_grant_and_returns_visible_active_students() {
         (format!("UPDATE teachers SET access_mode='read_only' WHERE id='{user}'"), StatusCode::FORBIDDEN),
         (format!("UPDATE teachers SET access_mode='read_write' WHERE id='{user}';
                   UPDATE app_accounts SET invitation_username='{user}', invitation_requires_setup=true WHERE auth_user_id='{user}'"), StatusCode::FORBIDDEN),
-        (format!("UPDATE app_accounts SET invitation_requires_setup=false, role='student', teacher_id=NULL, student_id='{first}' WHERE auth_user_id='{user}'"), StatusCode::FORBIDDEN),
+        // Use the phone-less profile so the role check runs with the original session.
+        (format!("UPDATE app_accounts SET invitation_requires_setup=false, role='student', teacher_id=NULL, student_id='{second}' WHERE auth_user_id='{user}'"), StatusCode::FORBIDDEN),
         (format!("UPDATE app_accounts SET role='administrator', teacher_id='{user}', student_id=NULL WHERE auth_user_id='{user}';
                   UPDATE teachers SET access_mode='write_only' WHERE id='{user}'"), StatusCode::FORBIDDEN),
         (format!("UPDATE teachers SET access_mode='read_write' WHERE id='{user}'"), StatusCode::OK),

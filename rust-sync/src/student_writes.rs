@@ -46,11 +46,22 @@ fn include_contact_fields(profile: &mut Value, row: &Row, grant: &Grant) {
     }
 }
 
+// Sign-in checks lock the account before the student. Follow the same order
+// because changing WhatsApp can now update both rows.
+pub(crate) async fn lock_student_account(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
+    tx.query_opt(
+        "SELECT 1 FROM app_accounts WHERE student_id = $1::text::uuid AND role = 'student' FOR UPDATE",
+        &[&id],
+    ).await?;
+    Ok(())
+}
+
 async fn active_profile_row(
     tx: &Transaction<'_>,
     grant: &Grant,
     id: &str,
 ) -> Result<Option<Row>, Error> {
+    lock_student_account(tx, id).await?;
     Ok(tx
         .query_opt(
             "SELECT COALESCE(first_name, name) AS first_name, COALESCE(last_name, '') AS last_name,
@@ -351,6 +362,7 @@ pub(crate) async fn sync_contact(
     let next = contact_string(&op["whatsapp"])?;
     lock_event_ids(tx, &[id]).await?;
     lock_students(tx, &[student_id]).await?;
+    lock_student_account(tx, student_id).await?;
     let Some(row) = tx.query_opt("SELECT whatsapp FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&student_id, &grant.all_students(), &grant.id()]).await? else {
         return Ok(Some(json!({"id":id,"kind":"forbidden","currentWhatsapp":null})));
     };
