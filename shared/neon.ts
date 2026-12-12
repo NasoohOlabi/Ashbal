@@ -168,6 +168,7 @@ export type NeonTeacher = z.infer<typeof neonTeacherSchema>
 export type NeonSnapshot = z.infer<typeof neonSnapshotSchema>
 
 const authUserId = z.string().min(1).max(256)
+const accountRole = z.enum(['administrator', 'teacher', 'student'])
 const expiry = z.iso.datetime().nullable()
 export const neonStudentAccountSchema = z.object({
   role: z.literal('student'),
@@ -219,6 +220,12 @@ export const neonAdminGrantSchema = z.discriminatedUnion('role', [
     expiresAt: expiry,
   }),
 ])
+export const neonAdminRosterGrantSchema = z.strictObject({
+  authUserId,
+  role: accountRole,
+  active: z.literal(true).optional(),
+  expiresAt: expiry.optional(),
+})
 export const neonAdminDisableSchema = z.strictObject({ authUserId })
 export const neonAdminGeneratedPasswordResetSchema = z.strictObject({ authUserId })
 export const neonAdminGeneratedPasswordResetResponseSchema = z.object({
@@ -274,11 +281,13 @@ export const neonAdminBoardSchema = z.object({
       profileName: z.string().optional(),
       verifiedPhone: z.string().nullable().optional(),
       invited: z.boolean().optional(),
-      role: z.enum(['administrator', 'teacher', 'student']).nullable(),
+      role: accountRole.nullable(),
       active: z.boolean(),
       expiresAt: expiry,
       teacherId: z.uuid().nullable(),
       studentId: z.uuid().nullable(),
+      rosterProvisioned: z.boolean().optional(),
+      accessActive: z.boolean().optional(),
     }),
   ),
   teachers: z.array(z.object({ teacherId: z.uuid(), name: z.string(), active: z.boolean() })),
@@ -286,6 +295,9 @@ export const neonAdminBoardSchema = z.object({
     .array(
       z.object({
         teacherId: z.uuid(),
+        authUserId: authUserId.nullish(),
+        role: accountRole.nullish(),
+        rosterProvisioned: z.boolean().optional(),
         name: z.string(),
         phone: z.string().nullable().default(null),
         email: z.string().nullable().default(null),
@@ -299,6 +311,9 @@ export const neonAdminBoardSchema = z.object({
   students: z.array(
     z.object({
       studentId: z.uuid(),
+      authUserId: authUserId.nullish(),
+      role: accountRole.nullish(),
+      rosterProvisioned: z.boolean().optional(),
       name: z.string(),
       firstName: z.string(),
       revision: z.string().regex(/^\d+$/).optional(),

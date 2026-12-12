@@ -158,10 +158,12 @@ async fn eligible_account(
         LEFT JOIN LATERAL (SELECT password, "accountId" FROM neon_auth.account
           WHERE "userId" = u.id AND "providerId" = 'credential' AND "accountId" = u.id::text LIMIT 1) c ON true
         WHERE ((NOT $2::boolean AND a.verified_phone = $1) OR ($2 AND a.auth_user_id = $1))
-          AND a.verified_phone IS NOT NULL AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
-          AND ((a.role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active))
+          AND (a.verified_phone IS NOT NULL OR ($2 AND a.invitation_request_id IS NOT NULL))
+          AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
+          AND ((a.role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active AND s.deleted_at IS NULL))
             OR (a.role IN ('teacher', 'administrator') AND EXISTS (SELECT 1 FROM teachers t
-              WHERE t.id = a.teacher_id AND t.active AND (t.expires_at IS NULL OR t.expires_at > now()))))
+              WHERE t.id = a.teacher_id AND t.active AND t.archived_at IS NULL
+                 AND (t.expires_at IS NULL OR t.expires_at > now()))))
         LIMIT 1 FOR UPDATE OF a
     "#, &[&lookup, &by_user]).await?)
 }
@@ -196,7 +198,7 @@ async fn issue_session(
         user,
         user_id,
         name: row.get(3),
-        phone: row.get(4),
+        phone: row.get::<_, Option<String>>(4).unwrap_or_default(),
         created_at_ms: session.get(0),
         expires_http: session.get(1),
     }))

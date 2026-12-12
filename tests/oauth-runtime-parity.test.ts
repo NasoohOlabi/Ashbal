@@ -335,6 +335,12 @@ integration(
         expect((await search(rosterQuery, studentHeaders)).status).toBe(403)
       } finally {
         await pool.query("UPDATE teachers SET access_mode='read_write' WHERE id=$1", [teacher])
+        await pool.query(
+          `WITH removed AS (
+          DELETE FROM app_accounts WHERE roster_provisioned AND student_id = ANY($1::uuid[]) RETURNING auth_user_id
+        ) DELETE FROM neon_auth."user" WHERE id::text IN (SELECT auth_user_id FROM removed)`,
+          [[createdStudent, newProfileId]],
+        )
         await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
           [createdStudent, newProfileId, ...rosterIds],
         ])

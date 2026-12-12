@@ -158,7 +158,8 @@ pub(crate) async fn group_write(
                  WHERE t.id=$1::text::uuid AND t.archived_at IS NULL
                    AND t.id <> 'f496b5a5-6fd8-4c21-8c1b-7301e27b6f79'::uuid
                    AND NOT EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id AND a.role='administrator')
-                   AND (t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%'
+                   AND (((t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%')
+                     AND NOT EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id))
                      OR EXISTS (SELECT 1 FROM groups g WHERE g.id=$2::text::uuid AND g.teacher_id=t.id)
                      OR (t.active AND (t.expires_at IS NULL OR t.expires_at>now())
                          AND EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id AND a.role='teacher'

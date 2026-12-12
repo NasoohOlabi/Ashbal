@@ -200,6 +200,12 @@ export async function saveSeed(
   const teachers = [...plan.teachers, { id: authorId, name: 'Historical import' }]
   await client.query('BEGIN')
   try {
+    const schema = await client.query<{ migrated: boolean }>(
+      "SELECT to_regprocedure('public.ashbal_backfill_roster_accounts()') IS NOT NULL AS migrated",
+    )
+    const rosterAccounts = schema.rows[0].migrated
+    if (rosterAccounts)
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))")
     await client.query(
       'LOCK TABLE app_accounts, grade_sync_receipts, events, course_enrollments, students, groups, courses, teachers IN SHARE ROW EXCLUSIVE MODE',
     )
@@ -295,6 +301,14 @@ export async function saveSeed(
       return { inserted: result.rowCount ?? 0 }
     }
     if (mode === 'reset-dev') {
+      if (rosterAccounts) {
+        await client.query(
+          `SELECT public.ashbal_release_unused_roster_student(id, '') FROM students`,
+        )
+        await client.query(
+          "UPDATE app_accounts SET student_id = NULL WHERE role <> 'student' AND student_id IS NOT NULL",
+        )
+      }
       await client.query("DELETE FROM app_accounts WHERE role = 'student'")
       for (const table of [
         'grade_sync_receipts',
@@ -377,6 +391,16 @@ export async function saveSeed(
         [JSON.stringify(events)],
       )
       inserted += result.rowCount ?? 0
+    }
+    if (rosterAccounts) {
+      await client.query(
+        'SELECT public.ashbal_provision_roster_teacher(id) FROM unnest($1::uuid[]) AS roster(id)',
+        [plan.teachers.map((teacher) => teacher.id)],
+      )
+      await client.query(
+        'SELECT public.ashbal_provision_roster_student(id) FROM unnest($1::uuid[]) AS roster(id)',
+        [plan.students.map((student) => student.id)],
+      )
     }
     await client.query(mode === 'dry-run' ? 'ROLLBACK' : 'COMMIT')
     return { inserted }

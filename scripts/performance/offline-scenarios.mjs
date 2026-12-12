@@ -833,7 +833,7 @@ export const scenarios = [
   connectionRequired(
     'account-settings',
     'administrator',
-    settings('accounts'),
+    settings('teachers'),
     (page, verify) => verify(button(page, 'Create accounts')).toBeEnabled(),
     async (page, verify) => {
       await verify(

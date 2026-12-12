@@ -27,7 +27,7 @@ export async function verifyCourseInvitation(page: Page, testInfo: TestInfo, lan
       },
     }),
   )
-  await page.goto('/?page=app&view=settings')
+  await page.goto('/?page=app&view=settings&settingsSection=teachers')
   await page
     .getByRole('button', { name: ar ? 'إنشاء حسابات' : 'Create accounts', exact: true })
     .click()

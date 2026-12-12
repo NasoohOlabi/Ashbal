@@ -1,5 +1,5 @@
 import { Save, Trash2, UserRoundPlus, X } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { z } from 'zod'
 import { neonAdminBoardSchema } from '../shared/neon'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
@@ -19,6 +19,7 @@ export function TeacherProfiles({
   busy,
   offline,
   ar,
+  accountAccess,
 }: {
   teachers: Teacher[]
   teacherId: string
@@ -28,6 +29,7 @@ export function TeacherProfiles({
   busy: boolean
   offline: boolean
   ar: boolean
+  accountAccess?: ReactNode
 }) {
   const teacher = teachers.find((item) => item.teacherId === teacherId)
   const t = (en: string, arabic: string) => (ar ? arabic : en)
@@ -132,17 +134,20 @@ export function TeacherProfiles({
       </>
     )
   return (
-    <TeacherForm
-      key={teacher?.teacherId ?? 'new'}
-      teacher={teacher}
-      save={save}
-      busy={busy}
-      offline={offline}
-      ar={ar}
-      back={back}
-      backLabel={backLabel}
-      onNavigate={onNavigate}
-    />
+    <>
+      <TeacherForm
+        key={teacher?.teacherId ?? 'new'}
+        teacher={teacher}
+        save={save}
+        busy={busy}
+        offline={offline}
+        ar={ar}
+        back={back}
+        backLabel={backLabel}
+        onNavigate={onNavigate}
+      />
+      {mode === 'edit' && accountAccess}
+    </>
   )
 }
 
@@ -177,7 +182,8 @@ function TeacherForm({
         title={teacher ? t('Edit teacher', 'تعديل المعلم') : t('Add teacher', 'إضافة معلم')}
         parent={<WorkspaceBackButton label={backLabel} onClick={back} />}
         actions={
-          teacher && (
+          teacher &&
+          teacher.role !== 'administrator' && (
             <button
               className="secondary icon-button"
               disabled={busy || offline}

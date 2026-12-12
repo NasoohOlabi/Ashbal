@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Save,
   Trash2,
+  UserRoundCheck,
   UserRoundPlus,
   UserRoundX,
 } from 'lucide-react'
@@ -36,6 +37,7 @@ import {
   neonAdminDisableSchema,
   neonAdminGrantSchema,
   neonAdminGeneratedPasswordResetResponseSchema,
+  neonAdminRosterGrantSchema,
   neonAdminStudentSchema,
   type StudentNameError,
 } from '../shared/neon'
@@ -67,6 +69,14 @@ type Board = z.infer<typeof neonAdminBoardSchema>
 type Account = Board['accounts'][number]
 type Student = Board['students'][number]
 const maximumBirthYear = new Date().getFullYear()
+const studentsSettings = {
+  view: 'settings',
+  settingsSection: 'students',
+  account: '',
+  student: '',
+  rosterTeacher: '',
+  rosterTeacherView: '',
+}
 export type NewStudentContext =
   | { kind: 'roster' }
   | { kind: 'course'; courseId: string }
@@ -134,17 +144,20 @@ export function AdminConsole({
   const [attendanceIdentity] = useState(() =>
     attendanceDate ? { id: crypto.randomUUID(), clientTime: new Date().toISOString() } : undefined,
   )
-  const editingStudentId = initialCreateStudent || query.account ? '' : query.student
+  const directAccountId = initialCreateStudent ? '' : query.account
+  const directAccount = board?.accounts.find(({ authUserId }) => authUserId === directAccountId)
+  const directRosterAccount = Boolean(
+    directAccount &&
+    (directAccount.rosterProvisioned ||
+      board?.students.some(({ authUserId }) => authUserId === directAccountId) ||
+      board?.teacherDirectory.some(({ authUserId }) => authUserId === directAccountId)),
+  )
+  const editingStudentId = initialCreateStudent || directAccountId ? '' : query.student
   const activeEditing = board?.students.find(
     (student) => student.studentId === (editingStudentId || editing),
   )
   const selectedSection =
-    initialCreateStudent || editingStudentId
-      ? 'students'
-      : query.account
-        ? 'accounts'
-        : query.settingsSection
-  if (selectedSection !== 'accounts' && inviting) setInviting(false)
+    initialCreateStudent || directAccountId || editingStudentId ? 'students' : query.settingsSection
   const teacherSettings = selectedSection === 'teachers'
   const trashSettings = selectedSection === 'student-trash'
   const trashQuery = { settingsSection: 'student-trash', student: '' }
@@ -154,6 +167,8 @@ export function AdminConsole({
     onClick: () => returnToParent({ settingsSection: 'students' }),
   }
   const teacherView = query.rosterTeacherView
+  const teacherList = teacherSettings && teacherView === 'list'
+  if (!teacherList && inviting) setInviting(false)
   function navigateTeachers(mode: RosterTeacherView, id = query.rosterTeacher) {
     const values = {
       settingsSection: 'teachers',
@@ -190,10 +205,8 @@ export function AdminConsole({
           : { view: 'notebook' },
     )
   const returnToStudent = () => returnToParent({ view: 'student' })
-  const accountsBackLabel = ar
-    ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u062d\u0633\u0627\u0628\u0627\u062a'
-    : 'Back to accounts'
-  const returnToAccounts = () => {
+  const teachersBackLabel = ar ? 'العودة إلى المعلمين' : 'Back to teachers'
+  const returnFromInvitation = () => {
     setInviting(false)
     void refresh()
   }
@@ -215,29 +228,31 @@ export function AdminConsole({
                   : 'Back to dashboard',
         onClick: returnFromNewStudent,
       }
-    : editingStudentId
+    : directAccountId
       ? {
-          label: ar
-            ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628'
-            : 'Back to student',
-          onClick: returnToStudent,
+          label: studentsBackLabel,
+          onClick: () => {
+            if (window.history.state?.workspaceChild === true) returnToParent(studentsSettings)
+            else setQuery(studentsSettings, true)
+          },
         }
-      : creating || editing
+      : editingStudentId
         ? {
             label: ar
-              ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
-              : 'Back to students',
-            onClick: () => {
-              setCreating(false)
-              setEditing(null)
-            },
+              ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628'
+              : 'Back to student',
+            onClick: returnToStudent,
           }
-        : inviting
-          ? inviteSending
-            ? undefined
-            : { label: accountsBackLabel, onClick: returnToAccounts }
-          : query.account
-            ? { label: accountsBackLabel, onClick: () => setQuery({ account: '' }, true) }
+        : selectedSection === 'students' && (creating || editing)
+          ? {
+              label: studentsBackLabel,
+              onClick: () => {
+                setCreating(false)
+                setEditing(null)
+              },
+            }
+          : inviting && !inviteSending
+            ? { label: teachersBackLabel, onClick: returnFromInvitation }
             : undefined
   const studentTable = useDataTable(
     'admin-students',
@@ -329,6 +344,40 @@ export function AdminConsole({
     )
     await Promise.all([refresh(), ledger.refreshAfterWrite()])
   }
+  function renderAccount(account: Account, roster: boolean) {
+    return (
+      <AccountAccess
+        key={account.authUserId}
+        account={account}
+        userId={userId}
+        students={board?.students ?? []}
+        busy={busy}
+        offline={offline || !canWrite}
+        save={save}
+        ar={ar}
+        roster={roster}
+        direct={Boolean(directAccountId)}
+        onDeleted={() => setQuery(studentsSettings)}
+      />
+    )
+  }
+  const studentAccount =
+    activeEditing &&
+    board?.accounts.find((account) =>
+      activeEditing.authUserId
+        ? account.authUserId === activeEditing.authUserId
+        : account.studentId === activeEditing.studentId,
+    )
+  const editingTeacher = board?.teacherDirectory.find(
+    (teacher) => teacher.teacherId === query.rosterTeacher,
+  )
+  const teacherAccount =
+    editingTeacher &&
+    board?.accounts.find((account) =>
+      editingTeacher.authUserId
+        ? account.authUserId === editingTeacher.authUserId
+        : account.teacherId === editingTeacher.teacherId,
+    )
   const editSource = window.location.search
   return (
     <div className="workspace">
@@ -350,21 +399,21 @@ export function AdminConsole({
             back={trashBack}
           />
         )}
-        {!trashSettings && (!teacherSettings || teacherView === 'list') && (
+        {!trashSettings && (!teacherSettings || teacherList) && (
           <WorkspacePageHeader
             title={
-              initialCreateStudent || creating
-                ? addStudentLabel
-                : editingStudentId || editing
-                  ? ar
-                    ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
-                    : 'Edit student'
-                  : inviting
-                    ? createAccountsLabel
-                    : query.account
+              directAccountId
+                ? ar
+                  ? 'الحساب'
+                  : 'Account'
+                : inviting
+                  ? createAccountsLabel
+                  : selectedSection === 'students' && creating
+                    ? addStudentLabel
+                    : selectedSection === 'students' && studentFormOpen
                       ? ar
-                        ? '\u0627\u0644\u062d\u0633\u0627\u0628'
-                        : 'Account'
+                        ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
+                        : 'Edit student'
                       : ar
                         ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
                         : 'Settings'
@@ -372,7 +421,7 @@ export function AdminConsole({
             parent={back && !inviting ? <WorkspaceBackButton {...back} /> : undefined}
             actions={
               <>
-                {selectedSection === 'students' && activeEditing && (
+                {!directAccountId && selectedSection === 'students' && activeEditing && (
                   <ConfirmStudentTrash
                     key={`${activeEditing.studentId}:${activeEditing.name}`}
                     action={{
@@ -391,6 +440,21 @@ export function AdminConsole({
                     }}
                   />
                 )}
+                {board && teacherList && !inviting && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={createAccountsLabel}
+                    title={createAccountsLabel}
+                    disabled={offline || !canWrite}
+                    onClick={() => {
+                      setInviting(true)
+                      window.scrollTo(0, 0)
+                    }}
+                  >
+                    <Plus size={22} aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   className="icon-button"
                   aria-label={t('Refresh')}
@@ -406,9 +470,9 @@ export function AdminConsole({
               </>
             }
           >
-            {!studentFormOpen && !inviting && !query.account && (
-              <SettingsNavigation current={selectedSection} />
-            )}
+            {!(selectedSection === 'students' && studentFormOpen) &&
+              !inviting &&
+              !directAccountId && <SettingsNavigation current={selectedSection} />}
           </WorkspacePageHeader>
         )}
         {!trashSettings && !board && !boardError && !cached?.offline && (
@@ -416,7 +480,7 @@ export function AdminConsole({
         )}
         {board && (
           <>
-            {teacherSettings && (
+            {teacherSettings && !inviting && (
               <TeacherProfiles
                 teachers={board.teacherDirectory}
                 teacherId={query.rosterTeacher}
@@ -426,96 +490,37 @@ export function AdminConsole({
                 busy={busy}
                 offline={offline}
                 ar={ar}
+                accountAccess={teacherAccount && renderAccount(teacherAccount, true)}
               />
             )}
-            {selectedSection === 'accounts' && !initialCreateStudent && (
+            {inviting && (
               <section className="panel role-section">
-                {inviting ? (
-                  <fieldset disabled={offline} hidden={offline}>
-                    <InviteAccounts
-                      userId={userId}
-                      ar={ar}
-                      done={returnToAccounts}
-                      backLabel={accountsBackLabel}
-                      onSendingChange={setInviteSending}
-                    />
-                  </fieldset>
-                ) : query.account ? (
-                  <>
-                    {(() => {
-                      const account = board.accounts.find(
-                        (item) => item.authUserId === query.account,
-                      )
-                      if (!account) return <p>{ar ? 'الحساب غير متاح' : 'Account unavailable'}</p>
-                      if (account.authUserId === userId)
-                        return (
-                          <div className="role-account">
-                            <strong dir="auto">{accountProfileLabel(account)}</strong>
-                            <p dir="ltr">
-                              {account.verifiedPhone ||
-                                (ar ? 'رقم الهاتف غير متاح' : 'Phone unavailable')}
-                            </p>
-                          </div>
-                        )
-                      return (
-                        <AccountForm
-                          key={account.authUserId}
-                          account={account}
-                          userId={userId}
-                          students={board.students}
-                          busy={busy}
-                          offline={offline}
-                          save={save}
-                          ar={ar}
-                          onDeleted={() => setQuery({ account: '' })}
-                          expanded
-                        />
-                      )
-                    })()}
-                  </>
-                ) : (
-                  <>
-                    <div className="mb-4 flex items-center gap-3 rtl:justify-between">
-                      <h2 className="title">{ar ? 'الحسابات' : 'Accounts'}</h2>
-                      <button
-                        type="button"
-                        className="icon-button shrink-0 ltr:order-first"
-                        aria-label={createAccountsLabel}
-                        title={createAccountsLabel}
-                        disabled={offline}
-                        onClick={() => {
-                          setInviting(true)
-                          window.scrollTo(0, 0)
-                        }}
-                      >
-                        <Plus size={22} aria-hidden="true" />
-                      </button>
-                    </div>
-                    {board.accounts.filter((account) => account.authUserId !== userId).length ===
-                      0 && <p>{ar ? 'لا توجد حسابات أخرى.' : 'No other accounts.'}</p>}
-                    {board.accounts
-                      .filter((account) => account.authUserId !== userId)
-                      .map((account) => (
-                        <AccountForm
-                          key={account.authUserId}
-                          account={account}
-                          userId={userId}
-                          students={board.students}
-                          busy={busy}
-                          offline={offline}
-                          save={save}
-                          ar={ar}
-                        />
-                      ))}
-                  </>
-                )}
+                <fieldset disabled={offline || !canWrite} hidden={offline}>
+                  <InviteAccounts
+                    userId={userId}
+                    ar={ar}
+                    done={returnFromInvitation}
+                    backLabel={teachersBackLabel}
+                    onSendingChange={setInviteSending}
+                  />
+                </fieldset>
               </section>
             )}
-            {selectedSection === 'qr-cards' && board && !offline && (
+            {directAccountId &&
+              (directAccount ? (
+                renderAccount(directAccount, directRosterAccount)
+              ) : (
+                <section className="panel role-section">
+                  <p>{ar ? 'الحساب غير متاح' : 'Account unavailable'}</p>
+                </section>
+              ))}
+            {!directAccountId && selectedSection === 'qr-cards' && !offline && (
               <QrCards students={board.students} userId={userId} ar={ar} />
             )}
-            {selectedSection === 'qr-cards' && offline && <p role="status">{connectionRequired}</p>}
-            {selectedSection === 'students' && (
+            {!directAccountId && selectedSection === 'qr-cards' && offline && (
+              <p role="status">{connectionRequired}</p>
+            )}
+            {!directAccountId && selectedSection === 'students' && (
               <section className="panel role-section">
                 {showStudentTable && (
                   <div className="role-students-list-tools mb-4">
@@ -731,12 +736,53 @@ export function AdminConsole({
                 )}
               </section>
             )}
+            {!directAccountId &&
+              selectedSection === 'students' &&
+              studentAccount &&
+              renderAccount(studentAccount, true)}
           </>
         )}
       </main>
     </div>
   )
 }
+type AccountAccessProps = {
+  account: Account
+  userId: string
+  students: Student[]
+  busy: boolean
+  offline: boolean
+  save: (path: string, body: unknown) => Promise<boolean>
+  ar: boolean
+  roster: boolean
+  direct: boolean
+  onDeleted: () => void
+}
+
+function AccountAccess(props: AccountAccessProps) {
+  const { account, userId, ar, roster, direct } = props
+  const title = ar ? 'الوصول إلى الحساب' : 'Account access'
+  const self = account.authUserId === userId
+  return (
+    <section className="panel role-section" aria-label={roster ? title : undefined}>
+      {roster && <h2 className="title">{title}</h2>}
+      {self ? (
+        <div className={roster ? 'account-editor' : 'role-account'}>
+          <strong dir="auto">{accountProfileLabel(account)}</strong>
+          <p dir={account.verifiedPhone ? 'ltr' : 'auto'}>
+            {account.verifiedPhone || (ar ? 'رقم الهاتف غير متاح' : 'Phone unavailable')}
+          </p>
+        </div>
+      ) : (
+        <>
+          {roster && direct && <strong dir="auto">{accountProfileLabel(account)}</strong>}
+          <AccountForm {...props} />
+        </>
+      )}
+    </section>
+  )
+}
+
 function AccountForm({
   account,
   userId,
@@ -746,18 +792,8 @@ function AccountForm({
   save,
   ar,
   onDeleted,
-  expanded = false,
-}: {
-  account: Account
-  userId: string
-  expanded?: boolean
-  students: Student[]
-  busy: boolean
-  offline: boolean
-  save: (path: string, body: unknown) => Promise<boolean>
-  ar: boolean
-  onDeleted?: () => void
-}) {
+  roster,
+}: Omit<AccountAccessProps, 'direct'>) {
   const [grantDraft, setGrantDraft] = useState<{
     role?: NonNullable<Account['role']>
     name?: string
@@ -787,13 +823,15 @@ function AccountForm({
     })()
   const saving = busy || offline || recovery.kind === 'pending'
   const mayReissue =
-    account.invited &&
-    account.active &&
+    (account.accessActive ?? account.active) &&
     account.role &&
-    account.verifiedPhone &&
+    (roster || (account.invited && account.verifiedPhone)) &&
     (!account.expiresAt || Date.parse(account.expiresAt) > openedAt)
-  const saveLabel =
-    role === 'teacher'
+  const saveLabel = roster
+    ? ar
+      ? 'حفظ الدور'
+      : 'Save role'
+    : role === 'teacher'
       ? ar
         ? 'حفظ بيانات المعلم'
         : 'Save teacher'
@@ -803,6 +841,7 @@ function AccountForm({
   const resetLabel = ar ? 'إعادة تعيين كلمة المرور' : 'Reset password'
   const inviteLabel = ar ? 'إنشاء رابط دعوة جديد' : 'Create a new invitation link'
   const disableLabel = ar ? 'تعطيل الوصول' : 'Disable access'
+  const enableLabel = ar ? 'تفعيل الوصول' : 'Enable access'
   const deleteLabel = ar ? 'حذف الحساب' : 'Delete account'
   async function resetPassword() {
     if (saving) return
@@ -836,73 +875,51 @@ function AccountForm({
     }
   }
   const editor = (
-    <details className="role-account" open={expanded || undefined}>
-      <summary>
-        <span>
-          <strong dir="auto">{account.name}</strong>
-          <span className="role-account-meta">
-            {account.role === 'administrator'
-              ? ar
-                ? 'مسؤول'
-                : 'Administrator'
-              : account.role === 'teacher'
-                ? ar
-                  ? 'معلم'
-                  : 'Teacher'
-                : account.role === 'student'
-                  ? ar
-                    ? 'طالب'
-                    : 'Student'
-                  : ar
-                    ? 'بانتظار الموافقة'
-                    : 'Pending approval'}
-            {' · '}
-            {account.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'}
-            <bdi dir={account.verifiedPhone ? 'ltr' : 'auto'}>
-              {account.verifiedPhone || (ar ? 'رقم الهاتف غير متاح' : 'Phone unavailable')}
-            </bdi>
-          </span>
-        </span>
-        <span className="role-manage">
-          {ar ? 'إدارة' : 'Manage'}
-          <ChevronDown size={16} aria-hidden="true" />
-        </span>
-      </summary>
-      <div className="account-editor">
-        <form
-          className="account-details role-fields"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (saving) return
-            const expiresAt = expires ? new Date(expires).toISOString() : null
-            const input =
-              role === 'administrator'
-                ? { role, authUserId: account.authUserId, name }
-                : role === 'teacher'
-                  ? { role, authUserId: account.authUserId, name, expiresAt }
-                  : { role, authUserId: account.authUserId, studentId, expiresAt }
-            const parsed = neonAdminGrantSchema.safeParse(input)
-            if (parsed.success)
-              void save('/api/admin/accounts/grant', parsed.data).then((saved) => {
-                if (saved) setGrantDraft((draft) => (draft === grantDraft ? {} : draft))
+    <div className="account-editor">
+      <form
+        className="account-details role-fields"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (saving) return
+          const date = expires ? new Date(expires) : undefined
+          if (date && Number.isNaN(date.getTime())) return
+          const expiresAt = date?.toISOString() ?? null
+          const parsed = roster
+            ? neonAdminRosterGrantSchema.safeParse({
+                role,
+                authUserId: account.authUserId,
+                ...(grantDraft.expires === undefined ? {} : { expiresAt }),
               })
-          }}
-        >
-          <label>
-            {ar ? 'الدور' : 'Role'}
-            <select
-              value={role}
-              onChange={(event) => {
-                const v = z.enum(['administrator', 'teacher', 'student']).parse(event.target.value)
-                setGrantDraft((draft) => ({ ...draft, role: v }))
-              }}
-            >
-              <option value="administrator">{ar ? 'مسؤول' : 'Administrator'}</option>
-              <option value="teacher">{ar ? 'معلم' : 'Teacher'}</option>
-              <option value="student">{ar ? 'طالب' : 'Student'}</option>
-            </select>
-          </label>
-          {role === 'student' ? (
+            : neonAdminGrantSchema.safeParse(
+                role === 'administrator'
+                  ? { role, authUserId: account.authUserId, name }
+                  : role === 'teacher'
+                    ? { role, authUserId: account.authUserId, name, expiresAt }
+                    : { role, authUserId: account.authUserId, studentId, expiresAt },
+              )
+          if (parsed.success)
+            void save('/api/admin/accounts/grant', parsed.data).then((saved) => {
+              if (saved) setGrantDraft((draft) => (draft === grantDraft ? {} : draft))
+            })
+        }}
+      >
+        <label>
+          {ar ? 'الدور' : 'Role'}
+          <select
+            value={role}
+            disabled={offline}
+            onChange={(event) => {
+              const v = neonAdminRosterGrantSchema.shape.role.parse(event.target.value)
+              setGrantDraft((draft) => ({ ...draft, role: v }))
+            }}
+          >
+            <option value="administrator">{ar ? 'مسؤول' : 'Administrator'}</option>
+            <option value="teacher">{ar ? 'معلم' : 'Teacher'}</option>
+            <option value="student">{ar ? 'طالب' : 'Student'}</option>
+          </select>
+        </label>
+        {!roster &&
+          (role === 'student' ? (
             <label>
               {ar ? 'الطالب' : 'Student'}
               <select
@@ -931,82 +948,104 @@ function AccountForm({
                 onChange={(e) => setGrantDraft((draft) => ({ ...draft, name: e.target.value }))}
               />
             </label>
-          )}
-          {role !== 'administrator' && (
-            <label>
-              {ar ? 'انتهاء الصلاحية (اختياري)' : 'Expires (optional)'}
-              <input
-                type="datetime-local"
-                value={expires}
-                onChange={(e) => setGrantDraft((draft) => ({ ...draft, expires: e.target.value }))}
-              />
-            </label>
+          ))}
+        {(roster || role !== 'administrator') && (
+          <label>
+            {ar ? 'انتهاء الصلاحية (اختياري)' : 'Expires (optional)'}
+            <input
+              type="datetime-local"
+              value={expires}
+              disabled={offline}
+              onChange={(e) => setGrantDraft((draft) => ({ ...draft, expires: e.target.value }))}
+            />
+          </label>
+        )}
+        <button
+          type="submit"
+          className="primary icon-button"
+          aria-label={saveLabel}
+          title={saveLabel}
+          disabled={saving}
+        >
+          <Save size={18} aria-hidden="true" />
+        </button>
+      </form>
+      <div className="account-access">
+        <div className="account-phone">
+          <label htmlFor={phoneId}>{ar ? 'رقم هاتف الدخول' : 'Sign-in phone number'}</label>
+          <input id={phoneId} type="tel" dir="ltr" value={account.verifiedPhone ?? ''} readOnly />
+        </div>
+        <div className="account-access-actions">
+          {mayReissue && (
+            <AlertDialog.Root open={inviteOpen} onOpenChange={setInviteOpen}>
+              <AlertDialog.Trigger
+                className="icon-button"
+                aria-label={inviteLabel}
+                title={inviteLabel}
+                disabled={saving}
+              >
+                <Link2 size={18} aria-hidden="true" />
+              </AlertDialog.Trigger>
+              <AlertDialog.Portal>
+                <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/55" />
+                <AlertDialog.Popup className="grade-dialog fixed inset-0 z-50 h-fit rounded-xl">
+                  <AlertDialog.Title className="text-lg font-semibold">
+                    {inviteLabel}
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="mt-2 break-words">
+                    {ar
+                      ? 'سيُسجَّل خروج صاحب الحساب وتُحذف كلمة مروره ويُلغى رابط الدعوة السابق.'
+                      : 'This signs the account holder out, removes their password and invalidates their previous invitation link.'}
+                  </AlertDialog.Description>
+                  <div className="role-actions mt-4">
+                    <AlertDialog.Close className="secondary min-h-11">
+                      {ar ? 'إلغاء' : 'Cancel'}
+                    </AlertDialog.Close>
+                    <button
+                      type="button"
+                      className="primary min-h-11"
+                      disabled={saving}
+                      onClick={() => void reissueInvitation()}
+                    >
+                      {ar ? 'إنشاء الرابط' : 'Create link'}
+                    </button>
+                  </div>
+                </AlertDialog.Popup>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
           )}
           <button
-            type="submit"
-            className="primary icon-button"
-            aria-label={saveLabel}
-            title={saveLabel}
-            disabled={saving}
+            ref={resetButton}
+            type="button"
+            className="icon-button"
+            aria-label={resetLabel}
+            title={resetLabel}
+            disabled={saving || !account.verifiedPhone}
+            onClick={() => void resetPassword()}
           >
-            <Save size={18} aria-hidden="true" />
+            <KeyRound size={18} aria-hidden="true" />
           </button>
-        </form>
-        <div className="account-access">
-          <div className="account-phone">
-            <label htmlFor={phoneId}>{ar ? 'رقم هاتف الدخول' : 'Sign-in phone number'}</label>
-            <input id={phoneId} type="tel" dir="ltr" value={account.verifiedPhone ?? ''} readOnly />
-          </div>
-          <div className="account-access-actions">
-            {mayReissue && (
-              <AlertDialog.Root open={inviteOpen} onOpenChange={setInviteOpen}>
-                <AlertDialog.Trigger
-                  className="icon-button"
-                  aria-label={inviteLabel}
-                  title={inviteLabel}
-                  disabled={saving}
-                >
-                  <Link2 size={18} aria-hidden="true" />
-                </AlertDialog.Trigger>
-                <AlertDialog.Portal>
-                  <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/55" />
-                  <AlertDialog.Popup className="grade-dialog fixed inset-0 z-50 h-fit rounded-xl">
-                    <AlertDialog.Title className="text-lg font-semibold">
-                      {inviteLabel}
-                    </AlertDialog.Title>
-                    <AlertDialog.Description className="mt-2 break-words">
-                      {ar
-                        ? 'سيُسجَّل خروج صاحب الحساب وتُحذف كلمة مروره ويُلغى رابط الدعوة السابق.'
-                        : 'This signs the account holder out, removes their password and invalidates their previous invitation link.'}
-                    </AlertDialog.Description>
-                    <div className="role-actions mt-4">
-                      <AlertDialog.Close className="secondary min-h-11">
-                        {ar ? 'إلغاء' : 'Cancel'}
-                      </AlertDialog.Close>
-                      <button
-                        type="button"
-                        className="primary min-h-11"
-                        disabled={saving}
-                        onClick={() => void reissueInvitation()}
-                      >
-                        {ar ? 'إنشاء الرابط' : 'Create link'}
-                      </button>
-                    </div>
-                  </AlertDialog.Popup>
-                </AlertDialog.Portal>
-              </AlertDialog.Root>
-            )}
+          {roster && !account.active && account.role ? (
             <button
-              ref={resetButton}
               type="button"
               className="icon-button"
-              aria-label={resetLabel}
-              title={resetLabel}
-              disabled={saving || !account.verifiedPhone}
-              onClick={() => void resetPassword()}
+              aria-label={enableLabel}
+              title={enableLabel}
+              disabled={saving}
+              onClick={() =>
+                void save(
+                  '/api/admin/accounts/grant',
+                  neonAdminRosterGrantSchema.parse({
+                    role: account.role,
+                    authUserId: account.authUserId,
+                    active: true,
+                  }),
+                )
+              }
             >
-              <KeyRound size={18} aria-hidden="true" />
+              <UserRoundCheck size={18} aria-hidden="true" />
             </button>
+          ) : (
             <button
               type="button"
               className="icon-button"
@@ -1022,6 +1061,8 @@ function AccountForm({
             >
               <UserRoundX size={18} aria-hidden="true" />
             </button>
+          )}
+          {!roster && (
             <AlertDialog.Root
               open={deleteOpen}
               onOpenChange={(open) => {
@@ -1070,7 +1111,7 @@ function AccountForm({
                         }).then((saved) => {
                           if (saved) {
                             setDeleteOpen(false)
-                            onDeleted?.()
+                            onDeleted()
                           }
                         })
                       }}
@@ -1081,39 +1122,72 @@ function AccountForm({
                 </AlertDialog.Popup>
               </AlertDialog.Portal>
             </AlertDialog.Root>
-          </div>
+          )}
         </div>
-        {recovery.kind === 'reset-failed' && (
-          <p role="alert">
-            {ar
-              ? 'تعذر تأكيد إعادة التعيين. قد تكون كلمة المرور قد تغيرت. حاول مجدداً.'
-              : 'The reset could not be confirmed. The password may have changed. Try again.'}
-          </p>
-        )}
-        {recovery.kind === 'invite-failed' && (
-          <p role="alert">
-            {ar
-              ? 'تعذّر تأكيد إنشاء رابط الدعوة. حاول مجدداً.'
-              : 'The invitation link could not be confirmed. Try again.'}
-          </p>
-        )}
-        {!offline && recovery.kind === 'invited' && (
-          <CopyableInvitation ar={ar} invitation={recovery.invitation} userId={userId}>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => setRecovery({ kind: 'idle' })}
-            >
-              {ar ? 'إغلاق' : 'Close'}
-            </button>
-          </CopyableInvitation>
-        )}
       </div>
-    </details>
+      {recovery.kind === 'reset-failed' && (
+        <p role="alert">
+          {ar
+            ? 'تعذر تأكيد إعادة التعيين. قد تكون كلمة المرور قد تغيرت. حاول مجدداً.'
+            : 'The reset could not be confirmed. The password may have changed. Try again.'}
+        </p>
+      )}
+      {recovery.kind === 'invite-failed' && (
+        <p role="alert">
+          {ar
+            ? 'تعذّر تأكيد إنشاء رابط الدعوة. حاول مجدداً.'
+            : 'The invitation link could not be confirmed. Try again.'}
+        </p>
+      )}
+      {!offline && recovery.kind === 'invited' && (
+        <CopyableInvitation ar={ar} invitation={recovery.invitation} userId={userId}>
+          <button type="button" className="secondary" onClick={() => setRecovery({ kind: 'idle' })}>
+            {ar ? 'إغلاق' : 'Close'}
+          </button>
+        </CopyableInvitation>
+      )}
+    </div>
   )
   return (
     <>
-      {editor}
+      {roster ? (
+        editor
+      ) : (
+        <details className="role-account" open>
+          <summary>
+            <span>
+              <strong dir="auto">{account.name}</strong>
+              <span className="role-account-meta">
+                {account.role === 'administrator'
+                  ? ar
+                    ? 'مسؤول'
+                    : 'Administrator'
+                  : account.role === 'teacher'
+                    ? ar
+                      ? 'معلم'
+                      : 'Teacher'
+                    : account.role === 'student'
+                      ? ar
+                        ? 'طالب'
+                        : 'Student'
+                      : ar
+                        ? 'بانتظار الموافقة'
+                        : 'Pending approval'}
+                {' · '}
+                {account.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'}
+                <bdi dir={account.verifiedPhone ? 'ltr' : 'auto'}>
+                  {account.verifiedPhone || (ar ? 'رقم الهاتف غير متاح' : 'Phone unavailable')}
+                </bdi>
+              </span>
+            </span>
+            <span className="role-manage">
+              {ar ? 'إدارة' : 'Manage'}
+              <ChevronDown size={16} aria-hidden="true" />
+            </span>
+          </summary>
+          {editor}
+        </details>
+      )}
       {!offline && recovery.kind === 'reset' && (
         <PasswordResetMessage
           ar={ar}

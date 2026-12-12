@@ -2407,8 +2407,8 @@ test('administrator no-course Students includes the complete inactive register',
   await page.screenshot({
     path: `.artifacts/verification/history-settings-${testInfo.project.name}-ar.png`,
   })
-  await page.getByRole('link', { name: 'الحسابات', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'الحسابات', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'الطلاب', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'الطلاب', exact: true })).toBeVisible()
   await page.goto(`/?page=app&tab=history&course=${courseB}`)
   await expect(page.getByRole('heading', { name: 'السجل والتصحيحات' })).toBeVisible()
   await expect(page).toHaveURL(/view=history/)

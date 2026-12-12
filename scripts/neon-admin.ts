@@ -3,7 +3,6 @@ import { hashPassword } from 'better-auth/crypto'
 import { Pool, type PoolClient } from 'pg'
 import { z } from 'zod'
 import { phoneSchema } from '../shared/invitations'
-import { neonAdminGrantSchema } from '../shared/neon'
 import { revokeTelegramGrants } from '../shared/telegram-grants'
 import { revokeInvitation } from '../server/invitation-links'
 
@@ -101,28 +100,60 @@ async function grant(client: PoolClient, raw: unknown, requestedId: string = cry
     client,
     identity.parse(input.email ? { email: input.email } : { authUserId: input.authUserId }),
   )
-  const object = z.record(z.string(), z.unknown()).parse(raw)
-  const { email: _email, ...withoutEmail } = object
-  const account = neonAdminGrantSchema.parse({ ...withoutEmail, authUserId })
+  const account = accountInput.parse(raw)
+  const { rows } = await client.query<{ migrated: boolean }>(
+    "SELECT to_regprocedure('public.ashbal_backfill_roster_accounts()') IS NOT NULL AS migrated",
+  )
+  const migrated = rows[0].migrated
+  if (migrated) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))")
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('ashbal:teacher-group', 0))")
+  }
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [authUserId])
   if (account.role === 'student') {
+    if (migrated) {
+      const { rows } = await client.query<{ available: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND deleted_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM app_accounts WHERE auth_user_id = $2
+              AND student_id IS NOT NULL AND student_id <> $1) AS available`,
+        [account.studentId, authUserId],
+      )
+      if (!rows[0].available) throw new Error('Student profile unavailable for this account')
+      const released = await client.query<{ available: boolean }>(
+        'SELECT public.ashbal_release_unused_roster_student($1, $2) AS available',
+        [account.studentId, authUserId],
+      )
+      if (!released.rows[0].available) throw new Error('Student profile already has an account')
+    }
     await client.query(
       `INSERT INTO app_accounts (auth_user_id, role, student_id, active, expires_at) VALUES ($1, 'student', $2, true, $3)
-      ON CONFLICT (auth_user_id) DO UPDATE SET role = EXCLUDED.role, teacher_id = NULL, student_id = EXCLUDED.student_id, active = true, expires_at = EXCLUDED.expires_at`,
+      ON CONFLICT (auth_user_id) DO UPDATE SET role = EXCLUDED.role, ${migrated ? '' : 'teacher_id = NULL, '}student_id = EXCLUDED.student_id, active = true, expires_at = EXCLUDED.expires_at`,
       [authUserId, account.studentId, account.expiresAt],
     )
   } else {
     const mode = 'read_write'
     const expiry = account.role === 'teacher' ? account.expiresAt : null
-    const staff = await client.query(
-      `INSERT INTO teachers (id, auth_user_id, name, active, access_mode, expires_at) VALUES ($1, $2, $3, true, $4, $5)
-      ON CONFLICT (auth_user_id) DO UPDATE SET name = EXCLUDED.name, active = true, access_mode = EXCLUDED.access_mode, expires_at = EXCLUDED.expires_at RETURNING id`,
-      [requestedId, authUserId, account.name, mode, expiry],
-    )
+    const existing = migrated
+      ? await client.query<{ teacher_id: string }>(
+          'SELECT teacher_id FROM app_accounts WHERE auth_user_id = $1 AND teacher_id IS NOT NULL FOR UPDATE',
+          [authUserId],
+        )
+      : undefined
+    const staff = existing?.rows[0]
+      ? await client.query(
+          `UPDATE teachers SET name = $2, active = true, access_mode = $3, expires_at = $4
+           WHERE id = $1 AND archived_at IS NULL RETURNING id`,
+          [existing.rows[0].teacher_id, account.name, mode, expiry],
+        )
+      : await client.query(
+          `INSERT INTO teachers (id, auth_user_id, name, active, access_mode, expires_at) VALUES ($1, $2, $3, true, $4, $5)
+          ON CONFLICT (auth_user_id) DO UPDATE SET name = EXCLUDED.name, active = true, access_mode = EXCLUDED.access_mode, expires_at = EXCLUDED.expires_at RETURNING id`,
+          [requestedId, authUserId, account.name, mode, expiry],
+        )
     const staffId = z.object({ id: z.uuid() }).parse(staff.rows[0]).id
     await client.query(
       `INSERT INTO app_accounts (auth_user_id, role, teacher_id, active, expires_at) VALUES ($1, $2, $3, true, $4)
-      ON CONFLICT (auth_user_id) DO UPDATE SET role = EXCLUDED.role, teacher_id = EXCLUDED.teacher_id, student_id = NULL, active = true, expires_at = EXCLUDED.expires_at`,
+      ON CONFLICT (auth_user_id) DO UPDATE SET role = EXCLUDED.role, teacher_id = EXCLUDED.teacher_id, ${migrated ? '' : 'student_id = NULL, '}active = true, expires_at = EXCLUDED.expires_at`,
       [authUserId, account.role, staffId, expiry],
     )
   }
@@ -135,7 +166,8 @@ async function setSignInPhone(client: PoolClient, authUserId: string, phone: str
     `SELECT a.verified_phone FROM app_accounts a WHERE a.auth_user_id = $1 AND EXISTS (
       SELECT 1 FROM neon_auth.account c WHERE c."userId"::text = $1
         AND c."providerId" = 'credential'
-        AND (c.password IS NOT NULL OR a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL)
+        AND (c.password IS NOT NULL OR a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL
+          OR to_jsonb(a)->>'roster_provisioned' = 'true')
     ) FOR UPDATE`,
     [authUserId],
   )
@@ -246,7 +278,11 @@ async function main() {
     } else if (command === 'teacher' && args[0] === 'disable' && args.length === 2) {
       const id = z.uuid().parse(args[1])
       await transaction(pool, async (client) => {
-        const row = await client.query('SELECT auth_user_id FROM teachers WHERE id = $1', [id])
+        const row = await client.query(
+          `SELECT COALESCE(a.auth_user_id, t.auth_user_id) AS auth_user_id FROM teachers t
+           LEFT JOIN app_accounts a ON a.teacher_id = t.id WHERE t.id = $1`,
+          [id],
+        )
         const authUserId = z.object({ auth_user_id: z.string() }).parse(row.rows[0]).auth_user_id
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [authUserId])
         await client.query('UPDATE teachers SET active = false WHERE id = $1', [id])
@@ -277,6 +313,14 @@ async function main() {
               student.location !== undefined,
               student.birthYear !== undefined,
             ],
+          )
+        const { rows } = await client.query<{ migrated: boolean }>(
+          "SELECT to_regprocedure('public.ashbal_provision_roster_student(uuid)') IS NOT NULL AS migrated",
+        )
+        if (rows[0].migrated)
+          await client.query(
+            'SELECT public.ashbal_provision_roster_student(id) FROM unnest($1::uuid[]) AS roster(id)',
+            [students.map((student) => student.id)],
           )
       })
       console.log('Students saved')

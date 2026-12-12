@@ -483,6 +483,8 @@
     "cases": [
       "roles.spec.ts :: Settings Teachers lists imported instructors and distinguishes approved access",
       "roles.spec.ts :: administrator assigns roles and creates an assigned student",
+      "roles.spec.ts :: roles and access are editable from the roster in en",
+      "roles.spec.ts :: roles and access are editable from the roster in ar",
       "roster-crud.spec.ts :: students require approval to delete or purge and can be restored (en)",
       "roster-crud.spec.ts :: students require approval to delete or purge and can be restored (ar)",
       "roster-crud.spec.ts :: teacher contact profile can be created, edited and removed from Settings",

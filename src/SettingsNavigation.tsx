@@ -5,14 +5,13 @@ import { useLanguage } from './useLanguage'
 export function SettingsNavigation({
   current,
 }: {
-  current: 'accounts' | 'teachers' | 'students' | 'qr-cards' | 'courses' | 'history' | 'telegram'
+  current: 'teachers' | 'students' | 'qr-cards' | 'courses' | 'history' | 'telegram'
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
   const sections = [
-    { id: 'accounts', label: ar ? 'الحسابات' : 'Accounts' },
-    { id: 'teachers', label: ar ? 'المعلمون' : 'Teachers' },
     { id: 'students', label: t('Students') },
+    { id: 'teachers', label: ar ? 'المعلمون' : 'Teachers' },
     { id: 'qr-cards', label: ar ? 'إدارة رموز QR' : 'Manage QR Codes' },
     { id: 'courses', label: ar ? 'الدورات' : 'Courses' },
     { id: 'history', label: t('History & corrections') },

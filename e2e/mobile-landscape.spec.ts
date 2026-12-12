@@ -4,6 +4,7 @@ import { makeEvent } from '../shared/ledger'
 import { verifyAttendanceDateGuard } from './attendanceDateJourney'
 import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { clickAccountAction } from './profileActions'
+import { verifyRosterAccounts } from './rosterAccountJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { syntheticInvitation } from './inviteRecipient'
 import { verifyCourseInvitation } from './inviteCourseJourney'
@@ -36,6 +37,12 @@ for (const language of ['en', 'ar'] as const) {
     async ({ page }, testInfo) => {
       await verifyCourseInvitation(page, testInfo, language)
     },
+  )
+
+  test(
+    `roster accounts fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => verifyRosterAccounts(page, testInfo, language),
   )
 
   test(

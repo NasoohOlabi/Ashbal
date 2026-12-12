@@ -306,25 +306,47 @@ fn snapshot_queries(
 pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
     // The workbook seeder reserves this teacher row for events with no recorded instructor.
     let workbook_import_author = "f496b5a5-6fd8-4c21-8c1b-7301e27b6f79";
-    let mut accounts = tx.query("SELECT jsonb_build_object('authUserId',u.id::text,'profileName',u.name,'name',COALESCE(t.name,s.name,u.name,''),'verifiedPhone',a.verified_phone,'invited',a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL,'role',a.role,'active',COALESCE(a.active,false),'expiresAt',CASE WHEN a.expires_at IS NULL THEN NULL ELSE to_char(a.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') END,'teacherId',a.teacher_id::text,'studentId',a.student_id::text) FROM neon_auth.\"user\" u LEFT JOIN app_accounts a ON a.auth_user_id=u.id::text LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id ORDER BY u.id LIMIT 1000", &[]).await?.iter().map(object).collect::<Vec<_>>();
-    let mut teachers = tx.query("SELECT jsonb_build_object('teacherId',t.id::text,'name',t.name,'active',COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id WHERE a.role='teacher' OR EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=t.id) ORDER BY t.name,t.id", &[]).await?.iter().map(object).collect::<Vec<_>>();
+    let mut accounts = tx.query(
+        r#"SELECT jsonb_build_object('authUserId',u.id::text,'profileName',u.name,
+                'name',COALESCE(CASE WHEN a.role='student' THEN s.name ELSE t.name END,u.name,''),
+                'verifiedPhone',a.verified_phone,'rosterProvisioned',COALESCE(a.roster_provisioned,false),
+                'invited',a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL,
+                'role',a.role,'active',COALESCE(a.active,false),
+                'accessActive',COALESCE(a.active AND (a.expires_at IS NULL OR a.expires_at>now())
+                  AND CASE WHEN a.role='student' THEN (s.active AND s.deleted_at IS NULL)
+                           ELSE (t.active AND t.archived_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())) END,false),
+                'expiresAt',to_char(a.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                'teacherId',a.teacher_id::text,'studentId',a.student_id::text)
+           FROM neon_auth."user" u LEFT JOIN app_accounts a ON a.auth_user_id=u.id::text
+           LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id ORDER BY u.id"#,
+        &[],
+    ).await?.iter().map(object).collect::<Vec<_>>();
+    let mut teachers = tx.query(
+        "SELECT jsonb_build_object('teacherId',t.id::text,'name',t.name,
+                'active',COALESCE((t.active AND a.role='teacher' AND a.active
+                    AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false))
+           FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id
+           WHERE t.archived_at IS NULL AND (a.role='teacher' OR EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=t.id))
+           ORDER BY t.name,t.id", &[],
+    ).await?.iter().map(object).collect::<Vec<_>>();
     let teacher_directory = tx
         .query(
-            "SELECT jsonb_build_object(
+            r#"SELECT jsonb_build_object(
                 'teacherId',t.id::text,'name',t.name,'phone',t.phone,'email',t.email,'notes',t.notes,
+                'authUserId',u.id::text,'role',a.role,'rosterProvisioned',COALESCE(a.roster_provisioned,false),
                 'groups',COALESCE((SELECT jsonb_agg(g.name ORDER BY g.name,g.id)
                     FROM groups g WHERE g.teacher_id=t.id),'[]'::jsonb),
-                'rosterOnly',(t.auth_user_id LIKE 'ashbal:workbook-seed:%'
-                    OR t.auth_user_id LIKE 'ashbal:roster-teacher:%'),
+                'rosterOnly',(a.auth_user_id IS NULL AND (t.auth_user_id LIKE 'ashbal:workbook-seed:%'
+                    OR t.auth_user_id LIKE 'ashbal:roster-teacher:%')),
                 'approvedAccess',COALESCE((t.active AND a.role='teacher' AND a.active
                     AND (t.expires_at IS NULL OR t.expires_at>now())
                     AND (a.expires_at IS NULL OR a.expires_at>now())),false))
              FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id
-             WHERE (t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%' OR a.role='teacher')
+             LEFT JOIN neon_auth."user" u ON u.id::text=a.auth_user_id
+             WHERE (t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%' OR a.auth_user_id IS NOT NULL)
                 AND t.archived_at IS NULL
-                AND a.role IS DISTINCT FROM 'administrator'
                 AND t.id <> $1::text::uuid
-             ORDER BY t.name,t.id",
+             ORDER BY t.name,t.id"#,
             &[&workbook_import_author],
         )
         .await?
@@ -332,7 +354,16 @@ pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
         .map(object)
         .collect::<Vec<_>>();
     let (name_fields, name_join) = student_name_projection(true);
-    let mut students = tx.query(&format!("SELECT jsonb_build_object('studentId',s.id::text,'revision',COALESCE(s.edit_xid,0)::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name)) FROM students s {name_join} WHERE s.deleted_at IS NULL ORDER BY s.name,s.id"), &[]).await?.iter().map(object).collect::<Vec<_>>();
+    let mut students = tx.query(&format!("SELECT jsonb_build_object('studentId',s.id::text,
+        'authUserId',u.id::text,'role',a.role,'rosterProvisioned',COALESCE(a.roster_provisioned,false),
+        'revision',COALESCE(s.edit_xid,0)::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),
+        'lastName',COALESCE(s.last_name,''),'group',s.group_name,
+        'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),
+        'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year)
+        || {name_fields} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name))
+        FROM students s LEFT JOIN app_accounts a ON a.student_id=s.id
+        LEFT JOIN neon_auth.\"user\" u ON u.id::text=a.auth_user_id {name_join}
+        WHERE s.deleted_at IS NULL ORDER BY s.name,s.id"), &[]).await?.iter().map(object).collect::<Vec<_>>();
     admin_shapes(&mut accounts, &mut teachers, &mut students)?;
     Ok(json!({
         "accounts": accounts,
