@@ -4563,6 +4563,26 @@ The owner reported a teal save toast on the Arabic course student list. Course s
 
 `bun run verify` passed with 213 tests and 20 environment-dependent skips. Six focused browser cases, all 54 Android landscape cases and the offline coverage audit passed. Synthetic screenshots in `.artifacts/verification/toast-colour` show the toast on desktop, phone portrait and 800 × 360 landscape. The browser cases exercise synthetic saves. Railway rollout and the deployed asset check follow CI.
 
+## 2026-12-12 21:03 Asia/Damascus - Assign course groups and edit student memberships
+
+The owner requested named groups in Manage students, active courses and group edits on student pages, and removal of teacher pickers. Migration 049 and backup format 26 store a group per enrollment. Single and bulk saves validate the course and active memberships together. Students → By group uses the selected course. Move student retains a separate permanent roster option. Profile edits preserve teacher assignments. Active memberships exclude provisional and withdrawn entries.
+
+The release gate passed on the feature checkout with 562 browser passes and 10 skips, 171 offline passes and five skips. The focused English and Arabic run passed 29 checks with one device-specific skip. PostgreSQL backup round-trip, nine release-binary parity and sync checks and the Docker smoke profile passed. The audit now selects a teacher at manual points entry. The slow-network journey waits for the classmate mark acknowledgement before reloading. See synthetic evidence under `course-group-189d` and `course-groups-189d`.
+
+Integrated main at `c6a722f`, retaining the Telegram additions. Rechecked the combined tree with Bun 1.3.0 as requested and Node 24. Verification passed with 213 tests and 20 skips, and all 73 Rust tests passed against disposable PostgreSQL 17. CI uses the new Bun 1.4.5 pin. Physical devices, production migration and live deployment remain outside this local evidence.
+
+## 2026-12-12 21:15 Asia/Damascus - Correct the student backup check for PR 193
+
+Core checks failed because the student names integration test still expected backup format 25. Updated its assertion to format 26, which includes course group assignments. The export, comparison and student name checks passed on disposable PostgreSQL 17 with Bun 1.4.5 and Node 24. Hosted CI and production deployment remain pending.
+
+## 2026-12-12 21:20 Asia/Damascus - Stabilize the phone drag check for PR 193
+
+Browser shard 2 saw the destination highlight but no count change on release. The test now waits for the header position to settle after edge scrolling before aiming the final touch. It still checks the exact assignment and member count. Updated J25. All ten emulated phone repetitions passed in drag-193a. Verify reported the browser and earlier Core failures together. Hosted checks and physical touch remain unverified.
+
+## 2026-12-12 21:32 Asia/Damascus - Integrate the course save toast change
+
+The required check passed on c603399. Integrated main at 91538d8 to resolve the overlapping work log additions before delivery. Only the log required manual resolution. Four focused group and save confirmation cases passed across desktop, phone portrait and English and Arabic landscape in sync-193a. Hosted verification of the merge and production migration remain pending.
+
 ## 2026-12-12 21:21 Asia/Damascus - Limit course teacher choices by role
 
 The owner reported two identical entries for separate Administrator and Teacher accounts. Course student and bulk assignment pickers and the course group move dialog now offer roster profiles linked to the Teacher role. An existing assignment outside that role stays saved and can be changed or cleared.
@@ -4570,3 +4590,5 @@ The owner reported two identical entries for separate Administrator and Teacher 
 The course picker regression reproduced two options before the fix. After the fix, 13 focused browser checks passed with one touch-only skip on desktop. The checks cover individual and bulk choices, saved IDs after reload, existing moves and the 800 × 360 English and Arabic views. `bun run verify` passed with 213 tests and 20 environment-dependent skips. Synthetic results and screenshots are in `.artifacts/verification/course-teacher-role-focused`. The release suite, required CI, Railway rollout and signed-in production behavior require separate verification.
 
 At 21:42, after the release suite passed on `3273943` with 560 online and 171 offline browser checks, integrated main at `91538d8`. Kept both work log entries and both Android landscape journeys. After integration 17 focused browser checks passed with one touch-only skip on desktop, including both teacher choices and membership save toasts. Evidence is in `.artifacts/verification/course-teacher-role-integrated`. Required CI and Railway rollout are pending.
+
+At 22:03, main at `a7b1c82` had replaced the Manage students teacher pickers with named course groups. Kept that workflow and applied the role filter to the separate course teacher Move dialog and drag destinations. The dialog reproduced two same-name choices before the filter. With Bun 1.4.5, 19 focused browser checks passed with one touch-only skip on desktop. They cover the Teacher ID saved by the move, phone dragging, named group edits and English and Arabic Android landscape dialogs. The offline audit mapped 259 cases. Synthetic evidence is in `.artifacts/verification/course-teacher-role-group-integrated`. The updated branch needs required CI and Railway verification.

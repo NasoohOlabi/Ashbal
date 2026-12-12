@@ -52,10 +52,19 @@ import { Summary } from './WorkspaceSummary'
 import { History } from './WorkspaceHistory'
 import { useWorkspaceAttendance } from './useWorkspaceAttendance'
 
+function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
+  return (
+    !!query.student &&
+    !query.account &&
+    ['settings', 'administration', 'edit-student'].includes(query.view)
+  )
+}
+
 function notebookFocus(
   query: ReturnType<typeof useQueryState>,
   administrator: boolean,
 ): NotebookFocus | undefined {
+  if (administrator && isAdminStudentEdit(query)) return { kind: 'catalog' }
   if (administrator && query.view === 'settings' && query.settingsSection === 'qr-cards') {
     if (query.qrScope === 'all') return { kind: 'register' }
     if (query.qrScope === 'course' && query.qrCourse && query.qrCourseStudents === 'active')
@@ -199,6 +208,7 @@ export default function Workspace({
       cached={cached}
       notebookView={
         !administratorSettings ||
+        isAdminStudentEdit(query) ||
         (newStudent !== undefined && newStudent.kind !== 'roster') ||
         (query.view === 'settings' && query.settingsSection === 'qr-cards')
       }

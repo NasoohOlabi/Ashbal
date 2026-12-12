@@ -62,11 +62,15 @@ import { studentDisplayName, withNameQualifier } from './studentSearch'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { RosterGroups } from './RosterGroups'
+import {
+  readRosterGroupCatalog,
+  saveEnrollmentGroups,
+  type RosterGroup,
+} from './rosterGroupCatalog'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
 const courseDefaultPath = '/api/admin/courses/default'
-
-type Draft = { id?: string; teacherId?: string }
+const unassignedGroup = 'unassigned'
 
 type GroupMoveMember = {
   name: string
@@ -184,14 +188,12 @@ function GroupSection({
 function CourseGroups({
   ar,
   board,
-  assignmentTeachers,
   enrollments,
   disabled,
   move,
 }: {
   ar: boolean
   board: Board
-  assignmentTeachers: Board['teachers']
   enrollments: Enrollment[]
   disabled: boolean
   move: (enrollmentId: string, teacherId: Enrollment['teacherId']) => void
@@ -229,8 +231,11 @@ function CourseGroups({
     })
     groups.set(entry.teacherId, group)
   }
+  const teacherIds = new Set(
+    board.accounts.filter(({ role }) => role === 'teacher').map(({ teacherId }) => teacherId),
+  )
   const destinations = [
-    ...assignmentTeachers.map(({ teacherId, name }) => ({ teacherId, name })),
+    ...board.teachers.filter(({ teacherId }) => teacherIds.has(teacherId)),
     { teacherId: null, name: unassigned },
   ]
   const visibleGroups = [...groups].filter(
@@ -523,19 +528,12 @@ export function Courses({
   const course = courses.find((item) => item.id === query.course)
   const globalDefault = courses.find((item) => item.globalDefault)?.id ?? ''
   const { data: board, error: boardError, refresh: refreshBoard } = useAdminBoardReplica()
-  const assignmentTeachers = useMemo(() => {
-    if (!board) return []
-    const teacherIds = new Set(
-      board.accounts.filter(({ role }) => role === 'teacher').map(({ teacherId }) => teacherId),
-    )
-    return board.teachers.filter(({ teacherId }) => teacherIds.has(teacherId))
-  }, [board])
   const offline = Boolean(cached)
   const offlineRef = useRef(offline)
   useEffect(() => {
     offlineRef.current = offline
   }, [offline])
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [draftIds, setDraftIds] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -546,12 +544,44 @@ export function Courses({
     attendance: { value: Attendance }[]
   } | null>(null)
   const [selected, setSelected] = useState<Record<string, string[]>>({})
-  const [selectedBulkTeacher, setBulkTeacher] = useState('unchanged')
-  const bulkTeacher =
-    selectedBulkTeacher === 'none' ||
-    assignmentTeachers.some(({ teacherId }) => teacherId === selectedBulkTeacher)
-      ? selectedBulkTeacher
-      : 'unchanged'
+  const [bulkChoice, setBulkChoice] = useState<{ courseId: string; value: string } | null>(null)
+  const [groupDrafts, setGroupDrafts] = useState<Record<string, { groupId: string | null }>>({})
+  const [groupWritesPending, setGroupWritesPending] = useState(0)
+  const [groupCatalog, setGroupCatalog] = useState<{
+    scope: string
+    groups: RosterGroup[] | null
+  } | null>(null)
+  const [catalogAttempt, setCatalogAttempt] = useState(0)
+  const catalogCourseId =
+    query.courseView === 'students' && query.studentMode !== 'books' && !offline
+      ? course?.id
+      : undefined
+  const catalogScope = `${userId}:${catalogCourseId ?? ''}:${catalogAttempt}`
+  const [previousCatalogScope, setPreviousCatalogScope] = useState(catalogScope)
+  if (previousCatalogScope !== catalogScope) {
+    setPreviousCatalogScope(catalogScope)
+    setGroupCatalog(null)
+  }
+  const currentCatalog = groupCatalog?.scope === catalogScope ? groupCatalog : null
+  const courseGroups = currentCatalog?.groups
+  useEffect(() => {
+    if (!catalogCourseId) return
+    let active = true
+    void readRosterGroupCatalog(userId, catalogCourseId)
+      .then(({ groups }) => {
+        if (active)
+          setGroupCatalog({
+            scope: catalogScope,
+            groups: groups.filter((group) => group.courseId === catalogCourseId),
+          })
+      })
+      .catch(() => {
+        if (active) setGroupCatalog({ scope: catalogScope, groups: null })
+      })
+    return () => {
+      active = false
+    }
+  }, [catalogCourseId, catalogScope, userId])
   const [failedSaves, setFailedSaves] = useState<Record<string, () => void>>({})
   const [pendingMembership, setPendingMembership] = useState<Record<string, boolean>>({})
   const revisions = useRef(new CatalogRevisions())
@@ -564,7 +594,7 @@ export function Courses({
     return () => window.clearTimeout(timer)
   }, [saved])
   function submit(
-    path: string,
+    path: string | (() => Promise<void>),
     body: unknown,
     onSuccess?: () => void,
     saveKey?: string,
@@ -572,15 +602,25 @@ export function Courses({
       refreshOnly?: boolean
       membership?: { key: string; active: boolean }
       edit?: ReturnType<typeof catalogEdit>
+      feedback?: { start: () => void; written: () => void; settle: () => void }
     },
   ) {
-    const { refreshOnly = false, membership } = options ?? {}
+    const { refreshOnly = false, membership, feedback } = options ?? {}
     if (offline) return Promise.resolve(false)
     let edit =
       options?.edit ??
-      catalogEdit(body, path.startsWith('/api/admin/courses') ? courses : enrollments)
+      (typeof path === 'string'
+        ? catalogEdit(body, path.startsWith('/api/admin/courses') ? courses : enrollments)
+        : undefined)
     if (membership)
       setPendingMembership((current) => ({ ...current, [membership.key]: membership.active }))
+    feedback?.start()
+    let writing = Boolean(feedback)
+    const finishWrite = () => {
+      if (!writing) return
+      writing = false
+      feedback?.written()
+    }
     pendingSaves.current += 1
     setBusy(true)
     const write = writeQueue.current.then(async () => {
@@ -591,15 +631,19 @@ export function Courses({
             : `Connect to the ${courseNameEn} to save course changes.`,
         )
       if (!refreshOnly) {
-        if (!options?.edit) edit = revisions.current.advance(edit)
-        const result = await request(path, userId, body, true, edit)
-        if (
-          path === '/api/admin/enrollments/assignment' ||
-          path === '/api/admin/enrollments/materials'
-        )
-          revisions.current.acknowledge(edit, result)
-        if (path === courseDefaultPath) courseDefaultSchema.parse(result)
+        if (typeof path === 'function') await path()
+        else if (edit) {
+          if (!options?.edit) edit = revisions.current.advance(edit)
+          const result = await request(path, userId, body, true, edit)
+          if (
+            path === '/api/admin/enrollments/assignment' ||
+            path === '/api/admin/enrollments/materials'
+          )
+            revisions.current.acknowledge(edit, result)
+          if (path === courseDefaultPath) courseDefaultSchema.parse(result)
+        }
       }
+      finishWrite()
     })
     writeQueue.current = write.catch(() => undefined)
     const operation = readbackQueue.current.then(async () => {
@@ -631,8 +675,8 @@ export function Courses({
             ...current,
             [saveKey]: () =>
               void submit(path, body, onSuccess, saveKey, {
+                ...options,
                 refreshOnly: writeSucceeded,
-                membership,
                 edit,
               }),
           }))
@@ -641,6 +685,8 @@ export function Courses({
         else setError(cause instanceof Error ? cause.message : 'Save failed')
         return false
       } finally {
+        finishWrite()
+        feedback?.settle()
         if (membership)
           setPendingMembership((current) => {
             const next = { ...current }
@@ -653,6 +699,42 @@ export function Courses({
     })
     readbackQueue.current = operation.then(() => undefined)
     return operation
+  }
+  function assignCourseGroup(
+    courseId: string,
+    studentIds: string[],
+    groupId: string | null,
+    kind: 'single' | 'bulk',
+    onSuccess?: () => void,
+  ) {
+    const draft = { groupId }
+    const keys = studentIds.map((studentId) => `${courseId}:${studentId}`)
+    return submit(
+      () => saveEnrollmentGroups(userId, courseId, studentIds, groupId),
+      undefined,
+      onSuccess,
+      `course-group:${courseId}:${kind}`,
+      {
+        feedback: {
+          start: () => {
+            setGroupWritesPending((count) => count + 1)
+            setGroupDrafts((current) => ({
+              ...current,
+              ...Object.fromEntries(keys.map((key) => [key, draft])),
+            }))
+          },
+          written: () => setGroupWritesPending((count) => count - 1),
+          settle: () =>
+            setGroupDrafts((current) => {
+              const next = { ...current }
+              for (const key of keys) {
+                if (next[key] === draft) delete next[key]
+              }
+              return next
+            }),
+        },
+      },
+    )
   }
   const go = (courseView: string, courseId = query.course) =>
     setQuery({ courseView, course: courseId, q: '', group: '', student: '' }, true)
@@ -670,6 +752,8 @@ export function Courses({
   }
   const back = courseListBack(ar, { clearStudentFilters: true })
   const courseEntries = enrollments.filter((item) => item.courseId === query.course)
+  const courseEntriesByStudent = new Map(courseEntries.map((entry) => [entry.studentId, entry]))
+  const courseGroupsById = new Map(courseGroups?.map((group) => [group.id, group.name]))
   const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
   async function openExport(courseId: string) {
     setExporting(true)
@@ -730,17 +814,16 @@ export function Courses({
     },
     {
       id: 'groupName',
-      label: ar ? 'اسم المجموعة' : 'Group name',
+      label: ar ? 'مجموعة سجل الطلاب' : 'Roster group',
       value: (s) => s.groupName ?? '',
     },
     {
-      id: 'teacher',
-      label: ar ? 'المعلم' : 'Teacher',
+      id: 'courseGroup',
+      label: ar ? 'مجموعة الدورة' : 'Course group',
       value: (s) => {
-        const teacherId =
-          drafts[`${course?.id}:${s.studentId}`]?.teacherId ??
-          courseEntries.find((entry) => entry.studentId === s.studentId)?.teacherId
-        return board?.teachers.find((teacher) => teacher.teacherId === teacherId)?.name ?? ''
+        const draft = groupDrafts[`${course?.id}:${s.studentId}`]
+        const id = draft ? draft.groupId : courseEntriesByStudent.get(s.studentId)?.groupId
+        return courseGroupsById.get(id ?? '') ?? ''
       },
     },
     {
@@ -748,20 +831,14 @@ export function Courses({
       choices: ar ? ['نعم', 'لا'] : ['Yes', 'No'],
       label: ar ? 'مسجل' : 'Enrolled',
       value: (s) =>
-        courseEntries.find((entry) => entry.studentId === s.studentId)?.active
-          ? ar
-            ? 'نعم'
-            : 'Yes'
-          : ar
-            ? 'لا'
-            : 'No',
+        courseEntriesByStudent.get(s.studentId)?.active ? (ar ? 'نعم' : 'Yes') : ar ? 'لا' : 'No',
     },
     ...materials.map(({ item, label, date }) => ({
       id: item,
       label,
       choices: ar ? ['نعم', 'لا'] : ['Yes', 'No'],
       value: (s: (typeof matching)[number]) => {
-        const received = courseEntries.find((entry) => entry.studentId === s.studentId)?.[date]
+        const received = courseEntriesByStudent.get(s.studentId)?.[date]
         return received ? (ar ? 'نعم' : 'Yes') : ar ? 'لا' : 'No'
       },
     })),
@@ -781,14 +858,22 @@ export function Courses({
     if (membershipQuery.trim())
       membershipLearning.observe(membershipTable.rows.map(({ studentId }) => studentId))
   })
-  const selectedIds = selected[course?.id ?? ''] ?? []
-  const visibleIds = membershipTable.rows.flatMap((student) => {
-    const entry = courseEntries.find(
-      (item) => item.studentId === student.studentId && item.active && !item.provisional,
-    )
-    return entry ? [entry.id] : []
-  })
-  const retries = Object.values(failedSaves)
+  const canAssignGroup = (studentId: string) => {
+    const entry = courseEntriesByStudent.get(studentId)
+    return entry?.active && !entry.provisional
+  }
+  const selectedIds = (selected[course?.id ?? ''] ?? []).filter(canAssignGroup)
+  const visibleIds = membershipTable.rows.map(({ studentId }) => studentId).filter(canAssignGroup)
+  const bulkGroup = bulkChoice && bulkChoice.courseId === course?.id ? bulkChoice.value : ''
+  const bulkGroupAvailable = bulkGroup === unassignedGroup || courseGroupsById.has(bulkGroup)
+  const bulkGroupSaveKey = `course-group:${course?.id}:bulk`
+  const singleGroupSaveKey = `course-group:${course?.id}:single`
+  const retryGroupKey = failedSaves[singleGroupSaveKey] ? singleGroupSaveKey : bulkGroupSaveKey
+  const retryGroupSave = failedSaves[retryGroupKey]
+  const retries = Object.entries(failedSaves)
+    .filter(([key]) => !key.startsWith('course-group:'))
+    .map(([, retry]) => retry)
+  const noGroup = ar ? 'بلا مجموعة' : 'No group'
   const courseView = query.courseView
   const groupsList = courseView === 'groups' && query.rosterGroupView === 'list'
   const courseHeader =
@@ -1125,6 +1210,7 @@ export function Courses({
                   void refreshBoard()
                   void refreshAfterWrite()
                 }}
+                onEnrollmentChanged={refreshAfterWrite}
                 teachers={board.teacherDirectory.map(
                   ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
                     id,
@@ -1133,6 +1219,7 @@ export function Courses({
                   }),
                 )}
                 students={board.students}
+                enrollments={courseEntries}
               />
             )
           )}
@@ -1145,7 +1232,6 @@ export function Courses({
               key={course.id}
               ar={ar}
               board={board}
-              assignmentTeachers={assignmentTeachers}
               enrollments={courseEntries}
               disabled={busy || offline}
               move={(id, teacherId) =>
@@ -1224,12 +1310,60 @@ export function Courses({
                   </button>
                 </div>
               </div>
+              {catalogCourseId && !currentCatalog && (
+                <p role="status">{ar ? 'جارٍ تحميل مجموعات الدورة…' : 'Loading course groups…'}</p>
+              )}
+              {currentCatalog?.groups === null && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p role="alert">
+                    {ar ? 'تعذر تحميل مجموعات الدورة.' : 'Could not load course groups.'}
+                  </p>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setCatalogAttempt((attempt) => attempt + 1)}
+                  >
+                    {ar ? 'إعادة تحميل المجموعات' : 'Reload groups'}
+                  </button>
+                </div>
+              )}
+              {retryGroupSave && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p role="alert">
+                    {ar
+                      ? 'تعذر تأكيد حفظ مجموعة الدورة.'
+                      : 'Could not confirm the course group change.'}
+                  </p>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || offline}
+                    onClick={retryGroupSave}
+                  >
+                    {ar ? 'إعادة المحاولة' : 'Retry'}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      setFailedSaves((current) => {
+                        const next = { ...current }
+                        delete next[retryGroupKey]
+                        return next
+                      })
+                    }
+                  >
+                    {ar ? 'تجاهل رسالة الخطأ' : 'Dismiss error'}
+                  </button>
+                </div>
+              )}
               {query.studentMode === 'groups' && (
                 <div className="flex flex-wrap items-end gap-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       className="secondary"
-                      disabled={busy || !visibleIds.length}
+                      disabled={busy || !!retryGroupSave || !visibleIds.length}
                       onClick={() =>
                         setSelected((current) => ({
                           ...current,
@@ -1247,22 +1381,30 @@ export function Courses({
                     <>
                       <button
                         className="secondary"
-                        disabled={busy || !selectedIds.length}
+                        disabled={busy || !!retryGroupSave}
                         onClick={() => setSelected((current) => ({ ...current, [course.id]: [] }))}
                       >
                         {ar ? 'مسح التحديد' : 'Clear selection'}
                       </button>
-                      <label>
-                        {ar ? 'المعلم للمحدد' : 'Teacher for selected'}
+                      <label className="min-w-0 max-w-full">
+                        {ar
+                          ? 'مجموعة الدورة للطلاب المحددين'
+                          : 'Course group for selected students'}
                         <select
-                          value={bulkTeacher}
-                          onChange={(event) => setBulkTeacher(event.target.value)}
+                          className="course-student-group-select"
+                          value={bulkGroupAvailable ? bulkGroup : ''}
+                          disabled={busy || !courseGroups || !!retryGroupSave}
+                          onChange={(event) =>
+                            setBulkChoice({ courseId: course.id, value: event.target.value })
+                          }
                         >
-                          <option value="unchanged">{ar ? 'بدون تغيير' : 'Keep unchanged'}</option>
-                          <option value="none">{ar ? 'بلا معلم' : 'No teacher'}</option>
-                          {assignmentTeachers.map((teacher) => (
-                            <option key={teacher.teacherId} value={teacher.teacherId}>
-                              {teacher.name}
+                          <option value="">
+                            {ar ? 'اختر مجموعة الدورة' : 'Choose course group'}
+                          </option>
+                          <option value={unassignedGroup}>{noGroup}</option>
+                          {courseGroups?.map((group) => (
+                            <option key={group.id} value={group.id} dir="auto">
+                              {group.name}
                             </option>
                           ))}
                         </select>
@@ -1270,47 +1412,32 @@ export function Courses({
                       <button
                         className="primary"
                         disabled={
-                          busy || offline || !selectedIds.length || bulkTeacher === 'unchanged'
+                          busy ||
+                          !courseGroups ||
+                          !bulkGroupAvailable ||
+                          !!failedSaves[singleGroupSaveKey]
                         }
                         onClick={() => {
+                          const retryBulk = failedSaves[bulkGroupSaveKey]
+                          if (retryBulk) {
+                            retryBulk()
+                            return
+                          }
                           const ids = selectedIds
-                          const snapshot = drafts
-                          const draftKeys = courseEntries
-                            .filter((entry) => ids.includes(entry.id))
-                            .map((entry) => `${course.id}:${entry.studentId}`)
-                          void submit(
-                            '/api/admin/enrollments/assignment',
-                            {
-                              kind: 'group',
-                              courseId: course.id,
-                              ids,
-                              ...(bulkTeacher !== 'unchanged'
-                                ? { teacherId: bulkTeacher === 'none' ? null : bulkTeacher }
-                                : {}),
-                            },
+                          void assignCourseGroup(
+                            course.id,
+                            ids,
+                            bulkGroup === unassignedGroup ? null : bulkGroup,
+                            'bulk',
                             () => {
-                              setDrafts((current) =>
-                                Object.fromEntries(
-                                  Object.entries(current).map(([key, draft]) => {
-                                    if (!draftKeys.includes(key)) return [key, draft]
-                                    const next = { ...draft }
-                                    if (
-                                      bulkTeacher !== 'unchanged' &&
-                                      next.teacherId === snapshot[key]?.teacherId
-                                    )
-                                      delete next.teacherId
-                                    return [key, next]
-                                  }),
-                                ),
-                              )
                               setSelected((current) => ({
                                 ...current,
                                 [course.id]: (current[course.id] ?? []).filter(
                                   (id) => !ids.includes(id),
                                 ),
                               }))
+                              setBulkChoice((current) => (current === bulkChoice ? null : current))
                             },
-                            `group:${course.id}`,
                           )
                         }}
                       >
@@ -1332,35 +1459,17 @@ export function Courses({
                   <TableHeader model={membershipTable} />
                   <tbody>
                     {membershipTable.rows.map((student) => {
-                      const entry = courseEntries.find(
-                        (item) => item.studentId === student.studentId,
-                      )
+                      const entry = courseEntriesByStudent.get(student.studentId)
                       const draftKey = `${course.id}:${student.studentId}`
-                      const storedDraft = drafts[draftKey]
-                      const draft = {
-                        id: storedDraft?.id ?? entry?.id ?? '',
-                        teacherId: storedDraft?.teacherId ?? entry?.teacherId ?? '',
-                      }
-                      const clearTeacherDraft = (value: string) => {
-                        setDrafts((current) => {
-                          const stored = current[draftKey]
-                          if (!stored || stored.teacherId !== value) return current
-                          const next = { ...stored }
-                          delete next.teacherId
-                          return { ...current, [draftKey]: next }
-                        })
-                      }
+                      const groupDraft = groupDrafts[draftKey]
+                      const groupId = (groupDraft ? groupDraft.groupId : entry?.groupId) ?? ''
+                      const groupEligible = canAssignGroup(student.studentId)
                       const saveMembership = (active: boolean) => {
-                        if (!active && entry)
-                          setSelected((current) => ({
-                            ...current,
-                            [course.id]: (current[course.id] ?? []).filter((id) => id !== entry.id),
-                          }))
-                        const id = draft.id || crypto.randomUUID()
+                        const id = entry?.id ?? draftIds[draftKey] ?? crypto.randomUUID()
                         if (!entry)
-                          setDrafts((current) => ({
+                          setDraftIds((current) => ({
                             ...current,
-                            [draftKey]: { ...current[draftKey], id },
+                            [draftKey]: id,
                           }))
                         void submit(
                           entry && !entry.provisional
@@ -1372,12 +1481,17 @@ export function Courses({
                                 id,
                                 courseId: course.id,
                                 studentId: student.studentId,
-                                teacherId: draft.teacherId || null,
                                 active,
                               },
-                          entry && !entry.provisional
+                          active
                             ? undefined
-                            : () => clearTeacherDraft(draft.teacherId),
+                            : () =>
+                                setSelected((current) => ({
+                                  ...current,
+                                  [course.id]: (current[course.id] ?? []).filter(
+                                    (id) => id !== student.studentId,
+                                  ),
+                                })),
                           `membership:${draftKey}`,
                           { membership: { key: draftKey, active } },
                         )
@@ -1385,14 +1499,13 @@ export function Courses({
                       return (
                         <tr key={student.studentId}>
                           <td data-label={ar ? 'الاسم الأول' : 'First name'}>
-                            {query.studentMode === 'groups' &&
-                            entry?.active &&
-                            !entry.provisional ? (
+                            {query.studentMode === 'groups' && groupEligible ? (
                               <div className="course-student-check course-student-name">
                                 <input
                                   type="checkbox"
                                   aria-label={`${ar ? 'تحديد' : 'Select'}: ${studentDisplayName(student)}`}
-                                  checked={selectedIds.includes(entry.id)}
+                                  checked={selectedIds.includes(student.studentId)}
+                                  disabled={!!retryGroupSave}
                                   onChange={(event) => {
                                     const checked = event.target.checked
                                     if (checked) membershipLearning.select(student.studentId)
@@ -1401,8 +1514,8 @@ export function Courses({
                                       return {
                                         ...current,
                                         [course.id]: checked
-                                          ? [...ids, entry.id]
-                                          : ids.filter((id) => id !== entry.id),
+                                          ? [...new Set([...ids, student.studentId])]
+                                          : ids.filter((id) => id !== student.studentId),
                                       }
                                     })
                                   }}
@@ -1443,7 +1556,7 @@ export function Courses({
                             {withNameQualifier(student.lastName || '—', student.nameQualifier)}
                           </td>
                           {query.studentMode !== 'books' && (
-                            <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
+                            <td data-label={ar ? 'مجموعة سجل الطلاب' : 'Roster group'}>
                               <bdi className={student.groupName ? 'table-pill' : undefined}>
                                 {student.groupName || '—'}
                               </bdi>
@@ -1451,48 +1564,52 @@ export function Courses({
                           )}
                           {query.studentMode !== 'books' && (
                             <td
-                              className="course-student-teacher"
-                              data-label={ar ? 'المعلم' : 'Teacher'}
+                              className="course-student-group"
+                              data-label={ar ? 'مجموعة الدورة' : 'Course group'}
                             >
-                              <select
-                                aria-label={`${ar ? 'المعلم' : 'Teacher'}: ${studentDisplayName(student)}`}
-                                value={draft.teacherId}
-                                disabled={offline || entry?.provisional || (busy && !entry)}
-                                onChange={(event) => {
-                                  const teacherId = event.target.value
-                                  setDrafts((current) => ({
-                                    ...current,
-                                    [draftKey]: { ...current[draftKey], teacherId },
-                                  }))
-                                  if (entry && !entry.provisional)
-                                    void submit(
-                                      '/api/admin/enrollments/assignment',
-                                      {
-                                        kind: 'edit',
-                                        courseId: course.id,
-                                        id: entry.id,
-                                        teacherId: teacherId || null,
-                                      },
-                                      () => clearTeacherDraft(teacherId),
-                                      `teacher:${draftKey}`,
+                              {groupEligible && courseGroups ? (
+                                <select
+                                  className="course-student-group-select"
+                                  dir="auto"
+                                  aria-label={`${ar ? 'مجموعة الدورة' : 'Course group'}: ${studentDisplayName(student)}`}
+                                  value={groupId}
+                                  disabled={
+                                    groupWritesPending > 0 ||
+                                    !!retryGroupSave ||
+                                    pendingMembership[draftKey] !== undefined
+                                  }
+                                  onChange={(event) =>
+                                    void assignCourseGroup(
+                                      course.id,
+                                      [student.studentId],
+                                      event.target.value || null,
+                                      'single',
                                     )
-                                }}
-                              >
-                                <option value="">{ar ? 'بلا معلم' : 'No teacher'}</option>
-                                {draft.teacherId &&
-                                  !assignmentTeachers.some(
-                                    ({ teacherId }) => teacherId === draft.teacherId,
-                                  ) && (
-                                    <option value={draft.teacherId} hidden disabled>
-                                      {ar ? 'معلم غير متاح' : 'Unavailable teacher'}
+                                  }
+                                >
+                                  <option value="">{noGroup}</option>
+                                  {groupId && !courseGroupsById.has(groupId) && (
+                                    <option value={groupId} disabled>
+                                      {ar ? 'مجموعة غير متاحة' : 'Unavailable group'}
                                     </option>
                                   )}
-                                {assignmentTeachers.map((teacher) => (
-                                  <option key={teacher.teacherId} value={teacher.teacherId}>
-                                    {teacher.name}
-                                  </option>
-                                ))}
-                              </select>
+                                  {courseGroups.map((group) => (
+                                    <option key={group.id} value={group.id} dir="auto">
+                                      {group.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <bdi>
+                                  {courseGroupsById.get(groupId) ??
+                                    entry?.groupName ??
+                                    (!entry?.active
+                                      ? ar
+                                        ? 'سجّل الطالب أولاً'
+                                        : 'Enroll first'
+                                      : '—')}
+                                </bdi>
+                              )}
                             </td>
                           )}
                           <td data-label={ar ? 'مسجل' : 'Enrolled'}>

@@ -93,10 +93,11 @@ for (const language of ['en', 'ar']) {
       { id: courseId, name: 'Course A', open: true },
       { id: otherCourseId, name: 'Course B', open: false },
     ]
-    const { students } = await mockSyntheticNotebook(page, {
+    const { students, enrollments } = await mockSyntheticNotebook(page, {
       courses,
       names: ['Synthetic Student'],
     })
+    enrollments[0].groupId = groupId
     const [student] = students
     await page.route('**/api/admin', (route) =>
       route.fulfill({
@@ -132,11 +133,9 @@ for (const language of ['en', 'ar']) {
         courseName: 'Course B',
       },
     ]
-    let transferOpen = false
     await page.route(/\/api\/groups(?:\?.*)?$/, (route) => {
       const scope = new URL(route.request().url()).searchParams.get('courseId')
-      if (scope === null) expect(transferOpen).toBe(true)
-      else expect(scope).toBe(courseId)
+      if (scope !== null) expect(scope).toBe(courseId)
       return route.fulfill({ json: { groups, courses } })
     })
     await page.route('**/api/groups/save', (route) => {
@@ -153,15 +152,23 @@ for (const language of ['en', 'ar']) {
       ]
       return route.fulfill({ json: { ok: true } })
     })
+    let permanentMove = false
     await page.route('**/api/groups/transfer', (route) => {
       expect(route.request().postDataJSON()).toEqual({
         studentId: student.studentId,
         groupId: otherGroupId,
       })
-      groups = groups.map((group) => ({
-        ...group,
-        studentIds: group.id === otherGroupId ? [student.studentId] : [],
-      }))
+      permanentMove = true
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.route('**/api/groups/enrollments', (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        courseId,
+        studentIds: [student.studentId],
+        groupId: null,
+      })
+      enrollments[0].groupId = null
+      groups = groups.map((group) => ({ ...group, studentIds: [] }))
       return route.fulfill({ json: { ok: true } })
     })
     await page.route('**/api/groups/remove', (route) => {
@@ -203,20 +210,36 @@ for (const language of ['en', 'ar']) {
     const save = page.getByRole('button', { name: label('Save', 'حفظ'), exact: true })
     await save.click()
     await expect(page.getByRole('heading', { name: 'Renamed Group', exact: true })).toBeVisible()
-    transferOpen = true
     await page.getByRole('button', { name: label('Move student', 'نقل طالب'), exact: true }).click()
     await page
-      .getByRole('textbox', { name: label('Find a student', 'ابحث عن طالب'), exact: true })
+      .getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب'), exact: true })
       .fill('Synthetic')
     await page
       .getByRole('combobox', { name: label('Student', 'الطالب'), exact: true })
       .selectOption(student.studentId)
-    await page
-      .getByRole('combobox', { name: label('Destination group', 'المجموعة الجديدة'), exact: true })
-      .selectOption(otherGroupId)
+    const destination = page.getByRole('combobox', {
+      name: label('Destination group', 'المجموعة الجديدة'),
+      exact: true,
+    })
+    await expect(destination.locator(`option[value="${otherGroupId}"]`)).toHaveCount(0)
+    await destination.selectOption('unassigned')
     await save.click()
     await expect(page.getByRole('heading', { name: 'Renamed Group', exact: true })).toBeVisible()
-    transferOpen = false
+    expect(enrollments[0].groupId).toBeNull()
+    await page.getByRole('button', { name: label('Move student', 'نقل طالب'), exact: true }).click()
+    const scope = page.getByRole('combobox', { name: label('Assignment', 'التعيين'), exact: true })
+    await scope.selectOption('roster')
+    await expect(scope).toHaveValue('roster')
+    await page
+      .getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
+      .fill('Synthetic')
+    await page
+      .getByRole('combobox', { name: label('Student', 'الطالب'), exact: true })
+      .selectOption(student.studentId)
+    await destination.selectOption(otherGroupId)
+    await save.click()
+    await expect.poll(() => permanentMove).toBe(true)
+    await expect(page.getByRole('heading', { name: 'Renamed Group', exact: true })).toBeVisible()
     await page
       .getByRole('button', { name: label('Remove group', 'حذف المجموعة'), exact: true })
       .click()

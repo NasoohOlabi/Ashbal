@@ -146,7 +146,7 @@
     ]
   },
   {
-    "reason": "The cached membership list retains current enrollment and teacher assignments. Its write controls require a connection. The benchmark applies the local-first expectation to each write.",
+    "reason": "The cached membership list retains current enrollment and course groups. Its write controls require a connection. The benchmark applies the local-first expectation to each write.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
       "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
@@ -154,12 +154,14 @@
     "benchmark": [
       "course-enroll",
       "course-withdraw",
-      "course-teacher-assignment",
+      "course-group-assignment",
       "folder-receipt",
       "juz-receipt"
     ],
     "cases": [
-      "courses.spec.ts :: course assignment sends a second edit while readback is slow",
+      "courses.spec.ts :: course groups on student pages in en",
+      "courses.spec.ts :: course groups on student pages in ar",
+      "courses.spec.ts :: course group accepts a second edit during slow readback",
       "courses.spec.ts :: course enrollment and same-day attendance stay separate",
       "courses.spec.ts :: course management updates an existing enrollment for an inactive roster student",
       "courses.spec.ts :: membership switch shows pending changes and retries safely",
@@ -187,7 +189,6 @@
       "courses.spec.ts :: course group move modal cancels and retries one enrollment assignment",
       "courses.spec.ts :: course groups accept a student drag onto a collapsed group",
       "courses.spec.ts :: course drag scrolls to a populated teacher below the phone viewport",
-      "courses.spec.ts :: course teacher pickers offer only the Teacher role for same-name accounts",
       "courses.spec.ts :: course roster modes focus the table and save a group across searches"
     ]
   },
@@ -261,7 +262,7 @@
       "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
     ],
-    "benchmark": ["course-group-list", "course-teacher-assignment"],
+    "benchmark": ["course-group-list", "course-group-assignment"],
     "cases": [
       "grouped-roster.spec.ts :: administrator sees scoped roster groups",
       "grouped-roster.spec.ts :: teacher sees scoped roster groups"
@@ -499,7 +500,7 @@
     ],
     "cases": [
       "roles.spec.ts :: Settings Teachers lists imported instructors and distinguishes approved access",
-      "roles.spec.ts :: administrator assigns roles and creates an assigned student",
+      "roles.spec.ts :: administrator assigns roles and manages student profiles",
       "roles.spec.ts :: roles and access are editable from the roster in en",
       "roles.spec.ts :: roles and access are editable from the roster in ar",
       "roster-crud.spec.ts :: students require approval to delete or purge and can be restored (en)",

@@ -12,6 +12,9 @@ pub(crate) const TELEGRAM_STATUS: &str = "/mcp/teacher-memorization";
 // Course Points starts at 10 per page. Its editable factors apply only to that view and export.
 const DEFAULT_POINTS_PER_PAGE: u32 = 10;
 
+#[cfg(test)]
+mod groups_tests;
+
 fn uuid<'a>(v: &'a Value, key: &str) -> Result<&'a str, Error> {
     v.get(key)
         .and_then(Value::as_str)
@@ -138,18 +141,24 @@ pub(crate) async fn groups(
     course: Option<&str>,
 ) -> Result<Value, Error> {
     let teacher = (!grant.all_students()).then_some(grant.id());
+    let members = if course.is_some() {
+        "LEFT JOIN course_enrollments e ON e.course_id = g.course_id AND e.group_id = g.id AND e.active
+         LEFT JOIN students s ON s.id = e.student_id AND s.deleted_at IS NULL"
+    } else {
+        "LEFT JOIN students s ON s.group_id = g.id"
+    };
     let rows = tx
         .query(
-            "SELECT g.id::text, g.name, g.teacher_id::text, t.name,
+            &format!("SELECT g.id::text, g.name, g.teacher_id::text, t.name,
                 COALESCE(array_agg(s.id::text ORDER BY s.name, s.id)
                     FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[]), g.course_id::text, c.name
          FROM groups g JOIN courses c ON c.id=g.course_id LEFT JOIN teachers t ON t.id = g.teacher_id
-         LEFT JOIN students s ON s.group_id = g.id
+         {members}
            AND ($2::text IS NULL OR (s.active AND s.teacher_id = $2::text::uuid))
          WHERE ($1::text IS NULL OR g.course_id = $1::text::uuid)
          GROUP BY g.id, t.name, c.name
          HAVING $2::text IS NULL OR count(s.id) > 0
-         ORDER BY c.name, g.name, g.id",
+         ORDER BY c.name, g.name, g.id"),
             &[&course, &teacher],
         )
         .await?;
@@ -183,22 +192,7 @@ pub(crate) async fn groups(
             .into_iter()
             .collect()
     };
-    let mut result = json!({ "groups": groups, "courses": courses });
-    if let Some(course) = course {
-        let other_course_students: Vec<_> = tx
-            .query(
-                "SELECT s.id::text FROM students s JOIN groups g ON g.id=s.group_id
-                 WHERE g.course_id <> $1::text::uuid
-                   AND ($2::text IS NULL OR (s.active AND s.teacher_id=$2::text::uuid))",
-                &[&course, &teacher],
-            )
-            .await?
-            .iter()
-            .map(|row| row.get::<_, String>(0))
-            .collect();
-        result["otherCourseStudentIds"] = json!(other_course_students);
-    }
-    Ok(result)
+    Ok(json!({ "groups": groups, "courses": courses }))
 }
 pub(crate) async fn group_write(
     tx: &Transaction<'_>,
@@ -210,7 +204,26 @@ pub(crate) async fn group_write(
         &[],
     )
     .await?;
-    if path.ends_with("/save") {
+    if path == "/api/groups/enrollments" {
+        strict(v, &["courseId", "studentIds", "groupId"])?;
+        let course = uuid(v, "courseId")?;
+        let group = optional_uuid(v, "groupId")?;
+        let mut students = v["studentIds"]
+            .as_array()
+            .filter(|ids| !ids.is_empty())
+            .ok_or(Error::Invalid)?
+            .iter()
+            .map(|id| {
+                id.as_str()
+                    .filter(|id| valid_uuid(id))
+                    .map(str::to_ascii_lowercase)
+                    .ok_or(Error::Invalid)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        students.sort_unstable();
+        students.dedup();
+        assign_enrollment_group(tx, course, &students, group).await?;
+    } else if path.ends_with("/save") {
         strict(v, &["id", "name", "teacherId", "courseId"])?;
         let id = uuid(v, "id")?;
         let teacher = optional_uuid(v, "teacherId")?;
@@ -249,7 +262,14 @@ pub(crate) async fn group_write(
         {
             return Err(Error::Invalid);
         }
-        tx.execute("INSERT INTO groups(id,name,teacher_id,course_id) VALUES($1::text::uuid,$2,$3::text::uuid,$4::text::uuid) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,teacher_id=EXCLUDED.teacher_id,course_id=EXCLUDED.course_id", &[&id,&name,&teacher,&course]).await?;
+        if tx.execute(
+            "INSERT INTO groups(id,name,teacher_id,course_id) VALUES($1::text::uuid,$2,$3::text::uuid,$4::text::uuid)
+             ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,teacher_id=EXCLUDED.teacher_id
+             WHERE groups.course_id=EXCLUDED.course_id",
+            &[&id,&name,&teacher,&course],
+        ).await? == 0 {
+            return Err(Error::Conflict);
+        }
         tx.query_one("SELECT pg_notify('wartaq_workspace_changed', '')", &[])
             .await?;
     } else if path.ends_with("/remove") {
@@ -262,22 +282,21 @@ pub(crate) async fn group_write(
         .await?;
         tx.execute("DELETE FROM groups WHERE id=$1::text::uuid", &[&id])
             .await?;
+    } else if v.get("courseId").is_some() {
+        strict(v, &["studentId", "groupId", "courseId"])?;
+        let course = uuid(v, "courseId")?;
+        let student = uuid(v, "studentId")?.to_ascii_lowercase();
+        let group = optional_uuid(v, "groupId")?;
+        assign_enrollment_group(tx, course, &[student], group).await?;
     } else {
-        let course = if v.get("courseId").is_some() {
-            strict(v, &["studentId", "groupId", "courseId"])?;
-            Some(uuid(v, "courseId")?)
-        } else {
-            strict(v, &["studentId", "groupId"])?;
-            None
-        };
+        strict(v, &["studentId", "groupId"])?;
         let student = uuid(v, "studentId")?;
         let group = optional_uuid(v, "groupId")?;
         if let Some(g) = group {
             if tx
                 .query_opt(
-                    "SELECT id FROM groups WHERE id=$1::text::uuid
-                     AND ($2::text IS NULL OR course_id=$2::text::uuid) FOR SHARE",
-                    &[&g, &course],
+                    "SELECT id FROM groups WHERE id=$1::text::uuid FOR SHARE",
+                    &[&g],
                 )
                 .await?
                 .is_none()
@@ -287,11 +306,8 @@ pub(crate) async fn group_write(
         }
         if tx
             .execute(
-                "UPDATE students SET group_id=$2::text::uuid WHERE id=$1::text::uuid
-                 AND ($3::text IS NULL OR group_id IS NULL OR group_id IN (
-                     SELECT id FROM groups WHERE course_id=$3::text::uuid
-                 ))",
-                &[&student, &group, &course],
+                "UPDATE students SET group_id=$2::text::uuid WHERE id=$1::text::uuid",
+                &[&student, &group],
             )
             .await?
             == 0
@@ -300,6 +316,44 @@ pub(crate) async fn group_write(
         }
     }
     Ok(json!({"ok":true}))
+}
+
+async fn assign_enrollment_group(
+    tx: &Transaction<'_>,
+    course: &str,
+    students: &[String],
+    group: Option<&str>,
+) -> Result<(), Error> {
+    if let Some(group) = group
+        && tx
+            .query_opt(
+                "SELECT id FROM groups WHERE id=$1::text::uuid AND course_id=$2::text::uuid FOR KEY SHARE",
+                &[&group, &course],
+            )
+            .await?
+            .is_none()
+    {
+        return Err(Error::Invalid);
+    }
+    let matched: i64 = tx
+        .query_one(
+            "WITH members AS (
+                SELECT e.id FROM course_enrollments e JOIN students s ON s.id=e.student_id
+                WHERE e.course_id=$1::text::uuid AND e.student_id=ANY(SELECT unnest($2::text[])::uuid)
+                  AND e.active AND s.deleted_at IS NULL
+                ORDER BY e.id FOR NO KEY UPDATE OF e
+             ), saved AS (
+                UPDATE course_enrollments e SET group_id=$3::text::uuid FROM members m
+                WHERE e.id=m.id AND e.group_id IS DISTINCT FROM $3::text::uuid
+             ) SELECT count(*) FROM members",
+            &[&course, &students, &group],
+        )
+        .await?
+        .get(0);
+    if matched != students.len() as i64 {
+        return Err(Error::Conflict);
+    }
+    Ok(())
 }
 pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Result<Value, Error> {
     let params: Vec<_> = url::form_urlencoded::parse(query.as_bytes()).collect();

@@ -29,7 +29,6 @@ export function GroupedRoster({
   ar: boolean
 }) {
   const [groups, setGroups] = useState<RosterGroup[]>([])
-  const [otherCourseStudentIds, setOtherCourseStudentIds] = useState<string[]>([])
   const [error, setError] = useState(false)
   const [moveError, setMoveError] = useState(false)
   const [refreshError, setRefreshError] = useState(false)
@@ -40,7 +39,6 @@ export function GroupedRoster({
   const load = useCallback(async () => {
     const data = await readRosterGroupCatalog(userId, courseId)
     setGroups(data.groups.filter((group) => group.courseId === courseId))
-    setOtherCourseStudentIds(data.otherCourseStudentIds)
     setError(false)
   }, [courseId, userId])
   useEffect(() => {
@@ -111,14 +109,7 @@ export function GroupedRoster({
     {
       id: '',
       name: ar ? 'غير معين' : 'Unassigned',
-      rows: rows.filter(
-        (row) => !assigned.has(row.studentId) && !otherCourseStudentIds.includes(row.studentId),
-      ),
-    },
-    {
-      id: 'other',
-      name: ar ? 'مجموعة في دورة أخرى' : 'Grouped in another course',
-      rows: rows.filter((row) => otherCourseStudentIds.includes(row.studentId)),
+      rows: rows.filter((row) => !assigned.has(row.studentId)),
     },
   ]
   return (
@@ -172,9 +163,7 @@ export function GroupedRoster({
               </summary>
               {renderTable(
                 section.rows,
-                administrator && section.id !== 'other' && groups.length > 0
-                  ? setStudent
-                  : undefined,
+                administrator && groups.length > 0 ? setStudent : undefined,
                 disabled || busy,
               )}
             </details>
@@ -202,11 +191,7 @@ export function GroupedRoster({
           )}
           <div className="course-group-destinations">
             {sections
-              .filter(
-                (section) =>
-                  section.id !== 'other' &&
-                  !section.rows.some((row) => row.studentId === student.studentId),
-              )
+              .filter((section) => !section.rows.some((row) => row.studentId === student.studentId))
               .map((section) => (
                 <button
                   key={section.id || 'unassigned'}

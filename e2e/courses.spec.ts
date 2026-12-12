@@ -1,10 +1,11 @@
 import { openCourseSettings } from './courseSettings'
+import { verifyCourseGroups } from './courseGroupJourney'
 import { clickRecordAction, recordActions } from './recordActions'
 import { clickAccountAction } from './profileActions'
 import { expectMobileBack } from './headerLayout'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
-import type { input } from 'zod'
+import { z, type input } from 'zod'
 import {
   applyGradeChanges,
   gradeChangesConflict,
@@ -24,6 +25,9 @@ import {
 } from '../shared/neon'
 
 test.use({ trace: 'off' })
+for (const language of ['en', 'ar'] as const)
+  test(`course groups on student pages in ${language}`, async ({ page }, info) =>
+    verifyCourseGroups(page, info, language))
 const teacherId = '10000000-0000-4000-8000-000000000001'
 const otherAdminId = '10000000-0000-4000-8000-000000000003'
 const studentId = '20000000-0000-4000-8000-000000000001'
@@ -32,6 +36,13 @@ const courseA = '30000000-0000-4000-8000-000000000001'
 const courseB = '30000000-0000-4000-8000-000000000002'
 const enrollA = '40000000-0000-4000-8000-000000000001'
 const enrollB = '40000000-0000-4000-8000-000000000002'
+const groupA = '50000000-0000-4000-8000-000000000001'
+const groupB = '50000000-0000-4000-8000-000000000002'
+const groupChange = z.strictObject({
+  courseId: z.uuid(),
+  studentIds: z.array(z.uuid()).min(1),
+  groupId: z.uuid().nullable(),
+})
 
 async function selectCourse(page: Page, name: string) {
   await page.locator('.workspace-course-switcher summary').click()
@@ -209,6 +220,7 @@ async function setupCourses(page: Page, initialRevision?: string) {
   const events: LedgerEvent[] = []
   const attemptedCourseIds: string[] = []
   const assignments: EnrollmentAssignment[] = []
+  const groupChanges: z.infer<typeof groupChange>[] = []
   let assignmentGate: Promise<void> | undefined
   let holdNotebook: (() => Promise<void>) | undefined
   let failAssignment = false
@@ -273,7 +285,39 @@ async function setupCourses(page: Page, initialRevision?: string) {
       return route.fulfill({ json: { saved: true } })
     }
     if (path === '/api/admin') return route.fulfill({ json: board })
-    if (path === '/api/groups') return route.fulfill({ json: { groups: [] } })
+    if (path === '/api/groups') {
+      const scope = new URL(route.request().url()).searchParams.get('courseId')
+      const groups = [groupA, groupB].map((id, index) => ({
+        id,
+        name: index ? 'Orchard' : 'Meadow',
+        courseId: index ? courseB : courseA,
+        courseName: index ? 'Course B' : 'Course A',
+        teacherId: null,
+        teacherName: null,
+        studentIds: enrollments.filter((e) => e.active && e.groupId === id).map((e) => e.studentId),
+      }))
+      return route.fulfill({
+        json: { groups: groups.filter((g) => !scope || g.courseId === scope) },
+      })
+    }
+    if (path === '/api/groups/enrollments') {
+      const body = groupChange.parse(route.request().postDataJSON())
+      groupChanges.push(body)
+      const gate = assignmentGate
+      assignmentGate = undefined
+      if (gate) await gate
+      if (failAssignment) {
+        failAssignment = false
+        return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+      }
+      const members = enrollments.filter(
+        (e) => e.active && e.courseId === body.courseId && body.studentIds.includes(e.studentId),
+      )
+      expect(members).toHaveLength(body.studentIds.length)
+      if (body.groupId) expect(body.groupId).toBe(body.courseId === courseA ? groupA : groupB)
+      for (const member of members) member.groupId = body.groupId
+      return route.fulfill({ json: { ok: true } })
+    }
     if (path === '/api/admin/enrollments/assignment') {
       const body = enrollmentAssignmentSchema.parse(route.request().postDataJSON())
       expect(body).not.toHaveProperty('level')
@@ -452,6 +496,7 @@ async function setupCourses(page: Page, initialRevision?: string) {
     attemptedCourseIds,
     savedToast,
     assignments,
+    groupChanges,
     failNextAssignment: () => {
       failAssignment = true
     },
@@ -784,27 +829,26 @@ test('student profiles explain missing enrollment and open general information',
   expect(events).toHaveLength(1)
 })
 
-test('course assignment sends a second edit while readback is slow', async ({ page }) => {
-  const { assignments, holdNextNotebook, savedToast } = await setupCourses(page, '41')
+test('course group accepts a second edit during slow readback', async ({ page }) => {
+  const { groupChanges, holdNextNotebook, savedToast } = await setupCourses(page, '41')
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
-  const teacher = page.getByLabel('Teacher: Synthetic Student')
-  await expect(teacher).toHaveValue('')
+  const group = page.getByLabel('Course group: Synthetic Student')
+  await expect(group).toHaveValue('')
 
   const readback = holdNextNotebook()
   try {
-    await teacher.selectOption(teacherId)
+    await group.selectOption(groupA)
     await readback.captured
-    const response = page.waitForResponse('**/api/admin/enrollments/assignment', { timeout: 3_000 })
-    await teacher.selectOption('')
-    expect((await response).ok()).toBe(true)
-    expect(assignments.map((assignment) => assignment.teacherId)).toEqual([teacherId, null])
+    await expect(group).toHaveValue(groupA)
+    await group.selectOption('')
+    await expect.poll(() => groupChanges.map((change) => change.groupId)).toEqual([groupA, null])
   } finally {
     readback.release()
   }
 
   await expect(savedToast).toBeVisible()
   await page.reload()
-  await expect(teacher).toHaveValue('')
+  await expect(group).toHaveValue('')
 })
 
 test('mobile course subpages put All courses in the app bar', async ({ page }, testInfo) => {
@@ -1248,14 +1292,14 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Synthetic')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('New')
   await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
-  await newRow.getByLabel('Teacher: New Student').selectOption(teacherId)
+  await expect(newRow.getByLabel('Teacher: New Student')).toHaveCount(0)
   const membershipHeading = page.getByRole('heading', { name: /Manage students/ })
   const headingTop = () =>
     membershipHeading.evaluate((heading) => heading.getBoundingClientRect().top + window.scrollY)
   const beforeSave = await headingTop()
   await newRow.getByRole('switch').click()
   await expect.poll(() => enrollments.length).toBe(3)
-  expect(enrollments[2].teacherId).toBe(teacherId)
+  expect(enrollments[2].teacherId).toBeUndefined()
   await expect(savedToast).toHaveText('Saved')
   await expect(savedToast).toHaveCSS('position', 'fixed')
   expect(await headingTop()).toBeCloseTo(beforeSave)
@@ -1335,7 +1379,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.getByLabel('WhatsApp number').fill('+963 123')
   await page.getByLabel('Location').fill('Area')
   await page.getByLabel('Birth year').fill('2000')
-  await page.getByLabel('Teacher').selectOption(teacherId)
+  await expect(page.getByLabel('Teacher', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save student' }).click()
   await expect(page.getByRole('heading', { name: /Manage students/ })).toBeVisible()
   await expect.poll(() => enrollments.length).toBe(4)
@@ -1394,8 +1438,8 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   })
   const syntheticRow = page.getByRole('row').filter({ hasText: 'Synthetic' })
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
-  await page.getByLabel('Teacher: Synthetic Student').selectOption(teacherId)
-  await expect.poll(() => enrollments[0].teacherId).toBe(teacherId)
+  await page.getByLabel('Course group: Synthetic Student').selectOption(groupA)
+  await expect.poll(() => enrollments[0].groupId).toBe(groupA)
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course B' }), 'Manage students')
   await expect(page.getByLabel('Folder received: Synthetic Student')).not.toBeChecked()
@@ -1403,7 +1447,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
   await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
-  await expect(page.getByLabel('Teacher: Synthetic Student')).toHaveValue(teacherId)
+  await expect(page.getByLabel('Course group: Synthetic Student')).toHaveValue(groupA)
 })
 
 test('course management updates an existing enrollment for an inactive roster student', async ({
@@ -1453,7 +1497,7 @@ test('course group move modal cancels and retries one enrollment assignment', as
     await setupCourses(page)
   const destinationId = '10000000-0000-4000-8000-000000000004'
   addTeacher({ teacherId: destinationId, name: 'Destination Teacher', active: false })
-  board.teachers.push({ teacherId: otherAdminId, name: 'Other Admin', active: false })
+  board.teachers.push({ teacherId: otherAdminId, name: 'Destination Teacher', active: false })
   students[0].active = false
   board.students[0].active = false
   Object.assign(enrollments[0], {
@@ -1535,12 +1579,12 @@ test('course group move modal cancels and retries one enrollment assignment', as
 
   await move.press('Enter')
   await expect(dialog).toBeVisible()
+  await expect(chooseTeacher).toHaveCount(1)
   await expect(chooseTeacher).toBeVisible()
   await expect(
     dialog.getByRole('button', { name: ar ? 'غير معيّن' : 'Unassigned', exact: true }),
   ).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0)
-  await expect(dialog.getByRole('button', { name: 'Other Admin', exact: true })).toHaveCount(0)
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
@@ -1725,9 +1769,20 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: py }] })
     await expect(overlay).toBeVisible()
   }
+  // Edge scrolling can continue after the header first becomes visible.
+  let previousY = offscreen.y
   await expect
-    .poll(async () => (await target.boundingBox())?.y, { timeout: 6000 })
-    .toBeLessThan(735)
+    .poll(
+      async () => {
+        const current = await target.boundingBox()
+        if (!current) return false
+        const settled = current.y === previousY && current.y < 735
+        previousY = current.y
+        return settled
+      },
+      { timeout: 6000, intervals: [100] },
+    )
+    .toBe(true)
   const box = await target.boundingBox()
   if (!box) throw new Error('Missing scrolled drop target')
   await touch.send('Input.dispatchTouchEvent', {
@@ -1743,42 +1798,10 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
   await touch.detach()
 })
 
-test('course teacher pickers offer only the Teacher role for same-name accounts', async ({
-  page,
-}) => {
-  const { board, enrollments, assignments } = await setupCourses(page)
-  const adminTeacherId = board.accounts[1].teacherId
-  const name = 'Same Name'
-  board.teachers = [
-    { teacherId: adminTeacherId, name, active: false },
-    { teacherId, name, active: true },
-  ]
-  Object.assign(enrollments[0], { teacherId: adminTeacherId, teacherName: name })
-
-  await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}&q=Synthetic`)
-  const teacher = page.getByLabel('Teacher: Synthetic Student')
-  const choices = (select: Locator) => select.locator('option').filter({ hasText: /^Same Name$/ })
-  await expect(choices(teacher)).toHaveCount(1)
-  await expect(choices(teacher)).toHaveAttribute('value', teacherId)
-  await expect(teacher.locator('option:checked')).toHaveText('Unavailable teacher')
-  expect(assignments).toHaveLength(0)
-
-  await page.getByLabel('Student view').selectOption('groups')
-  await page.getByRole('checkbox', { name: 'Select: Synthetic Student' }).check()
-  const bulk = page.getByLabel('Teacher for selected')
-  await expect(choices(bulk)).toHaveCount(1)
-  await expect(choices(bulk)).toHaveAttribute('value', teacherId)
-
-  await teacher.selectOption({ label: name })
-  await expect.poll(() => enrollments[0].teacherId).toBe(teacherId)
-  await page.reload()
-  await expect(teacher).toHaveValue(teacherId)
-})
-
 test('course roster modes focus the table and save a group across searches', async ({
   page,
 }, testInfo) => {
-  const { board, enrollments, assignments, failNextAssignment, holdNextAssignment, savedToast } =
+  const { board, enrollments, groupChanges, failNextAssignment, holdNextAssignment, savedToast } =
     await setupCourses(page)
   const secondId = '40000000-0000-4000-8000-000000000003'
   enrollments.push({
@@ -1792,18 +1815,18 @@ test('course roster modes focus the table and save a group across searches', asy
   const view = page.getByRole('combobox', { name: 'Student view' })
   const level = page.getByRole('row').filter({ hasText: 'Synthetic' }).locator('td').nth(2)
   const receipt = page.getByLabel('Folder received: Synthetic Student')
-  const teachers = page.getByRole('combobox', { name: 'Teacher for selected' })
+  const groups = page.getByRole('combobox', { name: 'Course group for selected students' })
   const apply = page.getByRole('button', { name: 'Apply to selected' })
   const search = page.getByRole('searchbox', { name: 'Find a student' })
 
   await expect(view).toHaveValue('all')
   await expect(level).toHaveText('Assigned group')
-  await expect(page.locator('th').filter({ hasText: /^Group name$/ })).toHaveCount(1)
+  await expect(page.locator('th').filter({ hasText: /^Roster group$/ })).toHaveCount(1)
   await expect(page.locator('th').filter({ hasText: /^Roster level$/ })).toHaveCount(0)
   await expect(page.getByLabel('Course level: Synthetic Student')).toHaveCount(0)
   await expect(page.getByRole('columnheader', { name: 'Actions' })).toHaveCount(0)
   await view.selectOption('books')
-  await expect(page.locator('th').filter({ hasText: /^Group name$/ })).toHaveCount(0)
+  await expect(page.locator('th').filter({ hasText: /^Roster group$/ })).toHaveCount(0)
   await receipt.click()
   await expect(savedToast).toHaveText('Saved')
   await page.reload()
@@ -1821,18 +1844,17 @@ test('course roster modes focus the table and save a group across searches', asy
   await page.getByRole('button', { name: 'Select visible' }).click()
   await expect(page.getByText('Selected: 2', { exact: true })).toBeVisible()
   await expect(apply).toBeDisabled()
-  await teachers.selectOption({ label: 'Admin' })
+  await groups.selectOption({ label: 'Meadow' })
   failNextAssignment()
   await apply.click()
   await expect(page.getByRole('alert')).toBeVisible()
   expect(enrollments.map((entry) => entry.teacherId)).toEqual([null, null, null])
   await apply.click()
   await expect(savedToast).toHaveText('Saved')
-  expect(assignments.at(-1)).toMatchObject({
-    kind: 'group',
+  expect(groupChanges.at(-1)).toMatchObject({
     courseId: courseA,
-    ids: expect.arrayContaining([enrollA, secondId]),
-    teacherId,
+    studentIds: expect.arrayContaining([studentId, secondStudentId]),
+    groupId: groupA,
   })
   expect(enrollments.map((entry) => entry.level)).toEqual(['', 'Advanced', 'Individual B'])
 
@@ -1841,7 +1863,7 @@ test('course roster modes focus the table and save a group across searches', asy
   await expect(view).toHaveValue('groups')
   await expect(level).toHaveText('Assigned group')
   expect(enrollments[0]).toMatchObject({
-    teacherId,
+    groupId: groupA,
     practical: 0,
     theory: 92,
     notes: 'Private feedback',
@@ -1850,26 +1872,28 @@ test('course roster modes focus the table and save a group across searches', asy
   })
   expect(enrollments[1]).toMatchObject({ level: 'Advanced', teacherId: null })
 
-  const teacher = page.getByLabel('Teacher: Synthetic Student')
+  const group = page.getByLabel('Course group: Synthetic Student')
   failNextAssignment()
-  await teacher.selectOption('')
+  await group.selectOption('')
   await expect(page.getByRole('alert')).toBeVisible()
-  expect(enrollments[0].teacherId).toBe(teacherId)
+  expect(enrollments[0].groupId).toBe(groupA)
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
-  await expect.poll(() => enrollments[0].teacherId).toBeNull()
+  await expect.poll(() => enrollments[0].groupId).toBeNull()
 
   const release = holdNextAssignment()
   try {
-    await teacher.selectOption(teacherId)
-    await expect.poll(() => assignments.at(-1)?.teacherId).toBe(teacherId)
-    await teacher.selectOption('')
+    await group.selectOption(groupA)
+    await expect.poll(() => groupChanges.at(-1)?.groupId).toBe(groupA)
+    await expect(group).toBeDisabled()
   } finally {
     release()
   }
-  await expect.poll(() => assignments.at(-1)?.teacherId).toBeNull()
+  await expect(group).toHaveValue(groupA)
+  await group.selectOption('')
+  await expect.poll(() => groupChanges.at(-1)?.groupId).toBeNull()
   await expect(savedToast).toHaveText('Saved')
   await page.reload()
-  await expect(teacher).toHaveValue('')
+  await expect(group).toHaveValue('')
   await expect(level).toHaveText('Assigned group')
 
   Object.assign(board.students[1], {

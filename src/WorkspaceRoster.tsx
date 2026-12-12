@@ -107,6 +107,17 @@ export function RosterView({
   const exportTrigger = useRef<HTMLButtonElement>(null)
   const [exportErrorCourse, setExportErrorCourse] = useState<string | null>(null)
   const attendanceCounts = useMemo(() => countAttendance(attendance), [attendance])
+  const movableStudents = useMemo(
+    () =>
+      new Set(
+        allEnrollments
+          .filter(
+            (entry) => entry.courseId === selectedCourse?.id && entry.active && !entry.provisional,
+          )
+          .map((entry) => entry.studentId),
+      ),
+    [allEnrollments, selectedCourse?.id],
+  )
   const learning = useStudentSearchLearning(
     searchScope,
     searchReady && query.rosterView !== 'groups' ? query.q : '',
@@ -350,7 +361,7 @@ export function RosterView({
                       {showStatus && (
                         <RosterStudentStatus active={student.active} ar={ar} compact />
                       )}
-                      {move && (
+                      {move && movableStudents.has(student.studentId) && (
                         <button
                           type="button"
                           className="icon-button"

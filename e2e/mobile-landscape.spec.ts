@@ -12,6 +12,7 @@ import { expectSeparateProfileForms, syntheticInvitation } from './inviteRecipie
 import { verifyCourseInvitation } from './inviteCourseJourney'
 import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyStudentContacts } from './studentContactJourney'
+import { verifyCourseGroups } from './courseGroupJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
@@ -34,14 +35,17 @@ async function touchTarget(control: Locator, minimum = 44) {
 }
 
 for (const language of ['en', 'ar'] as const) {
+  test(
+    `course groups on student pages in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, info) => verifyCourseGroups(page, info, language),
+  )
   const ar = language === 'ar'
   test(
-    `course teacher selector distinguishes same-name accounts in ${language}`,
+    `course teacher move dialog distinguishes same-name accounts in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
-      const { students, enrollments } = await mockSyntheticNotebook(page, {
-        names: ['Sample Student'],
-      })
+      const { students } = await mockSyntheticNotebook(page, { names: ['Sample Student'] })
       const name = ar ? 'معلم تجريبي' : 'Sample Teacher'
       const accounts = (['administrator', 'teacher'] as const).map((role) => ({
         authUserId: crypto.randomUUID(),
@@ -70,19 +74,18 @@ for (const language of ['en', 'ar'] as const) {
           },
         }),
       )
-      Object.assign(enrollments[0], { teacherId: accounts[1].teacherId, teacherName: name })
       await page.addInitScript(
         (value) => localStorage.setItem('halaqa-language-preference', value),
         language,
       )
-      await page.goto(`/?page=app&view=courses&courseView=students&course=${courseId}`)
-      const selector = page.getByLabel(ar ? 'المعلم: Sample Student' : 'Teacher: Sample Student')
-      const choices = selector.locator('option').filter({ hasText: name })
-      await expect(choices).toHaveCount(1)
-      await expect(selector).toHaveValue(accounts[1].teacherId)
-      await selector.scrollIntoViewIfNeeded()
-      await touchTarget(selector)
-      await capture(page, testInfo, `course-teacher-selector-${language}`)
+      await page.goto(`/?page=app&view=courses&courseView=group-assignments&course=${courseId}`)
+      await page.locator('[data-course-group="unassigned"]').tap()
+      const moveName = ar ? 'نقل Sample Student إلى مجموعة' : 'Move Sample Student to group'
+      await page.getByRole('button', { name: moveName }).tap()
+      const choice = page.getByRole('dialog').getByRole('button', { name, exact: true })
+      await expect(choice).toHaveCount(1)
+      await touchTarget(choice)
+      await capture(page, testInfo, `course-teacher-move-${language}`)
     },
   )
 

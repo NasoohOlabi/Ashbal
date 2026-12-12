@@ -5,6 +5,7 @@ import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { CopyableInvitation, InviteAccounts, type Invitation } from './InviteAccounts'
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhones } from './StudentContactPhones'
+import { StudentCourseMemberships } from './StudentCourseMemberships'
 import { studentContactPhoneChanges, studentContactPhoneValues } from './studentContactPhoneValues'
 import { TableHeader, TableToolbar } from './DataTable'
 import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
@@ -117,7 +118,6 @@ export function AdminConsole({
   const [busy, setBusy] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [inviteSending, setInviteSending] = useState(false)
-  const [editing, setEditing] = useState<string | null>(null)
   const initialCreateStudent = newStudent !== undefined
   const [creating, setCreating] = useState(initialCreateStudent)
   const courseId = newStudent && newStudent.kind !== 'roster' ? newStudent.courseId : ''
@@ -154,10 +154,8 @@ export function AdminConsole({
       board?.students.some(({ authUserId }) => authUserId === directAccountId) ||
       board?.teacherDirectory.some(({ authUserId }) => authUserId === directAccountId)),
   )
-  const editingStudentId = initialCreateStudent || directAccountId ? '' : query.student
-  const activeEditing = board?.students.find(
-    (student) => student.studentId === (editingStudentId || editing),
-  )
+  const editingStudentId = initialCreateStudent || creating || directAccountId ? '' : query.student
+  const activeEditing = board?.students.find((student) => student.studentId === editingStudentId)
   const selectedSection =
     initialCreateStudent || directAccountId || editingStudentId ? 'students' : query.settingsSection
   const teacherSettings = selectedSection === 'teachers'
@@ -196,7 +194,7 @@ export function AdminConsole({
           onClick: () => navigateTeachers(teacherView === 'remove' ? 'edit' : 'list'),
         }
       : undefined
-  const studentFormOpen = creating || !!editingStudentId || !!editing
+  const studentFormOpen = creating || !!editingStudentId
   const showStudentTable = !studentFormOpen
   const returnFromNewStudent = () =>
     returnToParent(
@@ -206,7 +204,9 @@ export function AdminConsole({
           ? { view: 'courses', courseView: 'students' }
           : { view: 'notebook' },
     )
-  const returnToStudent = () => returnToParent({ view: 'student' })
+  const editingFromProfile = query.view === 'edit-student'
+  const returnFromStudentEdit = () =>
+    returnToParent(editingFromProfile ? { view: 'student' } : studentsSettings)
   const teachersBackLabel = ar ? 'العودة إلى المعلمين' : 'Back to teachers'
   const returnFromInvitation = () => {
     setInviting(false)
@@ -240,18 +240,17 @@ export function AdminConsole({
         }
       : editingStudentId
         ? {
-            label: ar
-              ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628'
-              : 'Back to student',
-            onClick: returnToStudent,
+            label: editingFromProfile
+              ? ar
+                ? 'العودة إلى الطالب'
+                : 'Back to student'
+              : studentsBackLabel,
+            onClick: returnFromStudentEdit,
           }
-        : selectedSection === 'students' && (creating || editing)
+        : selectedSection === 'students' && creating
           ? {
               label: studentsBackLabel,
-              onClick: () => {
-                setCreating(false)
-                setEditing(null)
-              },
+              onClick: () => setCreating(false),
             }
           : inviting && !inviteSending
             ? { label: teachersBackLabel, onClick: returnFromInvitation }
@@ -437,8 +436,7 @@ export function AdminConsole({
                     changeTrash={changeTrash}
                     onConfirmed={() => {
                       if (window.location.search !== editSource) return
-                      setEditing(null)
-                      setQuery({ view: 'settings', settingsSection: 'students', student: '' })
+                      setQuery(studentsSettings)
                     }}
                   />
                 )}
@@ -535,7 +533,6 @@ export function AdminConsole({
                           aria-label={addStudentLabel}
                           title={addStudentLabel}
                           onClick={() => {
-                            setEditing(null)
                             setCreating(true)
                             window.scrollTo(0, 0)
                           }}
@@ -583,7 +580,7 @@ export function AdminConsole({
                     </a>
                   </div>
                 )}
-                {(editingStudentId || editing) && !activeEditing && (
+                {editingStudentId && !activeEditing && (
                   <p>
                     {ar
                       ? '\u0627\u0644\u0637\u0627\u0644\u0628 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d'
@@ -594,7 +591,6 @@ export function AdminConsole({
                   <StudentForm
                     key={activeEditing?.studentId ?? 'new'}
                     student={activeEditing ?? null}
-                    teachers={board.teachers}
                     busy={busy || offline || (!!courseId && !courseName)}
                     attendance={
                       attendanceDate === undefined
@@ -639,10 +635,9 @@ export function AdminConsole({
                           return
                         }
                         if (editingStudentId) {
-                          returnToStudent()
+                          returnFromStudentEdit()
                           return
                         }
-                        setEditing(null)
                         setCreating(false)
                       }
                     }}
@@ -652,13 +647,41 @@ export function AdminConsole({
                         return
                       }
                       if (editingStudentId) {
-                        returnToStudent()
+                        returnFromStudentEdit()
                         return
                       }
-                      setEditing(null)
                       setCreating(false)
                     }}
                   />
+                )}
+                {activeEditing && (
+                  <section className="border-t border-current/15 pt-3">
+                    {ledger.loaded && !ledger.invalidSnapshot ? (
+                      <StudentCourseMemberships
+                        key={activeEditing.studentId}
+                        studentId={activeEditing.studentId}
+                        courses={ledger.courses}
+                        enrollments={ledger.enrollments}
+                        administrator
+                        userId={offline || ledger.offline ? undefined : userId}
+                        editor={{
+                          canWrite: canWrite && ledger.snapshotTeacher?.canWrite === true,
+                          busy,
+                          refresh: ledger.refreshAfterWrite,
+                        }}
+                      />
+                    ) : (
+                      <p role="status" className="muted">
+                        {ledger.error || ledger.invalidSnapshot
+                          ? ar
+                            ? 'تعذّر تحميل الدورات.'
+                            : 'Could not load courses.'
+                          : ar
+                            ? 'جارٍ تحميل الدورات…'
+                            : 'Loading courses…'}
+                      </p>
+                    )}
+                  </section>
                 )}
                 {showStudentTable && (
                   <div
@@ -716,11 +739,9 @@ export function AdminConsole({
                                 className="icon-button"
                                 aria-label={editLabel}
                                 title={editLabel}
-                                onClick={() => {
-                                  setCreating(false)
-                                  setEditing(student.studentId)
-                                  window.scrollTo(0, 0)
-                                }}
+                                onClick={() =>
+                                  openChildView({ ...studentsSettings, student: student.studentId })
+                                }
                               >
                                 <Pencil size={18} aria-hidden="true" />
                               </button>
@@ -1284,7 +1305,6 @@ function PasswordResetMessage({
 
 function StudentForm({
   student,
-  teachers,
   busy,
   ar,
   save,
@@ -1293,7 +1313,6 @@ function StudentForm({
   attendance,
 }: {
   student: Student | null
-  teachers: Board['teachers']
   busy: boolean
   ar: boolean
   save: (
@@ -1327,7 +1346,6 @@ function StudentForm({
   const [contactPhones, setContactPhones] = useState(savedContactPhones)
   const [location, setLocation] = useState(student?.location ?? '')
   const [birthYear, setBirthYear] = useState(student?.birthYear?.toString() ?? '')
-  const [teacherId, setTeacherId] = useState(student?.teacherId ?? '')
   const [active, setActive] = useState(student?.active ?? true)
   const submitDisabled = busy || attendance?.unavailable || attendance?.readOnly
   const firstNameInvalid = nameError === 'first_name_required' || nameError === 'name_length'
@@ -1400,7 +1418,7 @@ function StudentForm({
           ...studentContactPhoneChanges(contactPhones, savedContactPhones),
           location: location || null,
           birthYear: year ? Number(year) : null,
-          teacherId: teacherId || null,
+          teacherId: student?.teacherId ?? null,
           active: attendance ? true : active,
         })
         if (value.success) void save(value.data, onStudentNameError)
@@ -1512,19 +1530,6 @@ function StudentForm({
             value={location}
             onChange={(e) => setLocation(e.target.value)}
           />
-        </label>
-        <label>
-          {ar ? 'المعلم' : 'Teacher'}
-          <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-            <option value="">{ar ? 'غير معين' : 'Unassigned'}</option>
-            {teachers
-              .filter((teacher) => teacher.active || teacher.teacherId === student?.teacherId)
-              .map((teacher) => (
-                <option key={teacher.teacherId} value={teacher.teacherId}>
-                  {teacher.name}
-                </option>
-              ))}
-          </select>
         </label>
         <label className="min-h-11 flex-row items-center self-end">
           <input

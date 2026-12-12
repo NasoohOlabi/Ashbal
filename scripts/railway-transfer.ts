@@ -146,6 +146,7 @@ function columnsFor(
       ...(version >= 10 ? ['grade_decisions'] : []),
       ...(version >= 11 ? ['teacher_id'] : []),
       ...(version >= 16 ? materialReceiptColumns : []),
+      ...(version >= 26 ? ['group_id'] : []),
       ...editColumns,
     ]
   if (table.name === 'public.events' && version >= 3)
@@ -180,6 +181,7 @@ const backupSchema = z.strictObject({
     z.literal(23),
     z.literal(24),
     z.literal(25),
+    z.literal(26),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -567,7 +569,17 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     if (student_trash_column) {
       const groups = await hasCourseOwnedGroups(db)
       if (roster.marker && !groups) throw new Error('Incomplete roster accounts schema')
-      if (roster.contacts) return roster.phones ? 25 : 24
+      if (roster.contacts && roster.phones) {
+        const column = await db.query(
+          "SELECT data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'group_id'",
+        )
+        if (!column.rowCount) return 25
+        z.object({ data_type: z.literal('uuid'), is_nullable: z.literal('YES') }).parse(
+          column.rows[0],
+        )
+        return 26
+      }
+      if (roster.contacts) return 24
       return groups ? (roster.marker ? 23 : 22) : 21
     }
     if (student_flags) return 20
@@ -844,6 +856,12 @@ async function main() {
           'SELECT 1 FROM app_accounts WHERE roster_sign_in_phone IS NOT NULL LIMIT 1',
         )
         if (extra.rowCount) throw new Error('Legacy backup cannot represent roster sign-in phones')
+      }
+      if (command === 'compare' && backup.version < 26 && targetVersion >= 26) {
+        const extra = await db.query(
+          'SELECT 1 FROM course_enrollments WHERE group_id IS NOT NULL LIMIT 1',
+        )
+        if (extra.rowCount) throw new Error('Legacy backup cannot represent enrollment groups')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {

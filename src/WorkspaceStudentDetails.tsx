@@ -28,6 +28,7 @@ import { navigateNotebook, openChildView, setQuery } from './queryState'
 import { courseAttendance } from '../shared/courseGrading'
 import type { SaveStudentProfile } from './useLedger'
 import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
+import { StudentCourseMemberships } from './StudentCourseMemberships'
 import { StudentFlags } from './StudentFlags'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import {
@@ -115,9 +116,6 @@ export function StudentDetails({
       (entry.active || entry.folderReceivedOn || entry.quranJuzReceivedOn),
   )
   const selectedCourse = courses.find((course) => course.id === courseId)
-  const activeCourses = courses.filter((course) =>
-    memberships.some((entry) => entry.courseId === course.id && entry.active),
-  )
   const eligible =
     !student.deleted &&
     student.active &&
@@ -249,41 +247,13 @@ export function StudentDetails({
               </span>
               <bdi>{student.birthYear ?? '\u2014'}</bdi>
             </span>
-            <div className="student-detail-courses">
-              <h2 className="sr-only">{ar ? 'الدورات' : 'Courses'}</h2>
-              {activeCourses.length ? (
-                <ul>
-                  {activeCourses.map((course) => (
-                    <li key={course.id}>
-                      {administrator ? (
-                        <a
-                          className="course-name-link"
-                          href={`?${new URLSearchParams({ page: 'app', view: 'courses', course: course.id, courseView: 'students' })}`}
-                          onClick={(event) => {
-                            event.preventDefault()
-                            setQuery(
-                              {
-                                view: 'courses',
-                                course: course.id,
-                                courseView: 'students',
-                                student: '',
-                              },
-                              true,
-                            )
-                          }}
-                        >
-                          <bdi>{course.name}</bdi>
-                        </a>
-                      ) : (
-                        <bdi>{course.name}</bdi>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
-              )}
-            </div>
+            <StudentCourseMemberships
+              key={student.studentId}
+              studentId={student.studentId}
+              courses={courses}
+              enrollments={memberships}
+              administrator={administrator}
+            />
           </div>
           <StudentContactPhoneList student={student} ar={ar} />
         </div>
