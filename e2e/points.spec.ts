@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { verifyPageEntry, verifySurahEntry } from './pageEntryJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const student = { id: '40000000-0000-4000-8000-000000000010', name: 'أحمد الحموي' }
@@ -30,6 +31,7 @@ async function pointsFixtures(
   }: { retryManual?: boolean; courses?: (typeof secondCourse)[] } = {},
 ) {
   await mockSyntheticNotebook(page, { courses })
+  await page.route('**/api/memorization?*', (route) => route.fulfill({ json: { pages: [] } }))
   const writes: unknown[] = []
   const pages = [12, 11].map((pageNumber) => ({ ...sheet, id: crypto.randomUUID(), pageNumber }))
   await page.route('**/api/points/records?*', (route) => {
@@ -88,6 +90,26 @@ async function pointsFixtures(
 }
 
 for (const ar of [false, true]) {
+  test(`records whole surahs by number and name in ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({
+      width: testInfo.project.name === 'mobile' ? 320 : 1440,
+      height: 844,
+    })
+    await verifySurahEntry(page, testInfo, ar ? 'ar' : 'en')
+  })
+
+  test(`previews and saves pages by pointer in ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({
+      width: testInfo.project.name === 'mobile' ? 320 : 1440,
+      height: 844,
+    })
+    await verifyPageEntry(page, testInfo, ar ? 'ar' : 'en')
+  })
+
   test(`records pages through the keyboard in ${ar ? 'Arabic' : 'English'}`, async ({
     page,
   }, testInfo) => {
@@ -160,6 +182,13 @@ for (const ar of [false, true]) {
     await from.fill('سورة الكهف')
     await from.press('Enter')
     await expect(to).toHaveValue('304')
+    await from.fill('٢٩٣')
+    await expect(to).toHaveValue('293')
+    await to.fill('304')
+    await from.fill('294')
+    await expect(to).toHaveValue('304')
+    await from.fill('سورة الكهف')
+    await expect(to).toHaveValue('304')
     await save.click()
     await expect.poll(() => writes.length).toBe(2)
     expect(writes[1]).toEqual(
@@ -213,6 +242,42 @@ for (const ar of [false, true]) {
     await expect(page.getByText('Earlier bonus')).toBeVisible()
   })
 }
+
+test('prefills the signed-in teacher and allows another instructor when history fails', async ({
+  page,
+}) => {
+  const { teacher: signedIn } = await mockSyntheticNotebook(page, { role: 'teacher' })
+  await page.route('**/api/points/options', (route) =>
+    route.fulfill({
+      json: {
+        students: [{ ...student, teacherId: other.id }],
+        teachers: [other, signedIn],
+      },
+    }),
+  )
+  await page.route('**/api/memorization?*', (route) => route.fulfill({ status: 503 }))
+  const writes: unknown[] = []
+  await page.route('**/api/memorization/record', (route) => {
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/?page=app&view=points&pointsAction=add&studentScope=all')
+  const instructor = page.getByRole('combobox', { name: 'Teacher' })
+  const learner = page.getByRole('combobox', { name: 'Student', exact: true })
+  await expect(instructor).toHaveValue(signedIn.name)
+  await learner.click()
+  await page.getByRole('option', { name: student.name }).click()
+  await expect(instructor).toHaveValue(signedIn.name)
+  await instructor.click()
+  await page.getByRole('option', { name: other.name }).click()
+  await page.getByLabel('From page or surah').fill('42')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(learner).toBeFocused()
+  await expect(instructor).toHaveValue(signedIn.name)
+  expect(writes).toEqual([
+    expect.objectContaining({ teacherId: other.id, fromPage: 42, toPage: 42 }),
+  ])
+})
 
 test('keeps Points usable when all courses are closed', async ({ page }) => {
   await pointsFixtures(page, { courses: [closedCourse] })

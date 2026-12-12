@@ -1,4 +1,4 @@
-﻿import { Plus, Save } from 'lucide-react'
+﻿import { BookOpen, Plus, Save, Search, TriangleAlert } from 'lucide-react'
 import { Button } from '@base-ui/react/button'
 import {
   useEffect,
@@ -13,11 +13,15 @@ import {
 import { z } from 'zod'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Input } from '@base-ui/react/input'
+import { Radio } from '@base-ui/react/radio'
+import { RadioGroup } from '@base-ui/react/radio-group'
 import { Tabs } from '@base-ui/react/tabs'
 import { accountFetch } from './accountRequest'
-import { pointDigits, resolvePointPage } from './pointPages'
+import { PageSuggestion } from './PageSuggestion'
+import { pointDigits, resolvePointPage, surahChoices } from './pointPages'
 import { openChildView, setQuery, today, useQueryState } from './queryState'
 import { PointsRecords } from './PointsRecords'
+import { SurahPicker } from './SurahPicker'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import type { WorkspaceBack } from './WorkspaceNavigation'
 import { rankStudents, studentDisplayName } from './studentSearch'
@@ -78,7 +82,7 @@ const pendingSchema = z.discriminatedUnion('path', [
     path: z.literal('/api/memorization/record'),
     body: z.strictObject({
       ...entryId,
-      teacherId: z.uuid(),
+      teacherId: z.uuid().optional(),
       fromPage: pageNumber,
       toPage: pageNumber,
       memorizedOn: z.iso.date(),
@@ -117,6 +121,7 @@ function Choice({
   onChoose,
   inputRef,
   next,
+  placeholder,
   studentSearchScope,
 }: {
   id: string
@@ -125,13 +130,15 @@ function Choice({
   value: string
   onChoose: (id: string) => void
   inputRef: RefObject<HTMLInputElement | null>
-  next: () => void
+  next: (pointerSelection?: string) => void
+  placeholder?: string
   studentSearchScope?: string
 }) {
   const selected = people.find((person) => person.id === value)
   const [text, setText] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState<number | null>(null)
+  const activeOption = useRef<HTMLLIElement>(null)
   const searchStudents = useMemo(
     () => (studentSearchScope ? createStudentSearch(people) : undefined),
     [people, studentSearchScope],
@@ -157,6 +164,18 @@ function Choice({
       0,
       matches.findIndex((person) => person.id === value),
     )
+  const activeId = open ? matches[active]?.id : undefined
+  useLayoutEffect(() => {
+    if (!activeId) return
+    const option = activeOption.current
+    const list = option?.parentElement
+    if (!option || !list) return
+    const bottom = option.offsetTop + option.offsetHeight
+    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop
+    else if (bottom > list.scrollTop + list.clientHeight) {
+      list.scrollTop = bottom - list.clientHeight
+    }
+  }, [activeId])
   function choose(person: Person) {
     if (studentSearchScope && query.trim()) learning.select(person.id)
     onChoose(person.id)
@@ -188,9 +207,10 @@ function Choice({
         aria-autocomplete="list"
         aria-expanded={open && matches.length > 0}
         aria-controls={open && matches.length > 0 ? `${id}-list` : undefined}
-        aria-activedescendant={open && matches[active] ? `${id}-${matches[active].id}` : undefined}
+        aria-activedescendant={activeId ? `${id}-${activeId}` : undefined}
         autoComplete="off"
-        value={text ?? (selected ? studentDisplayName(selected) : '')}
+        placeholder={placeholder}
+        value={selected ? studentDisplayName(selected) : (text ?? '')}
         onFocus={(event) => {
           setCursor(null)
           setOpen(true)
@@ -205,6 +225,7 @@ function Choice({
         onKeyDown={key}
         onBlur={() => setOpen(false)}
       />
+      {placeholder && <Search className="points-choice-search" aria-hidden="true" />}
       {open && matches.length > 0 && (
         <ul id={`${id}-list`} role="listbox">
           {matches.map((person, index) => (
@@ -213,10 +234,11 @@ function Choice({
               role="option"
               aria-selected={index === active}
               key={person.id}
+              ref={index === active ? activeOption : undefined}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 choose(person)
-                next()
+                next(person.id)
               }}
             >
               {studentDisplayName(person)}
@@ -234,12 +256,14 @@ export function Points({
   course,
   back,
   teacherId,
+  administrator,
 }: {
   userId: string
   canWrite: boolean
   course: string
   back?: WorkspaceBack
   teacherId?: string
+  administrator?: Person
 }) {
   const { language } = useLanguage()
   const tr = (en: string, ar: string) => (language === 'ar' ? ar : en)
@@ -248,10 +272,13 @@ export function Points({
   const mine = Boolean(teacherId && studentScope !== 'all')
   const [options, setOptions] = useState<Options | null>(null)
   const [student, setStudent] = useState('')
-  const [teacher, setTeacher] = useState('')
+  const [manualTeacher, setManualTeacher] = useState('')
+  const [pageTeacher, setPageTeacher] = useState<string | null>(null)
   const [courseCredit, setCourseCredit] = useState<string | null>(null)
   const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [to, setTo] = useState<string | null>('')
+  const [entryMode, setEntryMode] = useState<'pages' | 'surah'>('pages')
+  const [surahNumber, setSurahNumber] = useState<number | null>(null)
   const [points, setPoints] = useState('')
   const [reason, setReason] = useState('')
   const [sabr, setSabr] = useState('')
@@ -279,6 +306,38 @@ export function Points({
   const secondRef = useRef<HTMLInputElement>(null)
   const dateRef = useRef<HTMLInputElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
+  const focusAfterSave = useRef(false)
+  useLayoutEffect(() => {
+    if (busy || !focusAfterSave.current) return
+    focusAfterSave.current = false
+    studentRef.current?.focus()
+  })
+  const isPages = pointsView === 'pages'
+  const isSurah = isPages && entryMode === 'surah'
+  const signedInTeacher = isPages
+    ? options?.teachers.find((item) => item.id === teacherId)?.id
+    : undefined
+  const instructors = options?.teachers ?? emptyPeople
+  const choices = isPages && administrator ? [...instructors, administrator] : instructors
+  const defaultTeacher = signedInTeacher ?? assignedTeacher(student) ?? administrator?.id
+  const chosenTeacher = isPages ? (pageTeacher ?? defaultTeacher) : manualTeacher
+  const teacher = choices.find((item) => item.id === chosenTeacher)?.id ?? ''
+  const selectedSurah = surahNumber === null ? null : surahChoices[surahNumber - 1]
+  const rangeFrom = isSurah ? selectedSurah : resolvePointPage(from)
+  const rangeTo = !isSurah && to?.trim() ? resolvePointPage(to) : rangeFrom
+  const invalidOrder = !!rangeFrom && !!rangeTo && rangeFrom.firstPage > rangeTo.lastPage
+  const invalidFrom = !isSurah && !!from.trim() && !rangeFrom
+  const invalidTo = !isSurah && !!to?.trim() && !rangeTo
+  const rangeError =
+    invalidFrom || invalidTo
+      ? tr('Use page 1–604 or an Arabic surah name.', 'أدخل صفحة من ١ إلى ٦٠٤ أو اسم سورة.')
+      : invalidOrder
+        ? tr('The end page comes before the start.', 'صفحة النهاية تسبق صفحة البداية.')
+        : null
+  const emptyRangeHint = isSurah
+    ? tr('Choose a surah to see its pages.', 'اختر سورة لعرض صفحاتها.')
+    : tr('For one page, leave the end blank.', 'لحفظ صفحة واحدة، اترك النهاية فارغة.')
+  const rangeIsEmpty = isSurah ? surahNumber === null : !from.trim() && !to?.trim()
   const eligibleEnrollments = options?.enrollments.filter((entry) => entry.studentId === student)
   const enrollmentId = eligibleEnrollments?.find((entry) =>
     courseCredit === null ? entry.courseId === course : entry.id === courseCredit,
@@ -317,12 +376,11 @@ export function Points({
     }
   }
   function nextFrom() {
-    const range = resolvePointPage(from)
-    if (!range) {
+    if (!rangeFrom) {
       showError('validation')
       return
     }
-    setTo(String(range.lastPage))
+    if (!to?.trim()) setTo(null)
     secondRef.current?.focus()
     requestAnimationFrame(() => secondRef.current?.select())
   }
@@ -359,16 +417,18 @@ export function Points({
       sessionStorage.removeItem(key)
       setPending(null)
       setStudent('')
-      setTeacher('')
+      setPageTeacher(null)
+      setManualTeacher('')
       setCourseCredit(null)
       setFrom('')
       setTo('')
+      setSurahNumber(null)
       setPoints('')
       setReason('')
       setSabr('')
       setMark('')
       notify({ kind: 'success', message: tr('Saved.', 'تم الحفظ.') })
-      requestAnimationFrame(() => studentRef.current?.focus())
+      focusAfterSave.current = true
     } catch {
       showError('save')
     } finally {
@@ -383,14 +443,11 @@ export function Points({
     }
     const id = crypto.randomUUID()
     const digits = pointDigits(points.trim())
-    const rangeFrom = resolvePointPage(from),
-      rangeTo = to.trim() ? resolvePointPage(to) : rangeFrom
     if (
       !selectedStudent ||
       !z.iso.date().safeParse(date).success ||
       (pointsView !== 'cst' && !teacher) ||
-      (pointsView === 'pages' &&
-        (!rangeFrom || !rangeTo || rangeFrom.firstPage > rangeTo.lastPage)) ||
+      (isPages && (!rangeFrom || !rangeTo || invalidOrder)) ||
       (pointsView === 'manual' &&
         (!/^[1-9]\d*$/.test(digits) ||
           !positivePoints.safeParse(Number(digits)).success ||
@@ -400,13 +457,14 @@ export function Points({
       showError('validation')
       return
     }
-    if (pointsView === 'pages' && rangeFrom && rangeTo)
+    if (isPages && rangeFrom && rangeTo)
       void send({
         path: '/api/memorization/record',
         body: {
           id,
           studentId: student,
-          teacherId: teacher,
+          // Omitting the override lets the server attribute the entry to the signed-in admin.
+          ...(teacher === administrator?.id ? {} : { teacherId: teacher }),
           fromPage: rangeFrom.firstPage,
           toPage: rangeTo.lastPage,
           memorizedOn: date,
@@ -450,6 +508,72 @@ export function Points({
       : pointsView === 'manual'
         ? tr('Add manual points', 'إضافة نقاط يدوية')
         : tr('Add CST', 'إضافة سبر أوقاف')
+  function assignedTeacher(studentId: string) {
+    const assigned = options?.students.find((item) => item.id === studentId)?.teacherId
+    return options?.teachers.find((item) => item.id === assigned)?.id
+  }
+  const fieldsDisabled = !canWrite || busy || !options || !!pending
+  const dateField = (
+    <label>
+      {tr('Date', 'التاريخ')}
+      <input
+        ref={dateRef}
+        type="date"
+        value={date}
+        onChange={(event) => setDate(event.target.value)}
+        onKeyDown={(event) => advance(event, () => submitRef.current?.focus())}
+      />
+    </label>
+  )
+  const creditField = !!eligibleEnrollments?.length && (
+    <label>
+      {tr('Course credit', 'احتساب الدورة')}
+      <select value={enrollmentId ?? ''} onChange={(event) => setCourseCredit(event.target.value)}>
+        <option value="">{tr('Without a course', 'بلا دورة')}</option>
+        {eligibleEnrollments.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {entry.courseName}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+  const saveLabel = pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')
+  const save = (
+    <button
+      ref={submitRef}
+      className="primary icon-button"
+      type="submit"
+      disabled={!canWrite || busy || !options}
+      aria-label={saveLabel}
+      title={saveLabel}
+    >
+      <Save aria-hidden="true" />
+    </button>
+  )
+  const entryModeSwitch = (
+    <RadioGroup
+      className="points-entry-mode"
+      aria-label={tr('Record by', 'التسجيل حسب')}
+      name="entryMode"
+      form="points-page-entry"
+      value={entryMode}
+      onValueChange={setEntryMode}
+      disabled={fieldsDisabled}
+    >
+      <Radio.Root value="pages">{tr('Pages', 'صفحات')}</Radio.Root>
+      <Radio.Root
+        value="surah"
+        onClick={(event) => {
+          if (event.detail > 0 && selectedStudent && teacher) {
+            requestAnimationFrame(() => firstRef.current?.focus())
+          }
+        }}
+      >
+        {tr('Surah', 'سورة')}
+      </Radio.Root>
+    </RadioGroup>
+  )
   return (
     <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
       <Tabs.Root
@@ -475,6 +599,8 @@ export function Points({
               >
                 <Plus aria-hidden="true" />
               </Button>
+            ) : pointsAction === 'add' && isPages && canWrite ? (
+              entryModeSwitch
             ) : undefined
           }
         >
@@ -507,11 +633,16 @@ export function Points({
           ) : (
             <>
               {!canWrite && <p>{tr('Read-only access.', 'صلاحية للعرض فقط.')}</p>}
-              <form className="panel points-form" onSubmit={submit}>
-                <fieldset disabled={!canWrite || busy || !options || !!pending}>
+              <form
+                id={isPages ? 'points-page-entry' : undefined}
+                className={isPages ? 'panel points-form points-pages' : 'panel points-form'}
+                onSubmit={submit}
+              >
+                <fieldset disabled={fieldsDisabled}>
                   <Choice
                     id="points-student"
                     label={tr('Student', 'الطالب')}
+                    placeholder={isPages ? tr('Find student', 'ابحث عن طالب') : undefined}
                     people={availableStudents ?? emptyPeople}
                     studentSearchScope={JSON.stringify([
                       userId,
@@ -523,112 +654,179 @@ export function Points({
                     onChoose={(id) => {
                       setStudent(id)
                       setCourseCredit(null)
+                      if (isPages) {
+                        if ((student && student !== id) || !pageTeacher) setPageTeacher(null)
+                        return
+                      }
                       const assigned = options?.students.find((item) => item.id === id)?.teacherId
-                      setTeacher(
+                      setManualTeacher(
                         teacherId && !options?.teachers.some((item) => item.id === assigned)
                           ? teacherId
                           : (assigned ?? ''),
                       )
                     }}
                     inputRef={studentRef}
-                    next={() => (pointsView === 'cst' ? firstRef : teacherRef).current?.focus()}
+                    next={(pointerSelection) => {
+                      const skipTeacher =
+                        isPages &&
+                        pointerSelection &&
+                        (signedInTeacher || assignedTeacher(pointerSelection) || administrator)
+                      const nextField = pointsView === 'cst' || skipTeacher ? firstRef : teacherRef
+                      nextField.current?.focus()
+                    }}
                   />
                   {pointsView !== 'cst' && (
                     <Choice
                       id="points-teacher"
                       label={tr('Teacher', 'المعلم')}
-                      people={options?.teachers ?? emptyPeople}
+                      placeholder={isPages ? tr('Find teacher', 'ابحث عن معلم') : undefined}
+                      people={choices}
                       value={teacher}
-                      onChoose={setTeacher}
+                      onChoose={isPages ? setPageTeacher : setManualTeacher}
                       inputRef={teacherRef}
                       next={() => firstRef.current?.focus()}
                     />
                   )}
-                  <label>
-                    {pointsView === 'pages'
-                      ? tr('From page or surah', 'من صفحة أو سورة')
-                      : pointsView === 'manual'
-                        ? tr('Points', 'النقاط')
-                        : tr('Assessment', 'السبر')}
-                    <Input
-                      ref={firstRef}
-                      value={
-                        pointsView === 'pages' ? from : pointsView === 'manual' ? points : sabr
-                      }
-                      inputMode={pointsView === 'manual' ? 'numeric' : 'text'}
-                      maxLength={pointsView === 'cst' ? 1000 : 100}
-                      onChange={(event) =>
-                        pointsView === 'pages'
-                          ? setFrom(event.target.value)
+                  {isSurah ? (
+                    <div className="points-surah-entry">
+                      <SurahPicker
+                        value={surahNumber}
+                        onChange={setSurahNumber}
+                        inputRef={firstRef}
+                        onAdvance={() => dateRef.current?.focus()}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <label className={isPages ? 'points-page-field' : undefined}>
+                        {isPages
+                          ? tr('From page or surah', 'من صفحة أو سورة')
                           : pointsView === 'manual'
-                            ? setPoints(event.target.value)
-                            : setSabr(event.target.value)
-                      }
-                      onKeyDown={(event) =>
-                        advance(
-                          event,
-                          pointsView === 'pages' ? nextFrom : () => secondRef.current?.focus(),
-                        )
-                      }
-                    />
-                  </label>
-                  <label>
-                    {pointsView === 'pages'
-                      ? tr('To page or surah', 'إلى صفحة أو سورة')
-                      : pointsView === 'manual'
-                        ? tr('Reason', 'السبب')
-                        : tr('Mark (optional)', 'العلامة (اختياري)')}
-                    <Input
-                      ref={secondRef}
-                      value={pointsView === 'pages' ? to : pointsView === 'manual' ? reason : mark}
-                      maxLength={pointsView === 'pages' ? 100 : 1000}
-                      onChange={(event) =>
-                        pointsView === 'pages'
-                          ? setTo(event.target.value)
+                            ? tr('Points', 'النقاط')
+                            : tr('Assessment', 'السبر')}
+                        <Input
+                          ref={firstRef}
+                          id={isPages ? 'points-from' : undefined}
+                          value={isPages ? from : pointsView === 'manual' ? points : sabr}
+                          placeholder={isPages ? tr('1–604', '١ إلى ٦٠٤') : undefined}
+                          aria-invalid={isPages && invalidFrom ? true : undefined}
+                          inputMode={pointsView === 'cst' ? 'text' : 'numeric'}
+                          maxLength={pointsView === 'cst' ? 1000 : 100}
+                          onChange={(event) =>
+                            isPages
+                              ? setFrom(event.target.value)
+                              : pointsView === 'manual'
+                                ? setPoints(event.target.value)
+                                : setSabr(event.target.value)
+                          }
+                          onKeyDown={(event) =>
+                            advance(event, isPages ? nextFrom : () => secondRef.current?.focus())
+                          }
+                        />
+                      </label>
+                      <label className={isPages ? 'points-page-field' : undefined}>
+                        {isPages
+                          ? tr('To page or surah', 'إلى صفحة أو سورة')
                           : pointsView === 'manual'
-                            ? setReason(event.target.value)
-                            : setMark(event.target.value)
-                      }
-                      onKeyDown={(event) => advance(event, () => dateRef.current?.focus())}
-                    />
-                  </label>
-                  <label>
-                    {tr('Date', 'التاريخ')}
-                    <input
-                      ref={dateRef}
-                      type="date"
-                      value={date}
-                      onChange={(event) => setDate(event.target.value)}
-                      onKeyDown={(event) => advance(event, () => submitRef.current?.focus())}
-                    />
-                  </label>
-                  {!!eligibleEnrollments?.length && (
-                    <label>
-                      {tr('Course credit', 'احتساب الدورة')}
-                      <select
-                        value={enrollmentId ?? ''}
-                        onChange={(event) => setCourseCredit(event.target.value)}
-                      >
-                        <option value="">{tr('Without a course', 'بلا دورة')}</option>
-                        {eligibleEnrollments.map((entry) => (
-                          <option key={entry.id} value={entry.id}>
-                            {entry.courseName}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                            ? tr('Reason', 'السبب')
+                            : tr('Mark (optional)', 'العلامة (اختياري)')}
+                        <Input
+                          ref={secondRef}
+                          id={isPages ? 'points-to' : undefined}
+                          value={
+                            isPages
+                              ? (to ?? (rangeFrom ? String(rangeFrom.lastPage) : ''))
+                              : pointsView === 'manual'
+                                ? reason
+                                : mark
+                          }
+                          placeholder={isPages ? tr('Optional', 'اختياري') : undefined}
+                          inputMode={isPages ? 'numeric' : 'text'}
+                          aria-invalid={isPages && (invalidTo || invalidOrder) ? true : undefined}
+                          maxLength={isPages ? 100 : 1000}
+                          onChange={(event) =>
+                            isPages
+                              ? setTo(event.target.value)
+                              : pointsView === 'manual'
+                                ? setReason(event.target.value)
+                                : setMark(event.target.value)
+                          }
+                          onKeyDown={(event) => advance(event, () => dateRef.current?.focus())}
+                        />
+                      </label>
+                    </>
+                  )}
+                  {!isPages && (
+                    <>
+                      {dateField}
+                      {creditField}
+                    </>
                   )}
                 </fieldset>
-                <button
-                  ref={submitRef}
-                  className="primary icon-button"
-                  type="submit"
-                  disabled={!canWrite || busy || !options}
-                  aria-label={pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')}
-                  title={pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')}
-                >
-                  <Save aria-hidden="true" />
-                </button>
+                {isPages ? (
+                  <div className="points-pages-footer">
+                    <output
+                      id="points-range-summary"
+                      className="points-page-range"
+                      htmlFor={isSurah ? undefined : 'points-from points-to'}
+                      aria-atomic="true"
+                      data-state={rangeError ? 'invalid' : rangeFrom && rangeTo ? 'valid' : 'empty'}
+                    >
+                      {rangeError ? (
+                        <>
+                          <TriangleAlert aria-hidden="true" />
+                          <span>{rangeError}</span>
+                        </>
+                      ) : (
+                        <>
+                          <BookOpen aria-hidden="true" />
+                          {rangeFrom && rangeTo ? (
+                            <>
+                              <span className="points-range-metric">
+                                <span>{tr('Page range', 'نطاق الصفحات')}</span>
+                                <strong dir="ltr">
+                                  {rangeFrom.firstPage === rangeTo.lastPage
+                                    ? rangeFrom.firstPage
+                                    : `${rangeFrom.firstPage}–${rangeTo.lastPage}`}
+                                </strong>
+                              </span>
+                              <span className="points-range-metric points-range-count">
+                                <span>{tr('Total pages', 'عدد الصفحات')}</span>
+                                <strong>{rangeTo.lastPage - rangeFrom.firstPage + 1}</strong>
+                              </span>
+                            </>
+                          ) : (
+                            <span className="points-range-guidance">
+                              {selectedStudent && rangeIsEmpty && !pending ? (
+                                <PageSuggestion
+                                  key={selectedStudent.id}
+                                  userId={userId}
+                                  studentId={selectedStudent.id}
+                                  surahMode={isSurah}
+                                  onPage={(page) => {
+                                    setFrom(String(page))
+                                    setTo('')
+                                  }}
+                                  onSurah={setSurahNumber}
+                                  fallback={emptyRangeHint}
+                                />
+                              ) : (
+                                emptyRangeHint
+                              )}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </output>
+                    <fieldset className="points-pages-meta" disabled={fieldsDisabled}>
+                      {dateField}
+                      {creditField}
+                    </fieldset>
+                    {save}
+                  </div>
+                ) : (
+                  save
+                )}
               </form>
             </>
           )}
