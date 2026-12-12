@@ -63,7 +63,28 @@ integration(title, { timeout: 30_000 }, async () => {
       const version = Number.parseInt(file, 10)
       if (version <= 2) continue
       const sql = await readFile(`neon/${file}`, 'utf8')
+      if (version === 48) {
+        await pool.query("UPDATE students SET whatsapp = '0995 120 076' WHERE id = $1", [student])
+        await pool.query("UPDATE teachers SET phone = '0995 120 077' WHERE id = $1", [teacher])
+        await pool.query("UPDATE teachers SET phone = '0995 120 078' WHERE id = $1", [admin])
+      }
       await pool.query(sql)
+      if (version === 48) {
+        const accounts = () =>
+          pool.query('SELECT auth_user_id, role, verified_phone FROM app_accounts ORDER BY role')
+        const first = await accounts()
+        expect(first.rows).toEqual([
+          { auth_user_id: admin, role: 'administrator', verified_phone: null },
+          { auth_user_id: expect.any(String), role: 'student', verified_phone: '+963995120076' },
+          { auth_user_id: teacher, role: 'teacher', verified_phone: '+963995120077' },
+        ])
+        await pool.query(sql)
+        expect((await accounts()).rows).toEqual(first.rows)
+        await pool.query('UPDATE students SET whatsapp = NULL WHERE id = $1', [student])
+        await pool.query('UPDATE teachers SET phone = NULL WHERE id = ANY($1::uuid[])', [
+          [teacher, admin],
+        ])
+      }
       if (version === 4 || (version >= 9 && version <= 12)) await pool.query(sql)
       if (version === 26) migratedGroups = true
       if (version === 46) migratedAccounts = true
@@ -163,7 +184,7 @@ integration(title, { timeout: 30_000 }, async () => {
     ).toBe(0)
     const backup = z
       .object({
-        version: z.literal(24),
+        version: z.literal(25),
         tables: z.array(
           z.object({
             name: z.string(),

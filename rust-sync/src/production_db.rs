@@ -49,7 +49,8 @@ pub(crate) async fn health(pool: &Pool) -> Response {
             "SELECT to_regprocedure('public.ashbal_provision_roster_student(uuid)') IS NOT NULL
                 AND to_regprocedure('public.ashbal_provision_roster_teacher(uuid)') IS NOT NULL
                 AND to_regprocedure('public.ashbal_replace_roster_identity(text)') IS NOT NULL
-                AND to_regprocedure('public.ashbal_release_unused_roster_student(uuid,text)') IS NOT NULL",
+                AND to_regprocedure('public.ashbal_release_unused_roster_student(uuid,text)') IS NOT NULL
+                AND to_regprocedure('public.ashbal_refresh_roster_sign_in(text[])') IS NOT NULL",
             &[],
         ).await?.get(0);
         db.query(

@@ -607,15 +607,15 @@ integration(
         [enrollmentA, exactScore],
       )
       await source.query(
-        `UPDATE students SET personal_phone = '01001', father_phone = '01002',
+        `UPDATE students SET whatsapp = '0995120073', personal_phone = '01001', father_phone = '01002',
          mother_phone = '01003', other_phone = '01004', other_phone_label = 'Home' WHERE id = $1`,
         [student],
       )
-      const currentFile = resolve(directory, 'v24.json')
+      const currentFile = resolve(directory, 'v25.json')
       run('export', currentFile, urls[0])
       const currentBackup = z
         .object({
-          version: z.literal(24),
+          version: z.literal(25),
           tables: z.array(
             z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
           ),
@@ -629,7 +629,13 @@ integration(
       expect(
         currentBackup.tables.find(({ name }) => name === 'public.app_accounts')?.rows,
       ).toContainEqual(
-        expect.objectContaining({ role: 'student', student_id: student, roster_provisioned: true }),
+        expect.objectContaining({
+          role: 'student',
+          student_id: student,
+          roster_provisioned: true,
+          verified_phone: '+963995120073',
+          roster_sign_in_phone: '+963995120073',
+        }),
       )
       expect(
         currentBackup.tables.find(({ name }) => name === 'neon_auth.account')?.rows,

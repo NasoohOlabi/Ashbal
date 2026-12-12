@@ -4,9 +4,6 @@ import { saveGradeEdit } from '../server/gradeSync'
 import { issueInvitation, revokeInvitation, signInEligibility } from '../server/invitation-links'
 import {
   revokeTelegramGrants,
-  rosterGrantBinding,
-  rosterPhoneSchema,
-  rosterStudentForPhone,
   telegramGrantBinding,
   telegramTeacherGrantBinding,
 } from '../shared/telegram-grants'
@@ -726,6 +723,10 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
         ? student.name
         : [student.firstName, student.lastName].filter(Boolean).join(' ')
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [student.studentId])
+    await db.query(
+      "SELECT 1 FROM app_accounts WHERE student_id = $1 AND role = 'student' FOR UPDATE",
+      [student.studentId],
+    )
     const current = await db.query('SELECT teacher_id FROM students WHERE id = $1 FOR UPDATE', [
       student.studentId,
     ])
@@ -771,6 +772,8 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
         ...studentContactPhoneFields.map((field) => student[field] !== undefined),
       ],
     )
+    if (!current.rows.length)
+      await db.query('SELECT ashbal_provision_roster_student($1::uuid)', [student.studentId])
     if (combined) {
       await manage(
         db,
@@ -852,7 +855,7 @@ export function createHandler(
         kind: 'reveal'
         reveal: (db: PoolClient, subject: string, requestId: string) => Promise<unknown | null>
       },
-  telegramCredential?: { identifier: string; role: 'student' | 'teacher' | 'roster-student' },
+  telegramCredential?: { identifier: string; role: 'student' | 'teacher' },
 ) {
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get('origin')
@@ -998,28 +1001,6 @@ export function createHandler(
     try {
       const db = await pool.connect()
       try {
-        if (telegramCredential?.role === 'roster-student') {
-          if (path !== '/api/student/attendance') throw new HttpError(403)
-          await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
-          const credential = await db.query(
-            `SELECT s.id, s.name, s.group_name, s.active, s.whatsapp, v.value AS binding
-             FROM neon_auth.verification v JOIN students s ON s.id = $2
-             WHERE v.identifier = $1 AND v."expiresAt" > now() AND s.active`,
-            [telegramCredential.identifier, subject],
-          )
-          const student = studentRow
-            .extend({ whatsapp: rosterPhoneSchema, binding: z.string() })
-            .safeParse(credential.rows[0])
-          if (
-            !student.success ||
-            student.data.binding !== rosterGrantBinding(subject, student.data.whatsapp) ||
-            (await rosterStudentForPhone(db, student.data.whatsapp)) !== subject
-          )
-            throw new HttpError(403)
-          const response = await studentAttendance(db, student.data)
-          await db.query('COMMIT')
-          return reply(response)
-        }
         const base = request.headers.get('x-edit-base')
         await db.query(base === null ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ')
         const editTime = request.headers.get('x-edit-time')
@@ -1157,8 +1138,9 @@ export function createHandler(
         if (account.role === 'student') {
           if (!account.student_id) throw new HttpError(403)
           const result = await db.query(
-            `SELECT s.id, s.name, s.group_name, s.active, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE s.id = $1 FOR SHARE`,
-            [account.student_id],
+            `SELECT s.id, s.name, s.group_name, s.active, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name
+              FROM students s WHERE s.id = $1 AND (NOT $2::boolean OR s.deleted_at IS NULL) FOR SHARE`,
+            [account.student_id, !!telegramCredential],
           )
           if (!result.rows.length) throw new HttpError(403)
           const student = studentRow.parse(result.rows[0])
@@ -1186,8 +1168,9 @@ export function createHandler(
         }
         if (!account.teacher_id) throw new HttpError(403)
         const staff = await db.query(
-          'SELECT id, name, active, access_mode, expires_at FROM teachers WHERE id = $1 FOR UPDATE',
-          [account.teacher_id],
+          `SELECT id, name, active, access_mode, expires_at FROM teachers
+            WHERE id = $1 AND (NOT $2::boolean OR archived_at IS NULL) FOR UPDATE`,
+          [account.teacher_id, !!telegramCredential],
         )
         if (!staff.rows.length) throw new HttpError(403)
         const row = teacherRow.parse(staff.rows[0])

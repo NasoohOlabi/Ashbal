@@ -37,10 +37,7 @@ pub(crate) fn grant_prefix(headers: &HeaderMap, secret: Option<&str>) -> Option<
     if grants.next().is_some() || !telegram_student::valid_token(token) {
         return None;
     }
-    Some(GrantPrefix(format!(
-        "wartaq:telegram:{}:",
-        telegram_student::hash(token.as_bytes())
-    )))
+    Some(GrantPrefix(telegram_student::token_prefix(token)))
 }
 
 pub(crate) async fn identify(
@@ -86,14 +83,16 @@ pub(crate) async fn authorize(
         return Ok(None);
     };
     let binding = telegram_student::binding(&["teacher", credential.subject(), &phone, grant.id()]);
-    let allowed = tx.query_opt("SELECT 1 FROM neon_auth.verification WHERE identifier = $1 AND value = $2 AND \"expiresAt\" > now() AND EXISTS (SELECT 1 FROM neon_auth.\"user\" WHERE id = $3::text::uuid) FOR SHARE", &[&credential.identifier, &binding, &credential.subject]).await?.is_some();
+    let allowed =
+        telegram_student::grant_is_live(tx, &credential.identifier, &binding, credential.subject())
+            .await?;
     Ok(allowed.then_some(grant))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{authorize, grant_prefix, identify};
-    use crate::telegram_student::{binding, hash};
+    use crate::telegram_student::{binding, token_prefix};
     use axum::http::{HeaderMap, HeaderValue, header};
 
     #[tokio::test]
@@ -110,7 +109,7 @@ mod tests {
         let phone = "+19990000002";
         db.execute("INSERT INTO app_accounts (auth_user_id, role, teacher_id, verified_phone) VALUES ($1, 'teacher', $2::text::uuid, $3)", &[&user, &teacher, &phone]).await.unwrap();
         let token = "T".repeat(43);
-        let identifier = format!("wartaq:telegram:{}:{user}", hash(token.as_bytes()));
+        let identifier = format!("{}{user}", token_prefix(&token));
         let value = binding(&["teacher", &user, phone, &teacher]);
         db.execute("INSERT INTO neon_auth.verification (id, identifier, value, \"expiresAt\") VALUES (gen_random_uuid(), $1, $2, now() + interval '1 day')", &[&identifier, &value]).await.unwrap();
         let mut headers = HeaderMap::new();
@@ -125,6 +124,17 @@ mod tests {
         let tx = db.transaction().await.unwrap();
         assert!(authorize(&tx, &credential).await.unwrap().is_some());
         tx.commit().await.unwrap();
+        for changed_phone in [Some("+19990000003"), None] {
+            let tx = db.transaction().await.unwrap();
+            tx.execute(
+                "UPDATE app_accounts SET verified_phone = $2 WHERE auth_user_id = $1",
+                &[&user, &changed_phone],
+            )
+            .await
+            .unwrap();
+            assert!(authorize(&tx, &credential).await.unwrap().is_none());
+            tx.rollback().await.unwrap();
+        }
         db.execute(
             "UPDATE app_accounts SET active = false WHERE auth_user_id = $1",
             &[&user],

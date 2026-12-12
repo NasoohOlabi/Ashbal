@@ -4496,3 +4496,9 @@ Merged `main` at `3c28c76` and preserved both work logs. After an offline studen
 ## 2026-12-12 15:43 Asia/Damascus - Keep the photo editor with separate profile forms
 
 Integrated `main` at `1ee5245`. The photo editor stays in Name and photo, while invited users save contact and password changes under Personal details. Eighteen focused synthetic browser checks passed on desktop, 320px portrait and 800 × 360 Android landscape. Evidence is in `.artifacts/verification/profile-photo-zoom-card-refresh`.
+
+## 2026-12-12 17:21 Asia/Damascus - Keep roster phones and account sign-in together
+
+The owner reported a teacher Telegram mismatch and requested an account at creation even without a phone or password. The Rust creation paths already provisioned those identities. The reference server now does too. Migration 048 assigns unique primary contacts to the current Student or Teacher role, tracks their source, protects explicit reservations and withdraws old grants when numbers change. Telegram requires a linked account. Version 25 transfers preserve automatic phone assignments.
+
+Disposable PostgreSQL 17 checks passed for all 70 Rust tests, 220 JS tests with the integration database, legacy migration replay and versioned backup transfer. The browser release suite is running. Rehearsed 048 with rollback on Railway, then applied the same guarded transaction. The roster identity check found no missing people. Existing roles, access flags and administrator sign-ins were preserved. The reported teacher now has exactly one eligible match and health passed. The owner must share their own Telegram contact to exercise the provider. The PR tracks CI and web rollout.
