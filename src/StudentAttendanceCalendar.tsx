@@ -1,11 +1,11 @@
 import { Button } from '@base-ui/react/button'
 import { Check, ChevronLeft, ChevronRight, Minus, X } from 'lucide-react'
 import { useId, useState } from 'react'
-import { statuses, type Status, type projectEvents } from '../shared/ledger'
+import { attendanceScopeKey, statuses, type Attendance, type Status } from '../shared/ledger'
 import type { Course, Enrollment } from '../shared/neon'
 import { useLanguage } from './useLanguage'
 
-type AttendanceRecord = ReturnType<typeof projectEvents>['attendance'][number]
+type AttendanceRecord = { value: Attendance }
 type CalendarSelection = { kind: 'month'; month: string } | { kind: 'day'; date: string }
 
 const markIcons = { present: Check, absent: X, excused: Minus }
@@ -212,8 +212,8 @@ export function StudentAttendanceCalendar({
               <time dateTime={selectedDate}>{dayFormatter.format(utcDate(selectedDate))}</time>
             </h4>
             <ul>
-              {selectedRecords.map(({ event, value }) => (
-                <li key={event.id}>
+              {selectedRecords.map(({ value }) => (
+                <li key={attendanceScopeKey(value)}>
                   <bdi>
                     {courseNames.get(value.enrollmentId ?? '') ?? (ar ? 'بلا دورة' : 'No course')}
                   </bdi>

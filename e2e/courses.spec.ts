@@ -1962,7 +1962,7 @@ test('attendance and withdrawal preserve course history through closing and reop
   ).toHaveText('Admin')
   await page
     .getByLabel('Attendance for Synthetic Student')
-    .getByRole('button', { name: 'absent', exact: true })
+    .getByRole('button', { name: 'present', exact: true })
     .click()
   await expect.poll(() => events.length).toBe(2)
   await makeCurrent(page, 'Course A')
@@ -2606,6 +2606,14 @@ test('teacher attendance search ranks walk-ins after regulars and can mark them'
   await expect(present).toHaveAttribute('aria-pressed', 'true')
   await search.fill('')
   await expect(names).toHaveText(['Nour'])
+  await search.fill('Nour')
+  await page.getByRole('button', { name: 'Filter options' }).click()
+  await page.getByLabel('Add filter').selectOption({ label: 'Attendance' })
+  const status = page.getByLabel('Filter Attendance', { exact: true })
+  await status.selectOption({ label: 'absent' })
+  await expect(names).toHaveCount(0)
+  await status.selectOption({ label: 'Not marked' })
+  await expect(names).toHaveText(regularNames)
 })
 
 test('a provisional material receipt creates membership', async ({ page }, testInfo) => {

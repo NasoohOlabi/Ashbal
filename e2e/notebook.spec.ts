@@ -48,47 +48,29 @@ test(
     const sessionDate = await page.getByLabel('Session date').inputValue()
     const marks = page.getByLabel('Attendance for ليلى')
     const present = marks.getByRole('button', { name: 'present', exact: true })
-    const absent = marks.getByRole('button', { name: 'absent', exact: true })
     const selected = marks.getByRole('button', { pressed: true })
     let attendancePosts = 0
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/attendance/sync')
         attendancePosts++
     })
-    const tileBackgrounds = new Set<string>()
-    const iconColors = new Set<string>()
     await expect(selected).toHaveCount(0)
-    await present.focus()
-    await page.keyboard.press('ArrowRight')
-    await expect(absent).toBeFocused()
-    await expect(selected).toHaveCount(0)
-    await expect(marks.getByRole('button')).toHaveCount(2)
-    for (const mark of [present, absent]) {
-      await mark.press('Space')
-      await expect(mark).toHaveAttribute('aria-pressed', 'true')
-      await expect
-        .poll(async () => {
-          const color = await mark.evaluate((button) => getComputedStyle(button).backgroundColor)
-          if (color === 'rgba(0, 0, 0, 0)') return false
-          tileBackgrounds.add(color)
-          return true
-        })
-        .toBe(true)
-      iconColors.add(await mark.locator('svg').evaluate((icon) => getComputedStyle(icon).color))
-    }
-    expect(tileBackgrounds.size).toBe(2)
-    expect(iconColors.size).toBe(2)
-    if (offline) await expectQueued(page, 2)
-    else await expect.poll(() => attendancePosts).toBe(2)
-    await expect(absent).toBeFocused()
-    await expect(absent).toHaveCSS('outline-style', 'solid')
+    await expect(marks.getByRole('button')).toHaveCount(1)
+    await expect(present.locator('svg')).toHaveCount(0)
+    await present.press('Space')
+    await expect(present).toHaveAttribute('aria-pressed', 'true')
+    await expect(present.locator('svg')).toBeVisible()
+    if (offline) await expectQueued(page, 1)
+    else await expect.poll(() => attendancePosts).toBe(1)
+    await expect(present).toBeFocused()
+    await expect(present).toHaveCSS('outline-style', 'solid')
     for (let repeat = 0; repeat < 2; repeat++) {
-      if (hasTouch) await absent.tap()
-      else await absent.click()
-      await expect(absent).toHaveAttribute('aria-pressed', repeat === 0 ? 'false' : 'true')
+      if (hasTouch) await present.tap()
+      else await present.click()
+      await expect(present).toHaveAttribute('aria-pressed', repeat === 0 ? 'false' : 'true')
     }
-    if (offline) await expectQueued(page, 4)
-    else await expect.poll(() => attendancePosts).toBe(4)
+    if (offline) await expectQueued(page, 3)
+    else await expect.poll(() => attendancePosts).toBe(3)
     const addStudentNote = async (text: string, tags = '') => {
       await page.getByRole('button', { name: 'ليلى', exact: true }).click()
       await page.getByRole('button', { name: 'Add note', exact: true }).click()
@@ -101,14 +83,17 @@ test(
     await addStudentNote(newNote, 'مراجعة, قراءة')
     await expect(
       page.getByLabel('Attendance for ليلى').getByRole('button', { pressed: true }),
-    ).toHaveAccessibleName('absent')
+    ).toHaveAccessibleName('present')
     await expect(page.getByText(newNote)).toHaveCount(0)
     if (offline) expect(events).toHaveLength(2)
-    else expect(attendancePosts).toBe(4)
+    else expect(attendancePosts).toBe(3)
     await expect(page.getByRole('button', { name: /Save attendance/ })).toHaveCount(0)
     await page.getByRole('button', { name: 'Summary', exact: true }).click()
     const summaryRow = page.getByRole('row', { name: /ليلى/ })
-    await expect(summaryRow.locator('td[data-label="absent"]')).toHaveText('1')
+    await expect(summaryRow.locator('td[data-label="present"]')).toHaveText('1')
+    await expect(
+      page.getByRole('row', { name: /Omar/ }).locator('td[data-label="absent"]'),
+    ).toHaveText('1')
     await page.getByRole('button', { name: 'Attendance', exact: true }).click()
     await page.getByLabel('Session date').fill('2001-01-01')
     await addStudentNote('Earlier session note')
@@ -138,13 +123,13 @@ test(
       await page.screenshot({ path: '.artifacts/verification/notebook.png', fullPage: true })
     }
     if (offline) {
-      await expectQueued(page, 6)
+      await expectQueued(page, 5)
       await page.reload()
       await expect(newRecord).toBeVisible()
       await expect(earlierRecord).toBeVisible()
       await reconnect(page)
       await page.reload()
-      await expect.poll(() => events.length).toBe(8)
+      await expect.poll(() => events.length).toBe(7)
     }
     await openNotebookHistory(page)
     const note = page.locator('li').filter({ hasText: newNote })
@@ -157,7 +142,7 @@ test(
     await page.getByLabel('Session date').fill(sessionDate)
     await expect(
       page.getByLabel('Attendance for ليلى').getByRole('button', { pressed: true }),
-    ).toHaveAccessibleName('absent')
+    ).toHaveAccessibleName('present')
     await page.getByRole('button', { name: 'ليلى', exact: true }).click()
     await page.reload()
     await expect(earlierRecord).toBeVisible()
@@ -177,16 +162,15 @@ test(
       offline
         ? expectQueued(page, count)
         : expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: /Continue attendance.*2/i }).click()
+    await page.getByRole('button', { name: 'Take attendance', exact: true }).click()
     const roster = page.getByRole('region', { name: 'Attendance list' })
     const filter = page.getByRole('button', { name: 'Filter options' })
     await filter.click()
-    await expect(page.getByRole('button', { name: 'Unmarked' })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    await expect(roster.getByLabel('Attendance for أحمد')).toHaveCount(0)
-    await page.getByRole('button', { name: 'All', exact: true }).click()
+    await expect(roster.getByLabel('Attendance for أحمد')).toBeVisible()
     await page
       .getByRole('dialog', { name: 'Filter options' })
       .getByRole('button', { name: 'Close' })
@@ -230,6 +214,8 @@ test(
     await expect(marks.getByRole('button', { pressed: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Mark .* unmarked present/i })).toHaveCount(0)
     const lina = roster.getByRole('row').filter({ has: page.getByLabel('Attendance for Lina') })
+    const correction = lina.getByRole('button', { name: 'Correct this mark: Lina', exact: true })
+    await expect(correction).toHaveCount(0)
     await lina.getByRole('button', { name: 'present', exact: true }).click()
     await expect(
       page.getByLabel('Attendance for Lina').getByRole('button', { pressed: true }),
@@ -240,7 +226,6 @@ test(
     ).toHaveAccessibleName('present')
     await expect(page.getByRole('button', { name: /Save attendance/ })).toHaveCount(0)
     await saved(4)
-    const correction = lina.getByRole('button', { name: 'Correct this mark: Lina', exact: true })
     if (offline) {
       await expect(correction).toHaveCount(0)
       expect(events).toHaveLength(2)
@@ -252,6 +237,7 @@ test(
     await page.getByLabel('Reason', { exact: true }).fill('Wrong student selected')
     await page.getByRole('button', { name: 'Append correction' }).click()
     await expect(lina.getByRole('group').getByRole('button', { pressed: true })).toHaveCount(0)
+    await expect(correction).toHaveCount(0)
     await expect(rosterExcused).toBeVisible()
   },
 )

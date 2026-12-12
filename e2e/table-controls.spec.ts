@@ -8,43 +8,48 @@ test(
   'table filtering preserves marks on hidden students',
   { tag: '@offline' },
   async ({ page }, testInfo) => {
-    await mockSyntheticNotebook(page, { role: 'teacher' })
+    const date = '2026-02-18'
+    await mockSyntheticNotebook(page, {
+      role: 'teacher',
+      sessionDate: date,
+      names: ['أحمد', 'Omar', 'Lina'],
+    })
     await page.goto('/?page=app')
     await offlineCheckpoint(page)
     await page.getByRole('button', { name: 'Attendance', exact: true }).click()
-    await page.getByLabel('Session date').fill('2026-02-18')
-    await page
-      .getByLabel('Attendance for Omar')
-      .getByRole('button', { name: 'absent', exact: true })
-      .click()
-    await page.getByRole('button', { name: 'Record for this date', exact: true }).click()
+    await page.getByLabel('Session date').fill(date)
+    const omar = page.getByLabel('Attendance for Omar')
+    const ahmad = page.getByLabel('Attendance for أحمد')
+    const lina = page.getByLabel('Attendance for Lina')
     await page.getByRole('button', { name: 'Filter options' }).first().click()
     await page.getByLabel('Add filter').selectOption({ label: 'Student' })
     const filter = page.getByLabel('Filter Student').first()
     await filter.pressSequentially('no match')
     await expect(filter).toBeFocused()
     await expect(page.getByLabel('Attendance for Omar')).toHaveCount(0)
-    await filter.fill('أحمد')
+    await filter.fill('Lina')
     await page.getByRole('button', { name: 'Close' }).click()
-    await page
-      .getByLabel('Attendance for أحمد')
-      .getByRole('button', { name: 'present', exact: true })
-      .click()
+    await expect(ahmad).toHaveCount(0)
+    await lina.getByRole('button', { name: 'present', exact: true }).click()
+    await page.getByRole('button', { name: 'Record for this date', exact: true }).click()
     await page.getByRole('button', { name: 'Filter options' }).first().click()
     await page.getByRole('button', { name: 'Clear filters' }).click()
     await page.getByRole('button', { name: 'Close' }).click()
-    await expect(
-      page.getByLabel('Attendance for Omar').getByRole('button', { pressed: true }),
-    ).toHaveAccessibleName('absent')
-    await expect(
-      page.getByLabel('Attendance for أحمد').getByRole('button', { pressed: true }),
-    ).toHaveAccessibleName('present')
+    await expect(omar.getByRole('button', { name: 'present', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    await expect(ahmad.getByRole('button', { pressed: true })).toHaveAccessibleName('present')
+    await expect(lina.getByRole('button', { pressed: true })).toHaveAccessibleName('present')
     await page.getByRole('button', { name: 'Filter options' }).first().click()
     await page.getByLabel('Add filter').selectOption({ label: 'Attendance' })
     await page.getByLabel('Filter Attendance').first().selectOption({ label: 'absent' })
+    await page.getByRole('button', { name: 'Marked', exact: true }).click()
+    await expect(omar).toHaveCount(0)
+    await page.getByRole('button', { name: 'Unmarked', exact: true }).click()
     await page.getByRole('button', { name: 'Close' }).click()
-    await expect(page.getByLabel('Attendance for Omar')).toBeVisible()
-    await expect(page.getByLabel('Attendance for أحمد')).toHaveCount(0)
+    await expect(omar).toBeVisible()
+    await expect(ahmad).toHaveCount(0)
     await clickAccountAction(page, 'العربية')
     await expect(page.getByLabel('الحضور للطالب Omar')).toBeVisible()
     await clickAccountAction(page, 'English')

@@ -2,7 +2,7 @@ import { Button } from '@base-ui/react/button'
 import { useId, useState } from 'react'
 import type { AttendanceHistogramBucket } from '../shared/attendanceHistogram'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
-import type { Attendance } from '../shared/ledger'
+import type { AttendanceRecord } from '../shared/effectiveAttendance'
 import type { NeonRosterStudent } from '../shared/neon'
 import {
   atRiskRegulars,
@@ -19,8 +19,6 @@ import { setQuery, useQueryState } from './queryState'
 import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import './SummaryInsights.css'
-
-type AttendanceRecord = { value: Attendance; receivedAtMinute?: number }
 
 export function SummaryInsights({
   students,
@@ -74,6 +72,12 @@ export function SummaryInsights({
   const latestDate = [...grouped.keys()].sort().at(-1)
   const activeRecordingDay = grouped.has(recordingDay) ? recordingDay : latestDate
   const dates = rankAbsenceSessions([...grouped.values()])
+  const recordings = dates
+    .map(({ date, entries }) => ({
+      date,
+      entries: entries.filter((entry) => !entry.inferred),
+    }))
+    .filter((day) => day.entries.length)
   const max = Math.max(1, ...dates.map((date) => date.absent))
   const breakdown = dailyRetentionBreakdown(records)
   const weekdays = breakdown.length >= 3 ? weekdayAttendanceAverages(records) : []
@@ -145,17 +149,15 @@ export function SummaryInsights({
       <h3 className="font-semibold">{ar ? 'الغياب حسب الجلسة' : 'Absences by session'}</h3>
       <p className="muted">
         {ar
-          ? 'الجلسات مرتبة حسب عدد حالات الغياب المسجلة. العذر منفصل. افتح التاريخ لعرض الأسماء والحالات.'
-          : 'Sessions are ranked by explicit absences. Excused marks are separate. Open a date to see names and marks.'}
+          ? 'يُحسب الطالب المسجّل غائبًا إذا لم يُسجَّل حضوره أو عذره. افتح التاريخ لعرض الأسماء والحالات.'
+          : 'Enrolled students count as absent unless present or excused. Open a date to see names and marks.'}
       </p>
       {!dates.length ? (
         <p className="muted">{ar ? 'لا توجد سجلات حضور بعد.' : 'No attendance records yet.'}</p>
       ) : (
         <>
           {dates.every((date) => date.absent === 0) && (
-            <p className="muted">
-              {ar ? 'لا توجد حالات غياب مسجلة.' : 'No explicit absences recorded.'}
-            </p>
+            <p className="muted">{ar ? 'لا توجد حالات غياب.' : 'No absences.'}</p>
           )}
           <ol>{dates.slice(0, 5).map(dateRow)}</ol>
           {dates.length > 5 && (
@@ -202,10 +204,10 @@ export function SummaryInsights({
           />
         </div>
       )}
-      {dates.length > 0 && (
+      {recordings.length > 0 && (
         <div className="summary-insight-card">
           <AttendanceRecordingTable
-            days={dates}
+            days={recordings}
             selectedDay={recordingDay}
             onDayChange={changeRecordingDay}
             names={names}

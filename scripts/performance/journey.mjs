@@ -131,7 +131,7 @@ function largeFixtureSummary(addedPresent) {
     if (((120 - day) * 960 + 1) % 41 !== 0) {
       const category = (7 + day) % 10
       totals[category < 7 ? 0 : category < 9 ? 1 : 2]++
-    }
+    } else totals[1]++ // A classmate still has a mark on this date.
     if (day % 7 === 0 && (1 + day) % 3 === 0) totals[3]++
   }
   return totals.map(String)
@@ -266,7 +266,6 @@ try {
     const learner = await device()
     const administrator = await device()
     const present = classRow(staff.page).getByRole('button', { name: 'present', exact: true })
-    const absent = classRow(staff.page).getByRole('button', { name: 'absent', exact: true })
 
     await step('cold-teacher', async () => {
       await signIn(staff.page, attendanceUrl, '+12025551001', () => checking(present).toBeEnabled())
@@ -325,8 +324,21 @@ try {
       ).toBeVisible()
       await staff.page.getByRole('button', { name: 'Back to attendance' }).click()
     })
+    // Keep the session open when the first learner's Present is cleared offline.
+    const peer = staff.page
+      .getByLabel('Attendance for Fixture learner 0025')
+      .getByRole('button', { name: 'present', exact: true })
+    await step('mark-classmate', async () => {
+      const saved = staff.page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/attendance/sync',
+      )
+      await peer.click()
+      await staff.page.getByRole('button', { name: 'Record for this date' }).click()
+      await checking((await saved).ok()).toBe(true)
+    })
     await step('warm-reload', async () => {
       await staff.page.reload({ waitUntil: 'domcontentloaded' })
+      await checking(peer).toHaveAttribute('aria-pressed', 'true')
       await checking(present).toHaveAttribute('aria-pressed', 'true')
       await checking
         .poll(() => staff.page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
@@ -338,14 +350,14 @@ try {
       const beforeReload = meter.samples.length
       await staff.page.reload({ waitUntil: 'domcontentloaded' })
       await checking(present).toHaveAttribute('aria-pressed', 'true')
-      await absent.click()
+      await present.click()
       await staff.page.getByRole('button', { name: 'Record for this date' }).click()
       const pending = staff.page
         .getByRole('status')
         .filter({ hasText: 'Offline · 1 pending changes' })
       await checking(pending).toBeVisible()
       await staff.page.reload({ waitUntil: 'domcontentloaded' })
-      await checking(absent).toHaveAttribute('aria-pressed', 'true')
+      await checking(present).toHaveAttribute('aria-pressed', 'false')
       await checking(pending).toBeVisible()
       if (
         meter.samples

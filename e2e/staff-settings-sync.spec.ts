@@ -27,7 +27,7 @@ test(
     })
 
     try {
-      await first.getByRole('button', { name: 'absent' }).click()
+      await first.getByRole('button', { name: 'present' }).click()
       await read.promise
       const toast = page.locator('[data-workspace-toast][data-kind="success"]:visible')
       await expect(toast).toHaveCount(0)
@@ -41,9 +41,9 @@ test(
     }
 
     await page.reload()
-    await expect(first.getByRole('button', { name: 'absent' })).toHaveAttribute(
+    await expect(first.getByRole('button', { name: 'present' })).toHaveAttribute(
       'aria-pressed',
-      'true',
+      'false',
     )
     await expect(second.getByRole('button', { name: 'present' })).toHaveAttribute(
       'aria-pressed',
@@ -81,7 +81,7 @@ test(
     connected = false
     await context.setOffline(true)
     await expect(page.getByText('Offline', { exact: true })).toBeVisible()
-    await attendance.getByRole('button', { name: 'absent', exact: true }).click()
+    await attendance.getByRole('button', { name: 'present', exact: true }).click()
     await expect(page.getByText('Offline · 1 pending changes', { exact: true })).toBeVisible()
     await page
       .getByRole('navigation', { name: 'Main navigation' })
@@ -135,7 +135,7 @@ test(
       .getByRole('navigation', { name: 'Main navigation' })
       .getByRole('button', { name: 'Attendance', exact: true })
       .click()
-    await expect(attendance.getByRole('button', { name: 'absent', exact: true })).toHaveAttribute(
+    await expect(attendance.getByRole('button', { name: 'present', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     )

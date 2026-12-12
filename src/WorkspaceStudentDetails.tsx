@@ -17,7 +17,13 @@ import {
 } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import { useState } from 'react'
-import { normalizedNoteTags, type projectEvents, type Payload, type Status } from '../shared/ledger'
+import {
+  normalizedNoteTags,
+  type Attendance,
+  type projectEvents,
+  type Payload,
+  type Status,
+} from '../shared/ledger'
 import { navigateNotebook, openChildView, setQuery } from './queryState'
 import { courseAttendance } from '../shared/courseGrading'
 import type { SaveStudentProfile } from './useLedger'
@@ -59,8 +65,8 @@ export function StudentDetails({
   onBack: () => void
   backLabel: string
   student: NeonRosterStudent | undefined
-  projected: Pick<ReturnType<typeof projectEvents>, 'attendance' | 'notes'>
-  allAttendance: ReturnType<typeof projectEvents>['attendance']
+  projected: Pick<ReturnType<typeof projectEvents>, 'notes'>
+  allAttendance: { value: Attendance }[]
   courses: Course[]
   enrollments: Enrollment[]
   courseId: string
@@ -86,9 +92,6 @@ export function StudentDetails({
   const [addingNote, setAddingNote] = useState(false)
   const [saving, setSaving] = useState(false)
   const [flagsRefresh, setFlagsRefresh] = useState(0)
-  const detailRecords = projected.attendance.filter(
-    ({ value }) => value.studentId === student?.studentId,
-  )
   if (!student)
     return (
       <section className="panel">
@@ -96,16 +99,21 @@ export function StudentDetails({
         <WorkspaceBackButton label={backLabel} onClick={onBack} />
       </section>
     )
+  const memberships = enrollments.filter((entry) => entry.studentId === student.studentId)
+  const courseMembership = memberships.find((entry) => entry.courseId === courseId)
+  const detailRecords = allAttendance.filter(
+    ({ value }) =>
+      value.studentId === student.studentId &&
+      (!courseId || (courseMembership && value.enrollmentId === courseMembership.id)),
+  )
   const counts = { present: 0, absent: 0, excused: 0 }
   for (const { value } of detailRecords) counts[value.status]++
   const notes = projected.notes.filter(({ value }) => value.studentId === student.studentId)
-  const memberships = enrollments.filter((entry) => entry.studentId === student.studentId)
   const materialMemberships = memberships.filter(
     (entry) =>
       (!courseId || entry.courseId === courseId) &&
       (entry.active || entry.folderReceivedOn || entry.quranJuzReceivedOn),
   )
-  const courseMembership = memberships.find((entry) => entry.courseId === courseId)
   const selectedCourse = courses.find((course) => course.id === courseId)
   const activeCourses = courses.filter((course) =>
     memberships.some((entry) => entry.courseId === course.id && entry.active),
