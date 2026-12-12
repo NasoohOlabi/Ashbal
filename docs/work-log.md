@@ -4411,8 +4411,24 @@ PR #179 browser shards 1 and 3 still expected seven sections after the Accounts 
 
 The desktop roster and account branches both updated the journey map and work log. Merged main at 805ca32, preserving the desktop search and Telegram account checks and both work histories. Seven local sync and navigation tests passed. The database transport case needs a disposable database.
 
+## 2026-12-12 14:08 Asia/Damascus - Open a teacher invitation on a chosen course
+
+The owner asked for the teacher's magic link to set the default course immediately. In Settings, admins can select an open course before copying a new or reissued teacher invitation. After redemption, the matching teacher's live notebook checks that the course is still open and saves it as the personal default in this browser. Omitted or unavailable courses preserve the usual default. Access, enrollment, the global default and private MCP receipts are unchanged.
+
+All 30 focused synthetic browser cases passed, including English and Arabic desktop, 320px portrait and 800 × 360 landscape. The release gate passed with 203 unit and integration checks, 522 online and 167 offline browser cases, with 20, 10 and 5 skips respectively. The release build preceded the main branch refresh for #178. No real invitations were issued. Live Railway behavior requires deployment verification.
+
+After integrating #178, bun run verify passed with 205 checks and 20 skips. All 30 focused browser cases passed again.
+
+## 2026-12-12 14:13 Asia/Damascus - Integrate invitations with roster accounts
+
+PR #179 moved new account creation to Settings → Teachers and replacement links to Account access. Merged that change and checked both paths, including teachers without a verified phone and student links without a course picker. All 36 focused synthetic browser cases passed. The offline audit mapped 248 cases and `bun run verify` passed with 205 checks and 20 skips. The full release run above preceded this integration.
+
 ## 2026-12-12 14:51 Asia/Damascus - Add optional student contact numbers
 
 The owner requested an expandable section for personal, father, mother and freely labelled phone numbers. Add student and both staff editors share the bilingual section. Staff can dial saved contacts from Student information. The existing WhatsApp number keeps its current behavior. Migration 047 adds five nullable fields, version 24 backups preserve them, and teacher edits sync after an offline restart.
 
 `bun run verify` passed with 209 tests and 20 environment-dependent skips. The offline coverage audit and dependency audit passed. Twelve focused synthetic browser cases passed, including English and Arabic desktop, 320px and 800 × 360 forms and two offline journeys. Evidence is under `.artifacts/verification/phones-1212-edit` and `.artifacts/verification/phones-1212-offline`. After the first browser run, the fixture was corrected to accept the edit-only flag. PostgreSQL 17 migration replay, 70 Rust tests and a focused sign-in exclusion check passed in Docker. Backup and restore passed in 262 seconds after two timeouts at 120 seconds. The Windows transfer test now allows five minutes. These checks cover synthetic data. Live Railway migration, deployment and device dialer handoff were not exercised in these checks.
+
+## 2026-12-12 14:56 Asia/Damascus - Prepare the student phone deployment
+
+Integrated the teacher invitation changes from c325274, preserving both journey checks and work logs. Applied migration 047 in one transaction on private Railway PostgreSQL. A zero-row select confirmed all five columns. The temporary SSH key was removed and the current service returned healthy. This checks schema readiness only. The new web image still requires CI and exact-commit deployment verification.

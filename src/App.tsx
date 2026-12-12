@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { LanguageProvider } from './i18n'
 import { useLanguage } from './useLanguage'
 import { navigatePage, useQueryState } from './queryState'
@@ -23,8 +23,16 @@ function prepareWorkspace() {
   void loadWorkspace().catch(() => {})
 }
 
-export function App({ invitation }: { invitation?: { code: string | null } }) {
+type InvitedCourse = { userId: string; courseId: string }
+
+export function App({ invitation }: { invitation?: { code: string | null; courseId?: string } }) {
   const [pendingInvitation, setPendingInvitation] = useState(invitation)
+  const [invitedCourse, setInvitedCourse] = useState<InvitedCourse>()
+  const onCourseSignIn = useCallback((userId: string, courseId: string) => {
+    setInvitedCourse({ userId, courseId })
+    setPendingInvitation(undefined)
+  }, [])
+  const clearInvitedCourse = useCallback(() => setInvitedCourse(undefined), [])
   return (
     <LanguageProvider>
       <div className="ashbal-site">
@@ -35,17 +43,25 @@ export function App({ invitation }: { invitation?: { code: string | null } }) {
         {pendingInvitation ? (
           <InvitationSignIn
             code={pendingInvitation.code}
+            courseId={pendingInvitation.courseId}
             dismiss={() => setPendingInvitation(undefined)}
+            onCourseSignIn={onCourseSignIn}
           />
         ) : (
-          <AppContent />
+          <AppContent invitedCourse={invitedCourse} clearInvitedCourse={clearInvitedCourse} />
         )}
       </div>
     </LanguageProvider>
   )
 }
 
-function AppContent() {
+function AppContent({
+  invitedCourse,
+  clearInvitedCourse,
+}: {
+  invitedCourse?: InvitedCourse
+  clearInvitedCourse: () => void
+}) {
   const { language, t } = useLanguage()
   const query = useQueryState()
   useEffect(() => {
@@ -68,7 +84,13 @@ function AppContent() {
     )
   return (
     <WorkspaceToastProvider>
-      <NeonAuth onSignOut={() => navigatePage('home')} prepareWorkspace={prepareWorkspace}>
+      <NeonAuth
+        onSignOut={() => {
+          clearInvitedCourse()
+          navigatePage('home')
+        }}
+        prepareWorkspace={prepareWorkspace}
+      >
         {(userId, account, signOut, profile, cached) => (
           <Suspense fallback={<WorkspaceLoading message={t('Loading your session…')} />}>
             <Workspace
@@ -77,6 +99,11 @@ function AppContent() {
               signOut={signOut}
               profile={profile}
               cached={cached}
+              invitedCourse={
+                account.role === 'teacher' && invitedCourse?.userId === userId
+                  ? { courseId: invitedCourse.courseId, clear: clearInvitedCourse }
+                  : undefined
+              }
             />
           </Suspense>
         )}

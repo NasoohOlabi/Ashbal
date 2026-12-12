@@ -267,6 +267,16 @@ function readCoursePreference(accountId: string) {
   }
 }
 
+function saveCoursePreference(accountId: string, course: string) {
+  try {
+    localStorage.setItem(coursePreferenceKey(accountId), JSON.stringify(course))
+  } catch {
+    // The URL remains usable when preference storage is unavailable.
+  }
+}
+
+export type InvitedCoursePreference = { courseId: string; clear: () => void }
+
 export function useCoursePreference(
   accountId: string | undefined,
   { loaded, defaultsReady }: { loaded: boolean; defaultsReady: boolean },
@@ -277,11 +287,18 @@ export function useCoursePreference(
     courseScope,
     courseParam,
   }: Pick<ReturnType<typeof useQueryState>, 'view' | 'course' | 'courseScope' | 'courseParam'>,
+  invitation?: InvitedCoursePreference & { confirmed: boolean },
 ) {
   const [savedCourse, setSavedCourse] = useState(() =>
     accountId ? readCoursePreference(accountId) : '',
   )
-  const personalDefault = courses.some((entry) => entry.id === savedCourse) ? savedCourse : ''
+  const waitingForInvitationCourse = !!invitation && (!loaded || !defaultsReady)
+  const invitedCourse =
+    invitation?.confirmed && !waitingForInvitationCourse
+      ? (courses.find((entry) => entry.open && entry.id === invitation.courseId)?.id ?? '')
+      : ''
+  const personalDefault =
+    invitedCourse || (courses.some((entry) => entry.id === savedCourse) ? savedCourse : '')
   const globalDefault = courses.find((entry) => entry.open && entry.globalDefault)?.id ?? ''
   // Cached views can render immediately, but the URL must wait for the confirmed global choice.
   const defaultCourse = personalDefault || (defaultsReady ? globalDefault : '')
@@ -295,7 +312,7 @@ export function useCoursePreference(
       setQuery({ course: pointsCourse })
   }, [loaded, view, courseScope, pointsCourse])
   const implicit = !!accountId && view === 'notebook' && courseParam === null
-  const applyDefault = loaded && implicit && !!defaultCourse
+  const applyDefault = loaded && implicit && !!defaultCourse && !waitingForInvitationCourse
   const invalidCourse =
     loaded &&
     defaultsReady &&
@@ -305,24 +322,39 @@ export function useCoursePreference(
     courseScope !== 'all' &&
     courseScope !== 'none' &&
     !courses.some((entry) => entry.id === course)
+  const clearInvitation = invitation?.clear
   useEffect(() => {
+    if (clearInvitation && !waitingForInvitationCourse) {
+      if (invitedCourse && accountId) {
+        saveCoursePreference(accountId, invitedCourse)
+        // oxlint-disable-next-line react/set-state-in-effect
+        setSavedCourse(invitedCourse)
+      }
+      clearInvitation()
+    }
     if (applyDefault) setQuery({ course: defaultCourse })
     else if (invalidCourse) setQuery({ course: 'none' })
-  }, [applyDefault, defaultCourse, invalidCourse])
+  }, [
+    accountId,
+    applyDefault,
+    clearInvitation,
+    defaultCourse,
+    invalidCourse,
+    invitedCourse,
+    waitingForInvitationCourse,
+  ])
   function chooseDefault(course: string) {
-    if (accountId) {
-      try {
-        localStorage.setItem(coursePreferenceKey(accountId), JSON.stringify(course))
-      } catch {
-        // The URL remains usable when preference storage is unavailable.
-      }
-    }
+    if (accountId) saveCoursePreference(accountId, course)
     setSavedCourse(course)
     const scope = course || (defaultsReady ? globalDefault || 'none' : '')
     if (view === 'notebook' && courseParam !== scope) setQuery({ course: scope, student: '' }, true)
   }
   return {
-    ready: !applyDefault && !invalidCourse && (!implicit || !!personalDefault || defaultsReady),
+    ready:
+      !waitingForInvitationCourse &&
+      !applyDefault &&
+      !invalidCourse &&
+      (!implicit || !!personalDefault || defaultsReady),
     entryCourse: implicit ? personalDefault || globalDefault : '',
     defaultCourse,
     personalDefault,
