@@ -10,20 +10,31 @@ Administrators use `/linkaccount` to connect their account. The bot shows this c
 
 Choose a task from the buttons under the message. Type a reply when a screen asks for a name, date, grade or note. The bot follows Telegram's language on first use. The language button switches between Arabic and English. Use the Telegram menu to reopen the notebook, cancel an action or disconnect.
 
-| From the menu      | What you can do                                                                                                                                                                                                                    |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Students           | Search the roster, view or edit a profile, add a tagged note, review history and correct an entry. Administrators can add students.                                                                                                |
-| Take attendance    | Choose a course, type a student name and tap a match to mark Present. Tap Absent, Excused or Clear to change the record, or type the next name for the same course.                                                                |
-| Attendance summary | View course totals, six-session follow-up and anonymous attendance charts. Student accounts open their own attendance directly.                                                                                                    |
-| Courses            | Browse courses and memberships. Administrators can create, rename, close or reopen courses, set thresholds, enroll students, assign course teachers, record grades and decisions, track handbooks and download five Excel reports. |
-| Accounts           | Administrators can search accounts, review access and invite someone after confirming their number. The invitation button opens the private one-time message on Ashbal.                                                            |
-| My account         | View or change your display name. The profile button opens the website for photos, phone and password changes. Account access changes and password resets also open Ashbal.                                                        |
+| From the menu       | What you can do                                                                                                                                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Students            | Search the roster, view or edit a profile, add a tagged note, review history and correct an entry. Administrators can add students.                                                                                                |
+| Take attendance     | Type a student name and tap a match to mark Present for the selected course. Tap Absent, Excused or Clear to change the record, or type the next name.                                                                             |
+| Record memorization | Teachers choose an assigned student, enter a page or range, review the estimate, and confirm course credit.                                                                                                                        |
+| Attendance summary  | View course totals, six-session follow-up and anonymous attendance charts. Student accounts open their own attendance directly.                                                                                                    |
+| Courses             | Browse courses and memberships. Administrators can create, rename, close or reopen courses, set thresholds, enroll students, assign course teachers, record grades and decisions, track handbooks and download five Excel reports. |
+| Accounts            | Administrators can search accounts, review access and invite someone after confirming their number. The invitation button opens the private one-time message on Ashbal.                                                            |
+| My account          | View or change your display name. The profile button opens the website for photos, phone and password changes. Account access changes and password resets also open Ashbal.                                                        |
 
 Teacher phone sign-in uses the same classroom tools and assignment permissions as [browser linking](mcp.md). Password changes open Ashbal in the browser. Student phone sign-in opens the student's own attendance in Telegram. Offline attendance, chart-image exports and device settings are available in the browser. A message already delivered to Telegram may remain visible after unlinking or withdrawal of access.
 
+## Teacher course
+
+The Teacher menu shows your selected course above **Take attendance**, **Record memorization** and **My students**. The bot selects the course automatically when only one open course has eligible assigned students. Use **Change course** to switch, and the bot remembers your choice in that chat. **My students** opens the selected course's eligible roster. **More** opens the assigned roster, courses, attendance summary, account and language options.
+
 ## Take attendance by name
 
-Open **Take attendance** from `/menu` and choose a course, even when only one is available. If you send a student's name first in a linked staff chat, the bot asks for a course and then searches for that name within it. Tap a match to mark the student **Present**. The confirmation shows the student, course and date. Tap **Absent** or **Excused** to change the mark, or **Clear** to leave the student unmarked. Send the next name to continue with the same course and date, or tap **Cancel** to exit. The search screen offers **Change course** and **Change date**. Attendance opens on today's Damascus date.
+Open **Take attendance** from `/menu` or send a student's name. For teachers, both start in the selected course or ask you to choose one. Administrators choose a course when starting attendance. Tap a match to mark the student **Present**. The confirmation shows the student, course and date. Tap **Absent** or **Excused** to change the mark, or **Clear** to leave the student unmarked. Send the next name to continue with the same course and date, or tap **Cancel** to exit. The search screen offers **Change course** and **Change date**. Attendance opens on today's Damascus date.
+
+## Record memorization
+
+Open **Record memorization** for today's Damascus date in your selected course. When the course has recorded attendance in your roster, the list starts with present students who are waiting, followed by present students with a check beside their name if they already have a saved page today. Before attendance is recorded, all eligible students appear. Tap **Show all** or type a name to find any eligible student, including absent, excused or unmarked students.
+
+Choose a name and enter a Madani mushaf page from 1 to 604 or an inclusive range such as `596–597` or `٥٩٦-٥٩٧`. The review shows the course, student, date, pages and estimated points using the Course Points default of 10 per page. **Confirm** saves the range and credits the course. An overlapping range saves no pages. If the response is uncertain, **Retry** resends the same operation. After a successful save, **Next student** refreshes the list.
 
 ## Ask about Ashbal
 
@@ -106,14 +117,15 @@ stateDiagram-v2
     Home --> Link: Unlink and start again
 ```
 
-| To change                                           | Edit                                   |
-| --------------------------------------------------- | -------------------------------------- |
-| Menus, attendance, notes or corrections             | `rust-telegram/src/screens.rs`         |
-| Courses, memberships, grades or Excel files         | `rust-telegram/src/screens/courses.rs` |
-| Invitations, roster edits or account management     | `rust-telegram/src/screens/admin.rs`   |
-| Button delivery, commands or callback page          | `rust-telegram/src/worker.rs`          |
-| Browser linking, credential refresh or phone grants | `rust-telegram/src/auth.rs`            |
-| Assistant tools, decisions and approval receipts    | `rust-telegram/src/agent/`             |
+| To change                                           | Edit                                                                 |
+| --------------------------------------------------- | -------------------------------------------------------------------- |
+| Menus, attendance, notes or corrections             | `rust-telegram/src/screens.rs`                                       |
+| Teacher course selection and memorization           | `rust-telegram/src/screens/teacher.rs` and its `memorization` module |
+| Courses, memberships, grades or Excel files         | `rust-telegram/src/screens/courses.rs`                               |
+| Invitations, roster edits or account management     | `rust-telegram/src/screens/admin.rs`                                 |
+| Button delivery, commands or callback page          | `rust-telegram/src/worker.rs`                                        |
+| Browser linking, credential refresh or phone grants | `rust-telegram/src/auth.rs`                                          |
+| Assistant tools, decisions and approval receipts    | `rust-telegram/src/agent/`                                           |
 
 Register new destinations in the native screen dispatcher. Check the caller's available MCP tools before an action, and verify the real button or prompt through its side effect. Stored buttons from an older release can survive for fifteen minutes. Removed destinations expire.
 
@@ -136,7 +148,7 @@ The bot sends new text replies and documents without Telegram content protection
 
 Use canonical HTTPS origins without a trailing slash. The worker needs no application database URL or website signing secret. It registers an OAuth client, uses PKCE, and binds each login to the initiating chat and a browser-issued code. SQLite encrypts stored values with AES-256-GCM. Back up the volume and storage key privately as a pair. Losing either requires users to reconnect.
 
-The web services and `ashbal-telegram` share `TELEGRAM_WORKER_SECRET` for phone sign-in. Use at least 32 random bytes encoded as base64url. Telegram phone sessions expire after 30 days. Keep the previous bot's SQLite file with its volume backups. The new bot uses a fresh file for its polling offset and sessions.
+The web services and `ashbal-telegram` share `TELEGRAM_WORKER_SECRET` for phone sign-in and the teacher memorization tools. Browser-linked teachers also need an authorized OAuth session. Use at least 32 random bytes encoded as base64url. Telegram phone sessions expire after 30 days. Keep the previous bot's SQLite file with its volume backups. The new bot uses a fresh file for its polling offset and sessions.
 
 For Mini App sign-in, set `TELEGRAM_MINI_APP_BOT_ID` to the public numeric bot ID on `albouti`. The deployed `@alboutibot` ID is `9217177141`. The web service verifies Telegram’s signed launch data and waits for the worker to confirm a fresh self-contact from that Telegram account. It then issues a regular browser session after checking the verified phone and the account’s current access. Deploy the web and worker images from the same commit before verifying the flow. Use a separate bot and its own public ID for provider testing.
 

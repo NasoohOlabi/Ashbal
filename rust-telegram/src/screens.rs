@@ -14,6 +14,7 @@ use crate::{
 
 mod admin;
 mod courses;
+mod teacher;
 
 const PAGE: usize = 8;
 
@@ -157,6 +158,8 @@ struct AccountResult {
 #[serde(rename_all = "camelCase")]
 struct Account {
     name: String,
+    #[serde(default)]
+    role: String,
     invitation_profile: Option<Invitation>,
 }
 
@@ -185,6 +188,8 @@ struct Student {
     student_id: String,
     name: String,
     active: bool,
+    #[serde(default)]
+    deleted: bool,
     group: String,
     whatsapp: Option<String>,
     first_name: Option<String>,
@@ -235,10 +240,18 @@ enum Payload {
 
 #[derive(Deserialize)]
 struct Notebook {
+    teacher: Option<NotebookTeacher>,
     courses: Vec<Course>,
     students: Vec<Student>,
     enrollments: Vec<Enrollment>,
     events: Vec<Event>,
+}
+
+#[derive(Deserialize)]
+struct NotebookTeacher {
+    id: String,
+    name: String,
+    role: String,
 }
 
 #[derive(Deserialize)]
@@ -255,6 +268,7 @@ struct Outcome {
 pub(crate) async fn render(
     auth: &Auth,
     access: &Access,
+    chat: &str,
     lang: Language,
     action: &Action,
     input: Option<&str>,
@@ -281,7 +295,8 @@ pub(crate) async fn render(
             )),
         };
     }
-    let mcp = Mcp::new(&auth.http, &auth.origin, access);
+    let mcp = Mcp::new(&auth.http, &auth.origin, access).teacher_workflow(auth.worker_secret());
+    let selection = teacher::CourseSelection::new(auth, chat);
     let tools = mcp.tools().await?;
     match action.route.as_str() {
         "home" if tools.contains("get_account") => {
@@ -308,6 +323,10 @@ pub(crate) async fn render(
                 ));
                 return Ok(screen);
             }
+            if account.account.role == "teacher" && tools.contains("get_notebook") {
+                let notebook = serde_json::from_value(mcp.call("get_notebook", json!({})).await?)?;
+                return teacher::menu(lang, &selection, &notebook, &tools);
+            }
             let mut rows = Vec::new();
             if tools.contains("get_my_attendance") {
                 rows.push(vec![choice(
@@ -315,50 +334,13 @@ pub(crate) async fn render(
                     Action::new("nb.mine"),
                 )]);
             }
-            if tools.contains("get_notebook") {
-                if tools.contains("sync_attendance") {
-                    rows.push(vec![choice(
-                        lang.text("Take attendance", "تسجيل الحضور"),
-                        Action::new("nb.attendance"),
-                    )]);
-                }
-                let mut admin_row = Vec::new();
-                if tools.contains("save_student") {
-                    admin_row.push(choice(
-                        lang.text("Add student", "إضافة طالب"),
-                        Action::new("nb.add"),
-                    ));
-                }
-                if tools.contains("get_admin_board") {
-                    admin_row.push(choice(
-                        lang.text("Accounts", "الحسابات"),
-                        Action::new("ac.list"),
-                    ));
-                }
-                if !admin_row.is_empty() {
-                    rows.push(admin_row);
-                }
-                rows.push(vec![
-                    choice(lang.text("Students", "الطلاب"), Action::new("nb.students")),
-                    choice(lang.text("Courses", "الدورات"), Action::new("co.list")),
-                ]);
+            if tools.contains("get_notebook") && tools.contains("sync_attendance") {
                 rows.push(vec![choice(
-                    lang.text("Attendance summary", "ملخص الحضور"),
-                    Action::new("nb.summary"),
+                    lang.text("Take attendance", "تسجيل الحضور"),
+                    Action::new("nb.attendance"),
                 )]);
             }
-            let mut row = Vec::new();
-            if tools.contains("get_profile") {
-                row.push(choice(
-                    lang.text("My account", "حسابي"),
-                    Action::new("ac.profile"),
-                ));
-            }
-            row.push(choice(
-                lang.text("العربية", "English"),
-                Action::new("sys.language"),
-            ));
-            rows.push(row);
+            rows.extend(secondary_menu(lang, &tools));
             Ok(welcome(lang, &account.account.name, rows))
         }
         "nb.mine" if tools.contains("get_my_attendance") => {
@@ -410,11 +392,15 @@ pub(crate) async fn render(
                         | "co.view"
                         | "co.reports"
                         | "co.report"
-                ) || courses::is_route(route)) =>
+                ) || courses::is_route(route)
+                    || teacher::is_route(route)) =>
         {
             let snapshot = mcp.call("get_notebook", json!({})).await?;
             let notebook = Notebook::deserialize(&snapshot)?;
             match route {
+                route if teacher::is_route(route) => {
+                    teacher::render(&mcp, &tools, lang, &selection, action, input, &notebook).await
+                }
                 "co.search" if action.value("target") == "co.members" => {
                     if let Some(input) = input {
                         let action = Action::new("co.members")
@@ -462,7 +448,7 @@ pub(crate) async fn render(
                 | "nb.attendance.course"
                 | "nb.attendance.review"
                 | "nb.attendance.date" => {
-                    attendance(&mcp, &tools, lang, action, input, notebook).await
+                    attendance(&mcp, &tools, lang, &selection, action, input, notebook).await
                 }
                 "nb.summary" => Ok(choose_summary_course(lang, action, &notebook)),
                 "nb.summary.course" => Ok(summary(
@@ -479,6 +465,49 @@ pub(crate) async fn render(
         }
         _ => Ok(unavailable(lang)),
     }
+}
+
+fn secondary_menu(lang: Language, tools: &HashSet<String>) -> Vec<Vec<Button>> {
+    let mut rows = Vec::new();
+    if tools.contains("get_notebook") {
+        let mut admin_row = Vec::new();
+        if tools.contains("save_student") {
+            admin_row.push(choice(
+                lang.text("Add student", "إضافة طالب"),
+                Action::new("nb.add"),
+            ));
+        }
+        if tools.contains("get_admin_board") {
+            admin_row.push(choice(
+                lang.text("Accounts", "الحسابات"),
+                Action::new("ac.list"),
+            ));
+        }
+        if !admin_row.is_empty() {
+            rows.push(admin_row);
+        }
+        rows.push(vec![
+            choice(lang.text("Students", "الطلاب"), Action::new("nb.students")),
+            choice(lang.text("Courses", "الدورات"), Action::new("co.list")),
+        ]);
+        rows.push(vec![choice(
+            lang.text("Attendance summary", "ملخص الحضور"),
+            Action::new("nb.summary"),
+        )]);
+    }
+    let mut row = Vec::new();
+    if tools.contains("get_profile") {
+        row.push(choice(
+            lang.text("My account", "حسابي"),
+            Action::new("ac.profile"),
+        ));
+    }
+    row.push(choice(
+        lang.text("العربية", "English"),
+        Action::new("sys.language"),
+    ));
+    rows.push(row);
+    rows
 }
 
 fn welcome(lang: Language, name: &str, rows: Vec<Vec<Button>>) -> Screen {
@@ -638,17 +667,42 @@ fn roster(
     notebook: &Notebook,
     tools: &HashSet<String>,
 ) -> Screen {
+    let course_id = action.value("courseId");
+    let course = if course_id.is_empty() {
+        None
+    } else {
+        let Some(course) = teacher::eligible_courses(notebook)
+            .into_iter()
+            .find(|course| course.id == course_id)
+        else {
+            return unavailable(lang);
+        };
+        Some(course)
+    };
+    let destination = |route| {
+        let action = Action::new(route);
+        match course {
+            Some(course) => action.arg("courseId", &course.id),
+            None => action,
+        }
+    };
     if action.route == "nb.search" && input.is_none() {
         return Screen::new(
             lang.text("Send a student name to search.", "أرسل اسم الطالب للبحث."),
-            vec![vec![back(lang, Action::new("nb.students")), home(lang)]],
+            vec![vec![back(lang, destination("nb.students")), home(lang)]],
         )
-        .prompt(Action::new("nb.search"));
+        .prompt(destination("nb.search"));
     }
+    let students: Vec<_> = match course {
+        Some(course) => teacher::members(notebook, course)
+            .into_iter()
+            .map(|(student, _)| student)
+            .collect(),
+        None => notebook.students.iter().collect(),
+    };
     if action.route == "nb.student" {
-        let Some(student) = notebook
-            .students
-            .iter()
+        let Some(student) = students
+            .into_iter()
             .find(|s| s.student_id == action.value("studentId"))
         else {
             return unavailable(lang);
@@ -671,7 +725,7 @@ fn roster(
             lang.text("History", "السجل"),
             target("nb.history"),
         )]);
-        rows.push(vec![back(lang, Action::new("nb.students")), home(lang)]);
+        rows.push(vec![back(lang, destination("nb.students")), home(lang)]);
         return Screen::new(
             format!(
                 "{}\n{}: {}\n{}: {}\n{}",
@@ -694,7 +748,7 @@ fn roster(
         );
     }
     let query = short(input.unwrap_or_else(|| action.value("query")).trim(), 200);
-    let students = rank_by_name(&notebook.students, &query, |student| &student.name);
+    let students = rank_by_name(&students, &query, |student| &student.name);
     let index = page(action);
     let mut rows: Vec<_> = students
         .iter()
@@ -703,17 +757,17 @@ fn roster(
         .map(|student| {
             vec![choice(
                 &student.name,
-                Action::new("nb.student").arg("studentId", &student.student_id),
+                destination("nb.student").arg("studentId", &student.student_id),
             )]
         })
         .collect();
     rows.extend(nav(
         lang,
-        Action::new("nb.students").arg("query", query),
+        destination("nb.students").arg("query", query),
         index,
         students.len(),
     ));
-    let mut controls = vec![choice(lang.text("Search", "بحث"), Action::new("nb.search"))];
+    let mut controls = vec![choice(lang.text("Search", "بحث"), destination("nb.search"))];
     if tools.contains("save_student") {
         controls.push(choice(
             lang.text("Add student", "إضافة طالب"),
@@ -722,10 +776,15 @@ fn roster(
     }
     rows.push(controls);
     rows.push(vec![home(lang)]);
-    Screen::new(
-        format!("{} ({})", lang.text("Students", "الطلاب"), students.len()),
-        rows,
-    )
+    let heading = match course {
+        Some(course) => format!(
+            "{}\n{}",
+            short(&course.name, 120),
+            lang.text("My students", "طلابي")
+        ),
+        None => lang.text("Students", "الطلاب").to_owned(),
+    };
+    Screen::new(format!("{heading} ({})", students.len()), rows)
 }
 
 fn choose_summary_course(lang: Language, action: &Action, notebook: &Notebook) -> Screen {
@@ -895,6 +954,7 @@ fn summary(
 pub(crate) async fn direct_attendance(
     auth: &Auth,
     access: &Access,
+    chat: &str,
     lang: Language,
     text: &str,
 ) -> Result<Option<Screen>> {
@@ -975,13 +1035,11 @@ pub(crate) async fn direct_attendance(
     if !matched {
         return Ok(None);
     }
-    Ok(Some(attendance_course_picker(
-        lang,
-        &notebook,
-        today(),
-        text,
-        0,
-    )))
+    let action = Action::new("nb.attendance").arg("q", text);
+    let selection = teacher::CourseSelection::new(auth, chat);
+    attendance(&mcp, &tools, lang, &selection, &action, None, notebook)
+        .await
+        .map(Some)
 }
 
 fn one_edit(a: &str, b: &str) -> bool {
@@ -1068,12 +1126,18 @@ fn attendance_course_picker(
     query: &str,
     index: usize,
 ) -> Screen {
-    let picker = Action::new("nb.attendance").arg("date", date.to_string());
-    let courses: Vec<_> = notebook
-        .courses
-        .iter()
-        .filter(|course| course.open)
-        .collect();
+    let picker = Action::new("nb.attendance")
+        .arg("date", date.to_string())
+        .arg("pick", "1");
+    let courses: Vec<_> = if teacher::account(notebook).is_some() {
+        teacher::eligible_courses(notebook)
+    } else {
+        notebook
+            .courses
+            .iter()
+            .filter(|course| course.open)
+            .collect()
+    };
     let query: String = query.chars().take(200).collect();
     let mut rows: Vec<_> = courses
         .iter()
@@ -1111,6 +1175,7 @@ async fn attendance(
     mcp: &Mcp<'_>,
     tools: &HashSet<String>,
     lang: Language,
+    selection: &teacher::CourseSelection<'_>,
     action: &Action,
     input: Option<&str>,
     notebook: Notebook,
@@ -1132,11 +1197,21 @@ async fn attendance(
     } else {
         input.unwrap_or_else(|| action.value("q"))
     };
-    let Some(course) = notebook
-        .courses
-        .iter()
-        .find(|course| course.id == action.value("courseId") && course.open)
-    else {
+    let id = action.value("courseId");
+    let course = if teacher::account(&notebook).is_some() {
+        let eligible = teacher::eligible_courses(&notebook);
+        if id.is_empty() && action.value("pick") != "1" {
+            selection.selected(&notebook, &eligible)?
+        } else {
+            eligible.into_iter().find(|course| course.id == id)
+        }
+    } else {
+        notebook
+            .courses
+            .iter()
+            .find(|course| course.id == id && course.open)
+    };
+    let Some(course) = course else {
         return Ok(attendance_course_picker(
             lang,
             &notebook,
@@ -1145,6 +1220,9 @@ async fn attendance(
             page(action),
         ));
     };
+    if action.route == "nb.attendance.course" {
+        selection.remember(&notebook, course)?;
+    }
     let base = |route| attendance_action(route, &course.id, date);
     let heading = format!("{} · {date}", short(&course.name, 120));
     if changing_date && requested_date.is_none() {
@@ -1165,7 +1243,9 @@ async fn attendance(
             vec![
                 choice(
                     lang.text("Change course", "تغيير الدورة"),
-                    Action::new("nb.attendance").arg("date", date.to_string()),
+                    Action::new("nb.attendance")
+                        .arg("date", date.to_string())
+                        .arg("pick", "1"),
                 ),
                 choice(
                     lang.text("Change date", "تغيير التاريخ"),

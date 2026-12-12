@@ -481,6 +481,7 @@ impl Auth {
         let active = format!("oauth-active:{chat}");
         let attempts = format!("attempts:{chat}");
         let refreshing = format!("oauth-refresh:{chat}");
+        let course = format!("teacher-course:{chat}");
         let tokens = [self.get::<String>(&student)?, self.get(&teacher)?];
         let grant = self
             .get::<Credentials>(&credentials)?
@@ -496,6 +497,7 @@ impl Auth {
             &active,
             &attempts,
             &refreshing,
+            &course,
         ];
         removed.extend(state.as_deref());
         self.store.replace(&removed, &[])?;

@@ -19,6 +19,9 @@ struct Fixtures {
     notebook: Mutex<Option<Value>>,
     fail_poll: AtomicBool,
     agent_catalog: AtomicBool,
+    teacher_workflow: AtomicBool,
+    memorize_then_lose_response: AtomicBool,
+    memorization: Mutex<Vec<Value>>,
 }
 
 const SECRET: &str = "synthetic-secret-that-is-over-32-characters";
@@ -48,7 +51,7 @@ impl Fixtures {
             .iter()
             .rev()
             .find(|(key, _)| key == method)
-            .unwrap()
+            .unwrap_or_else(|| panic!("expected recorded call {method}"))
             .1
             .clone()
     }
@@ -110,7 +113,7 @@ async fn mcp(
     State(mock): State<Arc<Fixtures>>,
     headers: axum::http::HeaderMap,
     Json(body): Json<Value>,
-) -> Json<Value> {
+) -> Response {
     let teacher = headers.contains_key("x-telegram-grant");
     if teacher {
         assert_eq!(headers["authorization"], format!("Bearer {SECRET}"));
@@ -118,11 +121,19 @@ async fn mcp(
     } else {
         assert_eq!(headers["authorization"], "Bearer synthetic-access");
     }
+    let teacher_workflow = mock.teacher_workflow.load(Ordering::Relaxed)
+        && (teacher
+            || headers
+                .get("x-telegram-worker-secret")
+                .is_some_and(|value| value == SECRET));
     let result = match body["method"].as_str().unwrap() {
         "tools/list" => {
             let mut names = vec!["get_account", "get_notebook", "sync_attendance"];
             if !teacher {
                 names.extend(["get_admin_board", "save_course"]);
+            }
+            if teacher_workflow {
+                names.extend(["get_teacher_memorization", "record_teacher_memorization"]);
             }
             if mock.agent_catalog.load(Ordering::Relaxed) {
                 names.extend(["list_courses", "get_course_attendance_view"]);
@@ -139,15 +150,21 @@ async fn mcp(
             let args = &body["params"]["arguments"];
             mock.record(name, args.clone());
             let result = match name {
-                "get_account" => json!({"account":{"name":"Synthetic Teacher"}}),
+                "get_account" => json!({"account":{
+                    "name":"Synthetic Teacher", "role": if teacher_workflow { "teacher" } else { "" },
+                }}),
                 "get_notebook" => {
                     let mut notebook = mock.notebook.lock().unwrap().clone().unwrap_or_else(|| json!({
                         "courses":[{"id":COURSE,"name":mock.course_name.lock().unwrap().as_deref().unwrap_or("Synthetic Course"),"open":true}],
                         "students":[{"studentId":STUDENT,"name":mock.student_name.lock().unwrap().as_deref().unwrap_or("Synthetic Student"),"active":true,"group":""}],
                         "enrollments":[{"id":ENROLLMENT,"studentId":STUDENT,"courseId":COURSE,"active":true}],
                     }));
-                    notebook["events"] =
-                        json!(mock.mark.lock().unwrap().iter().collect::<Vec<_>>());
+                    let mut events = notebook["events"].as_array().cloned().unwrap_or_default();
+                    events.extend(mock.mark.lock().unwrap().iter().cloned());
+                    notebook["events"] = json!(events);
+                    if teacher_workflow {
+                        notebook["teacher"] = json!({"id":"synthetic-teacher-id","name":"Synthetic Teacher","role":"teacher"});
+                    }
                     notebook
                 }
                 "save_course" => {
@@ -190,13 +207,55 @@ async fn mcp(
                     }
                     json!({"outcomes":[{"id": record["event"]["id"],"kind":kind}]})
                 }
+                "get_teacher_memorization" => {
+                    assert!(teacher_workflow);
+                    let notebook = mock.notebook.lock().unwrap();
+                    let entries = notebook.as_ref().unwrap()["enrollments"]
+                        .as_array()
+                        .unwrap();
+                    let records = mock.memorization.lock().unwrap();
+                    let ids: Vec<_> = records
+                        .iter()
+                        .filter(|record| {
+                            record["memorizedOn"] == args["date"]
+                                && entries.iter().any(|entry| {
+                                    entry["courseId"] == args["courseId"]
+                                        && entry["id"] == record["enrollmentId"]
+                                })
+                        })
+                        .map(|record| &record["enrollmentId"])
+                        .collect();
+                    json!({"recordedEnrollmentIds": ids, "pointsPerPage": 13})
+                }
+                "record_teacher_memorization" => {
+                    assert!(teacher_workflow);
+                    let mut records = mock.memorization.lock().unwrap();
+                    if records.iter().any(|old| old == args) {
+                        json!({"kind":"saved"})
+                    } else if records.iter().any(|old| {
+                        old["studentId"] == args["studentId"]
+                            && old["fromPage"].as_u64() <= args["toPage"].as_u64()
+                            && args["fromPage"].as_u64() <= old["toPage"].as_u64()
+                    }) {
+                        json!({"kind":"conflict"})
+                    } else {
+                        records.push(args.clone());
+                        if mock
+                            .memorize_then_lose_response
+                            .swap(false, Ordering::Relaxed)
+                        {
+                            return StatusCode::BAD_GATEWAY.into_response();
+                        }
+                        json!({"kind":"saved"})
+                    }
+                }
                 _ => panic!("unexpected MCP call {name}"),
             };
             json!({"structuredContent": result})
         }
         _ => panic!("unexpected MCP method"),
     };
-    Json(json!({"jsonrpc":"2.0","id":body["id"],"result":result}))
+    Json(json!({"jsonrpc":"2.0","id":body["id"],"result":result})).into_response()
 }
 
 fn private(id: u64) -> Value {
@@ -404,6 +463,219 @@ async fn attendance_stays_in_the_selected_course_and_preserves_the_date_on_switc
             .contains("Send a student name")
     );
     assert_eq!(mock.count("sync_attendance"), 1);
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn teacher_memorization_checks_attendance_and_retries_the_reviewed_range() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    mock.teacher_workflow.store(true, Ordering::Relaxed);
+    let students = [
+        ("lina", "Lina Saved", COURSE, true),
+        ("mona", "Mona Waiting", COURSE, true),
+        ("zayd", "Zayd Absent", COURSE, true),
+        ("sami", "Sami Excused", COURSE, true),
+        ("omar", "Omar Unmarked", COURSE, true),
+        ("basil", "Basil Withdrawn", COURSE, false),
+        ("hadi", "Hadi Outside", SECOND_COURSE, true),
+    ];
+    let enrollment = |id: &str| format!("enrollment-{id}");
+    *mock.notebook.lock().unwrap() = Some(json!({
+        "courses": [
+            {"id":COURSE,"name":"Synthetic Course","open":true},
+            {"id":SECOND_COURSE,"name":"Alternate Course","open":false}
+        ],
+        "students": students.iter().map(|(id, name, _, _)| json!({
+            "studentId":id, "name":name, "active":true, "group":"",
+        })).collect::<Vec<_>>(),
+        "enrollments":students.iter().map(|(id, _, course, active)| json!({
+            "id":enrollment(id), "studentId":id, "courseId":course, "active":active,
+        })).collect::<Vec<_>>(),
+    }));
+    let server = Router::new()
+        .route("/bottest/{method}", post(telegram))
+        .route("/api/telegram/teacher-mcp", post(mcp));
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
+    let worker = test_worker(&url, &url)?;
+    worker
+        .auth
+        .store
+        .set("teacher:9", &json!("synthetic-teacher"), 0)?;
+    let send = |text| worker.handle(crate::decode_update(message(1, 9, text)).unwrap());
+    let tap = |label, method| {
+        let body = mock.last(method);
+        let id = body["message_id"]
+            .as_i64()
+            .unwrap_or(mock.count("SendMessage") as i64);
+        worker.handle(crate::decode_update(press(2, 9, id as i32, &handle(body, label))).unwrap())
+    };
+    let sent = "SendMessage";
+    let edited = "EditMessageText";
+    send("/menu").await?;
+    let menu = mock.last(sent);
+    assert!(
+        menu["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("Course: Synthetic Course")
+    );
+    assert_eq!(
+        button_labels(&menu).collect::<Vec<_>>(),
+        [
+            "Take attendance",
+            "Record memorization",
+            "My students",
+            "More",
+        ]
+    );
+    tap("Take attendance", sent).await?;
+    assert!(
+        mock.last(edited)["text"]
+            .as_str()
+            .unwrap()
+            .contains("Send a student name")
+    );
+    send("Lina").await?;
+    assert_eq!(button_labels(&mock.last(sent)).next(), Some("Lina Saved"));
+    send("/menu").await?;
+    send("Lina").await?;
+    let direct = mock.last(sent);
+    assert!(
+        direct["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Synthetic Course")
+    );
+    assert_eq!(button_labels(&direct).next(), Some("Lina Saved"));
+    assert_eq!(mock.count("sync_attendance"), 0);
+
+    send("/menu").await?;
+    tap("More", sent).await?;
+    let more = mock.last(edited);
+    assert!(button_labels(&more).any(|label| label == "Attendance summary"));
+    tap("Back", edited).await?;
+    tap("My students", edited).await?;
+    let roster = mock.last(edited);
+    assert!(button_labels(&roster).any(|label| label == "Omar Unmarked"));
+    assert!(
+        !button_labels(&roster).any(|label| matches!(label, "Hadi Outside" | "Basil Withdrawn"))
+    );
+    tap("Home", edited).await?;
+    tap("Record memorization", edited).await?;
+    let list = mock.last(edited);
+    for label in [
+        "Lina Saved",
+        "Mona Waiting",
+        "Zayd Absent",
+        "Sami Excused",
+        "Omar Unmarked",
+    ] {
+        assert!(button_labels(&list).any(|candidate| candidate == label));
+    }
+
+    tap("Lina Saved", edited).await?;
+    send("605").await?;
+    assert!(
+        mock.last(sent)["text"]
+            .as_str()
+            .unwrap()
+            .contains("1 to 604")
+    );
+    send("٥٩٦-٥٩٧").await?;
+    let draft = mock.last(sent);
+    let review = draft["text"].as_str().unwrap();
+    assert!(review.contains("Synthetic Course\nLina Saved"));
+    assert!(review.contains("Pages: 596–597\nEstimated points: 26"));
+    let day = mock.last("get_teacher_memorization")["date"].clone();
+    tap("Cancel", sent).await?;
+    assert_eq!(mock.count("record_teacher_memorization"), 0);
+
+    let marks = [
+        ("lina", "present"),
+        ("mona", "early"),
+        ("zayd", "absent"),
+        ("sami", "excused"),
+    ];
+    mock.notebook.lock().unwrap().as_mut().unwrap()["events"] = json!(
+        marks
+            .iter()
+            .map(|(student, status)| {
+                json!({"id":student, "payload":{"kind":"attendance","studentId":student,
+            "enrollmentId":enrollment(student), "date":day,"status":status}})
+            })
+            .collect::<Vec<_>>()
+    );
+    mock.memorization.lock().unwrap().extend([
+        json!({"studentId":"mona","enrollmentId":enrollment("mona"),"memorizedOn":"2026-01-01","fromPage":100,"toPage":100}),
+        json!({"studentId":"hadi","enrollmentId":enrollment("hadi"),"memorizedOn":day,"fromPage":100,"toPage":100}),
+    ]);
+    tap("Record memorization", edited).await?;
+    tap("Lina Saved", edited).await?;
+    send("٥٩٦–٥٩٧").await?;
+    mock.memorize_then_lose_response
+        .store(true, Ordering::Relaxed);
+    tap("Confirm", sent).await?;
+    let original = mock.last("record_teacher_memorization");
+    tap("Retry", edited).await?;
+    assert_eq!(mock.last("record_teacher_memorization"), original);
+    assert_eq!(original["enrollmentId"], enrollment("lina"));
+    assert_eq!(original["memorizedOn"], day);
+    assert_eq!(mock.memorization.lock().unwrap().len(), 3);
+    assert!(
+        mock.last(edited)["text"]
+            .as_str()
+            .unwrap()
+            .contains("Memorization saved")
+    );
+    tap("Next student", edited).await?;
+    assert_eq!(
+        button_labels(&mock.last(edited)).collect::<Vec<_>>(),
+        ["Mona Waiting", "✓ Lina Saved", "Show all", "Home",]
+    );
+    for (query, name) in [
+        ("Zayd", "Zayd Absent"),
+        ("Sami", "Sami Excused"),
+        ("Omar", "Omar Unmarked"),
+    ] {
+        send(query).await?;
+        assert_eq!(button_labels(&mock.last(sent)).next(), Some(name));
+    }
+    tap("Clear search", sent).await?;
+    tap("Show all", edited).await?;
+    let all = mock.last(edited);
+    assert!(button_labels(&all).any(|label| label == "Omar Unmarked"));
+    assert!(!button_labels(&all).any(|label| matches!(label, "Hadi Outside" | "Basil Withdrawn")));
+    tap("✓ Lina Saved", edited).await?;
+    send("597-598").await?;
+    tap("Confirm", sent).await?;
+    assert!(
+        mock.last(edited)["text"]
+            .as_str()
+            .unwrap()
+            .contains("already recorded")
+    );
+    assert_eq!(mock.memorization.lock().unwrap().len(), 3);
+
+    mock.notebook.lock().unwrap().as_mut().unwrap()["courses"][1]["open"] = json!(true);
+    send("/menu").await?;
+    tap("Change course", sent).await?;
+    tap("Alternate Course", edited).await?;
+    send("/language").await?;
+    let arabic = mock.last(sent);
+    assert!(
+        arabic["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("الدورة: Alternate Course")
+    );
+    assert_eq!(
+        button_labels(&arabic).take(3).collect::<Vec<_>>(),
+        ["تسجيل الحضور", "تسجيل الحفظ", "طلابي",]
+    );
+    tap("طلابي", sent).await?;
+    assert!(button_labels(&mock.last(edited)).any(|label| label == "Hadi Outside"));
+    assert!(!button_labels(&mock.last(edited)).any(|label| label == "Lina Saved"));
     task.abort();
     Ok(())
 }

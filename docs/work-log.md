@@ -4544,3 +4544,9 @@ The release Rust binary passed all nine parity and sync checks and seven native 
 ## 2026-12-12 17:45 Asia/Damascus - Integrate PWA guidance into PR #188
 
 Merged main at `1c2e400` to resolve the shared work log conflict. Preserved entries from both branches and checked that the PWA documentation and agent instructions match main. No runtime or navigation changes were needed. The push gate checks the combined tree.
+
+## 2026-12-12 20:10 Asia/Damascus - Prioritize attendance and memorization in Telegram
+
+Teachers asked to see the selected course and reach students waiting to recite. The English and Arabic menus remember the course, open attendance directly and offer page recording with review, duplicate protection and retry. Today's present students without saved pages come first. Search and Show all include the other eligible students. The estimate uses the report default of 10 points per page because custom report weights are local to the report.
+
+`bun run verify:release` passed including `bun run verify`, 213 unit tests, 556 browser checks, 171 offline checks and security gates. The suites skipped 20, 10 and 5 cases respectively. Sol reported 22 worker and 72 server tests passing in Docker, including the disposable PostgreSQL workflow. Local tests use synthetic updates. Live Telegram client delivery and Railway rollout remain separate checks.

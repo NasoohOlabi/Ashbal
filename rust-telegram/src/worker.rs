@@ -369,7 +369,7 @@ impl Worker {
         let Some(access) = self.auth.access(&chat_name).await? else {
             return self.unlinked(chat, lang, browser_link).await;
         };
-        let screen = match render(&self.auth, &access, lang, &action, input).await {
+        let screen = match render(&self.auth, &access, &chat_name, lang, &action, input).await {
             Ok(screen) => screen,
             Err(error) => {
                 let status = error
@@ -821,7 +821,7 @@ impl Worker {
                 {
                     if let Ok(Some(access)) = self.auth.current_access(&chat_name) {
                         if let Ok(Some(screen)) =
-                            direct_attendance(&self.auth, &access, lang, text).await
+                            direct_attendance(&self.auth, &access, &chat_name, lang, text).await
                         {
                             self.invalidate_assistant(chat)?;
                             return self.deliver(chat, screen, None).await;
