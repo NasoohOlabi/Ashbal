@@ -82,8 +82,9 @@ export const invitationResponseSchema = z.object({
   ),
 })
 
-export function invitationMessage(code: string, ar: boolean, origin: string) {
-  const url = `${origin}/?page=app#invite=${code}`
+export function invitationMessage(code: string, ar: boolean, origin: string, courseId?: string) {
+  const course = courseId ? `&course=${encodeURIComponent(courseId)}` : ''
+  const url = `${origin}/?page=app#invite=${code}${course}`
   return ar
     ? `استخدم هذا الرابط للدخول إلى حسابك في دورة الناشئة في جامع البوطي.\n${url}`
     : `Use this link to sign in to your Al-Bouti Mosque Youth Course account.\n${url}`

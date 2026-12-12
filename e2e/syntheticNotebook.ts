@@ -22,6 +22,7 @@ export async function mockSyntheticNotebook(
     role = 'administrator',
     includeGroupNames = true,
     courses = [course],
+    seedDefaultCourse = true,
     studentDetails = [],
     userId = defaultUserId,
     sharedRoster,
@@ -32,6 +33,7 @@ export async function mockSyntheticNotebook(
     role?: 'administrator' | 'teacher'
     includeGroupNames?: boolean
     courses?: (typeof course)[]
+    seedDefaultCourse?: boolean
     userId?: string
     sessionDate?: string
     sharedRoster?: Pick<NeonSnapshot, 'students' | 'enrollments'>
@@ -113,16 +115,17 @@ export async function mockSyntheticNotebook(
     },
   }
   let signedIn = true
-  await page.addInitScript(
-    ({ key, value }) => {
-      try {
-        localStorage.setItem(key, value)
-      } catch {
-        // One test deliberately denies storage.
-      }
-    },
-    { key: `halaqa-course:${userId}`, value: JSON.stringify(courseId) },
-  )
+  if (seedDefaultCourse)
+    await page.addInitScript(
+      ({ key, value }) => {
+        try {
+          localStorage.setItem(key, value)
+        } catch {
+          // One test deliberately denies storage.
+        }
+      },
+      { key: `halaqa-course:${userId}`, value: JSON.stringify(courseId) },
+    )
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url())
     switch (url.pathname) {

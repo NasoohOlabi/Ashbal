@@ -1,8 +1,23 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { syntheticInvitation } from './inviteRecipient'
+import { invitationCourses } from './inviteCourseJourney'
 import { clickAccountAction } from './profileActions'
 
 test.use({ trace: 'off' })
+
+test('a closed invitation course leaves the teacher’s existing default alone', async ({ page }) => {
+  const invite = syntheticInvitation()
+  await invite.mock(page, { courses: invitationCourses })
+  await page.goto(`${invite.href}&course=${invitationCourses[2].id}`)
+  const course = page.locator('.workspace-course-name')
+  await expect(course).toHaveAccessibleDescription(invitationCourses[0].name)
+  await expect(page).toHaveURL(
+    (url) => !url.hash && url.searchParams.get('course') === invitationCourses[0].id,
+  )
+  await course.click()
+  await expect(page.getByRole('button', { name: 'Use global default' })).toBeVisible()
+  expect(invite.submissions()).toBe(1)
+})
 
 test('one invitation click opens the notebook and the profile can create a password', async ({
   page,

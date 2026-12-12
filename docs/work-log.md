@@ -4392,3 +4392,11 @@ Desktop search showed historical namesakes without the information needed to dis
 ## 2026-12-12 13:38 Asia/Damascus - Share workspace refresh scheduling
 
 The website and desktop can now use one implementation for coalescing change hints, scheduling a trailing read and repairing missed updates. Browser visibility, grants and ledger filtering remain in the website transport. Four transport tests passed, including timer and teardown coverage. The database case requires a disposable database.
+
+## 2026-12-12 14:08 Asia/Damascus - Open a teacher invitation on a chosen course
+
+The owner asked for the teacher's magic link to set the default course immediately. In Accounts, admins can select an open course before copying a new or reissued teacher invitation. After redemption, the matching teacher's live notebook checks that the course is still open and saves it as the personal default in this browser. Omitted or unavailable courses preserve the usual default. Access, enrollment, the global default and private MCP receipts are unchanged.
+
+All 30 focused synthetic browser cases passed, including English and Arabic desktop, 320px portrait and 800 × 360 landscape. The release gate passed with 203 unit and integration checks, 522 online and 167 offline browser cases, with 20, 10 and 5 skips respectively. The release build preceded the main branch refresh for #178. No real invitations were issued. Live Railway behavior requires deployment verification.
+
+After integrating #178, bun run verify passed with 205 checks and 20 skips. All 30 focused browser cases passed again.

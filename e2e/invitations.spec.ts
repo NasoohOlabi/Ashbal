@@ -1,4 +1,5 @@
 import { clickAccountAction } from './profileActions'
+import { invitationCourses, verifyCourseInvitation } from './inviteCourseJourney'
 import { expectMobileBack } from './headerLayout'
 import { expect, test, type Page } from '@playwright/test'
 test.use({ trace: 'off' })
@@ -40,6 +41,25 @@ test('administrator confirms a new invitation link for an existing invited accou
   const phone = '+12025550101'
   let reissues = 0
   await mockAuth(page, adminId)
+  await page.route('**/api/notebook*', (route) =>
+    route.fulfill({
+      json: {
+        teacher: {
+          role: 'administrator',
+          id: adminId,
+          name: 'Synthetic Admin',
+          canRead: true,
+          canWrite: true,
+          expiresAt: null,
+        },
+        students: [],
+        events: [],
+        courses: invitationCourses,
+        enrollments: [],
+      },
+    }),
+  )
+  await page.route('**/api/notebook?focusView=catalog', (route) => route.abort(), { times: 1 })
   await page.route('**/api/me', (route) =>
     route.fulfill({
       json: {
@@ -97,6 +117,13 @@ test('administrator confirms a new invitation link for an existing invited accou
   await expect(message).toHaveValue(
     `Use this link to sign in to your Al-Bouti Mosque Youth Course account.\n${baseURL}/?page=app#invite=${code}`,
   )
+  const picker = page.getByRole('combobox', { name: 'Default course' })
+  await expect(picker).toBeDisabled()
+  await page.getByRole('button', { name: 'Reload courses' }).click()
+  await picker.selectOption(invitationCourses[1].id)
+  expect(await message.inputValue()).toContain(`#invite=${code}&course=${invitationCourses[1].id}`)
+  await picker.selectOption('')
+  expect(await message.inputValue()).not.toContain('&course=')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(message).toHaveCount(0)
   expect(reissues).toBe(1)
@@ -131,7 +158,13 @@ test('administrator creates one invitation and can safely retry it', async ({
     if (path === '/api/me') return route.fulfill({ json: { account } })
     if (path === '/api/notebook')
       return route.fulfill({
-        json: { teacher: account, students: [], events: [], courses: [], enrollments: [] },
+        json: {
+          teacher: account,
+          students: [],
+          events: [],
+          courses: invitationCourses.slice(1),
+          enrollments: [],
+        },
       })
     if (path === '/api/admin/accounts/invite') {
       posts++
@@ -353,10 +386,19 @@ test('student invitations request the missing name details before creating an ac
   await year.fill('2005')
   await create.click()
   await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Default course' })).toHaveCount(0)
   expect(posts).toBe(3)
 })
 
 for (const language of ['en', 'ar']) {
+  test(`teacher invitation opens and saves the chosen course in ${language}`, async ({
+    page,
+    isMobile,
+  }, testInfo) => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 720 })
+    await verifyCourseInvitation(page, testInfo, language)
+  })
+
   test(`MCP invitation opens and reveals privately in ${language}`, async ({
     page,
     baseURL,
