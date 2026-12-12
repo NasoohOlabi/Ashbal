@@ -703,7 +703,7 @@ test(
     ).toEqual(['2020-01-01', '2020-01-02'])
     const row = page.getByRole('row', { name: /Synthetic Student/ })
     await expect(row).toContainText('Synthetic Student')
-    await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
+    await expect(row.locator('td')).toHaveText(['2', '1', '0', '2'])
     await expect(row.locator('td').first()).toHaveCSS('text-align', 'center')
     await expect(page.getByRole('row', { name: /Former Student/ }).locator('td')).toHaveText([
       '0',
@@ -711,23 +711,25 @@ test(
       '1',
       '0',
     ])
-    await expect(page.getByText('No explicit absences recorded.')).toBeVisible()
-    await page.getByText('2026-11-01 \u00b7 Absent: 0, Excused: 1, Recorded: 1').click()
-    await expect(page.getByText('Former Student', { exact: true }).first()).toBeVisible()
+    const absence = page.getByText(/^2026-11-01 · Absent: 1, Excused: 1/)
+    await absence.click()
+    const absenceDetails = absence.locator('..')
+    await expect(absenceDetails.getByText('Former Student', { exact: true })).toBeVisible()
+    await expect(absenceDetails.getByText('Synthetic Student', { exact: true })).toBeVisible()
     await expect(page.getByLabel('Find a student')).toBeHidden()
     await expect(page.locator('label').filter({ hasText: 'All groups' })).toBeHidden()
     await expect(page.getByLabel('From', { exact: true })).toHaveCount(0)
     await expect(page.getByLabel('To', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('alert')).toHaveCount(0)
     await page.reload()
-    await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
+    await expect(row.locator('td')).toHaveText(['2', '1', '0', '2'])
     await mkdir('.artifacts/verification', { recursive: true })
     await page.screenshot({
       path: `.artifacts/verification/summary-absences-${testInfo.project.name}-en.png`,
       fullPage: true,
     })
     await clickAccountAction(page, '\u0627\u0644\u0639\u0631\u0628\u064a\u0629')
-    await expect(row.locator('td')).toHaveText(['2', '0', '0', '2'])
+    await expect(row.locator('td')).toHaveText(['2', '1', '0', '2'])
     const arabicTrend = page.getByRole('region', { name: 'الحضور حسب التاريخ' })
     await expect(arabicTrend).toBeVisible()
     const firstArabicDate = await arabicTrend.locator('time').first().boundingBox()
@@ -861,10 +863,10 @@ test('read-only teacher previews, downloads and shares the selected attendance c
   await open.click()
   const chart = page.getByRole('img', { name: /Attendance chart/i })
   const data = page.getByRole('list', { name: 'Chart data' })
-  await expect(data).toContainText('100%')
-  await expect(data).toContainText('2/2')
+  await expect(data).toContainText('42.9%')
+  await expect(data).toContainText('2/7')
   await expect(data).toContainText('0/1')
-  await expect(data).toContainText('No records')
+  await expect(data).toContainText('0/7')
   await expect(data).not.toContainText('Former Student')
   await expect(data).not.toContainText('Synthetic Student')
   await expect(chart).toBeVisible()

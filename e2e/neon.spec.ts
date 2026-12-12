@@ -661,10 +661,10 @@ test('unconfirmed sign-out hides private records and offers a retry', async ({ p
   expect(attempts).toBe(2)
 })
 
-async function saveAttendance(page: Page, mark = 'present') {
+async function saveAttendance(page: Page) {
   await page
     .getByLabel('Attendance for Alpha Student')
-    .getByRole('button', { name: mark, exact: true })
+    .getByRole('button', { name: 'present', exact: true })
     .click()
 }
 
@@ -791,9 +791,8 @@ test(
       await mockTeacher(page, async () => await gate)
       await saveAttendance(page)
       await expect.poll(() => requests.length).toBe(1)
-      await saveAttendance(page, 'absent')
-      await saveAttendance(page, 'absent')
-      await saveAttendance(page, 'present')
+      await saveAttendance(page)
+      await saveAttendance(page)
       await expect(
         page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
       ).toHaveAccessibleName('present')
@@ -802,20 +801,14 @@ test(
       await expect(toast).toHaveCount(0)
       expect(requests).toHaveLength(1)
       release()
-      await expect.poll(() => requests.length).toBe(4)
+      await expect.poll(() => requests.length).toBe(3)
       const records = requests.flatMap(({ records }) => records)
       expect(requests.every(({ records }) => records.length === 1)).toBe(true)
-      expect(records.map(({ event }) => event.payload.status)).toEqual([
-        'present',
-        'absent',
-        null,
-        'present',
-      ])
+      expect(records.map(({ event }) => event.payload.status)).toEqual(['present', null, 'present'])
       expect(records.map(({ expectedEventId }) => expectedEventId)).toEqual([
         null,
         records[0].event.id,
         records[1].event.id,
-        records[2].event.id,
       ])
       await expect(toast).toHaveText('Changes saved.')
       await page.reload()
@@ -847,7 +840,7 @@ test(
       await mockTeacher(second, write)
       await saveAttendance(page)
       await expect.poll(() => posts).toBe(1)
-      await saveAttendance(second, 'absent')
+      await saveAttendance(second)
       await expect(second.getByText('Saved on this device. Waiting to sync.')).toBeVisible()
       expect(posts).toBe(1)
       release()

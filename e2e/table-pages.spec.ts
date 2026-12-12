@@ -450,6 +450,12 @@ test(
     if (!profileStudent) throw new Error('Synthetic profile student is missing')
     profileStudent.fatherName = 'Sample Parent'
     const [enrollment] = snapshot.enrollments
+    snapshot.events = snapshot.events.filter(
+      ({ payload }) =>
+        payload.kind !== 'attendance' ||
+        payload.studentId !== profileStudent.studentId ||
+        payload.date !== '2026-11-14',
+    )
     snapshot.events.push(
       makeEvent('synthetic-table-check', {
         kind: 'note',
@@ -633,6 +639,7 @@ test(
       for (const control of [previousMonth, nextMonth, latestDay]) {
         const bounds = await control.boundingBox()
         if (!bounds) throw new Error('Attendance calendar control is hidden')
+        expect(bounds.width).toBeGreaterThanOrEqual(44)
         expect(bounds.height).toBeGreaterThanOrEqual(44)
         expect(bounds.x).toBeGreaterThanOrEqual(0)
         expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
@@ -1022,7 +1029,7 @@ test('attendance displays full student names with compact group and teacher deta
     const rowTeacher = row.locator(
       mobile ? '.attendance-teacher-mobile' : '.attendance-teacher-desktop',
     )
-    const segments = row.getByRole('group').getByRole('button')
+    const marks = row.getByRole('group').getByRole('button')
     const correct = row.getByRole('button', { name: ar ? /تصحيح العلامة/ : /Correct this mark/ })
     await expect(name).toBeVisible()
     await expect(badge).toHaveText(longGroup)
@@ -1066,15 +1073,7 @@ test('attendance displays full student names with compact group and teacher deta
           .boundingBox()
         const mediumBadge = await mediumRow.locator('.attendance-group-mobile').boundingBox()
         if (!mediumNameBox || !mediumBadge) throw new Error('Medium row is hidden')
-        if (width === 320) {
-          expect(mediumBadge.y).toBeGreaterThanOrEqual(mediumNameBox.y + mediumNameBox.height)
-        } else {
-          expect(
-            Math.abs(
-              mediumNameBox.y + mediumNameBox.height / 2 - mediumBadge.y - mediumBadge.height / 2,
-            ),
-          ).toBeLessThan(2)
-        }
+        expect(mediumBadge.y).toBeGreaterThanOrEqual(mediumNameBox.y)
         if (width >= 390) {
           const shortRow = table.locator(`tr[data-student-id="${studentIds[2]}"]`)
           const shortName = await shortRow
@@ -1102,14 +1101,8 @@ test('attendance displays full student names with compact group and teacher deta
         if (ar) expect(bounds.x + bounds.width).toBeLessThanOrEqual(titleBox.x)
         else expect(bounds.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width)
       }
-      await expect(segments).toHaveCount(2)
-      const present = await segments.first().boundingBox()
-      const absent = await segments.last().boundingBox()
-      if (!present || !absent) throw new Error('Attendance buttons are hidden')
-      const gap = ar ? present.x - absent.x - absent.width : absent.x - present.x - present.width
-      expect(gap).toBeGreaterThanOrEqual(4)
-      expect(gap).toBeLessThanOrEqual(8)
-      for (const control of [...(await segments.all()), correct]) {
+      await expect(marks).toHaveCount(1)
+      for (const control of [marks, correct]) {
         const bounds = await control.boundingBox()
         if (!bounds) throw new Error('Attendance row control is hidden')
         expect(bounds.width).toBeGreaterThanOrEqual(44)
@@ -1127,7 +1120,7 @@ test('attendance displays full student names with compact group and teacher deta
     await expect(table.locator('tbody tr')).toHaveCount(1)
     await expect(name).toBeVisible()
     await expect(rowTeacher).toBeVisible()
-    await expect(segments).toHaveCount(2)
+    await expect(marks).toHaveCount(1)
     await search.clear()
     await search.blur()
   }

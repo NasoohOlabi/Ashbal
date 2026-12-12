@@ -370,7 +370,7 @@ export const scenarios = [
     `${workspace}&course=${courseId}&date=${fixtureDate}`,
     async (page, verify) => {
       await verify(field(page, 'Session date')).toHaveValue(fixtureDate)
-      await button(page, /^(Take|Continue) attendance$/).click()
+      await button(page, 'Take attendance').click()
       await verify(mark(page, 'present')).toBeVisible()
     },
   ),
@@ -391,7 +391,6 @@ export const scenarios = [
     await verify(mark(page, 'present')).toBeVisible()
   }),
   attendanceMutation('present'),
-  attendanceMutation('absent'),
   attendanceMutation('excused'),
   attendanceMutation('present', true),
   mutation('student-note', 'teacher', ({ open, value }) => {

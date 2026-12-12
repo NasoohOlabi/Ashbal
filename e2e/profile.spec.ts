@@ -15,7 +15,7 @@ test(
     const offline = await offlineCheckpoint(page)
     await page.getByRole('button', { name: 'Attendance', exact: true }).click()
     const attendance = page.getByRole('group', { name: / Omar$/ })
-    await attendance.getByRole('button', { name: 'absent', exact: true }).click()
+    await attendance.getByRole('button', { name: 'present', exact: true }).click()
     const trigger = page.locator('.profile-trigger')
     await expect(trigger.locator('svg')).toBeVisible()
     await trigger.click()
@@ -28,7 +28,7 @@ test(
     expect(menu ? menu.x + menu.width : Infinity).toBeLessThanOrEqual(
       page.viewportSize()?.width ?? 0,
     )
-    await expect(attendance.getByRole('button', { pressed: true })).toHaveAccessibleName('غائب')
+    await expect(attendance.getByRole('button', { pressed: true })).toHaveAccessibleName('حاضر')
     await page.keyboard.press('Escape')
     await expect(page.locator('.profile-panel')).toHaveCount(0)
     await expect(trigger).toBeFocused()

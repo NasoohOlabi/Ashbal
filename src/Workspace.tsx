@@ -6,6 +6,7 @@ import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { projectEvents } from '../shared/ledger'
+import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
   attendanceToday,
   courseListBack,
@@ -430,9 +431,59 @@ function Notebook({
   const searchBeyondGroup =
     !administrator && (tab === 'roster' || tab === 'attendance') && !!query.q.trim()
   const projectedStudents = searchBeyondGroup ? courseStudents : scopedStudents
+  const attendance = useMemo(() => {
+    // Keep write versions, corrections and history tied to real events. Only
+    // expand the dates and memberships needed by the current read.
+    if (query.view === 'student') {
+      return effectiveAttendance(
+        baseProjection.attendance,
+        ledger.enrollments,
+        ledger.roster.filter((student) => student.studentId === query.student),
+        ledger.focus?.kind === 'student' ? ledger.focus.sessionDates : undefined,
+      )
+    }
+    if (query.view !== 'notebook') return []
+    if (tab === 'roster') {
+      const records =
+        ledger.focus?.kind === 'summary' || ledger.focus?.kind === 'register'
+          ? ledger.focus.summary.attendance
+          : (query.course ? scopedProjection : baseProjection).attendance
+      return effectiveAttendance(
+        records,
+        query.course ? selectedEnrollments : ledger.enrollments,
+        projectedStudents,
+      )
+    }
+    if (tab !== 'dashboard' && tab !== 'attendance') return []
+    const records = scopedProjection.attendance
+    const recent = new Set(
+      [...new Set(records.map(({ value }) => value.date).filter((day) => day <= query.date))]
+        .sort()
+        .slice(-6),
+    )
+    return effectiveAttendance(
+      records.filter(({ value }) => recent.has(value.date)),
+      selectedEnrollments,
+      projectedStudents,
+    )
+  }, [
+    query.view,
+    query.student,
+    query.course,
+    query.date,
+    tab,
+    baseProjection,
+    scopedProjection,
+    ledger.focus,
+    ledger.enrollments,
+    ledger.roster,
+    selectedEnrollments,
+    projectedStudents,
+  ])
   const projected = {
     ...scopedProjection,
     students: projectedStudents,
+    effectiveAttendance: attendance,
   }
   const rosterStudentCount =
     administrator && tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
@@ -485,8 +536,9 @@ function Notebook({
     [canEnrollFromAttendance, students, savedEnrollmentIds],
   )
   const visibleIds = new Set(attendanceStudents.map((student) => student.studentId))
-  const markedToday = projected.attendance.filter(
-    ({ value }) => value.date === query.date && visibleIds.has(value.studentId),
+  const presentToday = attendance.filter(
+    ({ value }) =>
+      value.date === query.date && value.status === 'present' && visibleIds.has(value.studentId),
   ).length
   const disabled =
     (ledger.busy && !ledger.offline) ||
@@ -929,8 +981,8 @@ function Notebook({
         {query.view === 'student' && (
           <StudentDetails
             student={ledger.roster.find((student) => student.studentId === query.student)}
-            projected={query.course ? scopedProjection : baseProjection}
-            allAttendance={baseProjection.attendance}
+            projected={baseProjection}
+            allAttendance={attendance}
             courses={ledger.courses}
             enrollments={ledger.enrollments}
             courseId={query.course}
@@ -990,7 +1042,7 @@ function Notebook({
           >
             {showDashboard && (
               <NotebookDashboard
-                projected={projected}
+                projected={{ students: projectedStudents, attendance }}
                 date={query.date}
                 teacherActions={
                   teacherHome
@@ -1009,12 +1061,12 @@ function Notebook({
                 canAdd={administrator && !ledger.offline}
                 canRecord={!disabled && selectedCourse?.open === true}
                 onStudent={openStudent}
-                onAttendance={(unmarked = false) =>
+                onAttendance={() =>
                   navigateNotebook('attendance', query.courseScope || '', {
                     student: '',
                     q: '',
                     group: '',
-                    attendanceRecords: unmarked ? 'without' : '',
+                    attendanceRecords: '',
                     unmarked: '',
                   })
                 }
@@ -1174,11 +1226,7 @@ function Notebook({
                 courseSelected={!!query.course}
                 courses={ledger.courses}
                 allEnrollments={ledger.enrollments}
-                attendance={
-                  ledger.focus?.kind === 'summary' || ledger.focus?.kind === 'register'
-                    ? ledger.focus.summary.attendance
-                    : (query.course ? scopedProjection : baseProjection).attendance
-                }
+                attendance={attendance}
                 onOpenStudent={openStudent}
                 userId={userId}
                 administrator={administrator}
@@ -1225,8 +1273,8 @@ function Notebook({
                     <span>{t('Students')}</span>
                   </div>
                   <div>
-                    <strong>{markedToday}</strong>
-                    <span>{language === 'ar' ? 'تم تسجيل الحضور' : 'Marked on this date'}</span>
+                    <strong>{presentToday}</strong>
+                    <span>{language === 'ar' ? 'الحاضرون' : 'Present'}</span>
                   </div>
                 </div>
               </section>

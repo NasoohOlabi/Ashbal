@@ -1,6 +1,6 @@
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use tokio_postgres::{Row, Transaction};
 
@@ -422,6 +422,7 @@ pub(crate) async fn attach_student_courses(
     tx: &Transaction<'_>,
     student_id: &str,
     body: &mut Value,
+    session_dates: BTreeMap<String, Vec<String>>,
 ) -> Result<(), Error> {
     let rows = tx
         .query(
@@ -433,12 +434,13 @@ pub(crate) async fn attach_student_courses(
     let mut courses = Vec::with_capacity(rows.len());
     for row in &rows {
         let course_id: String = row.get("course_id");
+        let name: String = row.get("name");
         if let Some(enrollment_id) = row.get::<_, Option<String>>("enrollment_id") {
-            enrollment_courses.insert(enrollment_id, course_id.clone());
+            enrollment_courses.insert(enrollment_id, (course_id.clone(), name.clone()));
         }
         let mut course = json!({
             "id": course_id,
-            "name": row.get::<_, String>("name"),
+            "name": name,
             "open": row.get::<_, bool>("open"),
         });
         if row.get::<_, bool>("flagged") {
@@ -447,8 +449,8 @@ pub(crate) async fn attach_student_courses(
         courses.push(course);
     }
     if let Some(entries) = body.get_mut("attendance").and_then(Value::as_array_mut) {
-        for entry in entries {
-            if let Some(course_id) = entry
+        for entry in entries.iter_mut() {
+            if let Some((course_id, _)) = entry
                 .get("enrollmentId")
                 .and_then(Value::as_str)
                 .and_then(|id| enrollment_courses.get(id))
@@ -456,6 +458,28 @@ pub(crate) async fn attach_student_courses(
                 entry["courseId"] = json!(course_id);
             }
         }
+        let recorded: HashSet<_> = entries
+            .iter()
+            .filter_map(|entry| Some((entry["enrollmentId"].as_str()?, entry["date"].as_str()?)))
+            .collect();
+        let mut inferred = Vec::new();
+        for (enrollment_id, dates) in session_dates {
+            let Some((course_id, name)) = enrollment_courses.get(&enrollment_id) else {
+                continue;
+            };
+            for date in dates {
+                if !recorded.contains(&(enrollment_id.as_str(), date.as_str())) {
+                    inferred.push(json!({
+                        "date": date,
+                        "status": "absent",
+                        "enrollmentId": enrollment_id,
+                        "course": name,
+                        "courseId": course_id,
+                    }));
+                }
+            }
+        }
+        entries.extend(inferred);
     }
     body["courses"] = Value::Array(courses);
     Ok(())

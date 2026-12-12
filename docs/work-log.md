@@ -4496,3 +4496,11 @@ Merged `main` at `3c28c76` and preserved both work logs. After an offline studen
 ## 2026-12-12 15:43 Asia/Damascus - Keep the photo editor with separate profile forms
 
 Integrated `main` at `1ee5245`. The photo editor stays in Name and photo, while invited users save contact and password changes under Personal details. Eighteen focused synthetic browser checks passed on desktop, 320px portrait and 800 × 360 Android landscape. Evidence is in `.artifacts/verification/profile-photo-zoom-card-refresh`.
+
+## 2026-12-12 17:12 Asia/Damascus - Mark only students who attend
+
+Teachers asked to skip absent students during roll call. Session now has one Present toggle. Excused remains available on the profile. A surviving attendance mark establishes a course date. Unchecked active members then count as absent across the dashboard, filters, roster, summaries, calendars, student portal and workbooks. Clearing the last mark removes the date. Inferred absences have no event, recording time or correction action. Historical explicit marks and offline retry identities are preserved.
+
+The site uses current saved memberships because enrollment dates are unavailable. Late joiners can count as absent on earlier dates. Withdrawn or inactive students retain their actual marks only. An entirely blank date cannot distinguish a cancelled session from one nobody attended.
+
+`bun run verify:release` passed including `bun run verify`, security scans, 213 unit tests, 556 online and 171 offline browser checks (20, 10 and 5 skipped). Four Node and Rust HTTP parity checks passed on disposable PostgreSQL 17 in Docker, including peer changes, reversals and private student reads. English and Arabic synthetic evidence for desktop, 320px phones and 800 × 360 Android landscape is under `.artifacts/verification/present-1212-first`, `present-1212-recheck` and `present-1212-layout`. Rechecks passed after fixing row movement, calendar targets and test locators. Live provider and physical device behavior remain unverified locally.

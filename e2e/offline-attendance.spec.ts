@@ -298,7 +298,7 @@ test(
     await present.click()
     await confirmation.getByRole('button', { name: 'Record for this date', exact: true }).click()
     await expect(offlinePage.getByText(/1 pending changes/)).toBeVisible()
-    await secondRow.getByRole('button', { name: /absent/i }).click()
+    await secondRow.getByRole('button', { name: /present/i }).click()
     await expect(offlinePage.getByText(/2 pending changes/)).toBeVisible()
 
     const rosterUrl = '/?page=app&tab=roster&course=all'
@@ -373,7 +373,7 @@ test(
       'aria-pressed',
       'true',
     )
-    await expect(secondRow.getByRole('button', { name: /absent/i })).toHaveAttribute(
+    await expect(secondRow.getByRole('button', { name: /present/i })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
@@ -431,7 +431,7 @@ test(
     await expect(offlinePage.getByText('No changes waiting to sync.')).toBeVisible()
     expect([...accepted.values()].map(({ payload }) => payload.status)).toEqual([
       'present',
-      'absent',
+      'present',
     ])
     expect(serverProfile).toEqual({
       firstName: 'Updated',

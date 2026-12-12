@@ -75,7 +75,10 @@ const notebookViewSchema = neonSnapshotSchema.extend({
       }),
       z.object({ kind: z.literal('summary'), summary: notebookSummarySchema }),
       z.object({ kind: z.literal('register'), summary: notebookSummarySchema }),
-      z.object({ kind: z.literal('student') }),
+      z.object({
+        kind: z.literal('student'),
+        sessionDates: z.record(z.uuid(), z.array(z.iso.date())).optional(),
+      }),
       z.object({ kind: z.literal('catalog') }),
       z.object({
         kind: z.literal('history'),

@@ -43,6 +43,7 @@ import {
 import type { CachedAccess } from './offlineAccess'
 import { CourseExportDialog } from './CourseExportDialog'
 import { projectEvents, type Attendance } from '../shared/ledger'
+import { effectiveAttendance } from '../shared/effectiveAttendance'
 import { catalogEdit, CatalogRevisions } from './accountRequest'
 import { getNotebookView, request } from './neon'
 import { useLanguage } from './useLanguage'
@@ -665,7 +666,14 @@ export function Courses({
         snapshot.focus?.kind === 'summary'
           ? snapshot.focus.summary.attendance
           : projectEvents(snapshot.events).attendance
-      setExportData({ courseId, attendance })
+      setExportData({
+        courseId,
+        attendance: effectiveAttendance(
+          attendance,
+          snapshot.enrollments.filter((entry) => entry.courseId === courseId),
+          snapshot.students,
+        ),
+      })
     } catch {
       setError(ar ? 'تعذر تحميل بيانات التصدير.' : 'Could not load export data.')
     } finally {
