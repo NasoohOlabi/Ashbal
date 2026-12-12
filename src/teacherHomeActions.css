@@ -1,0 +1,126 @@
+.dashboard-insight:has(.teacher-home-search) {
+  container-type: inline-size;
+}
+
+.teacher-home-insight-heading {
+  display: grid;
+}
+
+.teacher-home-search {
+  min-width: 0;
+  margin-block-start: 0.75rem;
+}
+
+.teacher-home-search-results {
+  max-height: min(12rem, 40dvh);
+  overflow: auto;
+  margin-block-start: 0.375rem;
+  padding: 0.125rem;
+  border: 1px solid var(--dark-border, #e6e2d2);
+  border-radius: 0.625rem;
+}
+
+.teacher-home-search-results li + li {
+  border-block-start: 1px solid var(--dark-border, #e6e2d2);
+}
+
+.teacher-home-result {
+  width: 100%;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.375rem;
+  text-align: start;
+  font-weight: 600;
+}
+
+.teacher-home-result:hover {
+  background: var(--dark-active, #f1efdf);
+}
+
+.teacher-home-result:focus-visible {
+  outline-offset: -2px;
+}
+
+@container (width >= 29rem) {
+  .teacher-home-insight-heading {
+    grid-template-columns: minmax(0, 1fr) clamp(11rem, 33cqw, 17rem);
+    grid-template-rows: auto 1fr;
+    column-gap: 1rem;
+  }
+
+  .teacher-home-search {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-block-start: 0;
+  }
+}
+
+@media (orientation: landscape) and (height < 480px) {
+  .teacher-home-insight-heading {
+    line-height: 1.25;
+  }
+
+  .teacher-home-insight-heading + .dashboard-followups {
+    margin-block-start: 0.25rem;
+  }
+}
+
+.teacher-home-sheet {
+  width: min(100%, 43rem);
+  max-height: calc(100dvh - 0.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  box-shadow: 0 -0.5rem 2rem rgb(0 0 0 / 15%);
+}
+
+.teacher-home-sheet-heading {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  background: inherit;
+  border-block-end: 1px solid var(--dark-border, #e6e2d2);
+}
+
+.teacher-home-sheet-heading .icon-button {
+  flex: none;
+}
+
+.teacher-home-sheet-content {
+  padding: 0.75rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.teacher-home-action-menu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.teacher-home-action {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  text-align: start;
+  line-height: 1.2;
+  font-size: 0.875rem;
+}
+
+.teacher-home-action svg {
+  flex: none;
+}
+
+.teacher-home-action:disabled {
+  cursor: not-allowed;
+}
+
+@media (min-width: 35rem) {
+  .teacher-home-action-menu {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

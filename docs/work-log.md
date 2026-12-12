@@ -4423,6 +4423,16 @@ After integrating #178, bun run verify passed with 205 checks and 20 skips. All 
 
 PR #179 moved new account creation to Settings → Teachers and replacement links to Account access. Merged that change and checked both paths, including teachers without a verified phone and student links without a course picker. All 36 focused synthetic browser cases passed. The offline audit mapped 248 cases and `bun run verify` passed with 205 checks and 20 skips. The full release run above preceded this integration.
 
+## 2026-12-12 14:46 Asia/Damascus - Teacher Home student actions
+
+Teachers requested faster access to individual students from Home while keeping the administrator dashboard and all other pages unchanged. Search the current roster or tap a follow-up name to add a note, award points, record memorization or open the profile. The sheet uses the selected date and course. Back restores search, focus and scroll. Notes can queue offline. Online awards and page entries keep their original request for retry.
+
+The bilingual Halaqa run passed 18 checks on desktop, 320px portrait and 800 × 360 landscape. The screenshots caught a clipped first name and a previous save notification covering fields. Fixed both and added regression checks. `bun run verify:release` passed with 205 unit, 526 browser and 171 offline tests passing and 20, 10 and 5 skipped respectively. Local synthetic checks do not prove live provider writes or physical device behavior.
+
+## 2026-12-12 14:50 Asia/Damascus - Check Home with course invitations
+
+Merged main at c325274 after the invitation change shipped to main. Kept both work histories. All 20 focused browser checks passed on the combined branch, including teacher Home and invitation redemption in English and Arabic. The offline coverage audit mapped all 250 cases. The full local release run above preceded this integration. Railway was waiting for CI on c325274 at integration time.
+
 ## 2026-12-12 14:51 Asia/Damascus - Add optional student contact numbers
 
 The owner requested an expandable section for personal, father, mother and freely labelled phone numbers. Add student and both staff editors share the bilingual section. Staff can dial saved contacts from Student information. The existing WhatsApp number keeps its current behavior. Migration 047 adds five nullable fields, version 24 backups preserve them, and teacher edits sync after an offline restart.
@@ -4436,3 +4446,7 @@ Integrated the teacher invitation changes from c325274, preserving both journey 
 ## 2026-12-12 15:04 Asia/Damascus - Upgrade the student name test database
 
 PR #182 Core checks failed because the student name fixture stopped at migration 030. Reproduced the missing personal_phone column on PostgreSQL 17. The test now discovers ordered application migrations, retains legacy replay checks, accounts for provisioned identities and checks the custom contact in version 24 backups, older writes and student privacy. The integration test passed on fresh and reused disposable databases. Cleanup left no test students, teachers, grants or Auth users. No production code or data changed in this fix.
+
+## 2026-12-12 15:12 Asia/Damascus - Keep both mobile journeys in PR #182
+
+Merged main at b46ed8c. Resolved overlapping additions in the landscape suite and work log by keeping the phone and teacher Home checks and both work histories. All 12 focused synthetic browser cases passed across English and Arabic desktop, 320px portrait and 800 × 360 landscape. The offline coverage audit mapped all 252 cases. Evidence remains under `.artifacts/verification/phones-1212-home-merge`. These checks do not prove live provider behavior.
