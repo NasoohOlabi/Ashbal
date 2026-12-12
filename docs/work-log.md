@@ -4496,3 +4496,9 @@ Merged `main` at `3c28c76` and preserved both work logs. After an offline studen
 ## 2026-12-12 15:43 Asia/Damascus - Keep the photo editor with separate profile forms
 
 Integrated `main` at `1ee5245`. The photo editor stays in Name and photo, while invited users save contact and password changes under Personal details. Eighteen focused synthetic browser checks passed on desktop, 320px portrait and 800 × 360 Android landscape. Evidence is in `.artifacts/verification/profile-photo-zoom-card-refresh`.
+
+## 2026-12-12 16:48 Asia/Damascus - Review PWA updates when designing pages
+
+The owner asked future agents to consider whether a new screen or a return after saving can safely apply a ready update. The repository instructions now direct agents to classify each affected transition in the journey sitemap. The PWA guide defines a major repaint and gives examples of when to defer.
+
+Checked the criteria against Attendance → Settings, the confirmed Add student return and in-place marks. Verified that the instruction links to the criteria and the two-revision deployment fixture. `bun run verify` passed with 209 tests and 20 skips. This change documents the design decision. In-app navigation still uses the running build.
