@@ -5,6 +5,7 @@ import { verifyAttendanceDateGuard } from './attendanceDateJourney'
 import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { verifyPageEntry, verifySurahEntry } from './pageEntryJourney'
 import { clickAccountAction } from './profileActions'
+import { photoColors, stripedProfilePhoto } from './profilePhotoFixture'
 import { verifyRosterAccounts } from './rosterAccountJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { expectSeparateProfileForms, syntheticInvitation } from './inviteRecipient'
@@ -34,6 +35,62 @@ async function touchTarget(control: Locator, minimum = 44) {
 
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
+  test(
+    `profile photo zoom and touch repositioning fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page, context }, testInfo) => {
+      await mockSyntheticNotebook(page)
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.goto('/?page=app&view=profile')
+      await page
+        .getByLabel(ar ? 'اختيار صورة' : 'Choose photo')
+        .setInputFiles(await stripedProfilePhoto(page))
+      const title = ar ? 'تعديل الصورة' : 'Edit photo'
+      const editor = page.getByRole('dialog', { name: title })
+      const apply = editor.getByRole('button', { name: ar ? 'تطبيق' : 'Apply' })
+      await apply.tap()
+      const photo = page.locator('.profile-photo img')
+      await expect.poll(() => photoColors(photo)).toEqual(['red', 'green', 'blue'])
+
+      const edit = page.getByRole('button', { name: title })
+      await touchTarget(edit)
+      await edit.tap()
+      await editor.getByRole('slider', { name: ar ? 'التكبير' : 'Zoom' }).press('End')
+      const canvas = editor.locator('canvas')
+      await expect.poll(() => photoColors(canvas)).toEqual(['green', 'green', 'green'])
+      const bounds = await canvas.boundingBox()
+      if (!bounds) throw new Error('Missing crop preview')
+      const x = Math.round(bounds.x + bounds.width * 0.25)
+      const y = Math.round(bounds.y + bounds.height * 0.5)
+      const session = await context.newCDPSession(page)
+      try {
+        await session.send('Input.synthesizeScrollGesture', {
+          x,
+          y,
+          xDistance: Math.round(bounds.width * 0.6),
+          yDistance: 0,
+          speed: 240,
+          preventFling: true,
+          gestureSourceType: 'touch',
+        })
+      } finally {
+        await session.detach()
+      }
+      await expect.poll(() => photoColors(canvas)).not.toEqual(['green', 'green', 'green'])
+      const crop = await photoColors(canvas)
+      expect(crop).toContain('red')
+      await touchTarget(apply)
+      await touchTarget(editor.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel' }))
+      await capture(page, testInfo, `profile-photo-editor-${language}`)
+      await apply.tap()
+      await expect(editor).toHaveCount(0)
+      await expect.poll(() => photoColors(photo)).toEqual(crop)
+    },
+  )
+
   test(
     `teacher invitation opens and saves the chosen course in ${language}`,
     { tag: '@landscape' },
