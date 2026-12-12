@@ -62,7 +62,7 @@ Check notebook Students and grouped/searched attendance column geometry on deskt
 
 The notebook Students status uses a circled check for active students and a circled minus for inactive students. Verify localized accessible image names and tooltips in English and Arabic. Desktop icons are centered in the status column. On compact screens check that the icon shares the name row and there is no standalone status row.
 
-Verify an active and an inactive unassigned student appear in the full administrator list with localized Unassigned, edit and save without an assignment, then assign an approved active teacher. Existing inactive or provisional teacher assignments remain selectable for profile edits but cannot be newly assigned. Verify teachers can find the active unassigned student and open the inactive student's profile. Apply `neon/009-unassigned-students.sql` to disposable databases.
+Verify an active and an inactive unassigned student appear in the full administrator list with localized Unassigned, edit and save without an assignment. Add and Edit omit teacher selection. Existing teacher assignments survive profile edits. Verify teachers can find the active unassigned student and open the inactive student's profile. Apply `neon/009-unassigned-students.sql` to disposable databases.
 
 Staff phone displays in Students, Student information and Administrator register use isolated LTR dial links. Use synthetic Syrian mobile numbers with unspaced and mixed-spacing inputs. Check `09XX XXX XXX` and `+963 9XX XXX XXX` in English and Arabic on desktop and phones. Verify leading zeros, bare international and explicit +/00 dial targets, missing numbers and invalid values. Edits, filters and sorting use the stored values.
 

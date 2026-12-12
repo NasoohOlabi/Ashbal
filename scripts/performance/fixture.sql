@@ -25,6 +25,9 @@ INSERT INTO courses (id, name, open)
 SELECT pg_temp.fixture_id('course-' || n), 'Fixture course ' || n, n <> 8
 FROM generate_series(1, 8) AS s(n);
 
+INSERT INTO groups (id, course_id, name)
+VALUES (pg_temp.fixture_id('course-group'), pg_temp.fixture_id('course-1'), 'Fixture group');
+
 CREATE TEMP TABLE fixture_memberships ON COMMIT DROP AS
 SELECT n, membership, pg_temp.fixture_id('student-' || n) AS student,
        pg_temp.fixture_id('teacher-' || (1 + (n - 1) % 12)) AS teacher,

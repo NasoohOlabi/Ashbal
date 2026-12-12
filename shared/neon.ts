@@ -127,6 +127,8 @@ export const gradeDecisionInputSchema = gradeDecisionSchema
   .pick({ requestId: true, result: true, note: true })
   .extend({ id: z.uuid() })
 export const enrollmentSchema = z.object({
+  groupId: z.uuid().nullable().optional(),
+  groupName: z.string().nullable().optional(),
   revision: z.string().regex(/^\d+$/).optional(),
   id: z.uuid(),
   courseId: z.uuid(),

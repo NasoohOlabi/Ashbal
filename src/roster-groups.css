@@ -31,6 +31,7 @@
 }
 .roster-groups-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 .roster-groups-form label {
@@ -41,6 +42,8 @@
 .roster-groups-form input,
 .roster-groups-form select {
   width: 100%;
+  min-width: 0;
+  min-height: 44px;
 }
 .roster-groups-actions {
   display: flex;

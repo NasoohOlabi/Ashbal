@@ -210,9 +210,7 @@ try {
     await page.getByRole('button', { name: 'Add student', exact: true }).click()
     await form().getByLabel('First name').fill(first)
     await form().getByLabel('Last name').fill('Learner')
-    await form()
-      .getByRole('combobox', { name: /^Teacher/ })
-      .selectOption({ label: 'Fixture teacher 1' })
+    await check(form().getByRole('combobox', { name: /^Teacher/ })).toHaveCount(0)
     await saveStudent()
     await coursePage('students')
     await findStudent()
@@ -238,23 +236,28 @@ try {
     await findStudent()
     await check(membership()).toBeChecked()
   })
-  await step('06-assign-course-teacher', async () => {
-    const teacher = page.getByLabel('Teacher: ' + name)
-    const option = await teacher
-      .getByRole('option', { name: 'Fixture teacher 1', exact: true })
-      .getAttribute('value')
-    if (!option) throw new Error('Synthetic teacher missing')
-    await write(() => teacher.selectOption(option), '/api/admin/enrollments/assignment')
+  await step('06-assign-course-group', async () => {
+    await coursePage('groups')
+    await page.getByRole('button', { name: 'Add group', exact: true }).click()
+    await page.getByLabel('Group name').fill('Audit group')
+    await write(
+      () => page.getByRole('button', { name: 'Save', exact: true }).click(),
+      '/api/groups/save',
+    )
+    await coursePage('students')
+    await findStudent()
+    const group = page.getByLabel('Course group: ' + name)
+    await write(() => group.selectOption({ label: 'Audit group' }), '/api/groups/enrollments')
     await reload()
     await findStudent()
-    await check(teacher).toHaveValue(option)
+    await check(group.locator('option:checked')).toHaveText('Audit group')
   })
   await step('07-move-course-teacher-group', async () => {
     await coursePage('groups')
     await page.getByRole('link', { name: 'Course teacher assignments' }).click()
     const group = page
       .locator('details')
-      .filter({ has: page.locator('summary').filter({ hasText: 'Fixture teacher 1' }) })
+      .filter({ has: page.locator('summary').filter({ hasText: 'Unassigned' }) })
     await group.locator('summary').click()
     await group.getByRole('button', { name: `Move ${name} to group` }).click()
     await write(
@@ -265,14 +268,17 @@ try {
           .click(),
       '/api/admin/enrollments/assignment',
     )
+    await reload()
+    const target = page
+      .locator('details')
+      .filter({ has: page.locator('summary').filter({ hasText: 'Fixture teacher 2' }) })
+    await target.locator('summary').click()
+    await check(target.getByRole('button', { name: `Move ${name} to group` })).toBeVisible()
     await coursePage('students')
     await findStudent()
-    const teacher = page.getByLabel('Teacher: ' + name)
-    const expected = await teacher
-      .getByRole('option', { name: 'Fixture teacher 2', exact: true })
-      .getAttribute('value')
-    if (!expected) throw new Error('Destination teacher missing')
-    await check(teacher).toHaveValue(expected)
+    await check(page.getByLabel('Course group: ' + name).locator('option:checked')).toHaveText(
+      'Audit group',
+    )
   })
   await step('07b-record-course-pages', async () => {
     await page.goto(`/?page=app&view=points&course=${course}`, { waitUntil: 'domcontentloaded' })
@@ -301,6 +307,10 @@ try {
     const student = page.getByRole('combobox', { name: 'Student' })
     await student.fill(name)
     await student.press('Enter')
+    const teacher = page.getByRole('combobox', { name: 'Teacher', exact: true })
+    await teacher.fill('Fixture teacher 2')
+    await teacher.press('Enter')
+    await check(teacher).toHaveValue('Fixture teacher 2')
     await page
       .getByRole('combobox', { name: 'Course credit' })
       .selectOption({ label: renamedCourse })

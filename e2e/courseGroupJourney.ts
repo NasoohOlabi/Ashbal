@@ -1,0 +1,100 @@
+import { expect, type Page, type TestInfo } from '@playwright/test'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+
+export async function verifyCourseGroups(page: Page, info: TestInfo, language: 'en' | 'ar') {
+  const ar = language === 'ar'
+  await page.addInitScript(
+    (value) => localStorage.setItem('halaqa-language-preference', value),
+    language,
+  )
+  const courses = ['Morning', 'Evening', 'Withdrawn'].map((name, i) => ({
+    id: i ? crypto.randomUUID() : courseId,
+    name,
+    open: true,
+  }))
+  const { students, enrollments } = await mockSyntheticNotebook(page, {
+    courses,
+    names: ['Synthetic Student'],
+  })
+  const [student] = students
+  const groups = courses.map((course, i) => ({
+    id: crypto.randomUUID(),
+    name: ['Meadow', 'Orchard', 'Garden'][i],
+    courseId: course.id,
+    courseName: course.name,
+    teacherId: null,
+    teacherName: null,
+    studentIds: [student.studentId],
+  }))
+  for (const [index, group] of groups.entries()) {
+    enrollments[index] = {
+      ...enrollments[0],
+      id: crypto.randomUUID(),
+      courseId: group.courseId,
+      groupId: group.id,
+      groupName: group.name,
+      active: index < 2,
+    }
+  }
+  await page.route('**/api/admin', (route) =>
+    route.fulfill({
+      json: {
+        accounts: [],
+        teachers: [],
+        students: [{ ...student, firstName: 'Synthetic', lastName: 'Student', teacherId: null }],
+      },
+    }),
+  )
+  await page.route(/\/api\/groups(?:\?.*)?$/, (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('courseId')
+    return route.fulfill({
+      json: { groups: groups.filter((g) => !scope || g.courseId === scope), courses },
+    })
+  })
+  await page.route('**/api/groups/enrollments', (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      courseId,
+      studentIds: [student.studentId],
+      groupId: null,
+    })
+    enrollments[0].groupId = null
+    enrollments[0].groupName = null
+    return route.fulfill({ json: { ok: true } })
+  })
+  async function capture(name: string) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    )
+    await info.attach(name + '-' + language, {
+      body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+      contentType: 'image/png',
+    })
+  }
+  await page.goto(`/?page=app&view=student&student=${student.studentId}&course=${courseId}`)
+  await expect(page.getByText('Meadow', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Orchard', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Garden', { exact: true })).toHaveCount(0)
+  await page.getByText('Orchard', { exact: true }).first().scrollIntoViewIfNeeded()
+  await capture('active-courses')
+  await page
+    .getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student', exact: true })
+    .click()
+  const choice = page.getByLabel(ar ? 'مجموعة Morning' : 'Group for Morning', { exact: true })
+  await expect(choice).toHaveValue(groups[0].id)
+  await expect(choice.locator('option')).toHaveCount(2)
+  await choice.scrollIntoViewIfNeeded()
+  await capture('edit-course')
+  await choice.selectOption('')
+  await expect.poll(() => enrollments[0].groupId).toBeNull()
+  await page.reload()
+  await expect(choice).toHaveValue('')
+  await expect(
+    page.getByLabel(ar ? 'مجموعة Evening' : 'Group for Evening', { exact: true }),
+  ).toHaveValue(groups[1].id)
+  await page.goto(`/?page=app&view=courses&courseView=students&course=${courseId}&q=Synthetic`)
+  const group = page.getByLabel((ar ? 'مجموعة الدورة' : 'Course group') + ': Synthetic Student')
+  await expect(group).toHaveValue('')
+  await expect(group.locator('option')).toHaveCount(2)
+  await group.scrollIntoViewIfNeeded()
+  await capture('manage-course')
+}

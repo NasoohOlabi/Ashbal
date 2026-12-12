@@ -535,13 +535,6 @@ export const scenarios = [
     (page) => field(page, 'Active').uncheck(),
     (page, verify) => verify(field(page, 'Active')).not.toBeChecked(),
   ),
-  studentEditor(
-    'roster-teacher-assignment',
-    (page) =>
-      page.getByRole('combobox', { name: /^Teacher/ }).selectOption({ label: 'Fixture teacher 2' }),
-    (page, verify) =>
-      verify(page.getByRole('combobox', { name: /^Teacher/ })).toHaveValue(fixtureId('teacher-2')),
-  ),
   enrollmentMutation(
     'course-enroll',
     (page) => membership(page, 'Fixture learner 0002'),
@@ -557,10 +550,10 @@ export const scenarios = [
     'Fixture learner 0009',
   ),
   enrollmentMutation(
-    'course-teacher-assignment',
-    (page) => field(page, `Teacher: ${learner}`),
-    (control) => control.selectOption({ label: 'Fixture teacher 2' }),
-    (check) => check.toHaveValue(fixtureId('teacher-2')),
+    'course-group-assignment',
+    (page) => field(page, `Course group: ${learner}`),
+    (control) => control.selectOption({ label: 'Fixture group' }),
+    (check) => check.toHaveValue(fixtureId('course-group')),
   ),
   enrollmentMutation(
     'folder-receipt',

@@ -34,6 +34,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/points/cst",
     "/api/groups/save",
     "/api/groups/transfer",
+    "/api/groups/enrollments",
     "/api/groups/remove",
     "/api/admin/qr-cards/export",
     "/api/admin/qr-cards/status",
@@ -772,7 +773,7 @@ async fn authorized(
             .path_and_query()
             .map_or(path, |target| target.as_str());
         // The database-wide snapshot also covers changes to classmates' marks.
-        let row = tx.query_one("SELECT md5((CASE WHEN $3 = '/api/notebook' THEN 'ashbal-private-read-v8:' ELSE 'ashbal-private-read-v6:' END) || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
+        let row = tx.query_one("SELECT md5((CASE WHEN $3 = '/api/notebook' THEN 'ashbal-private-read-v9:' ELSE 'ashbal-private-read-v6:' END) || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
         let tag = format!("W/\"{}\"", row.get::<_, String>(0));
         if headers
             .get(header::IF_NONE_MATCH)
@@ -1068,7 +1069,10 @@ async fn authorized(
         {
             let input = read_body(body).await?;
             match path {
-                "/api/groups/save" | "/api/groups/transfer" | "/api/groups/remove" => {
+                "/api/groups/save"
+                | "/api/groups/transfer"
+                | "/api/groups/enrollments"
+                | "/api/groups/remove" => {
                     if !grant.is_admin() || !grant.can_read() {
                         return Err(Error::Forbidden);
                     }
