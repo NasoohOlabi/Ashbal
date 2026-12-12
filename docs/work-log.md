@@ -4557,8 +4557,16 @@ The owner requested incremental checks, a Bun upgrade and gradual removal of tsx
 
 A fresh frozen install and bun run verify:release passed on Windows with Bun 1.4.5 and Node 24. Unit tests passed 213 with 20 skipped, browser tests passed 556 with 10 skipped and offline tests passed 171 with 5 skipped. The agent lab passed all 53 cases and a synthetic credential failed the artifact scan as expected. Each cached project caught a deliberate type error and passed after correction. Two unchanged TypeScript checks took 279 and 263 ms. Bun 1.4.5 accepted -i but still checked all 421 files, so TypeScript remains required. These local checks exclude live providers, CI image validation and deployment.
 
+## 2026-12-12 21:19 Asia/Damascus - Match the course save toast to the workspace
+
+The owner reported a teal save toast on the Arabic course student list. Course saves and grade sync confirmations now share an olive background in light appearance and use the existing dark appearance colour.
+
+`bun run verify` passed with 213 tests and 20 environment-dependent skips. Six focused browser cases, all 54 Android landscape cases and the offline coverage audit passed. Synthetic screenshots in `.artifacts/verification/toast-colour` show the toast on desktop, phone portrait and 800 × 360 landscape. The browser cases exercise synthetic saves. Railway rollout and the deployed asset check follow CI.
+
 ## 2026-12-12 21:21 Asia/Damascus - Limit course teacher choices by role
 
 The owner reported two identical entries for separate Administrator and Teacher accounts. Course student and bulk assignment pickers and the course group move dialog now offer roster profiles linked to the Teacher role. An existing assignment outside that role stays saved and can be changed or cleared.
 
 The course picker regression reproduced two options before the fix. After the fix, 13 focused browser checks passed with one touch-only skip on desktop. The checks cover individual and bulk choices, saved IDs after reload, existing moves and the 800 × 360 English and Arabic views. `bun run verify` passed with 213 tests and 20 environment-dependent skips. Synthetic results and screenshots are in `.artifacts/verification/course-teacher-role-focused`. The release suite, required CI, Railway rollout and signed-in production behavior require separate verification.
+
+At 21:42, after the release suite passed on `3273943` with 560 online and 171 offline browser checks, integrated main at `91538d8`. Kept both work log entries and both Android landscape journeys. After integration 17 focused browser checks passed with one touch-only skip on desktop, including both teacher choices and membership save toasts. Evidence is in `.artifacts/verification/course-teacher-role-integrated`. Required CI and Railway rollout are pending.
