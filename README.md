@@ -35,7 +35,7 @@ The [Masjid Attendance desktop app](docs/attendance-app-oauth.md) can also use a
 
 ## Run it locally
 
-Start Docker Desktop, then run this in PowerShell with Bun 1.3.0 and Node.js 24 available.
+Start Docker Desktop, then run this in PowerShell with Bun 1.4.5 and Node.js 24 available.
 
 ```powershell
 .\scripts\start-dev.ps1

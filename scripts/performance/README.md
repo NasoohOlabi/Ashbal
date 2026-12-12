@@ -1,6 +1,10 @@
 ﻿# Local performance lab
 
-Run the lab from PowerShell with Bun 1.3.0, Node.js 24, Docker Desktop in Linux container mode, and Playwright Chromium.
+Run the lab from PowerShell with Bun 1.4.5, Node.js 24, Docker Desktop in Linux container mode, and Playwright Chromium.
+
+## Benchmark a type checker
+
+When Bun 1.5 is available, compare `bun check -i` with `bun run typecheck` on the same commit, machine, and locked dependencies before changing the verification commands. Time several clean runs, unchanged repeat runs, and runs after the same source edit. Use isolated caches for each checker and record the versions, commands, and timings. Compare diagnostics and exit codes on clean source and deliberate type errors in both the application and tooling projects.
 
 ## Benchmark a checkout
 

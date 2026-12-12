@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "packageManager": "bun@1.3.0",
+  "packageManager": "bun@1.4.5",
   "engines": {
     "node": "^24.2.0"
   },
@@ -20,7 +20,7 @@
     "verify:offline": "bun run verify:offline:coverage && vite build --mode verification && playwright test --config playwright.offline.config.ts",
     "verify:offline:coverage": "node scripts/check-offline-coverage.mjs",
     "verify:release": "bun run verify && bun run security:files && bun run verify:ui && bun run verify:offline:coverage && playwright test --config playwright.offline.config.ts && bun run security:history && bun run security:audit",
-    "check:artifact": "tsx scripts/check-artifact.ts",
+    "check:artifact": "bun run --no-env-file scripts/check-artifact.ts",
     "setup:security": "tsx scripts/setup-security.ts",
     "security:staged": "tsx scripts/security.ts staged",
     "security:history": "tsx scripts/security.ts history",
@@ -32,7 +32,7 @@
     "neon:admin": "tsx scripts/neon-admin.ts",
     "verify:neon:live": "tsx scripts/verify-neon-live.ts",
     "prepare": "husky",
-    "agent:lab": "tsx scripts/agent-lab.ts"
+    "agent:lab": "bun run --no-env-file scripts/agent-lab.ts"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
@@ -68,6 +68,7 @@
   },
   "overrides": {
     "@better-auth/core": "1.7.25",
+    "better-call": "1.4.5",
     "picomatch": "4.0.7",
     "source-map-js": "^1.2.2",
     "ws": "8.23.1"
