@@ -444,19 +444,23 @@ for (const language of ['en', 'ar'] as const) {
       events[0].receivedAt = new Date(Date.now() + 2 * 86_400_000).toISOString()
       const attendance = events[0].payload
       if (attendance.kind !== 'attendance') throw new Error('Expected synthetic attendance')
-      const secondEnrollment = enrollments[1]
       for (let day = 1; day <= 6; day++) {
         const date = `2025-12-0${day}`
         events.push(
-          makeEvent(teacher.name, { ...attendance, date }),
-          makeEvent(teacher.name, {
-            ...attendance,
-            studentId: secondEnrollment.studentId,
-            enrollmentId: secondEnrollment.id,
-            date,
-          }),
+          ...enrollments.map(({ id, studentId }) =>
+            makeEvent(teacher.name, { ...attendance, studentId, enrollmentId: id, date }),
+          ),
         )
       }
+      const arabicEnrollment = enrollments.at(-1)!
+      events.push(
+        makeEvent(teacher.name, {
+          ...attendance,
+          studentId: arabicEnrollment.studentId,
+          enrollmentId: arabicEnrollment.id,
+          status: 'excused',
+        }),
+      )
       await page.goto(`/?page=app&course=${courseId}`)
       const controls = page.locator('.dashboard-actions')
       await expect(controls).toBeVisible()
@@ -507,7 +511,8 @@ for (const language of ['en', 'ar'] as const) {
       await home.tap()
 
       const attend = controls.getByRole('button', {
-        name: ar ? /متابعة الحضور/ : /Continue attendance/,
+        name: ar ? 'تسجيل الحضور' : 'Take attendance',
+        exact: true,
       })
       const add = controls.getByRole('button', {
         name: ar ? 'إضافة طالب' : 'Add student',
@@ -563,14 +568,22 @@ for (const language of ['en', 'ar'] as const) {
       await page.getByRole('button', { name: ar ? 'مسح البحث' : 'Clear search' }).tap()
 
       const row = page.getByRole('row').filter({ hasText: 'Omar' })
-      const absent = row.getByRole('button', { name: ar ? 'غائب' : 'absent', exact: true })
-      await absent.scrollIntoViewIfNeeded()
-      await touchTarget(absent)
+      const present = row.getByRole('button', { name: ar ? 'حاضر' : 'present', exact: true })
+      await expect(row.getByRole('group').getByRole('button')).toHaveCount(1)
+      await expect(
+        row.getByRole('button', { name: ar ? /تصحيح العلامة/ : /Correct this mark/ }),
+      ).toHaveCount(0)
+      await present.scrollIntoViewIfNeeded()
+      await touchTarget(present)
+      await expect(present).toHaveAttribute('aria-pressed', 'false')
+      await present.tap()
+      await expect(present).toHaveAttribute('aria-pressed', 'true')
       await capture(page, testInfo, `attendance-${language}`)
-      await absent.tap()
       await expect(
         page.locator('[data-workspace-toast][data-kind="success"]:visible'),
       ).toBeVisible()
+      await present.tap()
+      await expect(present).toHaveAttribute('aria-pressed', 'false')
 
       await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).tap()
       await expect(page.locator('.summary-kpi-card')).toHaveCount(4)
@@ -602,7 +615,7 @@ for (const language of ['en', 'ar'] as const) {
         ar ? 'أيام الحضور: 7، عدد الطلاب: 1' : 'Days present: 7, students: 1',
       )
       await expect(buckets.nth(1)).toHaveAccessibleName(
-        ar ? 'أيام الحضور: 6، عدد الطلاب: 1' : 'Days present: 6, students: 1',
+        ar ? 'أيام الحضور: 6، عدد الطلاب: 20' : 'Days present: 6, students: 20',
       )
       await histogram.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       await expect(histogram).toBeInViewport({ ratio: 0.9 })

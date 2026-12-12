@@ -64,15 +64,15 @@ test(
     await search.fill(label('Nora', 'نور'))
     await expect(rows.first()).toHaveAttribute('data-student-id', students[0].studentId)
 
-    const absent = rows
+    const attendedPresent = rows
       .filter({ has: page.getByRole('button', { name: attended, exact: true }) })
-      .getByRole('button', { name: label('absent', 'غائب'), exact: true })
-    await expect(absent).toHaveAttribute('aria-pressed', 'false')
-    await absent.click()
+      .getByRole('button', { name: label('present', 'حاضر'), exact: true })
+    await expect(attendedPresent).toHaveAttribute('aria-pressed', 'false')
+    await attendedPresent.click()
     await page
       .getByRole('button', { name: label('Record for this date', 'التسجيل لهذا التاريخ') })
       .click()
-    await expect(absent).toHaveAttribute('aria-pressed', 'true')
+    await expect(attendedPresent).toHaveAttribute('aria-pressed', 'true')
 
     const present = rows
       .filter({ has: page.getByRole('button', { name: other, exact: true }) })
@@ -88,7 +88,7 @@ test(
     expect(await rowOrder(rows)).toEqual(students.map((student) => student.studentId))
 
     await search.fill('')
-    await expect(rows.first()).toHaveAttribute('data-student-id', students[1].studentId)
+    await expect(rows.first()).toHaveAttribute('data-student-id', students[0].studentId)
   },
 )
 

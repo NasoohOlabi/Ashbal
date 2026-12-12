@@ -1,5 +1,4 @@
 import { Button } from '@base-ui/react/button'
-import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { attendanceStudentName, studentDisplayName } from './studentSearch'
@@ -9,7 +8,7 @@ import { RefreshCw, UserRoundPlus, X } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { attendanceExitDuration, AttendanceRows } from './AttendanceRows'
-import { statusSchema, type projectEvents, type Payload, type Status } from '../shared/ledger'
+import type { Attendance, projectEvents, Payload, Status } from '../shared/ledger'
 import { setQuery, useQueryState } from './queryState'
 import { dawnCourseName } from './Courses'
 import dawnLantern from './assets/dawn-lantern.png'
@@ -50,7 +49,9 @@ export function AttendanceView({
   courseName?: string
   enrollments: Enrollment[]
   students: NeonRosterStudent[]
-  projected: Pick<ReturnType<typeof projectEvents>, 'attendance'>
+  projected: Pick<ReturnType<typeof projectEvents>, 'attendance'> & {
+    effectiveAttendance: { value: Attendance }[]
+  }
   presentCountsByStudentId?: Record<string, number>
   date: string
   save: (payloads: Payload[]) => Promise<boolean>
@@ -65,7 +66,7 @@ export function AttendanceView({
   const [recordFilter, setRecordFilter] = useState(query.attendanceRecords)
   const showWithoutRecords = query.attendanceRecords === 'without'
   const [retainedRows, setRetainedRows] = useState<
-    Partial<Record<string, { status: Status; exiting: boolean; daysPresent: number }>>
+    Partial<Record<string, { filterStatus: Status | null; exiting: boolean; daysPresent: number }>>
   >({})
   const rowHolds = useRef(new Map<string, { timer: number | undefined }>())
   if (recordFilter !== query.attendanceRecords) {
@@ -96,13 +97,22 @@ export function AttendanceView({
       new Map(
         projected.attendance
           .filter(({ value }) => value.date === date)
-          .map(({ value }) => [value.studentId, value.status]),
+          .map((record) => [record.value.studentId, record]),
       ),
     [projected.attendance, date],
   )
-  function effectiveStatus(id: string) {
+  const effective = useMemo(
+    () =>
+      new Map(
+        projected.effectiveAttendance
+          .filter(({ value }) => value.date === date)
+          .map(({ value }) => [value.studentId, value.status]),
+      ),
+    [projected.effectiveAttendance, date],
+  )
+  function recordedStatus(id: string) {
     const pending = pendingMarks[id]
-    return pending ? pending.status : (current.get(id) ?? null)
+    return pending ? pending.status : (current.get(id)?.value.status ?? null)
   }
   const teacherNames = useMemo(
     () => new Map(enrollments.map((entry) => [entry.studentId, entry.teacherName ?? ''])),
@@ -118,6 +128,24 @@ export function AttendanceView({
     () => new Set(enrollments.filter((entry) => entry.provisional).map((entry) => entry.studentId)),
     [enrollments],
   )
+  const savedEnrollmentIds = useMemo(
+    () =>
+      new Set(
+        enrollments
+          .filter((entry) => entry.active && !entry.provisional)
+          .map((entry) => entry.studentId),
+      ),
+    [enrollments],
+  )
+  const optimisticMarks = Object.values(pendingMarks)
+  const hasMarks =
+    optimisticMarks.length > 0 &&
+    (optimisticMarks.some((mark) => mark?.status != null) ||
+      [...current.keys()].some((id) => recordedStatus(id) !== null))
+  function effectiveStatus(id: string) {
+    if (!optimisticMarks.length) return effective.get(id) ?? null
+    return recordedStatus(id) ?? (hasMarks && savedEnrollmentIds.has(id) ? 'absent' : null)
+  }
   const projectedCounts = useMemo(
     () => (presentCountsByStudentId ? undefined : countAttendance(projected.attendance)),
     [presentCountsByStudentId, projected.attendance],
@@ -159,11 +187,12 @@ export function AttendanceView({
   }, [unenrolled, language])
   const counts = useMemo(() => {
     const days = new Set<string>()
-    for (const { value } of projected.attendance) if (value.date < date) days.add(value.date)
+    for (const { value } of projected.effectiveAttendance)
+      if (value.date < date) days.add(value.date)
     // Focused online reads have at most six session dates, including the selected date.
     const recent = new Set([...days].sort().slice(-5))
-    return countAttendance(projected.attendance, recent)
-  }, [projected.attendance, date])
+    return countAttendance(projected.effectiveAttendance, recent)
+  }, [projected.effectiveAttendance, date])
   const learning = useStudentSearchLearning(searchScope, searchReady ? query.q : '')
   const { preference } = learning
   const matches = useMemo(
@@ -197,10 +226,8 @@ export function AttendanceView({
       choices: [t('Not marked'), t('present'), t('absent'), t('excused')],
       label: language === 'ar' ? 'الحضور' : 'Attendance',
       value: (student) => {
-        const status =
-          showWithoutRecords && retainedRows[student.studentId]
-            ? null
-            : effectiveStatus(student.studentId)
+        const held = retainedRows[student.studentId]
+        const status = held ? held.filterStatus : effectiveStatus(student.studentId)
         return status === 'present' || status === 'absent' || status === 'excused'
           ? t(status)
           : t('Not marked')
@@ -218,7 +245,11 @@ export function AttendanceView({
       return next
     })
   }
-  async function markRow(id: string, status: Status | null, saveMark = () => onMark(id, status)) {
+  async function markRow(
+    id: string,
+    status: 'present' | null,
+    saveMark = () => onMark(id, status),
+  ) {
     if (!showWithoutRecords) {
       await saveMark()
       return
@@ -229,11 +260,11 @@ export function AttendanceView({
       return
     }
     const hold: { timer: number | undefined } = { timer: undefined }
-    const previousDaysPresent = daysPresent(id)
+    const retained = { filterStatus: effectiveStatus(id), daysPresent: daysPresent(id) }
     rowHolds.current.set(id, hold)
     setRetainedRows((previous) => ({
       ...previous,
-      [id]: { status, exiting: false, daysPresent: previousDaysPresent },
+      [id]: { ...retained, exiting: false },
     }))
     const saved = await saveMark()
     if (rowHolds.current.get(id) !== hold) return
@@ -244,7 +275,7 @@ export function AttendanceView({
     hold.timer = window.setTimeout(() => {
       setRetainedRows((previous) => ({
         ...previous,
-        [id]: { status, exiting: true, daysPresent: previousDaysPresent },
+        [id]: { ...retained, exiting: true },
       }))
       hold.timer = window.setTimeout(() => releaseRetainedRow(id), attendanceExitDuration)
     }, 650)
@@ -268,7 +299,7 @@ export function AttendanceView({
     query.attendanceRecords === 'all'
       ? orderedRows
       : orderedRows.filter(({ studentId }) => {
-          const hasRecord = effectiveStatus(studentId) !== null
+          const hasRecord = recordedStatus(studentId) !== null
           return showWithoutRecords ? !hasRecord || !!retainedRows[studentId] : hasRecord
         })
   useLayoutEffect(() => {
@@ -280,12 +311,8 @@ export function AttendanceView({
     name: attendanceStudentName(student),
     groupName: studentGroup(student),
     teacherName: teacherName(student),
-    saved:
-      pendingMarks[student.studentId]?.status === null
-        ? null
-        : (current.get(student.studentId) ?? null),
-    draft:
-      retainedRows[student.studentId]?.status ?? pendingMarks[student.studentId]?.status ?? null,
+    status: retainedRows[student.studentId] ? 'present' : recordedStatus(student.studentId),
+    correctable: !pendingMarks[student.studentId] && current.has(student.studentId),
   }))
   return (
     <section className="panel attendance-session">
@@ -429,40 +456,34 @@ export function AttendanceView({
       {columnCandidates.length > 0 && (visible.length > 0 || !unenrolledMatches.length) && (
         <div className="attendance-results">
           {query.q && !visible.length && <p role="status">{noMatchingStudents}</p>}
-          <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
-            <AttendanceRows
-              rows={attendanceRows}
-              exitingRows={exitingRows}
-              header={<TableHeader model={attendanceTable} />}
-              showGroupName={showGroupName}
-              showTeacher={showTeacher}
-              canCorrect={canCorrect}
-              disabled={disabled}
-              onOpenStudent={(id, element) => {
-                learning.select(id)
-                onOpenStudent(id, element)
-              }}
-              onMark={(id, value) => {
-                const status = statusSchema.safeParse(value[0]).data
-                if (status || value.length === 0)
-                  confirmDate(() => {
-                    if (status) learning.select(id)
-                    void markRow(id, status ?? null)
-                  })
-              }}
-              onCorrect={(id) => {
-                const record = projected.attendance.find(
-                  ({ value }) => value.date === date && value.studentId === id,
-                )
-                const student = visible.find((item) => item.studentId === id)
-                if (record && student) learning.select(id)
-                if (record && student) {
-                  setCorrection({ id: record.event.id, name: attendanceStudentName(student) })
-                  correctionDialog.current?.showModal()
-                }
-              }}
-            />
-          </DirectionProvider>
+          <AttendanceRows
+            rows={attendanceRows}
+            exitingRows={exitingRows}
+            header={<TableHeader model={attendanceTable} />}
+            showGroupName={showGroupName}
+            showTeacher={showTeacher}
+            canCorrect={canCorrect}
+            disabled={disabled}
+            onOpenStudent={(id, element) => {
+              learning.select(id)
+              onOpenStudent(id, element)
+            }}
+            onMark={(id, status) =>
+              confirmDate(() => {
+                if (status) learning.select(id)
+                void markRow(id, status)
+              })
+            }
+            onCorrect={(id) => {
+              const record = current.get(id)
+              const student = visible.find((item) => item.studentId === id)
+              if (record && student) learning.select(id)
+              if (record && student) {
+                setCorrection({ id: record.event.id, name: attendanceStudentName(student) })
+                correctionDialog.current?.showModal()
+              }
+            }}
+          />
         </div>
       )}
       {enrollmentSearch && unenrolledMatches.length > 0 && (

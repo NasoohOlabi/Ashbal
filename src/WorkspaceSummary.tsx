@@ -1,4 +1,5 @@
 import { DawnReport } from './DawnReport'
+import { effectiveAttendance } from '../shared/effectiveAttendance'
 import { Button } from '@base-ui/react/button'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
@@ -56,7 +57,9 @@ export function Summary({
       })
     } else attendance.delete(key)
   }
-  const records = [...attendance.values()].filter(({ value }) => totals.has(value.studentId))
+  const records = effectiveAttendance([...attendance.values()], enrollments, students).filter(
+    ({ value }) => totals.has(value.studentId),
+  )
   for (const { value } of records) {
     const counts = totals.get(value.studentId)
     if (counts) counts[value.status]++

@@ -1,7 +1,6 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Toggle } from '@base-ui/react/toggle'
-import { ToggleGroup } from '@base-ui/react/toggle-group'
-import { Check, X, Pencil } from 'lucide-react'
+import { Check, Pencil } from 'lucide-react'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Status } from '../shared/ledger'
 import { useLanguage } from './useLanguage'
@@ -27,7 +26,7 @@ function AttendanceRow({
         (sibling) => sibling && !sibling.hasAttribute('data-attendance-exiting'),
       )
       const nextFocus =
-        neighbor?.querySelector<HTMLButtonElement>('.attendance-segment[tabindex="0"]') ??
+        neighbor?.querySelector<HTMLButtonElement>('.attendance-present:not(:disabled)') ??
         row.closest('section')?.querySelector<HTMLButtonElement>('.attendance-record-filter')
       nextFocus?.focus({ preventScroll: true })
     }
@@ -73,8 +72,8 @@ export function AttendanceRows({
     name: string
     groupName: string
     teacherName: string
-    saved: Status | null
-    draft: Status | null
+    status: Status | null
+    correctable: boolean
   }[]
   header?: ReactNode
   showGroupName: boolean
@@ -82,7 +81,7 @@ export function AttendanceRows({
   canCorrect: boolean
   disabled?: boolean
   onOpenStudent: (id: string, element: HTMLElement) => void
-  onMark: (id: string, value: string[]) => void
+  onMark: (id: string, status: 'present' | null) => void
   onCorrect: (id: string) => void
   exitingRows?: ReadonlySet<string>
 }) {
@@ -123,7 +122,7 @@ export function AttendanceRows({
                         >
                           {row.name}
                         </button>
-                        {(row.draft ?? row.saved) === 'excused' && (
+                        {row.status === 'excused' && (
                           <span className="attendance-excused-cue">{t('excused')}</span>
                         )}
                         {row.groupName && (
@@ -172,29 +171,23 @@ export function AttendanceRows({
                       <div
                         className={`attendance-row-controls${canCorrect ? ' attendance-row-controls-correctable' : ''}`}
                       >
-                        <ToggleGroup
-                          className="attendance-segments"
-                          aria-label={`${t('Attendance for')} ${row.name}`}
-                          value={[row.draft ?? row.saved ?? ''].filter(Boolean)}
-                          disabled={disabled}
-                          onValueChange={(value) => onMark(row.id, value)}
-                        >
-                          {(['present', 'absent'] as const).map((status) => {
-                            const Icon = status === 'present' ? Check : X
-                            return (
-                              <Toggle
-                                key={status}
-                                value={status}
-                                className={`attendance-segment attendance-segment-${status}`}
-                                aria-label={t(status)}
-                                title={t(status)}
-                              >
-                                <Icon size={18} aria-hidden="true" />
-                              </Toggle>
-                            )
-                          })}
-                        </ToggleGroup>
-                        {canCorrect && row.saved && (
+                        <div role="group" aria-label={`${t('Attendance for')} ${row.name}`}>
+                          <Toggle
+                            className="attendance-present"
+                            aria-label={t('present')}
+                            title={t('present')}
+                            pressed={row.status === 'present'}
+                            disabled={disabled}
+                            onPressedChange={(pressed) =>
+                              onMark(row.id, pressed ? 'present' : null)
+                            }
+                          >
+                            {row.status === 'present' && (
+                              <Check size={22} strokeWidth={2.5} aria-hidden="true" />
+                            )}
+                          </Toggle>
+                        </div>
+                        {canCorrect && row.correctable && (
                           <button
                             type="button"
                             className="attendance-correct-button"

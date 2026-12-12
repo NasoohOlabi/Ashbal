@@ -413,21 +413,16 @@ export function RosterView({
                         aria-label={ar ? 'الحضور' : 'Attendance'}
                       />
                       {(() => {
-                        const records = attendance.filter(
-                          ({ value }) => value.studentId === student.studentId,
-                        )
-                        if (!records.length) return ar ? 'غير مسجل' : 'Not recorded'
-                        const present = records.filter(
-                          ({ value }) => value.status === 'present',
-                        ).length
+                        const count = attendanceCounts.get(student.studentId)
+                        if (!count) return ar ? 'غير مسجل' : 'Not recorded'
                         return (
                           <span>
                             <strong className="tabular-nums">
-                              <bdi>{((present / records.length) * 100).toFixed(1)}%</bdi>
+                              <bdi>{((count.present / count.total) * 100).toFixed(1)}%</bdi>
                             </strong>
                             <small className="roster-session-count">
                               <span>{ar ? 'الجلسات المسجلة' : 'Recorded sessions'}: </span>
-                              {records.length}
+                              {count.total}
                             </small>
                           </span>
                         )

@@ -80,13 +80,11 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
   const row = page.getByRole('row').filter({ hasText: longName })
   const marks = row.getByRole('group')
   const present = marks.getByRole('button', { name: 'حاضر', exact: true })
-  const absent = marks.getByRole('button', { name: 'غائب', exact: true })
   const student = row.getByRole('button', { name: longName, exact: true })
   await student.focus()
   await page.keyboard.press('Tab')
   await expect(present).toBeFocused()
-  await page.keyboard.press('ArrowLeft')
-  await expect(absent).toBeFocused()
+  await expect(marks.getByRole('button')).toHaveCount(1)
   await expect(marks.getByRole('button', { pressed: true })).toHaveCount(0)
   await student.click()
   await page.getByRole('button', { name: 'إضافة ملاحظة', exact: true }).click()
@@ -125,7 +123,7 @@ test('phone layouts keep every notebook view usable in English and Arabic', asyn
   try {
     await page
       .getByLabel(`الحضور للطالب ${longName}`)
-      .getByRole('button', { name: 'غائب', exact: true })
+      .getByRole('button', { name: 'حاضر', exact: true })
       .click()
     await expect(page.getByRole('button', { name: /حفظ الحضور/ })).toHaveCount(0)
     await expect(waiting).toHaveCount(0)
