@@ -59,11 +59,11 @@ integration(title, { timeout: 30000 }, async () => {
   server = started
   const password = randomBytes(32).toString('hex')
   const staffPassword = randomBytes(32).toString('hex')
-  const user = await createIdentity(pool, 'Synthetic student', password)
+  const user = await createIdentity(pool, 'Telegram phone learner', password)
   const staff = await createIdentity(pool, 'Synthetic staff', staffPassword)
   ids.push(user, staff)
   await pool.query(
-    "INSERT INTO students (id, name, whatsapp) VALUES ($1, 'Synthetic student', '+12025550791')",
+    "INSERT INTO students (id, name, whatsapp) VALUES ($1, 'Telegram phone learner', '+12025550791')",
     [studentId],
   )
   await pool.query(
@@ -162,7 +162,7 @@ integration(title, { timeout: 30000 }, async () => {
   const attendance = await post({ action: 'attendance', token })
   expect(attendance.status).toBe(200)
   expect(neonStudentAttendanceSchema.parse(await attendance.json())).toEqual({
-    student: { studentId, name: 'Synthetic student', group: '' },
+    student: { studentId, name: 'Telegram phone learner', group: '' },
     attendance: [
       { date: '2026-11-20', status: 'present', enrollmentId, course: 'Synthetic course' },
     ],
