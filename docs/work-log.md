@@ -4459,6 +4459,18 @@ After merging `main` at `b46ed8c`, all 16 focused profile and Teacher Home brows
 
 Merged main at b46ed8c. Resolved overlapping additions in the landscape suite and work log by keeping the phone and teacher Home checks and both work histories. All 12 focused synthetic browser cases passed across English and Arabic desktop, 320px portrait and 800 × 360 landscape. The offline coverage audit mapped all 252 cases. Evidence remains under `.artifacts/verification/phones-1212-home-merge`. These checks do not prove live provider behavior.
 
+## 2026-12-12 15:12 Asia/Damascus - Edit and zoom profile photos
+
+The owner asked to make their face larger in an existing profile picture. Profile settings can now crop an existing, uploaded or captured photo. Zoom, drag or use the arrow keys to frame it. Apply stages the crop, Save changes saves it, and cancel keeps the previous picture.
+
+Ten focused synthetic browser checks passed across desktop, 320px phone portrait and 800 × 360 Android landscape in English and Arabic. Tests checked crop persistence, cancellation, keyboard and touch repositioning, and failure recovery. Evidence is in `.artifacts/verification/profile-photo-zoom-final`. Browser fixtures simulate the camera and profile API.
+
+`bun run verify:release` passed on f8e3862 with 205 unit, 536 online browser and 171 offline browser checks, with 20, 10 and 5 skips respectively. The release log is in `.artifacts/verification/profile-photo-zoom-release`. Integrated the student contact phone changes from 3c28c76 after that full run.
+
 ## 2026-12-12 15:28 Asia/Damascus - Check profile cards with the student phone update
 
 Merged `main` at `3c28c76` and preserved both work logs. After an offline student-search test timed out in CI, it passed all eight local Chromium repeats. Twelve focused browser cases passed on the combined branch, covering profile cards, student contact phones and offline search. The reports are under `.artifacts/verification/profile-cards-ci-triage` and `.artifacts/verification/separate-profile-cards-1212-phones`.
+
+## 2026-12-12 15:43 Asia/Damascus - Keep the photo editor with separate profile forms
+
+Integrated `main` at `1ee5245`. The photo editor stays in Name and photo, while invited users save contact and password changes under Personal details. Eighteen focused synthetic browser checks passed on desktop, 320px portrait and 800 × 360 Android landscape. Evidence is in `.artifacts/verification/profile-photo-zoom-card-refresh`.
