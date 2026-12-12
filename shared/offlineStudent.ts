@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { eventSchema } from './ledger'
-import { studentProfileVersionSchema } from './neon'
+import { studentContactPhoneMask, studentProfileVersionSchema } from './neon'
 
 const whatsapp = z
   .string()
@@ -29,31 +29,39 @@ const profilePatchSchema = editableProfileSchema
     birthYear: z.number().int().min(1900).max(new Date().getFullYear()).nullable(),
   })
   .partial()
-export const offlineProfileOperationSchema = z
-  .strictObject({
-    kind: z.literal('profile-v1'),
-    editTime: z.iso.datetime().optional(),
-    id: z.uuid(),
-    studentId: z.uuid(),
-    clientTime: z.iso.datetime(),
-    expected: editableProfileSchema.partial(),
-    changes: profilePatchSchema,
+const profileOperation = z.strictObject({
+  kind: z.literal('profile-v1'),
+  editTime: z.iso.datetime().optional(),
+  id: z.uuid(),
+  studentId: z.uuid(),
+  clientTime: z.iso.datetime(),
+  expected: editableProfileSchema.partial(),
+  changes: profilePatchSchema,
+})
+const hasMatchingProfileFields = ({
+  expected,
+  changes,
+}: {
+  expected: Partial<EditableProfile>
+  changes: Partial<EditableProfile>
+}) =>
+  profileFields.some((field) => changes[field] !== undefined) &&
+  profileFields.every((field) => (changes[field] === undefined) === (expected[field] === undefined))
+export const offlineProfileOperationSchema = profileOperation.refine(hasMatchingProfileFields)
+export const legacyOfflineProfileOperationSchema = profileOperation
+  .extend({
+    expected: profileOperation.shape.expected.omit(studentContactPhoneMask),
+    changes: profilePatchSchema.omit(studentContactPhoneMask),
   })
-  .refine(
-    ({ expected, changes }) =>
-      profileFields.some((field) => changes[field] !== undefined) &&
-      profileFields.every(
-        (field) => (changes[field] === undefined) === (expected[field] === undefined),
-      ),
-  )
+  .refine(hasMatchingProfileFields)
 export type OfflineProfileOperation = z.infer<typeof offlineProfileOperationSchema>
 
 export function profileConflicts(current: EditableProfile, operation: OfflineProfileOperation) {
   return profileFields.filter(
     (field) =>
       operation.changes[field] !== undefined &&
-      current[field] !== operation.expected[field] &&
-      current[field] !== operation.changes[field],
+      (current[field] ?? null) !== operation.expected[field] &&
+      (current[field] ?? null) !== operation.changes[field],
   )
 }
 

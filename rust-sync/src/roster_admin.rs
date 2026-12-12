@@ -1,6 +1,7 @@
 use crate::{
     access::Grant,
     ledger::{js_trim, valid_uuid},
+    student_writes::{contact_keys, contact_patch},
     writes::{Error, StudentNameError},
 };
 use serde_json::{Value, json};
@@ -143,9 +144,10 @@ struct AdminStudent<'a> {
     has_location: bool,
     has_year: bool,
     has_father: bool,
+    contacts: Value,
 }
 
-fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
+fn parse_student(student: &Value, include_contacts: bool) -> Result<AdminStudent<'_>, Error> {
     let split = student.get("name").is_none();
     let mut keys = vec![
         "studentId",
@@ -161,6 +163,9 @@ fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
         keys.extend(["firstName", "lastName"]);
     } else {
         keys.push("name");
+    }
+    if include_contacts {
+        keys.extend(contact_keys());
     }
     strict(student, &keys)?;
     let id = uuid(student, "studentId")?;
@@ -209,6 +214,7 @@ fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
         has_location: student.get("location").is_some(),
         has_year: student.get("birthYear").is_some(),
         has_father: student.get("fatherName").is_some(),
+        contacts: contact_patch(student)?,
     })
 }
 
@@ -295,7 +301,7 @@ pub(crate) async fn create_desktop_student(
     fields.insert("group".into(), json!(""));
     fields.entry("teacherId").or_insert(Value::Null);
     fields.entry("active").or_insert(Value::Bool(true));
-    let student = parse_student(&input)?;
+    let student = parse_student(&input, false)?;
     lock_student_id(tx, student.id).await?;
     let result = json!({"studentId": student.id, "name": student.name});
     let year = validate_birth_year(tx, student.birth_year).await?;
@@ -354,6 +360,7 @@ pub(crate) async fn create_desktop_student(
 
 pub(crate) async fn apply(
     tx: &Transaction<'_>,
+    grant: &Grant,
     path: &str,
     body: Value,
     update_only: bool,
@@ -362,11 +369,15 @@ pub(crate) async fn apply(
     if combined {
         strict(&body, &["student", "enrollment"])?;
     }
-    let student = parse_student(if combined {
-        body.get("student").ok_or(Error::Invalid)?
-    } else {
-        &body
-    })?;
+    let include_contacts = grant.has_browser_scope();
+    let student = parse_student(
+        if combined {
+            body.get("student").ok_or(Error::Invalid)?
+        } else {
+            &body
+        },
+        include_contacts,
+    )?;
     let year = validate_birth_year(tx, student.birth_year).await?;
     let mut enrollment = if combined {
         let value = body.get("enrollment").ok_or(Error::Invalid)?;
@@ -415,17 +426,25 @@ pub(crate) async fn apply(
         }
     }
     tx.execute(
-        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name)
-         VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name,
+                               personal_phone, father_phone, mother_phone, other_phone, other_phone_label)
+         VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                 $16::jsonb ->> 'personalPhone', $16::jsonb ->> 'fatherPhone', $16::jsonb ->> 'motherPhone',
+                 $16::jsonb ->> 'otherPhone', $16::jsonb ->> 'otherPhoneLabel')
          ON CONFLICT (id) DO UPDATE SET teacher_id = EXCLUDED.teacher_id, name = EXCLUDED.name, active = EXCLUDED.active,
             first_name = CASE WHEN EXCLUDED.first_name IS NULL AND students.name = EXCLUDED.name THEN students.first_name ELSE EXCLUDED.first_name END,
             last_name = CASE WHEN EXCLUDED.first_name IS NULL AND students.name = EXCLUDED.name THEN students.last_name ELSE EXCLUDED.last_name END,
             whatsapp = CASE WHEN $12 THEN EXCLUDED.whatsapp ELSE students.whatsapp END,
             location = CASE WHEN $13 THEN EXCLUDED.location ELSE students.location END,
             birth_year = CASE WHEN $14 THEN EXCLUDED.birth_year ELSE students.birth_year END,
-            father_name = CASE WHEN $15 THEN EXCLUDED.father_name ELSE students.father_name END",
+            father_name = CASE WHEN $15 THEN EXCLUDED.father_name ELSE students.father_name END,
+            personal_phone = CASE WHEN $16 ? 'personalPhone' THEN EXCLUDED.personal_phone ELSE students.personal_phone END,
+            father_phone = CASE WHEN $16 ? 'fatherPhone' THEN EXCLUDED.father_phone ELSE students.father_phone END,
+            mother_phone = CASE WHEN $16 ? 'motherPhone' THEN EXCLUDED.mother_phone ELSE students.mother_phone END,
+            other_phone = CASE WHEN $16 ? 'otherPhone' THEN EXCLUDED.other_phone ELSE students.other_phone END,
+            other_phone_label = CASE WHEN $16 ? 'otherPhoneLabel' THEN EXCLUDED.other_phone_label ELSE students.other_phone_label END",
         &[&student.id, &student.teacher, &student.name, &student.group, &student.active, &student.first, &student.last, &student.whatsapp, &student.location, &year, &student.father,
-          &student.has_whatsapp, &student.has_location, &student.has_year, &student.has_father],
+          &student.has_whatsapp, &student.has_location, &student.has_year, &student.has_father, &student.contacts],
     ).await?;
     if current.is_none() {
         provision_student(tx, student.id).await?;
@@ -441,7 +460,7 @@ pub(crate) async fn apply(
         )
         .await?;
     }
-    crate::staff_reads::admin_board(tx)
+    crate::staff_reads::admin_board(tx, include_contacts)
         .await
         .map_err(Error::Other)
 }
@@ -565,7 +584,8 @@ pub(crate) async fn apply_attendance(
     body: Value,
 ) -> Result<Value, Error> {
     strict(&body, &["student", "enrollment", "attendance"])?;
-    let student = parse_student(body.get("student").ok_or(Error::Invalid)?)?;
+    let include_contacts = grant.has_browser_scope();
+    let student = parse_student(body.get("student").ok_or(Error::Invalid)?, include_contacts)?;
     let enrollment = body.get("enrollment").ok_or(Error::Invalid)?;
     strict(enrollment, &["id", "courseId"])?;
     let course = uuid(enrollment, "courseId")?;
@@ -611,7 +631,7 @@ pub(crate) async fn apply_attendance(
         if matched.is_none() {
             return Err(Error::Conflict);
         }
-        return crate::staff_reads::admin_board(tx)
+        return crate::staff_reads::admin_board(tx, include_contacts)
             .await
             .map_err(Error::Other);
     }
@@ -646,8 +666,11 @@ pub(crate) async fn apply_attendance(
         return Err(Error::Conflict);
     }
     tx.execute(
-        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name)
-         VALUES ($1::text::uuid, $2::text::uuid, $3, $4, true, $5, $6, $7, $8, $9, $10)",
+        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name,
+                               personal_phone, father_phone, mother_phone, other_phone, other_phone_label)
+         VALUES ($1::text::uuid, $2::text::uuid, $3, $4, true, $5, $6, $7, $8, $9, $10,
+                 $11::jsonb ->> 'personalPhone', $11::jsonb ->> 'fatherPhone', $11::jsonb ->> 'motherPhone',
+                 $11::jsonb ->> 'otherPhone', $11::jsonb ->> 'otherPhoneLabel')",
         &[
             &student.id,
             &student.teacher,
@@ -659,6 +682,7 @@ pub(crate) async fn apply_attendance(
             &student.location,
             &year,
             &student.father,
+            &student.contacts,
         ],
     )
     .await?;
@@ -678,7 +702,7 @@ pub(crate) async fn apply_attendance(
     )
     .await?;
     crate::ledger_writes::insert(tx, grant, &event, payload, false, None).await?;
-    crate::staff_reads::admin_board(tx)
+    crate::staff_reads::admin_board(tx, include_contacts)
         .await
         .map_err(Error::Other)
 }

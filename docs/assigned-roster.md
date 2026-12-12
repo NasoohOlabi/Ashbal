@@ -1,5 +1,9 @@
 # Assigned roster
 
+On **Add student** or **Edit student**, expand **Additional phone numbers** to enter a personal number, a father's number, a mother's number or one other number. Use **Phone label** to name the other number, for example **Home** or **Sister**. All four numbers and the label are optional. Collapsing the section keeps the draft. Clear the other number and save to remove its label too.
+
+Staff can call saved numbers from **Student information**. Teachers can also edit them there offline on a prepared device. The existing WhatsApp number remains the contact used for search, roster exports and WhatsApp. Additional numbers do not grant sign-in access or appear in the Student portal.
+
 **Settings → Teachers** lists imported instructors and their accounts. Each row shows the teacher's phone, assigned groups and access status. Open a name to edit contact details or manage **Account access**. Add creates a profile and its Teacher account. Phone, email and notes are optional. Removing a teacher archives their profile, ends teacher access and clears current group assignments. It preserves instructor attribution in the record history.
 
 Open **Settings → Courses**, choose a course, then open **Groups**. The list shows that course’s named groups and their instructors. Add a group from this list to assign it to the current course. Open a group to edit its name or teacher, or use **Move student** to find and change individual memberships. Removing a group makes its students unassigned and keeps their records. The closed **Imported roster** course holds the workbook groups because the consolidated records do not identify a course for each group. Historical attendance and course credit keep their existing attribution.

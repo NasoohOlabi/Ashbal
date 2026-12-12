@@ -16,6 +16,8 @@ For direct management, use the AppSuite CLI login and pass `--project 4976415b-4
 
 Before deploying roster accounts, apply `neon/046-roster-accounts.sql` over private production PostgreSQL with `psql -X --single-transaction --set ON_ERROR_STOP=1`. It creates identities for existing roster records, preserves existing sign-ins and role grants, and gives previously provisional instructors Teacher access. Automatically generated identities have no verified sign-in phone or password. Check aggregate counts of roster records with missing Auth identities and check `/health` after the matching web deployment. Keep the migration in place on an image rollback and retain both roster profile links. Use the current image for account administration after anyone changes roles, since older grant handlers can discard the alternate profile link.
 
+Before deploying additional student phones, apply `neon/047-student-contact-phones.sql` through private Railway SSH with `psql -X --single-transaction --set ON_ERROR_STOP=1`. The five nullable columns leave existing WhatsApp numbers untouched. Keep them on image rollback. Version 24 backups preserve the additional numbers and label. Older backups restore with empty fields and cannot compare against records with saved additional phones.
+
 ### Changing the public origin
 
 Each service supports one Railway-provided hostname. Keep `ashbal.up.railway.app` attached to the original `ashbal` service during the transition. After verifying `/health`, the homepage, sign-in, and OAuth metadata on the new hostname, enable a 301 Edge Rule matching the old hostname and the `/` path. Preserve the query string so links to the notebook, saved views and invitations reach the corresponding page.

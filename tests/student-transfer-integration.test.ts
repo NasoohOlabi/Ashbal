@@ -606,11 +606,16 @@ integration(
         'UPDATE course_enrollments SET practical = $2, theory = NULL WHERE id = $1',
         [enrollmentA, exactScore],
       )
-      const currentFile = resolve(directory, 'v23.json')
+      await source.query(
+        `UPDATE students SET personal_phone = '01001', father_phone = '01002',
+         mother_phone = '01003', other_phone = '01004', other_phone_label = 'Home' WHERE id = $1`,
+        [student],
+      )
+      const currentFile = resolve(directory, 'v24.json')
       run('export', currentFile, urls[0])
       const currentBackup = z
         .object({
-          version: z.literal(23),
+          version: z.literal(24),
           tables: z.array(
             z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
           ),
@@ -631,6 +636,22 @@ integration(
       ).toContainEqual(expect.objectContaining({ providerId: 'credential', password: null }))
       run('import', currentFile, urls[1])
       run('compare', currentFile, urls[1])
+      expect(
+        (
+          await targets[0].query(
+            'SELECT personal_phone, father_phone, mother_phone, other_phone, other_phone_label FROM students WHERE id = $1',
+            [student],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          personal_phone: '01001',
+          father_phone: '01002',
+          mother_phone: '01003',
+          other_phone: '01004',
+          other_phone_label: 'Home',
+        },
+      ])
       const groups = await targets[0].query(
         `SELECT s.id, g.id AS group_id, g.name, g.course_id, g.teacher_id
          FROM students s JOIN groups g ON g.id = s.group_id WHERE s.id = ANY($1::uuid[])`,
@@ -700,5 +721,6 @@ integration(
       await rm(directory, { recursive: true, force: true })
     }
   },
-  120000,
+  // Each legacy version starts several CLI processes, which is slower on Windows.
+  process.platform === 'win32' ? 300000 : 120000,
 )
