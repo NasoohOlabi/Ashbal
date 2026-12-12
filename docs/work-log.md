@@ -4410,3 +4410,15 @@ PR #179 browser shards 1 and 3 still expected seven sections after the Accounts 
 ## 2026-12-12 13:58 Asia/Damascus - Integrate desktop roster changes
 
 The desktop roster and account branches both updated the journey map and work log. Merged main at 805ca32, preserving the desktop search and Telegram account checks and both work histories. Seven local sync and navigation tests passed. The database transport case needs a disposable database.
+
+## 2026-12-12 14:08 Asia/Damascus - Open a teacher invitation on a chosen course
+
+The owner asked for the teacher's magic link to set the default course immediately. In Settings, admins can select an open course before copying a new or reissued teacher invitation. After redemption, the matching teacher's live notebook checks that the course is still open and saves it as the personal default in this browser. Omitted or unavailable courses preserve the usual default. Access, enrollment, the global default and private MCP receipts are unchanged.
+
+All 30 focused synthetic browser cases passed, including English and Arabic desktop, 320px portrait and 800 × 360 landscape. The release gate passed with 203 unit and integration checks, 522 online and 167 offline browser cases, with 20, 10 and 5 skips respectively. The release build preceded the main branch refresh for #178. No real invitations were issued. Live Railway behavior requires deployment verification.
+
+After integrating #178, bun run verify passed with 205 checks and 20 skips. All 30 focused browser cases passed again.
+
+## 2026-12-12 14:13 Asia/Damascus - Integrate invitations with roster accounts
+
+PR #179 moved new account creation to Settings → Teachers and replacement links to Account access. Merged that change and checked both paths, including teachers without a verified phone and student links without a course picker. All 36 focused synthetic browser cases passed. The offline audit mapped 248 cases and `bun run verify` passed with 205 checks and 20 skips. The full release run above preceded this integration.

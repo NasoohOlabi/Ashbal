@@ -1,5 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
-import { mockSyntheticNotebook } from './syntheticNotebook'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 export async function verifyRosterAccounts(page: Page, testInfo: TestInfo, language: 'en' | 'ar') {
   const ar = language === 'ar'
@@ -63,10 +63,14 @@ export async function verifyRosterAccounts(page: Page, testInfo: TestInfo, langu
   })
   const code = 'SyntheticInviteABCDEFGHIJKLMNOPQ'
   await page.route('**/api/admin/accounts/reissue-invitation', (route) => {
-    expect(route.request().postDataJSON()).toEqual({ authUserId: student.authUserId })
+    const recipient =
+      route.request().postDataJSON().authUserId === student.authUserId ? student : teacher
+    expect(route.request().postDataJSON()).toEqual({ authUserId: recipient.authUserId })
     return route.fulfill({
       json: {
-        invitations: [{ firstName: studentName, lastName: '', role: 'student', phone: '', code }],
+        invitations: [
+          { firstName: recipient.name, lastName: '', role: recipient.role, phone: '', code },
+        ],
       },
     })
   })
@@ -94,14 +98,21 @@ export async function verifyRosterAccounts(page: Page, testInfo: TestInfo, langu
   ).toEqual(['administrator', 'teacher', 'student'])
   await expect(access.getByLabel(t('Sign-in phone number', 'رقم هاتف الدخول'))).toHaveValue('')
   const invitation = t('Create a new invitation link', 'إنشاء رابط دعوة جديد')
-  await access.getByRole('button', { name: invitation }).click()
-  await page
-    .getByRole('alertdialog', { name: invitation })
-    .getByRole('button', { name: t('Create link', 'إنشاء الرابط') })
-    .click()
+  const defaultCourse = access.getByRole('combobox', {
+    name: t('Default course', 'الدورة الافتراضية'),
+  })
+  async function createLink() {
+    await access.getByRole('button', { name: invitation }).click()
+    await page
+      .getByRole('alertdialog', { name: invitation })
+      .getByRole('button', { name: t('Create link', 'إنشاء الرابط') })
+      .click()
+  }
+  await createLink()
   await expect(access.getByRole('textbox', { name: studentName })).toHaveValue(
     new RegExp(`#invite=${code}$`),
   )
+  await expect(defaultCourse).toHaveCount(0)
   await access.getByRole('button', { name: t('Close', 'إغلاق'), exact: true }).click()
   await role.selectOption('administrator')
   const save = access.getByRole('button', { name: t('Save role', 'حفظ الدور') })
@@ -138,4 +149,9 @@ export async function verifyRosterAccounts(page: Page, testInfo: TestInfo, langu
     body: await page.screenshot({ scale: 'css' }),
     contentType: 'image/png',
   })
+  await createLink()
+  await defaultCourse.selectOption(courseId)
+  await expect(access.getByRole('textbox', { name: teacherName })).toHaveValue(
+    new RegExp(`#invite=${code}&course=${courseId}$`),
+  )
 }

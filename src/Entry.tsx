@@ -28,8 +28,13 @@ const search = sanitizedSearch(window.location.search)
 if (design) search.set('design', design)
 const telegramLaunch = captureTelegramLaunch(window.location.hash)
 const fragment = new URLSearchParams(window.location.hash.slice(1))
+const courseIds = fragment.getAll('course')
 const invitation = fragment.has('invite')
-  ? { code: invitationCodeSchema.safeParse(fragment.get('invite')).data ?? null }
+  ? {
+      code: invitationCodeSchema.safeParse(fragment.get('invite')).data ?? null,
+      courseId:
+        courseIds.length === 1 ? z.uuid().safeParse(courseIds[0]).data?.toLowerCase() : undefined,
+    }
   : undefined
 const stationPage = window.location.pathname === '/attendance-station'
 const stationLink = stationPage && (fragment.has('station') || fragment.has('code'))
