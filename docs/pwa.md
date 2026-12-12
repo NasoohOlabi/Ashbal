@@ -34,6 +34,16 @@ The sign-in form appears after the session check. The growing bookmark appears d
 
 Ashbal checks for updates when you return to a tab, regain connectivity, or keep the site visible and online for an hour. On the homepage, an approved signed-in account also connects to the workspace socket. After a deployment closes that connection, a successful reconnect triggers an immediate worker check in the visible tab. A replacement worker prepares the new assets in the background. Open pages stay on their current version until the next full navigation or reload so reading and notebook drafts continue uninterrupted. A tab still running the older automatic-refresh code can reload once during the transition. Cache cleanup keeps the previous scoped cache for assets needed by older open pages and removes earlier scoped caches. A tab kept open across multiple deployments may need a refresh to load an old lazy asset. See [service-worker lifecycle guidance](https://web.dev/articles/service-worker-lifecycle).
 
+### Major repaint criteria
+
+For each transition, ask **would the user expect a different screen, and could Ashbal open it on a fresh build without losing work or context?** A major repaint is a user-directed change of screen, including a return after completing a task. A URL change or React render alone is insufficient.
+
+- **Candidate.** Attendance → Settings opens a new destination. Add student → Save → Attendance qualifies once the save succeeds and the form closes. Check that the destination can restore the correct course, date, filters, language, Back behavior, return position and any save confirmation without repeating the write.
+- **Stay on the current build.** Searching, filtering, marking attendance in place and saving while a form stays open continue the same task. Returning to a browser tab or reconnecting can prepare an update in the background.
+- **Defer if unsafe.** Protect drafts, pending or failed saves, active scans and offline work. If the build is still downloading or the destination depends on state held only in memory, follow normal navigation immediately. Reassess on the next eligible transition.
+
+Today, in-app navigation keeps the running build. Record eligibility separately from implemented behavior. Keep update decisions in shared navigation and PWA code. When enabling an update at a transition, use the [two-revision deployment fixture](../e2e/deploymentFixture.ts) to verify that the destination opens once on the new build and that deferring the update preserves the current work.
+
 ## Verification
 
 `e2e/pwa.spec.ts` serves the actual built artifact below `/notebook/` on an isolated local HTTP listener. It verifies the manifest, icon dimensions, worker scope, offline and stalled-network notebook navigation, the homepage connection requirement, excluded private requests, install controls and draft preservation through worker upgrades. The suite runs desktop and touch-emulated cases. Synthetic screenshots are retained under `.artifacts/pwa/`.
