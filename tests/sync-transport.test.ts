@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest-runner'
+import { afterEach, expect, test, vi } from 'vitest-runner'
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -6,6 +6,7 @@ import { Pool } from 'pg'
 import { Server } from 'socket.io'
 import { io, type Socket } from 'socket.io-client'
 import { z } from 'zod'
+import { createWorkspaceRefresh, startWorkspaceRepair } from '../shared/workspaceSync'
 import { subscribeWorkspaceChanges } from '../src/syncStream'
 import { createIdentity } from './integration-identity'
 import { startIntegrationServer } from './integration-server'
@@ -18,6 +19,74 @@ const implementations = rustBinary ? ['Node', 'Rust'] : ['Node']
 if (rustBinary && !databaseUrl) throw new Error('Rust parity requires TEST_RAILWAY_DATABASE_URL')
 const integration = (databaseUrl ? test : test.skip).each(implementations)
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+test('workspace refresh coalesces hints, trails an in-flight read and stops safely', async () => {
+  vi.useFakeTimers()
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  const refresh = vi.fn(() => Promise.resolve())
+  refresh.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  const { schedule, stop } = createWorkspaceRefresh(refresh)
+
+  await vi.advanceTimersByTimeAsync(40)
+  expect(refresh).not.toHaveBeenCalled()
+  schedule()
+  await vi.advanceTimersByTimeAsync(39)
+  schedule()
+  expect(refresh).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(refresh).toHaveBeenCalledTimes(1)
+
+  schedule()
+  schedule()
+  await vi.advanceTimersByTimeAsync(40)
+  expect(refresh).toHaveBeenCalledTimes(1)
+  first.reject(new Error('Read failed'))
+  await vi.advanceTimersByTimeAsync(39)
+  expect(refresh).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(refresh).toHaveBeenCalledTimes(2)
+
+  schedule()
+  stop()
+  second.resolve()
+  schedule()
+  await vi.advanceTimersByTimeAsync(80)
+  expect(refresh).toHaveBeenCalledTimes(2)
+
+  const pending = createWorkspaceRefresh(refresh)
+  pending.schedule()
+  pending.stop()
+  await vi.advanceTimersByTimeAsync(40)
+  expect(refresh).toHaveBeenCalledTimes(2)
+})
+
+test('workspace repair checks every 30 seconds and defers connected refreshes from the latest request', () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  let connected = false
+  const refresh = vi.fn(() => repair.requested())
+  const repair = startWorkspaceRepair(() => connected, refresh)
+
+  vi.advanceTimersByTime(29_999)
+  expect(refresh).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(30_001)
+  expect(refresh).toHaveBeenCalledTimes(2)
+  connected = true
+  vi.advanceTimersByTime(30_000)
+  repair.requested()
+  vi.advanceTimersByTime(119_999)
+  expect(refresh).toHaveBeenCalledTimes(2)
+  vi.advanceTimersByTime(1)
+  expect(refresh).toHaveBeenCalledTimes(3)
+  repair.stop()
+  connected = false
+  vi.advanceTimersByTime(120_000)
+  expect(refresh).toHaveBeenCalledTimes(3)
+})
+
 test('ledger hints refresh data but not grants, and cannot postpone grant repair', async () => {
   const http = createServer()
   const server = new Server(http)
@@ -25,22 +94,13 @@ test('ledger hints refresh data but not grants, and cannot postpone grant repair
   const address = http.address()
   if (!address || typeof address === 'string') throw new Error('Missing server address')
   const previous = new Map(
-    ['window', 'document', 'location', 'performance'].map((key) => [
+    ['window', 'document', 'location'].map((key) => [
       key,
       Object.getOwnPropertyDescriptor(globalThis, key),
     ]),
   )
-  let interval = () => {}
-  let now = 0
-  const browser = Object.assign(new EventTarget(), {
-    setTimeout,
-    clearTimeout,
-    clearInterval,
-    setInterval: (callback: () => void) => {
-      interval = callback
-      return 1
-    },
-  })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  const browser = Object.assign(new EventTarget(), { setTimeout, clearTimeout })
   Object.defineProperty(globalThis, 'window', { configurable: true, value: browser })
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
@@ -49,10 +109,6 @@ test('ledger hints refresh data but not grants, and cannot postpone grant repair
   Object.defineProperty(globalThis, 'location', {
     configurable: true,
     value: new URL(`http://127.0.0.1:${address.port}`),
-  })
-  Object.defineProperty(globalThis, 'performance', {
-    configurable: true,
-    value: { now: () => now },
   })
   let grant = 0
   let ledger = 0
@@ -75,16 +131,14 @@ test('ledger hints refresh data but not grants, and cannot postpone grant repair
     await sleep(100)
     const baseGrant = grant
     const baseLedger = ledger
-    for (const time of [30000, 60000, 90000, 119000]) {
-      now = time
+    for (const elapsed of [30_000, 30_000, 30_000, 29_000]) {
       server.emit('workspace:changed', 'ledger')
       await sleep(70)
-      interval()
+      vi.advanceTimersByTime(elapsed)
     }
     expect(grant).toBe(baseGrant)
     expect(ledger).toBeGreaterThan(baseLedger)
-    now = 120000
-    interval()
+    vi.advanceTimersByTime(1000)
     await until(() => grant > baseGrant)
     const beforeUnknown = grant
     server.emit('workspace:changed', 'unknown')
