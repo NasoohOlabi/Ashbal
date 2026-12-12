@@ -1628,20 +1628,37 @@ parity(
         if (path === '/api/admin' && status === 200) {
           const board = neonAdminBoardSchema.parse(actual)
           expect(actual).toEqual(board)
-          expect({ ...board, teacherDirectory: [] }, `${path} shared response body`).toEqual(
-            expected,
+          expect(
+            {
+              ...board,
+              accounts: board.accounts.map(
+                ({ accessActive: _access, rosterProvisioned: _provisioned, ...account }) => account,
+              ),
+              students: board.students.map(
+                ({ authUserId: _user, role: _role, rosterProvisioned: _provisioned, ...student }) =>
+                  student,
+              ),
+              teacherDirectory: [],
+            },
+            `${path} shared response body`,
+          ).toEqual(expected)
+          expect(board.teacherDirectory).toContainEqual(
+            expect.objectContaining({
+              teacherId,
+              name: 'Synthetic teacher',
+              authUserId: users[0],
+              role: 'teacher',
+              groups: ['Synthetic named group'],
+              approvedAccess: true,
+              rosterOnly: false,
+              phone: null,
+              email: null,
+              notes: null,
+            }),
           )
-          expect(board.teacherDirectory).toContainEqual({
-            teacherId,
-            name: 'Synthetic teacher',
-            groups: ['Synthetic named group'],
-            approvedAccess: true,
-            rosterOnly: false,
-            phone: null,
-            email: null,
-            notes: null,
-          })
-          expect(board.teacherDirectory.some((entry) => entry.teacherId === adminId)).toBe(false)
+          expect(board.teacherDirectory).toContainEqual(
+            expect.objectContaining({ teacherId: adminId, role: 'administrator' }),
+          )
         } else if (['/api/notebook', '/api/events'].includes(path) && status === 200) {
           const snapshot = neonSnapshotSchema.parse(actual)
           expect(snapshot.students).toEqual(
@@ -2479,6 +2496,12 @@ parity(
         receipts,
       ])
       await pool.query('DELETE FROM app_accounts WHERE auth_user_id = ANY($1::text[])', [users])
+      await pool.query(
+        `WITH removed AS (
+        DELETE FROM app_accounts WHERE roster_provisioned AND student_id = ANY($1::uuid[]) RETURNING auth_user_id
+      ) DELETE FROM neon_auth."user" WHERE id::text IN (SELECT auth_user_id FROM removed)`,
+        [[quickLearner, rejectedQuickLearner, ...nameChecks]],
+      )
       await pool.query('DELETE FROM course_enrollments WHERE id = ANY($1::uuid[])', [
         [...enrollmentIds, publicEnrollmentId, nameCheckEnrollment],
       ])

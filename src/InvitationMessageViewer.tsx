@@ -69,11 +69,18 @@ export function InvitationMessageViewer({
   }
 
   const back = {
-    label: ar
-      ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u062d\u0633\u0627\u0628\u0627\u062a'
-      : 'Back to accounts',
+    label: ar ? 'العودة إلى الطلاب' : 'Back to students',
     onClick: () =>
-      setQuery({ view: 'settings', settingsSection: '', account: '', inviteMessage: '' }, true),
+      setQuery(
+        {
+          view: 'settings',
+          settingsSection: 'students',
+          student: '',
+          account: '',
+          inviteMessage: '',
+        },
+        true,
+      ),
   }
 
   return (
@@ -91,8 +98,8 @@ export function InvitationMessageViewer({
           {state.kind === 'unavailable' && (
             <p role="alert">
               {ar
-                ? 'الرسالة غير متاحة أو انتهت صلاحيتها. تحقّق من الحسابات وأنشئ رابط دعوة جديداً عند الحاجة.'
-                : 'The message is unavailable or expired. Check Accounts and create a new invitation link if needed.'}
+                ? 'الرسالة غير متاحة أو انتهت صلاحيتها. افتح سجل الطالب أو المعلم لإنشاء رابط دعوة جديد.'
+                : 'The message is unavailable or expired. Open the student or teacher record to create a new invitation link.'}
             </p>
           )}
           {state.kind === 'done' && (

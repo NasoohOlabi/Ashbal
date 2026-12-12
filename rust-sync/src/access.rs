@@ -121,13 +121,12 @@ pub(crate) async fn load_with_lock(
             "hasPassword": account.get::<_, bool>("has_password"),
         })
     });
-    let (id, name, group, can_read, can_write, can_write_desktop, expires_at) = if role
-        == "student"
+    let (id, name, group, can_read, can_write, can_write_desktop, expires_at) = if role == "student"
     {
         let Some(id) = account.get::<_, Option<String>>("student_id") else {
             return Ok(None);
         };
-        let Some(row) = tx.query_opt(&"SELECT id::text, name, group_name FROM students WHERE id = $1::text::uuid AND active FOR SHARE".replace(" FOR SHARE", if lock { " FOR SHARE" } else { "" }), &[&id]).await? else { return Ok(None) };
+        let Some(row) = tx.query_opt(&"SELECT id::text, name, group_name FROM students WHERE id = $1::text::uuid AND active AND deleted_at IS NULL FOR SHARE".replace(" FOR SHARE", if lock { " FOR SHARE" } else { "" }), &[&id]).await? else { return Ok(None) };
         (
             row.get("id"),
             row.get("name"),
@@ -148,7 +147,7 @@ pub(crate) async fn load_with_lock(
                       to_char(LEAST(t.expires_at, a.expires_at) AT TIME ZONE 'UTC',
                         'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiry
                FROM teachers t JOIN app_accounts a ON a.auth_user_id = $2
-               WHERE t.id = $1::text::uuid FOR UPDATE OF t"#
+               WHERE t.id = $1::text::uuid AND t.archived_at IS NULL FOR UPDATE OF t"#
                     .replace(
                         " FOR UPDATE OF t",
                         if lock { " FOR UPDATE OF t" } else { "" },

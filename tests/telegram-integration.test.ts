@@ -36,6 +36,13 @@ afterAll(async () => {
     await pool.query(`DELETE FROM neon_auth."${table}" WHERE "clientId" = $1`, [clientId])
   await pool.query('DELETE FROM neon_auth."oauthClient" WHERE "clientId" = $1', [clientId])
   await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [userId])
+  if (createdStudentId)
+    await pool.query(
+      `WITH removed AS (
+        DELETE FROM app_accounts WHERE roster_provisioned AND student_id = $1 RETURNING auth_user_id
+      ) DELETE FROM neon_auth."user" WHERE id::text IN (SELECT auth_user_id FROM removed)`,
+      [createdStudentId],
+    )
   await pool.query('DELETE FROM events WHERE student_id IN ($1, $2)', [
     studentId,
     createdStudentId || studentId,
@@ -144,6 +151,14 @@ integration(
     const initialLevel = await render(add.prompt, 'Telegram synthetic created')
     if (!initialLevel.prompt) throw new Error('Missing initial level prompt')
     expect((await render(initialLevel.prompt, '2')).text).toContain('saved')
+    if (process.env.TEST_RUST_WEB_BINARY) {
+      const account = await pool.query(
+        `SELECT a.role, a.roster_provisioned FROM app_accounts a
+         JOIN neon_auth."user" u ON u.id::text = a.auth_user_id WHERE a.student_id = $1`,
+        [createdStudentId],
+      )
+      expect(account.rows).toEqual([{ role: 'student', roster_provisioned: true }])
+    }
     expect(
       (await render({ route: 'nb.students' })).rows.flat().map((item) => item.label),
     ).toContain('Telegram synthetic created')

@@ -4,6 +4,7 @@ import { makeEvent } from '../shared/ledger'
 import { verifyAttendanceDateGuard } from './attendanceDateJourney'
 import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { clickAccountAction } from './profileActions'
+import { verifyRosterAccounts } from './rosterAccountJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { syntheticInvitation } from './inviteRecipient'
 import { verifyStudentTrash } from './studentTrashJourney'
@@ -29,6 +30,12 @@ async function touchTarget(control: Locator, minimum = 44) {
 
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
+
+  test(
+    `roster accounts fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => verifyRosterAccounts(page, testInfo, language),
+  )
 
   test(
     `past attendance confirmation fits Android landscape in ${language}`,

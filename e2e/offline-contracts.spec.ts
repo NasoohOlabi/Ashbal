@@ -53,7 +53,7 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await page.getByRole('button', { name: 'Profile', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Profile settings' })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Sign in to another account' })).toHaveCount(0)
-    await page.goto(`${app}&view=settings`)
+    await page.goto(`${app}&view=settings&settingsSection=teachers`)
     const accounts = page.getByRole('button', { name: 'Create accounts', exact: true })
     await expect(accounts).toBeDisabled()
     await page.goto(`${app}&view=settings&settingsSection=qr-cards`)

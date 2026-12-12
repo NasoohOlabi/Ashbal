@@ -16,7 +16,8 @@ const CAN_PURGE: &str = "NOT EXISTS (SELECT 1 FROM events e WHERE e.student_id =
         AND lower(e.payload ->> 'studentId') <> e.student_id::text
         AND lower(e.payload ->> 'studentId') = s.id::text)
     AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id = s.id)
-    AND NOT EXISTS (SELECT 1 FROM app_accounts a WHERE a.student_id = s.id)
+    AND NOT EXISTS (SELECT 1 FROM app_accounts a WHERE a.student_id = s.id
+        AND NOT ashbal_unused_roster_student(a))
     AND NOT EXISTS (SELECT 1 FROM qr_station_activity q WHERE q.student_id = s.id)
     AND NOT EXISTS (SELECT 1 FROM student_flags f WHERE f.student_id = s.id)";
 
@@ -91,6 +92,18 @@ pub(crate) async fn apply(tx: &Transaction<'_>, body: &[u8]) -> Result<Value, Er
     if !valid_uuid(id) {
         return Err(Error::Invalid);
     }
+    if matches!(change, Change::Purge { .. }) {
+        let account = tx
+            .query_opt(
+                "SELECT ashbal_unused_roster_student(a) FROM app_accounts a
+                 WHERE a.student_id = $1::text::uuid FOR UPDATE",
+                &[id],
+            )
+            .await?;
+        if account.is_some_and(|row| !row.get::<_, bool>(0)) {
+            return Err(Error::Conflict);
+        }
+    }
     lock_student_id(tx, id).await?;
     let row = tx
         .query_opt(
@@ -120,6 +133,16 @@ pub(crate) async fn apply(tx: &Transaction<'_>, body: &[u8]) -> Result<Value, Er
             // FK references wait for this row lock. QR scans hold a conflicting share lock
             // until the first activity is saved, and review requires an existing activity.
             let fingerprint = fingerprint_check(tx).await?;
+            let released: bool = tx
+                .query_one(
+                    "SELECT ashbal_release_unused_roster_student($1::text::uuid, '')",
+                    &[id],
+                )
+                .await?
+                .get(0);
+            if !released {
+                return Err(Error::Conflict);
+            }
             let deleted = tx.execute(
                 &format!("DELETE FROM students s WHERE s.id = $1::text::uuid AND {CAN_PURGE} {fingerprint}"),
                 &[id],

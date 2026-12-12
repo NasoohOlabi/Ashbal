@@ -66,7 +66,7 @@ test(
       if (request.url().endsWith('/api/notebook')) notebookReads++
     })
     await page.goto('/?page=app&view=settings')
-    await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Students', exact: true })).toBeVisible()
     expect(notebookReads).toBe(0)
     await page
       .getByRole('navigation', { name: 'Main navigation' })

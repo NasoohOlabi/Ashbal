@@ -4392,3 +4392,21 @@ Desktop search showed historical namesakes without the information needed to dis
 ## 2026-12-12 13:38 Asia/Damascus - Share workspace refresh scheduling
 
 The website and desktop can now use one implementation for coalescing change hints, scheduling a trailing read and repairing missed updates. Browser visibility, grants and ledger filtering remain in the website transport. Four transport tests passed, including timer and teardown coverage. The database case requires a disposable database.
+
+## 2026-12-12 13:38 Asia/Damascus - Provision student and teacher accounts
+
+The owner asked for every student and teacher to have an account and for roles to remain editable after removing the Accounts tab. Settings opens Students. Student and Teacher edit pages manage role, expiry, suspension and sign-in invitations. Migration 046 provisions missing identities while preserving existing sign-ins and role grants. A role change keeps both profile links. Account setup uses private one-time links and explicit phone verification for password sign-in.
+
+`bun run verify` passed. Disposable PostgreSQL 17 checks covered migration, replay, 67 native tests, versioned transfer and workbook seeding. A Socket.IO test timed out during the combined database run and passed in isolation. The final focused run passed 34 browser cases, including English and Arabic desktop, phone and 800 × 360 landscape. Two offline access checks and the offline coverage audit passed. Synthetic screenshots and the report are under `.artifacts/verification/roster-accounts-1212-final`. Railway schema, exact deployment and affected behavior are tracked during delivery.
+
+## 2026-12-12 13:53 Asia/Damascus - Clean up Telegram student accounts in CI
+
+The production web image check in PR #179 failed when the Telegram test deleted a synthetic student with a linked account. The test now checks the Student role and Auth link on Rust and removes the generated grant and identity before deleting that student. Reproduced the foreign key failure in Docker, then passed against Rust and PostgreSQL 17 with zero leftover students, grants, identities or credentials. The Node reference test passed on retry after a startup timeout. No live Telegram account was used.
+
+## 2026-12-12 13:56 Asia/Damascus - Check six Settings sections
+
+PR #179 browser shards 1 and 3 still expected seven sections after the Accounts tab was removed. Updated the spacing check to require six links and confirm the Accounts link is absent. Six synthetic Playwright cases passed in English and Arabic across 1280px desktop, 320px phone and 800 × 360 landscape. The aggregate Verify job depends on the browser and production image jobs.
+
+## 2026-12-12 13:58 Asia/Damascus - Integrate desktop roster changes
+
+The desktop roster and account branches both updated the journey map and work log. Merged main at 805ca32, preserving the desktop search and Telegram account checks and both work histories. Seven local sync and navigation tests passed. The database transport case needs a disposable database.
