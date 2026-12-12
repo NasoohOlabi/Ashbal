@@ -1450,6 +1450,7 @@ test('course management updates an existing enrollment for an inactive roster st
 
   await membership.click()
   await expect(savedToast).toBeVisible()
+  await expect(savedToast.locator('span')).toHaveCSS('background-color', 'rgb(98, 93, 48)')
   await page.reload()
   await expect(membership).not.toBeChecked()
   await membership.click()

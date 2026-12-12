@@ -4557,6 +4557,12 @@ The owner requested incremental checks, a Bun upgrade and gradual removal of tsx
 
 A fresh frozen install and bun run verify:release passed on Windows with Bun 1.4.5 and Node 24. Unit tests passed 213 with 20 skipped, browser tests passed 556 with 10 skipped and offline tests passed 171 with 5 skipped. The agent lab passed all 53 cases and a synthetic credential failed the artifact scan as expected. Each cached project caught a deliberate type error and passed after correction. Two unchanged TypeScript checks took 279 and 263 ms. Bun 1.4.5 accepted -i but still checked all 421 files, so TypeScript remains required. These local checks exclude live providers, CI image validation and deployment.
 
+## 2026-12-12 21:19 Asia/Damascus - Match the course save toast to the workspace
+
+The owner reported a teal save toast on the Arabic course student list. Course saves and grade sync confirmations now share an olive background in light appearance and use the existing dark appearance colour.
+
+`bun run verify` passed with 213 tests and 20 environment-dependent skips. Six focused browser cases, all 54 Android landscape cases and the offline coverage audit passed. Synthetic screenshots in `.artifacts/verification/toast-colour` show the toast on desktop, phone portrait and 800 × 360 landscape. The browser cases exercise synthetic saves. Railway rollout and the deployed asset check follow CI.
+
 ## 2026-12-12 21:03 Asia/Damascus - Assign course groups and edit student memberships
 
 The owner requested named groups in Manage students, active courses and group edits on student pages, and removal of teacher pickers. Migration 049 and backup format 26 store a group per enrollment. Single and bulk saves validate the course and active memberships together. Students → By group uses the selected course. Move student retains a separate permanent roster option. Profile edits preserve teacher assignments. Active memberships exclude provisional and withdrawn entries.
@@ -4572,3 +4578,7 @@ Core checks failed because the student names integration test still expected bac
 ## 2026-12-12 21:20 Asia/Damascus - Stabilize the phone drag check for PR 193
 
 Browser shard 2 saw the destination highlight but no count change on release. The test now waits for the header position to settle after edge scrolling before aiming the final touch. It still checks the exact assignment and member count. Updated J25. All ten emulated phone repetitions passed in drag-193a. Verify reported the browser and earlier Core failures together. Hosted checks and physical touch remain unverified.
+
+## 2026-12-12 21:32 Asia/Damascus - Integrate the course save toast change
+
+The required check passed on c603399. Integrated main at 91538d8 to resolve the overlapping work log additions before delivery. Only the log required manual resolution. Four focused group and save confirmation cases passed across desktop, phone portrait and English and Arabic landscape in sync-193a. Hosted verification of the merge and production migration remain pending.
