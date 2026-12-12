@@ -4384,3 +4384,11 @@ Docker PostgreSQL 17 passed 65 Rust tests, four Rust and Node parity tests, the 
 ## 2026-12-12 09:31 Asia/Damascus - Recover legacy desktop attendance
 
 Older desktop fingerprints have local IDs. Added a combined-grant exact-name lookup that returns an eligible student ID only for a globally unique full name. Reused the check-in permission and course eligibility rules. The two desktop check-in Rust tests passed against an isolated migrated PostgreSQL 17 database, including ambiguous names, teacher scope and invalid grants. No live marks were submitted. Production rollout depends on main CI and Railway.
+
+## 2026-12-12 13:33 Asia/Damascus - Offline desktop course roster
+
+Desktop search showed historical namesakes without the information needed to distinguish them. Added the J38 read-only roster endpoint for the combined grant, with current course, staff, active student and assignment checks. It returns names, qualifiers and enrollment for offline search. Three desktop Rust tests passed against synthetic PostgreSQL 17 in Docker. The application verification suite passed with 203 tests and 20 environment-dependent skips. Live provider and Windows cache verification follow deployment.
+
+## 2026-12-12 13:38 Asia/Damascus - Share workspace refresh scheduling
+
+The website and desktop can now use one implementation for coalescing change hints, scheduling a trailing read and repairing missed updates. Browser visibility, grants and ledger filtering remain in the website transport. Four transport tests passed, including timer and teardown coverage. The database case requires a disposable database.

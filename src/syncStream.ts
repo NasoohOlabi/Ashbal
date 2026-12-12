@@ -1,22 +1,19 @@
 import type { Socket } from 'socket.io-client'
+import { createWorkspaceRefresh, startWorkspaceRepair } from '../shared/workspaceSync'
 
-const coalesceMs = 40
-const repairMs = 30_000
-const connectedRepairMs = 120_000
 const websocketWaitMs = 2_000
 
 function startStream(userId: string) {
-  const listeners = new Set<(hint?: unknown) => void>()
+  const listeners = new Set<{ notify: (hint?: unknown) => void; stop: () => void }>()
   const reconnectListeners = new Set<() => void>()
   let socket: Socket | undefined
   let watchdog: number | undefined
   let connect = () => socket?.connect()
   let stopped = false
   let hasConnected = false
-  let lastRefreshRequested = 0
   const notify = (hint?: unknown) => {
-    if (hint !== 'ledger') lastRefreshRequested = performance.now()
-    for (const listener of listeners) listener(hint)
+    if (hint !== 'ledger') repair.requested()
+    for (const listener of listeners) listener.notify(hint)
   }
   const foreground = () => {
     if (document.visibilityState !== 'visible') return
@@ -27,13 +24,10 @@ function startStream(userId: string) {
     connect()
     notify()
   }
+  const repair = startWorkspaceRepair(() => socket?.connected ?? false, foreground)
   window.addEventListener('focus', foreground)
   window.addEventListener('online', online)
   document.addEventListener('visibilitychange', foreground)
-  const timer = window.setInterval(() => {
-    if (socket?.connected && performance.now() - lastRefreshRequested < connectedRepairMs) return
-    foreground()
-  }, repairMs)
   void import('socket.io-client')
     .then(({ io }) => {
       if (stopped) return
@@ -85,12 +79,13 @@ function startStream(userId: string) {
     stop() {
       if (stopped) return
       stopped = true
+      for (const listener of listeners) listener.stop()
       listeners.clear()
       reconnectListeners.clear()
       window.removeEventListener('focus', foreground)
       window.removeEventListener('online', online)
       document.removeEventListener('visibilitychange', foreground)
-      window.clearInterval(timer)
+      repair.stop()
       window.clearTimeout(watchdog)
       socket?.removeAllListeners()
       socket?.disconnect()
@@ -131,39 +126,19 @@ export function subscribeWorkspaceChanges(
   options?: { skipLedger?: boolean },
 ): () => void {
   const stream = acquireStream(userId)
-  let timer: number | undefined
-  let running = false
-  let trailing = false
-  const schedule = (hint?: unknown) => {
-    if (hint === 'ledger' && options?.skipLedger) return
-    if (!stream.listeners.has(schedule)) return
-    if (running) {
-      trailing = true
-      return
-    }
-    if (timer !== undefined) return
-    timer = window.setTimeout(async () => {
-      timer = undefined
-      if (!stream.listeners.has(schedule)) return
-      running = true
-      try {
-        await refresh()
-      } catch {
-        // Consumers own read errors and may keep rendering their last authorized result.
-      } finally {
-        running = false
-        if (trailing) {
-          trailing = false
-          schedule()
-        }
-      }
-    }, coalesceMs)
+  const { schedule, stop } = createWorkspaceRefresh(refresh)
+  const listener = {
+    notify(hint?: unknown) {
+      if (hint === 'ledger' && options?.skipLedger) return
+      schedule()
+    },
+    stop,
   }
-  stream.listeners.add(schedule)
+  stream.listeners.add(listener)
   schedule()
   return () => {
-    stream.listeners.delete(schedule)
-    window.clearTimeout(timer)
+    stream.listeners.delete(listener)
+    stop()
     releaseUnusedStream(stream)
   }
 }
