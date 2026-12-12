@@ -168,6 +168,10 @@ pub(super) async fn decide(
                 )
                 .await
                 .map_err(unavailable)?;
+            if matches!(review.decision, Decision::Approve) {
+                let students = rows.iter().map(|row| row.get::<_, &str>("student")).collect::<Vec<_>>();
+                crate::ledger_writes::lock_students(&tx, &students).await.map_err(error)?;
+            }
             let (mut approved, mut rejected, mut skipped) = (0, 0, 0);
             for entry in rows {
                 let pending_id: i64 = entry.get("sequence");

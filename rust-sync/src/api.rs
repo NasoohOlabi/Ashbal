@@ -14,12 +14,12 @@ use serde_json::{Value, json};
 use tokio_postgres::NoTls;
 
 mod notebook_reads;
+#[cfg(test)]
+mod outage_tests;
 #[path = "points_records.rs"]
 mod points_records;
 #[path = "teacher_profiles.rs"]
 mod teacher_profiles;
-#[cfg(test)]
-mod outage_tests;
 
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
@@ -359,7 +359,9 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
         };
         let allowed_method = match route {
             Route::Write => *method == Method::POST,
-            Route::StudentSearch | Route::StudentTrash => matches!(*method, Method::GET | Method::POST),
+            Route::StudentSearch | Route::StudentTrash => {
+                matches!(*method, Method::GET | Method::POST)
+            }
             _ => *method == Method::GET,
         };
         if !allowed_method {
@@ -705,11 +707,21 @@ async fn authorized(
             | Route::Groups
     ) || (matches!(route, Route::StudentSearch | Route::StudentTrash)
         && parts.method == Method::GET);
+    let base = headers
+        .get("x-edit-base")
+        .map(|v| v.to_str().map_err(|_| Error::Invalid))
+        .transpose()?;
     let tx = if snapshot_read {
         client
             .build_transaction()
             .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
             .read_only(true)
+            .start()
+            .await?
+    } else if base.is_some() && path.starts_with("/api/admin/") {
+        client
+            .build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
             .start()
             .await?
     } else {
@@ -735,13 +747,8 @@ async fn authorized(
         if !ledger::iso_datetime(time) || !ledger::valid_uuid(id) {
             return Err(Error::Invalid);
         }
-        let version = tx.query_opt(
-            "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true) WHERE $1::text::timestamptz <= clock_timestamp() + interval '5 minutes'",
-            &[&time, &id],
-        ).await?;
-        if version.is_none() {
-            return Err(Error::Conflict);
-        }
+        tx.query_one("SELECT set_config('wartaq.edit_id', $1, true)", &[&id])
+            .await?;
     }
     let Some(mut grant) = access::load_with_lock(&tx, subject, !snapshot_read).await? else {
         return Ok(error(StatusCode::FORBIDDEN, "Forbidden"));
@@ -970,6 +977,9 @@ async fn authorized(
                 return Err(Error::Forbidden);
             }
             let input = read_body(body).await?;
+            if let Some(base) = base {
+                crate::writes::check_revisions(&tx, path, &input, base).await?;
+            }
             if path.starts_with("/api/admin/qr-cards/") {
                 qr_cards::apply(&tx, path, input).await?
             } else if admin_accounts::PATHS.contains(&path) {
@@ -993,7 +1003,10 @@ async fn authorized(
             } else if matches!(path, "/api/admin/students" | "/api/admin/students/enroll") {
                 let mut input = input;
                 let update_only = if path == "/api/admin/students" {
-                    match input.as_object_mut().and_then(|student| student.remove("updateOnly")) {
+                    match input
+                        .as_object_mut()
+                        .and_then(|student| student.remove("updateOnly"))
+                    {
                         None => false,
                         Some(Value::Bool(true)) => true,
                         _ => return Err(Error::Invalid),
@@ -1015,6 +1028,22 @@ async fn authorized(
                 } else {
                     catalog::apply(&tx, path, &subject, input).await?
                 }
+            } else if base.is_some()
+                && matches!(
+                    path,
+                    "/api/admin/enrollments/assignment" | "/api/admin/enrollments/materials"
+                )
+            {
+                let id = input["id"]
+                    .as_str()
+                    .or_else(|| input["ids"][0].as_str())
+                    .ok_or(Error::Invalid)?
+                    .to_owned();
+                let mut result = catalog::apply(&tx, path, &subject, input).await?;
+                // Bulk assignments update every requested row in the same transaction.
+                let saved = tx.query_one("SELECT COALESCE(edit_xid,0)::text FROM course_enrollments WHERE id=$1::text::uuid", &[&id]).await?;
+                result["revision"] = json!(saved.get::<_, String>(0));
+                result
             } else {
                 catalog::apply(&tx, path, &subject, input).await?
             }

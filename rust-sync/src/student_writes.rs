@@ -1,6 +1,7 @@
 use crate::{
     access::Grant,
     ledger::{js_trim, valid_uuid},
+    ledger_writes::{lock_event_ids, lock_students},
     writes::Error,
 };
 use serde_json::{Value, json};
@@ -107,14 +108,7 @@ pub(crate) async fn apply(
     }
     let row = tx.query_opt("SELECT COALESCE(first_name, name), COALESCE(last_name, ''), group_name, whatsapp, location, birth_year FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&id, &grant.all_students(), &grant.id()]).await?.ok_or(Error::Forbidden)?;
     let current = json!({"firstName":row.get::<_, String>(0), "lastName":row.get::<_, String>(1), "group":row.get::<_, String>(2), "whatsapp":row.get::<_, Option<String>>(3), "location":row.get::<_, Option<String>>(4), "birthYear":row.get::<_, Option<i32>>(5)});
-    let timed: bool = tx
-        .query_one(
-            "SELECT NULLIF(current_setting('wartaq.edit_time', true), '') IS NOT NULL",
-            &[],
-        )
-        .await?
-        .get(0);
-    if !timed && profile(&current, false, year)? != expected {
+    if profile(&current, false, year)? != expected {
         return Err(Error::Conflict);
     }
     let whatsapp = next["whatsapp"].as_str();
@@ -160,11 +154,8 @@ pub(crate) async fn sync_note(
     let id = event["id"].as_str().unwrap();
     let student_id = payload["studentId"].as_str().unwrap();
     let client_time = event["clientTime"].as_str().unwrap();
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
+    lock_event_ids(tx, &[id]).await?;
+    lock_students(tx, &[student_id]).await?;
     let Some(row) = tx.query_opt("SELECT whatsapp FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&student_id, &grant.all_students(), &grant.id()]).await? else {
         return Ok(Some(json!({"id":id,"kind":"forbidden","currentWhatsapp":null})));
     };
@@ -260,11 +251,8 @@ pub(crate) async fn sync_contact(
     let time = op["clientTime"].as_str().unwrap();
     let expected = contact_string(&op["expectedWhatsapp"])?;
     let next = contact_string(&op["whatsapp"])?;
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
+    lock_event_ids(tx, &[id]).await?;
+    lock_students(tx, &[student_id]).await?;
     let Some(row) = tx.query_opt("SELECT whatsapp FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&student_id, &grant.all_students(), &grant.id()]).await? else {
         return Ok(Some(json!({"id":id,"kind":"forbidden","currentWhatsapp":null})));
     };
@@ -460,26 +448,9 @@ pub(crate) async fn sync_profile(
     let id = op["id"].as_str().unwrap();
     let student_id = op["studentId"].as_str().unwrap();
     let time = op["clientTime"].as_str().unwrap();
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
-    let edit_time = op.get("editTime").and_then(Value::as_str);
-    if let Some(edit_time) = edit_time {
-        let future: bool = tx
-            .query_one(
-                "SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes'",
-                &[&edit_time],
-            )
-            .await?
-            .get(0);
-        if future {
-            return Err(Error::Conflict);
-        }
-        tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&edit_time, &id]).await?;
-    }
-    let Some(row) = tx.query_opt("SELECT COALESCE(first_name, name), COALESCE(last_name, ''), whatsapp, location, birth_year, COALESCE((edit_time, edit_id) >= ($4::text::timestamptz, $5::text::uuid), false) FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&student_id, &grant.all_students(), &grant.id(), &edit_time, &id]).await? else {
+    lock_event_ids(tx, &[id]).await?;
+    lock_students(tx, &[student_id]).await?;
+    let Some(row) = tx.query_opt("SELECT COALESCE(first_name, name), COALESCE(last_name, ''), whatsapp, location, birth_year FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&student_id, &grant.all_students(), &grant.id()]).await? else {
         return Ok(Some(json!({"id":id,"kind":"forbidden","currentWhatsapp":null})));
     };
     let raw = json!({"firstName":row.get::<_,String>(0),"lastName":row.get::<_,String>(1),"whatsapp":row.get::<_,Option<String>>(2),"location":row.get::<_,Option<String>>(3),"birthYear":row.get::<_,Option<i32>>(4)});
@@ -497,16 +468,11 @@ pub(crate) async fn sync_profile(
         let same: Option<bool> = row.get(0);
         return Ok(Some(json!({"id":id,"kind":if same == Some(true) {"saved"} else {"id_conflict"},"currentWhatsapp":whatsapp,"profile":current})));
     }
-    let stale: bool = row.get(5);
     let mut next = current.clone();
     let mut conflicts = Vec::new();
     for key in EDITABLE {
         if let Some(value) = changes.get(key) {
-            if if edit_time.is_some() {
-                stale
-            } else {
-                current[key] != expected[key] && current[key] != *value
-            } {
+            if current[key] != expected[key] && current[key] != *value {
                 conflicts.push(key);
             }
             next[key] = value.clone();
@@ -539,13 +505,7 @@ pub(crate) async fn sync_profile(
     let phone = next["whatsapp"].as_str();
     let location = next["location"].as_str();
     let birth = next["birthYear"].as_i64().map(|n| n as i32);
-    if first_changed
-        || last_changed
-        || phone_changed
-        || location_changed
-        || year_changed
-        || edit_time.is_some()
-    {
+    if first_changed || last_changed || phone_changed || location_changed || year_changed {
         tx.execute("UPDATE students SET first_name = CASE WHEN $2 THEN $3 ELSE first_name END, last_name = CASE WHEN $4 THEN $5 ELSE last_name END, name = CASE WHEN $2 OR $4 THEN $6 ELSE name END, whatsapp = CASE WHEN $7 THEN $8 ELSE whatsapp END, location = CASE WHEN $9 THEN $10 ELSE location END, birth_year = CASE WHEN $11 THEN $12 ELSE birth_year END WHERE id = $1::text::uuid", &[&student_id,&first_changed,&first,&last_changed,&last,&name,&phone_changed,&phone,&location_changed,&location,&year_changed,&birth]).await?;
     }
     tx.execute("INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5::text::timestamptz, $6::jsonb, NULL)", &[&id, &grant.id(), &student_id, &grant.name(), &time, &payload]).await?;

@@ -4,7 +4,7 @@ React uses same-origin Better Auth sessions and a Rust API backed by Railway Pos
 
 The server enforces the [role permissions](roles.md) and grant expiry on each request. Reassignment changes the teacher's default browser list and the scope of assignment-limited integrations. Student access follows the linked student ID.
 
-See [stale edits](stale-writes.md) for client edit timestamps, compatibility and offline write ordering.
+See [stale edits](stale-writes.md) for observed revisions, compatibility and offline write ordering.
 
 ## Staff workspace
 
@@ -21,6 +21,12 @@ Migration 023 adds a reader for both attendance layouts while leaving existing p
 Open automatic courses project a provisional enrollment ID from the course and student IDs. Staff reads use their existing roster scopes and save no rows. For the first course record, the server validates eligibility and inserts the enrollment and record in the same transaction. The existing unique course/student key and stable ID serialize competing saves. An existing inactive enrollment suppresses provisional eligibility. Event payloads and retry IDs use the same format in both enrollment modes.
 
 ## Delivery
+
+Ledger writers lock request and correction IDs, then affected students in deterministic order. QR bulk approval locks its student set before processing entries in sequence. A shared advisory lock coordinates with earlier deployments that still take the old exclusive lock. Concurrent new writers can proceed for disjoint students.
+
+Raw batch authorization reads the referenced event IDs, active students and eligible enrollments. The browser requests `returnMinimal` and checks the saved count before refreshing the notebook after commit. Older clients still receive a snapshot. A full cached notebook can validate a fresh batch locally. Uncertain retries re-read the server first.
+
+Attendance delivery takes one pending operation per student, enrollment and date per round. Each request contains up to 500 records within the 2 MiB JSON limit. Validate every outcome ID and its position before updating IndexedDB. A conflict pauses that mark's chain while independent marks continue.
 
 Protected browser requests send the expected account and use the same-origin session cookie. The server checks both with each request. The browser renews an active session through the session endpoint, which can return a refreshed cookie.
 

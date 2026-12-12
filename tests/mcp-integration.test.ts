@@ -639,6 +639,12 @@ integration(
       )
 
       const editTime = Date.now()
+      const base = (
+        await pool.query(
+          'SELECT COALESCE(edit_xid,0)::text AS revision FROM course_enrollments WHERE id=$1',
+          [enrollmentId],
+        )
+      ).rows[0].revision
       const saveEnrollment = (time: number, level: string, assignedTeacher: string | null) =>
         client.callTool({
           name: 'save_enrollment',
@@ -651,11 +657,11 @@ integration(
               level,
               teacherId: assignedTeacher,
             },
-            edit: { time: new Date(time).toISOString(), id: crypto.randomUUID() },
+            edit: { base, time: new Date(time).toISOString(), id: crypto.randomUUID() },
           },
         })
       expect((await saveEnrollment(editTime, '3', teacherId)).isError).not.toBe(true)
-      expect((await saveEnrollment(editTime - 100, '1', null)).isError).toBe(true)
+      expect((await saveEnrollment(editTime + 120000, '1', null)).isError).toBe(true)
       const savedEnrollment = await pool.query(
         'SELECT level, teacher_id FROM course_enrollments WHERE id = $1',
         [enrollmentId],

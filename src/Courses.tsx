@@ -43,7 +43,7 @@ import {
 import type { CachedAccess } from './offlineAccess'
 import { CourseExportDialog } from './CourseExportDialog'
 import { projectEvents, type Attendance } from '../shared/ledger'
-import { newEditVersion } from './accountRequest'
+import { catalogEdit, CatalogRevisions } from './accountRequest'
 import { getNotebookView, request } from './neon'
 import { useLanguage } from './useLanguage'
 import {
@@ -539,6 +539,7 @@ export function Courses({
   const [bulkTeacher, setBulkTeacher] = useState('unchanged')
   const [failedSaves, setFailedSaves] = useState<Record<string, () => void>>({})
   const [pendingMembership, setPendingMembership] = useState<Record<string, boolean>>({})
+  const revisions = useRef(new CatalogRevisions())
   const writeQueue = useRef<Promise<void>>(Promise.resolve())
   const readbackQueue = useRef<Promise<void>>(Promise.resolve())
   const pendingSaves = useRef(0)
@@ -555,12 +556,14 @@ export function Courses({
     options?: {
       refreshOnly?: boolean
       membership?: { key: string; active: boolean }
-      edit?: ReturnType<typeof newEditVersion>
+      edit?: ReturnType<typeof catalogEdit>
     },
   ) {
     const { refreshOnly = false, membership } = options ?? {}
     if (offline) return Promise.resolve(false)
-    const edit = options?.edit ?? newEditVersion()
+    let edit =
+      options?.edit ??
+      catalogEdit(body, path.startsWith('/api/admin/courses') ? courses : enrollments)
     if (membership)
       setPendingMembership((current) => ({ ...current, [membership.key]: membership.active }))
     pendingSaves.current += 1
@@ -573,7 +576,13 @@ export function Courses({
             : `Connect to the ${courseNameEn} to save course changes.`,
         )
       if (!refreshOnly) {
+        if (!options?.edit) edit = revisions.current.advance(edit)
         const result = await request(path, userId, body, true, edit)
+        if (
+          path === '/api/admin/enrollments/assignment' ||
+          path === '/api/admin/enrollments/materials'
+        )
+          revisions.current.acknowledge(edit, result)
         if (path === courseDefaultPath) courseDefaultSchema.parse(result)
       }
     })

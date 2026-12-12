@@ -36,10 +36,9 @@ export async function saveGradeEdit(
   const existing = z.string().optional().parse(receipt.rows[0]?.fingerprint)
   if (existing !== undefined) return { status: existing === fingerprint ? 'accepted' : 'blocked' }
   const row = await db.query(
-    `SELECT practical::float8 AS practical, theory::float8 AS theory, notes,
-      COALESCE((edit_time, edit_id) >= ($2::timestamptz, $3::uuid), false) AS stale
+    `SELECT practical::float8 AS practical, theory::float8 AS theory, notes
       FROM course_enrollments WHERE id = $1 FOR UPDATE`,
-    [operation.id, operation.editTime ?? null, operation.requestId],
+    [operation.id],
   )
   if (!row.rowCount) return { status: 'blocked' }
   const current = gradeValuesSchema.parse({
@@ -47,14 +46,16 @@ export async function saveGradeEdit(
     theory: row.rows[0].theory,
     notes: row.rows[0].notes,
   })
-  if (operation.editTime && row.rows[0].stale) return { status: 'conflict', current }
-  if (!operation.editTime && gradeChangesConflict(current, operation.fields))
-    return { status: 'conflict', current }
+  if (gradeChangesConflict(current, operation.fields)) return { status: 'conflict', current }
   const next = applyGradeChanges(current, operation.fields)
   const practicalChanged = next.practical !== current.practical
   const theoryChanged = next.theory !== current.theory
   const notesChanged = next.notes !== current.notes
-  if (operation.editTime || practicalChanged || theoryChanged || notesChanged) {
+  if (practicalChanged || theoryChanged || notesChanged) {
+    await db.query(
+      "SELECT set_config('wartaq.edit_time', '', true), set_config('wartaq.edit_id', $1, true)",
+      [operation.requestId],
+    )
     // Keep untouched numeric values in PostgreSQL at their original precision.
     await db.query(
       `UPDATE course_enrollments

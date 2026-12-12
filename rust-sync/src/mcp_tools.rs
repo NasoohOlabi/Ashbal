@@ -30,7 +30,7 @@ pub(crate) struct Operation {
 }
 
 pub(crate) struct EditVersion {
-    pub time: String,
+    pub base: Option<String>,
     pub id: String,
 }
 
@@ -255,9 +255,18 @@ fn normalize_fields(input: &Value, update: bool, year: i32) -> Result<Value, ()>
 
 fn edit_version(value: Option<&Value>) -> Result<Option<EditVersion>, ()> {
     let Some(value) = value else { return Ok(None) };
-    let edit = value.as_object().filter(|edit| edit.len() == 2).ok_or(())?;
-    let time = edit
-        .get("time")
+    let edit = value
+        .as_object()
+        .filter(|edit| {
+            edit.keys()
+                .all(|k| matches!(k.as_str(), "time" | "id" | "base"))
+        })
+        .ok_or(())?;
+    let base = edit
+        .get("base")
+        .map(|b| b.as_str().map(str::to_owned).ok_or(()))
+        .transpose()?;
+    edit.get("time")
         .and_then(Value::as_str)
         .filter(|time| crate::ledger::iso_datetime(time))
         .ok_or(())?;
@@ -267,7 +276,7 @@ fn edit_version(value: Option<&Value>) -> Result<Option<EditVersion>, ()> {
         .filter(|id| valid_uuid(id))
         .ok_or(())?;
     Ok(Some(EditVersion {
-        time: time.to_owned(),
+        base,
         id: id.to_owned(),
     }))
 }

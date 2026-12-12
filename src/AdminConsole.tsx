@@ -1,3 +1,4 @@
+import { newEditVersion } from './accountRequest'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { QrCards } from './QrCards'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
@@ -291,7 +292,13 @@ export function AdminConsole({
     if (offline) return false
     setBusy(true)
     try {
-      await request(path, userId, body)
+      await request(
+        path,
+        userId,
+        body,
+        true,
+        newEditVersion(path === '/api/admin/students' ? activeEditing?.revision : undefined),
+      )
       if (attendanceDate !== undefined) {
         await Promise.all([refresh(), ledger.refreshAfterWrite()])
         notify({ kind: 'success', message: t('Student added and marked Present.') })

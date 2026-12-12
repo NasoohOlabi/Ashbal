@@ -103,6 +103,13 @@ const courseReport = z
   )
 
 const editVersionSchema = z.strictObject({
+  base: z
+    .string()
+    .regex(/^\d+(,\d+)*$/)
+    .describe(
+      'Server revision from the current record. For bulk edits, use comma-separated revisions in ID order.',
+    )
+    .optional(),
   time: z.iso.datetime().describe('UTC time when the user made the edit.'),
   id: z.uuid().describe('Stable operation UUID. Reuse it with the original time on retry.'),
 })

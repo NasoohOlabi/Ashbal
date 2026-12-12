@@ -89,23 +89,28 @@ async fn process(
     if !ledger::valid_uuid(course_id) || !ledger::date(date) {
         return Err(Error::Invalid);
     }
-    tx.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
-    let (student_match, value) = match selector {
-        StudentSelector::Card(token) => ("qr_token=$1", token),
-        StudentSelector::Id(id) => ("id=$1::text::uuid", id),
+    let (student_id, card) = match selector {
+        StudentSelector::Card(token) => {
+            let Some(row) = tx
+                .query_opt("SELECT id::text FROM students WHERE qr_token=$1", &[&token])
+                .await?
+            else {
+                return Ok(unavailable());
+            };
+            (row.get::<_, String>(0), Some(token))
+        }
+        StudentSelector::Id(id) => (id.to_owned(), None),
     };
+    ledger_writes::lock_students(tx, &[&student_id]).await?;
+    // Recheck the token after the lock so a concurrent card replacement cannot use an old card.
     let Some(student) = tx.query_opt(
-        &format!("SELECT id::text, name,
+        "SELECT name,
                 public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year)
-         FROM students WHERE {student_match} AND active AND ($2 OR teacher_id=$3::text::uuid) FOR SHARE"),
-        &[&value, &grant.all_students(), &grant.id()],
+         FROM students WHERE id=$1::text::uuid AND active AND ($2 OR teacher_id=$3::text::uuid)
+           AND ($4::text IS NULL OR qr_token=$4) FOR SHARE",
+        &[&student_id, &grant.all_students(), &grant.id(), &card],
     ).await? else { return Ok(unavailable()) };
-    let student_id: String = student.get("id");
-    let name = crate::staff_reads::student_display_name(student.get(1), student.get(2));
+    let name = crate::staff_reads::student_display_name(student.get(0), student.get(1));
     let membership = tx.query_opt("SELECT id::text,active FROM course_enrollments WHERE course_id=$1::text::uuid AND student_id=$2::text::uuid FOR SHARE", &[&course_id, &student_id]).await?;
     let Some(course) = tx.query_opt("SELECT open,requires_enrollment,ashbal_provisional_enrollment(id,$2::text::uuid)::text AS provisional FROM courses WHERE id=$1::text::uuid FOR SHARE", &[&course_id, &student_id]).await? else { return Ok(unavailable()) };
     if !course.get::<_, bool>("open") {

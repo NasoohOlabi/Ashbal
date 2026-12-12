@@ -300,7 +300,11 @@ function notebookAsUser(
       headers: {
         'content-type': 'application/json',
         ...(operation.edit
-          ? { 'X-Edit-Time': operation.edit.time, 'X-Edit-Id': operation.edit.id }
+          ? {
+              'X-Edit-Time': operation.edit.time,
+              'X-Edit-Id': operation.edit.id,
+              ...(operation.edit.base ? { 'X-Edit-Base': operation.edit.base } : {}),
+            }
           : {}),
       },
       ...(operation.body === undefined ? {} : { body: JSON.stringify(operation.body) }),

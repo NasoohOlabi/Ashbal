@@ -664,6 +664,7 @@ export function useLedger(
     setBusy(true)
     setError('')
     let writeStarted = false
+    let needsRefresh = false
     try {
       if (!navigator.locks) {
         setStorageBlocked(
@@ -719,9 +720,10 @@ export function useLedger(
           localStorage.removeItem(key)
           return true
         }
-        const current = await getNotebook(neon.userId)
+        const cached = confirmed.current
+        const current = !retry && cached && !cached.focus ? cached : await getNotebook(neon.userId)
         if (!isCurrent()) return false
-        applySnapshot(current)
+        if (current !== cached) applySnapshot(current)
         if (
           projectEvents([...current.events, ...batch]).conflicts >
           projectEvents(current.events).conflicts
@@ -741,7 +743,14 @@ export function useLedger(
         let snapshot = current
         if (remaining.length) {
           writeStarted = true
-          snapshot = await postEvents(neon.userId, remaining)
+          const response = await postEvents(neon.userId, remaining)
+          if (!isCurrent()) return false
+          if (!response) {
+            localStorage.removeItem(key)
+            needsRefresh = true
+            return true
+          }
+          snapshot = response
         }
         if (!isCurrent()) return false
         lastAppliedPendingEpoch.current = undefined
@@ -760,7 +769,7 @@ export function useLedger(
       })
       if (!saved || !isCurrent()) return false
       setPending([])
-      if (confirmed.current?.focus) queueMicrotask(() => void refreshAfterWrite())
+      if (needsRefresh || confirmed.current?.focus) queueMicrotask(() => void refreshAfterWrite())
       announceSaved()
       return true
     } catch (cause) {

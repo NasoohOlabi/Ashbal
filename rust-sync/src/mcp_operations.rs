@@ -7,9 +7,10 @@ use crate::{
     access::{self, Grant},
     admin_accounts, auth_invitation_profile, auth_profile, catalog, catalog_legacy, ledger,
     ledger_writes,
-    mcp_tools::{Access, EditVersion, Operation, ResponseMapping, Role, map_failure, map_success},
+    mcp_tools::{Access, Operation, ResponseMapping, Role, map_failure, map_success},
     oauth, qr_card_download, roster_admin, staff_reads, student_flags, student_writes,
-    telegram_teacher, writes::Error,
+    telegram_teacher,
+    writes::Error,
 };
 
 #[derive(Clone, Copy)]
@@ -155,7 +156,12 @@ pub(crate) async fn call(
     }
 }
 
-async fn qr_card_pdf_result(value: &Value, ar: bool, origin: &str, identity: Identity<'_>) -> Value {
+async fn qr_card_pdf_result(
+    value: &Value,
+    ar: bool,
+    origin: &str,
+    identity: Identity<'_>,
+) -> Value {
     let Some(cards) = value["cards"].as_array() else {
         return text("QR card export returned invalid data", true);
     };
@@ -238,7 +244,14 @@ async fn execute(
         .get()
         .await
         .map_err(|error| Error::Other(error.into()))?;
-    let tx = db.transaction().await?;
+    let tx = if operation.edit.as_ref().is_some_and(|e| e.base.is_some()) {
+        db.build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+            .start()
+            .await?
+    } else {
+        db.transaction().await?
+    };
     let subject = identity.subject();
     let path = operation.path;
     if path == "/api/me/invitation-profile" {
@@ -260,7 +273,14 @@ async fn execute(
     let body = &operation.body;
     let input = || body.as_ref().ok_or(Error::Invalid);
     if let Some(edit) = &operation.edit {
-        apply_edit_version(&tx, edit).await?;
+        if let Some(base) = &edit.base {
+            if !admin {
+                return Err(Error::Forbidden);
+            }
+            crate::writes::check_revisions(&tx, path, input()?, base).await?;
+        }
+        tx.query_one("SELECT set_config('wartaq.edit_id', $1, true)", &[&edit.id])
+            .await?;
     }
     let result = match (operation.method, path) {
         ("GET", "/api/me") if identity.telegram() => {
@@ -374,25 +394,6 @@ async fn execute(
     };
     tx.commit().await?;
     Ok(result)
-}
-
-async fn apply_edit_version(tx: &Transaction<'_>, edit: &EditVersion) -> Result<(), Error> {
-    if tx
-        .query_one(
-            "SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes'",
-            &[&edit.time],
-        )
-        .await?
-        .get::<_, bool>(0)
-    {
-        return Err(Error::Conflict);
-    }
-    tx.query_one(
-        "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)",
-        &[&edit.time, &edit.id],
-    )
-    .await?;
-    Ok(())
 }
 
 async fn profile(

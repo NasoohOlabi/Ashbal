@@ -93,7 +93,7 @@ async function makeCurrent(page: Page, name: string) {
   else await page.getByLabel('Change course').click()
 }
 
-async function setupCourses(page: Page) {
+async function setupCourses(page: Page, initialRevision?: string) {
   const teacher = {
     role: 'administrator',
     id: teacherId,
@@ -130,6 +130,7 @@ async function setupCourses(page: Page) {
   const enrollments: Enrollment[] = [
     {
       id: enrollA,
+      revision: initialRevision,
       teacherId: null as string | null,
       teacherName: null as string | null,
       courseId: courseA,
@@ -289,8 +290,12 @@ async function setupCourses(page: Page) {
             board.teachers.find((teacher) => teacher.teacherId === body.teacherId)?.name ?? null
         }
         if (body.kind === 'edit' && body.active !== undefined) entry.active = body.active
+        if (entry.revision) {
+          expect(route.request().headers()['x-edit-base']).toBe(entry.revision)
+          entry.revision = String(Number(entry.revision) + 1)
+        }
       }
-      return route.fulfill({ json: { saved: true } })
+      return route.fulfill({ json: { saved: true, revision: entries[0].revision } })
     }
     if (path === '/api/admin/enrollments/membership') {
       const body = route.request().postDataJSON()
@@ -758,7 +763,7 @@ test('student profiles explain missing enrollment and open general information',
 })
 
 test('course assignment sends a second edit while readback is slow', async ({ page }) => {
-  const { assignments, holdNextNotebook, savedToast } = await setupCourses(page)
+  const { assignments, holdNextNotebook, savedToast } = await setupCourses(page, '41')
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
   const teacher = page.getByLabel('Teacher: Synthetic Student')
   await expect(teacher).toHaveValue('')
