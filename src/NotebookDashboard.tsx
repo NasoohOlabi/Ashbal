@@ -6,6 +6,12 @@ import type { NeonRosterStudent } from '../shared/neon'
 import { useLanguage } from './useLanguage'
 import { setQuery } from './queryState'
 import { studentDisplayName } from './studentSearch'
+import {
+  TeacherHomeActions,
+  TeacherHomeStudentSearch,
+  TeacherHomeStudentTrigger,
+  type TeacherHomeContext,
+} from './TeacherHomeActions'
 import './dashboard.css'
 
 export function NotebookDashboard({
@@ -16,6 +22,7 @@ export function NotebookDashboard({
   onAttendance,
   onAdd,
   onStudent,
+  teacherActions,
   children,
 }: {
   projected: { students: NeonRosterStudent[]; attendance: { value: Attendance }[] }
@@ -25,6 +32,7 @@ export function NotebookDashboard({
   onAttendance: (unmarked?: boolean) => void
   onAdd: () => void
   onStudent: (studentId: string, trigger: HTMLElement) => void
+  teacherActions?: TeacherHomeContext
   children?: ReactNode
 }) {
   const { language, t } = useLanguage()
@@ -78,7 +86,7 @@ export function NotebookDashboard({
   const dateLabels = new Map(dates.map((day) => [day, formatDate(day)]))
   const markLabel = (mark: Attendance['status'] | 'unmarked') =>
     mark === 'unmarked' ? (ar ? 'غير مسجل' : 'Unmarked') : t(mark)
-  return (
+  const dashboard = (
     <section className="dashboard" aria-label={ar ? 'الرئيسية' : 'Dashboard'}>
       <section className="dashboard-actions">
         <div className="dashboard-session">
@@ -145,13 +153,16 @@ export function NotebookDashboard({
         </div>
       </section>
       <section className="panel dashboard-insight">
-        <div className="dashboard-insight-heading">
+        <div
+          className={teacherActions ? 'teacher-home-insight-heading' : 'dashboard-insight-heading'}
+        >
           <h2>{ar ? 'طلاب للمتابعة' : 'Students to follow up'}</h2>
           <p className="muted">
             {ar
               ? 'أكثر الغيابات في آخر ست جلسات حتى التاريخ المحدد.'
               : 'Most absences in the last six sessions through this date.'}
           </p>
+          {teacherActions && <TeacherHomeStudentSearch students={students} />}
         </div>
         {!dates.length ? (
           <p className="muted">{ar ? 'لا توجد بيانات حضور بعد.' : 'No attendance data yet.'}</p>
@@ -167,13 +178,17 @@ export function NotebookDashboard({
               {(showAll ? rows : rows.slice(0, 5)).map(({ student, marks, absences }) => (
                 <li key={student.studentId}>
                   <div className="dashboard-followup-heading">
-                    <button
-                      className="dashboard-student"
-                      onClick={(event) => onStudent(student.studentId, event.currentTarget)}
-                      dir="auto"
-                    >
-                      {studentDisplayName(student)}
-                    </button>
+                    {teacherActions ? (
+                      <TeacherHomeStudentTrigger student={student} className="dashboard-student" />
+                    ) : (
+                      <button
+                        className="dashboard-student"
+                        onClick={(event) => onStudent(student.studentId, event.currentTarget)}
+                        dir="auto"
+                      >
+                        {studentDisplayName(student)}
+                      </button>
+                    )}
                     <strong>
                       {ar
                         ? `${number(absences)} غياب`
@@ -218,5 +233,17 @@ export function NotebookDashboard({
       </section>
       {children}
     </section>
+  )
+  return teacherActions ? (
+    <TeacherHomeActions
+      context={teacherActions}
+      students={students}
+      date={date}
+      onStudent={onStudent}
+    >
+      {dashboard}
+    </TeacherHomeActions>
+  ) : (
+    dashboard
   )
 }
