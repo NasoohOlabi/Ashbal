@@ -2,6 +2,10 @@
 
 The 40 journeys below group related actions by entry point and observable outcome. Keep the IDs stable when a route, label or test moves. Update this map with the behavior and its proof in the same change. The deployed surface comes from [the Rust web router](../rust-sync/src/main.rs), [the browser entry point](../src/Entry.tsx), and [workspace query state](../src/queryState.ts). See the [scenario specification](specification.md) for role workflows, recovery scenarios and prioritized product gaps.
 
+In J22, open **Additional phone numbers** on Add or Edit student to save personal, father, mother and custom-labelled numbers. J15 shows staff the saved dial links. The [bilingual form journey](../e2e/studentContactJourney.ts) checks saving and clearing in desktop and emulated mobile browsers. The [offline teacher journey](../e2e/offline-attendance.spec.ts) checks reload and sync. The [native roster test](../rust-sync/src/admin_accounts/roster_tests.rs) checks that a family number cannot sign a student in. The tests use synthetic data and do not place a phone call.
+
+The [student name migration check](../tests/student-names-integration.test.ts) upgrades a legacy register on disposable PostgreSQL, verifies that older saves and imports preserve the custom phone and label, and checks that the student attendance response excludes both.
+
 ## Route index
 
 | Entry                                | Destinations                                                                                                                                                                                                                           |

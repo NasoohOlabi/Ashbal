@@ -9,6 +9,7 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { syntheticInvitation } from './inviteRecipient'
 import { verifyCourseInvitation } from './inviteCourseJourney'
 import { verifyStudentTrash } from './studentTrashJourney'
+import { verifyStudentContacts } from './studentContactJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
@@ -38,6 +39,12 @@ for (const language of ['en', 'ar'] as const) {
     async ({ page }, testInfo) => {
       await verifyCourseInvitation(page, testInfo, language)
     },
+  )
+
+  test(
+    `additional student phones fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => verifyStudentContacts(page, testInfo, language),
   )
 
   test(

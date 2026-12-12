@@ -767,7 +767,7 @@ async fn authorized(
             .uri
             .path_and_query()
             .map_or(path, |target| target.as_str());
-        let row = tx.query_one("SELECT md5((CASE WHEN $3 = '/api/notebook' THEN 'ashbal-private-read-v6:' ELSE 'ashbal-private-read-v5:' END) || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
+        let row = tx.query_one("SELECT md5((CASE WHEN $3 = '/api/notebook' THEN 'ashbal-private-read-v7:' WHEN $3 = '/api/admin' THEN 'ashbal-private-read-v6:' ELSE 'ashbal-private-read-v5:' END) || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
         let tag = format!("W/\"{}\"", row.get::<_, String>(0));
         if headers
             .get(header::IF_NONE_MATCH)
@@ -938,7 +938,9 @@ async fn authorized(
             return Ok(response);
         }
         Route::Admin if grant.is_admin() && grant.can_read() && grant.can_write() => {
-            staff_reads::admin_board(&tx).await.map_err(Error::Other)?
+            staff_reads::admin_board(&tx, true)
+                .await
+                .map_err(Error::Other)?
         }
         Route::StudentTrash if grant.is_admin() && grant.can_read() && grant.can_write() => {
             if parts.method == Method::GET {
@@ -1014,7 +1016,7 @@ async fn authorized(
                 } else {
                     false
                 };
-                roster_admin::apply(&tx, path, input, update_only).await?
+                roster_admin::apply(&tx, &grant, path, input, update_only).await?
             } else if matches!(
                 path,
                 "/api/admin/enrollments"

@@ -25,6 +25,11 @@ const profileFieldLabels: Record<ProfileField, [string, string]> = {
   whatsapp: ['phone', 'الهاتف'],
   location: ['location', 'المنطقة'],
   birthYear: ['birth year', 'سنة الميلاد'],
+  personalPhone: ['personal phone', 'الهاتف الشخصي'],
+  fatherPhone: ["father's phone", 'هاتف الأب'],
+  motherPhone: ["mother's phone", 'هاتف الأم'],
+  otherPhone: ['other phone', 'هاتف آخر'],
+  otherPhoneLabel: ['other phone label', 'تسمية الهاتف الآخر'],
 }
 
 function mayReview(userId: string) {
