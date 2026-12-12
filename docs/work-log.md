@@ -4394,3 +4394,7 @@ The owner asked for every student and teacher to have an account and for roles t
 ## 2026-12-12 13:53 Asia/Damascus - Clean up Telegram student accounts in CI
 
 The production web image check in PR #179 failed when the Telegram test deleted a synthetic student with a linked account. The test now checks the Student role and Auth link on Rust and removes the generated grant and identity before deleting that student. Reproduced the foreign key failure in Docker, then passed against Rust and PostgreSQL 17 with zero leftover students, grants, identities or credentials. The Node reference test passed on retry after a startup timeout. No live Telegram account was used.
+
+## 2026-12-12 13:56 Asia/Damascus - Check six Settings sections
+
+PR #179 browser shards 1 and 3 still expected seven sections after the Accounts tab was removed. Updated the spacing check to require six links and confirm the Accounts link is absent. Six synthetic Playwright cases passed in English and Arabic across 1280px desktop, 320px phone and 800 × 360 landscape. The aggregate Verify job depends on the browser and production image jobs.
