@@ -1,0 +1,52 @@
+import type { Attendance } from './ledger'
+import type { Enrollment, NeonRosterStudent } from './neon'
+
+export type AttendanceRecord = { value: Attendance; receivedAtMinute?: number; inferred?: true }
+
+// Use the complete course's surviving marks to establish dates, even if a
+// teacher is looking at just one group. Only expand the requested students.
+export function effectiveAttendance(
+  records: readonly AttendanceRecord[],
+  enrollments: readonly Pick<
+    Enrollment,
+    'id' | 'courseId' | 'studentId' | 'active' | 'provisional'
+  >[],
+  students: readonly Pick<NeonRosterStudent, 'studentId' | 'active' | 'deleted'>[],
+  peerDates?: Record<string, string[]>,
+) {
+  const active = new Set(students.filter((s) => s.active && !s.deleted).map((s) => s.studentId))
+  const byId = new Map(enrollments.map((entry) => [entry.id, entry]))
+  const sessions = new Map<string, Set<string>>()
+  const marked = new Map<string, Set<string>>()
+  const result: AttendanceRecord[] = []
+  for (const record of records) {
+    if (record.inferred) continue
+    result.push(record)
+    const { enrollmentId, studentId, date } = record.value
+    if (!enrollmentId) continue
+    const entry = byId.get(enrollmentId)
+    if (!entry || entry.studentId !== studentId) continue
+    const dates = sessions.get(entry.courseId) ?? new Set<string>()
+    dates.add(date)
+    sessions.set(entry.courseId, dates)
+    const own = marked.get(enrollmentId) ?? new Set<string>()
+    own.add(date)
+    marked.set(enrollmentId, own)
+  }
+  for (const { id, courseId, studentId, active: enrolled, provisional } of enrollments) {
+    if (!enrolled || provisional || !active.has(studentId)) continue
+    // Focused student reads contain only that student's events. An empty
+    // peer list means clearing their own last mark can remove the date.
+    const dates = peerDates ? peerDates[id] : sessions.get(courseId)
+    if (!dates) continue
+    const own = marked.get(id)
+    for (const date of dates) {
+      if (own?.has(date)) continue
+      result.push({
+        inferred: true,
+        value: { kind: 'attendance', studentId, enrollmentId: id, date, status: 'absent' },
+      })
+    }
+  }
+  return result
+}

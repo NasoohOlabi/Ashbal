@@ -787,7 +787,11 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
   return adminBoard(db)
 }
 
-async function studentAttendance(db: PoolClient, student: z.infer<typeof studentRow>) {
+async function studentAttendance(
+  db: PoolClient,
+  student: z.infer<typeof studentRow>,
+  inferAbsences = false,
+) {
   const rows = z
     .array(eventRow)
     .parse(
@@ -817,16 +821,55 @@ async function studentAttendance(db: PoolClient, student: z.infer<typeof student
         )
       ).rows,
     )
-  const attendance = projectEvents(events).attendance.map(({ value }) => ({
-    date: value.date,
-    status: value.status,
-    ...(value.enrollmentId
-      ? {
-          enrollmentId: value.enrollmentId,
-          course: courseRows.find((entry) => entry.id === value.enrollmentId)?.name ?? null,
-        }
-      : {}),
-  }))
+  const courseNames = new Map(courseRows.map(({ id, name }) => [id, name]))
+  const projected = projectEvents(events)
+  const attendance: z.infer<typeof neonStudentAttendanceSchema>['attendance'] =
+    projected.attendance.map(({ value }) => ({
+      date: value.date,
+      status: value.status,
+      ...(value.enrollmentId
+        ? {
+            enrollmentId: value.enrollmentId,
+            course: courseNames.get(value.enrollmentId) ?? null,
+          }
+        : {}),
+    }))
+  if (inferAbsences) {
+    // Keep clears in the sequence fold and filter them only after selecting the latest mark.
+    const peers = await db.query(
+      `WITH own AS MATERIALIZED (
+         SELECT ce.id, ce.course_id FROM course_enrollments ce JOIN students s ON s.id=ce.student_id
+         WHERE ce.student_id=$1 AND ce.active AND s.active AND s.deleted_at IS NULL
+       ), latest AS (
+         SELECT DISTINCT ON (ce.id, e.payload->>'date')
+           ce.course_id, e.payload->>'date' AS day, e.payload->>'status' AS status
+         FROM own JOIN course_enrollments ce ON ce.course_id=own.course_id
+         JOIN events e ON e.enrollment_id=ce.id AND e.student_id=ce.student_id
+         WHERE ce.student_id <> $1 AND e.payload->>'kind'='attendance' AND NOT EXISTS (
+           SELECT 1 FROM events r WHERE r.student_id=e.student_id
+             AND r.payload->>'kind'='reversal' AND r.payload->>'targetId'=e.id::text
+             AND r.sequence > e.sequence
+         )
+         ORDER BY ce.id, e.payload->>'date', e.sequence DESC
+       )
+       SELECT DISTINCT own.id AS enrollment_id, latest.day
+       FROM latest JOIN own ON own.course_id=latest.course_id
+       WHERE latest.status IN ('present','absent','excused','early','late')
+       ORDER BY 1, 2`,
+      [student.id],
+    )
+    const dates = z.array(z.object({ enrollment_id: z.uuid(), day: z.string().nullable() }))
+    const isoDate = z.iso.date()
+    for (const { enrollment_id: enrollmentId, day } of dates.parse(peers.rows)) {
+      if (!isoDate.safeParse(day).success || day === null) continue
+      const course = courseNames.get(enrollmentId)
+      const mark = projected.attendanceVersions.get(
+        attendanceScopeKey({ studentId: student.id, enrollmentId, date: day }),
+      )?.value
+      if (course !== undefined && !mark)
+        attendance.push({ date: day, status: 'absent', enrollmentId, course })
+    }
+  }
   return neonStudentAttendanceSchema.parse({
     student: {
       studentId: student.id,
@@ -1021,7 +1064,11 @@ export function createHandler(
           return reply(response)
         }
         const base = request.headers.get('x-edit-base')
-        await db.query(base === null ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ')
+        await db.query(
+          base === null && path !== '/api/student/attendance'
+            ? 'BEGIN'
+            : 'BEGIN ISOLATION LEVEL REPEATABLE READ',
+        )
         const editTime = request.headers.get('x-edit-time')
         const editId = request.headers.get('x-edit-id')
         if (editTime !== null || editId !== null) {
@@ -1157,7 +1204,7 @@ export function createHandler(
         if (account.role === 'student') {
           if (!account.student_id) throw new HttpError(403)
           const result = await db.query(
-            `SELECT s.id, s.name, s.group_name, s.active, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE s.id = $1 FOR SHARE`,
+            `SELECT s.id, s.name, s.group_name, s.active, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE s.id = $1 AND s.deleted_at IS NULL FOR SHARE`,
             [account.student_id],
           )
           if (!result.rows.length) throw new HttpError(403)
@@ -1177,10 +1224,14 @@ export function createHandler(
             return reply({ account: profile })
           }
           if (path !== '/api/student/attendance') throw new HttpError(403)
-          const response = await studentAttendance(db, {
-            ...student,
-            assigned_group_name: telegramCredential ? undefined : student.assigned_group_name,
-          })
+          const response = await studentAttendance(
+            db,
+            {
+              ...student,
+              assigned_group_name: telegramCredential ? undefined : student.assigned_group_name,
+            },
+            !telegramCredential,
+          )
           await db.query('COMMIT')
           return reply(response)
         }

@@ -1829,6 +1829,84 @@ parity(
         ],
       })
 
+      const peer = uuid()
+      const peerEnrollment = uuid()
+      const peerWithdrawnCourse = uuid()
+      const portalUrl = `${rust.origin}/api/student/attendance`
+      const insertPeerEvent = async (payload: object, enrollment: string | null = null) => {
+        const id = uuid()
+        await pool.query(
+          "INSERT INTO events (id,teacher_id,student_id,enrollment_id,actor,client_time,payload) VALUES ($1,$2,$3,$4,'Private peer teacher',now(),$5)",
+          [id, teacherId, peer, enrollment, payload],
+        )
+        return id
+      }
+      const peerMark = (status: 'late' | null, enrollmentId?: string) =>
+        insertPeerEvent(
+          { kind: 'attendance', studentId: peer, date, status, enrollmentId },
+          enrollmentId,
+        )
+      try {
+        await pool.query("INSERT INTO students (id,name) VALUES ($1,'Private peer learner')", [
+          peer,
+        ])
+        await pool.query(
+          'INSERT INTO course_enrollments (id,course_id,student_id) VALUES ($1,$2,$3),($4,$5,$3)',
+          [peerEnrollment, courseIds[0], peer, peerWithdrawnCourse, courseIds[2]],
+        )
+        const firstPortal = await fetch(portalUrl, { headers: student })
+        const firstTag = z.string().parse(firstPortal.headers.get('etag'))
+        const { attendance: explicit, courses: portalCourses } = neonStudentAttendanceSchema.parse(
+          await firstPortal.json(),
+        )
+        const markId = await peerMark('late', peerEnrollment)
+        await peerMark('late', peerWithdrawnCourse)
+        await peerMark('late')
+        const conditional = await fetch(portalUrl, {
+          headers: { ...student, 'if-none-match': firstTag },
+        })
+        expect(conditional.status).toBe(200)
+        expect(conditional.headers.get('etag')).not.toBe(firstTag)
+        const inferred = {
+          date,
+          status: 'absent',
+          enrollmentId: enrollmentIds[0],
+          course: 'algebra',
+          courseId: courseIds[0],
+        }
+        expect(await conditional.json()).toEqual({
+          student: {
+            studentId,
+            name: 'Synthetic learner',
+            group: 'Roster level',
+            groupName: 'Synthetic named group',
+          },
+          courses: portalCourses,
+          attendance: [...explicit, inferred],
+        })
+        const checkAttendance = async (status: 'inferred' | 'explicit') => {
+          const { attendance } = neonStudentAttendanceSchema.parse(
+            await same('/api/student/attendance', 200, { headers: student }),
+          )
+          expect(attendance).toEqual(
+            (status === 'inferred' ? [...explicit, inferred] : explicit).map(
+              ({ courseId: _courseId, ...entry }) => entry,
+            ),
+          )
+        }
+        await checkAttendance('inferred')
+        const clear = await peerMark(null, peerEnrollment)
+        await checkAttendance('explicit')
+        await insertPeerEvent({ kind: 'reversal', targetId: clear, reason: 'Undo clear' })
+        await checkAttendance('inferred')
+        await insertPeerEvent({ kind: 'reversal', targetId: markId, reason: 'Undo mark' })
+        await checkAttendance('explicit')
+      } finally {
+        await pool.query('DELETE FROM events WHERE student_id=$1', [peer])
+        await pool.query('DELETE FROM course_enrollments WHERE student_id=$1', [peer])
+        await pool.query('DELETE FROM students WHERE id=$1', [peer])
+      }
+
       await pool.query("INSERT INTO courses (id,name) VALUES ($1,'Global course fixture')", [
         globalOnlyCourseId,
       ])
@@ -3177,6 +3255,22 @@ parity(
       ).toBe(200)
       expect(await readPoints(pageQuery)).toEqual({ records: [], nextBefore: null })
 
+      const ownMark = {
+        ...event,
+        id: uuid(),
+        payload: {
+          ...event.payload,
+          studentId: points,
+          enrollmentId: pointsId,
+          date: '2026-11-21',
+        },
+      }
+      const ownMarkResponse = await post('/api/attendance/sync', {
+        accountId: user,
+        records: [{ event: ownMark, expectedEventId: null }],
+      })
+      expect(ownMarkResponse.status).toBe(200)
+      expect(await ownMarkResponse.json()).toMatchObject({ outcomes: [{ kind: 'saved' }] })
       await pool.query(
         `INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload)
          SELECT gen_random_uuid(),$1::uuid,$2::text::uuid,'Synthetic enrollment teacher',now(),
@@ -3190,13 +3284,28 @@ parity(
         { headers },
       )
       expect(focused.status).toBe(200)
-      expect(await focused.json()).toMatchObject({
-        focus: { kind: 'student' },
+      const focusedBody = await focused.json()
+      expect(focusedBody.focus).toEqual({ kind: 'student', sessionDates: { [pointsId]: [date] } })
+      expect(focusedBody).toMatchObject({
         students: expect.arrayContaining([
           expect.objectContaining({ studentId: inactive, active: false }),
         ]),
-        events: [expect.objectContaining({ id: note.id })],
+        events: [
+          expect.objectContaining({ id: note.id }),
+          expect.objectContaining({ id: ownMark.id }),
+        ],
       })
+      for (const student of [attendance, withdrawn]) {
+        const other = await fetch(
+          `${origin}/api/notebook?focusView=student&focusStudent=${student}`,
+          {
+            headers,
+          },
+        )
+        expect(other.status).toBe(200)
+        const { focus } = await other.json()
+        expect(focus).toEqual({ kind: 'student', sessionDates: {} })
+      }
     } finally {
       await rust?.close()
       await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [learners])

@@ -27,7 +27,7 @@ Administrators use MCP to make bulk changes and get quick feedback from the same
 
 ## From class to follow-up
 
-- **Attendance and QR stations.** Staff can mark students present, absent, or excused, add a tagged note, or review scans submitted from a mounted QR station. [QR attendance](docs/qr-attendance.md)
+- **Attendance and QR stations.** Staff check Present, record exceptions as Excused from a student profile, add notes or review station scans. Unchecked enrolled students count as absent on recorded course dates. [QR attendance](docs/qr-attendance.md)
 - **Follow-up and reporting.** The dashboard surfaces absences across the last six recorded sessions. Course tools keep enrollment, attendance, and practical and theory grades together for review and Excel export. [Courses and reports](docs/courses.md)
 - **Telegram.** Students can check their attendance in chat, and authorized staff can record marks and look up course information. [Telegram guide](docs/telegram.md)
 

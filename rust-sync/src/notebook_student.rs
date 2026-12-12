@@ -1,10 +1,42 @@
 use crate::access::Grant;
-use crate::ledger::{InvalidData, VISIBLE_LEDGER_EVENT, decode_event, valid_uuid};
+use crate::ledger::{InvalidData, VISIBLE_LEDGER_EVENT, date, decode_event, valid_uuid};
+use crate::public_attendance::effective_attendance_ctes;
 use futures_util::TryStreamExt;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use tokio_postgres::Transaction;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
+
+/// Dates established by classmates, keyed only by the student's saved eligible enrollments.
+pub(crate) async fn peer_session_dates(
+    tx: &Transaction<'_>,
+    student_id: &str,
+) -> Result<BTreeMap<String, Vec<String>>, tokio_postgres::Error> {
+    let ctes = effective_attendance_ctes(
+        "SELECT ce.id AS enrollment_id, ce.course_id AS id FROM course_enrollments ce
+         JOIN students s ON s.id=ce.student_id
+         WHERE ce.student_id=$1::text::uuid AND ce.active AND s.active AND s.deleted_at IS NULL",
+        "s.id <> $1::text::uuid",
+    );
+    let sql = format!(
+        "{ctes}
+         SELECT DISTINCT own.enrollment_id::text, latest.day
+         FROM latest
+         JOIN course_enrollments ce ON ce.id=latest.enrollment_id
+         JOIN course own ON own.id=ce.course_id
+         WHERE latest.status IN ('present','absent','excused','early','late')
+         ORDER BY 1, 2"
+    );
+    let mut dates: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for row in tx.query(&sql, &[&student_id]).await? {
+        let day: Option<String> = row.try_get(1)?;
+        if let Some(day) = day.filter(|value| date(value)) {
+            dates.entry(row.try_get(0)?).or_default().push(day);
+        }
+    }
+    Ok(dates)
+}
 
 /// Complete visible ledger for one student; roster and assignments come from the snapshot.
 pub(crate) async fn events(

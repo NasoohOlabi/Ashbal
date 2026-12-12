@@ -29,7 +29,7 @@ export function NotebookDashboard({
   date: string
   canAdd: boolean
   canRecord: boolean
-  onAttendance: (unmarked?: boolean) => void
+  onAttendance: () => void
   onAdd: () => void
   onStudent: (studentId: string, trigger: HTMLElement) => void
   teacherActions?: TeacherHomeContext
@@ -70,10 +70,8 @@ export function NotebookDashboard({
         b.absences - a.absences ||
         studentDisplayName(a.student).localeCompare(studentDisplayName(b.student), language),
     )
-  const marked = new Set(
-    records.filter(({ value }) => value.date === date).map(({ value }) => value.studentId),
-  ).size
-  const unmarked = students.length - marked
+  const counts = { present: 0, absent: 0, excused: 0 }
+  for (const { value } of records) if (value.date === date) counts[value.status]++
   const numberFormatter = new Intl.NumberFormat(language)
   const dateFormatter = new Intl.DateTimeFormat(ar ? 'ar' : 'en-GB', {
     weekday: 'long',
@@ -108,37 +106,25 @@ export function NotebookDashboard({
               <p>
                 {ar ? 'لا يوجد طلاب حاليون في هذا العرض.' : 'No current students in this view.'}
               </p>
+            ) : !dates.includes(date) ? (
+              <p>{ar ? 'لم يُسجَّل الحضور بعد' : 'No attendance recorded'}</p>
             ) : (
-              <>
-                <p>
-                  <span className="inline-block">
-                    {ar ? `${number(marked)} مسجل،` : `${number(marked)} marked,`}
-                  </span>{' '}
-                  <span className="inline-block">
-                    {ar ? `${number(unmarked)} غير مسجل` : `${number(unmarked)} unmarked`}
-                  </span>
-                </p>
-                {unmarked === 0 && (
-                  <p>
-                    {ar ? 'تم تسجيل حضور جميع الطلاب.' : 'Attendance is complete for this date.'}
-                  </p>
-                )}
-              </>
+              <p>
+                {ar
+                  ? `${number(counts.present)} حاضر، ${number(counts.absent)} غائب`
+                  : `${number(counts.present)} present, ${number(counts.absent)} absent`}
+                {counts.excused > 0 &&
+                  (ar ? `، ${number(counts.excused)} بعذر` : `, ${number(counts.excused)} excused`)}
+              </p>
             )}
           </div>
         </div>
         <div className="dashboard-buttons max-sm:basis-full">
           <button
             className="primary dashboard-primary min-w-0 leading-tight max-sm:flex-1"
-            onClick={() => onAttendance(canRecord && marked > 0 && unmarked > 0)}
+            onClick={onAttendance}
           >
-            {canRecord && marked > 0 && unmarked > 0
-              ? ar
-                ? `\u0645\u062a\u0627\u0628\u0639\u0629 \u0627\u0644\u062d\u0636\u0648\u0631 (${unmarked})`
-                : `Continue attendance · ${unmarked} unmarked`
-              : ar
-                ? '\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062d\u0636\u0648\u0631'
-                : 'Take attendance'}
+            {ar ? 'تسجيل الحضور' : 'Take attendance'}
           </button>
           {canAdd && (
             <button

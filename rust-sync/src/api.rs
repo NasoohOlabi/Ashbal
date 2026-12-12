@@ -643,7 +643,11 @@ async fn notebook_slice(
             let events = notebook_student::events(tx, grant, student)
                 .await
                 .map_err(Error::Other)?;
-            (events, json!({"kind":"student"}))
+            let session_dates = notebook_student::peer_session_dates(tx, student).await?;
+            (
+                events,
+                json!({"kind":"student","sessionDates":session_dates}),
+            )
         }
         Scope::Catalog => (Vec::new(), json!({"kind":"catalog"})),
         Scope::History(course, student, before) => {
@@ -767,7 +771,8 @@ async fn authorized(
             .uri
             .path_and_query()
             .map_or(path, |target| target.as_str());
-        let row = tx.query_one("SELECT md5((CASE WHEN $3 = '/api/notebook' THEN 'ashbal-private-read-v7:' WHEN $3 = '/api/admin' THEN 'ashbal-private-read-v6:' ELSE 'ashbal-private-read-v5:' END) || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
+        // The database-wide snapshot also covers changes to classmates' marks.
+        let row = tx.query_one("SELECT md5((CASE WHEN $3 = '/api/notebook' THEN 'ashbal-private-read-v8:' ELSE 'ashbal-private-read-v6:' END) || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
         let tag = format!("W/\"{}\"", row.get::<_, String>(0));
         if headers
             .get(header::IF_NONE_MATCH)
@@ -960,16 +965,21 @@ async fn authorized(
                     &[&student],
                 ).await.map_err(Error::from)
             };
-            let (mut attendance, row) = tokio::try_join!(
+            let (mut attendance, row, session_dates) = tokio::try_join!(
                 async {
                     ledger::student_attendance(&tx, student, name, group)
                         .await
                         .map_err(Error::Other)
                 },
                 group_name,
+                async {
+                    notebook_student::peer_session_dates(&tx, student)
+                        .await
+                        .map_err(Error::from)
+                },
             )?;
             attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
-            ledger::attach_student_courses(&tx, grant.id(), &mut attendance)
+            ledger::attach_student_courses(&tx, student, &mut attendance, session_dates)
                 .await
                 .map_err(Error::Other)?;
             attendance
