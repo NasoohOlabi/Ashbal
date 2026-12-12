@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { syntheticInvitation } from './inviteRecipient'
+import { expectSeparateProfileForms, syntheticInvitation } from './inviteRecipient'
 import { invitationCourses } from './inviteCourseJourney'
 import { clickAccountAction } from './profileActions'
 
@@ -24,7 +24,7 @@ test('one invitation click opens the notebook and the profile can create a passw
   browser,
   baseURL,
   isMobile,
-}) => {
+}, testInfo) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 680 })
   const invite = syntheticInvitation()
   await invite.mock(page)
@@ -57,14 +57,25 @@ test('one invitation click opens the notebook and the profile can create a passw
   }
 
   await clickAccountAction(page, 'Profile settings')
-  const create = page.getByLabel('Create password')
+  const details = await expectSeparateProfileForms(page, 'en')
+  await testInfo.attach('profile-cards-en', {
+    body: await page.screenshot({ fullPage: true, animations: 'disabled', scale: 'css' }),
+    contentType: 'image/png',
+  })
+  const create = details.getByLabel('Create password')
   await expect(create).toHaveAttribute('autocomplete', 'new-password')
   await expect(page.getByLabel('Current password')).toHaveCount(0)
   await create.fill('new-synthetic-password')
-  await page.getByRole('button', { name: 'Save details' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Details saved' })).toBeVisible()
-  await expect(page.getByLabel('Current password')).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await details.getByRole('button', { name: 'Save details' }).click()
+  await expect(details.getByRole('status')).toHaveText('Details saved.')
+  await expect(details.getByLabel('Current password')).toBeVisible()
+  await clickAccountAction(page, 'العربية')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await expectSeparateProfileForms(page, 'ar')
+  await testInfo.attach('profile-cards-ar', {
+    body: await page.screenshot({ fullPage: true, animations: 'disabled', scale: 'css' }),
+    contentType: 'image/png',
+  })
 })
 
 async function expectActionSpacing(save: Locator, signOut: Locator) {

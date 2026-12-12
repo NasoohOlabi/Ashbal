@@ -111,8 +111,10 @@ export function ProfileSettings({
   }
   const editLabel = ar ? 'تعديل الصورة' : 'Edit photo'
   const form = (
-    <section className="profile-settings panel">
+    <div className="profile-settings">
       <form
+        className="panel"
+        aria-labelledby="profile-appearance-title"
         onSubmit={async (event) => {
           event.preventDefault()
           if (busy || preparing || editorPhoto) return
@@ -133,6 +135,7 @@ export function ProfileSettings({
           }
         }}
       >
+        <h2 id="profile-appearance-title">{ar ? 'الاسم والصورة' : 'Name and photo'}</h2>
         <div className="profile-photo-row">
           <div className="profile-photo">
             {image && image !== failedImage ? (
@@ -225,7 +228,7 @@ export function ProfileSettings({
       {profile.invitation && profile.updateInvitation && (
         <InvitationProfileForm invitation={profile.invitation} update={profile.updateInvitation} />
       )}
-    </section>
+    </div>
   )
   const back = {
     label:

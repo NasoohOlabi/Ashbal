@@ -109,7 +109,8 @@ export function InvitationProfileForm({
   const [busy, setBusy] = useState(false)
   return (
     <form
-      className="space-y-3"
+      className="panel"
+      aria-labelledby="invitation-profile-title"
       method="post"
       onSubmit={async (event) => {
         event.preventDefault()
@@ -144,7 +145,7 @@ export function InvitationProfileForm({
         }
       }}
     >
-      <h2>{ar ? 'البيانات الشخصية' : 'Personal details'}</h2>
+      <h2 id="invitation-profile-title">{ar ? 'البيانات الشخصية' : 'Personal details'}</h2>
       <label>
         {ar ? 'رقم الهاتف' : 'Phone'}
         <input
