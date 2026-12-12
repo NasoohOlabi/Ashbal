@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest-runner'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { createHandler } from '../functions/notebook-service'
@@ -21,6 +21,7 @@ integration(title, { timeout: 30_000 }, async () => {
   const rosterCourseIds = Array.from({ length: 4 }, () => crypto.randomUUID())
   let migrated = false
   let migratedGroups = false
+  let migratedAccounts = false
   let addedBanColumn = false
   const exportPath = `.local/student-names-${student}.json`
   const bannedPath = `.local/student-names-banned-${student}.json`
@@ -33,11 +34,15 @@ integration(title, { timeout: 30_000 }, async () => {
     ])
       await pool.query((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''))
     migrated = true
-    await pool.query('INSERT INTO neon_auth."user" (id, name, email) VALUES ($1, $2, $3)', [
-      admin,
-      'Synthetic admin',
-      `${admin}@example.test`,
+    for (const [id, name] of [
+      [admin, 'Synthetic admin'],
+      [teacher, 'Synthetic teacher'],
     ])
+      await pool.query('INSERT INTO neon_auth."user" (id, name, email) VALUES ($1, $2, $3)', [
+        id,
+        name,
+        `${id}@example.test`,
+      ])
     await pool.query(
       "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1, $2, 'Synthetic admin', 'read_write'), ($3, $4, 'Synthetic teacher', 'read_write')",
       [admin, admin, teacher, teacher],
@@ -50,37 +55,19 @@ integration(title, { timeout: 30_000 }, async () => {
       "INSERT INTO students (id, teacher_id, name, group_name) VALUES ($1, $2, 'Legacy Full Name', 'Level A')",
       [student, teacher],
     )
-    const migration = await readFile('neon/004-student-names.sql', 'utf8')
-    await pool.query(migration)
-    await pool.query(migration)
-    for (const file of [
-      'neon/003-courses.sql',
-      'neon/005-active-enrollments.sql',
-      'neon/006-closed-courses.sql',
-      'neon/007-student-profiles-handbooks.sql',
-      'neon/008-course-grading.sql',
-      'neon/009-unassigned-students.sql',
-      'neon/009-unassigned-students.sql',
-      'neon/010-enrollment-notes.sql',
-      'neon/010-enrollment-notes.sql',
-      'neon/011-grade-decisions.sql',
-      'neon/011-grade-decisions.sql',
-      'neon/012-enrollment-teacher.sql',
-      'neon/012-enrollment-teacher.sql',
-      'neon/013-invitations.sql',
-      'neon/014-verified-phone.sql',
-      'neon/019-workspace-invalidation.sql',
-      'neon/020-grade-sync-receipts.sql',
-      'neon/021-edit-versions.sql',
-      'neon/023-compact-attendance.sql',
-      'neon/024-ledger-invalidation.sql',
-      'neon/026-groups-and-memorization.sql',
-      'neon/027-unassigned-roster-group-teachers.sql',
-      'neon/029-course-owned-groups.sql',
-      'neon/030-course-material-receipts.sql',
-    ])
-      await pool.query(await readFile(file, 'utf8'))
-    migratedGroups = true
+    // Upgrade the legacy roster through the same ordered migrations as the current API.
+    const migrations = (await readdir('neon'))
+      .filter((name) => /^\d+[-_].*\.sql$/.test(name))
+      .sort()
+    for (const file of migrations) {
+      const version = Number.parseInt(file, 10)
+      if (version <= 2) continue
+      const sql = await readFile(`neon/${file}`, 'utf8')
+      await pool.query(sql)
+      if (version === 4 || (version >= 9 && version <= 12)) await pool.query(sql)
+      if (version === 26) migratedGroups = true
+      if (version === 46) migratedAccounts = true
+    }
     const handler = createHandler(pool, async () => admin, ['https://app.example'])
     const call = (body?: unknown) =>
       handler(
@@ -107,8 +94,10 @@ integration(title, { timeout: 30_000 }, async () => {
       (await call({ ...fields, firstName: 'First', lastName: '', name: 'Other' })).status,
     ).toBe(400)
     expect((await call({ ...fields, firstName: 'x'.repeat(200), lastName: 'y' })).status).toBe(400)
+    const contact = { otherPhone: '01004', otherPhoneLabel: 'Sister' }
     expect(
-      (await call({ ...fields, firstName: '  First Middle ', lastName: ' Last  ' })).status,
+      (await call({ ...fields, firstName: '  First Middle ', lastName: ' Last  ', ...contact }))
+        .status,
     ).toBe(200)
     expect(
       (
@@ -174,7 +163,7 @@ integration(title, { timeout: 30_000 }, async () => {
     ).toBe(0)
     const backup = z
       .object({
-        version: z.literal(16),
+        version: z.literal(24),
         tables: z.array(
           z.object({
             name: z.string(),
@@ -187,7 +176,13 @@ integration(title, { timeout: 30_000 }, async () => {
       backup.tables
         .find((table) => table.name === 'public.students')
         ?.rows.find((row) => row.id === student),
-    ).toMatchObject({ first_name: 'First Middle', last_name: 'Last', teacher_id: null })
+    ).toMatchObject({
+      first_name: 'First Middle',
+      last_name: 'Last',
+      teacher_id: null,
+      other_phone: contact.otherPhone,
+      other_phone_label: contact.otherPhoneLabel,
+    })
     expect((await call({ ...fields, firstName: 'First Middle', lastName: 'Last' })).status).toBe(
       200,
     )
@@ -254,7 +249,9 @@ integration(title, { timeout: 30_000 }, async () => {
       firstName: 'Replacement Legacy Name',
       lastName: '',
       whatsapp: profile.whatsapp,
+      ...contact,
     })
+    await pool.query('SELECT ashbal_release_unused_roster_student($1, $2)', [student, teacher])
     await pool.query(
       "UPDATE app_accounts SET role = 'student', teacher_id = NULL, student_id = $2 WHERE auth_user_id = $1",
       [teacher, student],
@@ -268,6 +265,8 @@ integration(title, { timeout: 30_000 }, async () => {
       .passthrough()
       .parse(await ownResponse.json())
     expect(ownAttendance.student).not.toHaveProperty('whatsapp')
+    expect(ownAttendance.student).not.toHaveProperty('otherPhone')
+    expect(ownAttendance.student).not.toHaveProperty('otherPhoneLabel')
     expect(ownAttendance.student).not.toHaveProperty('firstName')
     expect(JSON.stringify(ownAttendance)).not.toContain(profile.whatsapp)
     expect(
@@ -426,6 +425,8 @@ integration(title, { timeout: 30_000 }, async () => {
       await pool.query('DELETE FROM app_accounts WHERE auth_user_id = ANY($1::text[])', [
         [admin, teacher],
       ])
+      if (migratedAccounts)
+        await pool.query('SELECT ashbal_release_unused_roster_student($1, $2)', [student, teacher])
       await pool.query('DELETE FROM students WHERE id = $1', [student])
       if (migratedGroups) {
         await pool.query('DELETE FROM groups WHERE teacher_id = ANY($1::uuid[])', [
@@ -433,7 +434,9 @@ integration(title, { timeout: 30_000 }, async () => {
         ])
       }
       await pool.query('DELETE FROM teachers WHERE id = ANY($1::uuid[])', [[admin, teacher]])
-      await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [admin])
+      await pool.query('DELETE FROM neon_auth."user" WHERE id = ANY($1::uuid[])', [
+        [admin, teacher],
+      ])
       if (addedBanColumn) await pool.query('ALTER TABLE neon_auth."user" DROP COLUMN banned')
     }
     await pool.end()

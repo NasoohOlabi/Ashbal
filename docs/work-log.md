@@ -4432,3 +4432,7 @@ The owner requested an expandable section for personal, father, mother and freel
 ## 2026-12-12 14:56 Asia/Damascus - Prepare the student phone deployment
 
 Integrated the teacher invitation changes from c325274, preserving both journey checks and work logs. Applied migration 047 in one transaction on private Railway PostgreSQL. A zero-row select confirmed all five columns. The temporary SSH key was removed and the current service returned healthy. This checks schema readiness only. The new web image still requires CI and exact-commit deployment verification.
+
+## 2026-12-12 15:04 Asia/Damascus - Upgrade the student name test database
+
+PR #182 Core checks failed because the student name fixture stopped at migration 030. Reproduced the missing personal_phone column on PostgreSQL 17. The test now discovers ordered application migrations, retains legacy replay checks, accounts for provisioned identities and checks the custom contact in version 24 backups, older writes and student privacy. The integration test passed on fresh and reused disposable databases. Cleanup left no test students, teachers, grants or Auth users. No production code or data changed in this fix.
