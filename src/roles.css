@@ -276,6 +276,10 @@
   pointer-events: none;
 }
 
+.course-save-status > span {
+  background: var(--dark-active, #625d30);
+}
+
 @media (max-width: 700px) {
   .course-save-status {
     inset-block-end: calc(5rem + env(safe-area-inset-bottom));

@@ -4556,3 +4556,9 @@ Teachers asked to see the selected course and reach students waiting to recite. 
 The owner requested incremental checks, a Bun upgrade and gradual removal of tsx where compatible. Pinned Bun 1.4.5 in development, CI and both frontend build environments. Enabled incremental TypeScript 7.0.2 for both projects and moved the artifact checker and offline agent lab to Bun. Matched better-call to Better Auth's exact 1.4.5 dependency after a clean install produced two incompatible plugin registries. Documented recovery for stale nested dependencies and the Bun 1.5 comparison.
 
 A fresh frozen install and bun run verify:release passed on Windows with Bun 1.4.5 and Node 24. Unit tests passed 213 with 20 skipped, browser tests passed 556 with 10 skipped and offline tests passed 171 with 5 skipped. The agent lab passed all 53 cases and a synthetic credential failed the artifact scan as expected. Each cached project caught a deliberate type error and passed after correction. Two unchanged TypeScript checks took 279 and 263 ms. Bun 1.4.5 accepted -i but still checked all 421 files, so TypeScript remains required. These local checks exclude live providers, CI image validation and deployment.
+
+## 2026-12-12 21:19 Asia/Damascus - Match the course save toast to the workspace
+
+The owner reported a teal save toast on the Arabic course student list. Course saves and grade sync confirmations now share an olive background in light appearance and use the existing dark appearance colour.
+
+`bun run verify` passed with 213 tests and 20 environment-dependent skips. Six focused browser cases, all 54 Android landscape cases and the offline coverage audit passed. Synthetic screenshots in `.artifacts/verification/toast-colour` show the toast on desktop, phone portrait and 800 × 360 landscape. The browser cases exercise synthetic saves. Railway rollout and the deployed asset check follow CI.
