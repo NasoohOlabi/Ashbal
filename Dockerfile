@@ -1,6 +1,6 @@
 FROM node:24-bookworm AS frontend-toolchain
 WORKDIR /app
-COPY --from=oven/bun:1.3.0 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
 
 FROM frontend-toolchain AS build
 COPY package.json bun.lock ./

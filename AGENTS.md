@@ -10,7 +10,7 @@ Teacher access and student profile fields are documented in `docs/assigned-roste
 
 For role approval, roster import or access withdrawal, follow the private-input CLI in `docs/railway-setup.md`.
 
-Use PowerShell and Bun 1.3.0 for dependencies and tooling commands. Keep Node.js 24 available for development tools that require it. No worktrees without asking. Keep responses concise. This file is the canonical instruction source for every agent; host-specific instruction files only point here.
+Use PowerShell and Bun 1.4.5 for dependencies and tooling commands. Keep Node.js 24 available for development tools that require it. No worktrees without asking. Keep responses concise. This file is the canonical instruction source for every agent; host-specific instruction files only point here.
 
 ## Agent routing
 

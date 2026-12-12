@@ -4544,3 +4544,9 @@ The release Rust binary passed all nine parity and sync checks and seven native 
 ## 2026-12-12 17:45 Asia/Damascus - Integrate PWA guidance into PR #188
 
 Merged main at `1c2e400` to resolve the shared work log conflict. Preserved entries from both branches and checked that the PWA documentation and agent instructions match main. No runtime or navigation changes were needed. The push gate checks the combined tree.
+
+## 2026-12-12 20:20 Asia/Damascus - Speed up repeated TypeScript checks and upgrade Bun
+
+The owner requested incremental checks, a Bun upgrade and gradual removal of tsx where compatible. Pinned Bun 1.4.5 in development, CI and both frontend build environments. Enabled incremental TypeScript 7.0.2 for both projects and moved the artifact checker and offline agent lab to Bun. Matched better-call to Better Auth's exact 1.4.5 dependency after a clean install produced two incompatible plugin registries. Documented recovery for stale nested dependencies and the Bun 1.5 comparison.
+
+A fresh frozen install and bun run verify:release passed on Windows with Bun 1.4.5 and Node 24. Unit tests passed 213 with 20 skipped, browser tests passed 556 with 10 skipped and offline tests passed 171 with 5 skipped. The agent lab passed all 53 cases and a synthetic credential failed the artifact scan as expected. Each cached project caught a deliberate type error and passed after correction. Two unchanged TypeScript checks took 279 and 263 ms. Bun 1.4.5 accepted -i but still checked all 421 files, so TypeScript remains required. These local checks exclude live providers, CI image validation and deployment.

@@ -1,6 +1,6 @@
 # Contributing
 
-Start with [AGENTS.md](AGENTS.md) and the [task list](docs/implementation-plan.md). Use PowerShell and Bun 1.3.0 for dependencies and tooling commands. Keep Node.js 24 available for development tools. CI installs from `bun.lock`.
+Start with [AGENTS.md](AGENTS.md) and the [task list](docs/implementation-plan.md). Use PowerShell and Bun 1.4.5 for dependencies and tooling commands. Keep Node.js 24 available for development tools. CI installs from `bun.lock`.
 
 ```powershell
 bun install --frozen-lockfile
@@ -12,6 +12,12 @@ bun run verify:release
 `bun install` enables Husky hooks. The secret scanner bootstrap downloads pinned Gitleaks 8.30.1 and checks its release SHA-256. Pre-commit formats staged files, scans staged changes, typechecks, tests and lints. Pre-push verifies the build and scans all local Git history. Missing scanners fail closed. CI also runs Ruff formatting, Python lint, the workbook preparation tests and all database integration suites on disposable PostgreSQL databases. The lint gate covers repository JavaScript and TypeScript and fails on warnings and obsolete suppressions. CI independently repeats checks; local hooks are convenience gates, not a security boundary. Keep the `source-map-js` override until its parents resolve a patched version without it.
 
 GitHub Actions runs the core checks, the production web image, native web and ledger checks, and three Playwright shards in parallel on standard Linux runners. `Verify` requires all six jobs to pass on PRs and on `main`. Each shard uploads its own HTML report and keeps failure traces. Run `bun run verify:ui --shard=1/3` to reproduce an individual shard locally, or omit `--shard` for the full browser suite.
+
+`bun run typecheck` uses TypeScript project build mode. The application and tooling projects keep incremental build information in `node_modules/.tmp/`, so repeat runs can reuse it. Before adopting Bun 1.5's `bun check -i`, use the [type-check benchmark](scripts/performance/README.md#benchmark-a-type-checker) to compare timing and diagnostic coverage.
+
+Keep the `better-call` override aligned with the exact version required by `better-auth`. A second version can cause Bun to install separate copies of `@better-auth/core` with incompatible plugin types. Recheck a clean frozen install and both TypeScript projects when upgrading Better Auth.
+
+If you installed the previous lockfile with Bun 1.4.5 and see plugin type errors in `server/index.ts`, check for stale copies under `node_modules/better-auth/node_modules`. Move that nested directory aside, rerun `bun install --frozen-lockfile`, then run `bun run typecheck --force`.
 
 The native job runs `cargo test --locked --manifest-path rust-sync/Cargo.toml` with `TEST_RAILWAY_DATABASE_URL` pointed at a migrated disposable PostgreSQL 17 database. Set `TEST_SESSION_OUTAGE_DATABASE_URL` to a separate migrated database for the test that locks the session table. The job also runs the shared Rust tests against the web lockfile and `psql -X -v ON_ERROR_STOP=1 -f tests/compact-attendance.sql` against an empty database for migration and rollback from legacy storage. The production web-image job checks grade writes independently on cloned databases. Its test role needs permission to create and drop disposable databases.
 
