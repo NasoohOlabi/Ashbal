@@ -19,15 +19,28 @@ impl Credential {
 
 pub(crate) struct GrantPrefix(String);
 
+fn matches_secret(supplied: &[u8], expected: Option<&str>) -> bool {
+    #[allow(deprecated)]
+    expected.is_some_and(|expected| {
+        !expected.is_empty()
+            && ring::constant_time::verify_slices_are_equal(supplied, expected.as_bytes()).is_ok()
+    })
+}
+
+pub(crate) fn worker_proof(headers: &HeaderMap, secret: Option<&str>) -> bool {
+    let mut supplied = headers.get_all("x-telegram-worker-secret").iter();
+    supplied
+        .next()
+        .is_some_and(|value| matches_secret(value.as_bytes(), secret))
+        && supplied.next().is_none()
+}
+
 pub(crate) fn grant_prefix(headers: &HeaderMap, secret: Option<&str>) -> Option<GrantPrefix> {
     let authorizations = headers.get_all(header::AUTHORIZATION);
     let mut authorizations = authorizations.iter();
     let supplied = authorizations.next()?.as_bytes();
-    let expected = format!("Bearer {}", secret.unwrap_or_default());
-    #[allow(deprecated)]
-    if secret.is_none_or(str::is_empty)
-        || authorizations.next().is_some()
-        || ring::constant_time::verify_slices_are_equal(supplied, expected.as_bytes()).is_err()
+    if authorizations.next().is_some()
+        || !matches_secret(supplied.strip_prefix(b"Bearer ")?, secret)
     {
         return None;
     }

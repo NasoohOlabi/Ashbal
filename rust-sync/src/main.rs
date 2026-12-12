@@ -269,13 +269,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         secret.clone(),
         origin.starts_with("https://"),
     );
+    let tg_secret = telegram_secret.map(Arc::<str>::from);
     let public_mcp = {
         let pool = pool.clone();
         let origin = origin.clone();
         let secret = secret.clone();
+        let worker_secret = tg_secret.clone();
         move |request: Request| {
             let (pool, origin, secret) = (pool.clone(), origin.clone(), secret.clone());
-            async move { mcp_http::public(&pool, &origin, Some(&secret), request).await }
+            let worker_secret = worker_secret.clone();
+            async move {
+                mcp_http::public(
+                    &pool,
+                    &origin,
+                    Some(&secret),
+                    worker_secret.as_deref(),
+                    request,
+                )
+                .await
+            }
         }
     };
     let page = move |request: Request| {
@@ -306,7 +318,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let tg_pool = pool.clone();
     let tg_origin = origin.clone();
-    let tg_secret = telegram_secret.map(Arc::<str>::from);
     app = app.route(
         "/api/telegram/teacher-mcp",
         any(move |request: Request| {

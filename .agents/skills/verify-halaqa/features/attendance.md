@@ -72,7 +72,11 @@ Keep a legacy raw mark in projection/API tests, reverse a newer mark to reveal i
 
 ## Telegram attendance
 
-Run `cargo test --locked --manifest-path rust-telegram/Cargo.toml` to drive the synthetic Telegram updates. Start from **Take attendance** and from a typed name. Check that the course picker opens even for one eligible course and that selecting it writes nothing. Tap a matching student and check the recorded enrollment and date. Type the next name, change courses, and verify that results and marks follow the currently selected course. Check the Absent, Excused, Clear and Cancel buttons on the Present receipt.
+Run `cargo test --locked --manifest-path rust-telegram/Cargo.toml` to drive synthetic Telegram updates. As a Teacher, check the course above the buttons in English and Arabic. One eligible course opens directly. With multiple courses, select one, return home and check that it stays selected. Start from **Take attendance** and from a typed name. Choosing a course must write nothing. Tap a match and check the enrollment and date. Type the next name, change courses and verify that results and marks follow the selected course. Check Absent, Excused, Clear and Cancel on the Present receipt.
+
+Open **Record memorization** before taking attendance and check the full eligible list. Mark two students present and one absent. Save pages for one present student. Check that the waiting student comes first and the recorded student has a check mark. Search for absent, excused and unmarked students, then use **Show all**. Neither path should include a student outside the permitted course roster. With no present students but an absence recorded, check that search and **Show all** remain available.
+
+Enter `٥٩٦-٥٩٧`, check the student, course and points for two pages, then cancel and verify no write. Repeat and confirm, check the next student list and retry an overlapping range. Check that yesterday's pages and other courses do not mark a student as recorded today. Native Telegram rendering and delivery require a separate synthetic chat on a Telegram client.
 
 ## QR attendance
 

@@ -16,6 +16,7 @@ pub(crate) struct Access {
     pub can_read: bool,
     pub can_write: bool,
     pub ready: bool,
+    pub teacher_workflow: bool,
     pub invitation: bool,
     pub user_id: String,
     pub name: String,
@@ -95,6 +96,15 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("get_notebook", "/api/notebook"),
             ("get_attendance_summary", "/api/notebook"),
         ]);
+        if access.role == Role::Teacher && access.teacher_workflow {
+            result.push((
+                "get_teacher_memorization",
+                crate::memorization::TELEGRAM_STATUS,
+            ));
+            if access.write_scope && access.can_write {
+                result.push(("record_teacher_memorization", crate::memorization::RECORD));
+            }
+        }
     }
     if access.write_scope && access.can_write {
         result.extend([
@@ -293,6 +303,22 @@ pub(crate) fn operation(
         .ok_or(())?;
     if !arguments.is_object() {
         return Err(());
+    }
+    if matches!(
+        path,
+        crate::memorization::TELEGRAM_STATUS | crate::memorization::RECORD
+    ) {
+        return Ok(Operation {
+            path,
+            method: if path == crate::memorization::TELEGRAM_STATUS {
+                "GET"
+            } else {
+                "POST"
+            },
+            body: Some(arguments.clone()),
+            edit: None,
+            response: ResponseMapping::Direct,
+        });
     }
     if let Some(operation) = student_flag_operation(name, arguments)? {
         return Ok(operation);
@@ -788,9 +814,40 @@ mod tests {
             can_read: true,
             can_write: true,
             ready: true,
+            teacher_workflow: false,
             invitation: false,
             user_id: "user-1".into(),
             name: "Teacher".into(),
+        }
+    }
+
+    #[test]
+    fn teacher_memorization_tools_require_worker_proof_role_and_scopes() {
+        let names = |access: &Access| {
+            discovery(access, 2026)
+                .into_iter()
+                .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+                .filter(|name| name.ends_with("_teacher_memorization"))
+                .collect::<Vec<_>>()
+        };
+        let mut teacher = access(Role::Teacher, true, true);
+        assert!(names(&teacher).is_empty());
+        teacher.teacher_workflow = true;
+        assert_eq!(
+            names(&teacher),
+            ["get_teacher_memorization", "record_teacher_memorization"]
+        );
+        teacher.write_scope = false;
+        assert_eq!(names(&teacher), ["get_teacher_memorization"]);
+        assert!(operation(&teacher, "record_teacher_memorization", &json!({}), 2026).is_err());
+        teacher.read_scope = false;
+        teacher.write_scope = true;
+        assert!(names(&teacher).is_empty());
+        for role in [Role::Administrator, Role::Student] {
+            let mut other = access(role, true, true);
+            other.teacher_workflow = true;
+            assert!(names(&other).is_empty());
+            assert!(operation(&other, "get_teacher_memorization", &json!({}), 2026).is_err());
         }
     }
 

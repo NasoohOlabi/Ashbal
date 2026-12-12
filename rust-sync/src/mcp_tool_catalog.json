@@ -1,4 +1,34 @@
 {
+  "get_teacher_memorization": {
+    "name": "get_teacher_memorization",
+    "description": "Get the day's recorded memorization status for a teacher's assigned students in an open course.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "format": "uuid" },
+        "date": { "type": "string", "format": "date" }
+      },
+      "required": ["courseId", "date"],
+      "additionalProperties": false
+    }
+  },
+  "record_teacher_memorization": {
+    "name": "record_teacher_memorization",
+    "description": "Record an inclusive range of Madani mushaf pages for an assigned student with course credit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "studentId": { "type": "string", "format": "uuid" },
+        "enrollmentId": { "type": "string", "format": "uuid" },
+        "memorizedOn": { "type": "string", "format": "date" },
+        "fromPage": { "type": "integer", "minimum": 1, "maximum": 604 },
+        "toPage": { "type": "integer", "minimum": 1, "maximum": 604 }
+      },
+      "required": ["id", "studentId", "enrollmentId", "memorizedOn", "fromPage", "toPage"],
+      "additionalProperties": false
+    }
+  },
   "open_invitation_profile": {
     "name": "open_invitation_profile",
     "description": "Open your private profile in the browser to change invitation details or password.",

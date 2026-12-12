@@ -115,7 +115,7 @@ async fn auth_outage_preserves_browser_and_mcp_sessions_and_allows_exact_write_r
         post({
             let pool = pool.clone();
             let origin = origin.clone();
-            move |request| async move { mcp_http::public(&pool, &origin, None, request).await }
+            move |request| async move { mcp_http::public(&pool, &origin, None, None, request).await }
         }),
     );
     let cookie = auth_get_session::signed_cookie("session_token", user, SECRET, false, false);
