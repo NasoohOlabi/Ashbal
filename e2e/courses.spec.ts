@@ -1743,9 +1743,20 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: py }] })
     await expect(overlay).toBeVisible()
   }
+  // Edge scrolling can continue after the header first becomes visible.
+  let previousY = offscreen.y
   await expect
-    .poll(async () => (await target.boundingBox())?.y, { timeout: 6000 })
-    .toBeLessThan(735)
+    .poll(
+      async () => {
+        const current = await target.boundingBox()
+        if (!current) return false
+        const settled = current.y === previousY && current.y < 735
+        previousY = current.y
+        return settled
+      },
+      { timeout: 6000, intervals: [100] },
+    )
+    .toBe(true)
   const box = await target.boundingBox()
   if (!box) throw new Error('Missing scrolled drop target')
   await touch.send('Input.dispatchTouchEvent', {

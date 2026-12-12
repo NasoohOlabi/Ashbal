@@ -4568,3 +4568,7 @@ Integrated main at `c6a722f`, retaining the Telegram additions. Rechecked the co
 ## 2026-12-12 21:15 Asia/Damascus - Correct the student backup check for PR 193
 
 Core checks failed because the student names integration test still expected backup format 25. Updated its assertion to format 26, which includes course group assignments. The export, comparison and student name checks passed on disposable PostgreSQL 17 with Bun 1.4.5 and Node 24. Hosted CI and production deployment remain pending.
+
+## 2026-12-12 21:20 Asia/Damascus - Stabilize the phone drag check for PR 193
+
+Browser shard 2 saw the destination highlight but no count change on release. The test now waits for the header position to settle after edge scrolling before aiming the final touch. It still checks the exact assignment and member count. Updated J25. All ten emulated phone repetitions passed in drag-193a. Verify reported the browser and earlier Core failures together. Hosted checks and physical touch remain unverified.
