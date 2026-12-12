@@ -46,6 +46,9 @@ const DUPLICATE_STUDENT_NAMES: &str = "LEFT JOIN (
 ) duplicates ON duplicates.id=s.id";
 const NOTEBOOK_DELETED_FIELD: &str =
     "CASE WHEN s.deleted_at IS NOT NULL THEN '{\"deleted\":true}'::jsonb ELSE '{}'::jsonb END";
+const CONTACT_FIELDS: &str = " || jsonb_strip_nulls(jsonb_build_object(
+    'personalPhone',s.personal_phone,'fatherPhone',s.father_phone,'motherPhone',s.mother_phone,
+    'otherPhone',s.other_phone,'otherPhoneLabel',s.other_phone_label))";
 
 fn student_name_projection(all_students: bool) -> (String, &'static str) {
     // The existing qualifier decides which peers count. The prefilter only
@@ -225,8 +228,13 @@ fn snapshot_queries(
     } else {
         ""
     };
+    let contact_fields = if grant.has_browser_scope() {
+        CONTACT_FIELDS
+    } else {
+        ""
+    };
     let students = format!(
-        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || {NOTEBOOK_DELETED_FIELD}{father_name_field} FROM students s {name_join} WHERE {scope} ORDER BY s.name,s.id{}",
+        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || {NOTEBOOK_DELETED_FIELD}{father_name_field}{contact_fields} FROM students s {name_join} WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
     // The full response serializes the packed event directly from its ledger columns.
@@ -303,7 +311,10 @@ fn snapshot_queries(
     ]
 }
 
-pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
+pub(crate) async fn admin_board(
+    tx: &Transaction<'_>,
+    include_contacts: bool,
+) -> Result<Value, Error> {
     // The workbook seeder reserves this teacher row for events with no recorded instructor.
     let workbook_import_author = "f496b5a5-6fd8-4c21-8c1b-7301e27b6f79";
     let mut accounts = tx.query(
@@ -354,13 +365,14 @@ pub(crate) async fn admin_board(tx: &Transaction<'_>) -> Result<Value, Error> {
         .map(object)
         .collect::<Vec<_>>();
     let (name_fields, name_join) = student_name_projection(true);
+    let contact_fields = if include_contacts { CONTACT_FIELDS } else { "" };
     let mut students = tx.query(&format!("SELECT jsonb_build_object('studentId',s.id::text,
         'authUserId',u.id::text,'role',a.role,'rosterProvisioned',COALESCE(a.roster_provisioned,false),
         'revision',COALESCE(s.edit_xid,0)::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),
         'lastName',COALESCE(s.last_name,''),'group',s.group_name,
         'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),
         'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year)
-        || {name_fields} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name))
+        || {name_fields} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name)){contact_fields}
         FROM students s LEFT JOIN app_accounts a ON a.student_id=s.id
         LEFT JOIN neon_auth.\"user\" u ON u.id::text=a.auth_user_id {name_join}
         WHERE s.deleted_at IS NULL ORDER BY s.name,s.id"), &[]).await?.iter().map(object).collect::<Vec<_>>();

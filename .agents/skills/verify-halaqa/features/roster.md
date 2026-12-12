@@ -2,6 +2,8 @@
 
 ## Sub-features
 
+In **Add student**, expand **Additional phone numbers**. Fill personal, father, mother and other numbers with a custom label. Collapse, save and reopen the record. Change one number, clear Other and verify its label clears while WhatsApp and the other numbers remain. Check English and Arabic on desktop, 320px and 800 × 360 in `e2e/roster-crud.spec.ts` and `e2e/mobile-landscape.spec.ts`. In `e2e/offline-attendance.spec.ts`, check the teacher saves a labelled phone offline, reopens it after reload, and syncs it through a conflict on unrelated fields.
+
 Administrators manage assignments in Settings. Teachers open their assigned roster by default and can widen **Student scope**.
 
 Open **Settings → Teachers** in English and Arabic on desktop and at 320px. Verify a teacher with approved access shows their group and an imported instructor with no group still appears with no active access. Reload the Teachers URL to check it stays selected. Check that the list remains readable without horizontal scrolling.

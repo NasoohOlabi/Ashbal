@@ -34,6 +34,8 @@ import {
   enrollmentMaterialsSchema,
   enrollmentGradesSchema,
   gradeDecisionInputSchema,
+  studentContactPhoneFields,
+  studentContactPhoneSchema,
   studentProfileVersionSchema,
   teacherStudentUpdateSchema,
   gradeDecisionSchema,
@@ -81,6 +83,26 @@ const eventRow = z.object({
   received_at: z.date(),
   payload: z.unknown(),
 })
+const studentContactPhoneColumns = {
+  personalPhone: 'personal_phone',
+  fatherPhone: 'father_phone',
+  motherPhone: 'mother_phone',
+  otherPhone: 'other_phone',
+  otherPhoneLabel: 'other_phone_label',
+}
+const phoneColumns = studentContactPhoneFields.map((field) => studentContactPhoneColumns[field])
+const selectStudentContactPhones = (prefix = '') =>
+  studentContactPhoneFields
+    .map((field) => `${prefix}${studentContactPhoneColumns[field]} AS "${field}"`)
+    .join(', ')
+
+function populatedContactPhones(student: z.infer<typeof studentContactPhoneSchema>) {
+  return Object.fromEntries(
+    studentContactPhoneFields.flatMap((field) =>
+      student[field] == null ? [] : [[field, student[field]]],
+    ),
+  )
+}
 // Memorization has its own projection. Contact retry receipts are also internal.
 const visibleLedgerEvent = `(e.payload->>'kind' = 'contact_receipt'
   AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint')
@@ -156,12 +178,13 @@ async function snapshot(
         whatsapp: z.string().nullable().optional(),
         location: z.string().nullable().optional(),
         birth_year: z.number().int().nullable().optional(),
+        ...studentContactPhoneSchema.shape,
       }),
     )
     .parse(
       (
         await db.query(
-          `SELECT s.id, s.name, s.group_name, s.active, s.first_name, s.last_name, s.whatsapp, s.location, s.birth_year, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE ${scope} ORDER BY s.name, s.id FOR SHARE`,
+          `SELECT s.id, s.name, s.group_name, s.active, s.first_name, s.last_name, s.whatsapp, s.location, s.birth_year, ${selectStudentContactPhones('s.')}, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE ${scope} ORDER BY s.name, s.id FOR SHARE`,
           values,
         )
       ).rows,
@@ -178,6 +201,7 @@ async function snapshot(
       whatsapp: s.whatsapp ?? null,
       location: s.location ?? null,
       birthYear: s.birth_year ?? null,
+      ...populatedContactPhones(s),
     }))
   const events = z
     .array(eventRow)
@@ -266,10 +290,14 @@ async function adminBoard(db: PoolClient) {
   ).rows
   const students = (
     await db.query(
-      'SELECT id AS "studentId", COALESCE(edit_xid,0)::text AS revision, name, COALESCE(first_name, name) AS "firstName", COALESCE(last_name, \'\') AS "lastName", group_name AS "group", COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id), \'\') AS "groupName", active, teacher_id AS "teacherId", whatsapp, location, birth_year AS "birthYear" FROM students ORDER BY name, id',
+      `SELECT id AS "studentId", COALESCE(edit_xid,0)::text AS revision, name, COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName", group_name AS "group", COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id), '') AS "groupName", active, teacher_id AS "teacherId", whatsapp, location, birth_year AS "birthYear", ${selectStudentContactPhones()} FROM students ORDER BY name, id`,
     )
   ).rows
-  return neonAdminBoardSchema.parse({ accounts, teachers, students })
+  const board = neonAdminBoardSchema.parse({ accounts, teachers, students })
+  for (const student of board.students)
+    for (const field of studentContactPhoneFields)
+      if (student[field] === null) delete student[field]
+  return board
 }
 
 function generateTemporaryPassword() {
@@ -711,13 +739,20 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
       if (!teacher.rows.length) throw new HttpError(400)
     }
     await db.query(
-      `INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, ${phoneColumns.join(', ')})
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, ${phoneColumns.map((_, index) => `$${14 + index}`).join(', ')})
       ON CONFLICT (id) DO UPDATE SET teacher_id = EXCLUDED.teacher_id, name = EXCLUDED.name, active = EXCLUDED.active,
         first_name = CASE WHEN EXCLUDED.first_name IS NULL AND students.name = EXCLUDED.name THEN students.first_name ELSE EXCLUDED.first_name END,
         last_name = CASE WHEN EXCLUDED.first_name IS NULL AND students.name = EXCLUDED.name THEN students.last_name ELSE EXCLUDED.last_name END,
         whatsapp = CASE WHEN $11 THEN EXCLUDED.whatsapp ELSE students.whatsapp END,
         location = CASE WHEN $12 THEN EXCLUDED.location ELSE students.location END,
-        birth_year = CASE WHEN $13 THEN EXCLUDED.birth_year ELSE students.birth_year END`,
+        birth_year = CASE WHEN $13 THEN EXCLUDED.birth_year ELSE students.birth_year END,
+        ${phoneColumns
+          .map(
+            (column, index) =>
+              `${column} = CASE WHEN $${14 + phoneColumns.length + index} THEN EXCLUDED.${column} ELSE students.${column} END`,
+          )
+          .join(', ')}`,
       [
         student.studentId,
         student.teacherId,
@@ -732,6 +767,8 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
         student.whatsapp !== undefined,
         student.location !== undefined,
         student.birthYear !== undefined,
+        ...studentContactPhoneFields.map((field) => student[field] ?? null),
+        ...studentContactPhoneFields.map((field) => student[field] !== undefined),
       ],
     )
     if (combined) {
@@ -1202,7 +1239,7 @@ export function createHandler(
           if (!teacher.canWrite) throw new HttpError(403)
           const student = teacherStudentUpdateSchema.parse(await readBody(request))
           const current = await db.query(
-            `SELECT COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName", group_name AS "group", whatsapp, location, birth_year AS "birthYear" FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE`,
+            `SELECT COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName", group_name AS "group", whatsapp, location, birth_year AS "birthYear", ${selectStudentContactPhones()} FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE`,
             [student.studentId, teacher.role === 'administrator', teacher.id],
           )
           if (!current.rows.length) throw new HttpError(403)
@@ -1210,11 +1247,18 @@ export function createHandler(
           if (
             studentProfileVersionSchema
               .keyof()
-              .options.some((field) => currentStudent[field] !== student.expected[field])
+              .options.some(
+                (field) =>
+                  student.expected[field] !== undefined &&
+                  (currentStudent[field] ?? null) !== student.expected[field],
+              )
           )
             throw new HttpError(409)
+          const updatedPhones = studentContactPhoneFields.filter(
+            (field) => student[field] !== undefined,
+          )
           const result = await db.query(
-            `UPDATE students SET first_name = $2, last_name = $3, name = $4, whatsapp = $5, location = $6, birth_year = $7
+            `UPDATE students SET first_name = $2, last_name = $3, name = $4, whatsapp = $5, location = $6, birth_year = $7${updatedPhones.map((field, index) => `, ${studentContactPhoneColumns[field]} = $${10 + index}`).join('')}
              WHERE id = $1 AND active AND ($8::boolean OR teacher_id = $9)`,
             [
               student.studentId,
@@ -1226,6 +1270,7 @@ export function createHandler(
               student.birthYear,
               teacher.role === 'administrator',
               teacher.id,
+              ...updatedPhones.map((field) => student[field]),
             ],
           )
           if (!result.rowCount) throw new HttpError(403)
@@ -1361,7 +1406,7 @@ export function createHandler(
           const { rows } = await db.query(
             operation.kind === 'profile-v1'
               ? `SELECT COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName",
-                 whatsapp, location, birth_year AS "birthYear"
+                 whatsapp, location, birth_year AS "birthYear", ${selectStudentContactPhones()}
                FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE`
               : 'SELECT whatsapp FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE',
             [studentId, teacher.role === 'administrator', teacher.id],
@@ -1375,7 +1420,7 @@ export function createHandler(
           const currentProfile =
             operation.kind === 'profile-v1'
               ? editableProfileSchema.parse(
-                  Object.fromEntries(profileFields.map((field) => [field, rows[0][field]])),
+                  Object.fromEntries(profileFields.map((field) => [field, rows[0][field] ?? null])),
                 )
               : null
           const clientTime =
@@ -1437,6 +1482,7 @@ export function createHandler(
                 whatsapp: 'whatsapp',
                 location: 'location',
                 birthYear: 'birth_year',
+                ...studentContactPhoneColumns,
               }
               const updates = changed.map((field, index) => `${columns[field]} = $${index + 2}`)
               const values = changed.map((field) => nextProfile[field])

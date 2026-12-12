@@ -328,14 +328,16 @@ async fn execute(
                 .await
                 .map_err(Error::Other)?
         }
-        ("GET", "/api/admin") if admin => {
-            staff_reads::admin_board(&tx).await.map_err(Error::Other)?
-        }
+        ("GET", "/api/admin") if admin => staff_reads::admin_board(&tx, false)
+            .await
+            .map_err(Error::Other)?,
         ("GET", "/mcp/course-workflow" | "/mcp/course-report") if admin => {
             let snapshot = staff_reads::snapshot(&tx, &grant, true)
                 .await
                 .map_err(Error::Other)?;
-            let board = staff_reads::admin_board(&tx).await.map_err(Error::Other)?;
+            let board = staff_reads::admin_board(&tx, false)
+                .await
+                .map_err(Error::Other)?;
             json!({"notebook":snapshot,"admin":board})
         }
         ("POST", "/api/student/update") if staff && grant.can_write() => {
@@ -362,7 +364,7 @@ async fn execute(
             .await?
         }
         ("POST", "/api/admin/students" | "/api/admin/students/enroll") if admin => {
-            roster_admin::apply(&tx, path, input()?.clone(), false).await?
+            roster_admin::apply(&tx, &grant, path, input()?.clone(), false).await?
         }
         ("POST", "/api/admin/enrollments/decision" | "/api/admin/courses/status") if admin => {
             catalog_legacy::apply(&tx, path, subject, input()?.clone()).await?

@@ -75,6 +75,7 @@ async fn roster_accounts_keep_their_login_and_profiles_across_role_changes() {
 
     let write = |path, body| post(&app, path, Some((admin, admin)), body);
     let contact = "+12025550129";
+    let family_contact = "+12025550127";
     let login = "+12025550128";
     let board_phone = |phone| json!({"action":"login-phone", "phone":phone});
     let telegram = |body| post(&app, "/api/telegram/student", None, body);
@@ -89,11 +90,18 @@ async fn roster_accounts_keep_their_login_and_profiles_across_role_changes() {
         json!({
             "studentId":student, "teacherId":null, "group":"", "active":true,
             "firstName":"Roster test", "lastName":student, "whatsapp":contact,
+            "otherPhone":family_contact, "otherPhoneLabel":" Sister ",
         }),
     )
     .await)
     .await;
     let student_row = row(&board, "students", "studentId", student);
+    assert_eq!(student_row["otherPhone"], family_contact);
+    assert_eq!(student_row["otherPhoneLabel"], "Sister");
+    assert_eq!(
+        telegram(board_phone(family_contact)).await.status(),
+        StatusCode::FORBIDDEN
+    );
     let user = student_row["authUserId"].as_str().unwrap();
     let teacher_row = row(&board, "teacherDirectory", "teacherId", teacher);
     let teacher_user = teacher_row["authUserId"].as_str().unwrap();

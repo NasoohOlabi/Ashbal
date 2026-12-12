@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { z } from 'zod'
 import type { RosterGroup } from '../src/rosterGroupCatalog'
 import { verifyStudentTrash } from './studentTrashJourney'
+import { verifyStudentContacts } from './studentContactJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const groupId = '40000000-0000-4000-8000-000000000018'
@@ -16,6 +17,11 @@ const teacherEdit = idSchema.extend({
 })
 
 for (const language of ['en', 'ar'] as const) {
+  test(`additional student phones on create and edit (${language})`, async ({ page }, testInfo) => {
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+    await verifyStudentContacts(page, testInfo, language)
+  })
+
   test(`students require approval to delete or purge and can be restored (${language})`, async ({
     page,
   }, testInfo) => {
