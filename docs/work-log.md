@@ -4564,3 +4564,7 @@ The owner requested named groups in Manage students, active courses and group ed
 The release gate passed on the feature checkout with 562 browser passes and 10 skips, 171 offline passes and five skips. The focused English and Arabic run passed 29 checks with one device-specific skip. PostgreSQL backup round-trip, nine release-binary parity and sync checks and the Docker smoke profile passed. The audit now selects a teacher at manual points entry. The slow-network journey waits for the classmate mark acknowledgement before reloading. See synthetic evidence under `course-group-189d` and `course-groups-189d`.
 
 Integrated main at `c6a722f`, retaining the Telegram additions. Rechecked the combined tree with Bun 1.3.0 as requested and Node 24. Verification passed with 213 tests and 20 skips, and all 73 Rust tests passed against disposable PostgreSQL 17. CI uses the new Bun 1.4.5 pin. Physical devices, production migration and live deployment remain outside this local evidence.
+
+## 2026-12-12 21:15 Asia/Damascus - Correct the student backup check for PR 193
+
+Core checks failed because the student names integration test still expected backup format 25. Updated its assertion to format 26, which includes course group assignments. The export, comparison and student name checks passed on disposable PostgreSQL 17 with Bun 1.4.5 and Node 24. Hosted CI and production deployment remain pending.
