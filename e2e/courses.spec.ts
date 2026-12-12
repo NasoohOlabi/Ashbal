@@ -183,7 +183,7 @@ async function setupCourses(page: Page, initialRevision?: string) {
         role: 'administrator',
         active: true,
         expiresAt: null,
-        teacherId,
+        teacherId: otherAdminId,
         studentId: null,
       },
       {
@@ -192,6 +192,17 @@ async function setupCourses(page: Page, initialRevision?: string) {
         name: 'Administrator',
         profileName: 'Updated Admin',
         role: 'administrator',
+        active: true,
+        expiresAt: null,
+        teacherId: '10000000-0000-4000-8000-000000000006',
+        studentId: null,
+      },
+      {
+        authUserId: '10000000-0000-4000-8000-000000000005',
+        verifiedPhone: '+12025550175',
+        name: 'Admin',
+        profileName: 'Admin',
+        role: 'teacher',
         active: true,
         expiresAt: null,
         teacherId,
@@ -467,6 +478,17 @@ async function setupCourses(page: Page, initialRevision?: string) {
   const savedToast = page.getByRole('status').filter({ hasText: /^(Saved|تم الحفظ)$/ })
   return {
     board,
+    addTeacher: (teacher: (typeof board.teachers)[number]) => {
+      board.teachers.push(teacher)
+      board.accounts.push({
+        ...board.accounts[2],
+        authUserId: teacher.teacherId,
+        name: teacher.name,
+        profileName: teacher.name,
+        teacherId: teacher.teacherId,
+        active: teacher.active,
+      })
+    },
     students,
     courses,
     enrollments,
@@ -1471,9 +1493,11 @@ test('course management updates an existing enrollment for an inactive roster st
 test('course group move modal cancels and retries one enrollment assignment', async ({
   page,
 }, testInfo) => {
-  const { assignments, board, enrollments, failNextAssignment, students } = await setupCourses(page)
+  const { addTeacher, assignments, board, enrollments, failNextAssignment, students } =
+    await setupCourses(page)
   const destinationId = '10000000-0000-4000-8000-000000000004'
-  board.teachers.push({ teacherId: destinationId, name: 'Destination Teacher', active: false })
+  addTeacher({ teacherId: destinationId, name: 'Destination Teacher', active: false })
+  board.teachers.push({ teacherId: otherAdminId, name: 'Destination Teacher', active: false })
   students[0].active = false
   board.students[0].active = false
   Object.assign(enrollments[0], {
@@ -1555,6 +1579,7 @@ test('course group move modal cancels and retries one enrollment assignment', as
 
   await move.press('Enter')
   await expect(dialog).toBeVisible()
+  await expect(chooseTeacher).toHaveCount(1)
   await expect(chooseTeacher).toBeVisible()
   await expect(
     dialog.getByRole('button', { name: ar ? 'غير معيّن' : 'Unassigned', exact: true }),
@@ -1600,9 +1625,9 @@ test('course group move modal cancels and retries one enrollment assignment', as
 })
 
 test('course groups accept a student drag onto a collapsed group', async ({ page }, testInfo) => {
-  const { assignments, board, enrollments, failNextAssignment } = await setupCourses(page)
+  const { addTeacher, assignments, enrollments, failNextAssignment } = await setupCourses(page)
   const destinationId = '10000000-0000-4000-8000-000000000004'
-  board.teachers.push({ teacherId: destinationId, name: 'Destination Teacher', active: true })
+  addTeacher({ teacherId: destinationId, name: 'Destination Teacher', active: true })
   Object.assign(enrollments[0], { teacherId, teacherName: 'Admin', level: '4', theory: 91 })
   enrollments.push({
     ...enrollments[0],
@@ -1703,14 +1728,14 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'Uses Chromium touch input on a phone')
-  const { assignments, board, enrollments } = await setupCourses(page)
+  const { addTeacher, assignments, board, enrollments } = await setupCourses(page)
   Object.assign(enrollments[0], { teacherId, teacherName: 'Admin' })
   const destinationId = '10000000-0000-4000-8000-000000000022'
   for (let index = 10; index <= 22; index++) {
     const groupTeacherId = `10000000-0000-4000-8000-0000000000${index}`
     const groupStudentId = `20000000-0000-4000-8000-0000000000${index}`
     const teacherName = `Teacher ${index}`
-    board.teachers.push({ teacherId: groupTeacherId, name: teacherName, active: true })
+    addTeacher({ teacherId: groupTeacherId, name: teacherName, active: true })
     board.students.push({
       ...board.students[0],
       studentId: groupStudentId,

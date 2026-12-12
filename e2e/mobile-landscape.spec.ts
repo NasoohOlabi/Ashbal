@@ -42,6 +42,54 @@ for (const language of ['en', 'ar'] as const) {
   )
   const ar = language === 'ar'
   test(
+    `course teacher move dialog distinguishes same-name accounts in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const { students } = await mockSyntheticNotebook(page, { names: ['Sample Student'] })
+      const name = ar ? 'معلم تجريبي' : 'Sample Teacher'
+      const accounts = (['administrator', 'teacher'] as const).map((role) => ({
+        authUserId: crypto.randomUUID(),
+        teacherId: crypto.randomUUID(),
+        studentId: null,
+        name,
+        role,
+        active: true,
+        expiresAt: null,
+      }))
+      await page.route('**/api/admin', (route) =>
+        route.fulfill({
+          json: {
+            accounts,
+            teachers: accounts.map(({ teacherId, role }) => ({
+              teacherId,
+              name,
+              active: role === 'teacher',
+            })),
+            students: students.map((student) => ({
+              ...student,
+              firstName: 'Sample',
+              lastName: 'Student',
+              teacherId: accounts[0].teacherId,
+            })),
+          },
+        }),
+      )
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.goto(`/?page=app&view=courses&courseView=group-assignments&course=${courseId}`)
+      await page.locator('[data-course-group="unassigned"]').tap()
+      const moveName = ar ? 'نقل Sample Student إلى مجموعة' : 'Move Sample Student to group'
+      await page.getByRole('button', { name: moveName }).tap()
+      const choice = page.getByRole('dialog').getByRole('button', { name, exact: true })
+      await expect(choice).toHaveCount(1)
+      await touchTarget(choice)
+      await capture(page, testInfo, `course-teacher-move-${language}`)
+    },
+  )
+
+  test(
     `course membership save uses the olive toast in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

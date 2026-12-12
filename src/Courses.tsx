@@ -231,8 +231,11 @@ function CourseGroups({
     })
     groups.set(entry.teacherId, group)
   }
+  const teacherIds = new Set(
+    board.accounts.filter(({ role }) => role === 'teacher').map(({ teacherId }) => teacherId),
+  )
   const destinations = [
-    ...board.teachers.map(({ teacherId, name }) => ({ teacherId, name })),
+    ...board.teachers.filter(({ teacherId }) => teacherIds.has(teacherId)),
     { teacherId: null, name: unassigned },
   ]
   const visibleGroups = [...groups].filter(

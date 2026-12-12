@@ -4582,3 +4582,13 @@ Browser shard 2 saw the destination highlight but no count change on release. Th
 ## 2026-12-12 21:32 Asia/Damascus - Integrate the course save toast change
 
 The required check passed on c603399. Integrated main at 91538d8 to resolve the overlapping work log additions before delivery. Only the log required manual resolution. Four focused group and save confirmation cases passed across desktop, phone portrait and English and Arabic landscape in sync-193a. Hosted verification of the merge and production migration remain pending.
+
+## 2026-12-12 21:21 Asia/Damascus - Limit course teacher choices by role
+
+The owner reported two identical entries for separate Administrator and Teacher accounts. Course student and bulk assignment pickers and the course group move dialog now offer roster profiles linked to the Teacher role. An existing assignment outside that role stays saved and can be changed or cleared.
+
+The course picker regression reproduced two options before the fix. After the fix, 13 focused browser checks passed with one touch-only skip on desktop. The checks cover individual and bulk choices, saved IDs after reload, existing moves and the 800 × 360 English and Arabic views. `bun run verify` passed with 213 tests and 20 environment-dependent skips. Synthetic results and screenshots are in `.artifacts/verification/course-teacher-role-focused`. The release suite, required CI, Railway rollout and signed-in production behavior require separate verification.
+
+At 21:42, after the release suite passed on `3273943` with 560 online and 171 offline browser checks, integrated main at `91538d8`. Kept both work log entries and both Android landscape journeys. After integration 17 focused browser checks passed with one touch-only skip on desktop, including both teacher choices and membership save toasts. Evidence is in `.artifacts/verification/course-teacher-role-integrated`. Required CI and Railway rollout are pending.
+
+At 22:03, main at `a7b1c82` had replaced the Manage students teacher pickers with named course groups. Kept that workflow and applied the role filter to the separate course teacher Move dialog and drag destinations. The dialog reproduced two same-name choices before the filter. With Bun 1.4.5, 19 focused browser checks passed with one touch-only skip on desktop. They cover the Teacher ID saved by the move, phone dragging, named group edits and English and Arabic Android landscape dialogs. The offline audit mapped 259 cases. Synthetic evidence is in `.artifacts/verification/course-teacher-role-group-integrated`. The updated branch needs required CI and Railway verification.
