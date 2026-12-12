@@ -5,7 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio_postgres::Transaction;
 
 use crate::{
@@ -129,11 +129,8 @@ async fn save(
     {
         return Err(Error::Invalid);
     }
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
+    ledger_writes::lock_event_ids(tx, &[&input.id]).await?;
+    ledger_writes::lock_students(tx, &[&input.student_id]).await?;
 
     let fingerprint = input.fingerprint();
     if let Some(receipt) = tx.query_opt(

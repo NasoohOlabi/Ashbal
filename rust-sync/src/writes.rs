@@ -51,11 +51,58 @@ impl From<tokio_postgres::Error> for Error {
     fn from(error: tokio_postgres::Error) -> Self {
         if error
             .code()
-            .is_some_and(|code| matches!(code.code(), "23505" | "W0001"))
+            .is_some_and(|code| matches!(code.code(), "23505" | "W0001" | "40001"))
         {
             Self::Conflict
         } else {
             Self::Other(error.into())
         }
     }
+}
+
+// Call inside a repeatable-read transaction. A concurrent UPDATE after this
+// comparison then raises 40001 instead of silently replacing the newer row.
+pub(crate) async fn check_revisions(
+    tx: &tokio_postgres::Transaction<'_>,
+    path: &str,
+    input: &serde_json::Value,
+    base: &str,
+) -> Result<(), Error> {
+    let (table, field) = match path {
+        "/api/admin/students" => ("students", "studentId"),
+        "/api/admin/courses" | "/api/admin/courses/status" | "/api/admin/courses/settings" => {
+            ("courses", "id")
+        }
+        p if p.starts_with("/api/admin/enrollments") => ("course_enrollments", "id"),
+        _ => return Err(Error::Invalid),
+    };
+    let ids = input["ids"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(&input[field]));
+    let ids = ids
+        .iter()
+        .map(|id| {
+            id.as_str()
+                .filter(|v| crate::ledger::valid_uuid(v))
+                .ok_or(Error::Invalid)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let revisions: Vec<_> = base.split(',').collect();
+    if ids.len() != revisions.len() || revisions.iter().any(|r| r.parse::<u64>().is_err()) {
+        return Err(Error::Invalid);
+    }
+    let sql = format!(
+        "SELECT EXISTS(SELECT FROM unnest($1::text[],$2::text[]) AS expected(id,revision)
+        LEFT JOIN {table} AS saved ON saved.id=expected.id::uuid
+        WHERE saved.id IS NULL OR COALESCE(saved.edit_xid,0)::text<>expected.revision)"
+    );
+    if tx
+        .query_one(&sql, &[&ids, &revisions])
+        .await?
+        .get::<_, bool>(0)
+    {
+        return Err(Error::Conflict);
+    }
+    Ok(())
 }

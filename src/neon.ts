@@ -242,9 +242,18 @@ export async function getNotebookView(userId: string, focus?: NotebookFocus, sig
 }
 export async function postEvents(userId: string, events: LedgerEvent[]) {
   try {
-    return neonSnapshotSchema.parse(
-      await request('/api/events', userId, neonBatchSchema.parse({ events })),
+    const result = await request(
+      '/api/events',
+      userId,
+      neonBatchSchema.parse({ events, returnMinimal: true }),
     )
+    const ack = z.strictObject({ saved: z.int() }).safeParse(result)
+    if (ack.success) {
+      if (ack.data.saved !== events.length) throw new Error('Unexpected event count')
+      return null
+    }
+    // Older servers still return a full notebook during rolling upgrades.
+    return neonSnapshotSchema.parse(result)
   } catch (cause) {
     if (cause instanceof NeonRequestError) throw cause
     throw new Error('The request failed. Please try again.')

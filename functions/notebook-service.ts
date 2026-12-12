@@ -107,7 +107,7 @@ async function courseBoard(
   const values = teacher.role === 'administrator' ? [] : [teacher.id]
   const enrollments = (
     await db.query(
-      `SELECT ce.id, ce.course_id AS "courseId", ce.student_id AS "studentId", ce.level,
+      `SELECT ce.id, ${teacher.role === 'administrator' ? 'COALESCE(ce.edit_xid,0)::text AS revision,' : ''} ce.course_id AS "courseId", ce.student_id AS "studentId", ce.level,
     ${teacher.role === 'administrator' ? 'ce.practical::float8' : 'NULL::float8'} AS practical,
     ${teacher.role === 'administrator' ? 'ce.theory::float8' : 'NULL::float8'} AS theory,
     ${teacher.role === 'administrator' ? 'ce.notes' : "''::text"} AS notes, ce.active, ce.handbook_received AS "handbookReceived",
@@ -122,7 +122,7 @@ async function courseBoard(
     teacher.role === 'administrator'
       ? (
           await db.query(
-            'SELECT id, name, open, attendance_minimum AS "attendanceMinimum", practical_minimum AS "practicalMinimum", theory_minimum AS "theoryMinimum" FROM courses ORDER BY id FOR SHARE',
+            'SELECT id, COALESCE(edit_xid,0)::text AS revision, name, open, attendance_minimum AS "attendanceMinimum", practical_minimum AS "practicalMinimum", theory_minimum AS "theoryMinimum" FROM courses ORDER BY id FOR SHARE',
           )
         ).rows
       : (
@@ -266,7 +266,7 @@ async function adminBoard(db: PoolClient) {
   ).rows
   const students = (
     await db.query(
-      'SELECT id AS "studentId", name, COALESCE(first_name, name) AS "firstName", COALESCE(last_name, \'\') AS "lastName", group_name AS "group", COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id), \'\') AS "groupName", active, teacher_id AS "teacherId", whatsapp, location, birth_year AS "birthYear" FROM students ORDER BY name, id',
+      'SELECT id AS "studentId", COALESCE(edit_xid,0)::text AS revision, name, COALESCE(first_name, name) AS "firstName", COALESCE(last_name, \'\') AS "lastName", group_name AS "group", COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id), \'\') AS "groupName", active, teacher_id AS "teacherId", whatsapp, location, birth_year AS "birthYear" FROM students ORDER BY name, id',
     )
   ).rows
   return neonAdminBoardSchema.parse({ accounts, teachers, students })
@@ -274,6 +274,34 @@ async function adminBoard(db: PoolClient) {
 
 function generateTemporaryPassword() {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString('base64url')
+}
+
+async function checkRevisions(db: PoolClient, path: string, body: unknown, base: string) {
+  const table =
+    path === '/api/admin/students'
+      ? 'students'
+      : path.startsWith('/api/admin/courses')
+        ? 'courses'
+        : path.startsWith('/api/admin/enrollments')
+          ? 'course_enrollments'
+          : null
+  if (!table) throw new HttpError(400)
+  const input = z
+    .object({
+      id: z.uuid().optional(),
+      studentId: z.uuid().optional(),
+      ids: z.array(z.uuid()).optional(),
+    })
+    .parse(body)
+  const ids = input.ids ?? [z.uuid().parse(table === 'students' ? input.studentId : input.id)]
+  const revisions = z.array(z.string().regex(/^\d+$/)).length(ids.length).parse(base.split(','))
+  const result = await db.query(
+    `SELECT 1 FROM unnest($1::uuid[], $2::text[]) AS expected(id,revision)
+    LEFT JOIN ${table} AS saved ON saved.id=expected.id
+    WHERE saved.id IS NULL OR COALESCE(saved.edit_xid,0)::text<>expected.revision LIMIT 1`,
+    [ids, revisions],
+  )
+  if (result.rowCount) throw new HttpError(409)
 }
 
 async function manage(db: PoolClient, path: string, body: unknown, subject: string) {
@@ -456,11 +484,12 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     const value = enrollmentMaterialsSchema.parse(body)
     const column = value.item === 'folder' ? 'folder_received_on' : 'quran_juz_received_on'
     const current = await db.query(
-      `SELECT ${column} IS NOT NULL AS received FROM course_enrollments WHERE id = $1 FOR UPDATE`,
+      `SELECT ${column} IS NOT NULL AS received, COALESCE(edit_id::text=current_setting('wartaq.edit_id',true) AND edit_xid<>txid_current(),false) AS reused FROM course_enrollments WHERE id = $1 FOR UPDATE`,
       [value.id],
     )
     if (!current.rowCount) throw new HttpError(400)
     if (z.boolean().parse(current.rows[0].received) !== value.received) {
+      if (z.boolean().parse(current.rows[0].reused)) throw new HttpError(409)
       await db.query(
         `UPDATE course_enrollments SET ${column} = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1`,
         [value.id, value.received],
@@ -954,7 +983,8 @@ export function createHandler(
           await db.query('COMMIT')
           return reply(response)
         }
-        await db.query('BEGIN')
+        const base = request.headers.get('x-edit-base')
+        await db.query(base === null ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ')
         const editTime = request.headers.get('x-edit-time')
         const editId = request.headers.get('x-edit-id')
         if (editTime !== null || editId !== null) {
@@ -962,11 +992,7 @@ export function createHandler(
             time: editTime,
             id: editId,
           })
-          if (Date.parse(edit.time) > Date.now() + 5 * 60 * 1000) throw new HttpError(409)
-          await db.query(
-            "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)",
-            [edit.time, edit.id],
-          )
+          await db.query("SELECT set_config('wartaq.edit_id', $1, true)", [edit.id])
         }
         if (
           [
@@ -1182,7 +1208,6 @@ export function createHandler(
           if (!current.rows.length) throw new HttpError(403)
           const currentStudent = studentProfileVersionSchema.parse(current.rows[0])
           if (
-            editTime === null &&
             studentProfileVersionSchema
               .keyof()
               .options.some((field) => currentStudent[field] !== student.expected[field])
@@ -1224,24 +1249,12 @@ export function createHandler(
           } else if (path === '/api/admin') response = await adminBoard(db)
           else {
             const body = await readBody(request)
+            if (base !== null) await checkRevisions(db, path, body, base)
             const gradeEdit = path === gradePath ? gradeOperationSchema.safeParse(body) : undefined
             const recovery =
               path === gradePath && !gradeEdit?.success
                 ? gradeRecoverySchema.safeParse(body)
                 : undefined
-            const timedGrade = gradeEdit?.success
-              ? gradeEdit.data
-              : recovery?.success
-                ? recovery.data.operation
-                : undefined
-            if (timedGrade?.editTime) {
-              if (Date.parse(timedGrade.editTime) > Date.now() + 5 * 60 * 1000)
-                throw new HttpError(409)
-              await db.query(
-                "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)",
-                [timedGrade.editTime, timedGrade.requestId],
-              )
-            }
             if (gradeEdit?.success)
               response = await saveGradeEdit(db, subject, teacher, gradeEdit.data)
             else if (recovery?.success)
@@ -1253,6 +1266,20 @@ export function createHandler(
                 recovery.data.grant,
               )
             else response = await manage(db, path, body, subject)
+            if (
+              base !== null &&
+              (path === '/api/admin/enrollments/assignment' ||
+                path === '/api/admin/enrollments/materials')
+            ) {
+              const input = z
+                .object({ id: z.uuid().optional(), ids: z.array(z.uuid()).optional() })
+                .parse(body)
+              const saved = await db.query(
+                'SELECT COALESCE(edit_xid,0)::text AS revision FROM course_enrollments WHERE id=$1',
+                [input.id ?? input.ids?.[0]],
+              )
+              response = { saved: true, revision: z.string().parse(saved.rows[0].revision) }
+            }
             if (path === '/api/admin/accounts/invite' && invitationReceipt?.kind === 'save') {
               const { requestId } = invitationRequestSchema.parse(body)
               await invitationReceipt.save(db, subject, requestId, response)
@@ -1291,38 +1318,53 @@ export function createHandler(
           (studentSync && studentSync.accountId !== subject)
         )
           throw new HttpError(403)
-        // ponytail: one ledger lock serializes writes; use ordered student locks if throughput requires it.
-        if (batch || sync || studentSync)
-          await db.query("SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))")
-        if (studentSync) {
-          const operation = studentSync.operation
-          if (operation.kind === 'profile-v1' && operation.editTime) {
-            if (Date.parse(operation.editTime) > Date.now() + 5 * 60 * 1000)
-              throw new HttpError(409)
+        if (batch || sync || studentSync) {
+          const op = studentSync?.operation
+          const writes = op
+            ? [op.kind === 'note' ? op.event : { id: op.id, payload: op }]
+            : (batch?.events ?? sync?.records.map(({ event }) => event) ?? [])
+          const targets = writes.flatMap(({ payload }) =>
+            'targetId' in payload ? [payload.targetId] : [],
+          )
+          const ids = [...writes.map(({ id }) => id), ...targets]
+          const students = writes.flatMap(({ payload }) =>
+            'studentId' in payload ? [payload.studentId] : [],
+          )
+          const lock = async (keys: string[], namespace: string) => {
             await db.query(
-              "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)",
-              [operation.editTime, operation.id],
+              `SELECT pg_advisory_xact_lock((key >> 32)::int, ((key << 32) >> 32)::int)
+               FROM (SELECT DISTINCT (hashtextextended(id::uuid::text,0) & 9223372036854775807) | $2::bigint AS key
+                     FROM unnest($1::text[]) AS ids(id) ORDER BY key) locks`,
+              [keys, namespace],
             )
           }
+          await lock(ids, '-9223372036854775808')
+          if (targets.length) {
+            const result = await db.query(
+              'SELECT student_id FROM events WHERE id=ANY($1::uuid[])',
+              [targets],
+            )
+            students.push(
+              ...z
+                .array(z.object({ student_id: z.uuid() }))
+                .parse(result.rows)
+                .map((row) => row.student_id),
+            )
+          }
+          await lock(students, '0')
+        }
+        if (studentSync) {
+          const operation = studentSync.operation
           const studentId =
             operation.kind === 'note' ? operation.event.payload.studentId : operation.studentId
           const id = operation.kind === 'note' ? operation.event.id : operation.id
           const { rows } = await db.query(
             operation.kind === 'profile-v1'
               ? `SELECT COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName",
-                 whatsapp, location, birth_year AS "birthYear",
-                 COALESCE((edit_time, edit_id) >= ($4::timestamptz, $5::uuid), false) AS stale
+                 whatsapp, location, birth_year AS "birthYear"
                FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE`
               : 'SELECT whatsapp FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE',
-            operation.kind === 'profile-v1'
-              ? [
-                  studentId,
-                  teacher.role === 'administrator',
-                  teacher.id,
-                  operation.editTime ?? null,
-                  operation.id,
-                ]
-              : [studentId, teacher.role === 'administrator', teacher.id],
+            [studentId, teacher.role === 'administrator', teacher.id],
           )
           const student = z.object({ whatsapp: z.string().nullable() }).optional().parse(rows[0])
           if (!student) {
@@ -1363,11 +1405,7 @@ export function createHandler(
           }
           let savedProfile = currentProfile
           if (operation.kind === 'profile-v1' && currentProfile) {
-            const fields = operation.editTime
-              ? rows[0].stale
-                ? profileFields.filter((field) => operation.changes[field] !== undefined)
-                : []
-              : profileConflicts(currentProfile, operation)
+            const fields = profileConflicts(currentProfile, operation)
             const nextProfile = { ...currentProfile, ...operation.changes }
             savedProfile = nextProfile
             const name = [nextProfile.firstName, nextProfile.lastName].filter(Boolean).join(' ')
@@ -1392,7 +1430,7 @@ export function createHandler(
             const changed = profileFields.filter(
               (field) => currentProfile[field] !== nextProfile[field],
             )
-            if (changed.length || operation.editTime) {
+            if (changed.length) {
               const columns = {
                 firstName: 'first_name',
                 lastName: 'last_name',
@@ -1401,7 +1439,6 @@ export function createHandler(
                 birthYear: 'birth_year',
               }
               const updates = changed.map((field, index) => `${columns[field]} = $${index + 2}`)
-              if (!updates.length) updates.push('id = id')
               const values = changed.map((field) => nextProfile[field])
               if (changed.includes('firstName') || changed.includes('lastName')) {
                 values.push(name)
@@ -1482,29 +1519,7 @@ export function createHandler(
               })
               continue
             }
-            if (editTime) {
-              if (Date.parse(editTime) > Date.now() + 5 * 60 * 1000) {
-                outcomes.push({ id: event.id, kind: 'conflict', current: version })
-                continue
-              }
-              const newer = await db.query(
-                `SELECT 1 FROM events e
-                 LEFT JOIN events target ON e.payload->>'kind' = 'reversal' AND target.id::text = e.payload->>'targetId'
-                 WHERE e.student_id = $1
-                   AND e.enrollment_id IS NOT DISTINCT FROM $2
-                   AND COALESCE(target.payload, e.payload)->>'kind' = 'attendance'
-                   AND COALESCE(target.payload, e.payload)->>'date' = $3
-                   AND (COALESCE(e.edit_time, e.received_at), e.id) >= ($4::timestamptz, $5::uuid)
-                 LIMIT 1`,
-                [payload.studentId, payload.enrollmentId, payload.date, editTime, event.id],
-              )
-              if (newer.rowCount) {
-                outcomes.push({ id: event.id, kind: 'conflict', current: version })
-                continue
-              }
-            }
             if (
-              !editTime &&
               (expectedRevision === 'unknown'
                 ? version !== null
                 : (version?.eventId ?? null) !== expectedEventId) &&
@@ -1558,25 +1573,13 @@ export function createHandler(
                 ? current.events.find((e) => e.id === payload.targetId)?.payload
                 : payload
             if (!studentId || !('studentId' in studentId)) throw new HttpError(403)
-            if (event.editTime && studentId.kind === 'attendance' && !existingIds.has(event.id)) {
-              if (Date.parse(event.editTime) > Date.now() + 5 * 60 * 1000) throw new HttpError(409)
-              const newer = await db.query(
-                `SELECT 1 FROM events e
-                 LEFT JOIN events target ON e.payload->>'kind' = 'reversal' AND target.id::text = e.payload->>'targetId'
-                 WHERE e.student_id = $1 AND e.enrollment_id IS NOT DISTINCT FROM $2
-                   AND COALESCE(target.payload, e.payload)->>'kind' = 'attendance'
-                   AND COALESCE(target.payload, e.payload)->>'date' = $3
-                   AND (COALESCE(e.edit_time, e.received_at), e.id) >= ($4::timestamptz, $5::uuid)
-                 LIMIT 1`,
-                [
-                  studentId.studentId,
-                  studentId.enrollmentId ?? null,
-                  studentId.date,
-                  event.editTime,
-                  event.id,
-                ],
+            if (event.editTime && payload.kind === 'attendance' && !existingIds.has(event.id)) {
+              const previous = await db.query(
+                `SELECT 1 FROM events WHERE student_id=$1 AND enrollment_id=$2
+                   AND payload->>'kind'='attendance' AND payload->>'date'=$3 AND id<>$4 LIMIT 1`,
+                [payload.studentId, payload.enrollmentId, payload.date, event.id],
               )
-              if (newer.rowCount) throw new HttpError(409)
+              if (previous.rowCount) throw new HttpError(409)
             }
             const inserted = await db.query(
               'INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id, edit_time) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (id) DO NOTHING RETURNING id',
@@ -1609,7 +1612,7 @@ export function createHandler(
           }
         }
         const response =
-          batch && !teacher.canRead
+          batch && (batch.returnMinimal || !teacher.canRead)
             ? { saved: batch.events.length }
             : batch
               ? await snapshot(db, teacher, true)
@@ -1630,7 +1633,7 @@ export function createHandler(
             ? 400
             : error instanceof Error &&
                 'code' in error &&
-                ['23505', 'W0001'].includes(String(error.code))
+                ['23505', 'W0001', '40001'].includes(String(error.code))
               ? 409
               : 500
       return reply(

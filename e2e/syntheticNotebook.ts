@@ -157,9 +157,9 @@ export async function mockSyntheticNotebook(
           json: acceptSyntheticSync(url.pathname, route.request().postDataJSON(), snapshot.events),
         })
       case '/api/events': {
-        const { events } = neonBatchSchema.parse(route.request().postDataJSON())
+        const { events, returnMinimal } = neonBatchSchema.parse(route.request().postDataJSON())
         snapshot.events.push(...events)
-        return route.fulfill({ json: snapshot })
+        return route.fulfill({ json: returnMinimal ? { saved: events.length } : snapshot })
       }
       case '/api/notebook':
         return route.fulfill({ json: snapshot })

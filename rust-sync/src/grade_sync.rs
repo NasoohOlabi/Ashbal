@@ -99,21 +99,7 @@ pub(crate) async fn apply(
     } else {
         return Ok(None);
     };
-    let edit_time = op.get("editTime").and_then(Value::as_str);
     let request = op["requestId"].as_str().unwrap();
-    if let Some(time) = edit_time {
-        let future: bool = tx
-            .query_one(
-                "SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes'",
-                &[&time],
-            )
-            .await?
-            .get(0);
-        if future {
-            return Err(Error::Conflict);
-        }
-        tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&time, &request]).await?;
-    }
     if op["grant"]["id"].as_str() != Some(access.id())
         || submitted["id"].as_str() != Some(access.id())
         || submitted["expiresAt"].as_str() != access.expires_at()
@@ -146,14 +132,11 @@ pub(crate) async fn apply(
             json!({"status": if existing == fingerprint { "accepted" } else { "blocked" }}),
         ));
     }
-    let Some(row) = tx.query_opt("SELECT practical::float8, theory::float8, notes, COALESCE((edit_time, edit_id) >= ($2::text::timestamptz, $3::text::uuid), false) FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE", &[&id, &edit_time, &request]).await? else { return Ok(Some(json!({"status":"blocked"}))) };
+    let Some(row) = tx.query_opt("SELECT practical::float8, theory::float8, notes FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE", &[&id]).await? else { return Ok(Some(json!({"status":"blocked"}))) };
     let practical: Option<f64> = row.get(0);
     let theory: Option<f64> = row.get(1);
     let notes: String = row.get(2);
     let current = json!({"practical": practical, "theory": theory, "notes": notes});
-    if edit_time.is_some() && row.get::<_, bool>(3) {
-        return Ok(Some(json!({"status":"conflict", "current":current})));
-    }
     let mut changes = [None; 3];
     for (name, value) in ["practical", "theory", "notes"]
         .into_iter()
@@ -167,8 +150,7 @@ pub(crate) async fn apply(
                     a.as_f64() == b.as_f64()
                 }
             };
-            if edit_time.is_none()
-                && !equal(&current[name], &change["previous"])
+            if !equal(&current[name], &change["previous"])
                 && !equal(&current[name], &change["next"])
             {
                 return Ok(Some(json!({"status":"conflict", "current":current})));
@@ -179,7 +161,8 @@ pub(crate) async fn apply(
         }
     }
     let [practical, theory, notes] = changes;
-    if changes.iter().any(Option::is_some) || edit_time.is_some() {
+    if changes.iter().any(Option::is_some) {
+        tx.query_one("SELECT set_config('wartaq.edit_time', '', true), set_config('wartaq.edit_id', $1, true)", &[&request]).await?;
         // Keep untouched numeric values in PostgreSQL at their original precision.
         let score = |value: Option<&Value>| value.filter(|v| !v.is_null()).map(encoded);
         tx.execute(

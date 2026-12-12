@@ -66,6 +66,7 @@ export const courseSettingsSchema = z.strictObject({
   theoryMinimum: percentage,
 })
 export const courseSchema = courseInputSchema.extend({
+  revision: z.string().regex(/^\d+$/).optional(),
   requiresEnrollment: z.boolean().default(true),
   open: z.boolean().default(true),
   globalDefault: z.boolean().optional(),
@@ -86,6 +87,7 @@ export const gradeDecisionInputSchema = gradeDecisionSchema
   .pick({ requestId: true, result: true, note: true })
   .extend({ id: z.uuid() })
 export const enrollmentSchema = z.object({
+  revision: z.string().regex(/^\d+$/).optional(),
   id: z.uuid(),
   courseId: z.uuid(),
   studentId: z.uuid(),
@@ -157,7 +159,10 @@ export const neonSnapshotSchema = z.object({
   courses: z.array(courseSchema).default([]),
   enrollments: z.array(enrollmentSchema).default([]),
 })
-export const neonBatchSchema = z.object({ events: z.array(eventSchema).min(1).max(500) })
+export const neonBatchSchema = z.object({
+  returnMinimal: z.boolean().optional(),
+  events: z.array(eventSchema).min(1).max(500),
+})
 export const neonErrorSchema = z.object({ error: z.string() })
 export type NeonTeacher = z.infer<typeof neonTeacherSchema>
 export type NeonSnapshot = z.infer<typeof neonSnapshotSchema>
@@ -296,6 +301,7 @@ export const neonAdminBoardSchema = z.object({
       studentId: z.uuid(),
       name: z.string(),
       firstName: z.string(),
+      revision: z.string().regex(/^\d+$/).optional(),
       lastName: z.string(),
       fatherName: z.string().nullable().optional(),
       nameQualifier: z.string().nullable().optional(),

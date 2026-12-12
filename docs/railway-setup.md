@@ -22,6 +22,8 @@ Update the PWA related application ID, Telegram's `ASHBAL_ORIGIN`, and external 
 
 ### Historical deployment and upgrades
 
+Apply [migration 045](../neon/045-server-edit-revisions.sql) after 044 through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1`. It replaces the existing edit trigger function without rewriting rows. Check that the function uses the supplied timestamp only for legacy SQL callers and still records `edit_xid`. It is compatible with the preceding web image.
+
 Apply [migration 044](../neon/044-desktop-checkin-receipts.sql) through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying desktop check-in sync. It adds receipts for retrying the original outcome and identifying the desktop marks an account can undo. Keep the receipts table and attendance ledger on rollback. Full private PostgreSQL backups preserve the receipts. Selective notebook transfers preserve the marks and omit the receipts.
 
 Apply [migration 043](../neon/043-trusted-qr-stations.sql) after 041 through private production PostgreSQL with `psql --single-transaction --set ON_ERROR_STOP=1` before deploying station auto-approval. Existing stations start in manual review. Readiness checks both new columns. Keep the migration, station activity and attendance ledger on rollback. A full private database backup preserves the settings. Selective notebook transfers omit station configuration and activity.

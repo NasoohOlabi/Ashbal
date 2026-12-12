@@ -222,7 +222,20 @@ async fn lock_course(tx: &Transaction<'_>, course: &str) -> Result<(), Error> {
 }
 
 async fn assigned_teacher(tx: &Transaction<'_>, teacher: &str) -> Result<bool, Error> {
-    Ok(tx.query_opt("SELECT t.id FROM teachers t JOIN app_accounts a ON a.teacher_id = t.id WHERE t.id = $1::text::uuid AND a.role = 'teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at > now()) AND t.active AND (t.expires_at IS NULL OR t.expires_at > now()) FOR SHARE OF t, a", &[&teacher]).await?.is_some())
+    // Staff grant loading locks the account before the teacher.
+    Ok(tx
+        .query_opt(
+            "WITH assigned_account AS MATERIALIZED (
+               SELECT teacher_id FROM app_accounts WHERE teacher_id = $1::text::uuid
+                 AND role = 'teacher' AND active AND (expires_at IS NULL OR expires_at > now())
+               FOR SHARE
+             )
+             SELECT t.id FROM teachers t JOIN assigned_account a ON a.teacher_id = t.id
+             WHERE t.active AND (t.expires_at IS NULL OR t.expires_at > now()) FOR SHARE OF t",
+            &[&teacher],
+        )
+        .await?
+        .is_some())
 }
 
 pub(crate) async fn desktop_enrollment_teachers(tx: &Transaction<'_>) -> Result<Value, Error> {
@@ -457,6 +470,8 @@ pub(crate) async fn enroll_present(
     let course = uuid(&body, "courseId")?.to_ascii_lowercase();
     let student_id = uuid(&body, "studentId")?.to_ascii_lowercase();
     let attendance = present_attendance(&body["attendance"])?;
+    crate::ledger_writes::lock_event_ids(tx, &[&attendance.id]).await?;
+    crate::ledger_writes::lock_students(tx, &[&student_id]).await?;
     lock_course(tx, &course).await?;
     lock_student_id(tx, &student_id).await?;
     // Membership changes lock the student for update. Ordinary attendance takes a share lock
@@ -532,8 +547,14 @@ pub(crate) async fn apply_attendance(
     let year = validate_birth_year(tx, student.birth_year).await?;
     let event = attendance.event(student.id, enrollment_id);
     let payload = &event["payload"];
-    // The request already holds the caller's teacher and account locks. Do not take the
-    // attendance-ledger lock: a teacher marking attendance holds this grant and waits on it.
+    // Acquire the assigned teacher/account locks before the ledger locks, as their own
+    // attendance writes take the grant locks first. A retry can still succeed after revocation.
+    let teacher_available = match student.teacher {
+        Some(teacher) => assigned_teacher(tx, teacher).await?,
+        None => true,
+    };
+    crate::ledger_writes::lock_event_ids(tx, &[&attendance.id]).await?;
+    crate::ledger_writes::lock_students(tx, &[student.id]).await?;
     lock_course(tx, course).await?;
     lock_student_id(tx, student.id).await?;
     let current = tx
@@ -582,9 +603,7 @@ pub(crate) async fn apply_attendance(
         year,
     )
     .await?;
-    if let Some(teacher) = student.teacher
-        && !assigned_teacher(tx, teacher).await?
-    {
+    if !teacher_available {
         return Err(Error::Invalid);
     }
     let open = tx

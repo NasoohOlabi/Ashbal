@@ -37,13 +37,14 @@ integration(
       student: `course-student-${studentId}`,
     }
     const handler = createHandler(pool, async (token) => token, ['https://course.example'])
-    const call = async (path: string, subject: string, body?: unknown) =>
+    const call = async (path: string, subject: string, body?: unknown, base?: string) =>
       handler(
         new Request(`https://course.example${path}`, {
           method: body === undefined ? 'GET' : 'POST',
           headers: {
             authorization: `Bearer ${subject}`,
             origin: 'https://course.example',
+            ...(base ? { 'X-Edit-Base': base } : {}),
             'content-type': 'application/json',
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -109,6 +110,7 @@ integration(
           await (await call('/api/notebook', subjects.admin)).json(),
         )
         expect(withoutEnrollment.courses).toContainEqual({
+          revision: expect.stringMatching(/^\d+$/),
           id: courseIds[i],
           name: `Synthetic course ${i + 1}`,
           open: true,
@@ -219,6 +221,21 @@ integration(
       const settingsSnapshot = neonSnapshotSchema.parse(
         await (await call('/api/notebook', subjects.admin)).json(),
       )
+      const revision = settingsSnapshot.courses.find((item) => item.id === courseIds[0])?.revision
+      expect(revision).toMatch(/^\d+$/)
+      expect(
+        (await call('/api/admin/courses/settings', subjects.admin, settings, revision)).status,
+      ).toBe(200)
+      expect(
+        (
+          await call(
+            '/api/admin/courses/settings',
+            subjects.admin,
+            { ...settings, theoryMinimum: 95 },
+            revision,
+          )
+        ).status,
+      ).toBe(409)
       expect(settingsSnapshot.courses.find((item) => item.id === courseIds[0])).toMatchObject(
         settings,
       )
@@ -911,7 +928,7 @@ integration(
       ).toBe(200)
       expect((await call('/api/events', subjects.teacher, { events: [stale] })).status).toBe(200)
 
-      // Timestamped edits converge on the later edit in either delivery order.
+      // Two edits based on the same revision cannot overwrite each other, even with clock skew.
       const editBase = Date.now() + 10_000
       for (const [date, reverse] of [
         ['2026-12-18', false],
@@ -949,11 +966,13 @@ integration(
           expect(response.status).toBe(200)
           kinds.push(offlineAttendanceResponseSchema.parse(await response.json()).outcomes[0]?.kind)
         }
-        expect(kinds).toEqual(reverse ? ['saved', 'conflict'] : ['saved', 'saved'])
+        expect(kinds).toEqual(['saved', 'conflict'])
         const board = neonStudentAttendanceSchema.parse(
           await (await call('/api/student/attendance', subjects.student)).json(),
         )
-        expect(board.attendance.find((entry) => entry.date === date)?.status).toBe('present')
+        expect(board.attendance.find((entry) => entry.date === date)?.status).toBe(
+          reverse ? 'present' : 'absent',
+        )
       }
 
       const rawMark = makeEvent('Synthetic course teacher', {
@@ -981,7 +1000,7 @@ integration(
         date: '2026-12-20',
         status: 'absent',
       })
-      delayed.editTime = new Date(editBase + 1000).toISOString()
+      delayed.editTime = new Date(editBase + 90000).toISOString()
       expect((await call('/api/events', subjects.teacher, { events: [delayed] })).status).toBe(409)
       expect(
         (await call('/api/events', subjects.teacher, { events: [rawCorrection] })).status,

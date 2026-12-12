@@ -1,40 +1,157 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::{access::Grant, writes::Error};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
-fn allowed(p: &Value, snap: &Value, grant: &Grant) -> bool {
-    let students = snap["students"].as_array().unwrap();
-    let events = snap["events"].as_array().unwrap();
-    let assigned = |id: &Value| students.iter().any(|s| s["studentId"] == *id);
-    match p["kind"].as_str() {
-        Some("note") => assigned(&p["studentId"]),
-        Some("attendance") => {
-            assigned(&p["studentId"])
-                && p.get("enrollmentId").is_some()
-                && snap["enrollments"].as_array().unwrap().iter().any(|e| {
-                    e["id"] == p["enrollmentId"]
-                        && e["studentId"] == p["studentId"]
-                        && e["active"] == true
-                        && snap["courses"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .any(|c| c["id"] == e["courseId"] && c["open"] == true)
-                })
-        }
-        Some("reversal") => events.iter().any(|e| {
-            e["id"] == p["targetId"]
-                && matches!(e["payload"]["kind"].as_str(), Some("attendance" | "note"))
-                && students.iter().any(|student| {
-                    student["studentId"] == e["payload"]["studentId"]
-                        && (grant.is_admin() || student["teacherId"] == grant.id())
-                })
-        }),
-        _ => false,
+#[cfg(test)]
+mod lock_tests;
+
+// Request IDs are global, including desktop no-op receipts. Acquire their locks before
+// student locks, and acquire both before roster row locks. The sign bit separates the
+// two key ranges, and the two-argument lock space is separate from catalog advisory locks.
+async fn lock_ids(tx: &Transaction<'_>, ids: &[&str], namespace: i64) -> Result<(), Error> {
+    if !ids.is_empty() {
+        // Older instances still take this key exclusively during Railway overlap.
+        // Shared holders never serialize each other. Guard target lookups too.
+        tx.execute(
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended('attendance-ledger', 0))",
+            &[],
+        )
+        .await?;
+        tx.execute(
+            "SELECT pg_advisory_xact_lock((key >> 32)::int, ((key << 32) >> 32)::int)
+             FROM (SELECT DISTINCT (hashtextextended(id::uuid::text, 0) & 9223372036854775807) | $2 AS key
+                   FROM unnest($1::text[]) AS ids(id) ORDER BY key) locks",
+            &[&ids, &namespace],
+        )
+        .await?;
     }
+    Ok(())
 }
+
+pub(crate) async fn lock_event_ids(tx: &Transaction<'_>, ids: &[&str]) -> Result<(), Error> {
+    lock_ids(tx, ids, i64::MIN).await
+}
+
+pub(crate) async fn lock_students(tx: &Transaction<'_>, students: &[&str]) -> Result<(), Error> {
+    lock_ids(tx, students, 0).await
+}
+
+async fn lock_batch(tx: &Transaction<'_>, events: &[Value]) -> Result<(), Error> {
+    let targets: Vec<_> = events
+        .iter()
+        .filter_map(|event| event["payload"]["targetId"].as_str())
+        .collect();
+    let ids: Vec<_> = events
+        .iter()
+        .map(|event| event["id"].as_str().unwrap())
+        .chain(targets.iter().copied())
+        .collect();
+    lock_event_ids(tx, &ids).await?;
+
+    // Targets are immutable. Resolve their students after waiting for any pending write
+    // to the target, then recheck roster eligibility after acquiring the student locks.
+    let target_students = if targets.is_empty() {
+        Vec::new()
+    } else {
+        tx.query(
+            "SELECT student_id::text, wartaq_event_payload(payload,payload_packed,student_id,enrollment_id)->>'studentId'
+             FROM events WHERE id = ANY(SELECT unnest($1::text[])::uuid)",
+            &[&targets],
+        )
+        .await?
+    };
+    let students: Vec<_> = events
+        .iter()
+        .filter_map(|event| event["payload"]["studentId"].as_str())
+        .chain(
+            target_students
+                .iter()
+                .flat_map(|row| [row.get::<_, Option<&str>>(0), row.get(1)])
+                .flatten()
+                .filter(|id| crate::ledger::valid_uuid(id)),
+        )
+        .collect();
+    lock_students(tx, &students).await
+}
+
+// Only look up IDs referenced by this batch. The response may still require a
+// full legacy notebook, but authorization must not materialize the ledger.
+async fn legacy_targets(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    events: &[Value],
+) -> Result<HashMap<String, Value>, Error> {
+    let ids: Vec<_> = events
+        .iter()
+        .flat_map(|e| [e["id"].as_str(), e["payload"]["targetId"].as_str()])
+        .flatten()
+        .collect();
+    let rows = tx.query(
+        "SELECT e.id::text, wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id)
+         FROM events e JOIN students s ON s.id=e.student_id
+         WHERE e.id IN (SELECT unnest($1::text[])::uuid) AND s.active AND ($2 OR s.teacher_id=$3::text::uuid)
+           AND e.payload->>'kind' IN ('attendance','note','reversal')",
+        &[&ids, &grant.all_students(), &grant.id()],
+    ).await?;
+    let targets: HashMap<String, Value> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
+    let students: Vec<_> = events
+        .iter()
+        .map(|e| &e["payload"])
+        .chain(targets.values())
+        .filter_map(|p| p["studentId"].as_str())
+        .collect();
+    let rows = tx
+        .query(
+            "SELECT id::text, teacher_id=$3::text::uuid FROM students
+         WHERE id::text=ANY($1) AND active AND ($2 OR teacher_id=$3::text::uuid)
+         ORDER BY name,id FOR SHARE",
+            &[&students, &grant.all_students(), &grant.id()],
+        )
+        .await?;
+    let assigned: HashMap<String, Option<bool>> =
+        rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+    let mut marks = Vec::new();
+    for event in events {
+        if targets.contains_key(event["id"].as_str().unwrap()) {
+            continue;
+        }
+        let p = &event["payload"];
+        match p["kind"].as_str() {
+            Some("note") if assigned.contains_key(p["studentId"].as_str().unwrap()) => (),
+            Some("attendance") if p["enrollmentId"].is_string() => marks.push(event.clone()),
+            Some("reversal") => {
+                let target = targets
+                    .get(p["targetId"].as_str().unwrap())
+                    .ok_or(Error::Forbidden)?;
+                let student = target["studentId"].as_str().ok_or(Error::Forbidden)?;
+                if !matches!(target["kind"].as_str(), Some("attendance" | "note"))
+                    || !assigned
+                        .get(student)
+                        .is_some_and(|own| grant.is_admin() || *own == Some(true))
+                {
+                    return Err(Error::Forbidden);
+                }
+            }
+            _ => return Err(Error::Forbidden),
+        }
+    }
+    if !marks.is_empty() {
+        let scope = sync_scope(tx, grant, &marks).await?;
+        for event in marks {
+            let p = &event["payload"];
+            if !scope.contains(&(
+                p["studentId"].as_str().unwrap().into(),
+                p["enrollmentId"].as_str().unwrap().into(),
+            )) {
+                return Err(Error::Forbidden);
+            }
+        }
+    }
+    Ok(targets)
+}
+
 fn version(events: &[Value], p: &Value) -> Value {
     let mut seen = HashSet::new();
     let mut reversed = HashSet::new();
@@ -177,18 +294,20 @@ async fn same_event(
     let same = tx.query_opt("SELECT 1 FROM events WHERE id=$1::text::uuid AND teacher_id=$2::text::uuid AND student_id=$3::text::uuid AND client_time=$4::text::timestamptz AND wartaq_event_payload(payload, payload_packed, student_id, enrollment_id)=$5 AND (NOT $6::boolean OR actor=$7) AND (($6::boolean AND edit_time IS NULL) OR edit_time IS NOT DISTINCT FROM $8::text::timestamptz)", &[&id,&teacher,&student_id,&time,&payload,&actor_check,&name,&edit_time]).await?;
     Ok(same.is_some())
 }
-async fn stale_edit(
-    tx: &Transaction<'_>,
-    event: &Value,
-    student: &Value,
-    edit_time: &str,
-) -> Result<bool, Error> {
-    let id = event["id"].as_str().unwrap();
-    let student_id = student["studentId"].as_str().unwrap();
-    let enrollment = student.get("enrollmentId").and_then(Value::as_str);
-    let date = student["date"].as_str().unwrap();
-    Ok(tx.query_one("SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes' OR EXISTS (SELECT 1 FROM events e LEFT JOIN events target ON e.payload->>'kind' = 'reversal' AND target.id::text = e.payload->>'targetId' WHERE e.student_id = $2::text::uuid AND e.enrollment_id IS NOT DISTINCT FROM $3::text::uuid AND COALESCE(target.payload, e.payload)->>'kind' = 'attendance' AND COALESCE(target.payload, e.payload)->>'date' = $4 AND (COALESCE(e.edit_time, e.received_at), e.id) >= ($1::text::timestamptz, $5::text::uuid))", &[&edit_time, &student_id, &enrollment, &date, &id]).await?.get(0))
+// Timed raw appends have no expected revision. Replacements use attendance/sync.
+// Check all history so a delayed raw mark cannot resurrect a corrected record.
+async fn has_other_mark(tx: &Transaction<'_>, event: &Value) -> Result<bool, Error> {
+    let p = &event["payload"];
+    let student = p["studentId"].as_str().ok_or(Error::Forbidden)?;
+    let enrollment = p["enrollmentId"].as_str().ok_or(Error::Forbidden)?;
+    let date = p["date"].as_str().ok_or(Error::Forbidden)?;
+    let id = event["id"].as_str().ok_or(Error::Invalid)?;
+    Ok(tx.query_one(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE student_id=$1::text::uuid AND enrollment_id=$2::text::uuid
+         AND payload->>'kind'='attendance' AND payload->>'date'=$3 AND id<>$4::text::uuid)",
+        &[&student,&enrollment,&date,&id]).await?.get(0))
 }
+
 pub(crate) async fn correct(
     tx: &Transaction<'_>,
     grant: &Grant,
@@ -212,11 +331,7 @@ pub(crate) async fn correct(
         }
         parsed.push(event);
     }
-    tx.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
+    lock_batch(tx, &parsed).await?;
     let targets: Vec<&str> = parsed
         .iter()
         .map(|e| e["payload"]["targetId"].as_str().unwrap())
@@ -260,12 +375,6 @@ pub(crate) async fn correct(
         }
         if !active {
             return Err(Error::Forbidden);
-        }
-        if target["kind"] == "attendance"
-            && let Some(time) = edit_time
-            && stale_edit(tx, event, target, time).await?
-        {
-            return Err(Error::Conflict);
         }
         if insert(tx, grant, event, target, true, edit_time).await? == 0
             && !same_event(tx, grant, event, target, false, edit_time).await?
@@ -326,11 +435,7 @@ pub(crate) async fn apply(
     {
         return Err(Error::Forbidden);
     }
-    tx.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
+    lock_batch(tx, &parsed).await?;
     if sync {
         let scope = sync_scope(tx, grant, &parsed).await?;
         let mut outcomes = Vec::new();
@@ -360,16 +465,7 @@ pub(crate) async fn apply(
             } else {
                 current.get("eventId").unwrap_or(&Value::Null) != &record["expectedEventId"]
             };
-            if let Some(time) = edit_time
-                && stale_edit(tx, event, p, time).await?
-            {
-                outcomes.push(json!({"id":id,"kind":"conflict","current":current}));
-                continue;
-            }
-            if edit_time.is_none()
-                && stale
-                && current.get("status").unwrap_or(&Value::Null) != &p["status"]
-            {
+            if stale && current.get("status").unwrap_or(&Value::Null) != &p["status"] {
                 outcomes.push(json!({"id":id,"kind":"conflict","current":current}));
                 continue;
             }
@@ -394,49 +490,25 @@ pub(crate) async fn apply(
         }
         return Ok(json!({"outcomes":outcomes}));
     }
-    let snap = crate::staff_reads::snapshot(tx, grant, false)
-        .await
-        .map_err(Error::Other)?;
     if parsed.iter().any(|event| event["actor"] != grant.name()) {
         return Err(Error::Forbidden);
     }
-    for event in &parsed {
-        if !snap["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["id"] == event["id"])
-            && !allowed(&event["payload"], &snap, grant)
-        {
-            return Err(Error::Forbidden);
-        }
-    }
+    let targets = legacy_targets(tx, grant, &parsed).await?;
     for event in &parsed {
         let p = &event["payload"];
         let student = if p["kind"] == "reversal" {
-            &snap["events"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|e| e["id"] == p["targetId"])
-                .ok_or(Error::Forbidden)?["payload"]
+            targets
+                .get(p["targetId"].as_str().unwrap())
+                .ok_or(Error::Forbidden)?
         } else {
             p
         };
         let edit_time = event.get("editTime").and_then(Value::as_str);
-        let exists = snap["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["id"] == event["id"]);
-        if !exists
-            && student["kind"] == "attendance"
-            && let Some(time) = edit_time
-            && stale_edit(tx, event, student, time).await?
-        {
-            return Err(Error::Conflict);
-        }
-        if !exists && student["kind"] == "attendance" {
+        let exists = targets.contains_key(event["id"].as_str().unwrap());
+        if !exists && p["kind"] == "attendance" {
+            if edit_time.is_some() && has_other_mark(tx, event).await? {
+                return Err(Error::Conflict);
+            }
             crate::automatic_enrollment::materialize(
                 tx,
                 student["studentId"].as_str().unwrap(),
@@ -450,7 +522,7 @@ pub(crate) async fn apply(
             return Err(Error::Conflict);
         }
     }
-    if grant.can_read() {
+    if grant.can_read() && input["returnMinimal"] != true {
         crate::staff_reads::snapshot(tx, grant, true)
             .await
             .map_err(Error::Other)

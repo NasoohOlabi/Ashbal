@@ -91,7 +91,7 @@ parity(
       const clear = operation({ practical: { previous: 1e-7, next: null } }, 2)
       const stale = operation(
         { practical: { previous: 95, next: 20 }, notes: { previous: 'Before edit', next: 'Lost' } },
-        -1,
+        120000,
       )
       const saved = [note, score, clear]
       for (const firstRuntime of ['node', 'rust'] as const) {
@@ -153,7 +153,7 @@ parity(
               practical,
               theory: preciseTheory,
               notes: 'After edit',
-              edit_time: new Date(edit.editTime),
+              edit_time: expect.any(Date),
               edit_id: edit.requestId,
             })
           }
@@ -2180,7 +2180,8 @@ parity(
         headers: {
           ...admin,
           'content-type': 'application/json',
-          'x-edit-time': '2000-01-01T00:00:00.000Z',
+          'x-edit-time': new Date(Date.now() + 120000).toISOString(),
+          'x-edit-base': '999999999999999999',
           'x-edit-id': uuid(),
         },
       })

@@ -93,19 +93,30 @@ pub(crate) async fn apply(
                 .ok_or(Error::Invalid)?;
             let (select, update) = match body.get("item").and_then(Value::as_str) {
                 Some("folder") => (
-                    "SELECT folder_received_on IS NOT NULL FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
+                    "SELECT folder_received_on IS NOT NULL, COALESCE(edit_id::text=current_setting('wartaq.edit_id',true) AND edit_xid<>txid_current(),false) FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
                     "UPDATE course_enrollments SET folder_received_on = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1::text::uuid",
                 ),
                 Some("quranJuz") => (
-                    "SELECT quran_juz_received_on IS NOT NULL FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
+                    "SELECT quran_juz_received_on IS NOT NULL, COALESCE(edit_id::text=current_setting('wartaq.edit_id',true) AND edit_xid<>txid_current(),false) FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
                     "UPDATE course_enrollments SET quran_juz_received_on = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1::text::uuid",
                 ),
                 _ => return Err(Error::Invalid),
             };
             let mut row = tx.query_opt(select, &[&id]).await?;
             if row.is_none() && received {
-                let student = body.get("studentId").and_then(Value::as_str).filter(|value| valid_uuid(value)).ok_or(Error::Invalid)?;
-                if tx.query_opt("SELECT id FROM students WHERE id=$1::text::uuid AND active FOR SHARE", &[&student]).await?.is_none() {
+                let student = body
+                    .get("studentId")
+                    .and_then(Value::as_str)
+                    .filter(|value| valid_uuid(value))
+                    .ok_or(Error::Invalid)?;
+                if tx
+                    .query_opt(
+                        "SELECT id FROM students WHERE id=$1::text::uuid AND active FOR SHARE",
+                        &[&student],
+                    )
+                    .await?
+                    .is_none()
+                {
                     return Err(Error::Invalid);
                 }
                 crate::automatic_enrollment::materialize(tx, student, id).await?;
@@ -113,6 +124,9 @@ pub(crate) async fn apply(
             }
             let row = row.ok_or(Error::Invalid)?;
             if row.get::<_, bool>(0) != received {
+                if row.get::<_, bool>(1) {
+                    return Err(Error::Conflict);
+                }
                 tx.execute(update, &[&id, &received]).await?;
             }
         }
