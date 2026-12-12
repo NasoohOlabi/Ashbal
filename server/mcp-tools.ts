@@ -17,18 +17,19 @@ import {
   enrollmentHandbookSchema,
   enrollmentMembershipSchema,
   gradeDecisionInputSchema,
-  teacherStudentUpdateSchema,
+  legacyTeacherStudentUpdateSchema,
   neonAdminBoardSchema,
   neonAdminDisableSchema,
   neonAdminGrantSchema,
   neonAdminPasswordResetSchema,
-  neonAdminStudentEnrollSchema,
-  neonAdminStudentSchema,
+  legacyNeonAdminStudentEnrollSchema,
+  legacyNeonAdminStudentSchema,
   neonSnapshotSchema,
+  studentContactPhoneFields,
   type NeonAccount,
 } from '../shared/neon'
 import { offlineAttendanceRecordSchema } from '../shared/offlineAttendance'
-import { offlineStudentOperationSchema } from '../shared/offlineStudent'
+import { legacyOfflineProfileOperationSchema } from '../shared/offlineStudent'
 import { profileUpdateSchema } from './profile'
 import { registerAccountHandoffs } from './mcp-account'
 import { registerCourseWorkflows } from './mcp-courses'
@@ -121,14 +122,57 @@ export type McpOperation = {
   edit?: EditVersion
 }
 
+const studentContactsResponse = z.looseObject({
+  students: z.array(z.looseObject({})).optional(),
+  profile: z.looseObject({}).optional(),
+})
+
+async function withoutStudentContactPhones(path: string, response: Response) {
+  if (
+    !response.ok ||
+    !(
+      path === '/api/notebook' ||
+      path === '/api/events' ||
+      path === '/api/student/sync' ||
+      path === '/api/admin' ||
+      path.startsWith('/api/admin/')
+    )
+  )
+    return response
+
+  const parsed = studentContactsResponse.safeParse(
+    await response
+      .clone()
+      .json()
+      .catch(() => undefined),
+  )
+  if (!parsed.success) return response
+  const { students = [], profile } = parsed.data
+  let removed = false
+  for (const student of profile ? [...students, profile] : students)
+    for (const field of studentContactPhoneFields)
+      if (Object.hasOwn(student, field)) {
+        delete student[field]
+        removed = true
+      }
+  if (!removed) return response
+  await response.body?.cancel()
+  const headers = new Headers(response.headers)
+  headers.delete('content-length')
+  headers.delete('content-encoding')
+  return Response.json(parsed.data, { status: response.status, headers })
+}
+
 export function registerMcpTools(
   server: McpServer,
-  call: (operation: McpOperation) => Promise<Response>,
+  callAsUser: (operation: McpOperation) => Promise<Response>,
   scopes: readonly string[],
   account: NeonAccount,
   identity: { userId: string },
   origin: string,
 ) {
+  const call = async (operation: McpOperation) =>
+    withoutStudentContactPhones(operation.path, await callAsUser(operation))
   const read = scopes.includes('mcp:read')
   const write = scopes.includes('mcp:write')
   const ready =
@@ -241,7 +285,9 @@ export function registerMcpTools(
       'update_student',
       {
         description: 'Update an active assigned student’s name and contact details.',
-        inputSchema: teacherStudentUpdateSchema.extend({ edit: editVersionSchema.optional() }),
+        inputSchema: legacyTeacherStudentUpdateSchema.extend({
+          edit: editVersionSchema.optional(),
+        }),
       },
       ({ edit, ...student }) => result('/api/student/update', 'POST', student, edit),
     )
@@ -296,7 +342,6 @@ export function registerMcpTools(
             ),
           }),
       )
-      const contact = offlineStudentOperationSchema.options[1]
       server.registerTool(
         'sync_student',
         {
@@ -305,7 +350,7 @@ export function registerMcpTools(
           inputSchema: z.object({
             operation: z.discriminatedUnion('kind', [
               z.object({ kind: z.literal('note'), event: offlineNote }).strict(),
-              contact,
+              legacyOfflineProfileOperationSchema,
             ]),
           }),
         },
@@ -444,13 +489,13 @@ export function registerMcpTools(
     'save_student',
     'Create or update a roster student.',
     '/api/admin/students',
-    neonAdminStudentSchema,
+    legacyNeonAdminStudentSchema,
   )
   post(
     'create_student_in_course',
     'Atomically create a roster student and enrollment with stable IDs. The enrollment records the student’s initial level.',
     '/api/admin/students/enroll',
-    neonAdminStudentEnrollSchema,
+    legacyNeonAdminStudentEnrollSchema,
   )
   post(
     'save_course',

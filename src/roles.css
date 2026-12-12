@@ -103,6 +103,49 @@
 .role-editor .role-actions {
   margin-top: 1rem;
 }
+.student-contact-phones {
+  margin-block: 0.75rem;
+  border: 1px solid var(--dark-border, #dce9e8);
+  border-radius: 0.75rem;
+  background: var(--dark-navigation, #f8fbfa);
+}
+.student-contact-phones-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 0.75rem;
+  border-radius: 0.75rem;
+  color: var(--dark-accent, #625d30);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: start;
+}
+.student-contact-phones-trigger:is(:hover, [aria-expanded='true']) {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.student-contact-phones-trigger svg {
+  flex: none;
+}
+.student-contact-phones-trigger[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.student-contact-phones-body {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+.student-contact-phone-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.75rem;
+}
+.student-contact-phone-fields input {
+  width: 100%;
+  min-height: 44px;
+}
 .account-editor {
   margin-block-start: 0.75rem;
   padding: clamp(0.75rem, 2vw, 1.25rem);

@@ -4,6 +4,8 @@ import { QrCards } from './QrCards'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { CopyableInvitation, InviteAccounts, type Invitation } from './InviteAccounts'
 import { PhoneNumber } from './PhoneNumber'
+import { StudentContactPhones } from './StudentContactPhones'
+import { studentContactPhoneChanges, studentContactPhoneValues } from './studentContactPhoneValues'
 import { TableHeader, TableToolbar } from './DataTable'
 import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
 import { useDataTable } from './useDataTable'
@@ -1321,6 +1323,8 @@ function StudentForm({
   const needsYear = requirement === 'year'
   const group = student?.group ?? ''
   const [whatsapp, setWhatsapp] = useState(student?.whatsapp ?? '')
+  const [savedContactPhones] = useState(() => studentContactPhoneValues(student))
+  const [contactPhones, setContactPhones] = useState(savedContactPhones)
   const [location, setLocation] = useState(student?.location ?? '')
   const [birthYear, setBirthYear] = useState(student?.birthYear?.toString() ?? '')
   const [teacherId, setTeacherId] = useState(student?.teacherId ?? '')
@@ -1393,6 +1397,7 @@ function StudentForm({
           fatherName: father || (student?.fatherName ? null : undefined),
           group,
           whatsapp: whatsapp || null,
+          ...studentContactPhoneChanges(contactPhones, savedContactPhones),
           location: location || null,
           birthYear: year ? Number(year) : null,
           teacherId: teacherId || null,
@@ -1531,6 +1536,12 @@ function StudentForm({
           {ar ? 'نشط' : 'Active'}
         </label>
       </div>
+      <StudentContactPhones
+        phones={contactPhones}
+        onChange={setContactPhones}
+        ar={ar}
+        readOnly={Boolean(submitDisabled)}
+      />
       {nameError && (
         <p role="alert" id={errorId}>
           {nameError === 'first_name_required'

@@ -2,6 +2,8 @@ import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { Toggle } from '@base-ui/react/toggle'
 import { PhoneNumber } from './PhoneNumber'
+import { StudentContactPhoneList, StudentContactPhones } from './StudentContactPhones'
+import { studentContactPhoneValues } from './studentContactPhoneValues'
 import { attendanceStudentName, studentDisplayName } from './studentSearch'
 import {
   BookOpen,
@@ -275,6 +277,7 @@ export function StudentDetails({
               )}
             </div>
           </div>
+          <StudentContactPhoneList student={student} ar={ar} />
         </div>
       </section>
       <div className="student-details-sections">
@@ -580,6 +583,7 @@ function TeacherStudentForm({
     lastName: student.lastName ?? '',
     group: student.group,
     whatsapp: student.whatsapp ?? null,
+    ...studentContactPhoneValues(student),
     location: student.location ?? null,
     birthYear: student.birthYear ?? null,
   }))
@@ -587,6 +591,7 @@ function TeacherStudentForm({
   const [lastName, setLastName] = useState(student.lastName ?? '')
   const group = student.group
   const [whatsapp, setWhatsapp] = useState(student.whatsapp ?? '')
+  const [contactPhones, setContactPhones] = useState(() => studentContactPhoneValues(student))
   const [location, setLocation] = useState(student.location ?? '')
   const [birthYear, setBirthYear] = useState(student.birthYear?.toString() ?? '')
   const [busy, setBusy] = useState(false)
@@ -603,6 +608,7 @@ function TeacherStudentForm({
           lastName,
           group,
           whatsapp: whatsapp.trim() || null,
+          ...studentContactPhoneValues(contactPhones),
           location: location.trim() || null,
           birthYear: birthYear ? Number(birthYear) : null,
           expected,
@@ -686,6 +692,12 @@ function TeacherStudentForm({
           />
         </label>
       </div>
+      <StudentContactPhones
+        phones={contactPhones}
+        onChange={setContactPhones}
+        ar={ar}
+        readOnly={disabled || busy}
+      />
       {error && <p role="alert">{error}</p>}
       <button className="primary" disabled={disabled || busy}>
         {ar ? '\u062d\u0641\u0638' : 'Save'}

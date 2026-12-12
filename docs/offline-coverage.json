@@ -465,6 +465,17 @@
     ]
   },
   {
+    "reason": "Administrators add and edit students online. Teachers can save labelled phone numbers offline and sync them after reopening a prepared notebook.",
+    "tests": [
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+    ],
+    "benchmark": ["roster-add-student"],
+    "cases": [
+      "roster-crud.spec.ts :: additional student phones on create and edit (en)",
+      "roster-crud.spec.ts :: additional student phones on create and edit (ar)"
+    ]
+  },
+  {
     "reason": "Role approval, roster trash, new accounts, teacher records and course group changes need authoritative server writes. The offline checks verify the available roster and protected settings controls.",
     "tests": [
       "offline-contracts.spec.ts :: identity and account provisioning controls require a live session",

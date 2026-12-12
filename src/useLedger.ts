@@ -906,7 +906,9 @@ export function useLedger(
       !roster.some((student) => student.studentId === input.studentId && student.active)
     )
       return false
-    const changed = profileFields.filter((field) => input[field] !== input.expected[field])
+    const changed = profileFields.filter(
+      (field) => (input[field] ?? null) !== (input.expected[field] ?? null),
+    )
     if (!changed.length) return true
     window.clearTimeout(savedToastTimer.current)
     const operation = offlineProfileOperationSchema.parse({
@@ -915,8 +917,8 @@ export function useLedger(
       id: crypto.randomUUID(),
       studentId: input.studentId,
       clientTime: new Date().toISOString(),
-      expected: Object.fromEntries(changed.map((field) => [field, input.expected[field]])),
-      changes: Object.fromEntries(changed.map((field) => [field, input[field]])),
+      expected: Object.fromEntries(changed.map((field) => [field, input.expected[field] ?? null])),
+      changes: Object.fromEntries(changed.map((field) => [field, input[field] ?? null])),
     })
     try {
       if (

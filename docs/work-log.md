@@ -4410,3 +4410,9 @@ PR #179 browser shards 1 and 3 still expected seven sections after the Accounts 
 ## 2026-12-12 13:58 Asia/Damascus - Integrate desktop roster changes
 
 The desktop roster and account branches both updated the journey map and work log. Merged main at 805ca32, preserving the desktop search and Telegram account checks and both work histories. Seven local sync and navigation tests passed. The database transport case needs a disposable database.
+
+## 2026-12-12 14:51 Asia/Damascus - Add optional student contact numbers
+
+The owner requested an expandable section for personal, father, mother and freely labelled phone numbers. Add student and both staff editors share the bilingual section. Staff can dial saved contacts from Student information. The existing WhatsApp number keeps its current behavior. Migration 047 adds five nullable fields, version 24 backups preserve them, and teacher edits sync after an offline restart.
+
+`bun run verify` passed with 209 tests and 20 environment-dependent skips. The offline coverage audit and dependency audit passed. Twelve focused synthetic browser cases passed, including English and Arabic desktop, 320px and 800 × 360 forms and two offline journeys. Evidence is under `.artifacts/verification/phones-1212-edit` and `.artifacts/verification/phones-1212-offline`. After the first browser run, the fixture was corrected to accept the edit-only flag. PostgreSQL 17 migration replay, 70 Rust tests and a focused sign-in exclusion check passed in Docker. Backup and restore passed in 262 seconds after two timeouts at 120 seconds. The Windows transfer test now allows five minutes. These checks cover synthetic data. Live Railway migration, deployment and device dialer handoff were not exercised in these checks.

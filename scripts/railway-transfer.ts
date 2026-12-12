@@ -64,6 +64,13 @@ const studentFlagTable = {
   columns: ['flag', 'student_id'],
 } as const
 const materialReceiptColumns = ['folder_received_on', 'quran_juz_received_on']
+const contactPhoneColumns = [
+  'personal_phone',
+  'father_phone',
+  'mother_phone',
+  'other_phone',
+  'other_phone_label',
+]
 const qrColumns = ['qr_token', 'qr_revision', 'qr_rotation_id', 'qr_rotation_previous']
 const maxEventSequence = 9223372036854775807n
 const importedRosterCourse = 'f496b5a5-6fd8-4c21-8c1b-7301e27b6f80'
@@ -119,6 +126,7 @@ function columnsFor(
       ...(version >= 19 ? ['father_name'] : []),
       ...(version >= 21 ? ['deleted_at'] : []),
       ...(version >= 22 ? ['group_id'] : []),
+      ...(version >= 24 ? contactPhoneColumns : []),
     ]
   if (table.name === 'public.courses' && version >= 5)
     return [
@@ -169,6 +177,7 @@ const backupSchema = z.strictObject({
     z.literal(21),
     z.literal(22),
     z.literal(23),
+    z.literal(24),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -314,14 +323,29 @@ function validateBackup(backup: Backup) {
     throw new Error('Unsupported credential provider or hash; migration stopped')
 }
 async function schemaVersion(db: PoolClient): Promise<Version> {
-  const rosterSchema = await db.query(`SELECT
+  const rosterSchema = await db.query(
+    `SELECT
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'students' AND column_name = ANY($1::text[])) AS contacts,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'students' AND column_name = ANY($1::text[]) AND is_nullable = 'YES'
+      AND data_type = 'text') AS contact_fields,
     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
       AND table_name = 'app_accounts' AND column_name = 'roster_provisioned') AS marker,
-    to_regprocedure('public.ashbal_backfill_roster_accounts()') IS NOT NULL AS backfill`)
+    to_regprocedure('public.ashbal_backfill_roster_accounts()') IS NOT NULL AS backfill`,
+    [contactPhoneColumns],
+  )
   const roster = z
-    .object({ marker: z.boolean(), backfill: z.boolean() })
+    .object({
+      marker: z.boolean(),
+      backfill: z.boolean(),
+      contacts: z.number(),
+      contact_fields: z.number(),
+    })
     .parse(rosterSchema.rows[0])
   if (roster.marker !== roster.backfill) throw new Error('Incomplete roster account migration')
+  if (roster.contacts && (!roster.marker || roster.contact_fields !== contactPhoneColumns.length))
+    throw new Error('Incomplete student phone migration')
   const editSchema = await db.query(
     `SELECT count(*)::int AS count FROM information_schema.columns WHERE table_schema = 'public'
      AND ((table_name IN ('students', 'courses', 'course_enrollments') AND column_name IN ('edit_time', 'edit_id', 'edit_xid'))
@@ -531,6 +555,7 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     if (student_trash_column) {
       const groups = await hasCourseOwnedGroups(db)
       if (roster.marker && !groups) throw new Error('Incomplete roster accounts schema')
+      if (roster.contacts) return 24
       return groups ? (roster.marker ? 23 : 22) : 21
     }
     if (student_flags) return 20
@@ -787,6 +812,14 @@ async function main() {
           UNION ALL SELECT 1 FROM teachers WHERE phone IS NOT NULL OR email IS NOT NULL
             OR notes IS NOT NULL OR archived_at IS NOT NULL LIMIT 1`)
         if (extra.rowCount) throw new Error('Legacy backup cannot represent roster account state')
+      }
+      if (command === 'compare' && backup.version < 24 && targetVersion >= 24) {
+        const populated = contactPhoneColumns
+          .map((column) => `${quote(column)} IS NOT NULL`)
+          .join(' OR ')
+        const extra = await db.query(`SELECT 1 FROM students WHERE ${populated} LIMIT 1`)
+        if (extra.rowCount)
+          throw new Error('Legacy backup cannot represent additional student phones')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {

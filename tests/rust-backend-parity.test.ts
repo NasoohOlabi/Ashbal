@@ -2128,9 +2128,10 @@ parity(
       const profileUpdate = post(teacher, {
         ...expectedProfile,
         studentId,
-        expected: expectedProfile,
         lastName: 'Updated',
         birthYear: 2005,
+        personalPhone: '01001',
+        expected: { ...expectedProfile, personalPhone: null },
       })
       const profileSaved = await fetch(`${rust.origin}/api/student/update`, profileUpdate)
       expect(profileSaved.status).toBe(200)
@@ -2169,13 +2170,32 @@ parity(
           id: uuid(),
           studentId,
           clientTime: note.clientTime,
-          expected: { location: null },
-          changes: { location: ' Local classroom ' },
+          expected: { location: null, motherPhone: null, otherPhone: null, otherPhoneLabel: null },
+          changes: {
+            location: ' Local classroom ',
+            motherPhone: '01003',
+            otherPhone: '01004',
+            otherPhoneLabel: ' Sister ',
+          },
         }),
       )
       expect(
-        (await pool.query('SELECT whatsapp, location FROM students WHERE id=$1', [studentId])).rows,
-      ).toEqual([{ whatsapp: '+12025550199', location: 'Local classroom' }])
+        (
+          await pool.query(
+            'SELECT whatsapp, location, personal_phone, mother_phone, other_phone, other_phone_label FROM students WHERE id=$1',
+            [studentId],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          whatsapp: '+12025550199',
+          location: 'Local classroom',
+          personal_phone: '01001',
+          mother_phone: '01003',
+          other_phone: '01004',
+          other_phone_label: 'Sister',
+        },
+      ])
       await same('/api/student/attendance', 200, { headers: student })
       expect(await same('/api/diagnostics', 400, post(teacher, {}))).toEqual({
         error: 'Website diagnostics retired',
@@ -2265,7 +2285,12 @@ parity(
       }
       await rejects(await create({ ...profile, lastName: ' ' }), 400, 'student_last_name_required')
       await rejects(await create(profile), 409, 'student_father_name_required')
-      const named = { ...profile, fatherName: 'Synthetic Parent', birthYear: 2007 }
+      const named = {
+        ...profile,
+        fatherName: 'Synthetic Parent',
+        birthYear: 2007,
+        fatherPhone: '01002',
+      }
       expect((await create(named)).status).toBe(200)
       const edit = await create(profile)
       expect(edit.status).toBe(200)
@@ -2273,6 +2298,7 @@ parity(
         expect.arrayContaining([
           expect.objectContaining({
             studentId: qualifiedId,
+            fatherPhone: '01002',
             fatherName: 'Synthetic Parent',
             nameQualifier: 'Synthetic Parent',
           }),
@@ -2317,7 +2343,14 @@ parity(
       const { students: scopedStudents } = neonSnapshotSchema.parse(await scoped.json())
       expect(scopedStudents).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ studentId, fatherName: 'Sample Parent' }),
+          expect.objectContaining({
+            studentId,
+            fatherName: 'Sample Parent',
+            personalPhone: '01001',
+            motherPhone: '01003',
+            otherPhone: '01004',
+            otherPhoneLabel: 'Sister',
+          }),
           expect.objectContaining({ studentId: legacyName, nameQualifier: '2005' }),
           expect.objectContaining({ studentId: olderName, nameQualifier: '2006' }),
           expect.objectContaining({
@@ -2355,6 +2388,7 @@ parity(
       const portalBody = await studentPortal.text()
       expect(portalBody).not.toContain('"fatherName"')
       expect(portalBody).not.toContain('Sample Parent')
+      expect(portalBody).not.toMatch(/personalPhone|fatherPhone|motherPhone|otherPhone|Sister/)
       const options = await fetch(`${rustOrigin}/api/points/options`, { headers: admin })
       expect(options.status).toBe(200)
       expect(await options.json()).toMatchObject({
