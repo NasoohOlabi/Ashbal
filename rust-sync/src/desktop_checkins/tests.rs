@@ -94,13 +94,25 @@ async fn token<const N: usize>(app: &Router, pairs: [(&str, &str); N]) -> Value 
 }
 
 async fn post(app: &Router, token: Option<&str>, body: &Value) -> (StatusCode, Value) {
-    let mut request = Request::builder().method("POST").uri(PATH);
+    post_at(app, token, PATH, body.to_string()).await
+}
+
+async fn post_at(
+    app: &Router,
+    token: Option<&str>,
+    path: &str,
+    body: String,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json");
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
     let response = app
         .clone()
-        .oneshot(request.body(Body::from(body.to_string())).unwrap())
+        .oneshot(request.body(Body::from(body)).unwrap())
         .await
         .unwrap();
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
@@ -111,6 +123,51 @@ async fn post(app: &Router, token: Option<&str>, body: &Value) -> (StatusCode, V
         Value::Null
     };
     (status, result)
+}
+
+const RESOLVE_PATH: &str = "/api/auth/oauth2/attendance-resolve";
+
+async fn resolve_name(
+    app: &Router,
+    token: Option<&str>,
+    course: &str,
+    name: &str,
+) -> (StatusCode, Value) {
+    post_at(
+        app,
+        token,
+        RESOLVE_PATH,
+        json!({"courseId": course, "name": name}).to_string(),
+    )
+    .await
+}
+
+#[test]
+fn resolve_validates_names_and_request_shape() {
+    let course = "9f25e1bd-e013-4f69-be03-cef917705a39";
+    let body = |name| json!({"courseId": course, "name": name}).to_string();
+    assert_eq!(
+        Resolve::parse(body("  Synthetic\u{a0}\t Name\n").as_bytes())
+            .unwrap()
+            .name,
+        "Synthetic Name"
+    );
+    for name in [
+        "",
+        " \t\n",
+        "Synthetic",
+        "Synthetic Na\0me",
+        &"x ".repeat(129),
+    ] {
+        assert!(Resolve::parse(body(name).as_bytes()).is_err());
+    }
+    for invalid in [
+        "{",
+        r#"{"courseId":"invalid","name":"Synthetic Name"}"#,
+        r#"{"courseId":"9f25e1bd-e013-4f69-be03-cef917705a39","name":"Synthetic Name","extra":false}"#,
+    ] {
+        assert!(Resolve::parse(invalid.as_bytes()).is_err());
+    }
 }
 
 async fn profile(app: &Router, token: Option<&str>, student: &str) -> (StatusCode, Value) {
@@ -296,6 +353,79 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     assert_eq!(rotated["scope"], scope);
     assert_ne!(rotated["refresh_token"].as_str().unwrap(), refresh_token);
     let token = rotated["access_token"].as_str().unwrap();
+    let missing = (StatusCode::OK, json!({"studentId":null}));
+    let student_name = format!("Synthetic {student}");
+    let other_name = format!("Synthetic {unassigned}");
+    db.execute(
+        "UPDATE students SET name=$2 WHERE id=$1::text::uuid",
+        &[student, &format!(" Synthetic\u{a0}\t{student} ")],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "UPDATE students SET name=$2 WHERE id=$1::text::uuid",
+        &[unassigned, &other_name],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        resolve_name(&app, None, course, &student_name).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        resolve_name(&app, Some("invalid"), course, &student_name).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    for grant in [&read, &identity, &previous, &profiles, &fingerprints] {
+        assert_eq!(
+            resolve_name(&app, grant["access_token"].as_str(), course, &student_name)
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert_eq!(
+        resolve_name(&app, Some(token), course, &format!("\tSynthetic  {student}\n")).await,
+        (StatusCode::OK, json!({"studentId":student}))
+    );
+    assert_eq!(
+        resolve_name(&app, Some(token), course, &student_name.to_lowercase()).await,
+        missing
+    );
+    assert_eq!(
+        resolve_name(&app, Some(token), course, &other_name).await,
+        missing
+    );
+    assert_eq!(
+        resolve_name(&app, Some(token), mark, &student_name).await,
+        missing
+    );
+    assert_eq!(
+        resolve_name(&app, Some(token), course, &"x ".repeat(1024)).await.0,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    db.execute(
+        "UPDATE students SET name=$2 WHERE id=$1::text::uuid",
+        &[unassigned, &student_name],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        resolve_name(&app, Some(token), course, &student_name).await,
+        missing
+    );
+    db.execute(
+        "UPDATE students SET name=$2 WHERE id=$1::text::uuid",
+        &[unassigned, &other_name],
+    )
+    .await
+    .unwrap();
+    assert!(!db.query_one(
+        "SELECT EXISTS(SELECT 1 FROM course_enrollments WHERE course_id=$1::text::uuid)
+             OR EXISTS(SELECT 1 FROM events WHERE student_id=$2::text::uuid)
+             OR EXISTS(SELECT 1 FROM desktop_checkin_receipts WHERE auth_user_id=$3::text::uuid)",
+        &[course, student, user],
+    ).await.unwrap().get::<_, bool>(0));
     let profile_token = profiles["access_token"].as_str();
     let course_token = read["access_token"].as_str();
     let empty = (StatusCode::OK, json!({"days":[]}));
@@ -577,6 +707,10 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     .await
     .unwrap();
     assert_eq!(
+        resolve_name(&app, Some(token), course, &student_name).await,
+        missing
+    );
+    assert_eq!(
         dashboard(&app, course_token, course).await.0,
         StatusCode::NOT_FOUND
     );
@@ -593,6 +727,10 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     )
     .await
     .unwrap();
+    assert_eq!(
+        resolve_name(&app, Some(token), course, &student_name).await.0,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(submit(first.clone()).await.0, StatusCode::FORBIDDEN);
     assert_eq!(
         profile(&app, profile_token, student).await.0,

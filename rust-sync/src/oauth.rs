@@ -62,6 +62,10 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
             post(crate::desktop_checkins::route),
         )
         .route(
+            "/api/auth/oauth2/attendance-resolve",
+            post(crate::desktop_checkins::resolve_route),
+        )
+        .route(
             "/api/auth/oauth2/attendance-students",
             get(attendance_students).post(attendance_students),
         )

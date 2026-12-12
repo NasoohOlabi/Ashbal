@@ -18,6 +18,97 @@ mod tests;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Resolve {
+    course_id: String,
+    name: String,
+}
+
+impl Resolve {
+    fn parse(body: &[u8]) -> Result<Self, StatusCode> {
+        let invalid = StatusCode::BAD_REQUEST;
+        let mut input: Self = serde_json::from_slice(body).map_err(|_| invalid)?;
+        if !ledger::valid_uuid(&input.course_id)
+            || input.name.chars().count() > 256
+            || input
+                .name
+                .chars()
+                .any(|c| c.is_control() && !c.is_whitespace())
+        {
+            return Err(invalid);
+        }
+        let parts: Vec<_> = input.name.split_whitespace().collect();
+        if parts.len() < 2 {
+            return Err(invalid);
+        }
+        input.name = parts.join(" ");
+        Ok(input)
+    }
+}
+
+pub(crate) async fn resolve_route(State(app): State<oauth::App>, request: Request) -> Response {
+    match resolve(&app, request).await {
+        Ok(student_id) => oauth::json_response(StatusCode::OK, json!({"studentId": student_id})),
+        Err(status) => ([(header::CACHE_CONTROL, "no-store")], status).into_response(),
+    }
+}
+
+async fn resolve(app: &oauth::App, request: Request) -> Result<Option<String>, StatusCode> {
+    let token_hash = oauth::attendance_token_hash(request.headers())?;
+    if request.uri().query().is_some() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let bytes = to_bytes(request.into_body(), 2048)
+        .await
+        .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+    let input = Resolve::parse(&bytes)?;
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    let mut db = app.pool.get().await.map_err(|_| unavailable)?;
+    let tx = db
+        .build_transaction()
+        .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+        .start()
+        .await
+        .map_err(|_| unavailable)?;
+    let (_, grant) = oauth::attendance_grant(
+        app,
+        &tx,
+        &token_hash,
+        &[oauth_client::ATTENDANCE_CHECKIN_PROFILE_SCOPES],
+    )
+    .await?;
+    if !oauth_grant::can_sync_attendance(&grant) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    // Match Rust's Unicode whitespace set, with byte-exact comparison independent of DB collation.
+    // Check the whole register for ambiguity before looking at eligibility.
+    let matches = tx
+        .query(
+            r#"SELECT id::text FROM students
+               WHERE btrim(regexp_replace(name COLLATE "C",
+                   U&'[\0009-\000D\0020\0085\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]+',
+                   ' ', 'g')) COLLATE "C" = $1
+               LIMIT 2"#,
+            &[&input.name],
+        )
+        .await
+        .map_err(|_| unavailable)?;
+    let student_id = match matches.as_slice() {
+        [row] => {
+            let id: String = row.get(0);
+            match eligible_enrollment(&tx, &grant, &input.course_id, &id).await {
+                Ok(_) => Some(id),
+                Err(Error::Forbidden) => None,
+                Err(_) => return Err(unavailable),
+            }
+        }
+        _ => None,
+    };
+    tx.commit().await.map_err(|_| unavailable)?;
+    Ok(student_id)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Checkin {
     id: String,
     course_id: String,
@@ -150,7 +241,7 @@ async fn save(
         return Err(Error::Conflict);
     }
 
-    let enrollment = eligible_enrollment(tx, grant, input).await?;
+    let enrollment = eligible_enrollment(tx, grant, &input.course_id, &input.student_id).await?;
     let mark = json!({"kind":"attendance", "studentId":input.student_id, "enrollmentId":enrollment,
         "date":input.date, "status":"present"});
     let current = ledger_writes::sync_version(tx, &mark).await?;
@@ -185,21 +276,22 @@ async fn save(
 async fn eligible_enrollment(
     tx: &Transaction<'_>,
     grant: &Grant,
-    input: &Checkin,
+    course_id: &str,
+    student_id: &str,
 ) -> Result<String, Error> {
     if tx.query_opt(
         "SELECT id FROM students WHERE id=$1::text::uuid AND active AND ($2 OR teacher_id=$3::text::uuid) FOR SHARE",
-        &[&input.student_id, &grant.all_students(), &grant.id()],
+        &[&student_id, &grant.all_students(), &grant.id()],
     ).await?.is_none() {
         return Err(Error::Forbidden);
     }
     let membership = tx.query_opt(
         "SELECT id::text, active FROM course_enrollments WHERE course_id=$1::text::uuid AND student_id=$2::text::uuid FOR SHARE",
-        &[&input.course_id, &input.student_id],
+        &[&course_id, &student_id],
     ).await?;
     let course = tx.query_opt(
         "SELECT requires_enrollment, ashbal_provisional_enrollment(id,$2::text::uuid)::text FROM courses WHERE id=$1::text::uuid AND open FOR SHARE",
-        &[&input.course_id, &input.student_id],
+        &[&course_id, &student_id],
     ).await?.ok_or(Error::Forbidden)?;
     match membership {
         Some(row) if row.get::<_, bool>(1) => Ok(row.get(0)),
