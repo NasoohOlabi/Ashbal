@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { makeEvent } from '../shared/ledger'
 import { verifyAttendanceDateGuard } from './attendanceDateJourney'
 import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
+import { verifyPageEntry, verifySurahEntry } from './pageEntryJourney'
 import { clickAccountAction } from './profileActions'
 import { verifyRosterAccounts } from './rosterAccountJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
@@ -44,6 +45,18 @@ for (const language of ['en', 'ar'] as const) {
     `teacher Home quick actions fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => verifyTeacherHome(page, testInfo, language),
+  )
+
+  test(
+    `Surah picker fits Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => verifySurahEntry(page, testInfo, language),
+  )
+
+  test(
+    `Add pages fits Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => verifyPageEntry(page, testInfo, language),
   )
 
   test(

@@ -4432,3 +4432,13 @@ The bilingual Halaqa run passed 18 checks on desktop, 320px portrait and 800 × 
 ## 2026-12-12 14:50 Asia/Damascus - Check Home with course invitations
 
 Merged main at c325274 after the invitation change shipped to main. Kept both work histories. All 20 focused browser checks passed on the combined branch, including teacher Home and invitation redemption in English and Arabic. The offline coverage audit mapped all 250 cases. The full local release run above preceded this integration. Railway was waiting for CI on c325274 at integration time.
+
+## 2026-12-12 14:56 Asia/Damascus - Speed up page and surah entry
+
+Staff asked for compact phone and desktop entry with fewer taps. Add pages now switches between page ranges and a searchable list of 114 surahs. Both preview the inclusive page count and save through the existing memorization API. The instructor defaults to the signed-in teacher. Administrators start with the group teacher where available and otherwise their own account. Suggestions use effective pages on the most recent memorization date and never submit a record. The ledger stores pages, so adjacent surahs sharing a page still have the existing overlap restriction.
+
+All 32 focused Playwright cases passed with synthetic accounts in English and Arabic, including desktop, 320px portrait and 800 × 360 landscape. The checks cover mode switching, search, optional suggestions, keyboard and touch, instructor overrides, invalid ranges, payloads and repeat saves. Screenshots and reports are under `.artifacts/verification/pages-1212-final`. After integrating c325274, `bun run verify` passed with 205 tests and 20 skips. Synthetic writes do not establish live Railway behavior or physical-device keyboard behavior.
+
+The full release command stopped after 541 online passes, 10 skips and one desktop service-worker activation timeout. That test passed in isolation. The remaining release checks passed separately, including the offline audit, 167 offline browser cases with five skips, history scanning and dependency audit. These checks preceded the teacher Home integration.
+
+At 15:21 Asia/Damascus, integrated teacher Home from b46ed8c. All 38 combined Points and teacher Home checks passed and the offline audit covered 255 cases. The final screenshots and report are under `.artifacts/verification/pages-1212-integrated`.
