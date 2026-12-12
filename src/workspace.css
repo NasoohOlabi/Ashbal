@@ -820,11 +820,11 @@
 }
 .profile-settings {
   max-width: 36rem;
+  display: grid;
+  gap: 1rem;
 }
-.profile-settings h1 {
-  font-size: 1.65rem;
-  font-weight: 700;
-  margin: 1rem 0;
+.profile-settings h2 {
+  font-weight: 600;
 }
 .profile-settings form {
   display: grid;
