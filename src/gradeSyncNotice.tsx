@@ -51,7 +51,7 @@ export function GradeSyncNotice({ userId, confirmed }: { userId: string; confirm
     <>
       {acceptedGeneration === generation && (
         <div className="course-save-status" role="status">
-          <span className="rounded-lg bg-[var(--dark-active,#004d57)] px-4 py-2.5 text-sm font-medium text-white shadow-lg">
+          <span className="rounded-lg px-4 py-2.5 text-sm font-medium text-white shadow-lg">
             {ar ? 'تم الحفظ' : 'Saved'}
           </span>
         </div>

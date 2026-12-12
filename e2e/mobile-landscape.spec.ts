@@ -36,6 +36,53 @@ async function touchTarget(control: Locator, minimum = 44) {
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
   test(
+    `course membership save uses the olive toast in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const { students, enrollments } = await mockSyntheticNotebook(page)
+      await page.addInitScript((value) => {
+        localStorage.setItem('halaqa-language-preference', value)
+        localStorage.setItem('halaqa-theme', 'light')
+      }, language)
+      await page.route('**/api/admin', (route) =>
+        route.fulfill({
+          json: {
+            accounts: [],
+            teachers: [],
+            students: students.map((student) => ({
+              ...student,
+              firstName: student.name,
+              lastName: '',
+              teacherId: null,
+            })),
+          },
+        }),
+      )
+      await page.route('**/api/admin/enrollments/assignment', (route) => {
+        expect(route.request().postDataJSON()).toEqual({
+          kind: 'edit',
+          courseId,
+          id: enrollments[1].id,
+          active: false,
+        })
+        enrollments[1].active = false
+        return route.fulfill({ json: { saved: true } })
+      })
+      await page.goto(`/?page=app&view=courses&courseView=students&course=${courseId}`)
+
+      const membership = page.getByRole('switch', { name: `${ar ? 'مسجل' : 'Enrolled'}: Omar` })
+      await expect(membership).toBeChecked()
+      await membership.tap()
+      const toast = page.locator('.course-save-status > span')
+      await expect(toast).toHaveText(ar ? 'تم الحفظ' : 'Saved')
+      await expect(toast).toHaveCSS('background-color', 'rgb(98, 93, 48)')
+      await expect(toast).toBeInViewport({ ratio: 1 })
+      await expect(membership).not.toBeChecked()
+      await capture(page, testInfo, `course-membership-saved-${language}`)
+    },
+  )
+
+  test(
     `profile photo zoom and touch repositioning fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page, context }, testInfo) => {
