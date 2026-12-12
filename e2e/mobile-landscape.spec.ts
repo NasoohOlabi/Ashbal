@@ -6,7 +6,7 @@ import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { clickAccountAction } from './profileActions'
 import { verifyRosterAccounts } from './rosterAccountJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
-import { syntheticInvitation } from './inviteRecipient'
+import { expectSeparateProfileForms, syntheticInvitation } from './inviteRecipient'
 import { verifyCourseInvitation } from './inviteCourseJourney'
 import { verifyStudentTrash } from './studentTrashJourney'
 
@@ -76,14 +76,21 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
       await capture(page, testInfo, `invited-notebook-${language}`)
       await clickAccountAction(page, ar ? 'إعدادات الملف الشخصي' : 'Profile settings')
-      const password = page.getByLabel(ar ? 'إنشاء كلمة مرور' : 'Create password')
-      const save = page.getByRole('button', { name: ar ? 'حفظ البيانات' : 'Save details' })
+      const details = await expectSeparateProfileForms(page, language)
+      await testInfo.attach(`profile-cards-${language}`, {
+        body: await page.screenshot({ fullPage: true, animations: 'disabled', scale: 'css' }),
+        contentType: 'image/png',
+      })
+      const password = details.getByLabel(ar ? 'إنشاء كلمة مرور' : 'Create password')
+      const save = details.getByRole('button', { name: ar ? 'حفظ البيانات' : 'Save details' })
       await password.fill('new-synthetic-password')
       await save.scrollIntoViewIfNeeded()
       await touchTarget(save)
       await capture(page, testInfo, `invited-profile-password-${language}`)
       await save.tap()
-      await expect(page.getByLabel(ar ? 'كلمة المرور الحالية' : 'Current password')).toBeVisible()
+      await expect(
+        details.getByLabel(ar ? 'كلمة المرور الحالية' : 'Current password'),
+      ).toBeVisible()
       expect(invite.submissions()).toBe(1)
     },
   )

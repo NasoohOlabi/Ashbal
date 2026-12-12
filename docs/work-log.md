@@ -4422,3 +4422,9 @@ After integrating #178, bun run verify passed with 205 checks and 20 skips. All 
 ## 2026-12-12 14:13 Asia/Damascus - Integrate invitations with roster accounts
 
 PR #179 moved new account creation to Settings → Teachers and replacement links to Account access. Merged that change and checked both paths, including teachers without a verified phone and student links without a course picker. All 36 focused synthetic browser cases passed. The offline audit mapped 248 cases and `bun run verify` passed with 205 checks and 20 skips. The full release run above preceded this integration.
+
+## 2026-12-12 15:07 Asia/Damascus - Separate the profile save forms
+
+The owner asked for a clear boundary between the two Save buttons. Profile settings now places Name and photo and Personal details in separate cards with their own headings and actions.
+
+`bun run verify` and all 48 selected Playwright cases passed. The profile and invitation journeys check the gap and form ownership in English and Arabic on desktop, 320px phone portrait and 800 × 360 Android landscape. Synthetic screenshots are attached to the report under `.artifacts/verification/separate-profile-cards-1212`. Railway rollout verification follows the merge.
