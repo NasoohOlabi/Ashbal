@@ -703,6 +703,7 @@ function Notebook({
             course={preference.pointsCourse}
             back={pointsBack}
             teacherId={administrator ? undefined : access.id}
+            administrator={administrator ? access : undefined}
           />
         </main>
       </div>

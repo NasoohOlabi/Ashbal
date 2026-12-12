@@ -4447,6 +4447,28 @@ Integrated the teacher invitation changes from c325274, preserving both journey 
 
 PR #182 Core checks failed because the student name fixture stopped at migration 030. Reproduced the missing personal_phone column on PostgreSQL 17. The test now discovers ordered application migrations, retains legacy replay checks, accounts for provisioned identities and checks the custom contact in version 24 backups, older writes and student privacy. The integration test passed on fresh and reused disposable databases. Cleanup left no test students, teachers, grants or Auth users. No production code or data changed in this fix.
 
+## 2026-12-12 14:56 Asia/Damascus - Speed up page and surah entry
+
+Staff asked for compact phone and desktop entry with fewer taps. Add pages now switches between page ranges and a searchable list of 114 surahs. Both preview the inclusive page count and save through the existing memorization API. The instructor defaults to the signed-in teacher. Administrators start with the group teacher where available and otherwise their own account. Suggestions use effective pages on the most recent memorization date and never submit a record. The ledger stores pages, so adjacent surahs sharing a page still have the existing overlap restriction.
+
+All 32 focused Playwright cases passed with synthetic accounts in English and Arabic, including desktop, 320px portrait and 800 × 360 landscape. The checks cover mode switching, search, optional suggestions, keyboard and touch, instructor overrides, invalid ranges, payloads and repeat saves. Screenshots and reports are under `.artifacts/verification/pages-1212-final`. After integrating c325274, `bun run verify` passed with 205 tests and 20 skips. Synthetic writes do not establish live Railway behavior or physical-device keyboard behavior.
+
+The full release command stopped after 541 online passes, 10 skips and one desktop service-worker activation timeout. That test passed in isolation. The remaining release checks passed separately, including the offline audit, 167 offline browser cases with five skips, history scanning and dependency audit. These checks preceded the teacher Home integration.
+
+At 15:21 Asia/Damascus, integrated teacher Home from b46ed8c. All 38 combined Points and teacher Home checks passed and the offline audit covered 255 cases. The final screenshots and report are under `.artifacts/verification/pages-1212-integrated`.
+
+## 2026-12-12 15:31 Asia/Damascus - Resolve the Add pages conflict with student contacts
+
+Merged main at 3c28c76 into PR #185 and retained both work histories. All 38 synthetic Points and additional student phone checks passed in English and Arabic on desktop, 320px portrait and 800 × 360 landscape. The offline coverage audit mapped 257 cases. Evidence remains under `.artifacts/verification/pages-185-contacts`. This merge did not test live Railway writes.
+
+## 2026-12-12 15:45 Asia/Damascus - Integrate the profile cards into PR #185
+
+Merged main at 1ee5245 and preserved the profile and Add pages work logs. All 44 synthetic browser checks passed for Points and invited profiles in English and Arabic across desktop, narrow portrait and 800 × 360 landscape. The offline audit mapped 257 cases. Evidence remains under `.artifacts/verification/pages-185-profile`. Live Railway behavior requires separate verification.
+
+## 2026-12-12 15:57 Asia/Damascus - Integrate the photo editor into PR #185
+
+Resolved the work log conflict with 661fac6 while preserving both histories and landscape journeys. All 42 synthetic Points and profile checks passed across desktop, phone portrait and 800 × 360 landscape, including English and Arabic entry. The offline audit mapped 257 cases. Evidence remains under `.artifacts/verification/pages-185-photo`. Live Railway behavior requires separate verification.
+
 ## 2026-12-12 15:07 Asia/Damascus - Separate the profile save forms
 
 The owner asked for a clear boundary between the two Save buttons. Profile settings now places Name and photo and Personal details in separate cards with their own headings and actions.

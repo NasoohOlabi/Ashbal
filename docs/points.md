@@ -6,9 +6,16 @@ Use the course selector below the logo to see records credited to that course on
 
 In **Pages**, adjacent records with consecutive page numbers and matching student, date and teacher display as an inclusive range, such as `596 → 604`.
 
-The student search uses the same fuzzy name matching as the roster. Use Up and Down to change the highlighted option and Enter or Tab to select it and advance. The teacher field starts with the student's group teacher when available. Choose another teacher to record who handled the activity. The server separately checks who signed in and which students they can manage.
+The student search uses the same fuzzy name matching as the roster. Use Up and Down to change the highlighted option and Enter or Tab to select it and advance. The server separately checks who signed in and which students they can manage.
 
-In **Pages**, enter a Madani page number or an Arabic surah name. Enter or Tab from the first field fills and highlights the end page. A page number starts a one-page range. A surah starts the inclusive range of pages on which it appears. The end field can be replaced with a page or surah. Advance to the date and then to Save. **Course credit** starts on the selected course when the student is eligible, and can be changed or set to **Without a course**. Page credit can also be changed from the student’s memorization history.
+In **Add pages**, choose **Pages** or **Surah**. The instructor defaults to the signed-in teacher. For administrators the student's group teacher takes precedence when available, otherwise the administrator is selected. You can change the instructor. Tapping or clicking a student takes you straight to the entry field. Keyboard selection still takes you to the teacher so you can confirm or change it.
+
+- **Pages** accepts a Madani page number (1–604) or an Arabic surah name. Leave the end blank for a single page or the entire surah. Enter or Tab fills and highlights the end page. That automatic value follows changes to the start until you edit the end yourself.
+- **Surah** lets you browse all 114 surahs or search by Arabic name or number. Choose one to preview its page range and count. For example, 18 selects الكهف, pages 293–304, a total of 12 pages. Save records those pages and keeps Surah selected for the next student. Some surahs share a page. As with other ranges, if any page is already recorded, the whole request is rejected.
+
+An empty entry can suggest the next unsaved page after the highest page on the most recent memorization date. In Surah mode, a suggestion requires a clear boundary and a whole unrecorded surah. Tap a suggestion to fill the entry, then check it before saving. Entry still works if history is unavailable.
+
+Advance to the date and then to Save. **Course credit** starts on the selected course when the student is eligible, and can be changed or set to **Without a course**. Page credit can also be changed from the student’s memorization history.
 
 **Manual points** records the teacher, a positive whole number, reason, and date. **سبر أوقاف** records the assessment, an optional mark, and the date. Both use the student's record and the append-only ledger. An uncertain save can be retried with the same request ID.
 
