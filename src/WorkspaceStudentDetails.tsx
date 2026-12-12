@@ -1,0 +1,698 @@
+import { StudentQrCard } from './StudentQrCard'
+import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { Toggle } from '@base-ui/react/toggle'
+import { PhoneNumber } from './PhoneNumber'
+import { attendanceStudentName, studentDisplayName } from './studentSearch'
+import {
+  BookOpen,
+  Cake,
+  CircleMinus,
+  ClipboardCheck,
+  MapPin,
+  Pencil,
+  RefreshCw,
+  StickyNote,
+} from 'lucide-react'
+import { useLanguage } from './useLanguage'
+import { useState } from 'react'
+import { normalizedNoteTags, type projectEvents, type Payload, type Status } from '../shared/ledger'
+import { navigateNotebook, openChildView, setQuery } from './queryState'
+import { courseAttendance } from '../shared/courseGrading'
+import type { SaveStudentProfile } from './useLedger'
+import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
+import { StudentFlags } from './StudentFlags'
+import { WorkspacePageHeader } from './WorkspacePageHeader'
+import {
+  teacherStudentUpdateSchema,
+  type Course,
+  type Enrollment,
+  type NeonRosterStudent,
+} from '../shared/neon'
+
+export function StudentDetails({
+  student,
+  projected,
+  allAttendance,
+  courses,
+  enrollments,
+  courseId,
+  refresh,
+  busy,
+  canWrite,
+  offline,
+  save,
+  saveStudentProfile,
+  date,
+  administrator,
+  flagsUserId,
+  attendanceStatus,
+  canMarkAttendance,
+  attendanceDisabled,
+  onMarkAttendance,
+  userId,
+  onBack,
+  backLabel,
+}: {
+  userId?: string
+  onBack: () => void
+  backLabel: string
+  student: NeonRosterStudent | undefined
+  projected: Pick<ReturnType<typeof projectEvents>, 'attendance' | 'notes'>
+  allAttendance: ReturnType<typeof projectEvents>['attendance']
+  courses: Course[]
+  enrollments: Enrollment[]
+  courseId: string
+  refresh?: () => Promise<boolean>
+  busy: boolean
+  canWrite: boolean
+  offline: boolean
+  save: (payloads: Payload[]) => Promise<boolean>
+  saveStudentProfile: SaveStudentProfile
+  date: string
+  administrator: boolean
+  flagsUserId?: string
+  attendanceStatus: Status | null
+  canMarkAttendance: boolean
+  attendanceDisabled: boolean
+  onMarkAttendance: (studentId: string, status: Status | null) => void
+}) {
+  const { t, language } = useLanguage()
+  const ar = language === 'ar'
+  const [editing, setEditing] = useState(false)
+  const [note, setNote] = useState('')
+  const [tags, setTags] = useState('')
+  const [addingNote, setAddingNote] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [flagsRefresh, setFlagsRefresh] = useState(0)
+  const detailRecords = projected.attendance.filter(
+    ({ value }) => value.studentId === student?.studentId,
+  )
+  if (!student)
+    return (
+      <section className="panel">
+        <p>{ar ? 'الطالب غير متاح' : 'Student unavailable'}</p>
+        <WorkspaceBackButton label={backLabel} onClick={onBack} />
+      </section>
+    )
+  const counts = { present: 0, absent: 0, excused: 0 }
+  for (const { value } of detailRecords) counts[value.status]++
+  const notes = projected.notes.filter(({ value }) => value.studentId === student.studentId)
+  const memberships = enrollments.filter((entry) => entry.studentId === student.studentId)
+  const materialMemberships = memberships.filter(
+    (entry) =>
+      (!courseId || entry.courseId === courseId) &&
+      (entry.active || entry.folderReceivedOn || entry.quranJuzReceivedOn),
+  )
+  const courseMembership = memberships.find((entry) => entry.courseId === courseId)
+  const selectedCourse = courses.find((course) => course.id === courseId)
+  const activeCourses = courses.filter((course) =>
+    memberships.some((entry) => entry.courseId === course.id && entry.active),
+  )
+  const eligible =
+    !student.deleted &&
+    student.active &&
+    (!courseId ? !memberships.length : courseMembership?.active && selectedCourse?.open)
+  const editInSettings = administrator && !offline && !student.deleted
+  const editLabel = ar ? 'تعديل الطالب' : 'Edit student'
+  const historyLabel = ar ? 'سجل الحضور' : 'Attendance history'
+  const fatherName = student.fatherName?.trim()
+  return (
+    <div className="student-details">
+      <section className="panel student-details-overview" aria-labelledby="student-details-title">
+        <WorkspacePageHeader
+          parent={<WorkspaceBackButton label={backLabel} onClick={onBack} />}
+          title={
+            <span id="student-details-title">
+              {ar
+                ? '\u0645\u0639\u0644\u0648\u0645\u0627\u062a \u0627\u0644\u0637\u0627\u0644\u0628'
+                : 'Student information'}
+            </span>
+          }
+          actions={
+            <>
+              {administrator && userId && !offline && student.active && !student.deleted && (
+                <StudentQrCard
+                  key={student.studentId}
+                  studentId={student.studentId}
+                  userId={userId}
+                  ar={ar}
+                />
+              )}
+              {(editInSettings || (userId && canWrite && !editing)) && (
+                <button
+                  className="icon-button"
+                  aria-label={editLabel}
+                  title={editLabel}
+                  onClick={() => {
+                    if (editInSettings)
+                      openChildView({
+                        view: 'edit-student',
+                        student: student.studentId,
+                        account: '',
+                      })
+                    else setEditing(true)
+                  }}
+                >
+                  <Pencil size={20} aria-hidden="true" />
+                </button>
+              )}
+              {refresh && (
+                <button
+                  className="icon-button"
+                  aria-label={t('Refresh')}
+                  title={t('Refresh')}
+                  disabled={busy}
+                  onClick={() => {
+                    setFlagsRefresh((current) => current + 1)
+                    void refresh()
+                  }}
+                >
+                  <RefreshCw size={20} aria-hidden="true" />
+                </button>
+              )}
+            </>
+          }
+        />
+        {student.deleted && <p role="status">{ar ? 'طالب محذوف' : 'Deleted student'}</p>}
+        {selectedCourse && !courseMembership?.active && (
+          <p className="student-course-warning" role="status">
+            {ar ? 'الطالب غير مسجل في الدورة' : 'Student is not enrolled in'}{' '}
+            <bdi>{selectedCourse.name}</bdi>
+          </p>
+        )}
+        {userId && editing && (
+          <TeacherStudentForm
+            key={student.studentId}
+            student={student}
+            disabled={!canWrite}
+            saveStudentProfile={saveStudentProfile}
+            cancel={() => setEditing(false)}
+          />
+        )}
+        <div className="student-detail-profile">
+          <div className="student-detail-top">
+            <strong className="student-detail-name">
+              <bdi>{studentDisplayName(student)}</bdi>
+            </strong>
+            {student.groupName && (
+              <bdi className="student-detail-group" title={student.groupName}>
+                {student.groupName}
+              </bdi>
+            )}
+            {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
+          </div>
+          {fatherName && (
+            <dl className="mb-1 flex flex-wrap gap-x-1.5 text-sm">
+              <dt>{ar ? 'اسم الأب' : 'Father’s name'}</dt>
+              <dd className="min-w-0 font-medium [overflow-wrap:anywhere]">
+                <bdi>{fatherName}</bdi>
+              </dd>
+            </dl>
+          )}
+          <div className="student-detail-meta">
+            <span>
+              <span className="sr-only">
+                {ar ? '\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062a\u0641' : 'Phone'}:{' '}
+              </span>
+              {student.whatsapp ? (
+                <PhoneNumber value={student.whatsapp} part="dial" />
+              ) : ar ? (
+                '\u063a\u064a\u0631 \u0645\u062a\u0648\u0641\u0631'
+              ) : (
+                'Not provided'
+              )}
+            </span>
+            <span className="student-detail-meta-item">
+              <MapPin size={14} aria-hidden="true" />
+              <span className="sr-only">
+                {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}:{' '}
+              </span>
+              <bdi>{student.location || '\u2014'}</bdi>
+            </span>
+            <span className="student-detail-meta-item">
+              <Cake size={14} aria-hidden="true" />
+              <span className="sr-only">
+                {ar
+                  ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f'
+                  : 'Birth year'}
+                :{' '}
+              </span>
+              <bdi>{student.birthYear ?? '\u2014'}</bdi>
+            </span>
+            <div className="student-detail-courses">
+              <h2 className="sr-only">{ar ? 'الدورات' : 'Courses'}</h2>
+              {activeCourses.length ? (
+                <ul>
+                  {activeCourses.map((course) => (
+                    <li key={course.id}>
+                      {administrator ? (
+                        <a
+                          className="course-name-link"
+                          href={`?${new URLSearchParams({ page: 'app', view: 'courses', course: course.id, courseView: 'students' })}`}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            setQuery(
+                              {
+                                view: 'courses',
+                                course: course.id,
+                                courseView: 'students',
+                                student: '',
+                              },
+                              true,
+                            )
+                          }}
+                        >
+                          <bdi>{course.name}</bdi>
+                        </a>
+                      ) : (
+                        <bdi>{course.name}</bdi>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+      <div className="student-details-sections">
+        {flagsUserId && (
+          <StudentFlags
+            key={`${flagsUserId}:${student.studentId}:${flagsRefresh}`}
+            studentId={student.studentId}
+            userId={flagsUserId}
+            ar={ar}
+          />
+        )}
+        {userId && !offline && (
+          <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
+            <button
+              className="icon-button"
+              aria-label={
+                ar
+                  ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                  : 'Open memorization'
+              }
+              title={
+                ar
+                  ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                  : 'Open memorization'
+              }
+              onClick={() => openChildView({ view: 'memorization', student: student.studentId })}
+            >
+              <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+            </button>
+          </section>
+        )}
+      </div>
+      <div className="student-details-activity">
+        <section
+          className="panel student-details-attendance"
+          aria-labelledby="student-attendance-title"
+        >
+          <header className="student-details-section-heading">
+            <h2 id="student-attendance-title">{t('Attendance')}</h2>
+            {canWrite && eligible && (
+              <button
+                className="primary inline-flex min-h-11 items-center gap-2"
+                onClick={() =>
+                  navigateNotebook('attendance', courseId, {
+                    q: administrator ? '' : attendanceStudentName(student),
+                    group: '',
+                    student: '',
+                  })
+                }
+              >
+                <ClipboardCheck className="shrink-0" size={18} aria-hidden="true" />
+                {ar ? 'تسجيل الحضور' : 'Take attendance'}
+              </button>
+            )}
+          </header>
+          {canMarkAttendance && (
+            <div className="student-attendance-mark">
+              <label>
+                {t('Session date')}
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(event) => {
+                    if (event.target.value) setQuery({ date: event.target.value })
+                  }}
+                />
+              </label>
+              <Toggle
+                className="icon-button"
+                disabled={attendanceDisabled}
+                aria-label={t('excused')}
+                title={t('excused')}
+                pressed={attendanceStatus === 'excused'}
+                onPressedChange={(pressed) =>
+                  onMarkAttendance(student.studentId, pressed ? 'excused' : null)
+                }
+              >
+                <CircleMinus size={20} aria-hidden="true" />
+              </Toggle>
+            </div>
+          )}
+          {administrator && memberships.length > 0 && (
+            <div className="student-course-results">
+              <h3>{ar ? 'الحضور في الدورات' : 'Course attendance'}</h3>
+              <table className="compact-record-table role-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{ar ? 'الدورة' : 'Course'}</th>
+                    <th scope="col" className="attendance-rate">
+                      {ar ? 'نسبة الحضور' : 'Attendance rate'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {memberships.map((entry) => {
+                    const course = courses.find((item) => item.id === entry.courseId)
+                    if (!course) return null
+                    const { ratio } = courseAttendance(allAttendance, entry)
+                    return (
+                      <tr key={entry.id}>
+                        <td data-label={ar ? 'الدورة' : 'Course'}>
+                          <bdi>{course.name}</bdi>
+                          {!course.open && ` (${ar ? 'مغلقة' : 'Closed'})`}
+                          {!entry.active && ` (${ar ? 'منسحب' : 'Withdrawn'})`}
+                        </td>
+                        <td
+                          className="attendance-rate tabular-nums"
+                          data-label={ar ? 'نسبة الحضور' : 'Attendance rate'}
+                        >
+                          <bdi>{ratio === null ? '—' : `${ratio.toFixed(1)}%`}</bdi>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <dl className="student-detail-fields student-detail-totals">
+            <div>
+              <dt>{t('present')}</dt>
+              <dd>{counts.present}</dd>
+            </div>
+            <div>
+              <dt>{t('absent')}</dt>
+              <dd>{counts.absent}</dd>
+            </div>
+            <div>
+              <dt>{t('excused')}</dt>
+              <dd>{counts.excused}</dd>
+            </div>
+            <div>
+              <dt>{ar ? 'الجلسات المسجلة' : 'Recorded sessions'}</dt>
+              <dd>{detailRecords.length}</dd>
+            </div>
+            <div>
+              <dt>{ar ? 'نسبة الحضور' : 'Attendance rate'}</dt>
+              <dd>
+                <bdi>
+                  {detailRecords.length
+                    ? `${((counts.present / detailRecords.length) * 100).toFixed(1)}%`
+                    : '—'}
+                </bdi>
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section className="panel student-details-notes" aria-labelledby="student-notes-title">
+          <header className="student-details-section-heading">
+            <h2 id="student-notes-title">{ar ? 'ملاحظات الطالب' : 'Student notes'}</h2>
+            {canWrite && (
+              <button
+                className="secondary inline-flex min-h-11 items-center gap-2"
+                onClick={() => setAddingNote(true)}
+              >
+                <StickyNote className="shrink-0" size={18} aria-hidden="true" />
+                {t('Add note')}
+              </button>
+            )}
+          </header>
+          {addingNote && (
+            <form
+              className="role-editor"
+              onSubmit={async (event) => {
+                event.preventDefault()
+                if (!canWrite || saving || !note.trim()) return
+                setSaving(true)
+                if (
+                  await save([
+                    {
+                      kind: 'note',
+                      studentId: student.studentId,
+                      date,
+                      tags: normalizedNoteTags(tags),
+                      text: note,
+                    },
+                  ])
+                ) {
+                  setNote('')
+                  setTags('')
+                  setAddingNote(false)
+                }
+                setSaving(false)
+              }}
+            >
+              <label>
+                {t('Note')}
+                <textarea
+                  required
+                  maxLength={10000}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+              </label>
+              <label>
+                {t('Tags, separated by commas')}
+                <input value={tags} onChange={(event) => setTags(event.target.value)} />
+              </label>
+              <button className="primary" disabled={!canWrite || saving || !note.trim()}>
+                {t('Save note')}
+              </button>
+              <button type="button" className="secondary" onClick={() => setAddingNote(false)}>
+                {t('Cancel')}
+              </button>
+            </form>
+          )}
+          {notes.length ? (
+            <ul className="student-detail-notes" aria-labelledby="student-notes-title">
+              {notes.map(({ event, value }) => (
+                <li key={event.id}>
+                  <time className="muted" dateTime={value.date}>
+                    {value.date}
+                  </time>
+                  <p className="whitespace-pre-wrap">
+                    <bdi>{value.text}</bdi>
+                  </p>
+                  <p className="muted flex flex-wrap gap-x-2">
+                    <bdi>{event.actor}</bdi>
+                    {[...new Set(value.tags)].map((tag) => (
+                      <bdi key={tag} dir="ltr">
+                        #{tag}
+                      </bdi>
+                    ))}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            !addingNote && <p className="muted">{ar ? 'لا توجد ملاحظات' : 'No student notes'}</p>
+          )}
+        </section>
+        <section className="panel student-details-history">
+          <details key={`${student.studentId}:${courseId}`} open={selectedCourse?.open === true}>
+            <summary>{historyLabel}</summary>
+            <div role="region" aria-label={historyLabel}>
+              <StudentAttendanceCalendar
+                records={detailRecords}
+                courses={courses}
+                memberships={memberships}
+              />
+            </div>
+          </details>
+        </section>
+      </div>
+      <section className="panel mt-4" aria-labelledby="student-materials-title">
+        <header className="student-details-section-heading">
+          <h2 id="student-materials-title">{ar ? 'سجل المستلزمات' : 'Materials record'}</h2>
+        </header>
+        {materialMemberships.length ? (
+          <table className="compact-record-table role-table">
+            <thead>
+              <tr>
+                <th scope="col">{ar ? 'الدورة' : 'Course'}</th>
+                <th scope="col">{ar ? 'استلم الملف' : 'Folder received'}</th>
+                <th scope="col">{ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {materialMemberships.map((entry) => (
+                <tr key={entry.id}>
+                  <td data-label={ar ? 'الدورة' : 'Course'}>
+                    <bdi>{courses.find((course) => course.id === entry.courseId)?.name ?? '—'}</bdi>
+                  </td>
+                  <td className="tabular-nums" data-label={ar ? 'استلم الملف' : 'Folder received'}>
+                    <bdi>{entry.folderReceivedOn ?? '—'}</bdi>
+                  </td>
+                  <td
+                    className="tabular-nums"
+                    data-label={ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}
+                  >
+                    <bdi>{entry.quranJuzReceivedOn ?? '—'}</bdi>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
+        )}
+      </section>
+    </div>
+  )
+}
+
+const maximumBirthYear = new Date().getFullYear()
+
+function TeacherStudentForm({
+  student,
+  disabled,
+  saveStudentProfile,
+  cancel,
+}: {
+  student: NeonRosterStudent
+  disabled: boolean
+  saveStudentProfile: SaveStudentProfile
+  cancel: () => void
+}) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const [expected] = useState(() => ({
+    firstName: student.firstName ?? student.name,
+    lastName: student.lastName ?? '',
+    group: student.group,
+    whatsapp: student.whatsapp ?? null,
+    location: student.location ?? null,
+    birthYear: student.birthYear ?? null,
+  }))
+  const [firstName, setFirstName] = useState(student.firstName ?? student.name)
+  const [lastName, setLastName] = useState(student.lastName ?? '')
+  const group = student.group
+  const [whatsapp, setWhatsapp] = useState(student.whatsapp ?? '')
+  const [location, setLocation] = useState(student.location ?? '')
+  const [birthYear, setBirthYear] = useState(student.birthYear?.toString() ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return (
+    <form
+      className="role-editor"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (disabled || busy) return
+        const input = teacherStudentUpdateSchema.safeParse({
+          studentId: student.studentId,
+          firstName,
+          lastName,
+          group,
+          whatsapp: whatsapp.trim() || null,
+          location: location.trim() || null,
+          birthYear: birthYear ? Number(birthYear) : null,
+          expected,
+        })
+        if (!input.success) {
+          setError(
+            ar
+              ? '\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062a'
+              : 'Check the entered information',
+          )
+          return
+        }
+        setBusy(true)
+        void saveStudentProfile(input.data)
+          .then((success) => {
+            if (success) cancel()
+            else
+              setError(
+                ar
+                  ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u062d\u0641\u0638'
+                  : 'Could not save. Please try again.',
+              )
+          })
+          .catch(() =>
+            setError(
+              ar
+                ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u062d\u0641\u0638'
+                : 'Could not save. Please try again.',
+            ),
+          )
+          .finally(() => setBusy(false))
+      }}
+    >
+      <div className="role-fields">
+        <label>
+          {ar ? '\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0623\u0648\u0644' : 'First name'}
+          <input
+            required
+            maxLength={200}
+            dir="auto"
+            value={firstName}
+            onChange={(e) => setFirstName(e.target.value)}
+          />
+        </label>
+        <label>
+          {ar ? '\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0626\u0644\u0629' : 'Last name'}
+          <input
+            maxLength={200}
+            dir="auto"
+            value={lastName}
+            onChange={(e) => setLastName(e.target.value)}
+          />
+        </label>
+        <label>
+          {ar ? '\u0631\u0642\u0645 \u0648\u0627\u062a\u0633\u0627\u0628' : 'WhatsApp number'}
+          <input
+            type="tel"
+            maxLength={40}
+            dir="ltr"
+            value={whatsapp}
+            onChange={(e) => setWhatsapp(e.target.value)}
+          />
+        </label>
+        <label>
+          {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}
+          <input
+            maxLength={200}
+            dir="auto"
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+          />
+        </label>
+        <label>
+          {ar ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f' : 'Birth year'}
+          <input
+            type="number"
+            min={1900}
+            max={maximumBirthYear}
+            value={birthYear}
+            onChange={(e) => setBirthYear(e.target.value)}
+          />
+        </label>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <button className="primary" disabled={disabled || busy}>
+        {ar ? '\u062d\u0641\u0638' : 'Save'}
+      </button>{' '}
+      <button className="secondary" type="button" disabled={busy} onClick={cancel}>
+        {ar ? '\u0625\u0644\u063a\u0627\u0621' : 'Cancel'}
+      </button>
+    </form>
+  )
+}

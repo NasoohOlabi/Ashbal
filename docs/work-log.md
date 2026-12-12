@@ -4368,3 +4368,9 @@ The production Rust target built, all 63 native tests passed on disposable Postg
 The owner asked for the desktop dashboard and reports to use the site's attendance. The existing desktop course grant now authorizes up to fourteen recorded Damascus dates for the selected open course. Totals use effective website, QR and desktop marks for active enrollments in the staff member's roster scope. The desktop Reports button opens the official course Summary in Ashbal.
 
 The production Rust target built, all 63 native tests passed on disposable PostgreSQL 17, all 13 bilingual consent browser cases passed, and `bun run verify` passed. Tests exercised website and desktop writes, undo, clears, staff scope, count ordering and the date boundary. This change requires no migration. Production verification is tracked in the pull request.
+
+## 2026-12-12 08:20 Asia/Damascus (UTC+03:00) - Separate staff workspace screens
+
+The owner asked to fix the audit findings. Extracted attendance, roster, student details, summary and history views, shared search and empty states, and the notebook-scoped attendance hook. Navigation and pending save lifetimes stay with the notebook.
+
+Type checking, scoped formatting and lint passed. The synthetic workspace-175 browser run passed 78 checks with two skips across desktop, portrait and 800 ? 360 landscape in English and Arabic. These checks cover emulated devices and local fixtures only.

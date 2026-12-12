@@ -6,6 +6,10 @@ The server enforces the [role permissions](roles.md) and grant expiry on each re
 
 See [stale edits](stale-writes.md) for client edit timestamps, compatibility and offline write ordering.
 
+## Staff workspace
+
+`src/Workspace.tsx` owns navigation, shared projections and the active notebook. Attendance, roster, student details, summary and history each render in their own `Workspace*.tsx` module. The notebook keeps `useWorkspaceAttendance` mounted across navigation so pending enrollment attempts retain their original request IDs when the teacher returns.
+
 ## Events and projection
 
 Attendance has three current statuses: **Present**, **Absent** and **Excused**. Tap the selected status again to clear the mark for that student, course and date. A clear appends an attendance event with a null status. The session becomes unmarked and is excluded from totals, grade attendance rates and the Student view. The clear retains its event ID for sync and can be reversed in history to reveal the previous surviving mark. Existing `early` and `late` values remain valid in raw events and pending retries for compatibility. Projection counts both as `present` and preserves the original payloads for exact duplicate-ID comparisons.
