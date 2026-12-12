@@ -8,6 +8,7 @@ import { verifyRosterAccounts } from './rosterAccountJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { syntheticInvitation } from './inviteRecipient'
 import { verifyStudentTrash } from './studentTrashJourney'
+import { verifyTeacherHome } from './teacherHomeJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -30,6 +31,12 @@ async function touchTarget(control: Locator, minimum = 44) {
 
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
+
+  test(
+    `teacher Home quick actions fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => verifyTeacherHome(page, testInfo, language),
+  )
 
   test(
     `roster accounts fit Android landscape in ${language}`,

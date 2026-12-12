@@ -521,6 +521,12 @@ function Notebook({
     query.view === 'points' ||
     settingsHistory
   const memorizationView = query.view === 'memorization' || query.view === 'record-pages'
+  const teacherHome = !administrator && access.role === 'teacher'
+  // Keep the search and focus target mounted while a teacher views a profile from Home.
+  const showDashboard =
+    tab === 'dashboard' &&
+    (query.view === 'notebook' ||
+      (teacherHome && query.view === 'student' && query.explicitTab === 'dashboard'))
   const fromCourseMemorization = query.courseView === 'memorization'
   const memorizationBack = {
     label:
@@ -971,10 +977,24 @@ function Notebook({
             disabled={disabled && (tab === 'roster' || tab === 'history')}
             className="min-w-0"
           >
-            {tab === 'dashboard' && query.view === 'notebook' && (
+            {showDashboard && (
               <NotebookDashboard
                 projected={projected}
                 date={query.date}
+                teacherActions={
+                  teacherHome
+                    ? {
+                        userId,
+                        teacherId: access.id,
+                        courseId: query.course,
+                        courseName: selectedCourse?.name ?? '',
+                        enrollments: selectedCourse?.open ? activeEnrollments : [],
+                        canWrite: !disabled && neon.teacher.canWrite,
+                        offline: ledger.offline || !!cached,
+                        save: ledger.save,
+                      }
+                    : undefined
+                }
                 canAdd={administrator && !ledger.offline}
                 canRecord={!disabled && selectedCourse?.open === true}
                 onStudent={openStudent}

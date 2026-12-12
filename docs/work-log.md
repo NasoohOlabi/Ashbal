@@ -4410,3 +4410,9 @@ PR #179 browser shards 1 and 3 still expected seven sections after the Accounts 
 ## 2026-12-12 13:58 Asia/Damascus - Integrate desktop roster changes
 
 The desktop roster and account branches both updated the journey map and work log. Merged main at 805ca32, preserving the desktop search and Telegram account checks and both work histories. Seven local sync and navigation tests passed. The database transport case needs a disposable database.
+
+## 2026-12-12 14:46 Asia/Damascus - Teacher Home student actions
+
+Teachers requested faster access to individual students from Home while keeping the administrator dashboard and all other pages unchanged. Search the current roster or tap a follow-up name to add a note, award points, record memorization or open the profile. The sheet uses the selected date and course. Back restores search, focus and scroll. Notes can queue offline. Online awards and page entries keep their original request for retry.
+
+The bilingual Halaqa run passed 18 checks on desktop, 320px portrait and 800 × 360 landscape. The screenshots caught a clipped first name and a previous save notification covering fields. Fixed both and added regression checks. `bun run verify:release` passed with 205 unit, 526 browser and 171 offline tests passing and 20, 10 and 5 skipped respectively. Local synthetic checks do not prove live provider writes or physical device behavior.
