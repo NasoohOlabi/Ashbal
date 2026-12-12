@@ -12,6 +12,7 @@ import { expectSeparateProfileForms, syntheticInvitation } from './inviteRecipie
 import { verifyCourseInvitation } from './inviteCourseJourney'
 import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyStudentContacts } from './studentContactJourney'
+import { verifyCourseGroups } from './courseGroupJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
@@ -34,6 +35,11 @@ async function touchTarget(control: Locator, minimum = 44) {
 }
 
 for (const language of ['en', 'ar'] as const) {
+  test(
+    `course groups on student pages in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, info) => verifyCourseGroups(page, info, language),
+  )
   const ar = language === 'ar'
   test(
     `course membership save uses the olive toast in ${language}`,

@@ -69,6 +69,8 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     const { enrollments, students, teacher } = await mockSyntheticNotebook(page)
     enrollments[1].teacherId = teacher.id
     enrollments[1].teacherName = teacher.name
+    enrollments[1].groupId = crypto.randomUUID()
+    enrollments[1].groupName = 'Cached course group'
     await page.route('**/api/admin', (route) =>
       route.fulfill({
         json: {
@@ -101,7 +103,8 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await page.goto(members)
     await expect(enrolled).toBeChecked()
     await expect(enrolled).toBeDisabled()
-    await expect(page.getByLabel('Teacher: Omar', { exact: true })).toBeDisabled()
+    await expect(page.getByLabel('Course group: Omar', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('Cached course group', { exact: true })).toBeVisible()
     await expect(page.getByLabel('Folder received: Omar', { exact: true })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Export Excel' })).toBeDisabled()
     await page.goto(`${app}&view=courses&courseView=groups&course=${courseId}`)

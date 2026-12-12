@@ -339,7 +339,7 @@ test('Settings Teachers lists imported instructors and distinguishes approved ac
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('administrator assigns roles and creates an assigned student', async ({ page }, testInfo) => {
+test('administrator assigns roles and manages student profiles', async ({ page }, testInfo) => {
   test.setTimeout(45_000)
   await mockAuth(page, adminId)
   const posts: { path: string; body: unknown }[] = []
@@ -526,10 +526,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await page.locator('form.role-editor').getByLabel('First name').fill('Synthetic Direct')
   await page.locator('form.role-editor').getByLabel('Last name').fill('Student')
   await expect(page.locator('form.role-editor').getByLabel('Level', { exact: true })).toHaveCount(0)
-  await expect(page.locator('form.role-editor').getByLabel('Teacher')).toHaveValue('')
-  await expect(
-    page.locator('form.role-editor').getByLabel('Teacher').locator('option:checked'),
-  ).toHaveText('Unassigned')
+  await expect(page.locator('form.role-editor').getByLabel('Teacher')).toHaveCount(0)
   await page.getByRole('button', { name: 'Save student' }).click()
   await expect(page.getByRole('button', { name: 'Take attendance' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Accounts' })).toHaveCount(0)
@@ -900,11 +897,10 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     '',
   ])
   await rows.nth(2).getByRole('button', { name: 'Edit' }).click()
-  await expect(page.locator('form.role-editor').getByLabel('Teacher')).toHaveValue('')
-  await page.locator('form.role-editor').getByLabel('Teacher').selectOption(teacherId)
+  await expect(page.locator('form.role-editor').getByLabel('Teacher')).toHaveCount(0)
   await page.getByRole('button', { name: 'Save student' }).click()
   await expect.poll(() => posts.length).toBe(3)
-  expect(posts.at(-1)?.body).toMatchObject({ teacherId })
+  expect(posts.at(-1)?.body).toMatchObject({ teacherId: null })
   posts.pop()
   await page.screenshot({
     path: `.artifacts/verification/student-table-${testInfo.project.name}.png`,
@@ -1001,11 +997,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(list).toHaveCount(0)
   await page.locator('form.role-editor').getByLabel('Last name').fill('Student')
   await expect(page.locator('form.role-editor').getByLabel('Level', { exact: true })).toHaveCount(0)
-  await page
-    .locator('form')
-    .filter({ has: page.getByRole('button', { name: 'Save student' }) })
-    .locator('select')
-    .selectOption(teacherId)
+  await expect(page.locator('form.role-editor').getByLabel('Teacher')).toHaveCount(0)
   await page.getByRole('button', { name: 'Save student' }).click()
   await expect.poll(() => posts.length).toBe(3)
   expect(posts[2].path).toBe('/api/admin/students')
@@ -1014,7 +1006,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     firstName: 'Synthetic New',
     lastName: 'Student',
     group: '',
-    teacherId,
+    teacherId: null,
     active: true,
     whatsapp: null,
     location: null,
@@ -1090,7 +1082,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     'Synthetic Student',
   )
   await expect(page.locator('form.role-editor').getByLabel('Level', { exact: true })).toHaveCount(0)
-  await page.locator('form.role-editor').getByLabel('Teacher').selectOption('')
+  await expect(page.locator('form.role-editor').getByLabel('Teacher')).toHaveCount(0)
   const savedStudent = page.waitForResponse(
     (response) =>
       response.url().endsWith('/api/admin/students') && response.request().method() === 'POST',
@@ -1099,7 +1091,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await savedStudent
   expect(posts.pop()).toMatchObject({
     path: '/api/admin/students',
-    body: { studentId, teacherId: null, updateOnly: true },
+    body: { studentId, teacherId, updateOnly: true },
   })
   await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
   await page.getByRole('button', { name: 'Edit student', exact: true }).click()

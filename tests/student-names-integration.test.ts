@@ -184,7 +184,7 @@ integration(title, { timeout: 30_000 }, async () => {
     ).toBe(0)
     const backup = z
       .object({
-        version: z.literal(25),
+        version: z.literal(26),
         tables: z.array(
           z.object({
             name: z.string(),

@@ -1670,12 +1670,17 @@ parity(
               expect.objectContaining({ studentId: historicalId, active: false, teacherId: null }),
             ]),
           )
-          // The Node reference serves the prior roster, course scope and profile fields.
+          // These legacy fixtures have no course group. The Node reference omits both fields.
+          for (const entry of snapshot.enrollments)
+            expect(entry).toMatchObject({ groupId: null, groupName: null })
           const baselineCourses = new Set(
             neonSnapshotSchema.parse(expected).courses.map(({ id }) => id),
           )
           expect({
             ...snapshot,
+            enrollments: snapshot.enrollments.map(
+              ({ groupId: _groupId, groupName: _groupName, ...entry }) => entry,
+            ),
             courses: snapshot.courses
               .filter(
                 (course) =>

@@ -603,19 +603,19 @@ integration(
         await source.query('UPDATE students SET group_id = $2 WHERE id = $1', [id, group])
       const exactScore = '87.1234567890123456789'
       await source.query(
-        'UPDATE course_enrollments SET practical = $2, theory = NULL WHERE id = $1',
-        [enrollmentA, exactScore],
+        'UPDATE course_enrollments SET practical = $2, theory = NULL, group_id = $3 WHERE id = $1',
+        [enrollmentA, exactScore, assignedGroup],
       )
       await source.query(
         `UPDATE students SET whatsapp = '0995120073', personal_phone = '01001', father_phone = '01002',
          mother_phone = '01003', other_phone = '01004', other_phone_label = 'Home' WHERE id = $1`,
         [student],
       )
-      const currentFile = resolve(directory, 'v25.json')
+      const currentFile = resolve(directory, 'v26.json')
       run('export', currentFile, urls[0])
       const currentBackup = z
         .object({
-          version: z.literal(25),
+          version: z.literal(26),
           tables: z.array(
             z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
           ),
@@ -685,11 +685,11 @@ integration(
       expect(
         (
           await targets[0].query(
-            'SELECT practical::text, theory::text FROM course_enrollments WHERE id = $1',
+            'SELECT practical::text, theory::text, group_id FROM course_enrollments WHERE id = $1',
             [enrollmentA],
           )
         ).rows[0],
-      ).toEqual({ practical: exactScore, theory: null })
+      ).toEqual({ practical: exactScore, theory: null, group_id: assignedGroup })
       await targets[0].query('UPDATE course_enrollments SET practical = $2 WHERE id = $1', [
         enrollmentA,
         '87.1234567890123456788',

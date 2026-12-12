@@ -207,6 +207,45 @@
   font: inherit;
 }
 
+.course-student-group-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+@media (max-width: 64rem) {
+  .course-students-table tbody td.course-student-group {
+    flex: 1 0 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+  .course-students-groups tbody td.course-student-group {
+    flex: 1 1 8rem;
+    order: 2;
+  }
+  .course-students-groups thead tr th:nth-child(4) {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+  .course-students-groups thead tr th:nth-child(4) .table-sort {
+    visibility: visible;
+  }
+  .course-students-groups thead tr th:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .course-students-groups thead tr th:first-child .table-sort {
+    visibility: hidden;
+  }
+}
+
 @media (max-width: 480px) {
   .workspace-sections {
     column-gap: 0.25rem;

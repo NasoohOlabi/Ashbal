@@ -4562,3 +4562,23 @@ A fresh frozen install and bun run verify:release passed on Windows with Bun 1.4
 The owner reported a teal save toast on the Arabic course student list. Course saves and grade sync confirmations now share an olive background in light appearance and use the existing dark appearance colour.
 
 `bun run verify` passed with 213 tests and 20 environment-dependent skips. Six focused browser cases, all 54 Android landscape cases and the offline coverage audit passed. Synthetic screenshots in `.artifacts/verification/toast-colour` show the toast on desktop, phone portrait and 800 × 360 landscape. The browser cases exercise synthetic saves. Railway rollout and the deployed asset check follow CI.
+
+## 2026-12-12 21:03 Asia/Damascus - Assign course groups and edit student memberships
+
+The owner requested named groups in Manage students, active courses and group edits on student pages, and removal of teacher pickers. Migration 049 and backup format 26 store a group per enrollment. Single and bulk saves validate the course and active memberships together. Students → By group uses the selected course. Move student retains a separate permanent roster option. Profile edits preserve teacher assignments. Active memberships exclude provisional and withdrawn entries.
+
+The release gate passed on the feature checkout with 562 browser passes and 10 skips, 171 offline passes and five skips. The focused English and Arabic run passed 29 checks with one device-specific skip. PostgreSQL backup round-trip, nine release-binary parity and sync checks and the Docker smoke profile passed. The audit now selects a teacher at manual points entry. The slow-network journey waits for the classmate mark acknowledgement before reloading. See synthetic evidence under `course-group-189d` and `course-groups-189d`.
+
+Integrated main at `c6a722f`, retaining the Telegram additions. Rechecked the combined tree with Bun 1.3.0 as requested and Node 24. Verification passed with 213 tests and 20 skips, and all 73 Rust tests passed against disposable PostgreSQL 17. CI uses the new Bun 1.4.5 pin. Physical devices, production migration and live deployment remain outside this local evidence.
+
+## 2026-12-12 21:15 Asia/Damascus - Correct the student backup check for PR 193
+
+Core checks failed because the student names integration test still expected backup format 25. Updated its assertion to format 26, which includes course group assignments. The export, comparison and student name checks passed on disposable PostgreSQL 17 with Bun 1.4.5 and Node 24. Hosted CI and production deployment remain pending.
+
+## 2026-12-12 21:20 Asia/Damascus - Stabilize the phone drag check for PR 193
+
+Browser shard 2 saw the destination highlight but no count change on release. The test now waits for the header position to settle after edge scrolling before aiming the final touch. It still checks the exact assignment and member count. Updated J25. All ten emulated phone repetitions passed in drag-193a. Verify reported the browser and earlier Core failures together. Hosted checks and physical touch remain unverified.
+
+## 2026-12-12 21:32 Asia/Damascus - Integrate the course save toast change
+
+The required check passed on c603399. Integrated main at 91538d8 to resolve the overlapping work log additions before delivery. Only the log required manual resolution. Four focused group and save confirmation cases passed across desktop, phone portrait and English and Arabic landscape in sync-193a. Hosted verification of the merge and production migration remain pending.

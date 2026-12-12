@@ -334,7 +334,27 @@ try {
       )
       await peer.click()
       await staff.page.getByRole('button', { name: 'Record for this date' }).click()
-      await checking((await saved).ok()).toBe(true)
+      const response = await saved
+      if (!response.ok() || (await response.json()).outcomes[0]?.kind !== 'saved')
+        throw new Error('Classmate mark was not saved')
+      // Reload only after the client commits the acknowledgement to its offline queue.
+      await checking
+        .poll(() =>
+          staff.page.evaluate(async () => {
+            const request = indexedDB.open('halaqa-offline-attendance')
+            return new Promise((resolve, reject) => {
+              request.onerror = () => reject(request.error)
+              request.onsuccess = () => {
+                const db = request.result
+                const pending = db.transaction('pending').objectStore('pending').getAll()
+                pending.onsuccess = () => resolve(pending.result.flat().length)
+                pending.onerror = () => reject(pending.error)
+                db.close()
+              }
+            })
+          }),
+        )
+        .toBe(0)
     })
     await step('warm-reload', async () => {
       await staff.page.reload({ waitUntil: 'domcontentloaded' })

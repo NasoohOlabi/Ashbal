@@ -25,7 +25,7 @@ for (const role of ['administrator', 'teacher'] as const) {
         return route.fulfill({ json: { ok: true } })
       }
       expect(new URL(route.request().url()).searchParams.get('courseId')).toBe(courseId)
-      if (noGroups) return route.fulfill({ json: { groups: [], otherCourseStudentIds: [] } })
+      if (noGroups) return route.fulfill({ json: { groups: [] } })
       return route.fulfill({
         json: {
           courses: [],
@@ -49,7 +49,6 @@ for (const role of ['administrator', 'teacher'] as const) {
               studentIds: selected === second ? [students[0].studentId] : [],
             },
           ],
-          otherCourseStudentIds: [students[1].studentId],
         },
       })
     })
@@ -60,7 +59,7 @@ for (const role of ['administrator', 'teacher'] as const) {
     await alpha.locator(':scope > summary').click()
     await expect(alpha.locator('bdi:visible').filter({ hasText: /^Ali$/ }).first()).toBeVisible()
     const other = page.locator('details').filter({
-      has: page.getByText(mobile ? 'مجموعة في دورة أخرى' : 'Grouped in another course', {
+      has: page.getByText(mobile ? 'غير معين' : 'Unassigned', {
         exact: true,
       }),
     })
@@ -68,7 +67,7 @@ for (const role of ['administrator', 'teacher'] as const) {
     await expect(alpha).not.toHaveAttribute('open', '')
     await expect(
       other.getByRole('button', { name: /Move Omar to group|نقل Omar إلى مجموعة/ }),
-    ).toHaveCount(0)
+    ).toHaveCount(role === 'administrator' ? 1 : 0)
     await alpha.locator(':scope > summary').click()
     const move = alpha.getByRole('button', { name: /Move Ali to group|نقل Ali إلى مجموعة/ })
     if (role === 'teacher') {
