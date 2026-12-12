@@ -6,6 +6,12 @@ use crate::{
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
+pub(crate) const RECORD: &str = "/api/memorization/record";
+pub(crate) const TELEGRAM_STATUS: &str = "/mcp/teacher-memorization";
+
+// Course Points starts at 10 per page. Its editable factors apply only to that view and export.
+const DEFAULT_POINTS_PER_PAGE: u32 = 10;
+
 fn uuid<'a>(v: &'a Value, key: &str) -> Result<&'a str, Error> {
     v.get(key)
         .and_then(Value::as_str)
@@ -63,6 +69,68 @@ const EFFECTIVE: &str = r#"
     FROM events
     WHERE student_id=$1::text::uuid AND payload->>'kind' IN ('memorization','memorization_correction')
     ORDER BY (payload->>'page')::int, sequence DESC"#;
+
+pub(crate) async fn telegram_status(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    v: &Value,
+) -> Result<Value, Error> {
+    strict(v, &["courseId", "date"])?;
+    let course = uuid(v, "courseId")?;
+    let day = v["date"]
+        .as_str()
+        .filter(|day| date(day))
+        .ok_or(Error::Invalid)?;
+    let rows = tx
+        .query(
+            "WITH members AS (
+            SELECT s.id AS student_id, e.id AS enrollment_id
+            FROM students s
+            JOIN course_enrollments e ON e.student_id=s.id AND e.active
+            JOIN courses c ON c.id=e.course_id AND c.open
+            WHERE c.id=$1::text::uuid AND s.teacher_id=$2::text::uuid
+              AND s.active AND s.deleted_at IS NULL
+         ), effective AS (
+            SELECT DISTINCT ON (e.student_id, (e.payload->>'page')::int)
+                e.enrollment_id, m.enrollment_id AS member_enrollment, e.payload
+            FROM events e JOIN members m ON m.student_id=e.student_id
+            WHERE e.payload->>'kind' IN ('memorization','memorization_correction')
+            ORDER BY e.student_id, (e.payload->>'page')::int, e.sequence DESC
+         )
+         SELECT DISTINCT enrollment_id::text FROM effective
+         WHERE enrollment_id=member_enrollment AND payload->>'memorizedOn'=$3
+           AND payload->>'removed' IS DISTINCT FROM 'true'",
+            &[&course, &grant.id(), &day],
+        )
+        .await?;
+    let recorded: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
+    Ok(json!({
+        "recordedEnrollmentIds": recorded,
+        "pointsPerPage": DEFAULT_POINTS_PER_PAGE,
+    }))
+}
+
+pub(crate) async fn record_telegram(
+    tx: &Transaction<'_>,
+    actor: &str,
+    grant: &Grant,
+    v: &Value,
+) -> Result<(), Error> {
+    strict(
+        v,
+        &[
+            "id",
+            "studentId",
+            "fromPage",
+            "toPage",
+            "memorizedOn",
+            "enrollmentId",
+        ],
+    )?;
+    uuid(v, "enrollmentId")?;
+    write(tx, RECORD, actor, grant, v).await?;
+    Ok(())
+}
 
 pub(crate) async fn groups(
     tx: &Transaction<'_>,

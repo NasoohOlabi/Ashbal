@@ -8,8 +8,8 @@ use crate::{
     admin_accounts, auth_invitation_profile, auth_profile, catalog, catalog_legacy, ledger,
     ledger_writes,
     mcp_tools::{Access, Operation, ResponseMapping, Role, map_failure, map_success},
-    oauth, qr_card_download, roster_admin, staff_reads, student_flags, student_writes,
-    telegram_teacher,
+    memorization, oauth, qr_card_download, roster_admin, staff_reads, student_flags,
+    student_writes, telegram_teacher,
     writes::Error,
 };
 
@@ -56,7 +56,11 @@ pub(crate) struct Session {
     pub year: i32,
 }
 
-pub(crate) async fn open(pool: &Pool, identity: Identity<'_>) -> Result<Option<Session>, Error> {
+pub(crate) async fn open(
+    pool: &Pool,
+    identity: Identity<'_>,
+    teacher_workflow: bool,
+) -> Result<Option<Session>, Error> {
     let mut db = pool
         .get()
         .await
@@ -85,6 +89,7 @@ pub(crate) async fn open(pool: &Pool, identity: Identity<'_>) -> Result<Option<S
             can_read: grant.can_read(),
             can_write: grant.can_write(),
             ready: identity.telegram() || !grant.requires_setup(),
+            teacher_workflow,
             invitation: !identity.telegram()
                 && grant.me()["account"].get("invitationProfile").is_some(),
             user_id: identity.subject().to_owned(),
@@ -124,6 +129,14 @@ pub(crate) async fn call(
                 }
             };
             result.unwrap_or_else(|message| text(message, true))
+        }
+        Err(Error::Conflict) if operation.path == memorization::RECORD => {
+            text(r#"{"kind":"conflict"}"#, false)
+        }
+        Err(Error::Forbidden | Error::Invalid | Error::NotFound)
+            if operation.path == memorization::RECORD =>
+        {
+            text(r#"{"kind":"unavailable"}"#, false)
         }
         Err(problem) => {
             let message = match problem {
@@ -267,6 +280,8 @@ async fn execute(
     let grant = identity.authorize(&tx).await?.ok_or(Error::Forbidden)?;
     let profile_pending = grant.requires_setup() && !identity.telegram();
     let staff = !grant.is_student() && !profile_pending;
+    let classroom =
+        staff && !grant.is_admin() && grant.can_read() && identity.has_scope("mcp:read");
     let admin = staff && grant.is_admin() && grant.can_read() && grant.can_write();
     let flags_read = admin && identity.has_scope("mcp:read");
     let flags_write = flags_read && identity.has_scope("mcp:write");
@@ -321,6 +336,15 @@ async fn execute(
             staff_reads::snapshot(&tx, &grant, true)
                 .await
                 .map_err(Error::Other)?
+        }
+        ("GET", memorization::TELEGRAM_STATUS) if classroom => {
+            memorization::telegram_status(&tx, &grant, input()?).await?
+        }
+        ("POST", memorization::RECORD)
+            if classroom && grant.can_write() && identity.has_scope("mcp:write") =>
+        {
+            memorization::record_telegram(&tx, subject, &grant, input()?).await?;
+            json!({"kind":"saved"})
         }
         ("GET", "/api/student/attendance") if !profile_pending && grant.is_student() => {
             let (name, group) = grant.student_name_and_group().ok_or(Error::Forbidden)?;

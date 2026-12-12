@@ -4545,6 +4545,12 @@ The release Rust binary passed all nine parity and sync checks and seven native 
 
 Merged main at `1c2e400` to resolve the shared work log conflict. Preserved entries from both branches and checked that the PWA documentation and agent instructions match main. No runtime or navigation changes were needed. The push gate checks the combined tree.
 
+## 2026-12-12 20:10 Asia/Damascus - Prioritize attendance and memorization in Telegram
+
+Teachers asked to see the selected course and reach students waiting to recite. The English and Arabic menus remember the course, open attendance directly and offer page recording with review, duplicate protection and retry. Today's present students without saved pages come first. Search and Show all include the other eligible students. The estimate uses the report default of 10 points per page because custom report weights are local to the report.
+
+`bun run verify:release` passed including `bun run verify`, 213 unit tests, 556 browser checks, 171 offline checks and security gates. The suites skipped 20, 10 and 5 cases respectively. Sol reported 22 worker and 72 server tests passing in Docker, including the disposable PostgreSQL workflow. Local tests use synthetic updates. Live Telegram client delivery and Railway rollout remain separate checks.
+
 ## 2026-12-12 20:20 Asia/Damascus - Speed up repeated TypeScript checks and upgrade Bun
 
 The owner requested incremental checks, a Bun upgrade and gradual removal of tsx where compatible. Pinned Bun 1.4.5 in development, CI and both frontend build environments. Enabled incremental TypeScript 7.0.2 for both projects and moved the artifact checker and offline agent lab to Bun. Matched better-call to Better Auth's exact 1.4.5 dependency after a clean install produced two incompatible plugin registries. Documented recovery for stale nested dependencies and the Bun 1.5 comparison.

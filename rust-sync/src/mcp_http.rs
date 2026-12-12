@@ -31,6 +31,7 @@ pub(crate) async fn public(
     pool: &Pool,
     origin: &str,
     secret: Option<&str>,
+    worker_secret: Option<&str>,
     request: Request,
 ) -> Response {
     if !same_site(origin, &request) {
@@ -44,7 +45,11 @@ pub(crate) async fn public(
         .filter(|value| !value.is_empty());
     let validated = if authorization.is_some() {
         let unavailable = || {
-            rpc_error(StatusCode::SERVICE_UNAVAILABLE, -32000, "Service unavailable")
+            rpc_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                -32000,
+                "Service unavailable",
+            )
         };
         let Ok(db) = pool.get().await else {
             return unavailable();
@@ -80,6 +85,7 @@ pub(crate) async fn public(
             format!("{challenge}, error=\"insufficient_scope\", scope=\"mcp:read\""),
         );
     }
+    let teacher_workflow = telegram_teacher::worker_proof(request.headers(), worker_secret);
     serve(
         request,
         Context {
@@ -87,6 +93,7 @@ pub(crate) async fn public(
             origin,
             secret,
             identity: Identity::OAuth(&grant),
+            teacher_workflow,
         },
     )
     .await
@@ -130,6 +137,7 @@ pub(crate) async fn telegram(
             origin,
             secret: None,
             identity: Identity::Telegram(&credential),
+            teacher_workflow: true,
         },
     )
     .await
@@ -140,6 +148,7 @@ struct Context<'a> {
     origin: &'a str,
     secret: Option<&'a str>,
     identity: Identity<'a>,
+    teacher_workflow: bool,
 }
 
 async fn serve(request: Request, context: Context<'_>) -> Response {
@@ -150,7 +159,13 @@ async fn serve(request: Request, context: Context<'_>) -> Response {
             .insert(header::ALLOW, HeaderValue::from_static("POST"));
         return response;
     }
-    let session = match mcp_operations::open(context.pool, context.identity).await {
+    let session = match mcp_operations::open(
+        context.pool,
+        context.identity,
+        context.teacher_workflow,
+    )
+    .await
+    {
         Ok(Some(session)) => session,
         Ok(None) => return rpc_error(StatusCode::FORBIDDEN, -32000, "Forbidden"),
         Err(_) => return rpc_error(StatusCode::INTERNAL_SERVER_ERROR, -32000, "Server error"),
@@ -484,3 +499,7 @@ mod tests {
         assert!(Message::parse(json!({"jsonrpc":"2.0","id":null,"method":"ping"})).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "mcp_http/teacher_workflow_tests.rs"]
+mod teacher_workflow_tests;
