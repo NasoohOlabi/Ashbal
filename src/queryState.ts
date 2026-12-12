@@ -4,8 +4,8 @@ import { appViewQueryKeys } from './appViewQueryKeys'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
 const settingsSectionSchema = z
-  .enum(['accounts', 'teachers', 'students', 'student-trash', 'qr-cards'])
-  .catch('accounts')
+  .enum(['students', 'teachers', 'student-trash', 'qr-cards'])
+  .catch('students')
 const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
 const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
 export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
@@ -139,6 +139,7 @@ const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login'])
 export function sanitizedSearch(search: string) {
   const query = new URLSearchParams(search)
   for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)
+  if (query.get('settingsSection') === 'accounts') query.delete('settingsSection')
   if (query.get('view') === 'settings' && query.get('settingsSection') === 'groups') {
     query.set('view', 'courses')
     for (const key of ['settingsSection', 'course', 'courseView', 'rosterGroup', 'rosterGroupView'])

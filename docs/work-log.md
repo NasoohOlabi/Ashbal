@@ -4384,3 +4384,9 @@ Docker PostgreSQL 17 passed 65 Rust tests, four Rust and Node parity tests, the 
 ## 2026-12-12 09:31 Asia/Damascus - Recover legacy desktop attendance
 
 Older desktop fingerprints have local IDs. Added a combined-grant exact-name lookup that returns an eligible student ID only for a globally unique full name. Reused the check-in permission and course eligibility rules. The two desktop check-in Rust tests passed against an isolated migrated PostgreSQL 17 database, including ambiguous names, teacher scope and invalid grants. No live marks were submitted. Production rollout depends on main CI and Railway.
+
+## 2026-12-12 13:38 Asia/Damascus - Provision student and teacher accounts
+
+The owner asked for every student and teacher to have an account and for roles to remain editable after removing the Accounts tab. Settings opens Students. Student and Teacher edit pages manage role, expiry, suspension and sign-in invitations. Migration 046 provisions missing identities while preserving existing sign-ins and role grants. A role change keeps both profile links. Account setup uses private one-time links and explicit phone verification for password sign-in.
+
+`bun run verify` passed. Disposable PostgreSQL 17 checks covered migration, replay, 67 native tests, versioned transfer and workbook seeding. A Socket.IO test timed out during the combined database run and passed in isolation. The final focused run passed 34 browser cases, including English and Arabic desktop, phone and 800 × 360 landscape. Two offline access checks and the offline coverage audit passed. Synthetic screenshots and the report are under `.artifacts/verification/roster-accounts-1212-final`. Railway schema, exact deployment and affected behavior are tracked during delivery.

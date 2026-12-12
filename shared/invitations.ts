@@ -76,7 +76,7 @@ export const invitationResponseSchema = z.object({
       firstName: z.string().trim().min(1).max(120),
       lastName: z.string().trim().max(120),
       role,
-      phone: phoneSchema,
+      phone: z.union([phoneSchema, z.literal('')]),
       code: invitationCodeSchema,
     }),
   ),

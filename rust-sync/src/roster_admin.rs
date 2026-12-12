@@ -255,6 +255,15 @@ pub(crate) async fn desktop_enrollment_teachers(tx: &Transaction<'_>) -> Result<
     Ok(json!({"teachers": teachers}))
 }
 
+async fn provision_student(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
+    tx.query_one(
+        "SELECT ashbal_provision_roster_student($1::text::uuid)",
+        &[&id],
+    )
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn create_desktop_student(
     tx: &Transaction<'_>,
     mut input: Value,
@@ -270,8 +279,15 @@ pub(crate) async fn create_desktop_student(
         strict(
             &input,
             &[
-                "studentId", "firstName", "lastName", "fatherName", "birthYear",
-                "whatsapp", "location", "teacherId", "active",
+                "studentId",
+                "firstName",
+                "lastName",
+                "fatherName",
+                "birthYear",
+                "whatsapp",
+                "location",
+                "teacherId",
+                "active",
             ],
         )?;
     }
@@ -311,8 +327,15 @@ pub(crate) async fn create_desktop_student(
         };
     }
 
-    validate_new_student_name(tx, &student.name, student.first, student.last, student.father, year)
-        .await?;
+    validate_new_student_name(
+        tx,
+        &student.name,
+        student.first,
+        student.last,
+        student.father,
+        year,
+    )
+    .await?;
     if let Some(teacher) = student.teacher
         && !assigned_teacher(tx, teacher).await?
     {
@@ -325,6 +348,7 @@ pub(crate) async fn create_desktop_student(
           &student.last, &student.whatsapp, &student.location, &year, &student.father],
     )
     .await?;
+    provision_student(tx, student.id).await?;
     Ok(result)
 }
 
@@ -403,6 +427,9 @@ pub(crate) async fn apply(
         &[&student.id, &student.teacher, &student.name, &student.group, &student.active, &student.first, &student.last, &student.whatsapp, &student.location, &year, &student.father,
           &student.has_whatsapp, &student.has_location, &student.has_year, &student.has_father],
     ).await?;
+    if current.is_none() {
+        provision_student(tx, student.id).await?;
+    }
     if let Some(ref mut membership) = enrollment {
         membership["studentId"] = json!(student.id);
         membership["active"] = json!(true);
@@ -635,6 +662,7 @@ pub(crate) async fn apply_attendance(
         ],
     )
     .await?;
+    provision_student(tx, student.id).await?;
     crate::catalog::apply(
         tx,
         "/api/admin/enrollments/membership",

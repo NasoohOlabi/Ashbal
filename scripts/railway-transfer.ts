@@ -100,7 +100,14 @@ function columnsFor(
 ): readonly string[] {
   const editColumns = version >= 15 ? ['edit_time', 'edit_id'] : []
   if (table.name === 'public.app_accounts' && version >= 12)
-    return [...table.columns, ...invitationColumns, ...(version >= 13 ? ['verified_phone'] : [])]
+    return [
+      ...table.columns,
+      ...invitationColumns,
+      ...(version >= 13 ? ['verified_phone'] : []),
+      ...(version >= 23 ? ['roster_provisioned'] : []),
+    ]
+  if (table.name === 'public.teachers' && version >= 23)
+    return [...table.columns, 'phone', 'email', 'notes', 'archived_at']
   if (table.name === 'public.students' && version >= 2)
     return [
       ...table.columns,
@@ -161,6 +168,7 @@ const backupSchema = z.strictObject({
     z.literal(20),
     z.literal(21),
     z.literal(22),
+    z.literal(23),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -269,6 +277,12 @@ function validateBackup(backup: Backup) {
       ?.rows ?? [])
       grades.parse(row)
   }
+  if (backup.version >= 23) {
+    const rosterGrant = z.object({ roster_provisioned: z.boolean() })
+    for (const row of backup.tables.find((table) => table.name === 'public.app_accounts')?.rows ??
+      [])
+      rosterGrant.parse(row)
+  }
   for (const row of backup.tables.find((table) => table.name === 'public.events')?.rows ?? []) {
     const sequence = row.sequence
     if (typeof sequence === 'number' && Number.isSafeInteger(sequence) && sequence > 0)
@@ -292,13 +306,22 @@ function validateBackup(backup: Backup) {
     accounts?.rows.some(
       (row) =>
         row.providerId !== 'credential' ||
-        typeof row.password !== 'string' ||
-        !/^[a-f0-9]+:[a-f0-9]+$/.test(row.password),
+        (backup.version >= 23 && row.password === null
+          ? row.accountId !== row.userId
+          : typeof row.password !== 'string' || !/^[a-f0-9]+:[a-f0-9]+$/.test(row.password)),
     )
   )
     throw new Error('Unsupported credential provider or hash; migration stopped')
 }
 async function schemaVersion(db: PoolClient): Promise<Version> {
+  const rosterSchema = await db.query(`SELECT
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'app_accounts' AND column_name = 'roster_provisioned') AS marker,
+    to_regprocedure('public.ashbal_backfill_roster_accounts()') IS NOT NULL AS backfill`)
+  const roster = z
+    .object({ marker: z.boolean(), backfill: z.boolean() })
+    .parse(rosterSchema.rows[0])
+  if (roster.marker !== roster.backfill) throw new Error('Incomplete roster account migration')
   const editSchema = await db.query(
     `SELECT count(*)::int AS count FROM information_schema.columns WHERE table_schema = 'public'
      AND ((table_name IN ('students', 'courses', 'course_enrollments') AND column_name IN ('edit_time', 'edit_id', 'edit_xid'))
@@ -505,7 +528,11 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
   if (invitation_columns > 0) {
     if (!enrollment_teacher || invitation_fields !== invitationColumns.length)
       throw new Error('Incomplete account invitation migration')
-    if (student_trash_column) return (await hasCourseOwnedGroups(db)) ? 22 : 21
+    if (student_trash_column) {
+      const groups = await hasCourseOwnedGroups(db)
+      if (roster.marker && !groups) throw new Error('Incomplete roster accounts schema')
+      return groups ? (roster.marker ? 23 : 22) : 21
+    }
     if (student_flags) return 20
     if (father_name_column) return 19
     if (qr_columns) return 18
@@ -754,6 +781,13 @@ async function main() {
         const groups = await db.query('SELECT 1 FROM public.groups LIMIT 1')
         if (groups.rowCount) throw new Error('Legacy backup cannot represent roster groups')
       }
+      if (command === 'compare' && backup.version < 23 && targetVersion >= 23) {
+        const extra = await db.query(`SELECT 1 FROM app_accounts WHERE roster_provisioned
+            OR (teacher_id IS NOT NULL AND student_id IS NOT NULL)
+          UNION ALL SELECT 1 FROM teachers WHERE phone IS NOT NULL OR email IS NOT NULL
+            OR notes IS NOT NULL OR archived_at IS NOT NULL LIMIT 1`)
+        if (extra.rowCount) throw new Error('Legacy backup cannot represent roster account state')
+      }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {
         const other = actual.tables[index]
@@ -786,6 +820,8 @@ async function main() {
         if (targetVersion >= 15)
           for (const table of versionedTables)
             await db.query(`ALTER TABLE public.${quote(table)} ENABLE TRIGGER wartaq_edit_version`)
+        if (targetVersion >= 23 && backup.version < 23)
+          await db.query('SELECT public.ashbal_backfill_roster_accounts()')
         const result = await db.query(
           'SELECT COALESCE(max(sequence), 0)::text AS latest FROM events',
         )

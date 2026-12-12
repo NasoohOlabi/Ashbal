@@ -36,12 +36,24 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         db.query("SELECT public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) FROM public.students LIMIT 0", &[]).await?;
         db.query("SELECT id, auth_user_id, request_hash, applied FROM public.desktop_checkin_receipts LIMIT 0", &[]).await?;
         db.query(
+            "SELECT roster_provisioned FROM public.app_accounts LIMIT 0",
+            &[],
+        )
+        .await?;
+        let roster_accounts: bool = db.query_one(
+            "SELECT to_regprocedure('public.ashbal_provision_roster_student(uuid)') IS NOT NULL
+                AND to_regprocedure('public.ashbal_provision_roster_teacher(uuid)') IS NOT NULL
+                AND to_regprocedure('public.ashbal_replace_roster_identity(text)') IS NOT NULL
+                AND to_regprocedure('public.ashbal_release_unused_roster_student(uuid,text)') IS NOT NULL",
+            &[],
+        ).await?.get(0);
+        db.query(
             "SELECT student_id, flag FROM public.student_flags LIMIT 0",
             &[],
         )
         .await?;
         db.commit().await?;
-        Ok(sync == 6 && versions == 3)
+        Ok(sync == 6 && versions == 3 && roster_accounts)
     }
     let ok = matches!(
         tokio::time::timeout(HEALTH_DEADLINE, check(pool)).await,

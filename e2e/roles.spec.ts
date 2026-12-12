@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { compactHeader } from './headerLayout'
+import { verifyRosterAccounts } from './rosterAccountJourney'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 
 test.use({ trace: 'off' })
@@ -28,7 +29,7 @@ async function expectSettingsLayout(navigation: Locator, rtl: boolean) {
       return { top, width, height, right, left, viewport: innerWidth }
     }),
   )
-  expect(boxes).toHaveLength(7)
+  expect(boxes).toHaveLength(6)
   for (const [index, box] of boxes.entries()) {
     expect(box.width).toBeGreaterThanOrEqual(44)
     expect(box.height).toBeGreaterThanOrEqual(44)
@@ -40,6 +41,18 @@ async function expectSettingsLayout(navigation: Locator, rtl: boolean) {
     if (previous && previous.top === box.top)
       expect(rtl ? previous.left >= box.right : previous.right <= box.left).toBe(true)
   }
+}
+
+for (const language of ['en', 'ar'] as const) {
+  test(`roles and access are editable from the roster in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({
+      width: testInfo.project.name === 'mobile' ? 320 : 1440,
+      height: 900,
+    })
+    await verifyRosterAccounts(page, testInfo, language)
+  })
 }
 
 async function mockAuth(page: Page, id: string, image: string | null = null) {
@@ -557,7 +570,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(page.getByLabel('Role')).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('Role')).toBeVisible()
-  await page.getByRole('button', { name: 'Back to accounts' }).click()
+  await page.getByRole('button', { name: 'Back to students' }).click()
   await expect(page.getByText('admin@example.test')).toHaveCount(0)
   await page.goBack()
   await expect(page.getByLabel('Role')).toBeVisible()
@@ -570,56 +583,32 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   const settingsSections = page.getByRole('navigation', { name: 'Settings sections' })
   await expect(settingsSections.getByRole('link')).toHaveText([
-    'Accounts',
-    'Teachers',
     'Students',
+    'Teachers',
     'Manage QR Codes',
     'Courses',
     'History & corrections',
     'Telegram',
   ])
-  const accountsSection = settingsSections.getByRole('link', { name: 'Accounts' })
   const studentsSection = settingsSections.getByRole('link', { name: 'Students' })
-  await expect(accountsSection).toHaveAttribute('aria-current', 'page')
-  await accountsSection.focus()
+  const teachersSection = settingsSections.getByRole('link', { name: 'Teachers' })
+  await expect(studentsSection).toHaveAttribute('aria-current', 'page')
+  await studentsSection.focus()
   await page.keyboard.press('ArrowRight')
-  await expect(settingsSections.getByRole('link', { name: 'Teachers' })).toBeFocused()
-  await page.keyboard.press('ArrowRight')
-  await expect(studentsSection).toBeFocused()
+  await expect(teachersSection).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(studentsSection).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('region', { name: 'Student list' })).toBeVisible()
+  await expect(teachersSection).toHaveAttribute('aria-current', 'page')
   await page.reload()
-  await expect(studentsSection).toHaveAttribute('aria-current', 'page')
+  await expect(teachersSection).toHaveAttribute('aria-current', 'page')
   await page.goBack()
-  await expect(accountsSection).toHaveAttribute('aria-current', 'page')
-  await expect(accountsSection).toHaveCSS('border-block-end-color', 'rgb(98, 93, 48)')
+  await expect(studentsSection).toHaveAttribute('aria-current', 'page')
+  await expect(studentsSection).toHaveCSS('border-block-end-color', 'rgb(98, 93, 48)')
   await expectSettingsLayout(settingsSections, false)
   await expect(page.getByText('admin@example.test')).toHaveCount(0)
   await expect(page.getByLabel('Role').filter({ visible: true })).toHaveCount(0)
   await mkdir('.artifacts/verification', { recursive: true })
   await page.screenshot({
     path: `.artifacts/verification/settings-overview-${testInfo.project.name}.png`,
-    fullPage: true,
-  })
-  const account = page.locator('details').filter({ hasText: 'Synthetic Account' })
-  const accountSummary = account.locator('summary')
-  await accountSummary.focus()
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Shift+Tab')
-  await expect(accountSummary).toBeFocused()
-  await expect(accountSummary).toHaveCSS('outline-style', 'none')
-  await expect(accountSummary.locator('.role-manage')).toHaveCSS(
-    'text-decoration-line',
-    'underline',
-  )
-  await page.keyboard.press('Enter')
-  await expect(account.getByLabel('Role')).toBeVisible()
-  await page.keyboard.press('Tab')
-  await expect(account.getByLabel('Role')).toBeFocused()
-  await expect(account.getByLabel('Role')).toHaveCSS('outline-style', 'solid')
-  await page.screenshot({
-    path: `.artifacts/verification/settings-editor-${testInfo.project.name}.png`,
     fullPage: true,
   })
   await page.setViewportSize({ width: 320, height: 844 })
@@ -645,29 +634,15 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   }
   await clickAccountAction(page, 'العربية')
   const arabicSettings = page.getByRole('navigation', { name: 'أقسام الإعدادات' })
-  const arabicAccounts = arabicSettings.getByRole('link', { name: 'الحسابات' })
-  await arabicAccounts.focus()
+  const arabicStudents = arabicSettings.getByRole('link', { name: 'الطلاب' })
+  await arabicStudents.focus()
   await page.keyboard.press('ArrowLeft')
   await expect(arabicSettings.getByRole('link', { name: 'المعلمون' })).toBeFocused()
-  await page.keyboard.press('ArrowLeft')
-  await expect(arabicSettings.getByRole('link', { name: 'الطلاب' })).toBeFocused()
-  await expect(
-    account.getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }),
-  ).toBeVisible()
   await clickAccountAction(page, 'داكن')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(arabicAccounts).toHaveCSS('border-block-end-color', 'rgb(224, 200, 121)')
+  await expect(arabicStudents).toHaveCSS('border-block-end-color', 'rgb(224, 200, 121)')
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 844 })
-    await accountSummary.focus()
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Shift+Tab')
-    await expect(accountSummary).toBeFocused()
-    await expect(accountSummary).toHaveCSS('outline-style', 'none')
-    await expect(accountSummary.locator('.role-manage')).toHaveCSS(
-      'text-decoration-line',
-      'underline',
-    )
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
     )
@@ -690,12 +665,10 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
       }
     }
   }
-  await page.screenshot({
-    path: `.artifacts/verification/settings-editor-ar-${testInfo.project.name}.png`,
-    fullPage: true,
-  })
   await clickAccountAction(page, 'فاتح')
   await clickAccountAction(page, 'English')
+  await page.goto(`${origin}/?page=app&view=settings&account=${studentUserId}`)
+  const account = page.locator('details').filter({ hasText: 'Synthetic Account' })
   await account.getByLabel('Role').selectOption('student')
   await expect(account.locator('select').nth(1).locator(`option[value="${studentId}"]`)).toHaveText(
     'Synthetic Student',
@@ -709,9 +682,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
     path: '/api/admin/accounts/grant',
     body: { role: 'student', authUserId: studentUserId, studentId, expiresAt: null },
   })
+  await page.goto(`${origin}/?page=app&view=settings&account=${teacherId}`)
   const teacher = page.locator('details').filter({ hasText: 'Synthetic Teacher' })
-  await teacher.locator('summary').click()
-  await expect(teacher.locator('summary')).toHaveCSS('outline-style', 'none')
   await expect(teacher.getByRole('button', { name: 'Confirm phone' })).toHaveCount(0)
   await expect(teacher.getByLabel('Sign-in phone number')).toHaveAttribute('readonly')
   const resetRequests: unknown[] = []
@@ -837,22 +809,8 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
       expiresAt: await page.evaluate((value) => new Date(value).toISOString(), expires),
     },
   })
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Students' })
-    .click()
+  await page.getByRole('button', { name: 'Back to students' }).click()
   await expect(page.getByLabel('Role')).toHaveCount(0)
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Accounts' })
-    .click()
-  await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible()
-  await expect(page.getByRole('table')).toHaveCount(0)
-  await expect(page.getByLabel('Role').filter({ visible: true })).toHaveCount(0)
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Students' })
-    .click()
   const list = page.getByRole('region', { name: 'Student list' })
   await list.focus()
   await page.keyboard.press('Tab')
@@ -1167,11 +1125,7 @@ test('administrator assigns roles and creates an assigned student', async ({ pag
   await expect(page).not.toHaveURL(/account=/)
   await expect(teacher).toHaveCount(0)
   expect(deleteRequests).toEqual([{ authUserId: teacherId }])
-  board.accounts.splice(1)
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await expect(page.getByText('No other accounts.')).toBeVisible()
-  await clickAccountAction(page, 'العربية')
-  await expect(page.getByText('لا توجد حسابات أخرى.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Student list' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )

@@ -259,8 +259,8 @@ export function InviteAccounts({
         <>
           <p role="alert">
             {ar
-              ? 'تعذّر تأكيد النتيجة. ربما أُنشئ الحساب. تحقّق من الحسابات وأنشئ رابط دعوة جديداً عند الحاجة.'
-              : 'The result could not be confirmed. Check Accounts for the recipient and create a new invitation link if needed.'}
+              ? 'تعذّر تأكيد النتيجة. أعد المحاولة بأمان لاستعادة رابط الدعوة.'
+              : 'The result could not be confirmed. Retry safely to recover the invitation link.'}
           </p>
           <button type="button" className="secondary" onClick={() => void submit(state.person)}>
             {ar ? 'إعادة المحاولة بأمان' : 'Retry safely'}

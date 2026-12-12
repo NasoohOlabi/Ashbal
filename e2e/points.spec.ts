@@ -392,7 +392,7 @@ for (const ar of [false, true]) {
     const settings = page.getByRole('navigation', {
       name: ar ? 'أقسام الإعدادات' : 'Settings sections',
     })
-    expect(await style(settings.getByRole('link', { name: ar ? 'الحسابات' : 'Accounts' }))).toEqual(
+    expect(await style(settings.getByRole('link', { name: ar ? 'الطلاب' : 'Students' }))).toEqual(
       line,
     )
     await checkSpacing(settings.getByRole('link'), 7, true)

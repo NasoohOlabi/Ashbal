@@ -10,7 +10,7 @@ const url = process.env.TEST_STUDENT_TRANSFER_DATABASE_URL
 const integration = url ? test : test.skip
 
 integration(
-  'versioned backups round-trip records, receipts, edit versions, flags, trash, groups and exact grades',
+  'versioned backups round-trip roster accounts, receipts, edit versions, flags, trash, groups and exact grades',
   async () => {
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
@@ -606,11 +606,11 @@ integration(
         'UPDATE course_enrollments SET practical = $2, theory = NULL WHERE id = $1',
         [enrollmentA, exactScore],
       )
-      const currentFile = resolve(directory, 'v22.json')
+      const currentFile = resolve(directory, 'v23.json')
       run('export', currentFile, urls[0])
       const currentBackup = z
         .object({
-          version: z.literal(22),
+          version: z.literal(23),
           tables: z.array(
             z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
           ),
@@ -621,6 +621,14 @@ integration(
       ).toContainEqual(
         expect.objectContaining({ id: enrollmentA, practical: exactScore, theory: null }),
       )
+      expect(
+        currentBackup.tables.find(({ name }) => name === 'public.app_accounts')?.rows,
+      ).toContainEqual(
+        expect.objectContaining({ role: 'student', student_id: student, roster_provisioned: true }),
+      )
+      expect(
+        currentBackup.tables.find(({ name }) => name === 'neon_auth.account')?.rows,
+      ).toContainEqual(expect.objectContaining({ providerId: 'credential', password: null }))
       run('import', currentFile, urls[1])
       run('compare', currentFile, urls[1])
       const groups = await targets[0].query(
@@ -676,6 +684,15 @@ integration(
       expect(
         (await targets[1].query('SELECT group_id FROM students WHERE id = $1', [unassigned])).rows,
       ).toEqual([{ group_id: null }])
+      expect(
+        (
+          await targets[1].query(
+            `SELECT a.role FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+         WHERE a.student_id = $1`,
+            [unassigned],
+          )
+        ).rows,
+      ).toEqual([{ role: 'student' }])
     } finally {
       await Promise.all(pools.map((pool) => pool.end()))
       for (const name of names) await admin.query(`DROP DATABASE IF EXISTS "${name}"`)

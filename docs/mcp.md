@@ -61,7 +61,7 @@ These tools require Administrator access. Status and lookup require `mcp:read`. 
 
 Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Ashbal link returned by the tool. On your phone or desktop browser, sign in as the same Ashbal administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only the administrator's receipt link and reference. The message delivered to your browser contains a one-time link that signs the recipient in when they open it.
 
-The administrator's link can reveal the message once within 15 minutes. Copy it before leaving the page. If the receipt has expired, find the invited account under **Settings → Accounts → Manage** and choose **Create a new invitation link**. This clears the account password, revokes sessions and invalidates earlier links.
+The administrator's link can reveal the message once within 15 minutes. Copy it before leaving the page. If the receipt has expired, open the person's profile under **Settings → Students** or **Settings → Teachers**, then choose **Create a new invitation link** in **Account access**. This clears the account password, revokes sessions and invalidates earlier links.
 
 ## Protocol and local verification
 

@@ -158,6 +158,7 @@ test('administrator creates one invitation and can safely retry it', async ({
   await page.goto('/?page=app')
   await expect(page.getByRole('button', { name: 'Take attendance' })).toBeVisible()
   await clickAccountAction(page, 'Settings')
+  await page.getByRole('link', { name: 'Teachers', exact: true }).click()
   for (const { language, label } of [
     { language: 'العربية', label: 'إنشاء حسابات' },
     { language: 'English', label: 'Create accounts' },
@@ -167,23 +168,17 @@ test('administrator creates one invitation and can safely retry it', async ({
     await expect(add).toHaveAttribute('title', label)
     await expect(add.locator('svg.lucide-plus')).toBeVisible()
     const target = await add.evaluate((button) => {
-      const bounds = button.getBoundingClientRect()
-      const header = button.parentElement?.getBoundingClientRect()
-      return {
-        width: bounds.width,
-        height: bounds.height,
-        atTopLeft: bounds.left === header?.left && bounds.top === header?.top,
-      }
+      const { width, height } = button.getBoundingClientRect()
+      return { width, height }
     })
-    expect(target.atTopLeft).toBe(true)
     expect(target.width).toBeGreaterThanOrEqual(44)
     expect(target.height).toBeGreaterThanOrEqual(44)
   }
   await page.getByRole('button', { name: 'Create accounts', exact: true }).click()
   if (testInfo.project.name === 'mobile') {
-    await expectMobileBack(page, 'Back to accounts')
+    await expectMobileBack(page, 'Back to teachers')
     await clickAccountAction(page, 'العربية')
-    await expectMobileBack(page, 'العودة إلى الحسابات')
+    await expectMobileBack(page, 'العودة إلى المعلمين')
     await clickAccountAction(page, 'English')
   }
   const main = page.getByRole('main')
@@ -279,7 +274,7 @@ test('administrator creates one invitation and can safely retry it', async ({
   await expect(page.getByRole('status').filter({ hasText: 'تم نسخ الرسالة' })).toBeInViewport()
   await expect.poll(readClipboard).toBe(await invitation.inputValue())
   expect(posts).toBe(2)
-  await page.getByRole('button', { name: 'العودة إلى الحسابات' }).click()
+  await page.getByRole('button', { name: 'العودة إلى المعلمين' }).click()
   await expect(invitation).toHaveCount(0)
 })
 
@@ -334,7 +329,7 @@ test('student invitations request the missing name details before creating an ac
         return route.fallback()
     }
   })
-  await page.goto('/?page=app&view=settings')
+  await page.goto('/?page=app&view=settings&settingsSection=teachers')
   await page.getByRole('button', { name: 'Create accounts', exact: true }).click()
   const father = page.getByLabel('Father’s name')
   const year = page.getByLabel('Birth year')
@@ -473,11 +468,11 @@ for (const language of ['en', 'ar']) {
     expect(reveals).toBe(2)
     await expect(message).toHaveCount(0)
     await page
-      .getByRole('button', { name: language === 'ar' ? 'العودة إلى الحسابات' : 'Back to accounts' })
+      .getByRole('button', { name: language === 'ar' ? 'العودة إلى الطلاب' : 'Back to students' })
       .click()
-    await expect(page).toHaveURL(`${baseURL}/?page=app&view=settings`)
+    await expect(page).toHaveURL(`${baseURL}/?page=app&view=settings&settingsSection=students`)
     await expect(
-      page.getByRole('link', { name: language === 'ar' ? 'الحسابات' : 'Accounts', exact: true }),
+      page.getByRole('link', { name: language === 'ar' ? 'الطلاب' : 'Students', exact: true }),
     ).toHaveAttribute('aria-current', 'page')
   })
 }
