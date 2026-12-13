@@ -220,6 +220,18 @@ async function openSummary(
   ]
   const minute = (iso: string) => Date.parse(iso) / 60_000
   if (recording) {
+    // Extend course B to 15 sessions without changing the latest recording day.
+    for (let day = 23; day <= 31; day++) {
+      events.push(
+        event(500 + day, {
+          kind: 'attendance',
+          studentId,
+          enrollmentId: enrollB,
+          date: '2020-12-' + day,
+          status: 'present',
+        }),
+      )
+    }
     const mark = (studentId: string, enrollmentId: string, status: string | null) => ({
       kind: 'attendance',
       studentId,
@@ -448,8 +460,12 @@ for (const ar of [false, true]) {
         const breakdown = await downloadSummaryPng(
           page,
           testInfo,
-          download,
-          trendFilename,
+          trend.getByRole('button', {
+            name: ar
+              ? 'تنزيل تفصيل الحضور حسب التاريخ كصورة PNG'
+              : 'Download attendance breakdown by date as PNG',
+          }),
+          'attendance-by-date-breakdown.png',
           'breakdown.png',
         )
         expect(breakdown.equals(total)).toBe(false)
@@ -533,9 +549,9 @@ for (const ar of [false, true]) {
       await page.getByRole('button', { name: 'Course B', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`course=${courseB}`))
       const buckets = histogram.getByRole('listitem')
-      await expect(buckets).toHaveCount(6)
-      await expect(buckets.first()).toHaveAccessibleName(bucket(6, 1))
-      await expect(buckets.nth(1)).toHaveAccessibleName(bucket(5, 0))
+      await expect(buckets).toHaveCount(15)
+      await expect(buckets.first()).toHaveAccessibleName(bucket(15, 1))
+      await expect(buckets.nth(1)).toHaveAccessibleName(bucket(14, 0))
       await expect(buckets.last()).toHaveAccessibleName(bucket(1, 12))
       if (originalHistogram) {
         const newHistogram = await downloadSummaryPng(
@@ -546,6 +562,50 @@ for (const ar of [false, true]) {
           'days-present-course-b.png',
         )
         expect(newHistogram.equals(originalHistogram)).toBe(false)
+        const download = trend.getByRole('button', { name: /PNG/ })
+        const total = await downloadSummaryPng(
+          page,
+          testInfo,
+          download,
+          'attendance-by-date.png',
+          'total-15.png',
+        )
+        await trend.getByRole('button', { name: ar ? 'التفصيل' : 'Breakdown', exact: true }).click()
+        const detailed = await downloadSummaryPng(
+          page,
+          testInfo,
+          download,
+          'attendance-by-date-breakdown.png',
+          'breakdown-15.png',
+        )
+        for (const png of [newHistogram, total, detailed]) {
+          expect(png.readUInt32BE(16)).toBeGreaterThanOrEqual(15 * 90)
+          expect(png.readUInt32BE(20)).toBeLessThan(450)
+        }
+        // Sample inside each bar, away from the legend and the trend line.
+        const colors = await page.evaluate(
+          async ({ encoded, ar }) => {
+            const image = new Image()
+            image.src = 'data:image/png;base64,' + encoded
+            await image.decode()
+            const canvas = document.createElement('canvas')
+            canvas.width = image.width
+            canvas.height = image.height
+            const ctx = canvas.getContext('2d')!
+            ctx.drawImage(image, 0, 0)
+            return Array.from({ length: 15 }, (_, i) => {
+              const x = 36 + ((i + 0.5) * (image.width - 72)) / 15
+              return Array.from(ctx.getImageData(ar ? image.width - x : x, 283, 1, 1).data).slice(
+                0,
+                3,
+              )
+            })
+          },
+          { encoded: detailed.toString('base64'), ar },
+        )
+        expect(colors[0]).toEqual([161, 98, 7])
+        expect(colors[1]).toEqual([33, 131, 108])
+        expect(colors.slice(2)).toEqual(Array(13).fill([22, 101, 52]))
       }
       expect(
         await buckets.evaluateAll((items, ar) => {

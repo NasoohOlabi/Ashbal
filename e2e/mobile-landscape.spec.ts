@@ -733,11 +733,15 @@ for (const language of ['en', 'ar'] as const) {
       await touchTarget(breakdownButton)
       await breakdownButton.tap()
       await expect(trend.locator('.summary-trend-legend')).toBeVisible()
-      await touchTarget(
-        trend.getByRole('button', {
-          name: ar ? 'تنزيل الحضور حسب التاريخ كصورة PNG' : 'Download attendance by date as PNG',
-        }),
-      )
+      const downloadBreakdown = trend.getByRole('button', {
+        name: ar
+          ? 'تنزيل تفصيل الحضور حسب التاريخ كصورة PNG'
+          : 'Download attendance breakdown by date as PNG',
+      })
+      await touchTarget(downloadBreakdown)
+      const [png] = await Promise.all([page.waitForEvent('download'), downloadBreakdown.tap()])
+      expect(png.suggestedFilename()).toBe('attendance-by-date-breakdown.png')
+      await png.saveAs(testInfo.outputPath('breakdown.png'))
       await capture(page, testInfo, `attendance-by-date-${language}`)
       const histogram = page.getByRole('region', {
         name: ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present',

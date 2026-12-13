@@ -4614,3 +4614,9 @@ The owner asked to show repeated missed dates once above the students who missed
 With Bun 1.4.5, `bun run verify` passed with 213 tests and 20 environment-dependent skips. All 18 focused browser checks passed in English and Arabic on desktop, 320px portrait and 800 × 360 emulated Android, including date cutoffs, distinct patterns with equal counts, expansion, keyboard focus and the existing profile and attendance paths. Synthetic reports and screenshots are in `.artifacts/verification/grouped-absences-final`. Physical devices and authenticated production traffic require separate checks.
 
 After integrating `main` at `91fc3f8`, `bun run verify:release` passed on `c1b14b4` with 568 online and 171 offline browser passes. `main` at `87642b0` then added course Points visibility. Both integrations preserved the upstream delivery notes and the Dashboard changes. The PR records the final Dashboard and Points verification and Railway rollout.
+
+## 2026-12-13 07:11 Asia/Damascus — J14 single-row attendance downloads
+
+The owner reported that 15 dates split into two rows in the PNG and wanted the detailed chart saved separately. Summary exports now grow horizontally with one baseline. Breakdown keeps the stacked colors and legend, has a localized download label and saves as attendance-by-date-breakdown.png. Visible counts stay together on the chart.
+
+Bun 1.3.0 verification passed. All 10 focused English and Arabic browser cases passed across desktop, 320px portrait and 800 × 360 Android landscape. Synthetic evidence in .artifacts/verification/single-row-png-final includes 15-session exports and checks of actual bar colors. Physical downloads and production remain unverified locally.

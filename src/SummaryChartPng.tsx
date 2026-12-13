@@ -97,19 +97,14 @@ export function SummaryChartDownload({
 
 function drawChart(chart: Chart, ar: boolean) {
   const margin = 36
-  const columnWidth = 94
+  const columnWidth = chart.kind === 'trend' ? 104 : 94
   const plotHeight = 160
-  const rowHeight = 232
-  const plotTop = 112
+  const plotTop = 128
   const plotStart = margin + (chart.kind === 'histogram' ? 56 : 0)
-  const columns = Math.min(
-    chart.bars.length,
-    Math.max(12, Math.ceil(Math.sqrt((chart.bars.length * rowHeight) / columnWidth))),
-  )
-  const plotWidth = Math.max(840 - plotStart - margin, columns * columnWidth)
+  const { bars } = chart
+  const plotWidth = Math.max(840 - plotStart - margin, bars.length * columnWidth)
   const width = plotStart + plotWidth + margin
-  const rows = Math.ceil(chart.bars.length / columns)
-  const footer = plotTop + rows * rowHeight
+  const footer = plotTop + plotHeight + 72
   const height = footer + (chart.kind === 'trend' && chart.legend.length ? 76 : 44)
   // Fit long histories within mobile canvas limits while keeping every bar and label in the image.
   const scale = Math.min(1, 4096 / width, 4096 / height)
@@ -153,64 +148,61 @@ function drawChart(chart: Chart, ar: boolean) {
     ctx.setLineDash([])
   }
 
-  const slot = plotWidth / columns
+  const slot = plotWidth / bars.length
   const barWidth = Math.min(44, slot * 0.6)
   const barHeight = (count: number) => (count / chart.max) * plotHeight
-  for (let row = 0; row < rows; row++) {
-    const bars = chart.bars.slice(row * columns, (row + 1) * columns)
-    const base = plotTop + row * rowHeight + plotHeight
-    ctx.strokeStyle = axis
-    line(plotStart, width - margin, base)
-    if (chart.kind === 'histogram') {
-      ctx.textAlign = 'end'
-      ctx.font = `400 16px ${font}`
-      ctx.fillStyle = muted
-      ctx.strokeStyle = '#dedfd5'
-      for (const tick of chart.ticks) {
-        const y = base - barHeight(tick)
-        if (tick) line(plotStart, width - margin, y)
-        ctx.fillText(String(tick), x(plotStart - 12), y)
-      }
-    } else if (chart.bars.length > 1) {
-      ctx.setLineDash([6, 5])
-      line(plotStart, width - margin, base - barHeight(chart.average))
-      ctx.setLineDash([])
+  const base = plotTop + plotHeight
+  ctx.strokeStyle = axis
+  line(plotStart, width - margin, base)
+  if (chart.kind === 'histogram') {
+    ctx.textAlign = 'end'
+    ctx.font = `400 16px ${font}`
+    ctx.fillStyle = muted
+    ctx.strokeStyle = '#dedfd5'
+    for (const tick of chart.ticks) {
+      const y = base - barHeight(tick)
+      if (tick) line(plotStart, width - margin, y)
+      ctx.fillText(String(tick), x(plotStart - 12), y)
     }
-
-    const center = (index: number) => x(plotStart + (index + 0.5) * slot)
-    bars.forEach(({ segments }, index) => {
-      let bottom = base
-      for (const { count, color } of segments) {
-        const bar = barHeight(count)
-        bottom -= bar
-        ctx.fillStyle = color
-        ctx.fillRect(center(index) - barWidth / 2, bottom, barWidth, bar)
-      }
-    })
-    if (chart.kind === 'trend' && bars.length > 1) {
-      ctx.beginPath()
-      ctx.moveTo(center(0), base - barHeight(bars[0].count))
-      bars.slice(1).forEach(({ count }, index) => {
-        ctx.lineTo(center(index + 1), base - barHeight(count))
-      })
-      ctx.strokeStyle = trend
-      ctx.lineWidth = 2
-      ctx.stroke()
-      ctx.lineWidth = 1
-    }
-
-    ctx.direction = 'ltr'
-    ctx.textAlign = 'center'
-    bars.forEach(({ label, count }, index) => {
-      ctx.fillStyle = ink
-      ctx.font = `600 18px ${font}`
-      ctx.fillText(String(count), center(index), base - barHeight(count) - 16, slot - 6)
-      ctx.fillStyle = muted
-      ctx.font = `400 16px ${font}`
-      ctx.fillText(label, center(index), base + 22, slot - 6)
-    })
-    ctx.direction = ar ? 'rtl' : 'ltr'
+  } else if (chart.bars.length > 1) {
+    ctx.setLineDash([6, 5])
+    line(plotStart, width - margin, base - barHeight(chart.average))
+    ctx.setLineDash([])
   }
+
+  const center = (index: number) => x(plotStart + (index + 0.5) * slot)
+  bars.forEach(({ segments }, index) => {
+    let bottom = base
+    for (const { count, color } of segments) {
+      const bar = barHeight(count)
+      bottom -= bar
+      ctx.fillStyle = color
+      ctx.fillRect(center(index) - barWidth / 2, bottom, barWidth, bar)
+    }
+  })
+  if (chart.kind === 'trend' && bars.length > 1) {
+    ctx.beginPath()
+    ctx.moveTo(center(0), base - barHeight(bars[0].count))
+    bars.slice(1).forEach(({ count }, index) => {
+      ctx.lineTo(center(index + 1), base - barHeight(count))
+    })
+    ctx.strokeStyle = trend
+    ctx.lineWidth = 2
+    ctx.stroke()
+    ctx.lineWidth = 1
+  }
+
+  ctx.direction = 'ltr'
+  ctx.textAlign = 'center'
+  bars.forEach(({ label, count }, index) => {
+    ctx.fillStyle = ink
+    ctx.font = `600 18px ${font}`
+    ctx.fillText(String(count), center(index), base - barHeight(count) - 16, slot - 6)
+    ctx.fillStyle = muted
+    ctx.font = `400 16px ${font}`
+    ctx.fillText(label, center(index), base + 22, slot - 6)
+  })
+  ctx.direction = ar ? 'rtl' : 'ltr'
 
   ctx.font = `400 18px ${font}`
   if (chart.kind === 'histogram') {

@@ -94,8 +94,16 @@ export function AttendanceTrend({
         )}
         <SummaryChartDownload
           ar={ar}
-          label={ar ? 'تنزيل الحضور حسب التاريخ كصورة PNG' : 'Download attendance by date as PNG'}
-          filename="attendance-by-date.png"
+          label={
+            showSegments
+              ? ar
+                ? 'تنزيل تفصيل الحضور حسب التاريخ كصورة PNG'
+                : 'Download attendance breakdown by date as PNG'
+              : ar
+                ? 'تنزيل الحضور حسب التاريخ كصورة PNG'
+                : 'Download attendance by date as PNG'
+          }
+          filename={showSegments ? 'attendance-by-date-breakdown.png' : 'attendance-by-date.png'}
           getChart={() => ({
             kind: 'trend',
             title,
@@ -258,7 +266,7 @@ function TrendRow({
                     <span
                       className={
                         day.showLabel
-                          ? 'summary-trend-count absolute inset-x-0 bottom-full z-10 flex justify-center pb-1 text-sm leading-5 font-semibold tabular-nums'
+                          ? 'summary-trend-count whitespace-nowrap absolute inset-x-0 bottom-full z-10 flex justify-center pb-1 text-sm leading-5 font-semibold tabular-nums'
                           : 'sr-only'
                       }
                     >
