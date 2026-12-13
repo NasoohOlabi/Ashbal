@@ -15,6 +15,7 @@ export type TeacherHomeContext = {
   teacherId: string
   courseId: string
   courseName: string
+  pointsEnabled: boolean
   canWrite: boolean
   offline: boolean
   enrollments: readonly { studentId: string; id: string }[]
@@ -180,7 +181,8 @@ function TeacherHomeSheet({
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
-  const [action, setAction] = useState<Action | null>(null)
+  const [selectedAction, setAction] = useState<Action | null>(null)
+  const action = context.pointsEnabled || selectedAction === 'note' ? selectedAction : null
   const [busy, setBusy] = useState(false)
   const formHeading = useRef<HTMLHeadingElement>(null)
   const lastAction = useRef<HTMLButtonElement>(null)
@@ -200,15 +202,17 @@ function TeacherHomeSheet({
     ? ar
       ? 'التسجيل غير متاح في هذا العرض.'
       : 'Recording is unavailable in this view.'
-    : context.offline
-      ? ar
-        ? 'يتطلب تسجيل النقاط والحفظ اتصالًا بالإنترنت.'
-        : 'Go online to award points or record memorization.'
-      : courseUnavailable
+    : !context.pointsEnabled
+      ? ''
+      : context.offline
         ? ar
-          ? 'يتطلب تسجيل النقاط والحفظ تسجيل الطالب في دورة مفتوحة.'
-          : 'Points and memorization require enrollment in this open course.'
-        : ''
+          ? 'يتطلب تسجيل النقاط والحفظ اتصالًا بالإنترنت.'
+          : 'Go online to award points or record memorization.'
+        : courseUnavailable
+          ? ar
+            ? 'يتطلب تسجيل النقاط والحفظ تسجيل الطالب في دورة مفتوحة.'
+            : 'Points and memorization require enrollment in this open course.'
+          : ''
 
   useLayoutEffect(() => {
     if (action) formHeading.current?.focus({ preventScroll: true })
@@ -250,21 +254,23 @@ function TeacherHomeSheet({
               ['points', Star, creditDisabled],
               ['pages', BookOpen, creditDisabled],
             ] as const
-          ).map(([id, Icon, disabled]) => (
-            <button
-              key={id}
-              type="button"
-              className="secondary teacher-home-action"
-              disabled={disabled}
-              onClick={(event) => {
-                lastAction.current = event.currentTarget
-                setAction(id)
-              }}
-            >
-              <Icon size={20} aria-hidden="true" />
-              {labels[id]}
-            </button>
-          ))}
+          )
+            .filter(([id]) => context.pointsEnabled || id === 'note')
+            .map(([id, Icon, disabled]) => (
+              <button
+                key={id}
+                type="button"
+                className="secondary teacher-home-action"
+                disabled={disabled}
+                onClick={(event) => {
+                  lastAction.current = event.currentTarget
+                  setAction(id)
+                }}
+              >
+                <Icon size={20} aria-hidden="true" />
+                {labels[id]}
+              </button>
+            ))}
           <button type="button" className="secondary teacher-home-action" onClick={onProfile}>
             <UserRound size={20} aria-hidden="true" />
             {labels.profile}

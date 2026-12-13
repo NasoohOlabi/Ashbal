@@ -4599,10 +4599,18 @@ The owner asked to restore Administrator choices and distinguish two accounts wi
 
 The initial Surah check looked for the instructor while the picker was open. After dismissing it before the assertion, 25 synthetic browser checks passed with one desktop skip for touch dragging. The tests cover both identities, English and Arabic, desktop, narrow phones and Android landscape. Evidence is in `.artifacts/verification/staff-roles-196-retry`. Live sign-in and production writes require separate evidence.
 
+## 2026-12-13 05:16 Asia/Damascus - Configure Points by course
+
+The owner requested a course setting to hide Points for رجال الفجر. Create and Edit course now save **Show points**, enabled by default. Turning it off hides the course’s Points and Memorization navigation and teacher recording shortcuts. Saved Points links open the same course’s Attendance or Manage students, and re-enabling Points restores access to existing records. Migration 050 adds the setting, and selective backup version 27 preserves it.
+
+Sixteen synthetic browser checks passed for related Points, tally and teacher Home workflows. After grouping the switch and Save on landscape phones, six bilingual visibility cases and two cached desktop and phone cases passed. Evidence is in `.artifacts/verification/course-points-visibility-halaqa` and `.artifacts/verification/course-points-visibility-pair`. On disposable Docker PostgreSQL 17, 74 Rust tests and five focused TypeScript tests passed. The audit mapped 261 browser journeys. Hosted checks, Railway deployment and signed-in production behavior require separate verification.
+
+Hosted Core checks found that the student-name migration rehearsal still expected version 26 after applying migration 050. Updated the assertion to version 27 and reran the full student-name migration and selective transfer test on fresh disposable PostgreSQL 17. It passed.
+
 ## 2026-12-13 05:18 Asia/Damascus - Group Dashboard absences by missed dates
 
 The owner asked to show repeated missed dates once above the students who missed them. The Dashboard groups exact sets of absences in the selected course's six-session window, most absences first. It shows five complete groups initially and keeps the existing student actions and profile links. Short landscape layouts keep single-date, single-student entries on one row.
 
-With Bun 1.4.5, `bun run verify` passed with 213 tests and 20 environment-dependent skips. All 18 focused browser checks passed in English and Arabic on desktop, 320px portrait and 800 × 360 emulated Android, including date cutoffs, distinct patterns with equal counts, expansion, keyboard focus and the existing profile and attendance paths. Synthetic reports and screenshots are in `.artifacts/verification/grouped-absences-final`. The PR records release checks and Railway rollout. Physical devices and authenticated production traffic require separate checks.
+With Bun 1.4.5, `bun run verify` passed with 213 tests and 20 environment-dependent skips. All 18 focused browser checks passed in English and Arabic on desktop, 320px portrait and 800 × 360 emulated Android, including date cutoffs, distinct patterns with equal counts, expansion, keyboard focus and the existing profile and attendance paths. Synthetic reports and screenshots are in `.artifacts/verification/grouped-absences-final`. Physical devices and authenticated production traffic require separate checks.
 
-Integrated `main` at `91fc3f8` and kept both delivery entries. Only the work log needed manual resolution. The PR records verification of the integrated commit.
+After integrating `main` at `91fc3f8`, `bun run verify:release` passed on `c1b14b4` with 568 online and 171 offline browser passes. `main` at `87642b0` then added course Points visibility. Both integrations preserved the upstream delivery notes and the Dashboard changes. The PR records the final Dashboard and Points verification and Railway rollout.

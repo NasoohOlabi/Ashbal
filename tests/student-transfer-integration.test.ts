@@ -582,10 +582,13 @@ integration(
       ])
       run('compare', files[0], urls[1], false)
 
-      const current = [source, targets[0], targets[1]]
+      const current = [source, targets[0], targets[1], targets[2]]
       for (const target of current.slice(1))
         await target.query('TRUNCATE neon_auth."user", public.teachers, public.courses CASCADE')
-      const migrations = (await readdir('neon')).filter((name) => name.endsWith('.sql')).sort()
+      const pointsVisibility = '050-course-points-visibility.sql'
+      const migrations = (await readdir('neon'))
+        .filter((name) => name.endsWith('.sql') && name !== pointsVisibility)
+        .sort()
       for (const pool of current) {
         await migrate(pool, 'railway/002-mcp-oauth.sql')
         for (const file of migrations) await migrate(pool, `neon/${file}`)
@@ -611,11 +614,29 @@ integration(
          mother_phone = '01003', other_phone = '01004', other_phone_label = 'Home' WHERE id = $1`,
         [student],
       )
-      const currentFile = resolve(directory, 'v26.json')
+      const previousFile = resolve(directory, 'v26.json')
+      run('export', previousFile, urls[0])
+      const pointsEnabled = async (pool: Pool) =>
+        (await pool.query('SELECT points_enabled FROM courses WHERE id = $1', [courseB])).rows[0]
+          .points_enabled
+      for (const pool of current) await migrate(pool, `neon/${pointsVisibility}`)
+      expect(await pointsEnabled(source)).toBe(true)
+      run('import', previousFile, urls[3])
+      run('compare', previousFile, urls[3])
+      expect(await pointsEnabled(targets[2])).toBe(true)
+      await source.query('ALTER TABLE courses ALTER COLUMN points_enabled DROP DEFAULT')
+      run('export', resolve(directory, 'partial-points-visibility.json'), urls[0], false)
+      await source.query('ALTER TABLE courses ALTER COLUMN points_enabled SET DEFAULT true')
+      await source.query('UPDATE courses SET points_enabled = false WHERE id = $1', [courseB])
+      await migrate(source, `neon/${pointsVisibility}`)
+      expect(await pointsEnabled(source)).toBe(false)
+      run('compare', previousFile, urls[0], false)
+
+      const currentFile = resolve(directory, 'v27.json')
       run('export', currentFile, urls[0])
       const currentBackup = z
         .object({
-          version: z.literal(26),
+          version: z.literal(27),
           tables: z.array(
             z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
           ),
@@ -626,6 +647,9 @@ integration(
       ).toContainEqual(
         expect.objectContaining({ id: enrollmentA, practical: exactScore, theory: null }),
       )
+      expect(
+        currentBackup.tables.find(({ name }) => name === 'public.courses')?.rows,
+      ).toContainEqual(expect.objectContaining({ id: courseB, points_enabled: false }))
       expect(
         currentBackup.tables.find(({ name }) => name === 'public.app_accounts')?.rows,
       ).toContainEqual(
@@ -642,6 +666,7 @@ integration(
       ).toContainEqual(expect.objectContaining({ providerId: 'credential', password: null }))
       run('import', currentFile, urls[1])
       run('compare', currentFile, urls[1])
+      expect(await pointsEnabled(targets[0])).toBe(false)
       expect(
         (
           await targets[0].query(

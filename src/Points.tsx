@@ -255,6 +255,7 @@ export function Points({
   userId,
   canWrite,
   course,
+  pointsDisabledCourses,
   back,
   teacherId,
   administrator,
@@ -262,6 +263,7 @@ export function Points({
   userId: string
   canWrite: boolean
   course: string
+  pointsDisabledCourses: ReadonlySet<string>
   back?: WorkspaceBack
   teacherId?: string
   administrator?: Person
@@ -347,7 +349,9 @@ export function Points({
     ? tr('Choose a surah to see its pages.', 'اختر سورة لعرض صفحاتها.')
     : tr('For one page, leave the end blank.', 'لحفظ صفحة واحدة، اترك النهاية فارغة.')
   const rangeIsEmpty = isSurah ? surahNumber === null : !from.trim() && !to?.trim()
-  const eligibleEnrollments = options?.enrollments.filter((entry) => entry.studentId === student)
+  const eligibleEnrollments = options?.enrollments.filter(
+    (entry) => entry.studentId === student && !pointsDisabledCourses.has(entry.courseId),
+  )
   const enrollmentId = eligibleEnrollments?.find((entry) =>
     isPages || courseCredit === null ? entry.courseId === course : entry.id === courseCredit,
   )?.id

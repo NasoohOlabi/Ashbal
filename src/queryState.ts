@@ -280,7 +280,7 @@ export type InvitedCoursePreference = { courseId: string; clear: () => void }
 export function useCoursePreference(
   accountId: string | undefined,
   { loaded, defaultsReady }: { loaded: boolean; defaultsReady: boolean },
-  courses: { id: string; open: boolean; globalDefault?: boolean }[],
+  courses: { id: string; open: boolean; globalDefault?: boolean; pointsEnabled?: boolean }[],
   {
     view,
     course,
@@ -304,8 +304,10 @@ export function useCoursePreference(
   const defaultCourse = personalDefault || (defaultsReady ? globalDefault : '')
   const pointsCourse =
     view === 'points' && courseScope !== 'all'
-      ? ((courses.find((entry) => entry.id === course) ?? courses.find((entry) => entry.open))
-          ?.id ?? '')
+      ? ((
+          courses.find((entry) => entry.id === course) ??
+          courses.find((entry) => entry.open && entry.pointsEnabled !== false)
+        )?.id ?? '')
       : ''
   useEffect(() => {
     if (loaded && view === 'points' && courseScope !== 'all' && pointsCourse !== courseScope)

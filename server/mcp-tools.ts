@@ -501,7 +501,7 @@ export function registerMcpTools(
     'save_course',
     'Create or rename a course using a stable ID.',
     '/api/admin/courses',
-    courseInputSchema,
+    courseInputSchema.omit({ pointsEnabled: true }),
   )
   post(
     'set_course_status',

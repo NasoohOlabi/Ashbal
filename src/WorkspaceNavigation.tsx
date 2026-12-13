@@ -24,6 +24,7 @@ export function WorkspaceNavigation({
   student = false,
   offline = false,
   courseName,
+  pointsEnabled = true,
   courses,
   currentCourse,
   chooseDefault,
@@ -38,6 +39,7 @@ export function WorkspaceNavigation({
   student?: boolean
   offline?: boolean
   courseName?: string
+  pointsEnabled?: boolean
   courses?: { id: string; name: string; closed?: boolean }[]
   currentCourse?: string
   chooseDefault?: (course: string) => void
@@ -253,7 +255,12 @@ export function WorkspaceNavigation({
           </div>
         )}
       </div>
-      <nav aria-label={t('Main navigation')} data-courses={administrator} data-student={student}>
+      <nav
+        aria-label={t('Main navigation')}
+        data-courses={administrator}
+        data-student={student}
+        data-points={pointsEnabled}
+      >
         {student ? (
           <>
             <button
@@ -296,26 +303,28 @@ export function WorkspaceNavigation({
                 {language === 'ar' ? 'الرئيسية' : 'Home'}
               </span>
             </button>
-            <button
-              className={points ? 'active' : ''}
-              aria-current={points ? 'page' : undefined}
-              onClick={() =>
-                setQuery(
-                  {
-                    view: 'points',
-                    pointsView: '',
-                    courseView: '',
-                    course: points ? query.courseScope : query.course,
-                    student: '',
-                    account: '',
-                  },
-                  true,
-                )
-              }
-            >
-              <Star size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-              <span>{language === 'ar' ? 'نقاط' : 'Points'}</span>
-            </button>
+            {pointsEnabled && (
+              <button
+                className={points ? 'active' : ''}
+                aria-current={points ? 'page' : undefined}
+                onClick={() =>
+                  setQuery(
+                    {
+                      view: 'points',
+                      pointsView: '',
+                      courseView: '',
+                      course: points ? query.courseScope : query.course,
+                      student: '',
+                      account: '',
+                    },
+                    true,
+                  )
+                }
+              >
+                <Star size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                <span>{language === 'ar' ? 'نقاط' : 'Points'}</span>
+              </button>
+            )}
             {tabs.map((tab) => {
               const active =
                 notebookActive &&

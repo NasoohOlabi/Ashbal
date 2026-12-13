@@ -5,6 +5,9 @@ use crate::{
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
+#[cfg(test)]
+mod course_points_tests;
+
 fn id(body: &Value) -> Result<&str, Error> {
     body.get("id")
         .and_then(Value::as_str)
@@ -60,7 +63,19 @@ pub(crate) async fn apply(
                 Some(value) => Some(value.as_bool().ok_or(Error::Invalid)?),
                 None => None,
             };
-            tx.execute("INSERT INTO courses (id, name, requires_enrollment) VALUES ($1::text::uuid, $2, COALESCE($3, true)) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, requires_enrollment = COALESCE($3, courses.requires_enrollment)", &[&id, &name, &requires_enrollment]).await?;
+            let points_enabled = match body.get("pointsEnabled") {
+                Some(value) => Some(value.as_bool().ok_or(Error::Invalid)?),
+                None => None,
+            };
+            tx.execute(
+                "INSERT INTO courses (id, name, requires_enrollment, points_enabled)
+                 VALUES ($1::text::uuid, $2, COALESCE($3, true), COALESCE($4, true))
+                 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name,
+                     requires_enrollment = COALESCE($3, courses.requires_enrollment),
+                     points_enabled = COALESCE($4, courses.points_enabled)",
+                &[&id, &name, &requires_enrollment, &points_enabled],
+            )
+            .await?;
         }
         "/api/admin/courses/settings" => {
             strict(

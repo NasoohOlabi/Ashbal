@@ -345,6 +345,47 @@ function Notebook({
   const baseProjection = useMemo(() => projectEvents(ledger.events), [ledger.events])
   const historyPage = ledger.focus?.kind === 'history' ? ledger.focus : undefined
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
+  const pointsEnabled = selectedCourse?.pointsEnabled !== false
+  const pointsDisabledCourses = useMemo(
+    () =>
+      new Set(
+        ledger.courses.filter((course) => course.pointsEnabled === false).map(({ id }) => id),
+      ),
+    [ledger.courses],
+  )
+  const disabledNotebookPoints = !pointsEnabled && query.view === 'points'
+  const disabledCourseSection =
+    !pointsEnabled &&
+    administrator &&
+    query.view === 'courses' &&
+    (query.courseView === 'points' || query.courseView === 'memorization')
+  const disabledPointsProfile =
+    !pointsEnabled && query.view === 'student' && query.courseView === 'points'
+  const disabledCourseMemorization =
+    !pointsEnabled &&
+    (query.view === 'memorization' || query.view === 'record-pages') &&
+    query.courseView === 'memorization'
+  useEffect(() => {
+    if (!ledger.loaded) return
+    if (disabledNotebookPoints)
+      setQuery({
+        view: 'notebook',
+        tab: 'attendance',
+        courseView: '',
+        pointsView: '',
+        pointsAction: '',
+        student: '',
+      })
+    else if (disabledCourseSection) setQuery({ courseView: 'students', student: '' })
+    else if (disabledPointsProfile) setQuery({ courseView: 'students' })
+    else if (disabledCourseMemorization) setQuery({ courseView: '' })
+  }, [
+    ledger.loaded,
+    disabledNotebookPoints,
+    disabledCourseSection,
+    disabledPointsProfile,
+    disabledCourseMemorization,
+  ])
   const dawnAttendance =
     attendancePage &&
     (query.view === 'notebook' || qrAttendance) &&
@@ -587,6 +628,13 @@ function Notebook({
     ) : (
       <WorkspaceLoading message={t('Loading records…')} />
     )
+  if (
+    disabledNotebookPoints ||
+    disabledCourseSection ||
+    disabledPointsProfile ||
+    disabledCourseMemorization
+  )
+    return <WorkspaceLoading message={t('Loading records…')} />
   const showCourseSwitcher =
     query.view === 'notebook' ||
     query.view === 'student' ||
@@ -675,16 +723,15 @@ function Notebook({
       personalDefault={preference.personalDefault}
       courses={
         showCourseSwitcher
-          ? ledger.courses.map((course) => ({
-              id: course.id,
-              name: course.name,
-              closed: !course.open,
-            }))
+          ? ledger.courses
+              .filter((course) => query.view !== 'points' || course.pointsEnabled !== false)
+              .map((course) => ({ id: course.id, name: course.name, closed: !course.open }))
           : undefined
       }
       currentCourse={query.courseScope}
       chooseDefault={showCourseSwitcher ? preference.chooseDefault : undefined}
       courseName={selectedCourse?.name}
+      pointsEnabled={pointsEnabled}
       administrator={administrator}
       offline={ledger.offline || cached?.offline}
       profile={
@@ -763,6 +810,7 @@ function Notebook({
             userId={userId}
             canWrite={access.canWrite}
             course={preference.pointsCourse}
+            pointsDisabledCourses={pointsDisabledCourses}
             back={pointsBack}
             teacherId={administrator ? undefined : access.id}
             administrator={administrator ? access : undefined}
@@ -1061,6 +1109,7 @@ function Notebook({
                         teacherId: access.id,
                         courseId: query.course,
                         courseName: selectedCourse?.name ?? '',
+                        pointsEnabled,
                         enrollments: selectedCourse?.open ? activeEnrollments : [],
                         canWrite: !disabled && neon.teacher.canWrite,
                         offline: ledger.offline || !!cached,

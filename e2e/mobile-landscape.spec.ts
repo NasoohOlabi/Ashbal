@@ -13,6 +13,7 @@ import { verifyCourseInvitation } from './inviteCourseJourney'
 import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyStudentContacts } from './studentContactJourney'
 import { verifyCourseGroups } from './courseGroupJourney'
+import { verifyCoursePointsVisibility } from './coursePointsVisibilityJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 import { mockDashboardAbsences, sharedAbsenceNames } from './dashboardAbsencesFixture'
 
@@ -36,6 +37,9 @@ async function touchTarget(control: Locator, minimum = 44) {
 }
 
 for (const language of ['en', 'ar'] as const) {
+  test(`course Points visibility in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
+    verifyCoursePointsVisibility(page, info, language),
+  )
   test(
     `course groups on student pages in ${language}`,
     { tag: '@landscape' },
