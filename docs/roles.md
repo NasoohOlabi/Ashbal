@@ -34,7 +34,7 @@ To reset another account's password, verify its sign-in phone and select **Reset
 
 Access changes trigger revalidation on connected clients. Disconnected devices enforce the last known expiry and reconcile access when they reconnect. See [Railway setup](railway-setup.md) for provisioning and [architecture](architecture.md) for event semantics.
 
-Settings opens **Students** at `view=settings`. Older `view=administration` and `settingsSection=accounts` links open the same list. Settings and Add student retain the notebook navigation, so Dashboard, Attendance and Courses remain directly reachable. The Settings navigation underlines the current section and supports browser Back and reload.
+Open **Settings** from the main navigation or profile menu to search the administration directory, use creation shortcuts or manage the selected course. Choose **Manage groups** to open that course’s groups directly. Changing the course here does not change the saved default. The directory uses `view=settings&settingsSection=hub`. Bookmarks with just `view=settings`, older `view=administration` links and `settingsSection=accounts` still open **Students**.
 
 Administrators open **History & corrections** from **Profile → Settings**. The course picker includes closed courses and **Previous / no course** for unscoped records. Search can find inactive students' historical records. Opening a course name and choosing **History** opens the same screen scoped to that course. Saved `tab=history` URLs open the new screen for Administrators. Teachers keep the attendance history on student profiles, and Students keep their own attendance portal.
 

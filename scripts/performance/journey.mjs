@@ -147,7 +147,9 @@ try {
         checking(dashboard).toBeVisible(),
       )
       await administrator.page.getByRole('button', { name: 'Settings', exact: true }).click()
-      await checking(administrator.page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+      await checking(
+        administrator.page.getByRole('heading', { name: 'Settings', exact: true }),
+      ).toBeVisible()
       await checking
         .poll(() =>
           administrator.page.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))),
@@ -396,10 +398,12 @@ try {
     if (network === 'lan' || network === 'hplus-admin') {
       await step('cold-administrator', async () => {
         await signIn(administrator.page, '/?page=app&view=settings', '+12025551000', () =>
-          checking(administrator.page.getByRole('heading', { name: 'Settings' })).toBeVisible(),
+          checking(
+            administrator.page.getByRole('heading', { name: 'Students', exact: true }),
+          ).toBeVisible(),
         )
         await checking(
-          administrator.page.getByRole('link', { name: 'Students', exact: true }),
+          administrator.page.getByRole('searchbox', { name: 'Find a student', exact: true }),
         ).toBeVisible()
       })
     }

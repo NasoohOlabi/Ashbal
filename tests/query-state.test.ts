@@ -33,3 +33,12 @@ test('account destinations survive URL sanitization', () => {
     sanitizedSearch('?page=app&view=settings&account=auth%2Fsubject&token=secret').toString(),
   ).toBe('page=app&view=settings&account=auth%2Fsubject')
 })
+
+test('settings search survives a shared directory link and stays out of other views', () => {
+  const search = '?page=app&view=settings&settingsSection=hub&settingsSearch=groups'
+  expect(sanitizedSearch(search).get('settingsSearch')).toBe('groups')
+  expect(sanitizedSearch(search.replace('hub', 'students')).has('settingsSearch')).toBe(false)
+  expect(
+    sanitizedSearch(search.replace('view=settings', 'view=courses')).has('settingsSearch'),
+  ).toBe(false)
+})

@@ -1,4 +1,4 @@
-import { Save, Trash2, UserRoundPlus, X } from 'lucide-react'
+import { Save, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { z } from 'zod'
 import { neonAdminBoardSchema } from '../shared/neon'
@@ -15,6 +15,7 @@ export function TeacherProfiles({
   teacherId,
   mode,
   onNavigate,
+  backLabel = '',
   save,
   busy,
   offline,
@@ -25,6 +26,7 @@ export function TeacherProfiles({
   teacherId: string
   mode: RosterTeacherView
   onNavigate: Navigate
+  backLabel?: string
   save: SaveRequest
   busy: boolean
   offline: boolean
@@ -36,18 +38,6 @@ export function TeacherProfiles({
   if (mode === 'list')
     return (
       <section className="panel role-section">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="title">{t('Teachers', 'المعلمون')}</h2>
-          <button
-            className="icon-button"
-            disabled={offline}
-            onClick={() => onNavigate('new')}
-            aria-label={t('Add teacher', 'إضافة معلم')}
-            title={t('Add teacher', 'إضافة معلم')}
-          >
-            <UserRoundPlus size={22} aria-hidden="true" />
-          </button>
-        </div>
         <table className="mobile-record-table role-table teacher-profiles-table">
           <thead>
             <tr>
@@ -88,10 +78,6 @@ export function TeacherProfiles({
         {!teachers.length && <p>{t('No teachers.', 'لا يوجد معلمون.')}</p>}
       </section>
     )
-  const backLabel =
-    mode === 'remove'
-      ? t('Back to teacher', 'العودة إلى المعلم')
-      : t('Back to teachers', 'العودة إلى المعلمين')
   const back = () => onNavigate(mode === 'remove' ? 'edit' : 'list', teacherId)
   if (mode !== 'new' && !teacher)
     return (

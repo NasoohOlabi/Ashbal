@@ -514,7 +514,7 @@ for (const language of ['en', 'ar']) {
       .click()
     await expect(page).toHaveURL(`${baseURL}/?page=app&view=settings&settingsSection=students`)
     await expect(
-      page.getByRole('link', { name: language === 'ar' ? 'الطلاب' : 'Students', exact: true }),
-    ).toHaveAttribute('aria-current', 'page')
+      page.getByRole('heading', { name: language === 'ar' ? 'الطلاب' : 'Students', exact: true }),
+    ).toBeVisible()
   })
 }

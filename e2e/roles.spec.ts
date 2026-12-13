@@ -1,5 +1,5 @@
 import { clickAccountAction, openProfile } from './profileActions'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { compactHeader } from './headerLayout'
@@ -21,27 +21,6 @@ test.beforeEach(({ baseURL }) => {
   auth = `${origin}/api/auth`
   api = `${origin}/api`
 })
-
-async function expectSettingsLayout(navigation: Locator, rtl: boolean) {
-  const boxes = await navigation.getByRole('link').evaluateAll((links) =>
-    links.map((link) => {
-      const { top, width, height, right, left } = link.getBoundingClientRect()
-      return { top, width, height, right, left, viewport: innerWidth }
-    }),
-  )
-  expect(boxes).toHaveLength(6)
-  for (const [index, box] of boxes.entries()) {
-    expect(box.width).toBeGreaterThanOrEqual(44)
-    expect(box.height).toBeGreaterThanOrEqual(44)
-    if (box.viewport >= 720) expect(box.top).toBe(boxes[0].top)
-    expect(box.left).toBeGreaterThanOrEqual(0)
-    expect(box.right).toBeLessThanOrEqual(box.viewport)
-    const previous = boxes[index - 1]
-    if (previous) expect(box.top).toBeGreaterThanOrEqual(previous.top)
-    if (previous && previous.top === box.top)
-      expect(rtl ? previous.left >= box.right : previous.right <= box.left).toBe(true)
-  }
-}
 
 for (const language of ['en', 'ar'] as const) {
   test(`roles and access are editable from the roster in ${language}`, async ({
@@ -315,11 +294,9 @@ test('Settings Teachers lists imported instructors and distinguishes approved ac
     width: testInfo.project.name === 'mobile' ? 320 : 1280,
     height: 844,
   })
-  await page.goto('/?page=app&view=settings')
-  const settings = page.getByRole('navigation', { name: 'Settings sections' })
-  const teachers = settings.getByRole('link', { name: 'Teachers', exact: true })
-  await teachers.click()
-  await expect(teachers).toHaveAttribute('aria-current', 'page')
+  await page.goto('/?page=app&view=settings&settingsSection=hub')
+  await page.getByRole('link', { name: 'Teachers', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Teachers', exact: true })).toBeVisible()
   await expect(page).toHaveURL(/settingsSection=teachers/)
   const rows = page.locator('main tbody tr')
   await expect(rows).toHaveCount(2)
@@ -331,10 +308,7 @@ test('Settings Teachers lists imported instructors and distinguishes approved ac
   await page.reload()
   await expect(rows).toHaveCount(2)
   await clickAccountAction(page, 'العربية')
-  await expect(page.getByRole('link', { name: 'المعلمون', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  )
+  await expect(page.getByRole('heading', { name: 'المعلمون', exact: true })).toBeVisible()
   await expect(rows).toHaveCount(2)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
@@ -545,19 +519,16 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
   await clickAccountAction(page, 'Settings')
   await expect(page).toHaveURL(/view=settings/)
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open notebook', exact: true })).toHaveCount(0)
   await navigation.getByRole('button', { name: 'Dashboard' }).click()
   await expect(page.getByRole('button', { name: 'Take attendance' })).toBeVisible()
   await page.goBack()
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   await navigation.getByRole('button', { name: 'Attendance' }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
   await page.goBack()
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Courses' })
-    .click()
+  await page.getByRole('link', { name: 'Courses', exact: true }).click()
   await expect(page).toHaveURL(/view=courses/)
   await page.goBack()
   await navigation.getByRole('button', { name: 'Students' }).click()
@@ -575,47 +546,20 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await expect(page.getByText('Account unavailable')).toBeVisible()
   expect(posts).toHaveLength(0)
   await page.goto(`${origin}/?page=app&view=settings`)
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Students', exact: true })).toBeVisible()
   await page.goto(`${origin}/?page=app&view=administration`)
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-  const settingsSections = page.getByRole('navigation', { name: 'Settings sections' })
-  await expect(settingsSections.getByRole('link')).toHaveText([
-    'Students',
-    'Teachers',
-    'Manage QR Codes',
-    'Courses',
-    'History & corrections',
-    'Telegram',
-  ])
-  const studentsSection = settingsSections.getByRole('link', { name: 'Students' })
-  const teachersSection = settingsSections.getByRole('link', { name: 'Teachers' })
-  await expect(studentsSection).toHaveAttribute('aria-current', 'page')
-  await studentsSection.focus()
-  await page.keyboard.press('ArrowRight')
-  await expect(teachersSection).toBeFocused()
-  await page.keyboard.press('Enter')
-  await expect(teachersSection).toHaveAttribute('aria-current', 'page')
-  await page.reload()
-  await expect(teachersSection).toHaveAttribute('aria-current', 'page')
-  await page.goBack()
-  await expect(studentsSection).toHaveAttribute('aria-current', 'page')
-  await expect(studentsSection).toHaveCSS('border-block-end-color', 'rgb(98, 93, 48)')
-  await expectSettingsLayout(settingsSections, false)
+  await expect(page.getByRole('heading', { name: 'Students', exact: true })).toBeVisible()
   await expect(page.getByText('admin@example.test')).toHaveCount(0)
   await expect(page.getByLabel('Role').filter({ visible: true })).toHaveCount(0)
   await mkdir('.artifacts/verification', { recursive: true })
-  await page.screenshot({
-    path: `.artifacts/verification/settings-overview-${testInfo.project.name}.png`,
-    fullPage: true,
-  })
   await page.setViewportSize({ width: 320, height: 844 })
-  await expectSettingsLayout(settingsSections, false)
   const lastControl = page.locator('.workspace-main button:visible').last()
   await lastControl.scrollIntoViewIfNeeded()
   const controlBox = await lastControl.boundingBox()
   const navBox = await page.locator('.workspace-rail nav').boundingBox()
   expect(controlBox && navBox && controlBox.y + controlBox.height <= navBox.y).toBe(true)
-  {
+  for (const language of ['en', 'ar']) {
+    if (language === 'ar') await clickAccountAction(page, 'العربية')
     const boxes = await page.locator('.workspace-rail nav button').evaluateAll((buttons) =>
       buttons.map((button) => {
         const box = button.getBoundingClientRect()
@@ -629,40 +573,6 @@ test('administrator assigns roles and manages student profiles', async ({ page }
       expect(box.top).toBe(boxes[0].top)
     }
   }
-  await clickAccountAction(page, 'العربية')
-  const arabicSettings = page.getByRole('navigation', { name: 'أقسام الإعدادات' })
-  const arabicStudents = arabicSettings.getByRole('link', { name: 'الطلاب' })
-  await arabicStudents.focus()
-  await page.keyboard.press('ArrowLeft')
-  await expect(arabicSettings.getByRole('link', { name: 'المعلمون' })).toBeFocused()
-  await clickAccountAction(page, 'داكن')
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(arabicStudents).toHaveCSS('border-block-end-color', 'rgb(224, 200, 121)')
-  for (const width of [320, 390, 1440]) {
-    await page.setViewportSize({ width, height: 844 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
-      true,
-    )
-    await expectSettingsLayout(arabicSettings, true)
-    if (width === 320) {
-      await page.screenshot({
-        path: `.artifacts/verification/settings-navigation-ar-320-${testInfo.project.name}.png`,
-      })
-      const boxes = await page.locator('.workspace-rail nav button').evaluateAll((buttons) =>
-        buttons.map((button) => {
-          const box = button.getBoundingClientRect()
-          return { top: box.top, width: box.width, height: box.height }
-        }),
-      )
-      expect(boxes).toHaveLength(5)
-      for (const box of boxes) {
-        expect(box.width).toBeGreaterThanOrEqual(44)
-        expect(box.height).toBeGreaterThanOrEqual(44)
-        expect(box.top).toBe(boxes[0].top)
-      }
-    }
-  }
-  await clickAccountAction(page, 'فاتح')
   await clickAccountAction(page, 'English')
   await page.goto(`${origin}/?page=app&view=settings&account=${studentUserId}`)
   const account = page.locator('details').filter({ hasText: 'Synthetic Account' })
@@ -1104,7 +1014,7 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await page.getByRole('button', { name: 'Take attendance' }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
   await clickAccountAction(page, 'Settings')
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   const deleteRequests: unknown[] = []
   await page.route('**/api/admin/accounts/delete', async (route) => {
     deleteRequests.push(route.request().postDataJSON())

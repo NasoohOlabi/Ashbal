@@ -221,11 +221,6 @@ export function QrCards({
   }
   return (
     <section className="panel role-section grid gap-4">
-      <h2>
-        {ar
-          ? '\u0628\u0637\u0627\u0642\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
-          : 'Attendance cards'}
-      </h2>
       <fieldset disabled={busy} className="flex min-w-0 flex-wrap gap-3">
         <label className="max-w-full">
           {ar ? 'الطلاب' : 'Students'}

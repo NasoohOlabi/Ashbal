@@ -501,6 +501,8 @@
       "roster-add-student"
     ],
     "cases": [
+      "settings-hub.spec.ts :: administrator searches Settings and opens course and roster actions in en",
+      "settings-hub.spec.ts :: administrator searches Settings and opens course and roster actions in ar",
       "roles.spec.ts :: Settings Teachers lists imported instructors and distinguishes approved access",
       "roles.spec.ts :: administrator assigns roles and manages student profiles",
       "roles.spec.ts :: roles and access are editable from the roster in en",

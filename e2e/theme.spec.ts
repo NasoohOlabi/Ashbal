@@ -10,7 +10,7 @@ test(
   { tag: '@offline' },
   async ({ page }, testInfo) => {
     await mockSyntheticNotebook(page)
-    await page.goto('/?page=app&view=settings')
+    await page.goto('/?page=app&view=settings&settingsSection=hub')
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
     await offlineCheckpoint(page, 'signed-in')
     const header = page.locator('.workspace-brand')

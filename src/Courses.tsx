@@ -48,7 +48,9 @@ import { effectiveAttendance } from '../shared/effectiveAttendance'
 import { catalogEdit, CatalogRevisions } from './accountRequest'
 import { getNotebookView, request } from './neon'
 import { useLanguage } from './useLanguage'
+import { useWorkspaceToast } from './useWorkspaceToast'
 import {
+  backToSettings,
   courseListBack,
   openChildView,
   queryHref,
@@ -786,6 +788,7 @@ export function Courses({
     else openChildView(values)
   }
   const back = courseListBack(ar, { clearStudentFilters: true })
+  const notify = useWorkspaceToast()
   const courseEntries = enrollments.filter((item) => item.courseId === query.course)
   const courseEntriesByStudent = new Map(courseEntries.map((entry) => [entry.studentId, entry]))
   const courseGroupsById = new Map(courseGroups?.map((group) => [group.id, group.name]))
@@ -966,7 +969,10 @@ export function Courses({
       </div>
       {!query.courseView && (
         <TableToolbar model={courses.length ? courseTable : undefined}>
-          <h1 className="title">{ar ? 'الدورات' : 'Courses'}</h1>
+          <div className="workspace-page-context">
+            <WorkspaceBackButton {...backToSettings(ar)} />
+            <h1 className="title">{ar ? 'الدورات' : 'Courses'}</h1>
+          </div>
         </TableToolbar>
       )}
       {cached?.offline && (
@@ -1179,7 +1185,16 @@ export function Courses({
             ar={ar}
             busy={busy || offline}
             submit={async (values) => {
-              if (await submit('/api/admin/courses', values)) go('', '')
+              const source = window.location.search
+              if (
+                !(await submit('/api/admin/courses', values)) ||
+                window.location.search !== source
+              )
+                return
+              if (query.settingsSection === 'hub') {
+                notify({ kind: 'success', message: ar ? 'تم الحفظ' : 'Saved' })
+                back.onClick()
+              } else go('', '')
             }}
           />
         </>

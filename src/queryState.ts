@@ -4,7 +4,7 @@ import { appViewQueryKeys } from './appViewQueryKeys'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
 const settingsSectionSchema = z
-  .enum(['students', 'teachers', 'student-trash', 'qr-cards'])
+  .enum(['hub', 'students', 'teachers', 'student-trash', 'qr-cards'])
   .catch('students')
 const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
 const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
@@ -63,6 +63,8 @@ export function useQueryState() {
     page: z.enum(['home', 'app']).safeParse(query.get('page')).data ?? 'home',
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
+    settingsHub: isSettingsHub(query),
+    settingsSearch: query.get('settingsSearch') ?? '',
     pointsAction: z.literal('add').safeParse(query.get('pointsAction')).data ?? '',
     pointsView:
       z.enum(['pages', 'manual', 'cst']).safeParse(query.get('pointsView')).data ?? 'pages',
@@ -149,6 +151,7 @@ export function sanitizedSearch(search: string) {
     query.set('view', 'settings')
     query.delete('account')
   }
+  clearSettingsSearchOutsideHub(query)
   if (!['username', 'phone'].includes(query.get('login') ?? '')) query.delete('login')
   if (query.get('tab') === 'notes') {
     query.set('tab', 'attendance')
@@ -159,6 +162,63 @@ export function sanitizedSearch(search: string) {
     query.set('tables', encodeTableState(tables))
   return query
 }
+
+function isSettingsHub(query: URLSearchParams) {
+  return (
+    query.get('view') === 'settings' &&
+    query.get('settingsSection') === 'hub' &&
+    query.get('rosterTeacherView') !== 'new' &&
+    !query.get('account') &&
+    !query.get('student')
+  )
+}
+
+function clearSettingsSearchOutsideHub(query: URLSearchParams) {
+  if (!isSettingsHub(query)) query.delete('settingsSearch')
+}
+
+const settingsDestinations = {
+  hub: { view: 'settings', settingsSection: 'hub' },
+  students: { view: 'settings', settingsSection: 'students' },
+  teachers: { view: 'settings', settingsSection: 'teachers' },
+  'qr-cards': { view: 'settings', settingsSection: 'qr-cards' },
+  courses: { view: 'courses' },
+  history: { view: 'history', tab: '' },
+  telegram: { view: 'telegram' },
+  groups: { view: 'courses', settingsSection: 'hub', courseView: 'groups' },
+  'add-student': { view: 'add-student', settingsSection: 'hub' },
+  'add-teacher': { view: 'settings', settingsSection: 'hub', rosterTeacherView: 'new' },
+  'create-course': { view: 'courses', settingsSection: 'hub', courseView: 'create' },
+  'edit-course': { view: 'courses', settingsSection: 'hub', courseView: 'edit' },
+  'manage-students': { view: 'courses', settingsSection: 'hub', courseView: 'students' },
+  'course-points': { view: 'courses', settingsSection: 'hub', courseView: 'points' },
+}
+
+export function settingsDestination(
+  destination: keyof typeof settingsDestinations,
+  courseId?: string,
+): Record<string, string> {
+  return {
+    settingsSection: '',
+    courseView: '',
+    rosterTeacher: '',
+    rosterTeacherView: '',
+    rosterGroup: '',
+    rosterGroupView: '',
+    student: '',
+    account: '',
+    q: '',
+    group: '',
+    studentMode: '',
+    missing: '',
+    unmarked: '',
+    attendanceRecords: '',
+    before: '',
+    ...settingsDestinations[destination],
+    ...(courseId === undefined ? {} : { course: courseId }),
+  }
+}
+
 function publicHash(hash: string) {
   const value = hash.startsWith('#') ? hash.slice(1) : hash
   if (!value || new URLSearchParams(value).has('access')) return ''
@@ -195,6 +255,7 @@ export function queryHref(values: Record<string, string>) {
     if (value) query.set(key, value)
     else query.delete(key)
   }
+  clearSettingsSearchOutsideHub(query)
   if (query.get('settingsSection') !== 'qr-cards') {
     for (const key of [
       'qrScope',
@@ -214,7 +275,14 @@ function writeQuery(values: Record<string, string>, push: boolean, child = false
   const href = queryHref(values)
   const current = window.location.pathname + window.location.search + window.location.hash
   if (href === current) return
-  const state = push ? (child ? { workspaceChild: true } : null) : window.history.state
+  const state = push
+    ? child
+      ? {
+          workspaceChild: true,
+          settingsHubChild: isSettingsHub(sanitizedSearch(window.location.search)),
+        }
+      : null
+    : window.history.state
   window.history[push ? 'pushState' : 'replaceState'](state, '', href)
   window.dispatchEvent(new PopStateEvent('popstate'))
   if (push) window.scrollTo(0, 0)
@@ -233,7 +301,20 @@ export function returnToParent(fallback: Record<string, string>) {
   else setQuery(fallback)
 }
 
+export function backToSettings(ar: boolean) {
+  return {
+    label: ar ? 'العودة إلى الإعدادات' : 'Back to settings',
+    onClick: () => {
+      const values = settingsDestination('hub')
+      if (window.history.state?.settingsHubChild === true) returnToParent(values)
+      else setQuery(values)
+    },
+  }
+}
+
 export function courseListBack(ar: boolean, { clearStudentFilters = false } = {}) {
+  if (sanitizedSearch(window.location.search).get('settingsSection') === 'hub')
+    return backToSettings(ar)
   return {
     label: ar ? 'كل الدورات' : 'All courses',
     onClick: () =>
@@ -375,6 +456,7 @@ export function navigateNotebook(
       ...values,
       view: 'notebook',
       tab,
+      settingsSection: '',
       course: defaultCourse === undefined ? '' : defaultCourse || 'none',
     },
     true,

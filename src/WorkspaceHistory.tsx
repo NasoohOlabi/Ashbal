@@ -17,14 +17,14 @@ export function History({
   students,
   allStudents,
   save,
-  inSettings,
+  showHeading,
   page,
 }: {
   projected: Pick<ReturnType<typeof projectEvents>, 'events' | 'duplicates' | 'reversed'>
   students: NeonRosterStudent[]
   allStudents: NeonRosterStudent[]
   save: (payloads: Payload[]) => Promise<boolean>
-  inSettings: boolean
+  showHeading: boolean
   page?: { nextBefore: string | null }
 }) {
   const { t, language } = useLanguage()
@@ -53,10 +53,9 @@ export function History({
       ids.has(payload.studentId)
     )
   })
-  const Heading = inSettings ? 'h2' : 'h1'
   return (
     <section className="panel">
-      <Heading className="title">{t('History & corrections')}</Heading>
+      {showHeading && <h2 className="title">{t('History & corrections')}</h2>}
       {page && (query.q || query.group || query.student) && (
         <label className="block max-w-md mt-3">
           {language === 'ar' ? 'ابحث في السجل الكامل باسم الطالب' : 'Search all history by student'}

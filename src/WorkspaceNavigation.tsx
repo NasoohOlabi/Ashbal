@@ -7,6 +7,7 @@ import {
   openChildView,
   returnToParent,
   setQuery,
+  settingsDestination,
   useQueryState,
   type Tab,
 } from './queryState'
@@ -72,6 +73,7 @@ export function WorkspaceNavigation({
     query.view === 'qr-scanner' ||
     addAttendanceStudent ||
     query.view === 'history' ||
+    query.view === 'settings' ||
     query.view === 'student' ||
     query.view === 'memorization' ||
     query.view === 'record-pages' ||
@@ -87,14 +89,17 @@ export function WorkspaceNavigation({
   const courseMemorization = memorization && query.courseView === 'memorization'
   const coursesActive =
     query.view === 'courses' || (studentSubview && !!query.courseView) || courseMemorization
+  const addStudentFromSettings =
+    query.view === 'add-student' && !query.courseView && query.settingsSection === 'hub'
   const settingsActive =
     coursesActive ||
+    addStudentFromSettings ||
     ['settings', 'administration', 'history', 'telegram', 'invitation-message'].includes(query.view)
   const notebookActive =
     query.view === 'notebook' ||
     query.view === 'qr-scanner' ||
     addAttendanceStudent ||
-    (studentSubview && !query.courseView) ||
+    (studentSubview && !query.courseView && !addStudentFromSettings) ||
     (memorization && !courseMemorization)
   const courseNumber = courseName?.match(
     /^(?:أشبال|وارتق)\s+([0-9\u0660-\u0669\u06f0-\u06f9]+)$/u,
@@ -366,20 +371,7 @@ export function WorkspaceNavigation({
               <button
                 className={settingsActive ? 'active' : ''}
                 aria-current={settingsActive ? 'page' : undefined}
-                onClick={() =>
-                  setQuery(
-                    {
-                      view: 'settings',
-                      student: '',
-                      settingsSection: '',
-                      rosterGroup: '',
-                      rosterGroupView: '',
-                      courseView: '',
-                      account: '',
-                    },
-                    true,
-                  )
-                }
+                onClick={() => setQuery(settingsDestination('hub'), true)}
               >
                 <Settings size={20} strokeWidth={1.6} aria-hidden="true" />
                 <span>{language === 'ar' ? 'الإعدادات' : 'Settings'}</span>

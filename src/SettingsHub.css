@@ -1,0 +1,342 @@
+.settings-hub {
+  --settings-line: var(--dark-border, #e6e2d2);
+  --settings-ink: var(--dark-text, #393d28);
+  --settings-muted: var(--dark-muted, #696d59);
+  --settings-tint: var(--dark-raised, #f3f0e2);
+  --settings-accent: var(--dark-accent, #625d30);
+  max-inline-size: 80rem;
+  container: settings-hub / inline-size;
+  color: var(--settings-ink);
+}
+
+.settings-hub .workspace-page-title {
+  gap: 0.75rem;
+}
+
+.settings-hub .workspace-page-actions {
+  flex: 0 1 23rem;
+  min-inline-size: 0;
+}
+
+.settings-hub-search {
+  position: relative;
+  inline-size: 100%;
+  color: var(--settings-muted);
+}
+
+.settings-hub-search > svg {
+  position: absolute;
+  inset-inline-start: 0.875rem;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.settings-hub-search input[type='search'] {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding-inline: 2.65rem 2.85rem;
+  border-color: var(--settings-line);
+  border-radius: 0.75rem;
+  color: var(--settings-ink);
+}
+
+.settings-hub-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.settings-hub-search .icon-button {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+}
+
+.settings-hub-primary,
+.settings-hub-directory-grid,
+.settings-hub-results-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.settings-hub-primary:has(> .settings-hub-quick),
+.settings-hub-directory-grid {
+  gap: clamp(0.75rem, 2cqi, 1.5rem);
+}
+
+.settings-hub h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: 650;
+}
+
+.settings-hub .settings-hub-course {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: start;
+  gap: 0.875rem;
+  overflow: hidden;
+  padding: clamp(1rem, 2.5cqi, 1.75rem);
+  border-color: var(--dark-border, #545537);
+  background: linear-gradient(125deg, #363b26, #505233);
+  color: #fffdf4;
+}
+
+:root[data-theme='dark'] .settings-hub .settings-hub-course {
+  background: linear-gradient(125deg, #35351e, #44412a);
+}
+
+.settings-hub-course::before {
+  position: absolute;
+  z-index: -1;
+  inset-block-start: -10rem;
+  inset-inline-end: -4rem;
+  inline-size: 20rem;
+  aspect-ratio: 1;
+  border: 1px solid #e8d49a33;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.75rem #e8d49a0d,
+    0 0 0 3.5rem #e8d49a0a,
+    0 0 0 5.25rem #e8d49a08;
+  content: '';
+  pointer-events: none;
+}
+
+.settings-hub-course-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.settings-hub-course-heading > svg {
+  flex: none;
+  color: #e6d294;
+}
+
+.settings-hub-course-select {
+  position: relative;
+  inline-size: min(100%, 27rem);
+}
+
+.settings-hub .settings-hub-course-select select {
+  inline-size: 100%;
+  min-block-size: 44px;
+  appearance: none;
+  padding-inline: 0.75rem 2.5rem;
+  border-color: #e8d49a75;
+  border-radius: 0.625rem;
+  background: #303522;
+  color: #fffdf4;
+  font-size: 1rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.settings-hub-course-select > svg {
+  position: absolute;
+  inset-inline-end: 0.75rem;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  color: #e6d294;
+  pointer-events: none;
+}
+
+.settings-hub-course-status {
+  margin: 0;
+  color: #e9e3ca;
+}
+
+.settings-hub-course-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.settings-hub-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  min-block-size: 44px;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.5rem;
+  color: var(--settings-ink);
+  text-decoration: none;
+}
+
+.settings-hub-link:hover {
+  background: var(--settings-tint);
+}
+
+.settings-hub-link:focus-visible,
+.settings-hub-search :focus-visible {
+  outline-color: var(--settings-accent);
+}
+
+.settings-hub-link-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 0.5rem;
+  background: var(--settings-tint);
+  color: var(--settings-accent);
+}
+
+.settings-hub-link-copy {
+  display: grid;
+  gap: 0.125rem;
+  line-height: 1.35;
+}
+
+.settings-hub-link-copy strong {
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.settings-hub-link-copy > span {
+  color: var(--settings-muted);
+  font-size: 0.8125rem;
+}
+
+.settings-hub-link-arrow {
+  color: var(--settings-muted);
+}
+
+.settings-hub-course-actions .settings-hub-link {
+  border: 1px solid #e8d49a38;
+  background: #fffdf40b;
+  color: inherit;
+}
+
+.settings-hub-course-actions .settings-hub-link:hover {
+  background: #fffdf421;
+}
+
+.settings-hub-course :focus-visible {
+  outline-color: #e6d294;
+}
+
+.settings-hub-course .settings-hub-link-icon {
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+  background: transparent;
+  color: #e6d294;
+}
+
+.settings-hub-course .settings-hub-link-arrow {
+  color: #e6d294;
+}
+
+.settings-hub .settings-hub-quick,
+.settings-hub .settings-hub-category,
+.settings-hub .settings-hub-results-grid {
+  padding: clamp(0.75rem, 2cqi, 1.25rem);
+}
+
+.settings-hub-quick h2,
+.settings-hub-category h3 {
+  margin: 0 0 0.375rem;
+  padding: 0 0.5rem 0.625rem;
+  border-block-end: 1px solid var(--settings-line);
+}
+
+.settings-hub-category h3 {
+  font-size: 0.9375rem;
+  font-weight: 650;
+  color: var(--settings-accent);
+}
+
+.settings-hub-category .settings-hub-link {
+  min-block-size: 3.5rem;
+}
+
+.settings-hub-directory {
+  margin-block-start: clamp(1rem, 3cqi, 2rem);
+}
+
+.settings-hub-directory > h2 {
+  margin-block-end: 0.75rem;
+}
+
+.settings-hub-results {
+  display: grid;
+  gap: 0.75rem;
+}
+
+@container settings-hub (min-width: 37rem) {
+  .settings-hub-primary:has(> .settings-hub-quick) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+  }
+
+  .settings-hub-directory-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .settings-hub-results-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container settings-hub (max-width: 26rem) {
+  .settings-hub .workspace-page-title {
+    flex-wrap: wrap;
+  }
+
+  .settings-hub .workspace-page-actions {
+    flex: 1 0 100%;
+  }
+
+  .settings-hub-course-actions .settings-hub-link {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .settings-hub-course-actions .settings-hub-link-arrow {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  @container settings-hub (min-width: 37rem) {
+    .settings-hub .settings-hub-course {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+    }
+
+    .settings-hub-course-actions {
+      grid-column: 1 / -1;
+    }
+
+    .settings-hub-course-heading h2 {
+      font-size: 1rem;
+    }
+
+    .settings-hub-course-actions .settings-hub-link {
+      gap: 0.25rem;
+    }
+
+    .settings-hub .settings-hub-quick {
+      padding-block: 0.5rem;
+    }
+
+    .settings-hub-quick h2 {
+      margin: 0;
+      padding-block-end: 0.25rem;
+      font-size: 1rem;
+    }
+  }
+
+  .settings-hub .settings-hub-course {
+    gap: 0.5rem;
+    padding-block: 0.75rem;
+  }
+
+  .settings-hub-directory {
+    margin-block-start: 0.75rem;
+  }
+}
