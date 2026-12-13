@@ -14,6 +14,8 @@ import {
 } from './TeacherHomeActions'
 import './dashboard.css'
 
+const followupGroupLimit = 5
+
 export function NotebookDashboard({
   projected,
   date,
@@ -59,17 +61,23 @@ export function NotebookDashboard({
   }
   const rows = students
     .map((student) => {
-      const marks = dates.map(
-        (day) => marksByStudent.get(student.studentId)?.get(day) ?? 'unmarked',
-      )
-      return { student, marks, absences: marks.filter((mark) => mark === 'absent').length }
+      const marks = marksByStudent.get(student.studentId)
+      return { student, missedDates: dates.filter((day) => marks?.get(day) === 'absent') }
     })
-    .filter((row) => row.absences > 0)
+    .filter(({ missedDates }) => missedDates.length > 0)
     .sort(
       (a, b) =>
-        b.absences - a.absences ||
+        b.missedDates.length - a.missedDates.length ||
         studentDisplayName(a.student).localeCompare(studentDisplayName(b.student), language),
     )
+  const groupsByDates = new Map<string, { missedDates: string[]; students: NeonRosterStudent[] }>()
+  for (const { student, missedDates } of rows) {
+    const key = missedDates.join(',')
+    const group = groupsByDates.get(key)
+    if (group) group.students.push(student)
+    else groupsByDates.set(key, { missedDates, students: [student] })
+  }
+  const groups = [...groupsByDates]
   const counts = { present: 0, absent: 0, excused: 0 }
   for (const { value } of records) if (value.date === date) counts[value.status]++
   const numberFormatter = new Intl.NumberFormat(language)
@@ -82,8 +90,6 @@ export function NotebookDashboard({
   const number = (value: number) => numberFormatter.format(value)
   const formatDate = (value: string) => dateFormatter.format(new Date(`${value}T00:00:00Z`))
   const dateLabels = new Map(dates.map((day) => [day, formatDate(day)]))
-  const markLabel = (mark: Attendance['status'] | 'unmarked') =>
-    mark === 'unmarked' ? (ar ? 'غير مسجل' : 'Unmarked') : t(mark)
   const dashboard = (
     <section className="dashboard" aria-label={ar ? 'الرئيسية' : 'Dashboard'}>
       <section className="dashboard-actions">
@@ -152,7 +158,7 @@ export function NotebookDashboard({
         </div>
         {!dates.length ? (
           <p className="muted">{ar ? 'لا توجد بيانات حضور بعد.' : 'No attendance data yet.'}</p>
-        ) : !rows.length ? (
+        ) : !groups.length ? (
           <p className="muted">
             {ar
               ? 'لا توجد غيابات مسجلة تحتاج للمتابعة في هذه الفترة.'
@@ -160,46 +166,53 @@ export function NotebookDashboard({
           </p>
         ) : (
           <>
-            <ol className="dashboard-followups">
-              {(showAll ? rows : rows.slice(0, 5)).map(({ student, marks, absences }) => (
-                <li key={student.studentId}>
-                  <div className="dashboard-followup-heading">
-                    {teacherActions ? (
-                      <TeacherHomeStudentTrigger student={student} className="dashboard-student" />
-                    ) : (
-                      <button
-                        className="dashboard-student"
-                        onClick={(event) => onStudent(student.studentId, event.currentTarget)}
-                        dir="auto"
+            <ol className="dashboard-followups" role="list">
+              {(showAll ? groups : groups.slice(0, followupGroupLimit)).map(
+                ([key, { missedDates, students }]) => (
+                  <li key={key}>
+                    <div className="dashboard-followup-heading">
+                      <strong>
+                        {ar
+                          ? `${number(missedDates.length)} غياب`
+                          : `${number(missedDates.length)} ${missedDates.length === 1 ? 'absence' : 'absences'}`}
+                      </strong>
+                      <ul
+                        className="dashboard-strip"
+                        role="list"
+                        aria-label={ar ? 'تواريخ الغياب' : 'Missed dates'}
                       >
-                        {studentDisplayName(student)}
-                      </button>
-                    )}
-                    <strong>
-                      {ar
-                        ? `${number(absences)} غياب`
-                        : `${number(absences)} ${absences === 1 ? 'absence' : 'absences'}`}
-                    </strong>
-                  </div>
-                  <ul
-                    className="dashboard-strip"
-                    aria-label={
-                      ar
-                        ? `الحضور الأخير لـ ${studentDisplayName(student)}`
-                        : `Recent attendance for ${studentDisplayName(student)}`
-                    }
-                  >
-                    {dates.map((day, index) => (
-                      <li key={day} className={`dashboard-mark dashboard-mark-${marks[index]}`}>
-                        <time dateTime={day}>{dateLabels.get(day)}</time>
-                        <span className="sr-only">{markLabel(marks[index])}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
+                        {missedDates.map((day) => (
+                          <li key={day} className="dashboard-mark dashboard-mark-absent">
+                            <time dateTime={day}>{dateLabels.get(day)}</time>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <ul className="dashboard-followup-students" role="list">
+                      {students.map((student) => (
+                        <li key={student.studentId}>
+                          {teacherActions ? (
+                            <TeacherHomeStudentTrigger
+                              student={student}
+                              className="dashboard-student"
+                            />
+                          ) : (
+                            <button
+                              className="dashboard-student"
+                              onClick={(event) => onStudent(student.studentId, event.currentTarget)}
+                              dir="auto"
+                            >
+                              {studentDisplayName(student)}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ),
+              )}
             </ol>
-            {rows.length > 5 && (
+            {groups.length > followupGroupLimit && (
               <button
                 className="secondary dashboard-show-all"
                 aria-expanded={showAll}
@@ -210,8 +223,8 @@ export function NotebookDashboard({
                     ? 'عرض أقل'
                     : 'Show less'
                   : ar
-                    ? `عرض الكل (${number(rows.length)})`
-                    : `Show all (${number(rows.length)})`}
+                    ? `عرض كل مجموعات الغياب (${number(groups.length)})`
+                    : `Show all groups (${number(groups.length)})`}
               </button>
             )}
           </>
