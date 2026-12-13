@@ -376,11 +376,14 @@ pub(crate) fn operation(
         });
     }
     if path.starts_with("/api/admin/") || path == "/api/me/invitation-profile" {
-        let input = arguments
+        let mut input = arguments
             .get("input")
             .filter(|value| value.is_object())
             .cloned()
             .ok_or(())?;
+        if name == "save_course" {
+            input.as_object_mut().ok_or(())?.remove("pointsEnabled");
+        }
         return Ok(Operation {
             path,
             method: "POST",

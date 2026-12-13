@@ -8,6 +8,7 @@ import { RowActions } from './RowActions'
 import { TableControls, TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Switch } from '@base-ui/react/switch'
 import { pointerIntersection } from '@dnd-kit/collision'
 import { Accessibility } from '@dnd-kit/dom'
 import {
@@ -326,9 +327,13 @@ function CourseForm({
   course?: Course
   ar: boolean
   busy: boolean
-  submit: (id: string, name: string, requiresEnrollment: boolean) => Promise<void>
+  submit: (
+    values: Pick<Course, 'id' | 'name' | 'requiresEnrollment' | 'pointsEnabled'>,
+  ) => Promise<void>
 }) {
   const [id] = useState(() => course?.id ?? crypto.randomUUID())
+  const [pointsEnabled, setPointsEnabled] = useState(course?.pointsEnabled !== false)
+  const pointsLabel = ar ? 'إظهار النقاط' : 'Show points'
   return (
     <form
       className="flex flex-wrap items-end gap-3"
@@ -337,7 +342,12 @@ function CourseForm({
         const form = new FormData(event.currentTarget)
         const name = form.get('name')
         if (typeof name === 'string')
-          void submit(id, name, form.get('enrollmentMode') !== 'automatic')
+          void submit({
+            id,
+            name,
+            requiresEnrollment: form.get('enrollmentMode') !== 'automatic',
+            pointsEnabled,
+          })
       }}
     >
       <label>
@@ -351,7 +361,7 @@ function CourseForm({
           defaultValue={course?.name ?? ''}
         />
       </label>
-      <label>
+      <label className="w-full max-w-sm sm:w-72 lg:w-auto">
         {ar ? 'طريقة التسجيل' : 'Enrollment mode'}
         <select
           name="enrollmentMode"
@@ -368,9 +378,23 @@ function CourseForm({
             : 'Automatically enroll a student when their first course record is saved.'}
         </span>
       </label>
-      <button className="primary" disabled={busy}>
-        {ar ? 'حفظ الدورة' : 'Save course'}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Switch.Root
+          aria-label={pointsLabel}
+          checked={pointsEnabled}
+          onCheckedChange={setPointsEnabled}
+          disabled={busy}
+          className="group inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-offset-2 data-disabled:cursor-default data-disabled:opacity-50"
+        >
+          <span className="flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-[#868169] p-0.5 group-data-checked:justify-end group-data-checked:bg-[#625d30]">
+            <Switch.Thumb className="size-4 rounded-full bg-white" />
+          </span>
+          {pointsLabel}
+        </Switch.Root>
+        <button className="primary" disabled={busy}>
+          {ar ? 'حفظ الدورة' : 'Save course'}
+        </button>
+      </div>
     </form>
   )
 }
@@ -380,11 +404,11 @@ type CoursePageSection = CourseSection | 'group-assignments'
 export const dawnCourseName = 'رجال الفجر'
 
 function CourseSections({
-  courseId,
+  course,
   ar,
   current,
 }: {
-  courseId: string
+  course: Pick<Course, 'id' | 'pointsEnabled'>
   ar: boolean
   current: CoursePageSection
 }) {
@@ -417,13 +441,16 @@ function CourseSections({
       accessible: ar ? 'حفظ الدورة' : 'Course memorization',
     },
   ] as const
+  const visibleSections = sections.filter(
+    ({ id }) => course.pointsEnabled !== false || (id !== 'points' && id !== 'memorization'),
+  )
   return (
     <WorkspaceSectionLinks
       ar={ar}
       label={ar ? 'أقسام الدورة' : 'Course sections'}
       className="course-sections"
       current={current === 'group-assignments' ? 'groups' : current}
-      sections={sections.map(({ id, label, accessible }) => ({
+      sections={visibleSections.map(({ id, label, accessible }) => ({
         id,
         accessible,
         label:
@@ -435,13 +462,13 @@ function CourseSections({
           ) : (
             label
           ),
-        href: `?${new URLSearchParams({ page: 'app', view: 'courses', course: courseId, courseView: id })}`,
+        href: `?${new URLSearchParams({ page: 'app', view: 'courses', course: course.id, courseView: id })}`,
         navigate: () => {
           if (current !== id)
             setQuery(
               {
                 view: 'courses',
-                course: courseId,
+                course: course.id,
                 courseView: id,
                 tab: '',
                 q: '',
@@ -464,7 +491,7 @@ export function CoursePageHeader({
   current,
   actions,
 }: {
-  course: Pick<Course, 'id' | 'name'>
+  course: Pick<Course, 'id' | 'name' | 'pointsEnabled'>
   ar: boolean
   current: CoursePageSection
   actions?: React.ReactNode
@@ -500,7 +527,7 @@ export function CoursePageHeader({
       }
       actions={actions}
     >
-      <CourseSections courseId={course.id} ar={ar} current={current} />
+      <CourseSections course={course} ar={ar} current={current} />
     </WorkspacePageHeader>
   )
   if (course.name !== dawnCourseName) return header
@@ -1086,11 +1113,15 @@ export function Courses({
                               icon: UserRoundCog,
                               onClick: () => go('groups', item.id),
                             },
-                            {
-                              label: ar ? 'النقاط' : 'Points',
-                              icon: ListOrdered,
-                              onClick: () => go('points', item.id),
-                            },
+                            ...(item.pointsEnabled === false
+                              ? []
+                              : [
+                                  {
+                                    label: ar ? 'النقاط' : 'Points',
+                                    icon: ListOrdered,
+                                    onClick: () => go('points', item.id),
+                                  },
+                                ]),
                             {
                               label: ar ? 'السجل' : 'History',
                               icon: History,
@@ -1147,8 +1178,8 @@ export function Courses({
             course={query.courseView === 'edit' ? course : undefined}
             ar={ar}
             busy={busy || offline}
-            submit={async (id, name, requiresEnrollment) => {
-              if (await submit('/api/admin/courses', { id, name, requiresEnrollment })) go('', '')
+            submit={async (values) => {
+              if (await submit('/api/admin/courses', values)) go('', '')
             }}
           />
         </>

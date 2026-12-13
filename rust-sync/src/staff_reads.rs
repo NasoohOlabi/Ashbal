@@ -276,11 +276,11 @@ fn snapshot_queries(
         }
     );
     let admin_course = course_projection(
-        "'id',id::text,'revision',COALESCE(edit_xid,0)::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8",
+        "'id',id::text,'revision',COALESCE(edit_xid,0)::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'pointsEnabled',points_enabled,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8",
         "global_default",
     );
     let staff_course = course_projection(
-        "'id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80",
+        "'id',c.id::text,'name',c.name,'open',c.open,'requiresEnrollment',c.requires_enrollment,'pointsEnabled',c.points_enabled,'attendanceMinimum',70,'practicalMinimum',80,'theoryMinimum',80",
         "c.global_default AND c.open",
     );
     let course_sql = if admin {
@@ -466,6 +466,7 @@ fn snapshot_shapes(
         string(c, "name", 1, 200, true)?;
         boolean(c, "open")?;
         boolean(c, "requiresEnrollment")?;
+        boolean(c, "pointsEnabled")?;
         if c.get("globalDefault").is_some() {
             boolean(c, "globalDefault")?;
         }

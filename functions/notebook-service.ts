@@ -141,12 +141,12 @@ async function courseBoard(
     teacher.role === 'administrator'
       ? (
           await db.query(
-            'SELECT id, COALESCE(edit_xid,0)::text AS revision, name, open, attendance_minimum AS "attendanceMinimum", practical_minimum AS "practicalMinimum", theory_minimum AS "theoryMinimum" FROM courses ORDER BY id FOR SHARE',
+            'SELECT id, COALESCE(edit_xid,0)::text AS revision, name, open, points_enabled AS "pointsEnabled", attendance_minimum AS "attendanceMinimum", practical_minimum AS "practicalMinimum", theory_minimum AS "theoryMinimum" FROM courses ORDER BY id FOR SHARE',
           )
         ).rows
       : (
           await db.query(
-            'SELECT c.id, c.name, c.open FROM courses c WHERE EXISTS (SELECT 1 FROM course_enrollments ce JOIN students s ON s.id = ce.student_id WHERE ce.course_id = c.id AND s.teacher_id = $1 AND s.active) ORDER BY c.id FOR SHARE OF c',
+            'SELECT c.id, c.name, c.open, c.points_enabled AS "pointsEnabled" FROM courses c WHERE EXISTS (SELECT 1 FROM course_enrollments ce JOIN students s ON s.id = ce.student_id WHERE ce.course_id = c.id AND s.teacher_id = $1 AND s.active) ORDER BY c.id FOR SHARE OF c',
             [teacher.id],
           )
         ).rows
@@ -484,8 +484,10 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
   } else if (path === '/api/admin/courses') {
     const course = courseInputSchema.parse(body)
     await db.query(
-      'INSERT INTO courses (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name',
-      [course.id, course.name],
+      `INSERT INTO courses (id, name, points_enabled) VALUES ($1, $2, COALESCE($3, true))
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name,
+           points_enabled = COALESCE($3, courses.points_enabled)`,
+      [course.id, course.name, course.pointsEnabled ?? null],
     )
     return { saved: true }
   } else if (path === '/api/admin/courses/settings') {

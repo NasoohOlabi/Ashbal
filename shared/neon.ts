@@ -97,6 +97,7 @@ export const courseInputSchema = z.object({
   id: z.uuid(),
   name: z.string().trim().min(1).max(200),
   requiresEnrollment: z.boolean().optional(),
+  pointsEnabled: z.boolean().optional(),
 })
 const percentage = z.number().min(0).max(100)
 export const courseSettingsSchema = z.strictObject({
@@ -108,6 +109,7 @@ export const courseSettingsSchema = z.strictObject({
 export const courseSchema = courseInputSchema.extend({
   revision: z.string().regex(/^\d+$/).optional(),
   requiresEnrollment: z.boolean().default(true),
+  pointsEnabled: z.boolean().default(true),
   open: z.boolean().default(true),
   globalDefault: z.boolean().optional(),
   attendanceMinimum: percentage.default(70),

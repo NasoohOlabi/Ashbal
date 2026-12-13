@@ -3,7 +3,13 @@ import { readFile } from 'node:fs/promises'
 import { Pool } from 'pg'
 import { createHandler } from '../functions/notebook-service'
 import { makeEvent, projectEvents } from '../shared/ledger'
-import { courseBoardSchema, neonSnapshotSchema, neonStudentAttendanceSchema } from '../shared/neon'
+import {
+  courseBoardSchema,
+  courseInputSchema,
+  courseSchema,
+  neonSnapshotSchema,
+  neonStudentAttendanceSchema,
+} from '../shared/neon'
 import { offlineAttendanceResponseSchema } from '../shared/offlineAttendance'
 import {
   offlineStudentOutcomeSchema,
@@ -13,6 +19,14 @@ import type { z } from 'zod'
 
 const databaseUrl = process.env.TEST_RAILWAY_DATABASE_URL
 const integration = databaseUrl ? test : test.skip
+
+test('legacy course snapshots enable Points and legacy writes omit the setting', () => {
+  const legacy = { id: crypto.randomUUID(), name: 'Course' }
+  expect(courseSchema.parse(legacy).pointsEnabled).toBe(true)
+  expect(courseSchema.parse({ ...legacy, pointsEnabled: false }).pointsEnabled).toBe(false)
+  expect(courseInputSchema.parse(legacy)).toEqual(legacy)
+  expect(courseInputSchema.safeParse({ ...legacy, pointsEnabled: null }).success).toBe(false)
+})
 
 integration(
   'Postgres persists independent course enrollments and enforces attendance ownership',
@@ -115,6 +129,7 @@ integration(
           name: `Synthetic course ${i + 1}`,
           open: true,
           requiresEnrollment: true,
+          pointsEnabled: true,
           attendanceMinimum: 70,
           practicalMinimum: 80,
           theoryMinimum: 80,

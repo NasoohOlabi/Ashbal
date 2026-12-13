@@ -23,6 +23,18 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         if assignment.is_none_or(|row| row.get::<_, String>(0) != "YES") {
             return Ok(false);
         }
+        if db
+            .query_opt(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+             AND table_name = 'courses' AND column_name = 'points_enabled'
+             AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'true'",
+                &[],
+            )
+            .await?
+            .is_none()
+        {
+            return Ok(false);
+        }
         if db.query_opt("SELECT 1 FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] WHERE i.indexrelid = to_regclass('public.app_accounts_verified_phone_idx') AND i.indrelid = 'public.app_accounts'::regclass AND a.attname = 'verified_phone' AND i.indisunique AND i.indisvalid AND i.indisready AND i.indnkeyatts = 1 AND i.indpred IS NULL", &[]).await?.is_none() { return Ok(false); }
         if db.query_opt("SELECT 1 FROM pg_index WHERE indexrelid = to_regclass('public.courses_global_default_idx') AND indisunique AND indisvalid AND indisready AND indpred IS NOT NULL", &[]).await?.is_none() { return Ok(false); }
         let sync: i32 = db.query_one("SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE c.relnamespace = 'public'::regnamespace AND t.tgname = 'notify_workspace_changed' AND t.tgenabled IN ('O','A') AND c.relname IN ('app_accounts','teachers','students','courses','course_enrollments','events') AND to_regclass('public.grade_sync_receipts') IS NOT NULL", &[]).await?.get(0);

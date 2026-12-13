@@ -32,7 +32,7 @@ export async function mockSyntheticNotebook(
     names?: string[]
     role?: 'administrator' | 'teacher'
     includeGroupNames?: boolean
-    courses?: (typeof course)[]
+    courses?: (typeof course & { pointsEnabled?: boolean })[]
     seedDefaultCourse?: boolean
     userId?: string
     sessionDate?: string
@@ -172,6 +172,7 @@ export async function mockSyntheticNotebook(
   })
   return {
     students: snapshot.students,
+    courses: snapshot.courses,
     enrollments: snapshot.enrollments,
     events: snapshot.events,
     teacher,

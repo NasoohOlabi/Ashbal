@@ -66,7 +66,9 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
   test('course administration can read the cached list and protects server-side writes', async ({
     page,
   }) => {
-    const { enrollments, students, teacher } = await mockSyntheticNotebook(page)
+    const { enrollments, students, teacher } = await mockSyntheticNotebook(page, {
+      courses: [{ id: courseId, name: 'Synthetic course', open: true, pointsEnabled: false }],
+    })
     enrollments[1].teacherId = teacher.id
     enrollments[1].teacherName = teacher.name
     enrollments[1].groupId = crypto.randomUUID()
@@ -100,6 +102,12 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await page.goto(`${app}&view=courses&courseView=create`)
     await page.getByLabel('Course name').fill('Offline draft')
     await expect(page.getByRole('button', { name: 'Save course' })).toBeDisabled()
+    await page.goto(`${app}&view=courses&courseView=edit&course=${courseId}`)
+    await expect(page.getByRole('switch', { name: 'Show points' })).not.toBeChecked()
+    await expect(page.getByRole('button', { name: 'Save course' })).toBeDisabled()
+    await page.goto(`${app}&view=points&course=${courseId}`)
+    await expect(page.getByRole('region', { name: 'Attendance list' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Points', exact: true })).toHaveCount(0)
     await page.goto(members)
     await expect(enrolled).toBeChecked()
     await expect(enrolled).toBeDisabled()
