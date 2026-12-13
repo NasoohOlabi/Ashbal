@@ -30,7 +30,7 @@ Teacher groups appear when they have active enrollments. Use **Move** to assign 
 
 Open **Student information** to see saved active memberships and each course group. Administrators can use **Edit student** to change groups or select a course name to manage membership. Group saves are independent of **Save student**. Creating or editing a profile requires no teacher selection. The enrollment switch moves on the first tap and stays locked until the save settles. If Ashbal cannot confirm the save, the switch returns to the last confirmed state and offers Retry. Withdrawal and rejoining preserve history and grades. Manage students shows the saved enrollment for students whose roster record is inactive. Course membership changes preserve the student's roster status. A student can have different teachers in different courses. The notebook uses the named roster group for **My students**. Course teacher assignments are independent. Switching off blocks new attendance for that enrollment on the server.
 
-**Course teacher assignments** offers accounts with the Teacher role as destinations. Existing assignments to other profiles still appear in the list and can be moved or cleared.
+**Course teacher assignments** offers Teacher and Administrator profiles. When names match, the group headings and Move dialog include each account’s role. In **Points → Add pages**, the same labels distinguish the signed-in Administrator from a Teacher with the same name when recording pages or a surah.
 
 Successful saves on Courses and Manage students show a brief confirmation in the lower corner, above the navigation on phones. Save errors appear in the page.
 
