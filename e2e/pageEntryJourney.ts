@@ -12,7 +12,9 @@ async function openPageEntry(page: Page, testInfo: TestInfo, language: 'en' | 'a
   } = await mockSyntheticNotebook(page, {
     names: ar ? ['أحمد الحموي', 'عمر الدمشقي'] : ['Ahmad Hamwi', 'Omar Dimashqi'],
   })
-  const teacher = { id: crypto.randomUUID(), name: ar ? 'أستاذ المجموعة' : 'Group teacher' }
+  const teacher = { id: crypto.randomUUID(), name: account.name }
+  const teacherLabel = `${teacher.name} (${ar ? 'معلم' : 'Teacher'})`
+  const administratorLabel = `${account.name} (${ar ? 'مسؤول' : 'Administrator'})`
   await page.route('**/api/points/options', (route) =>
     route.fulfill({
       json: {
@@ -56,6 +58,13 @@ async function openPageEntry(page: Page, testInfo: TestInfo, language: 'en' | 'a
   const to = page.getByLabel(ar ? 'إلى صفحة أو سورة' : 'To page or surah')
   const save = page.getByRole('button', { name: ar ? 'حفظ' : 'Save', exact: true })
   const summary = page.locator('#points-range-summary')
+  async function chooseInstructor(label: string) {
+    await activate(instructor)
+    await expect(page.getByRole('option', { name: teacherLabel, exact: true })).toBeVisible()
+    await expect(page.getByRole('option', { name: administratorLabel, exact: true })).toBeVisible()
+    await activate(page.getByRole('option', { name: label, exact: true }))
+    await expect(page.locator('#points-teacher')).toHaveValue(label)
+  }
   async function capture(state: string) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     if (state === 'range' || state === 'surah-selected') {
@@ -81,7 +90,9 @@ async function openPageEntry(page: Page, testInfo: TestInfo, language: 'en' | 'a
     students,
     enrollments,
     teacher,
-    account,
+    teacherLabel,
+    administratorLabel,
+    chooseInstructor,
     writes,
     student,
     instructor,
@@ -99,7 +110,9 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
     students,
     enrollments,
     teacher,
-    account,
+    teacherLabel,
+    administratorLabel,
+    chooseInstructor,
     writes,
     student,
     instructor,
@@ -115,7 +128,8 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
   expect((await option.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   await activate(option)
   await expect(from).toBeFocused()
-  await expect(instructor).toHaveValue(teacher.name)
+  await expect(instructor).toHaveValue(teacherLabel)
+  await chooseInstructor(teacherLabel)
   await expect(page.getByLabel(language === 'ar' ? 'احتساب الدورة' : 'Course credit')).toHaveCount(
     0,
   )
@@ -164,7 +178,7 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
   await expect(summary).toHaveAttribute('data-state', 'empty')
   await activate(page.getByRole('option', { name: students[1].name }))
   await expect(from).toBeFocused()
-  await expect(instructor).toHaveValue(account.name)
+  await expect(instructor).toHaveValue(administratorLabel)
   await expect(suggestion).toHaveCount(0)
   await from.fill('٦٠٥')
   await expect(summary).toHaveAttribute('data-state', 'invalid')
@@ -179,7 +193,7 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
     fromPage: 604,
     toPage: 604,
   })
-  await expect(writes[1]).not.toHaveProperty('teacherId')
+  expect(writes[1]).not.toHaveProperty('teacherId')
 }
 
 export async function verifySurahEntry(page: Page, testInfo: TestInfo, language: 'en' | 'ar') {
@@ -190,8 +204,12 @@ export async function verifySurahEntry(page: Page, testInfo: TestInfo, language:
     students,
     enrollments,
     teacher,
+    teacherLabel,
+    administratorLabel,
+    chooseInstructor,
     writes,
     student,
+    instructor,
     from,
     save,
     summary,
@@ -214,6 +232,7 @@ export async function verifySurahEntry(page: Page, testInfo: TestInfo, language:
   expect((await first.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   await capture('surahs')
   await picker.press('Escape')
+  await expect(instructor).toHaveValue(teacherLabel)
   await activate(summary.getByRole('button', { name: /البقرة/ }))
   await expect(picker).toHaveValue(/البقرة/)
   await expect(summary).toContainText('48')
@@ -250,6 +269,9 @@ export async function verifySurahEntry(page: Page, testInfo: TestInfo, language:
   await expect(picker).toHaveValue('')
   await activate(studentOption)
   await expect(picker).toBeFocused()
+  await picker.press('Escape')
+  await chooseInstructor(administratorLabel)
+  await expect(picker).toBeFocused()
   await picker.fill('114')
   await activate(page.getByRole('option', { name: /الناس/ }))
   await expect(summary).toContainText('604')
@@ -257,4 +279,5 @@ export async function verifySurahEntry(page: Page, testInfo: TestInfo, language:
   await expect(student).toBeFocused()
   expect(writes).toHaveLength(2)
   expect(writes[1]).toMatchObject({ fromPage: 604, toPage: 604 })
+  expect(writes[1]).not.toHaveProperty('teacherId')
 }

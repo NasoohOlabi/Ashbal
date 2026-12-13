@@ -6,6 +6,8 @@ In `e2e/points.spec.ts` and `e2e/mobile-landscape.spec.ts`, check the Add pages 
 
 Use a student with page 1 on a later date than page 450. Verify the form suggests page 2 or سورة البقرة, and leaves the fields empty until you accept. Check that the suggestion disappears for a different student without history. Confirm the center of Save remains tappable beside the floating Copy link button.
 
+In the bilingual pointer journeys, give the signed-in administrator and an assigned teacher the same name. Open the instructor list in Pages and Surah and verify both names have their localized role suffixes. Save each identity in both modes. Verify that selecting the teacher sends their ID and selecting the administrator omits the override so the server uses the signed-in account.
+
 In the same viewports, switch to **Surah** with an unfinished page draft. Verify that ١٨ finds الكهف, the preview shows 12 pages and switching back restores the draft. Change the selected surah by typing سورة البقرة, confirm with Enter and verify one save for pages 2–49. Verify the mode stays selected, the picker clears and choosing 114 records only page 604. Inspect the open list and saved-range preview for clipping in both languages.
 
 Check that the saved page list shows `5 → 6`, with single pages and gaps kept separate. Check adjacent records with a different student, date or teacher and confirm each appears on its own row.
