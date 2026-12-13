@@ -4593,8 +4593,16 @@ At 21:42, after the release suite passed on `3273943` with 560 online and 171 of
 
 At 22:03, main at `a7b1c82` had replaced the Manage students teacher pickers with named course groups. Kept that workflow and applied the role filter to the separate course teacher Move dialog and drag destinations. The dialog reproduced two same-name choices before the filter. With Bun 1.4.5, 19 focused browser checks passed with one touch-only skip on desktop. They cover the Teacher ID saved by the move, phone dragging, named group edits and English and Arabic Android landscape dialogs. The offline audit mapped 259 cases. Synthetic evidence is in `.artifacts/verification/course-teacher-role-group-integrated`. The updated branch needs required CI and Railway verification.
 
+## 2026-12-13 05:04 Asia/Damascus - Distinguish instructor accounts by role
+
+The owner asked to restore Administrator choices and distinguish two accounts with the same name. Course moves include both Teacher and Administrator profiles, including administrators without roster assignments. Course headings and memorization choices add the localized role when names match. Page and surah entry use the signed-in Administrator or the chosen Teacher ID.
+
+The initial Surah check looked for the instructor while the picker was open. After dismissing it before the assertion, 25 synthetic browser checks passed with one desktop skip for touch dragging. The tests cover both identities, English and Arabic, desktop, narrow phones and Android landscape. Evidence is in `.artifacts/verification/staff-roles-196-retry`. Live sign-in and production writes require separate evidence.
+
 ## 2026-12-13 05:18 Asia/Damascus - Group Dashboard absences by missed dates
 
 The owner asked to show repeated missed dates once above the students who missed them. The Dashboard groups exact sets of absences in the selected course's six-session window, most absences first. It shows five complete groups initially and keeps the existing student actions and profile links. Short landscape layouts keep single-date, single-student entries on one row.
 
 With Bun 1.4.5, `bun run verify` passed with 213 tests and 20 environment-dependent skips. All 18 focused browser checks passed in English and Arabic on desktop, 320px portrait and 800 × 360 emulated Android, including date cutoffs, distinct patterns with equal counts, expansion, keyboard focus and the existing profile and attendance paths. Synthetic reports and screenshots are in `.artifacts/verification/grouped-absences-final`. The PR records release checks and Railway rollout. Physical devices and authenticated production traffic require separate checks.
+
+Integrated `main` at `91fc3f8` and kept both delivery entries. Only the work log needed manual resolution. The PR records verification of the integrated commit.

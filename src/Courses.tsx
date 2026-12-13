@@ -59,6 +59,7 @@ import {
 import { CourseMemorization } from './Memorization'
 import { CoursePoints } from './CoursePoints'
 import { studentDisplayName, withNameQualifier } from './studentSearch'
+import { instructorLabels } from './instructorLabels'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { RosterGroups } from './RosterGroups'
@@ -210,9 +211,20 @@ function CourseGroups({
   }
 
   const unassigned = ar ? 'غير معيّن' : 'Unassigned'
+  // The roster list can omit administrators who have no assigned students.
+  const profiles = new Map(board.teachers.map(({ teacherId, name }) => [teacherId, name]))
+  for (const profile of board.teacherDirectory) {
+    if (profile.role === 'administrator') profiles.set(profile.teacherId, profile.name)
+  }
+  const staff = board.accounts.flatMap(({ teacherId, role }) => {
+    if (!teacherId || (role !== 'teacher' && role !== 'administrator')) return []
+    const name = profiles.get(teacherId)
+    return name ? [{ id: teacherId, name, role }] : []
+  })
+  const labels = instructorLabels(staff, ar)
   const groups = new Map<Enrollment['teacherId'], CourseGroup>()
-  for (const teacher of board.teachers)
-    groups.set(teacher.teacherId, { name: teacher.name, members: [] })
+  for (const [teacherId, name] of profiles)
+    groups.set(teacherId, { name: labels.get(teacherId) ?? name, members: [] })
   groups.set(null, { name: unassigned, members: [] })
   const activeByStudent = new Map(
     enrollments.filter((entry) => entry.active).map((entry) => [entry.studentId, entry]),
@@ -231,13 +243,9 @@ function CourseGroups({
     })
     groups.set(entry.teacherId, group)
   }
-  const teacherIds = new Set(
-    board.accounts.filter(({ role }) => role === 'teacher').map(({ teacherId }) => teacherId),
+  const destinations = [...groups].flatMap(([teacherId, group]) =>
+    teacherId === null || labels.has(teacherId) ? [{ teacherId, name: group.name }] : [],
   )
-  const destinations = [
-    ...board.teachers.filter(({ teacherId }) => teacherIds.has(teacherId)),
-    { teacherId: null, name: unassigned },
-  ]
   const visibleGroups = [...groups].filter(
     ([teacherId, group]) => !teacherId || group.members.length,
   )

@@ -17,6 +17,7 @@ import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
 import { Tabs } from '@base-ui/react/tabs'
 import { accountFetch } from './accountRequest'
+import { instructorLabels } from './instructorLabels'
 import { PageSuggestion } from './PageSuggestion'
 import { pointDigits, resolvePointPage, surahChoices } from './pointPages'
 import { openChildView, setQuery, today, useQueryState } from './queryState'
@@ -318,7 +319,15 @@ export function Points({
     ? options?.teachers.find((item) => item.id === teacherId)?.id
     : undefined
   const instructors = options?.teachers ?? emptyPeople
-  const choices = isPages && administrator ? [...instructors, administrator] : instructors
+  const choices = useMemo(() => {
+    if (!isPages) return instructors
+    const people = instructors.map(({ id, name }) => ({ id, name, role: 'teacher' as const }))
+    const candidates = administrator
+      ? [...people, { ...administrator, role: 'administrator' as const }]
+      : people
+    const labels = instructorLabels(candidates, language === 'ar')
+    return candidates.map(({ id, name }) => ({ id, name: labels.get(id) ?? name }))
+  }, [administrator, instructors, isPages, language])
   const defaultTeacher = signedInTeacher ?? assignedTeacher(student) ?? administrator?.id
   const chosenTeacher = isPages ? (pageTeacher ?? defaultTeacher) : manualTeacher
   const teacher = choices.find((item) => item.id === chosenTeacher)?.id ?? ''

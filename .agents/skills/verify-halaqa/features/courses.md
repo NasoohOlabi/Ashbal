@@ -26,7 +26,7 @@ Open Manage students with an inactive roster student who is already enrolled. Co
 
 Hold the notebook read after a course group assignment succeeds. Change the same assignment again and verify the second write reaches the server before releasing the read. Reload and check the last choice.
 
-In **Course teacher assignments**, give a synthetic Administrator and Teacher the same name. The Move dialog offers one destination for that name. Select it and verify the saved Teacher ID after reload. Check the move dialog at 800 × 360 in English and Arabic.
+In **Course teacher assignments**, give a synthetic Administrator and Teacher the same name. Verify localized roles on both Move destinations and on the group headings. Move to each and check the saved IDs. At 800 × 360 in English and Arabic, include an Administrator without assigned roster students.
 
 Choose the **+** beside search, labelled **Add new student to this course**. Check that the icon stays in the search row at desktop and 320/390/430px widths, on the left in Arabic and right in English, with a 44px touch target. Verify the form retains course context. Cancel returns to course management without exposing accounts. Save must create one roster student and one active enrollment, then return to that course. Exercise Back/forward and reload. A lost-response retry must not create duplicates; failed course/teacher validation must leave no orphan student.
 

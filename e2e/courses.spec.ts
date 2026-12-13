@@ -1554,7 +1554,9 @@ test('course group move modal cancels and retries one enrollment assignment', as
   const moveName = ar ? 'نقل Synthetic Student إلى مجموعة' : 'Move Synthetic Student to group'
   const move = source.getByRole('button', { name: moveName })
   const dialog = page.getByRole('dialog', { name: moveName })
-  const chooseTeacher = dialog.getByRole('button', { name: 'Destination Teacher' })
+  const teacherLabel = ar ? 'Destination Teacher (معلم)' : 'Destination Teacher (Teacher)'
+  const adminLabel = ar ? 'Destination Teacher (مسؤول)' : 'Destination Teacher (Administrator)'
+  const chooseTeacher = dialog.getByRole('button', { name: teacherLabel, exact: true })
   await expect(move).toBeHidden()
   await source.locator('summary').click()
   await expect(move).toBeVisible()
@@ -1580,6 +1582,7 @@ test('course group move modal cancels and retries one enrollment assignment', as
   await move.press('Enter')
   await expect(dialog).toBeVisible()
   await expect(chooseTeacher).toHaveCount(1)
+  await expect(dialog.getByRole('button', { name: adminLabel, exact: true })).toBeVisible()
   await expect(chooseTeacher).toBeVisible()
   await expect(
     dialog.getByRole('button', { name: ar ? 'غير معيّن' : 'Unassigned', exact: true }),
@@ -1622,6 +1625,11 @@ test('course group move modal cancels and retries one enrollment assignment', as
   await page.reload()
   await destination.locator('summary').click()
   await expect(destination.getByRole('button', { name: moveName })).toBeVisible()
+  await expect(destination.locator('summary')).toContainText(teacherLabel)
+  await destination.getByRole('button', { name: moveName }).click()
+  await dialog.getByRole('button', { name: adminLabel, exact: true }).click()
+  await expect.poll(() => enrollments[0].teacherId).toBe(otherAdminId)
+  await expect(group(adminLabel).locator('summary')).toBeVisible()
 })
 
 test('course groups accept a student drag onto a collapsed group', async ({ page }, testInfo) => {

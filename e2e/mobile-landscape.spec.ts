@@ -86,11 +86,8 @@ for (const language of ['en', 'ar'] as const) {
         route.fulfill({
           json: {
             accounts,
-            teachers: accounts.map(({ teacherId, role }) => ({
-              teacherId,
-              name,
-              active: role === 'teacher',
-            })),
+            teachers: [{ teacherId: accounts[1].teacherId, name, active: true }],
+            teacherDirectory: [{ ...accounts[0], groups: [], approvedAccess: false }],
             students: students.map((student) => ({
               ...student,
               firstName: 'Sample',
@@ -108,9 +105,14 @@ for (const language of ['en', 'ar'] as const) {
       await page.locator('[data-course-group="unassigned"]').tap()
       const moveName = ar ? 'نقل Sample Student إلى مجموعة' : 'Move Sample Student to group'
       await page.getByRole('button', { name: moveName }).tap()
-      const choice = page.getByRole('dialog').getByRole('button', { name, exact: true })
-      await expect(choice).toHaveCount(1)
-      await touchTarget(choice)
+      for (const role of ar ? ['معلم', 'مسؤول'] : ['Teacher', 'Administrator']) {
+        const choice = page.getByRole('dialog').getByRole('button', {
+          name: `${name} (${role})`,
+          exact: true,
+        })
+        await expect(choice).toBeVisible()
+        await touchTarget(choice)
+      }
       await capture(page, testInfo, `course-teacher-move-${language}`)
     },
   )
