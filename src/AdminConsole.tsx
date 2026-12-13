@@ -384,6 +384,9 @@ export function AdminConsole({
     <div className="workspace">
       <WorkspaceNavigation
         administrator
+        pointsEnabled={
+          ledger.courses.find((course) => course.id === query.course)?.pointsEnabled !== false
+        }
         offline={offline}
         profile={hasChanges ? { ...profile, openChanges: openStaffChanges } : profile}
         back={trashSettings ? trashBack : (teacherBack ?? back)}

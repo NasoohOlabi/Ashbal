@@ -34,6 +34,8 @@ Open **Student information** to see saved active memberships and each course gro
 
 Successful saves on Courses and Manage students show a brief confirmation in the lower corner, above the navigation on phones. Save errors appear in the page.
 
+In **Settings → Courses → Edit**, use **Show points** to control Points for that course. The switch starts on for existing and new courses. Turning it off hides the main Points tab while the course is selected, along with course Points and Memorization links and teacher shortcuts for entering points or pages. A saved notebook Points link opens that course’s Attendance, and a saved course Points or Memorization link opens Manage students. Other courses and **All points** remain available. Existing entries stay saved and reappear in the course views when Points is enabled again.
+
 The **+** icon beside student search opens **Add new student to this course** with the course context. Saving creates the roster entry and active enrollment in one transaction, then returns to managing that course. Cancel returns without creating either. Stable IDs make a retry safe if a response is lost. The ordinary dashboard Add student flow remains separate from courses.
 
 Administrators can use **Add student** in **Attendance → Session** when connected and viewing today's session for an open course. The usual student form shows the course and attendance date. **Save student** adds the active student to the course, marks them **Present** for that session, and returns to Attendance with the previous filters. All three records save together. Cancel returns to the session without saving, and retrying an unconfirmed save does not add another mark.

@@ -142,7 +142,9 @@
       "courses.spec.ts :: Dawn course artwork keeps course controls usable in ar",
       "courses.spec.ts :: course sections and Settings keep their place in the workspace",
       "courses.spec.ts :: mobile course subpages put All courses in the app bar",
-      "courses.spec.ts :: course name opts out of autofill in both languages"
+      "courses.spec.ts :: course name opts out of autofill in both languages",
+      "course-points-visibility.spec.ts :: course Points visibility in en",
+      "course-points-visibility.spec.ts :: course Points visibility in ar"
     ]
   },
   {
