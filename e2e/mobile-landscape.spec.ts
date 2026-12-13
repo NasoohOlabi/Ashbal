@@ -14,6 +14,7 @@ import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyStudentContacts } from './studentContactJourney'
 import { verifyCourseGroups } from './courseGroupJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
+import { mockDashboardAbsences, sharedAbsenceNames } from './dashboardAbsencesFixture'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -41,6 +42,31 @@ for (const language of ['en', 'ar'] as const) {
     async ({ page }, info) => verifyCourseGroups(page, info, language),
   )
   const ar = language === 'ar'
+  test(
+    `dashboard groups shared absence dates in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockDashboardAbsences(page)
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.goto('/?page=app&date=2026-12-12')
+      const group = page.locator('.dashboard-followups > li').first()
+      const dates = group.getByRole('list', { name: ar ? 'تواريخ الغياب' : 'Missed dates' })
+      await expect(dates.locator('time')).toHaveCount(6)
+      await expect(group.getByRole('button')).toHaveCount(sharedAbsenceNames.length)
+      await group.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await expect(group).toBeInViewport({ ratio: 0.99 })
+      for (const name of sharedAbsenceNames) {
+        await touchTarget(group.getByRole('button', { name, exact: true }))
+      }
+      await capture(page, testInfo, `dashboard-shared-absences-${language}`)
+      await group.getByRole('button', { name: 'Omar', exact: true }).tap()
+      await expect(page.getByRole('dialog')).toBeVisible()
+    },
+  )
+
   test(
     `course teacher move dialog distinguishes same-name accounts in ${language}`,
     { tag: '@landscape' },
