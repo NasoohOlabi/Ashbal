@@ -39,11 +39,24 @@
   font-size: 0.75rem;
 }
 
-.summary-weekdays > li {
+.summary-weekday-trigger {
   display: grid;
+  width: 100%;
   gap: 0.25rem;
-  min-width: 0;
+  border-radius: 0.25rem;
+  text-align: center;
+  cursor: pointer;
   overflow-wrap: anywhere;
+}
+
+.summary-weekday-popup {
+  max-width: calc(100vw - 1rem);
+  border: 1px solid var(--dark-border, #d9d5c0);
+  border-radius: 0.5rem;
+  background: var(--dark-raised, #fffdf7);
+  padding: 0.5rem 0.75rem;
+  color: var(--dark-text, #393d28);
+  font-size: 0.875rem;
 }
 
 .summary-weekday-plot {

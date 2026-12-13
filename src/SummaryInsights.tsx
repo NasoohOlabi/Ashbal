@@ -1,4 +1,5 @@
 import { Button } from '@base-ui/react/button'
+import { Popover } from '@base-ui/react/popover'
 import { useId, useState } from 'react'
 import type { AttendanceHistogramBucket } from '../shared/attendanceHistogram'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
@@ -319,16 +320,32 @@ function WeekdayPattern({
             : ar
               ? 'لا توجد جلسات'
               : 'No sessions'
-          const description = `${weekdayLong.format(date)} · ${label}`
+          const fullName = weekdayLong.format(date)
           return (
-            <li key={dayOfWeek} aria-label={description} title={description}>
-              <span className="font-semibold tabular-nums">{sessions ? average : '—'}</span>
-              <span className="summary-weekday-plot" aria-hidden="true">
-                <span style={{ height: `${(averagePresent / maximum) * 100}%` }} />
-              </span>
-              <span className="muted">
-                {ar ? shortWeekdayAr[dayOfWeek] : weekdayShort.format(date)}
-              </span>
+            <li key={dayOfWeek} className="min-w-0">
+              <Popover.Root>
+                <Popover.Trigger
+                  className="summary-weekday-trigger"
+                  aria-label={`${fullName} · ${label}`}
+                  openOnHover
+                >
+                  <span className="font-semibold tabular-nums">{sessions ? average : '—'}</span>
+                  <span className="summary-weekday-plot" aria-hidden="true">
+                    <span style={{ height: `${(averagePresent / maximum) * 100}%` }} />
+                  </span>
+                  <span className="muted">
+                    {ar ? shortWeekdayAr[dayOfWeek] : weekdayShort.format(date)}
+                  </span>
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Positioner side="top" sideOffset={6} className="z-50">
+                    <Popover.Popup className="summary-weekday-popup" dir={ar ? 'rtl' : 'ltr'}>
+                      <Popover.Title className="font-semibold">{fullName}</Popover.Title>
+                      <Popover.Description className="muted">{label}</Popover.Description>
+                    </Popover.Popup>
+                  </Popover.Positioner>
+                </Popover.Portal>
+              </Popover.Root>
             </li>
           )
         })}

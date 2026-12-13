@@ -548,6 +548,28 @@ for (const ar of [false, true]) {
       await page.getByLabel(ar ? 'تغيير الدورة' : 'Change course').click()
       await page.getByRole('button', { name: 'Course B', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`course=${courseB}`))
+      const weekdays = page.getByRole('region', {
+        name: ar ? 'الحضور حسب أيام الأسبوع' : 'Attendance by weekday',
+      })
+      const fullDay = ar ? 'السبت' : 'Saturday'
+      const day = weekdays.getByRole('button', { name: new RegExp(`^${fullDay} ·`) })
+      const dayDetails = page.getByRole('dialog', { name: fullDay, exact: true })
+      await expect(weekdays.getByRole('button')).toHaveCount(7)
+      await expect(day).toContainText(ar ? 'سبت' : 'Sat')
+      if (hasTouch) await day.tap()
+      else await day.hover()
+      await expect(dayDetails).toBeInViewport()
+      await expect(dayDetails.getByText(fullDay, { exact: true })).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('weekday-full-name.png') })
+      if (hasTouch) await day.tap()
+      else await weekdays.getByRole('heading').hover()
+      await expect(dayDetails).toBeHidden()
+      if (!hasTouch) {
+        await day.press('Enter')
+        await expect(dayDetails).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(dayDetails).toBeHidden()
+      }
       const buckets = histogram.getByRole('listitem')
       await expect(buckets).toHaveCount(15)
       await expect(buckets.first()).toHaveAccessibleName(bucket(15, 1))

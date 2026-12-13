@@ -778,7 +778,17 @@ for (const language of ['en', 'ar'] as const) {
       const weekdays = page.getByRole('region', {
         name: ar ? 'الحضور حسب أيام الأسبوع' : 'Attendance by weekday',
       })
-      await expect(weekdays).toBeVisible()
+      await weekdays.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      const fullDay = ar ? 'السبت' : 'Saturday'
+      const day = weekdays.getByRole('button', { name: new RegExp(`^${fullDay} ·`) })
+      await touchTarget(day)
+      await day.tap()
+      const dayDetails = page.getByRole('dialog', { name: fullDay, exact: true })
+      await expect(dayDetails).toBeInViewport()
+      await expect(dayDetails.getByText(fullDay, { exact: true })).toBeVisible()
+      await capture(page, testInfo, `attendance-weekday-${language}`)
+      await day.tap()
+      await expect(dayDetails).toBeHidden()
       const recordingChart = page.getByRole('region', {
         name: ar ? 'الحضور حسب وقت التسجيل' : 'Attendance by recording time',
       })
