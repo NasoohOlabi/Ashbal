@@ -4620,3 +4620,9 @@ After integrating `main` at `91fc3f8`, `bun run verify:release` passed on `c1b14
 The owner reported that 15 dates split into two rows in the PNG and wanted the detailed chart saved separately. Summary exports now grow horizontally with one baseline. Breakdown keeps the stacked colors and legend, has a localized download label and saves as attendance-by-date-breakdown.png. Visible counts stay together on the chart.
 
 Bun 1.3.0 verification passed. All 10 focused English and Arabic browser cases passed across desktop, 320px portrait and 800 × 360 Android landscape. Synthetic evidence in .artifacts/verification/single-row-png-final includes 15-session exports and checks of actual bar colors. Physical downloads and production remain unverified locally.
+
+## 2026-12-13 08:49 Asia/Damascus - Read full weekday names on Summary
+
+The owner asked to read the full day names in the weekday attendance chart. Hover, tap or activate a weekday column with the keyboard to see its full localized name, average attendance and session count.
+
+`bun run verify` passed with Bun 1.4.5, with 214 unit tests passed and 20 environment-dependent skips. Ten synthetic browser cases passed in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. Reports and screenshots are retained under `.artifacts/verification/weekday-chart-names`. The public course link opens the sign-in screen in an anonymous browser. Authenticated production behavior and physical devices were outside the browser checks.
