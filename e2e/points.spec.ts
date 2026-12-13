@@ -434,7 +434,7 @@ for (const ar of [false, true]) {
         }
       })
     }
-    const checkSpacing = async (items: Locator, count: number, wrap = false) => {
+    const checkSpacing = async (items: Locator, count: number) => {
       await expect(items).toHaveCount(count)
       await items.first().scrollIntoViewIfNeeded()
       const bounds = await items.evaluateAll((elements) =>
@@ -447,7 +447,7 @@ for (const ar of [false, true]) {
         }),
       )
       const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
-      if (!wrap) expect(new Set(bounds.map(({ top }) => top)).size).toBe(1)
+      expect(new Set(bounds.map(({ top }) => top)).size).toBe(1)
       for (const [index, item] of bounds.entries()) {
         expect(item.left).toBeGreaterThanOrEqual(0)
         expect(item.right).toBeLessThanOrEqual(viewportWidth)
@@ -478,16 +478,13 @@ for (const ar of [false, true]) {
     await checkSpacing(attendance.getByRole('button').or(attendance.getByRole('link')), 3)
 
     await page.getByRole('button', { name: ar ? 'الإعدادات' : 'Settings', exact: true }).click()
-    const settings = page.getByRole('navigation', {
-      name: ar ? 'أقسام الإعدادات' : 'Settings sections',
-    })
-    expect(await style(settings.getByRole('link', { name: ar ? 'الطلاب' : 'Students' }))).toEqual(
-      line,
-    )
-    await checkSpacing(settings.getByRole('link'), 6, true)
+    await page.getByRole('link', { name: ar ? 'الطلاب' : 'Students', exact: true }).click()
     await expect(
-      settings.getByRole('link', { name: ar ? 'الحسابات' : 'Accounts', exact: true }),
+      page.getByRole('navigation', { name: ar ? 'أقسام الإعدادات' : 'Settings sections' }),
     ).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: ar ? 'العودة إلى الإعدادات' : 'Back to settings' }),
+    ).toBeVisible()
 
     await page.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true }).click()
     const roster = page.getByRole('navigation', { name: ar ? 'عرض الطلاب' : 'Student view' })

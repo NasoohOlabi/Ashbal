@@ -3,6 +3,7 @@ export const appViewQueryKeys = [
   'tab',
   'view',
   'settingsSection',
+  'settingsSearch',
   'rosterView',
   'rosterGroup',
   'rosterGroupView',

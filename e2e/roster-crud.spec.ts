@@ -179,10 +179,9 @@ for (const language of ['en', 'ar']) {
     await page.goto(`/?page=app&view=settings&settingsSection=groups&rosterGroup=${otherGroupId}`)
     await expect(page).toHaveURL(/view=courses/)
     await expect(page).not.toHaveURL(/(?:settingsSection|rosterGroup)=/)
-    const settings = page.getByRole('navigation', {
-      name: label('Settings sections', 'أقسام الإعدادات'),
-    })
-    await expect(settings.getByText(label('Groups', 'المجموعات'), { exact: true })).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: label('Back to settings', 'العودة إلى الإعدادات') }),
+    ).toBeVisible()
     await page.getByRole('link', { name: 'Course A', exact: true }).click()
     await page
       .getByRole('link', { name: label('Manage groups', 'إدارة المجموعات'), exact: true })

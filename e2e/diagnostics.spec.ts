@@ -21,11 +21,17 @@ for (const language of ['en', 'ar'] as const) {
         })
         await page.goto('/?page=app&view=diagnostics&account=retired-filter')
         await offlineCheckpoint(page, 'signed-in')
-        const students = page.getByRole('link', {
+        const students = page.getByRole('heading', {
           name: language === 'ar' ? 'الطلاب' : 'Students',
           exact: true,
         })
-        await expect(students).toHaveAttribute('aria-current', 'page')
+        await expect(students).toBeVisible()
+        await page
+          .getByRole('button', {
+            name: language === 'ar' ? 'العودة إلى الإعدادات' : 'Back to settings',
+          })
+          .click()
+        await expect(page).toHaveURL(/settingsSection=hub/)
         await expect(
           page.getByRole('link', {
             name: language === 'ar' ? 'تيليغرام' : 'Telegram',

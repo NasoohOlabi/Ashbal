@@ -979,7 +979,7 @@
   gap: 0.5rem;
 }
 .role-students-list-tools .table-toolbar {
-  flex: 1 1 17rem;
+  flex: none;
 }
 .role-students-list-tools select {
   min-height: 44px;
@@ -989,10 +989,6 @@
   .role-students-list-tools .table-toolbar,
   .role-students-list-tools .table-toolbar-actions {
     gap: 0.25rem;
-  }
-  .role-students-list-tools .title {
-    font-size: 1.35rem;
-    white-space: nowrap;
   }
 }
 .table-toolbar > :first-child {

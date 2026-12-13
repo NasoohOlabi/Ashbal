@@ -537,7 +537,7 @@ try {
         waitUntil: 'domcontentloaded',
       })
       await check(student.getByRole('heading', { name: 'My attendance' })).toBeVisible()
-      await check(student.getByRole('heading', { name: 'Attendance cards' })).toHaveCount(0)
+      await check(student.getByRole('heading', { name: 'Manage QR Codes' })).toHaveCount(0)
       await teacher.goto(`/?page=app&course=${fixtureCourse}&date=${date}`, {
         waitUntil: 'domcontentloaded',
       })

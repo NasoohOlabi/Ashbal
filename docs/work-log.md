@@ -4626,3 +4626,9 @@ Bun 1.3.0 verification passed. All 10 focused English and Arabic browser cases p
 The owner asked to read the full day names in the weekday attendance chart. Hover, tap or activate a weekday column with the keyboard to see its full localized name, average attendance and session count.
 
 `bun run verify` passed with Bun 1.4.5, with 214 unit tests passed and 20 environment-dependent skips. Ten synthetic browser cases passed in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. Reports and screenshots are retained under `.artifacts/verification/weekday-chart-names`. The public course link opens the sign-in screen in an anonymous browser. Authenticated production behavior and physical devices were outside the browser checks.
+
+## 2026-12-13 10:41 Asia/Damascus - Searchable administrator Settings
+
+The owner wanted fewer tabs and a shorter path to course groups with a desktop-first layout. The selected course and Quick access share the top row on wide screens. The directory groups people, courses and attendance, and tools. Search filters destinations and actions. Course links go directly to management screens, and Back restores the directory. Existing student register bookmarks still work.
+
+Bun 1.4.5 ran `bun run verify` and `bun run verify:release` successfully. Unit checks had 215 passes and 20 skips, the main browser suite had 580 passes and 10 skips, and offline had 171 passes and 5 skips. History and dependency checks passed. Synthetic English and Arabic coverage includes 1440px desktop, 320px portrait and 800 × 360 landscape. Reports under `.artifacts/verification/settings-hub-201a` through `settings-hub-201d` retain the initial duplicate-heading failures and passing reruns. The final gate followed fixes to the Add student position and the history return path. These checks do not establish physical-device behavior or authenticated Railway behavior. Delivery awaits PR and main CI.

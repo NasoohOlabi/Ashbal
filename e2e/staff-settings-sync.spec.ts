@@ -65,7 +65,7 @@ test(
     page.on('request', (request) => {
       if (request.url().endsWith('/api/notebook')) notebookReads++
     })
-    await page.goto('/?page=app&view=settings')
+    await page.goto('/?page=app&view=settings&settingsSection=students')
     await expect(page.getByRole('heading', { name: 'Students', exact: true })).toBeVisible()
     expect(notebookReads).toBe(0)
     await page
@@ -88,6 +88,7 @@ test(
       .getByRole('button', { name: 'Settings', exact: true })
       .click()
     const settings = page.getByRole('heading', { name: 'Settings', exact: true })
+    await expect(page).toHaveURL(/settingsSection=hub/)
     await expect(settings).toBeVisible()
     const warning = page.locator('[data-workspace-toast][data-kind="warning"]:visible')
     await expect(warning).toContainText(

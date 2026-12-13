@@ -75,14 +75,13 @@ export async function verifyRosterAccounts(page: Page, testInfo: TestInfo, langu
     })
   })
 
-  const settings = page.getByRole('navigation', { name: t('Settings sections', 'أقسام الإعدادات') })
   await page.goto('/?page=app&view=settings&settingsSection=accounts')
   await expect(
-    settings.getByRole('link', { name: t('Accounts', 'الحسابات'), exact: true }),
-  ).toHaveCount(0)
+    page.getByRole('heading', { name: t('Students', 'الطلاب'), exact: true }),
+  ).toBeVisible()
   await expect(
-    settings.getByRole('link', { name: t('Students', 'الطلاب'), exact: true }),
-  ).toHaveAttribute('aria-current', 'page')
+    page.getByRole('link', { name: t('Accounts', 'الحسابات'), exact: true }),
+  ).toHaveCount(0)
   await page
     .getByRole('row')
     .filter({ hasText: 'Learner' })

@@ -49,7 +49,6 @@ import { useWorkspaceToast } from './useWorkspaceToast'
 import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
-import { SettingsNavigation } from './SettingsNavigation'
 import { ConfirmStudentTrash, StudentTrash } from './StudentTrash'
 import { NeonRequestError, request } from './neon'
 import { pointDigits } from './pointPages'
@@ -58,10 +57,12 @@ import type { CachedAccess } from './offlineAccess'
 import { useAdminBoardReplica } from './useRoleReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
 import {
+  backToSettings,
   openChildView,
   queryHref,
   returnToParent,
   setQuery,
+  settingsDestination,
   useQueryState,
   studentStatusSchema,
   type RosterTeacherView,
@@ -85,6 +86,24 @@ export type NewStudentContext =
   | { kind: 'course'; courseId: string }
   | { kind: 'attendance'; courseId: string; date: string }
 
+function administrationConnectionMessage(ar: boolean) {
+  return ar
+    ? `اتصل ب${courseNameAr} لحفظ تغييرات الإدارة.`
+    : `Connect to the ${courseNameEn} to save administration changes.`
+}
+
+export function OfflineAdministrationWarning({ cached }: { cached?: CachedAccess }) {
+  const { language } = useLanguage()
+  const notify = useWorkspaceToast()
+  const connectionRequired = administrationConnectionMessage(language === 'ar')
+  const disconnected = cached?.offline === true
+  useEffect(() => {
+    if (disconnected)
+      notify({ id: 'settings-offline', kind: 'warning', message: connectionRequired })
+  }, [disconnected, connectionRequired, notify])
+  return null
+}
+
 export function AdminConsole({
   userId,
   canWrite,
@@ -105,6 +124,7 @@ export function AdminConsole({
   const ar = language === 'ar'
   const createAccountsLabel = ar ? 'إنشاء حسابات' : 'Create accounts'
   const addStudentLabel = t('Add student')
+  const addTeacherLabel = ar ? 'إضافة معلم' : 'Add teacher'
   const searchLabel = t('Find a student')
   const editLabel = ar ? 'تعديل' : 'Edit'
   const query = useQueryState()
@@ -112,9 +132,7 @@ export function AdminConsole({
   const ledger = useStaffReplica()
   const hasChanges = ledger.offlinePendingCount > 0
   const offline = Boolean(cached)
-  const connectionRequired = ar
-    ? `اتصل ب${courseNameAr} لحفظ تغييرات الإدارة.`
-    : `Connect to the ${courseNameEn} to save administration changes.`
+  const connectionRequired = administrationConnectionMessage(ar)
   const [busy, setBusy] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [inviteSending, setInviteSending] = useState(false)
@@ -134,11 +152,6 @@ export function AdminConsole({
   const courseError = courseId && !courseName ? ledger.error : ''
   const loadError = boardError || courseError
   const loadMessage = loadError ? errorMessage(loadError) : ''
-  const disconnected = cached?.offline === true
-  useEffect(() => {
-    if (disconnected)
-      notify({ id: 'settings-offline', kind: 'warning', message: connectionRequired })
-  }, [disconnected, connectionRequired, notify])
   useEffect(() => {
     if (loadMessage) notify({ kind: 'error', message: loadMessage })
   }, [loadMessage, notify])
@@ -156,8 +169,14 @@ export function AdminConsole({
   )
   const editingStudentId = initialCreateStudent || creating || directAccountId ? '' : query.student
   const activeEditing = board?.students.find((student) => student.studentId === editingStudentId)
+  const teacherView = query.rosterTeacherView
+  const teacherFromHub = query.settingsSection === 'hub' && teacherView === 'new'
   const selectedSection =
-    initialCreateStudent || directAccountId || editingStudentId ? 'students' : query.settingsSection
+    initialCreateStudent || directAccountId || editingStudentId
+      ? 'students'
+      : teacherFromHub
+        ? 'teachers'
+        : query.settingsSection
   const teacherSettings = selectedSection === 'teachers'
   const trashSettings = selectedSection === 'student-trash'
   const trashQuery = { settingsSection: 'student-trash', student: '' }
@@ -166,8 +185,8 @@ export function AdminConsole({
     label: studentsBackLabel,
     onClick: () => returnToParent({ settingsSection: 'students' }),
   }
-  const teacherView = query.rosterTeacherView
   const teacherList = teacherSettings && teacherView === 'list'
+  const settingsBack = backToSettings(ar)
   if (!teacherList && inviting) setInviting(false)
   function navigateTeachers(mode: RosterTeacherView, id = query.rosterTeacher) {
     const values = {
@@ -175,34 +194,40 @@ export function AdminConsole({
       rosterTeacherView: mode === 'list' ? '' : mode,
       rosterTeacher: mode === 'list' || mode === 'new' ? '' : id,
     }
-    if (mode === 'list' && teacherView === 'remove') setQuery(values, true)
+    if (mode === 'list' && teacherFromHub) settingsBack.onClick()
+    else if (mode === 'list' && teacherView === 'remove') setQuery(values, true)
     else if (mode === 'list' || (mode === 'edit' && teacherView === 'remove'))
       returnToParent(values)
     else openChildView(values)
   }
   const teacherBack =
     teacherSettings && teacherView !== 'list'
-      ? {
-          label:
-            teacherView === 'remove'
-              ? ar
-                ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645'
-                : 'Back to teacher'
-              : ar
-                ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645\u064a\u0646'
-                : 'Back to teachers',
-          onClick: () => navigateTeachers(teacherView === 'remove' ? 'edit' : 'list'),
-        }
+      ? teacherFromHub
+        ? settingsBack
+        : {
+            label:
+              teacherView === 'remove'
+                ? ar
+                  ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645'
+                  : 'Back to teacher'
+                : ar
+                  ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0639\u0644\u0645\u064a\u0646'
+                  : 'Back to teachers',
+            onClick: () => navigateTeachers(teacherView === 'remove' ? 'edit' : 'list'),
+          }
       : undefined
   const studentFormOpen = creating || !!editingStudentId
   const showStudentTable = !studentFormOpen
+  const studentFromHub = newStudent?.kind === 'roster' && query.settingsSection === 'hub'
   const returnFromNewStudent = () =>
     returnToParent(
       attendanceDate !== undefined
         ? { view: 'notebook', tab: 'attendance', courseView: '', student: '' }
         : courseId
           ? { view: 'courses', courseView: 'students' }
-          : { view: 'notebook' },
+          : studentFromHub
+            ? settingsDestination('hub')
+            : { view: 'notebook' },
     )
   const editingFromProfile = query.view === 'edit-student'
   const returnFromStudentEdit = () =>
@@ -217,17 +242,19 @@ export function AdminConsole({
         label:
           attendanceDate !== undefined
             ? t('Back to attendance')
-            : courseId
-              ? ar
-                ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0637\u0644\u0627\u0628 \u0627\u0644\u062f\u0648\u0631\u0629'
-                : 'Back to course students'
-              : query.tab === 'roster'
+            : studentFromHub
+              ? settingsBack.label
+              : courseId
                 ? ar
-                  ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
-                  : 'Back to students'
-                : ar
-                  ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0631\u0626\u064a\u0633\u064a\u0629'
-                  : 'Back to dashboard',
+                  ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0637\u0644\u0627\u0628 \u0627\u0644\u062f\u0648\u0631\u0629'
+                  : 'Back to course students'
+                : query.tab === 'roster'
+                  ? ar
+                    ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
+                    : 'Back to students'
+                  : ar
+                    ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0631\u0626\u064a\u0633\u064a\u0629'
+                    : 'Back to dashboard',
         onClick: returnFromNewStudent,
       }
     : directAccountId
@@ -252,9 +279,11 @@ export function AdminConsole({
               label: studentsBackLabel,
               onClick: () => setCreating(false),
             }
-          : inviting && !inviteSending
-            ? { label: teachersBackLabel, onClick: returnFromInvitation }
-            : undefined
+          : inviting
+            ? inviteSending
+              ? undefined
+              : { label: teachersBackLabel, onClick: returnFromInvitation }
+            : settingsBack
   const studentTable = useDataTable(
     'admin-students',
     (board?.students ?? []).filter(
@@ -382,6 +411,7 @@ export function AdminConsole({
   const editSource = window.location.search
   return (
     <div className="workspace">
+      <OfflineAdministrationWarning cached={cached} />
       <WorkspaceNavigation
         administrator
         pointsEnabled={
@@ -418,9 +448,15 @@ export function AdminConsole({
                       ? ar
                         ? '\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0637\u0627\u0644\u0628'
                         : 'Edit student'
-                      : ar
-                        ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
-                        : 'Settings'
+                      : teacherList
+                        ? ar
+                          ? 'المعلمون'
+                          : 'Teachers'
+                        : selectedSection === 'qr-cards'
+                          ? ar
+                            ? 'إدارة رموز QR'
+                            : 'Manage QR Codes'
+                          : t('Students')
             }
             parent={back && !inviting ? <WorkspaceBackButton {...back} /> : undefined}
             actions={
@@ -443,20 +479,49 @@ export function AdminConsole({
                     }}
                   />
                 )}
+                {board &&
+                  selectedSection === 'students' &&
+                  !directAccountId &&
+                  showStudentTable && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={addStudentLabel}
+                      title={addStudentLabel}
+                      onClick={() => {
+                        setCreating(true)
+                        window.scrollTo(0, 0)
+                      }}
+                    >
+                      <UserRoundPlus size={22} aria-hidden="true" />
+                    </button>
+                  )}
                 {board && teacherList && !inviting && (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={createAccountsLabel}
-                    title={createAccountsLabel}
-                    disabled={offline || !canWrite}
-                    onClick={() => {
-                      setInviting(true)
-                      window.scrollTo(0, 0)
-                    }}
-                  >
-                    <Plus size={22} aria-hidden="true" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={addTeacherLabel}
+                      title={addTeacherLabel}
+                      disabled={offline || !canWrite}
+                      onClick={() => navigateTeachers('new')}
+                    >
+                      <UserRoundPlus size={22} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={createAccountsLabel}
+                      title={createAccountsLabel}
+                      disabled={offline || !canWrite}
+                      onClick={() => {
+                        setInviting(true)
+                        window.scrollTo(0, 0)
+                      }}
+                    >
+                      <Plus size={22} aria-hidden="true" />
+                    </button>
+                  </>
                 )}
                 <button
                   className="icon-button"
@@ -472,11 +537,7 @@ export function AdminConsole({
                 </button>
               </>
             }
-          >
-            {!(selectedSection === 'students' && studentFormOpen) &&
-              !inviting &&
-              !directAccountId && <SettingsNavigation current={selectedSection} />}
-          </WorkspacePageHeader>
+          />
         )}
         {!trashSettings && !board && !boardError && !cached?.offline && (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
@@ -489,6 +550,7 @@ export function AdminConsole({
                 teacherId={query.rosterTeacher}
                 mode={teacherView}
                 onNavigate={navigateTeachers}
+                backLabel={teacherBack?.label}
                 save={save}
                 busy={busy}
                 offline={offline}
@@ -527,25 +589,7 @@ export function AdminConsole({
               <section className="panel role-section">
                 {showStudentTable && (
                   <div className="role-students-list-tools mb-4">
-                    <TableToolbar
-                      model={studentTable}
-                      actions={
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={addStudentLabel}
-                          title={addStudentLabel}
-                          onClick={() => {
-                            setCreating(true)
-                            window.scrollTo(0, 0)
-                          }}
-                        >
-                          <UserRoundPlus size={22} aria-hidden="true" />
-                        </button>
-                      }
-                    >
-                      <h2 className="title">{ar ? 'الطلاب' : 'Students'}</h2>
-                    </TableToolbar>
+                    <TableToolbar model={studentTable} />
                     <input
                       type="search"
                       className="min-h-11 min-w-0 flex-[1_1_8rem]"

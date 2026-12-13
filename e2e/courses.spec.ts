@@ -704,12 +704,9 @@ test('course sections and Settings keep their place in the workspace', async ({
   await page.goBack()
   await expect(points).toHaveAttribute('aria-current', 'page')
   await nav.getByRole('button', { name: 'Settings' }).click()
-  const settings = page.getByRole('navigation', { name: 'Settings sections' })
-  await settings.getByRole('link', { name: 'History & corrections' }).click()
-  await expect(settings.getByRole('link', { name: 'History & corrections' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  )
+  await expect(page).toHaveURL(/settingsSection=hub/)
+  await main.getByRole('link', { name: 'History & corrections', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Back to settings' })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Settings' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -2022,17 +2019,17 @@ test('attendance and withdrawal preserve course history through closing and reop
   await expect(page.locator('.workspace-rail nav').getByText(/History/)).toHaveCount(0)
   await clickAccountAction(page, 'Settings')
   const historySection = page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'History & corrections' })
+    .getByRole('main')
+    .getByRole('link', { name: 'History & corrections', exact: true })
   await historySection.click()
   await expect(historyHeading).toBeVisible()
-  await expect(historySection).toHaveAttribute('aria-current', 'page')
   await expect(page).toHaveURL(/view=history/)
   await expect(page).toHaveURL(new RegExp(`course=${courseA}`))
   await page.reload()
   await expect(historyHeading).toBeVisible()
-  await expect(historySection).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: 'Back to settings' })).toBeVisible()
   await page.goBack()
+  await expect(page).toHaveURL(/settingsSection=hub/)
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   await page.goForward()
   const legacyRecord = page.locator('li').filter({ hasText: 'Synthetic Student' })
@@ -2497,6 +2494,7 @@ test('administrator no-course Students includes the complete inactive register',
   await page.screenshot({
     path: `.artifacts/verification/history-settings-${testInfo.project.name}-ar.png`,
   })
+  await page.getByRole('button', { name: 'العودة إلى الإعدادات', exact: true }).click()
   await page.getByRole('link', { name: 'الطلاب', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'الطلاب', exact: true })).toBeVisible()
   await page.goto(`/?page=app&tab=history&course=${courseB}`)

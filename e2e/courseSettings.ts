@@ -6,7 +6,7 @@ export async function openCourseSettings(page: Page, ar = false) {
     .getByRole('button', { name: ar ? 'الإعدادات' : 'Settings', exact: true })
     .click()
   await page
-    .getByRole('navigation', { name: ar ? 'أقسام الإعدادات' : 'Settings sections' })
+    .getByRole('main')
     .getByRole('link', { name: ar ? 'الدورات' : 'Courses', exact: true })
     .click()
 }
