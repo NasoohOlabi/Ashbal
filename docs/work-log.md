@@ -4646,3 +4646,11 @@ Applied 051 in one private Railway transaction. A second connection confirmed tw
 A fingerprint matched but the desktop app could no longer record attendance after losing course access. New combined check-in and profile approvals have an independent, revocable session with no calendar expiry. The browser consent explains how to disconnect. A saved retry key lets the app recover the current rotated grant after an interrupted response.
 
 Bun 1.4.5 passed `bun run verify` with 215 passes and 20 skips. All 76 native tests passed on disposable PostgreSQL 17, including session expiry, interrupted rotation, replay, isolated sign-out and permission withdrawal. All 26 bilingual consent cases passed under `.artifacts/verification/desktop-login-1214`. These checks used synthetic accounts. Existing approvals keep their original lifetime. Production deployment and live authorization remain unverified.
+
+## 2026-12-14 18:52 Asia/Damascus - Keep the homepage still during Dawn playback
+
+The owner reported that the page moved as the attendance animation changed height. The horizontal chart now zooms inside a fixed frame. Portrait reserves space for the busiest frame while allowing dates with no remaining dots to collapse.
+
+Before the fix, switching between five dates changed the desktop card height by 246 pixels. The focused Halaqa run passed 19 cases with one phone-only case skipped on desktop. Synthetic evidence in `.artifacts/verification/dawn-height-1214-b` covers both languages on desktop, 320px portrait and 800 × 360 landscape. A separate 1520 × 918 Arabic check measured no movement in the legend, posters or scroll position over 705 frames. Physical devices and Railway remain unverified.
+
+Bun 1.4.5 passed `bun run verify` in the shared checkout with 216 tests passed and 20 skipped. Concurrent poster work is excluded from this commit.
