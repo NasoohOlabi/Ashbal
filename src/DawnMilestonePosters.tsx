@@ -1,38 +1,53 @@
 import { Button } from '@base-ui/react/button'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
+import { Tabs } from '@base-ui/react/tabs'
 import { Download, Pause, Play } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { dawnCalloutArt, type DawnArtwork } from './dawnCalloutArt'
 import { LanternArc } from './LanternArc'
+import { useDawnPeriod } from './queryState'
 import type { Language } from './useLanguage'
 import './dawn-milestone-posters.css'
 
-const responseSchema = z.strictObject({
+const studentSchema = z.strictObject({ name: z.string(), days: z.int().positive() })
+const periodSchema = z.strictObject({
   dates: z.array(z.iso.date()),
-  students: z.array(
-    z.strictObject({
-      name: z.string(),
-      days: z.union([z.literal(8), z.literal(9), z.literal(10)]),
-    }),
-  ),
+  students: z.array(studentSchema),
 })
+const legacyResponseSchema = periodSchema.extend({
+  students: z.array(studentSchema.extend({ days: z.literal([8, 9, 10]) })),
+})
+const periodResponseSchema = z.strictObject({
+  all: periodSchema,
+  periods: z.array(periodSchema),
+})
+const responseSchema = z.union([periodResponseSchema, legacyResponseSchema])
 type Data = z.infer<typeof responseSchema>
-const tiers = [
-  { days: 10, artwork: 'tower' },
-  { days: 9, artwork: 'arch' },
-  { days: 8, artwork: 'gate' },
-] satisfies { days: Data['students'][number]['days']; artwork: DawnArtwork }[]
-const totalMornings = 10
+const tiers = ['tower', 'arch', 'gate'] satisfies DawnArtwork[]
+const morningsPerPeriod = 10
+const numberFormats = {
+  en: new Intl.NumberFormat('en'),
+  ar: new Intl.NumberFormat('ar-SY-u-nu-arab'),
+}
 const copy = {
   en: {
     title: 'Dawn milestone posters',
     description: 'Attendance and commitment levels',
+    period: 'Milestone poster period',
+    all: (days: string, count: number) => `All (${days} ${count === 1 ? 'day' : 'days'})`,
+    range: (start: string, end: string) => `Days ${start}–${end}`,
+    live: 'Period in progress',
     pause: 'Pause lantern animation',
     resume: 'Resume lantern animation',
   },
   ar: {
     title: 'لوحات إنجاز رجال الفجر',
     description: 'مستويات الحضور والالتزام',
+    period: 'فترة لوحات الإنجاز',
+    all: (days: string) => `الكل (${days} يومًا)`,
+    range: (start: string, end: string) => `الأيام ${start}–${end}`,
+    live: 'فترة جارية',
     pause: 'إيقاف حركة الفوانيس',
     resume: 'استئناف حركة الفوانيس',
   },
@@ -59,7 +74,7 @@ function PosterDownload({
   heading,
   count,
 }: {
-  days: Data['students'][number]['days']
+  days: number
   artwork: DawnArtwork
   names: string[]
   dates: string
@@ -127,13 +142,17 @@ function PosterDownload({
 
 function HonorRollCard({
   days,
+  totalMornings,
   artwork,
   names,
   dates,
   language,
   adminUserId,
   paused,
-}: (typeof tiers)[number] & {
+}: {
+  days: number
+  totalMornings: number
+  artwork: DawnArtwork
   names: string[]
   dates: string
   language: Language
@@ -141,17 +160,17 @@ function HonorRollCard({
   paused: boolean
 }) {
   const ar = language === 'ar'
-  const number = new Intl.NumberFormat(ar ? 'ar-SY-u-nu-arab' : 'en')
+  const number = numberFormats[language]
   const heading = ar
     ? `حضور ${number.format(days)} من ${number.format(totalMornings)}`
-    : `${days} of ${totalMornings} mornings`
+    : `${days} of ${totalMornings} ${totalMornings === 1 ? 'morning' : 'mornings'}`
   const count = ar
     ? `عدد الطلاب ${number.format(names.length)}`
     : `${names.length} ${names.length === 1 ? 'student' : 'students'}`
   const { title, message } = dawnCalloutArt[artwork][language]
 
   return (
-    <article className="dawn-poster" data-dawn-milestone={days}>
+    <article className="dawn-poster" data-dawn-milestone={days} data-dawn-artwork={artwork}>
       <header className="dawn-poster-heading">
         <div className="dawn-poster-actions">
           <span dir="ltr" className="dawn-poster-score">{`${days}/${totalMornings}`}</span>
@@ -198,6 +217,7 @@ export function DawnMilestonePosters({
 }) {
   const [data, setData] = useState<Data>()
   const [paused, setPaused] = useState(false)
+  const [requestedPeriod, setPeriod] = useDawnPeriod()
 
   useEffect(() => {
     let request: AbortController | undefined
@@ -206,7 +226,7 @@ export function DawnMilestonePosters({
       const controller = new AbortController()
       request = controller
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])
-      void fetch('/api/public/dawn-milestones', { credentials: 'omit', signal })
+      void fetch('/api/public/dawn-milestones?periods=1', { credentials: 'omit', signal })
         .then(async (response) => {
           if (!response.ok) throw new Error('Milestones unavailable')
           const result = responseSchema.parse(await response.json())
@@ -227,16 +247,13 @@ export function DawnMilestonePosters({
     }
   }, [])
 
-  const groups = useMemo(
-    () =>
-      tiers.map((tier) => ({
-        ...tier,
-        names: (data?.students ?? [])
-          .filter(({ days }) => days === tier.days)
-          .map(({ name }) => name),
-      })),
-    [data],
-  )
+  const periods =
+    data && 'periods' in data && data.periods.length > 0 ? [data.all, ...data.periods] : []
+  const selectedPeriod =
+    requestedPeriod >= 0 && requestedPeriod < periods.length ? requestedPeriod : 1
+  const period = periods.at(selectedPeriod)
+  const active = period ?? (data && 'dates' in data ? data : undefined)
+  const totalMornings = period?.dates.length || morningsPerPeriod
   const ar = language === 'ar'
   const labels = copy[language]
   const motionLabel = paused ? labels.resume : labels.pause
@@ -245,9 +262,26 @@ export function DawnMilestonePosters({
     dateStyle: 'medium',
     timeZone: 'UTC',
   })
-  const first = data?.dates[0]
-  const last = data?.dates.at(-1)
+  const first = active?.dates[0]
+  const last = active?.dates.at(-1)
   const dates = first && last ? dateFormat.formatRange(new Date(first), new Date(last)) : ''
+  const number = numberFormats[language]
+  const cards = (
+    <div className="dawn-poster-grid">
+      {tiers.slice(0, totalMornings).map((artwork, index) => {
+        const days = totalMornings - index
+        const names = (active?.students ?? [])
+          .filter((student) => student.days === days)
+          .map(({ name }) => name)
+        return (
+          <HonorRollCard
+            key={artwork}
+            {...{ days, totalMornings, artwork, names, dates, language, adminUserId, paused }}
+          />
+        )
+      })}
+    </div>
+  )
 
   return (
     <section
@@ -257,39 +291,84 @@ export function DawnMilestonePosters({
       data-dawn-milestone-posters
       data-dawn-motion={paused ? 'paused' : 'playing'}
     >
-      <header className="dawn-posters-header">
-        <div>
-          <h2 id="dawn-milestone-posters-title">
-            <bdi>{labels.title}</bdi>
-          </h2>
-          <p className="dawn-posters-meta">
-            {dates && <bdi>{dates}</bdi>}
-            <bdi>{labels.description}</bdi>
-          </p>
-        </div>
-        <Button
-          type="button"
-          className="home-callout-motion dawn-posters-motion"
-          title={motionLabel}
-          aria-label={motionLabel}
-          onClick={() => setPaused((current) => !current)}
+      <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
+        <Tabs.Root
+          value={selectedPeriod}
+          onValueChange={(value) => {
+            if (typeof value === 'number') setPeriod(value)
+          }}
         >
-          <MotionIcon
-            size={20}
-            aria-hidden="true"
-            className={paused ? 'dawn-poster-play-icon' : undefined}
-          />
-        </Button>
-      </header>
-      <div className="dawn-poster-grid">
-        {groups.map((group) => (
-          <HonorRollCard
-            key={group.days}
-            {...group}
-            {...{ dates, language, adminUserId, paused }}
-          />
-        ))}
-      </div>
+          <header className="dawn-posters-header">
+            <div className="dawn-posters-heading">
+              <h2 id="dawn-milestone-posters-title">
+                <bdi>{labels.title}</bdi>
+              </h2>
+              <p className="dawn-posters-meta">
+                {dates && <bdi>{dates}</bdi>}
+                <bdi>{labels.description}</bdi>
+              </p>
+            </div>
+            {periods.length > 0 && (
+              <Tabs.List
+                className="dawn-posters-periods"
+                aria-label={labels.period}
+                dir={ar ? 'rtl' : 'ltr'}
+                activateOnFocus
+              >
+                {periods.map(({ dates: periodDates }, index) => {
+                  const live = index > 0 && periodDates.length < morningsPerPeriod
+                  const end = index * morningsPerPeriod
+                  return (
+                    <Tabs.Tab
+                      key={index}
+                      value={index}
+                      className="dawn-posters-period"
+                      data-dawn-period={index}
+                      aria-description={live ? labels.live : undefined}
+                    >
+                      {live && (
+                        <span
+                          className="dawn-period-live"
+                          data-dawn-period-live
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>
+                        {index === 0
+                          ? labels.all(number.format(periodDates.length), periodDates.length)
+                          : labels.range(
+                              number.format(end - morningsPerPeriod + 1),
+                              number.format(end),
+                            )}
+                      </span>
+                    </Tabs.Tab>
+                  )
+                })}
+              </Tabs.List>
+            )}
+            <Button
+              type="button"
+              className="home-callout-motion dawn-posters-motion"
+              title={motionLabel}
+              aria-label={motionLabel}
+              onClick={() => setPaused((current) => !current)}
+            >
+              <MotionIcon
+                size={20}
+                aria-hidden="true"
+                className={paused ? 'dawn-poster-play-icon' : undefined}
+              />
+            </Button>
+          </header>
+          {periods.length > 0
+            ? periods.map((_, index) => (
+                <Tabs.Panel key={index} value={index} keepMounted>
+                  {index === selectedPeriod && cards}
+                </Tabs.Panel>
+              ))
+            : cards}
+        </Tabs.Root>
+      </DirectionProvider>
     </section>
   )
 }

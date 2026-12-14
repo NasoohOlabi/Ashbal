@@ -644,13 +644,33 @@ parity(
       const publicMilestones = await fetch(publicMilestonesUrl)
       expect(publicMilestones.status).toBe(200)
       expect(publicMilestones.headers.get('cache-control')).toBe('no-store')
-      expect(await publicMilestones.json()).toEqual({
+      const firstMilestones = {
         dates: milestoneDates,
         students: [
           { name: 'Ziad earlier', days: 10 },
           { name: 'Adil later', days: 10 },
         ],
+      }
+      expect(await publicMilestones.json()).toEqual(firstMilestones)
+      const publicPeriods = await fetch(`${publicMilestonesUrl}?periods=1`)
+      expect(publicPeriods.status).toBe(200)
+      expect(publicPeriods.headers.get('cache-control')).toBe('no-store')
+      expect(await publicPeriods.json()).toEqual({
+        all: {
+          dates: [...milestoneDates, date, ...latestDates],
+          students: [{ name: 'Adil later', days: 16 }],
+        },
+        periods: [
+          firstMilestones,
+          { dates: [date, ...latestDates], students: [{ name: 'Adil later', days: 6 }] },
+        ],
       })
+      const otherMilestones = await fetch(`${publicMilestonesUrl}?periods=1&studentId=${studentId}`)
+      expect(otherMilestones.status).toBe(200)
+      expect(await otherMilestones.json()).toEqual(firstMilestones)
+      const adminMilestones = await fetch(dawnMilestones, { headers: admin })
+      expect(adminMilestones.status).toBe(200)
+      expect(await adminMilestones.json()).toEqual(firstMilestones)
       expect((await fetch(publicMilestonesUrl, { method: 'POST' })).status).toBe(405)
 
       await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [journeyStudents])

@@ -21,12 +21,21 @@ const students = groups.flatMap(({ days, count }) =>
   Array.from({ length: count }, (_, index) => ({ name: studentName(days, index + 1), days })),
 )
 
+const second = {
+  dates: Array.from({ length: 7 }, (_, index) => `2026-11-${index + 11}`),
+  students: [7, 6, 5].map((days, index) => ({ name: studentName(10, index + 1), days })),
+}
+const all = {
+  dates: [...dates, ...second.dates],
+  students: second.students.map(({ name, days }) => ({ name, days: days + 10 })),
+}
+
 async function mockMilestones(page: Page) {
   let requests = 0
-  await page.route('**/api/public/dawn-milestones', async (route) => {
+  await page.route('**/api/public/dawn-milestones?periods=1', async (route) => {
     requests++
     expect(await route.request().headerValue('x-user-id')).toBeNull()
-    await route.fulfill({ json: { dates, students } })
+    await route.fulfill({ json: { all, periods: [{ dates, students }, second] } })
   })
   return () => requests
 }
@@ -35,6 +44,61 @@ const posters = (page: Page) => page.locator('[data-dawn-milestone-posters]')
 const downloadButtons = (page: Page) => posters(page).getByRole('button', { name: /^Download / })
 const poster = (page: Page, days: number) =>
   posters(page).locator(`[data-dawn-milestone="${days}"]`)
+
+test('Dawn honor roll switches periods, remembers a selection and exports the selected totals', async ({
+  page,
+}, testInfo) => {
+  await mockSyntheticNotebook(page)
+  const requests = await mockMilestones(page)
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/')
+  const section = posters(page)
+  const tabs = section.getByRole('tab')
+  const scores = section.locator('.dawn-poster-score')
+  await expect(tabs).toHaveText(['All (17 days)', 'Days 1–10', 'Days 11–20'])
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true')
+  await expect(tabs.last().locator('[data-dawn-period-live]')).toHaveCount(1)
+  await section.getByRole('button', { name: 'Pause lantern animation' }).click()
+  await tabs.last().click()
+  await expect(scores).toHaveText(['7/7', '6/7', '5/7'])
+  await expect(section.locator('.dawn-posters-meta')).toContainText(/11.*17.*Nov/)
+  await expect(section.getByRole('listitem')).toHaveText(second.students.map(({ name }) => name))
+  await expect(downloadButtons(page)).toHaveCount(3)
+  await expect(section).toHaveAttribute('data-dawn-motion', 'paused')
+  await expect(page).toHaveURL(/dawnPeriod=2/)
+  for (const language of ['en', 'ar']) {
+    if (language === 'ar') {
+      await page.getByRole('button', { name: 'العربية', exact: true }).click()
+      await expect(tabs.last()).toHaveAccessibleName('الأيام ١١–٢٠')
+    }
+    await expect(tabs.last()).toHaveAttribute('aria-selected', 'true')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await testInfo.attach(`period-switch-${language}`, {
+      body: await section.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+  }
+  await tabs.first().press('Enter')
+  await expect(scores).toHaveText(['17/17', '16/17', '15/17'])
+  await expect(section.getByRole('listitem')).toHaveText(all.students.map(({ name }) => name))
+  await expect(poster(page, 15).locator('[data-dawn-lamp="lit"]')).toHaveCount(15)
+  await expect(poster(page, 15).locator('[data-dawn-lamp="off"]')).toHaveCount(2)
+  await expect(page).toHaveURL(/dawnPeriod=all/)
+  expect(requests()).toBe(1)
+  await page.reload()
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    poster(page, 17)
+      .getByRole('button', { name: /تنزيل.*١٧.*١٧/ })
+      .click(),
+  ])
+  expect(download.suggestedFilename()).toContain('17')
+  await tabs.nth(1).click()
+  await expect(scores).toHaveText(['10/10', '9/10', '8/10'])
+  await expect(page).not.toHaveURL(/dawnPeriod/)
+  await expect(poster(page, 10).getByRole('listitem')).toHaveCount(40)
+})
 
 test('admin downloads the combined milestone PNGs and sign out keeps the names visible', async ({
   page,
@@ -233,7 +297,7 @@ test('guests see all names in the RTL honor roll with the matching lantern strea
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(steady).toHaveCSS('animation-name', 'none')
 
-  await page.route('**/api/public/dawn-milestones', (route) =>
+  await page.route('**/api/public/dawn-milestones?periods=1', (route) =>
     route.fulfill({ json: { dates, students: students.filter(({ days }) => days === 10) } }),
   )
   await page.reload()
@@ -275,9 +339,13 @@ test(
     await expect(downloadButtons(page)).toHaveCount(0)
     await expect(poster(page, 10).getByText(studentName(10), { exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
+    await posters(page).getByRole('tab', { name: 'Days 11–20' }).click()
+    await expect(poster(page, 7).getByRole('listitem')).toHaveText(studentName(10))
+    await expect(downloadButtons(page)).toHaveCount(0)
     const beforeReconnect = requests()
     await reconnect(page)
     await expect(downloadButtons(page)).toHaveCount(3)
     await expect.poll(requests).toBeGreaterThan(beforeReconnect)
+    await expect(poster(page, 7).getByRole('listitem')).toHaveText(studentName(10))
   },
 )

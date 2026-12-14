@@ -77,13 +77,16 @@ export function LanternArc({
   tier,
   paused,
 }: {
-  litCount: 8 | 9 | 10
-  total: 10
+  litCount: number
+  total: number
   tier: DawnArtwork
   paused: boolean
 }) {
   const id = useId()
   const missed = total - litCount
+  // Keep the decorative arc readable for long seasons. The card still shows the exact score.
+  const lampCount = Math.min(total, 30)
+  const lampScale = Math.min(1, 10 / lampCount)
 
   return (
     <svg className="dawn-lantern-arc" aria-hidden="true" focusable="false">
@@ -124,16 +127,18 @@ export function LanternArc({
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      {Array.from({ length: total }, (_, index) => {
-        const progress = index / (total - 1)
+      {Array.from({ length: lampCount }, (_, index) => {
+        const progress = lampCount === 1 ? 0.5 : index / (lampCount - 1)
         const x = ((330 - 300 * progress) / 360) * 100
         const y = ((34 + 38 * (2 * progress - 1) ** 2) / 128) * 100
-        const off = (missed > 0 && index === total - 1) || (missed === 2 && index === 0)
+        const off = (missed > 0 && index === lampCount - 1) || (missed === 2 && index === 0)
         return (
           <g
             key={index}
             data-dawn-lamp={off ? 'off' : 'lit'}
-            style={{ transform: `translate(${x.toFixed(2)}%, ${y.toFixed(2)}%)` }}
+            style={{
+              transform: `translate(${x.toFixed(2)}%, ${y.toFixed(2)}%) scale(${lampScale})`,
+            }}
           >
             {off ? (
               <WeakLanternLight paused={paused} haloFill={`url(#${id}-halo)`} />

@@ -498,11 +498,31 @@ for (const language of ['en', 'ar'] as const) {
           days,
         })),
       )
-      await page.route('**/api/public/dawn-milestones', (route) =>
-        route.fulfill({ json: { dates, students } }),
+      const recent = {
+        dates: Array.from({ length: 7 }, (_, index) => `2026-11-${index + 11}`),
+        students: [{ name: students[0].name, days: 7 }],
+      }
+      const all = {
+        dates: [...dates, ...recent.dates],
+        students: [{ name: students[0].name, days: 17 }],
+      }
+      await page.route('**/api/public/dawn-milestones?periods=1', (route) =>
+        route.fulfill({ json: { all, periods: [{ dates, students }, recent] } }),
       )
       await page.goto('/')
       const posters = page.locator('[data-dawn-milestone-posters]')
+      const tabs = posters.getByRole('tab')
+      await expect(tabs).toHaveCount(3)
+      await posters
+        .locator('.dawn-posters-header')
+        .evaluate((header) => header.scrollIntoView({ block: 'start' }))
+      for (const tab of await tabs.all()) await touchTarget(tab)
+      await tabs.last().click()
+      await expect(posters.locator('.dawn-poster-score')).toHaveText(['7/7', '6/7', '5/7'])
+      await capture(page, testInfo, `dawn-periods-${language}`)
+      await tabs.first().click()
+      await expect(posters.locator('.dawn-poster-score')).toHaveText(['17/17', '16/17', '15/17'])
+      await tabs.nth(1).click()
       const cards = posters.getByRole('article')
       await expect(cards).toHaveCount(3)
       const towerNames = cards.nth(0).getByRole('listitem')
