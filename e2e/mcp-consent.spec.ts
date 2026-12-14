@@ -1,20 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-
-const template = readFileSync(new URL('../rust-sync/src/mcp_consent.html', import.meta.url), 'utf8')
-
-function consentPage(path: string) {
-  return {
-    contentType: 'text/html; charset=utf-8',
-    headers: {
-      'content-security-policy':
-        "default-src 'none'; script-src 'nonce-synthetic'; style-src 'nonce-synthetic'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-    },
-    body: template
-      .replaceAll('__ASHBAL_CSP_NONCE__', 'synthetic')
-      .replaceAll('__ASHBAL_IS_CONSENT__', String(path === '/mcp/consent')),
-  }
-}
+import { consentPage, verifyAttendanceConsent } from './mcpConsentJourney'
 
 for (const { viewport, hasTouch, size } of [
   { viewport: { width: 320, height: 800 }, hasTouch: true, size: '320px' },
@@ -172,39 +157,17 @@ for (const { viewport, hasTouch, size } of [
         await page.locator(path === '/mcp/consent' ? '#accept' : '#resume').click()
         await expect.poll(() => consentQuery).toBe(query)
         await expect(page).toHaveURL(`${baseURL}/synthetic-finished`)
-        if (path === '/mcp/consent') {
-          const desktop = new URLSearchParams({
-            client_id: 'ashbal-attendance-app',
-            scope: 'identity attendance:courses attendance:checkins attendance:profiles',
-            signed: 'synthetic-signature',
-          })
-          await page.goto(`${baseURL}${path}?${desktop}`)
-          await expect(page.locator('#permissions')).toContainText(
-            language === 'ar' ? 'إجماليات حضورها' : 'aggregate course attendance totals',
-          )
-          await expect(page.locator('#permissions')).toContainText(
-            language === 'ar' ? 'حفظ تسجيلات الحضور الجديدة' : 'Save new check-ins',
-          )
-          await expect(page.locator('#permissions')).toContainText(
-            language === 'ar' ? 'قراءة بيانات الاتصال' : 'Read student contact details',
-          )
-          await expect(page.locator('#permissions')).toContainText(
-            language === 'ar' ? 'بعد تسجيل الخروج من المتصفح' : 'after you sign out of the browser',
-          )
-          expect(
-            await page.evaluate(() => document.documentElement.scrollWidth),
-          ).toBeLessThanOrEqual(viewport.width)
-          if (viewport.height === 360) {
-            await testInfo.attach(`desktop-checkin-consent-${language}`, {
-              body: await page.screenshot({ scale: 'css' }),
-              contentType: 'image/png',
-            })
-          }
-        }
         await context.close()
       })
     }
   }
+}
+
+for (const language of ['en', 'ar'] as const) {
+  test(`Masjid Attendance consent in ${language}`, async ({ page, isMobile }, info) => {
+    await page.setViewportSize({ width: isMobile ? 320 : 1440, height: 800 })
+    await verifyAttendanceConsent(page, info, language)
+  })
 }
 
 test('MCP declines the original request after switching to a saved account', async ({ page }) => {
@@ -246,15 +209,18 @@ test('MCP declines the original request after switching to a saved account', asy
   })
 
   await page.goto(consent)
-  await expect(page.getByText(`Signed in as: ${first.name}`, { exact: true })).toBeVisible()
-  await expect(page.getByText(/sensitive student details.*Changes may be permanent/)).toBeVisible()
+  await expect(page.locator('#current')).toContainText(first.name)
+  const permissions = page.locator('#permissions').getByRole('listitem')
+  await expect(permissions.filter({ hasText: 'sensitive student details' })).toBeVisible()
+  await expect(permissions.filter({ hasText: 'Changes may be permanent' })).toBeVisible()
+  await expect(page.locator('#persistence')).toBeHidden()
   const switchAccount = page.getByRole('combobox', { name: 'Switch account' })
   await expect(switchAccount.getByRole('option')).toHaveText(
     `${second.name} · ${second.identifier}`,
   )
   await switchAccount.selectOption(second.userId)
   await page.getByRole('button', { name: 'Use selected account' }).click()
-  await expect(page.getByText(`Signed in as: ${second.name}`, { exact: true })).toBeVisible()
+  await expect(page.locator('#current')).toContainText(second.name)
   await expect(switchAccount.getByRole('option')).toHaveText(`${first.name} · ${first.identifier}`)
   await expect(page).toHaveURL(consent)
   await page.getByRole('button', { name: 'Decline', exact: true }).click()

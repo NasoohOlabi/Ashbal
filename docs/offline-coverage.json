@@ -89,6 +89,8 @@
     "benchmark": ["fresh-sign-in"],
     "cases": [
       "attendance-oauth.spec.ts :: the desktop app can sign in through browser consent and fetch only Ashbal identity",
+      "mcp-consent.spec.ts :: Masjid Attendance consent in en",
+      "mcp-consent.spec.ts :: Masjid Attendance consent in ar",
       "mcp-consent.spec.ts :: MCP setup handoff at /mcp/login 320px en",
       "mcp-consent.spec.ts :: MCP setup handoff at /mcp/consent 320px en",
       "mcp-consent.spec.ts :: MCP setup handoff at /mcp/login 320px ar",
