@@ -25,8 +25,8 @@ use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
     auth_telegram, catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization,
     notebook_focus, notebook_history, notebook_student, notebook_summary, qr_cards, roster_admin,
-    session_identity, staff_reads, student_flags, student_search, student_trash, student_writes,
-    telegram_conversations, telegram_student, writes::Error,
+    roster_photos, session_identity, staff_reads, student_flags, student_search, student_trash,
+    student_writes, telegram_conversations, telegram_student, writes::Error,
 };
 
 const WRITE_PATHS: &[&str] = &[
@@ -142,6 +142,8 @@ impl Api {
             .route("/api/admin/student-flags", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/student-search", any(handle))
+            .route(roster_photos::READ_PATH, any(handle))
+            .route(roster_photos::WRITE_PATH, any(handle))
             .route("/api/public/dawn-attendance", get(public_dawn_attendance))
             .route(
                 "/api/public/dawn-attendance-trend",
@@ -279,6 +281,8 @@ enum Route {
     AdminStudentFlags,
     StudentAttendance,
     StudentSearch,
+    RosterPhotos,
+    AdminRosterPhotos,
     Admin,
     StudentTrash,
     Write,
@@ -351,6 +355,8 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/admin/student-flags" => Route::AdminStudentFlags,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/student-search" => Route::StudentSearch,
+            roster_photos::READ_PATH => Route::RosterPhotos,
+            roster_photos::WRITE_PATH => Route::AdminRosterPhotos,
             "/api/admin" => Route::Admin,
             student_trash::PATH => Route::StudentTrash,
             path if WRITE_PATHS.contains(&path) || admin_accounts::PATHS.contains(&path) => {
@@ -359,7 +365,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             _ => return error(StatusCode::NOT_FOUND, "Not found"),
         };
         let allowed_method = match route {
-            Route::Write => *method == Method::POST,
+            Route::Write | Route::AdminRosterPhotos => *method == Method::POST,
             Route::StudentSearch | Route::StudentTrash => {
                 matches!(*method, Method::GET | Method::POST)
             }
@@ -710,6 +716,7 @@ async fn authorized(
             | Route::Admin
             | Route::StudentAttendance
             | Route::Groups
+            | Route::RosterPhotos
     ) || (matches!(route, Route::StudentSearch | Route::StudentTrash)
         && parts.method == Method::GET);
     let base = headers
@@ -869,6 +876,13 @@ async fn authorized(
                 let bytes = bounded_body(body, 16_384).await?;
                 student_search::write(&tx, &grant, &subject, &bytes).await?
             }
+        }
+        Route::RosterPhotos if grant.all_students() && grant.can_read() => {
+            roster_photos::read(&tx, &parts.uri, grant.is_admin()).await?
+        }
+        Route::AdminRosterPhotos if grant.is_admin() && grant.can_read() && grant.can_write() => {
+            let bytes = bounded_body(body, roster_photos::MAX_BODY_LENGTH).await?;
+            roster_photos::write(&tx, &bytes).await?
         }
         Route::AdminDawnJourney if grant.is_admin() && grant.can_read() => {
             use crate::public_attendance::AdminJourney;

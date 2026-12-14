@@ -9,12 +9,7 @@ import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { InvitationProfileForm } from './InvitationProfile'
 import { ProfilePhotoEditor } from './ProfilePhotoEditor'
-
-async function decodeFile(file: File) {
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)
-    throw new Error('Invalid photo file')
-  return createImageBitmap(file)
-}
+import { decodeProfilePhotoFile } from './profilePhoto'
 
 async function decodeCurrentPhoto(url: string, signal: AbortSignal) {
   const image = new Image()
@@ -78,7 +73,7 @@ export function ProfileSettings({
       const bitmap =
         typeof source === 'string'
           ? await decodeCurrentPhoto(source, request.signal)
-          : await decodeFile(source)
+          : await decodeProfilePhotoFile(source)
       if (request.signal.aborted) {
         bitmap.close()
         return

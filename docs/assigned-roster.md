@@ -1,5 +1,13 @@
 # Assigned roster
 
+## Profile photos
+
+As an administrator, open **Students → Student information** or **Settings → Teachers → a teacher**. Select the camera button **Profile photo**. Take a photo on a supported device or choose a PNG, JPEG or WebP up to 8 MB. Drag or use the arrow keys to position the crop, adjust Zoom and choose **Save photo**. Choosing a new picture replaces the old one. To clear it, choose **Remove photo** and save. Cancelling leaves the saved picture unchanged.
+
+Only saved pictures appear beside names. Staff can see student photos online. Only administrators can see teacher directory photos and change roster photos. These pictures are separate from sign-in account photos and stay out of offline notebooks and the student portal.
+
+## Contact details and assignments
+
 On **Add student** or **Edit student**, expand **Additional phone numbers** to enter a personal number, a father's number, a mother's number or one other number. Use **Phone label** to name the other number, for example **Home** or **Sister**. All four numbers and the label are optional. Collapsing the section keeps the draft. Clear the other number and save to remove its label too.
 
 Staff can call saved numbers from **Student information**. Teachers can also edit them there offline on a prepared device. The existing WhatsApp number remains the contact used for search, roster exports and WhatsApp. Additional numbers do not grant sign-in access or appear in the Student portal.

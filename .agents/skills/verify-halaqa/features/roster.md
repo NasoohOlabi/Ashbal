@@ -2,6 +2,8 @@
 
 ## Sub-features
 
+Open **Student information** as an administrator. Verify a missing picture reserves no space. Choose **Profile photo**, upload a synthetic image, check the crop and retry a failed save. Reload, check the student list, then cancel and confirm removal separately. Check the camera input on **Settings → Teachers → Edit teacher**, including preservation of an unsaved name. Teachers see the saved student picture without the edit action. Run the roster photo cases in `e2e/roster-crud.spec.ts` and `e2e/mobile-landscape.spec.ts` in English and Arabic. Check the desktop, 320px and 800 × 360 screenshots. A simulated file selection verifies the camera request only.
+
 In **Add student**, expand **Additional phone numbers**. Fill personal, father, mother and other numbers with a custom label. Collapse, save and reopen the record. Change one number, clear Other and verify its label clears while WhatsApp and the other numbers remain. Check English and Arabic on desktop, 320px and 800 × 360 in `e2e/roster-crud.spec.ts` and `e2e/mobile-landscape.spec.ts`. In `e2e/offline-attendance.spec.ts`, check the teacher saves a labelled phone offline, reopens it after reload, and syncs it through a conflict on unrelated fields.
 
 Administrators manage assignments in Settings. Teachers open their assigned roster by default and can widen **Student scope**.

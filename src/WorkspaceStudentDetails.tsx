@@ -31,6 +31,8 @@ import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
 import { StudentCourseMemberships } from './StudentCourseMemberships'
 import { StudentFlags } from './StudentFlags'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
+import { RosterPhotoAction, RosterPortrait } from './RosterPhoto'
+import { isRosterPhotoId, useRosterPhoto } from './rosterPhotos'
 import {
   teacherStudentUpdateSchema,
   type Course,
@@ -54,6 +56,8 @@ export function StudentDetails({
   date,
   administrator,
   flagsUserId,
+  photoUserId,
+  canEditPhoto,
   attendanceStatus,
   canMarkAttendance,
   attendanceDisabled,
@@ -80,6 +84,8 @@ export function StudentDetails({
   date: string
   administrator: boolean
   flagsUserId?: string
+  photoUserId?: string
+  canEditPhoto: boolean
   attendanceStatus: Status | null
   canMarkAttendance: boolean
   attendanceDisabled: boolean
@@ -92,7 +98,13 @@ export function StudentDetails({
   const [tags, setTags] = useState('')
   const [addingNote, setAddingNote] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [flagsRefresh, setFlagsRefresh] = useState(0)
+  const [profileRefresh, setProfileRefresh] = useState(0)
+  const photo = useRosterPhoto(
+    'student',
+    student?.studentId,
+    administrator || !student?.deleted ? photoUserId : undefined,
+    profileRefresh,
+  )
   if (!student)
     return (
       <section className="panel">
@@ -171,7 +183,7 @@ export function StudentDetails({
                   title={t('Refresh')}
                   disabled={busy}
                   onClick={() => {
-                    setFlagsRefresh((current) => current + 1)
+                    setProfileRefresh((current) => current + 1)
                     void refresh()
                   }}
                 >
@@ -199,6 +211,19 @@ export function StudentDetails({
         )}
         <div className="student-detail-profile">
           <div className="student-detail-top">
+            {canEditPhoto && photoUserId && isRosterPhotoId(student.studentId) ? (
+              <RosterPhotoAction
+                key={student.studentId}
+                userId={photoUserId}
+                kind="student"
+                id={student.studentId}
+                name={studentDisplayName(student)}
+                ar={ar}
+                photo={photo}
+              />
+            ) : (
+              <RosterPortrait image={photo.image} />
+            )}
             <strong className="student-detail-name">
               <bdi>{studentDisplayName(student)}</bdi>
             </strong>
@@ -261,7 +286,7 @@ export function StudentDetails({
       <div className="student-details-sections">
         {flagsUserId && (
           <StudentFlags
-            key={`${flagsUserId}:${student.studentId}:${flagsRefresh}`}
+            key={`${flagsUserId}:${student.studentId}:${profileRefresh}`}
             studentId={student.studentId}
             userId={flagsUserId}
             ar={ar}

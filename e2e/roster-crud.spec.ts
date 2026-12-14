@@ -3,6 +3,8 @@ import { z } from 'zod'
 import type { RosterGroup } from '../src/rosterGroupCatalog'
 import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyStudentContacts } from './studentContactJourney'
+import { verifyRosterPhotos } from './rosterPhotoJourney'
+import { stripedProfilePhoto } from './profilePhotoFixture'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const groupId = '40000000-0000-4000-8000-000000000018'
@@ -17,6 +19,8 @@ const teacherEdit = idSchema.extend({
 })
 
 for (const language of ['en', 'ar'] as const) {
+  test(`roster photos in ${language}`, async ({ page }, info) =>
+    verifyRosterPhotos(page, info, language))
   test(`additional student phones on create and edit (${language})`, async ({ page }, testInfo) => {
     if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
     await verifyStudentContacts(page, testInfo, language)
@@ -29,6 +33,17 @@ for (const language of ['en', 'ar'] as const) {
     await verifyStudentTrash(page, testInfo, language)
   })
 }
+
+test('teachers can view student photos without editing them', async ({ page }) => {
+  const { students } = await mockSyntheticNotebook(page, { role: 'teacher' })
+  const photo = await stripedProfilePhoto(page)
+  await page.route('**/api/roster-photos?*', (route) =>
+    route.fulfill({ json: { image: 'data:image/png;base64,' + photo.buffer.toString('base64') } }),
+  )
+  await page.goto(`/?page=app&view=student&student=${students[0].studentId}&course=${courseId}`)
+  await expect(page.locator('.student-details-overview img')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Profile photo', exact: true })).toHaveCount(0)
+})
 
 test('teacher contact profile can be created, edited and removed from Settings', async ({
   page,

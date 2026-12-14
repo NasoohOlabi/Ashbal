@@ -66,7 +66,7 @@ export function ProfilePhotoEditor({
             <Dialog.Title className="profile-photo-editor-title">{title}</Dialog.Title>
             {photo && (
               <DirectionProvider direction={direction}>
-                <PhotoCrop
+                <ProfilePhotoCrop
                   key={photo.id}
                   photo={photo.bitmap}
                   ar={ar}
@@ -82,16 +82,20 @@ export function ProfilePhotoEditor({
   )
 }
 
-function PhotoCrop({
+export function ProfilePhotoCrop({
   photo,
   ar,
   preview,
   onApply,
+  applyLabel,
+  disabled = false,
 }: {
   photo: ImageBitmap
   ar: boolean
   preview: RefObject<HTMLCanvasElement | null>
   onApply: (image: string) => void
+  applyLabel?: string
+  disabled?: boolean
 }) {
   const [crop, setCrop] = useState<Crop>({ zoom: minimumZoom, x: 0, y: 0 })
   const [error, setError] = useState(false)
@@ -130,6 +134,8 @@ function PhotoCrop({
   }
 
   function apply() {
+    if (disabled) return
+    setError(false)
     try {
       const canvas = preview.current
       const image = canvas?.getContext('2d') && canvas.toDataURL('image/jpeg', 0.8)
@@ -153,22 +159,23 @@ function PhotoCrop({
         role="img"
         aria-label={ar ? 'معاينة الصورة' : 'Photo preview'}
         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-        tabIndex={0}
+        tabIndex={disabled ? -1 : 0}
         onKeyDown={(event) => {
+          if (disabled) return
           const offset = arrowOffsets.get(event.key)
           if (!offset) return
           event.preventDefault()
           move(offset.x / 32, offset.y / 32)
         }}
         onPointerDown={(event) => {
-          if (event.button !== 0 || drag.current) return
+          if (disabled || event.button !== 0 || drag.current) return
           event.currentTarget.focus({ preventScroll: true })
           event.currentTarget.setPointerCapture(event.pointerId)
           drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
         }}
         onPointerMove={(event) => {
           const last = drag.current
-          if (!last || last.pointerId !== event.pointerId) return
+          if (disabled || !last || last.pointerId !== event.pointerId) return
           const size = event.currentTarget.getBoundingClientRect().width
           move((event.clientX - last.x) / size, (event.clientY - last.y) / size)
           drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
@@ -183,7 +190,14 @@ function PhotoCrop({
             ? 'اسحب الصورة أو استخدم مفاتيح الأسهم لتحريكها. كبّرها لزيادة مساحة الحركة.'
             : 'Drag the photo or use the arrow keys to move it. Zoom in to move it further.'}
         </Dialog.Description>
-        <Slider.Root min={minimumZoom} max={400} step={5} value={crop.zoom} onValueChange={zoomTo}>
+        <Slider.Root
+          min={minimumZoom}
+          max={400}
+          step={5}
+          value={crop.zoom}
+          onValueChange={zoomTo}
+          disabled={disabled}
+        >
           <Slider.Label>{ar ? 'التكبير' : 'Zoom'}</Slider.Label>
           <Slider.Control className="profile-photo-zoom-control">
             <Slider.Track className="profile-photo-zoom-track">
@@ -200,9 +214,11 @@ function PhotoCrop({
           </p>
         )}
         <div className="profile-photo-editor-actions">
-          <Dialog.Close className="secondary">{ar ? 'إلغاء' : 'Cancel'}</Dialog.Close>
-          <button type="button" className="primary" onClick={apply}>
-            {ar ? 'تطبيق' : 'Apply'}
+          <Dialog.Close className="secondary" disabled={disabled}>
+            {ar ? 'إلغاء' : 'Cancel'}
+          </Dialog.Close>
+          <button type="button" className="primary" onClick={apply} disabled={disabled}>
+            {applyLabel ?? (ar ? 'تطبيق' : 'Apply')}
           </button>
         </div>
       </div>

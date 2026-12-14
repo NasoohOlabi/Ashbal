@@ -586,8 +586,11 @@ integration(
       for (const target of current.slice(1))
         await target.query('TRUNCATE neon_auth."user", public.teachers, public.courses CASCADE')
       const pointsVisibility = '050-course-points-visibility.sql'
+      const rosterPhotos = '051-roster-photos.sql'
       const migrations = (await readdir('neon'))
-        .filter((name) => name.endsWith('.sql') && name !== pointsVisibility)
+        .filter(
+          (name) => name.endsWith('.sql') && name !== pointsVisibility && name !== rosterPhotos,
+        )
         .sort()
       for (const pool of current) {
         await migrate(pool, 'railway/002-mcp-oauth.sql')
@@ -632,11 +635,24 @@ integration(
       expect(await pointsEnabled(source)).toBe(false)
       run('compare', previousFile, urls[0], false)
 
-      const currentFile = resolve(directory, 'v27.json')
+      const beforePhotos = resolve(directory, 'v27.json')
+      run('export', beforePhotos, urls[0])
+      await source.query('ALTER TABLE students ADD COLUMN roster_photo text')
+      run('export', resolve(directory, 'partial-photos.json'), urls[0], false)
+      await source.query('ALTER TABLE students DROP COLUMN roster_photo')
+      for (const pool of current) await migrate(pool, `neon/${rosterPhotos}`)
+      run('compare', beforePhotos, urls[0])
+      const photo =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+      await source.query('UPDATE teachers SET roster_photo = $1 WHERE id = $2', [photo, teacher])
+      run('compare', beforePhotos, urls[0], false)
+      await source.query('UPDATE students SET roster_photo = $1 WHERE id = $2', [photo, student])
+      await migrate(source, `neon/${rosterPhotos}`)
+      const currentFile = resolve(directory, 'v28.json')
       run('export', currentFile, urls[0])
       const currentBackup = z
         .object({
-          version: z.literal(27),
+          version: z.literal(28),
           tables: z.array(
             z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
           ),
@@ -666,6 +682,14 @@ integration(
       ).toContainEqual(expect.objectContaining({ providerId: 'credential', password: null }))
       run('import', currentFile, urls[1])
       run('compare', currentFile, urls[1])
+      expect(
+        (await targets[0].query('SELECT roster_photo FROM students WHERE id = $1', [student]))
+          .rows[0].roster_photo,
+      ).toBe(photo)
+      expect(
+        (await targets[0].query('SELECT roster_photo FROM teachers WHERE id = $1', [teacher]))
+          .rows[0].roster_photo,
+      ).toBe(photo)
       expect(await pointsEnabled(targets[0])).toBe(false)
       expect(
         (

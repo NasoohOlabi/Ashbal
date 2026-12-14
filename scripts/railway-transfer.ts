@@ -114,8 +114,9 @@ function columnsFor(
       ...(version >= 23 ? ['roster_provisioned'] : []),
       ...(version >= 25 ? ['roster_sign_in_phone'] : []),
     ]
+  const photoColumns = version >= 28 ? ['roster_photo'] : []
   if (table.name === 'public.teachers' && version >= 23)
-    return [...table.columns, 'phone', 'email', 'notes', 'archived_at']
+    return [...table.columns, 'phone', 'email', 'notes', 'archived_at', ...photoColumns]
   if (table.name === 'public.students' && version >= 2)
     return [
       ...table.columns,
@@ -128,6 +129,7 @@ function columnsFor(
       ...(version >= 21 ? ['deleted_at'] : []),
       ...(version >= 22 ? ['group_id'] : []),
       ...(version >= 24 ? contactPhoneColumns : []),
+      ...photoColumns,
     ]
   if (table.name === 'public.courses' && version >= 5)
     return [
@@ -184,6 +186,7 @@ const backupSchema = z.strictObject({
     z.literal(25),
     z.literal(26),
     z.literal(27),
+    z.literal(28),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -413,6 +416,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'requires_enrollment') AS enrollment_mode_column,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'points_enabled' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'true') AS points_visibility,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'points_enabled') AS points_visibility_column,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('teachers','students') AND column_name = 'roster_photo') AS photo_columns,
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('teachers','students') AND column_name = 'roster_photo' AND data_type = 'text' AND is_nullable = 'YES' AND column_default IS NULL) AS photo_fields,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'students' AND ((column_name IN ('whatsapp', 'location') AND data_type = 'text' AND is_nullable = 'YES') OR (column_name = 'birth_year' AND data_type = 'integer' AND is_nullable = 'YES'))) AS profile,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'students' AND column_name IN ('whatsapp', 'location', 'birth_year')) AS profile_columns,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'course_enrollments' AND column_name = 'handbook_received' AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'false') AS handbook,
@@ -458,6 +463,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     enrollment_mode_column,
     points_visibility,
     points_visibility_column,
+    photo_columns,
+    photo_fields,
     profile,
     profile_columns,
     handbook,
@@ -502,6 +509,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       enrollment_mode_column: z.number(),
       points_visibility: z.number(),
       points_visibility_column: z.number(),
+      photo_columns: z.number(),
+      photo_fields: z.number(),
       profile: z.number(),
       profile_columns: z.number(),
       handbook: z.number(),
@@ -560,6 +569,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       !(roster.contacts && roster.phones && student_trash_column && invitation_columns))
   )
     throw new Error('Incomplete course points visibility migration')
+  if (photo_columns && (photo_fields !== 2 || !points_visibility))
+    throw new Error('Incomplete roster photo migration')
   if (
     qr_columns !== qr_fields ||
     ![0, qrColumns.length].includes(qr_columns) ||
@@ -594,6 +605,7 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
         z.object({ data_type: z.literal('uuid'), is_nullable: z.literal('YES') }).parse(
           column.rows[0],
         )
+        if (photo_columns) return 28
         return points_visibility ? 27 : 26
       }
       if (roster.contacts) return 24
@@ -886,6 +898,12 @@ async function main() {
         )
         if (hiddenPoints.rowCount)
           throw new Error('Legacy backup cannot represent hidden course points')
+      }
+      if (backup.version < 28 && targetVersion >= 28) {
+        const photos = await db.query(
+          'SELECT 1 FROM students WHERE roster_photo IS NOT NULL UNION ALL SELECT 1 FROM teachers WHERE roster_photo IS NOT NULL LIMIT 1',
+        )
+        if (photos.rowCount) throw new Error('Legacy backup cannot represent roster photos')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {

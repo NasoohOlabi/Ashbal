@@ -142,6 +142,9 @@ export async function mockSyntheticNotebook(
         return route.fulfill({
           json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
         })
+      case '/api/roster-photos':
+        if (!signedIn) return route.fulfill({ status: 401 })
+        return route.fulfill({ json: url.searchParams.has('id') ? { image: null } : { ids: [] } })
       case '/api/admin':
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
       case '/api/admin/student-flags':

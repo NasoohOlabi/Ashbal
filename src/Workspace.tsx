@@ -4,7 +4,7 @@ import { WorkspaceSections } from './WorkspaceSections'
 import { matchesText, studentDisplayName } from './studentSearch'
 import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { projectEvents } from '../shared/ledger'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
@@ -391,6 +391,8 @@ function Notebook({
   const ledger = useStaffReplica()
   const userId = neon.userId
   const access = ledger.snapshotTeacher ?? neon.teacher
+  const photoUserId = access.canRead && !cached && !ledger.offline ? userId : undefined
+  const [rosterPhotoRefresh, setRosterPhotoRefresh] = useState(0)
   const canCacheOffline = Boolean(access?.canRead && access.canWrite)
   const reviewChanges = query.view === 'changes' && canCacheOffline
   const { refresh } = ledger
@@ -1004,7 +1006,10 @@ function Notebook({
               aria-label={t('Refresh')}
               title={t('Refresh')}
               disabled={ledger.busy}
-              onClick={() => void ledger.refresh()}
+              onClick={() => {
+                setRosterPhotoRefresh((current) => current + 1)
+                void ledger.refresh()
+              }}
             >
               <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
             </button>
@@ -1139,6 +1144,8 @@ function Notebook({
               confirmDate(() => void markAttendance(studentId, status))
             }
             administrator={administrator}
+            photoUserId={photoUserId}
+            canEditPhoto={administrator && access.role === 'administrator' && access.canWrite}
             flagsUserId={
               administrator &&
               access.role === 'administrator' &&
@@ -1355,6 +1362,8 @@ function Notebook({
                 attendance={attendance}
                 onOpenStudent={openStudent}
                 userId={userId}
+                photoUserId={query.view === 'notebook' ? photoUserId : undefined}
+                photoRefresh={rosterPhotoRefresh}
                 administrator={administrator}
                 disabled={disabled || ledger.offline}
                 refresh={ledger.refreshAfterWrite}

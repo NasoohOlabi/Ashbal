@@ -68,6 +68,8 @@ import {
   type RosterTeacherView,
 } from './queryState'
 import { TeacherProfiles } from './TeacherProfiles'
+import { RosterPhotoThumbnail } from './RosterPhoto'
+import { useRosterPhotoIndex } from './rosterPhotos'
 
 type Board = z.infer<typeof neonAdminBoardSchema>
 type Account = Board['accounts'][number]
@@ -218,6 +220,15 @@ export function AdminConsole({
       : undefined
   const studentFormOpen = creating || !!editingStudentId
   const showStudentTable = !studentFormOpen
+  const photoUserId = offline || ledger.offline ? undefined : userId
+  const [photoRefresh, setPhotoRefresh] = useState(0)
+  const studentPhotoIds = useRosterPhotoIndex(
+    'student',
+    board && selectedSection === 'students' && !directAccountId && showStudentTable
+      ? photoUserId
+      : undefined,
+    photoRefresh,
+  )
   const studentFromHub = newStudent?.kind === 'roster' && query.settingsSection === 'hub'
   const returnFromNewStudent = () =>
     returnToParent(
@@ -529,6 +540,7 @@ export function AdminConsole({
                   title={t('Refresh')}
                   onClick={() => {
                     cached?.reconnect()
+                    setPhotoRefresh((current) => current + 1)
                     void refresh()
                     if (selectedSection === 'qr-cards') void ledger.refresh()
                   }}
@@ -555,6 +567,9 @@ export function AdminConsole({
                 busy={busy}
                 offline={offline}
                 ar={ar}
+                photoUserId={photoUserId}
+                photoRefresh={photoRefresh}
+                canEditPhoto={canWrite}
                 accountAccess={teacherAccount && renderAccount(teacherAccount, true)}
               />
             )}
@@ -743,7 +758,17 @@ export function AdminConsole({
                         {studentTable.rows.map((student) => (
                           <tr key={student.studentId}>
                             <td dir="auto" data-label={ar ? 'الاسم الأول' : 'First name'}>
-                              {student.firstName}
+                              <span className="roster-photo-name">
+                                {photoUserId && studentPhotoIds?.has(student.studentId) && (
+                                  <RosterPhotoThumbnail
+                                    userId={photoUserId}
+                                    kind="student"
+                                    id={student.studentId}
+                                    refresh={photoRefresh}
+                                  />
+                                )}
+                                <bdi>{student.firstName}</bdi>
+                              </span>
                             </td>
                             <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
                               {withNameQualifier(student.lastName || '—', student.nameQualifier)}
