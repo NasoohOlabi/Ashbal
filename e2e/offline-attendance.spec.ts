@@ -101,11 +101,15 @@ test(
     let networkAvailable = true
     await context.route('**/api/**', async (route) => {
       if (!networkAvailable) return route.abort('internetdisconnected')
-      const path = new URL(route.request().url()).pathname
+      const { pathname: path, searchParams } = new URL(route.request().url())
       if (path === '/api/auth/get-session') return route.fulfill({ json: session })
       if (path === '/api/device-accounts') return route.fulfill({ json: { accounts: [] } })
       expect(route.request().headers()['x-user-id']).toBe(accountId)
       if (path === '/api/me') return route.fulfill({ json: { account: teacher, teacher } })
+      if (path === '/api/roster-photos') {
+        expect(route.request().method()).toBe('GET')
+        return route.fulfill({ json: searchParams.has('id') ? { image: null } : { ids: [] } })
+      }
       if (path === '/api/student-search')
         return route.fulfill({
           json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },

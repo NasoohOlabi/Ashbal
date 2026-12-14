@@ -27,6 +27,8 @@ import { queryHref, setQuery, useQueryState } from './queryState'
 import type { Course, Enrollment, NeonRosterStudent } from '../shared/neon'
 import { attendancePrior, countAttendance, studentGroup } from './workspaceStudentSearch'
 import { Empty } from './WorkspaceEmpty'
+import { RosterPhotoThumbnail } from './RosterPhoto'
+import { useRosterPhotoIndex } from './rosterPhotos'
 
 function RosterStudentStatus({
   active,
@@ -64,6 +66,8 @@ export function RosterView({
   attendance,
   onOpenStudent,
   userId,
+  photoUserId,
+  photoRefresh,
   administrator,
   disabled,
   refresh,
@@ -71,6 +75,8 @@ export function RosterView({
   searchScope: string
   searchReady: boolean
   userId: string
+  photoUserId?: string
+  photoRefresh: number
   administrator: boolean
   disabled: boolean
   refresh: () => Promise<boolean>
@@ -87,6 +93,7 @@ export function RosterView({
   const { t, language } = useLanguage()
   const ar = language === 'ar'
   const query = useQueryState()
+  const photoIds = useRosterPhotoIndex('student', photoUserId, photoRefresh)
   const showStatus = courseSelected || query.rosterStudentStatus === 'all'
   const candidates = useMemo(
     () =>
@@ -350,6 +357,13 @@ export function RosterView({
                       className="roster-student-name"
                       data-label={ar ? 'الاسم الأول' : 'First name'}
                     >
+                      {photoUserId && photoIds?.has(student.studentId) && (
+                        <RosterPhotoThumbnail
+                          userId={photoUserId}
+                          kind="student"
+                          id={student.studentId}
+                        />
+                      )}
                       <button
                         type="button"
                         className="roster-first-name student-name-link"

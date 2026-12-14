@@ -17,6 +17,7 @@ import { verifyCoursePointsVisibility } from './coursePointsVisibilityJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 import { mockDashboardAbsences, sharedAbsenceNames } from './dashboardAbsencesFixture'
 import { verifySettingsHub } from './settingsHubJourney'
+import { verifyRosterPhotos } from './rosterPhotoJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -38,6 +39,9 @@ async function touchTarget(control: Locator, minimum = 44) {
 }
 
 for (const language of ['en', 'ar'] as const) {
+  test(`roster photos in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
+    verifyRosterPhotos(page, info, language),
+  )
   test(
     `administrator Settings and course groups fit Android landscape in ${language}`,
     { tag: '@landscape' },

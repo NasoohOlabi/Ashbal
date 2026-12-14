@@ -5,6 +5,8 @@ import { neonAdminBoardSchema } from '../shared/neon'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { RosterTeacherView } from './queryState'
+import { RosterPhotoAction, RosterPhotoThumbnail, RosterPortrait } from './RosterPhoto'
+import { isRosterPhotoId, useRosterPhoto, useRosterPhotoIndex } from './rosterPhotos'
 
 type Teacher = z.infer<typeof neonAdminBoardSchema>['teacherDirectory'][number]
 type Navigate = (mode: RosterTeacherView, id?: string) => void
@@ -21,6 +23,9 @@ export function TeacherProfiles({
   offline,
   ar,
   accountAccess,
+  photoUserId,
+  photoRefresh,
+  canEditPhoto,
 }: {
   teachers: Teacher[]
   teacherId: string
@@ -32,9 +37,17 @@ export function TeacherProfiles({
   offline: boolean
   ar: boolean
   accountAccess?: ReactNode
+  photoUserId?: string
+  photoRefresh: number
+  canEditPhoto: boolean
 }) {
   const teacher = teachers.find((item) => item.teacherId === teacherId)
   const t = (en: string, arabic: string) => (ar ? arabic : en)
+  const photoIds = useRosterPhotoIndex(
+    'teacher',
+    mode === 'list' ? photoUserId : undefined,
+    photoRefresh,
+  )
   if (mode === 'list')
     return (
       <section className="panel role-section">
@@ -52,10 +65,18 @@ export function TeacherProfiles({
               <tr key={item.teacherId}>
                 <td dir="auto" data-label={t('Name', 'الاسم')}>
                   <button
-                    className="roster-groups-link"
+                    className="roster-groups-link roster-photo-name"
                     onClick={() => onNavigate('edit', item.teacherId)}
                   >
-                    {item.name}
+                    {photoUserId && photoIds?.has(item.teacherId) && (
+                      <RosterPhotoThumbnail
+                        userId={photoUserId}
+                        kind="teacher"
+                        id={item.teacherId}
+                        refresh={photoRefresh}
+                      />
+                    )}
+                    <bdi>{item.name}</bdi>
                   </button>
                 </td>
                 <td dir="auto" data-label={t('Phone', 'الهاتف')}>
@@ -131,6 +152,8 @@ export function TeacherProfiles({
         back={back}
         backLabel={backLabel}
         onNavigate={onNavigate}
+        photoUserId={photoUserId}
+        canEditPhoto={canEditPhoto}
       />
       {mode === 'edit' && accountAccess}
     </>
@@ -146,6 +169,8 @@ function TeacherForm({
   back,
   backLabel,
   onNavigate,
+  photoUserId,
+  canEditPhoto,
 }: {
   teacher?: Teacher
   save: SaveRequest
@@ -155,6 +180,8 @@ function TeacherForm({
   back: () => void
   backLabel: string
   onNavigate: Navigate
+  photoUserId?: string
+  canEditPhoto: boolean
 }) {
   const t = (en: string, arabic: string) => (ar ? arabic : en)
   const [id] = useState(() => teacher?.teacherId ?? crypto.randomUUID())
@@ -162,23 +189,37 @@ function TeacherForm({
   const [phone, setPhone] = useState(teacher?.phone ?? '')
   const [email, setEmail] = useState(teacher?.email ?? '')
   const [notes, setNotes] = useState(teacher?.notes ?? '')
+  const photo = useRosterPhoto('teacher', teacher?.teacherId, photoUserId)
   return (
     <>
       <WorkspacePageHeader
         title={teacher ? t('Edit teacher', 'تعديل المعلم') : t('Add teacher', 'إضافة معلم')}
         parent={<WorkspaceBackButton label={backLabel} onClick={back} />}
         actions={
-          teacher &&
-          teacher.role !== 'administrator' && (
-            <button
-              className="secondary icon-button"
-              disabled={busy || offline}
-              aria-label={t('Remove teacher', 'إزالة المعلم')}
-              title={t('Remove teacher', 'إزالة المعلم')}
-              onClick={() => onNavigate('remove', id)}
-            >
-              <Trash2 size={18} aria-hidden="true" />
-            </button>
+          teacher && (
+            <>
+              {canEditPhoto && photoUserId && isRosterPhotoId(id) && (
+                <RosterPhotoAction
+                  userId={photoUserId}
+                  kind="teacher"
+                  id={id}
+                  name={teacher.name}
+                  ar={ar}
+                  photo={photo}
+                />
+              )}
+              {teacher.role !== 'administrator' && (
+                <button
+                  className="secondary icon-button"
+                  disabled={busy || offline}
+                  aria-label={t('Remove teacher', 'إزالة المعلم')}
+                  title={t('Remove teacher', 'إزالة المعلم')}
+                  onClick={() => onNavigate('remove', id)}
+                >
+                  <Trash2 size={18} aria-hidden="true" />
+                </button>
+              )}
+            </>
           )
         }
       />
@@ -199,13 +240,16 @@ function TeacherForm({
       >
         <label>
           {t('Name', 'الاسم')}
-          <input
-            required
-            maxLength={100}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            disabled={offline}
-          />
+          <span className="roster-photo-name">
+            <RosterPortrait image={photo.image} />
+            <input
+              required
+              maxLength={100}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              disabled={offline}
+            />
+          </span>
         </label>
         <label>
           {t('Phone', 'الهاتف')}

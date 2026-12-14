@@ -45,6 +45,7 @@ mod qr_cards;
 mod qr_scan;
 mod qr_sessions;
 mod roster_admin;
+mod roster_photos;
 mod session_identity;
 mod staff_reads;
 mod student_flags;

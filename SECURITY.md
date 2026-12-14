@@ -18,6 +18,8 @@ The public Dawn milestone posters publish student names and exact 8-, 9- or 10-d
 
 The frontend CSP permits three exact SHA-256 style hashes for dnd kit 0.5.3's feedback, grabbing cursor and selection rules. Arbitrary inline styles remain blocked. When upgrading dnd kit, regenerate hashes from its exact emitted style text and verify the actual dragged pill position under the production CSP; ordering alone does not prove the preview works. The synthetic table browser scenario asserts that visual geometry.
 
+Roster photos are separate from personal account photos. The browser requests them from a session-bound, non-cacheable endpoint. Staff can read photos of nondeleted students. Only administrators can read deleted student photos or teacher directory photos and update roster photos. Photos use the same size and signature checks as account photos. Notebook snapshots, public pages, the student portal and offline storage omit them. Treat database backups and selective exports as private.
+
 ## MCP access
 
 MCP uses audience-bound OAuth tokens stored as hashes by the Better Auth provider. The resource checks the token, originating session and current application permissions before presenting tools or handling them. Browser API credentials stay in the site session. Client ID metadata uses a DNS-pinned public HTTPS connection and OAuth authorization parameters are signed during browser sign-in and consent. Store client credentials and tokens privately. See [MCP setup and permissions](docs/mcp.md).
