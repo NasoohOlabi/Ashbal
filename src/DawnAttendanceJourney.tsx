@@ -384,11 +384,10 @@ function JourneyChart({
   const cameraZoom = Math.min([1.36, 1.21, 1][open] ?? 3 / (open + 1), (openWidth - 14) / openSpan)
   const cameraCenter = (days[0].x + days[open].x) / 2
   const cameraX = (ar ? 720 - openWidth / 2 : openWidth / 2) - cameraCenter * cameraZoom
-  const cameraAnchorY = 48
-  const cameraBottom = cameraAnchorY + (layout.gainY + 10 - cameraAnchorY) * cameraZoom
-  const camera = vertical
-    ? undefined
-    : `translate(${cameraX} ${cameraAnchorY - cameraAnchorY * cameraZoom}) scale(${cameraZoom})`
+  // Zoom inside a fixed frame so the legend and the rest of the homepage stay put.
+  const frameHeight = 316
+  const cameraY = frameHeight / 2 - (layout.platformY + layout.platformHeight / 2) * cameraZoom
+  const camera = vertical ? undefined : `translate(${cameraX} ${cameraY}) scale(${cameraZoom})`
   const headerScale = vertical ? 1 : cameraZoom
   const headerWidth = (vertical ? 124 : 64) / headerScale
   const headerHeight = (vertical ? 56 : 60) / headerScale
@@ -400,9 +399,28 @@ function JourneyChart({
   const heldAtStop = days[day]?.heldAtStop ?? []
   const compactCountY = layout.dateY + (vertical ? 28 : 49)
   const compactStops = heldAtStop.slice(0, day).map((count) => count === 0)
+  const compactSpace = layout.countY - compactCountY
+  // Portrait needs room for held groups, the current grid and the next reveal.
+  // Reserve the busiest frame, using spare upcoming dates as compact scroll targets.
+  const reservedGrids = Math.max(
+    ...days.map(
+      ({ heldAtStop }, index) =>
+        heldAtStop.filter(Boolean).length + (index === days.length - 1 ? 1 : 2),
+    ),
+  )
+  const compactSlots = days.length - reservedGrids
+  const portraitHeight = days[days.length - 1].y + layout.gainY + 10 - compactSlots * compactSpace
+  if (vertical) {
+    let remaining = compactSlots - compactStops.filter(Boolean).length
+    for (let index = days.length - 1; index > day && remaining > 0; index--) {
+      if (index === open) continue
+      compactStops[index] = true
+      remaining--
+    }
+  }
   const stations = days.map((station, index) => {
     const offsetY = vertical
-      ? compactStops.slice(0, index).filter(Boolean).length * (layout.countY - compactCountY)
+      ? compactStops.slice(0, index).filter(Boolean).length * compactSpace
       : 0
     // Keep unrevealed dates within the viewport while the camera follows the open platforms.
     const upcomingX = openWidth + (index - open - 0.5) * upcomingWidth
@@ -451,13 +469,7 @@ function JourneyChart({
         className="dawn-journey-chart"
         data-journey-orientation={vertical ? 'vertical' : 'horizontal'}
         data-playback={phase}
-        style={vertical ? undefined : { height: `${(cameraBottom / 720) * 100}cqw` }}
-        preserveAspectRatio={vertical ? undefined : 'xMinYMin slice'}
-        viewBox={
-          vertical
-            ? `0 0 320 ${stations[stations.length - 1].y + layout.gainY + 10}`
-            : '0 0 720 316'
-        }
+        viewBox={vertical ? `0 0 320 ${portraitHeight}` : `0 0 720 ${frameHeight}`}
       >
         <title id={`${chartId}-title`}>{c.title}</title>
         <desc id={`${chartId}-details`}>

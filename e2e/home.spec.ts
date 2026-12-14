@@ -421,6 +421,9 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   const secondStation = card.locator('[data-journey-station="1"]')
   const lastStation = card.locator('[data-journey-station="2"]')
   await expect(lastStation).toHaveAttribute('data-open', 'false')
+  const chartHeight = () =>
+    card.locator('.dawn-journey-chart').evaluate((svg) => svg.getBoundingClientRect().height)
+  const initialHeight = await chartHeight()
   if (testInfo.project.name === 'mobile') {
     await firstStation
       .locator('rect')
@@ -463,6 +466,7 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   await expect(dots.and(card.locator('[data-status="returned"][data-stop="2"]'))).toHaveCount(1)
   const replay = card.getByRole('button', { name: 'Replay attendance journey' })
   await expect(replay).toBeVisible()
+  expect(await chartHeight()).toBe(initialHeight)
   const totals = card.locator('.dawn-journey-count')
   const gains = card.locator('.dawn-journey-gain')
   const losses = card.locator('.dawn-journey-loss')
@@ -495,6 +499,7 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   await expect(lastStation).toHaveAttribute('data-current', 'true')
   await replay.click()
   await expect(lastStation).toHaveAttribute('data-open', 'false')
+  expect(await chartHeight()).toBe(initialHeight)
   await card.getByRole('button', { name: 'Stop attendance journey' }).click()
   await expect(lastStation).toHaveAttribute('data-open', 'false')
 })
@@ -557,9 +562,6 @@ test('attendance journey ranks each date by days attended so far', async ({ page
   )
   await page.goto('/')
   const card = page.locator(journeySelector)
-  const next = card.getByRole('button', { name: 'Next attendance date' })
-  for (let day = 1; day < 5; day++) await next.click()
-
   const present = card.locator('[data-journey-dot][data-stop="4"]')
   const languageSwitch = page.getByRole('group', { name: 'Language / اللغة' })
   for (const language of ['English', 'العربية']) {
@@ -576,6 +578,17 @@ test('attendance journey ranks each date by days attended so far', async ({ page
         viewport.width === 320 ? 'vertical' : 'horizontal',
       )
       const stations = card.locator('[data-journey-station]')
+      await stations.first().getByRole('button').click()
+      await expect(stations.first()).toHaveAttribute('data-current', 'true')
+      const cardHeight = () => card.evaluate((element) => element.getBoundingClientRect().height)
+      const initialHeight = await cardHeight()
+      for (let day = 1; day < 5; day++) {
+        await card
+          .getByRole('button', { name: ar ? 'تاريخ الحضور التالي' : 'Next attendance date' })
+          .click()
+        await expect(stations.nth(day)).toHaveAttribute('data-current', 'true')
+        expect(await cardHeight()).toBe(initialHeight)
+      }
       await expect(stations.nth(0).locator('.dawn-journey-platform')).toHaveCount(1)
       await expect(stations.nth(1).locator('.dawn-journey-platform')).toHaveCount(0)
       await expect(stations.nth(1).locator('.dawn-journey-count')).toHaveText(

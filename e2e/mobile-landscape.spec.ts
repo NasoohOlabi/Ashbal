@@ -344,9 +344,11 @@ for (const language of ['en', 'ar'] as const) {
       const journey = page.locator('[data-dawn-attendance-journey]')
       const chart = journey.locator('[data-journey-orientation="horizontal"]')
       await expect(chart).toHaveAttribute('data-playback', 'idle')
+      const initialHeight = await chart.evaluate((svg) => svg.getBoundingClientRect().height)
       await chart.locator('[data-journey-station="0"] rect').scrollIntoViewIfNeeded()
       await expect(chart.locator('[data-journey-dot][data-stop="1"]')).toHaveCount(9)
       await expect(chart).toHaveAttribute('data-playback', 'complete')
+      expect(await chart.evaluate((svg) => svg.getBoundingClientRect().height)).toBe(initialHeight)
       const firstStop = chart.locator('[data-journey-station="0"]')
       await expect(firstStop.locator('.dawn-journey-platform')).toHaveCount(0)
       await expect(firstStop.locator('.dawn-journey-count')).toHaveText(
