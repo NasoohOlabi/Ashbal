@@ -75,6 +75,14 @@ Send `GET /api/auth/oauth2/attendance-dashboard?courseId=<UUID>` with the same b
 
 For change hints, connect to the Socket.IO default namespace at `/socket.io/`, sending the same bearer in the `Authorization` HTTP header and `{ "token": "<access_token>" }` as Socket.IO auth. A rejected or expired token cannot connect. An established connection closes when its token expires. `workspace:changed` contains only an empty payload or the literal `ledger`. Refresh the courses and selected dashboard after a hint, connect, reconnect or window focus. Never put tokens in query parameters.
 
+## Keep a desktop signed in
+
+New approvals for exactly `identity attendance:courses attendance:checkins attendance:profiles` give each installation its own session. The session and rotating refresh grant have no idle or calendar expiry. The browser can sign out independently. The access token still expires after five minutes. Password resets, account-wide session removal, loss of required permissions and explicit revocation still prevent access. Older approvals and narrower scopes keep their original browser lifetime.
+
+With each refresh token, generate and encrypt a new 32-byte random key encoded as unpadded base64url. Include it as `desktop_retry` in the refresh POST. If interrupted, repeat the same request with the saved pair. Ashbal returns the same still-current successor with a fresh access token after checking permissions again. A different key or reuse after further rotation revokes that installation. Replace both values atomically. Never log the pair.
+
+On desktop sign-out, clear local credentials even if offline. When online, POST the client ID, `token_type_hint=refresh_token` and the refresh token as `token` to `/api/auth/oauth2/revoke`. This disconnects only that installation. A resource 401 can trigger one bearer renewal. Only a token response with `invalid_grant` calls for reconnecting.
+
 ## Save new desktop check-ins
 
 Request `identity attendance:courses attendance:checkins` to enable attendance sync. The browser asks for consent to save new check-ins and undo desktop marks. Use the same userinfo resource and rotating refresh grant as course sync. Administrators with write access can record eligible students across the roster. Writable teachers can record eligible students assigned to them.

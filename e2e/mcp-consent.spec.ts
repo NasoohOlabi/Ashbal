@@ -188,6 +188,9 @@ for (const { viewport, hasTouch, size } of [
           await expect(page.locator('#permissions')).toContainText(
             language === 'ar' ? 'قراءة بيانات الاتصال' : 'Read student contact details',
           )
+          await expect(page.locator('#permissions')).toContainText(
+            language === 'ar' ? 'بعد تسجيل الخروج من المتصفح' : 'after you sign out of the browser',
+          )
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth),
           ).toBeLessThanOrEqual(viewport.width)
