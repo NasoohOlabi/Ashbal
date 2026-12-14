@@ -368,7 +368,18 @@
               'مشاركة معرّف حساب الدورة والاسم الظاهر.',
             ),
           )
-        if (isAttendance && scopes.includes('attendance:courses'))
+        if (
+          isAttendance &&
+          scopes.includes('attendance:checkins') &&
+          scopes.includes('attendance:profiles')
+        )
+          lines.push(
+            tr(
+              'Read open course names and aggregate course attendance totals. Stay signed in on this computer after you sign out of the browser. Sign out in Masjid Attendance to disconnect.',
+              'قراءة أسماء الدورات المفتوحة وإجماليات حضورها. يبقى هذا الجهاز متصلاً بعد تسجيل الخروج من المتصفح. لإنهاء الاتصال، سجّل الخروج من تطبيق حضور المسجد.',
+            ),
+          )
+        else if (isAttendance && scopes.includes('attendance:courses'))
           lines.push(
             tr(
               'Read open course names and aggregate course attendance totals while your session remains active.',

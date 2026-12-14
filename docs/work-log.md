@@ -4640,3 +4640,9 @@ The owner wanted administrator-managed photos with camera and upload choices and
 Bun 1.4.5 passed `bun run verify` and `bun run verify:release` after correcting synthetic request handlers and preserving the compact profile header. Unit checks had 215 passes and 20 skips, browser checks 588 passes and 10 skips, and offline checks 171 passes and 5 skips. All 76 native web tests and both transfer and student name integrations passed with disposable PostgreSQL 17. English and Arabic synthetic evidence under `.artifacts/verification/photos-1214a` through `photos-1214d` covers desktop, 320px portrait and 800 × 360 landscape. Camera file selection was simulated.
 
 Applied 051 in one private Railway transaction. A second connection confirmed two nullable photo fields and the revised trigger function. Health returned 200 on the previous image. Removed the temporary SSH key, both disposable containers and their network. PR checks, exact-main deployment and live photo behavior remain pending.
+
+## 2026-12-14 17:30 Asia/Damascus - Keep attendance stations signed in
+
+A fingerprint matched but the desktop app could no longer record attendance after losing course access. New combined check-in and profile approvals have an independent, revocable session with no calendar expiry. The browser consent explains how to disconnect. A saved retry key lets the app recover the current rotated grant after an interrupted response.
+
+Bun 1.4.5 passed `bun run verify` with 215 passes and 20 skips. All 76 native tests passed on disposable PostgreSQL 17, including session expiry, interrupted rotation, replay, isolated sign-out and permission withdrawal. All 26 bilingual consent cases passed under `.artifacts/verification/desktop-login-1214`. These checks used synthetic accounts. Existing approvals keep their original lifetime. Production deployment and live authorization remain unverified.

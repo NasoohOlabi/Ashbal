@@ -78,19 +78,27 @@ async fn issue(app: &Router, origin: &str, user: &str, scope: &str) -> Value {
 }
 
 async fn token<const N: usize>(app: &Router, pairs: [(&str, &str); N]) -> Value {
+    let response = machine_request(app, "/api/auth/oauth2/token", pairs).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_slice(&to_bytes(response.into_body(), 2048).await.unwrap()).unwrap()
+}
+
+async fn machine_request<const N: usize>(
+    app: &Router,
+    path: &str,
+    pairs: [(&str, &str); N],
+) -> Response {
     let form = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("client_id", oauth_client::ATTENDANCE)
         .extend_pairs(pairs)
         .finish();
     let request = Request::builder()
         .method(Method::POST)
-        .uri("/api/auth/oauth2/token")
+        .uri(path)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from(form))
         .unwrap();
-    let response = app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    serde_json::from_slice(&to_bytes(response.into_body(), 2048).await.unwrap()).unwrap()
+    app.clone().oneshot(request).await.unwrap()
 }
 
 async fn post(app: &Router, token: Option<&str>, body: &Value) -> (StatusCode, Value) {
@@ -315,6 +323,103 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     .unwrap();
     db.execute("INSERT INTO groups (id,course_id,name,teacher_id) VALUES ($1::text::uuid,$1::text::uuid,'Synthetic group',$2::text::uuid)", &[course,user]).await.unwrap();
     db.execute("UPDATE students SET whatsapp='+12025550123',father_name='Synthetic parent',birth_year=2015,group_id=$2::text::uuid WHERE id=$1::text::uuid", &[student,course]).await.unwrap();
+    let browser_grant = issue(
+        &app,
+        &origin,
+        user,
+        &oauth_client::ATTENDANCE_PROFILE_SCOPES.join(" "),
+    )
+    .await;
+    let scope = oauth_client::ATTENDANCE_CHECKIN_PROFILE_SCOPES.join(" ");
+    let other_station = issue(&app, &origin, user, &scope).await;
+    let granted = issue(&app, &origin, user, &scope).await;
+    // The browser session can expire and be cleaned up while the station is idle.
+    db.execute(
+        r#"UPDATE neon_auth.session SET "expiresAt"=now() WHERE token=$1"#,
+        &[user],
+    )
+    .await
+    .unwrap();
+    let refresh_token = granted["refresh_token"].as_str().unwrap();
+    let retry = oauth::random_token().unwrap();
+    let exchange = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+        ("resource", &resource),
+        ("desktop_retry", retry.as_str()),
+    ];
+    let rotated = token(&app, exchange).await;
+    // Simulate losing the response and restarting from the last encrypted file.
+    let recovered = token(&app, exchange).await;
+    assert_eq!(rotated["refresh_token"], recovered["refresh_token"]);
+    assert_ne!(rotated["access_token"], recovered["access_token"]);
+    assert_eq!(rotated["scope"], scope);
+    assert_ne!(rotated["refresh_token"].as_str().unwrap(), refresh_token);
+    db.execute("DELETE FROM neon_auth.session WHERE token=$1", &[user])
+        .await
+        .unwrap();
+    let persistent: bool = db
+        .query_one(
+            r#"SELECT NOT isfinite(r."expiresAt") AND NOT isfinite(s."expiresAt")
+              FROM neon_auth."oauthRefreshToken" r JOIN neon_auth.session s ON s.id=r."sessionId"
+             WHERE r.token=$1"#,
+            &[&oauth::hash(
+                rotated["refresh_token"].as_str().unwrap().as_bytes(),
+            )],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(persistent);
+    assert_eq!(rotated["expires_in"], 300);
+    let token = rotated["access_token"].as_str().unwrap();
+    assert_eq!(profile(&app, Some(token), student).await.0, StatusCode::OK);
+    assert_eq!(
+        profile(&app, browser_grant["access_token"].as_str(), student)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Revoking one installation leaves the other signed in.
+    let sign_out = machine_request(
+        &app,
+        "/api/auth/oauth2/revoke",
+        [
+            ("token_type_hint", "refresh_token"),
+            ("token", other_station["refresh_token"].as_str().unwrap()),
+        ],
+    )
+    .await;
+    assert_eq!(sign_out.status(), StatusCode::OK);
+    assert_eq!(
+        profile(&app, other_station["access_token"].as_str(), student)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(profile(&app, Some(token), student).await.0, StatusCode::OK);
+
+    // Restore the browser and its scoped grants for the remaining web comparisons.
+    db.execute(r#"INSERT INTO neon_auth.session ("userId", token, "expiresAt") VALUES ($1::text::uuid,$1,now() + interval '1 hour')"#, &[user]).await.unwrap();
+    let replayed = issue(&app, &origin, user, &scope).await;
+    let mut replay = exchange;
+    replay[1].1 = replayed["refresh_token"].as_str().unwrap();
+    let rotated_again = self::token(&app, replay).await;
+    let wrong_key = oauth::random_token().unwrap();
+    replay[3].1 = &wrong_key;
+    assert_eq!(
+        machine_request(&app, "/api/auth/oauth2/token", replay)
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        profile(&app, rotated_again["access_token"].as_str(), student)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
     let read = issue(&app, &origin, user, "identity attendance:courses").await;
     let identity = issue(&app, &origin, user, "identity").await;
     let fingerprints = issue(
@@ -338,21 +443,6 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
         &oauth_client::ATTENDANCE_PROFILE_SCOPES.join(" "),
     )
     .await;
-    let scope = oauth_client::ATTENDANCE_CHECKIN_PROFILE_SCOPES.join(" ");
-    let granted = issue(&app, &origin, user, &scope).await;
-    let refresh_token = granted["refresh_token"].as_str().unwrap();
-    let rotated = token(
-        &app,
-        [
-            ("grant_type", "refresh_token"),
-            ("refresh_token", refresh_token),
-            ("resource", &resource),
-        ],
-    )
-    .await;
-    assert_eq!(rotated["scope"], scope);
-    assert_ne!(rotated["refresh_token"].as_str().unwrap(), refresh_token);
-    let token = rotated["access_token"].as_str().unwrap();
     let missing = (StatusCode::OK, json!({"studentId":null}));
     let student_name = format!("Synthetic {student}");
     let other_name = format!("Synthetic {unassigned}");
