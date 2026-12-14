@@ -993,8 +993,8 @@ test(
   'shows exactly three public Dawn honor roll cards when milestone data is unavailable',
   { tag: '@offline' },
   async ({ page }) => {
-    await page.route('**/api/public/dawn-milestones', (route) => {
-      return route.fulfill({ json: { dates: [], students: [] } })
+    await page.route('**/api/public/dawn-milestones?periods=1', (route) => {
+      return route.fulfill({ json: { all: { dates: [], students: [] }, periods: [] } })
     })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')

@@ -137,10 +137,27 @@ export function useQueryState() {
         .safeParse(query.get('before')).data ?? '',
   }
 }
-const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login'])
+const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login', 'dawnPeriod'])
+const dawnPeriodSchema = z.union([z.literal('all'), z.string().regex(/^[1-9]\d{0,5}$/)])
+
+export function useDawnPeriod() {
+  const search = useSyncExternalStore(subscribe, () => window.location.search)
+  const value = sanitizedSearch(search).get('dawnPeriod')
+  const period = value === 'all' ? 0 : Number(value ?? 1)
+  function selectPeriod(next: number) {
+    setQuery({ dawnPeriod: next === 1 ? '' : next === 0 ? 'all' : String(next) })
+  }
+  return [period, selectPeriod] as const
+}
+
 export function sanitizedSearch(search: string) {
   const query = new URLSearchParams(search)
   for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)
+  if (
+    query.has('dawnPeriod') &&
+    (query.get('page') === 'app' || !dawnPeriodSchema.safeParse(query.get('dawnPeriod')).success)
+  )
+    query.delete('dawnPeriod')
   if (query.get('settingsSection') === 'accounts') query.delete('settingsSection')
   if (query.get('view') === 'settings' && query.get('settingsSection') === 'groups') {
     query.set('view', 'courses')

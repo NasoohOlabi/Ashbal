@@ -154,18 +154,25 @@ SELECT jsonb_build_object(
     )
 }
 
+fn milestone_dates_ctes() -> String {
+    let ctes = dawn_attendance_ctes("TRUE");
+    format!(
+        r#"{ctes}, milestone_dates AS (
+    SELECT DISTINCT day COLLATE "C" AS day FROM latest
+    WHERE status IN ('present', 'early', 'late')
+      AND day COLLATE "C" ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
+      AND pg_input_is_valid(CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END, 'date')
+)"#
+    )
+}
+
 // Historical milestones retain withdrawn students and use the first ten course dates.
 fn milestones_query() -> String {
-    let ctes = dawn_attendance_ctes("TRUE");
+    let ctes = milestone_dates_ctes();
     let arrivals = present_days_with_arrival("latest l JOIN days d ON d.day = l.day");
     format!(
-        r#"{ctes}, present AS (
-    SELECT enrollment_id, day FROM latest WHERE status IN ('present', 'early', 'late')
-), days AS (
-    SELECT day COLLATE "C" AS day FROM present
-    WHERE day COLLATE "C" ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
-      AND pg_input_is_valid(CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END, 'date')
-    GROUP BY day COLLATE "C" ORDER BY day LIMIT 10
+        r#"{ctes}, days AS (
+    SELECT day FROM milestone_dates ORDER BY day LIMIT 10
 ){arrivals}, totals AS (
     SELECT enrollment_id, count(*) AS days,
            avg(extract(epoch FROM arrival_time)) AS average_arrival
@@ -177,6 +184,43 @@ SELECT jsonb_build_object(
                                ORDER BY t.days DESC, t.average_arrival ASC NULLS LAST, s.id)
     FROM totals t JOIN course_enrollments ce ON ce.id = t.enrollment_id
     JOIN students s ON s.id = ce.student_id WHERE s.deleted_at IS NULL), '[]'::jsonb)
+)"#
+    )
+}
+
+fn milestone_periods_query() -> String {
+    let ctes = milestone_dates_ctes();
+    let arrivals = present_days_with_arrival("latest l JOIN period_days p ON p.day = l.day");
+    // Period zero aggregates the same course dates and marks across the entire history.
+    format!(
+        r#"{ctes}, period_days AS (
+    SELECT day, ((row_number() OVER (ORDER BY day) - 1) / 10) + 1 AS period
+    FROM milestone_dates
+){arrivals}, period_dates AS (
+    SELECT coalesce(period, 0) AS period, count(*) AS days, jsonb_agg(day ORDER BY day) AS dates
+    FROM period_days GROUP BY GROUPING SETS ((period), ())
+), totals AS (
+    SELECT coalesce(p.period, 0) AS period, s.id, s.name, count(*) AS days,
+           avg(extract(epoch FROM m.arrival_time)) AS average_arrival
+    FROM present_days m JOIN period_days p ON p.day = m.day
+    JOIN course_enrollments ce ON ce.id = m.enrollment_id
+    JOIN students s ON s.id = ce.student_id AND s.deleted_at IS NULL
+    GROUP BY GROUPING SETS ((p.period, s.id, s.name), (s.id, s.name))
+), names AS (
+    SELECT period, jsonb_agg(jsonb_build_object('name', t.name, 'days', t.days)
+                             ORDER BY t.days DESC, t.average_arrival ASC NULLS LAST, t.id) AS students
+    FROM totals t JOIN period_dates d USING (period)
+    WHERE t.days >= d.days - 2 GROUP BY period
+), projections AS (
+    SELECT d.period, jsonb_build_object(
+        'dates', coalesce(d.dates, '[]'::jsonb),
+        'students', coalesce(n.students, '[]'::jsonb)
+    ) AS body
+    FROM period_dates d LEFT JOIN names n USING (period)
+)
+SELECT jsonb_build_object(
+    'all', (SELECT body FROM projections WHERE period = 0),
+    'periods', coalesce((SELECT jsonb_agg(body ORDER BY period) FROM projections WHERE period > 0), '[]'::jsonb)
 )"#
     )
 }
@@ -361,6 +405,7 @@ pub(crate) struct Cache {
     trend: Mutex<Option<CacheEntry>>,
     journey: Mutex<Option<CacheEntry>>,
     milestones: Mutex<Option<CacheEntry>>,
+    milestone_periods: Mutex<Option<CacheEntry>>,
 }
 
 struct CacheEntry {
@@ -401,11 +446,13 @@ pub(crate) async fn journey(pool: &Pool, cache: &Cache) -> Response {
     .await
 }
 
-pub(crate) async fn milestones(pool: &Pool, cache: &Cache) -> Response {
-    let mut response = cached_response(pool, &cache.milestones, milestones_query, &[], |rows| {
-        rows[0].get(0)
-    })
-    .await;
+pub(crate) async fn milestones(pool: &Pool, cache: &Cache, periods: bool) -> Response {
+    let (entry, query): (_, fn() -> String) = if periods {
+        (&cache.milestone_periods, milestone_periods_query)
+    } else {
+        (&cache.milestones, milestones_query)
+    };
+    let mut response = cached_response(pool, entry, query, &[], |rows| rows[0].get(0)).await;
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
@@ -711,7 +758,73 @@ mod tests {
                 {"name": "Student 3", "days": 8}
             ])
         );
+        client.batch_execute(r#"
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed, received_at)
+              SELECT 'later-milestone-' || n || '-' || d, n, pg_temp.synthetic_student_id(n),
+                jsonb_build_object('kind', 'attendance', 'date', day::text, 'status', 'present'), true,
+                (day + CASE n WHEN 1 THEN TIME '05:20' WHEN 2 THEN TIME '04:30' ELSE TIME '05:30' END)
+                  AT TIME ZONE 'Asia/Damascus'
+              FROM generate_series(1,6) n CROSS JOIN generate_series(12,22) d
+              CROSS JOIN LATERAL (SELECT DATE '2026-03-01' + d AS day) dates
+              WHERE d <= CASE n WHEN 1 THEN 20 WHEN 2 THEN 22 WHEN 4 THEN 22 WHEN 5 THEN 21 ELSE 11 END;
+            INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed) VALUES
+              ('invalid-milestone-date', 1, pg_temp.synthetic_student_id(1),
+                '{"kind":"attendance","date":"2026-02-30","status":"present"}', false),
+              ('absent-milestone-date', 1, pg_temp.synthetic_student_id(1),
+                '{"kind":"attendance","date":"2026-03-12","status":"absent"}', true);
+        "#).await.unwrap();
+        let periods = async || {
+            client
+                .query_one(&milestone_periods_query(), &[])
+                .await
+                .unwrap()
+                .get::<_, Value>(0)
+        };
+        let second_dates = [
+            "2026-03-11",
+            "2026-03-13",
+            "2026-03-14",
+            "2026-03-15",
+            "2026-03-16",
+            "2026-03-17",
+            "2026-03-18",
+            "2026-03-19",
+            "2026-03-20",
+            "2026-03-21",
+        ];
+        let last_dates = ["2026-03-22", "2026-03-23"];
+        let mut all_dates = milestones["dates"].as_array().unwrap().clone();
+        all_dates.extend(second_dates.into_iter().chain(last_dates).map(Value::from));
+        assert_eq!(
+            periods().await,
+            json!({
+                "all": {
+                    "dates": all_dates,
+                    "students": [
+                        {"name": "Student 5", "days": 21},
+                        {"name": "Student 2", "days": 20},
+                        {"name": "Student 1", "days": 20}
+                    ]
+                },
+                "periods": [
+                    milestones,
+                    {
+                        "dates": second_dates,
+                        "students": [
+                            {"name": "Student 1", "days": 10},
+                            {"name": "Student 5", "days": 10},
+                            {"name": "Student 2", "days": 9}
+                        ]
+                    },
+                    {"dates": last_dates, "students": [
+                        {"name": "Student 2", "days": 2},
+                        {"name": "Student 5", "days": 1}
+                    ]}
+                ]
+            })
+        );
         let empty_journey = json!({"dates": [], "patterns": {}});
+        let empty_periods = json!({"all": {"dates": [], "students": []}, "periods": []});
         client
             .batch_execute("INSERT INTO courses VALUES (3, 'رجال الفجر')")
             .await
@@ -719,6 +832,7 @@ mod tests {
         assert!(client.query(&public_query(), &[]).await.unwrap().is_empty());
         assert!(client.query(&trend_query(), &[]).await.unwrap().is_empty());
         assert_eq!(journey(JOURNEY_DAYS).await, empty_journey);
+        assert_eq!(periods().await, empty_periods);
         client
             .batch_execute("DELETE FROM courses WHERE name = 'رجال الفجر'")
             .await
@@ -726,5 +840,6 @@ mod tests {
         assert!(client.query(&public_query(), &[]).await.unwrap().is_empty());
         assert!(client.query(&trend_query(), &[]).await.unwrap().is_empty());
         assert_eq!(journey(JOURNEY_DAYS).await, empty_journey);
+        assert_eq!(periods().await, empty_periods);
     }
 }

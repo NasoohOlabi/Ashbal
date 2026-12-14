@@ -43,6 +43,8 @@ The [Docker benchmark](../scripts/performance/README.md) checks cold sign-in, wa
 
 In J02, scrolling to the chart, playing, stopping, replaying and choosing a date keep the legend and honor roll in place as the chart zooms or collapses empty stops. These actions stay on the current build to preserve playback and scroll position. The home and landscape checks use synthetic attendance in desktop and emulated mobile browsers.
 
+In J03, choose **All** or a ten-morning period below the journey. The posters open on Days 1–10. Selecting Days 11–20 after 17 recorded mornings shows 7/7, 6/7 and 5/7. All shows 17/17, 16/17 and 15/17. The URL remembers the selection on reload. Switching periods in either direction stays on the current build to preserve the open page, paused lanterns and offline results. The honor roll and landscape tests cover the switch in English and Arabic on desktop and emulated phones. The honor roll test checks the selected PNG download and reconnect. The Rust HTTP check uses synthetic PostgreSQL data.
+
 ## Teacher and staff notebook
 
 | ID  | Entry and use case                                               | Observable outcome and executable proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |

@@ -229,8 +229,9 @@ async fn public_dawn_attendance_journey(State(state): State<Api>) -> Response {
     crate::public_attendance::journey(&state.pool, &state.public_attendance).await
 }
 
-async fn public_dawn_milestones(State(state): State<Api>) -> Response {
-    crate::public_attendance::milestones(&state.pool, &state.public_attendance).await
+async fn public_dawn_milestones(State(state): State<Api>, request: Request) -> Response {
+    let periods = request.uri().query() == Some("periods=1");
+    crate::public_attendance::milestones(&state.pool, &state.public_attendance, periods).await
 }
 
 async fn current_session(State(state): State<Api>, request: Request) -> Response {

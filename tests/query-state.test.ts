@@ -1,6 +1,15 @@
 import { expect, test } from 'vitest-runner'
 import { sanitizedSearch, viewLinkFrom } from '../src/queryState'
 
+test('only homepage links keep valid Dawn poster periods', () => {
+  for (const period of ['all', '2', '11']) {
+    expect(sanitizedSearch(`?dawnPeriod=${period}`).get('dawnPeriod')).toBe(period)
+  }
+  for (const search of ['?page=app&dawnPeriod=2', '?dawnPeriod=0', '?dawnPeriod=2.5']) {
+    expect(sanitizedSearch(search).has('dawnPeriod')).toBe(false)
+  }
+})
+
 test('view URLs discard unknown parameters including bearer credentials', () => {
   expect(sanitizedSearch('?tab=attendance&token=secret&access=private').toString()).toBe(
     'tab=attendance',
