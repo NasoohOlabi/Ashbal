@@ -9,36 +9,144 @@
         font-family: system-ui, sans-serif;
         color: #183529;
         background: #f5f7f2;
+        line-height: 1.5;
       }
       * {
         box-sizing: border-box;
       }
       body {
+        display: flex;
+        flex-direction: column;
+        min-height: 100svh;
         margin: 0;
-        padding: 24px 16px;
+        padding: clamp(12px, 4vh, 32px) 12px;
       }
       main {
-        max-width: 560px;
-        margin: 5vh auto;
+        width: 100%;
+        max-width: 600px;
+        margin: auto;
         background: white;
         border: 1px solid #d7e1d8;
         border-radius: 18px;
-        padding: clamp(20px, 5vw, 36px);
-        box-shadow: 0 12px 40px #18352912;
+        padding: clamp(14px, 4vw, 28px);
+        box-shadow: 0 8px 32px #18352912;
       }
       header {
         display: flex;
         justify-content: space-between;
         align-items: center;
         gap: 12px;
+        font-size: 0.875rem;
+        color: #425f4f;
+      }
+      #language {
+        flex: none;
+      }
+      .request {
+        display: grid;
+        gap: 12px;
+        margin-block-start: 16px;
+      }
+      .application {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .application-icon {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        color: #245b43;
+        background: #eaf3ed;
+        border-radius: 12px;
+      }
+      .application > div {
+        min-width: 0;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
       }
       h1 {
-        font-size: 1.55rem;
-        line-height: 1.25;
+        color: #425f4f;
+        font-size: 0.875rem;
+        font-weight: 600;
       }
-      p,
-      li {
-        line-height: 1.55;
+      #client {
+        font-size: clamp(1.25rem, 3vw, 1.625rem);
+        line-height: 1.2;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+      }
+      #client-label {
+        color: #425f4f;
+        font-size: 0.875rem;
+        font-weight: 500;
+      }
+      #current {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: baseline;
+        gap: 2px 10px;
+        border: 1px solid #d7e5db;
+        border-radius: 10px;
+        padding: 8px 12px;
+        background: #f3f8f4;
+      }
+      #current-label {
+        color: #425f4f;
+        font-size: 0.875rem;
+      }
+      #current-name {
+        justify-self: start;
+        min-width: 0;
+        font-weight: 650;
+        overflow-wrap: anywhere;
+      }
+      #permission {
+        display: grid;
+        gap: 12px;
+        margin-block-start: 16px;
+      }
+      h2 {
+        font-size: 1rem;
+        line-height: 1.35;
+      }
+      #permissions {
+        display: grid;
+        gap: 4px;
+        margin-block: 6px 8px;
+        padding-inline-start: 20px;
+        font-size: 0.9375rem;
+      }
+      #permissions li::marker {
+        color: #367256;
+      }
+      .requirement {
+        color: #425f4f;
+        font-size: 0.875rem;
+      }
+      #no-permissions {
+        margin-block: 6px 8px;
+      }
+      #persistence {
+        border: 1px solid #e8d2a8;
+        border-inline-start: 3px solid #a76117;
+        border-radius: 10px;
+        background: #fff7e8;
+        color: #603b12;
+        padding: 9px 12px;
+        font-size: 0.875rem;
+        text-wrap: pretty;
+        margin-block-end: 10px;
+      }
+      #persistence strong {
+        display: block;
+        margin-block-end: 2px;
+        font-size: 0.9375rem;
       }
       button,
       input,
@@ -48,13 +156,15 @@
       button {
         min-height: 44px;
         border-radius: 9px;
-        padding: 10px 16px;
+        padding: 8px 14px;
+        font-weight: 650;
         cursor: pointer;
         border: 1px solid #245b43;
         background: #245b43;
         color: white;
       }
       button.secondary {
+        border-color: #9ab2a2;
         background: white;
         color: #245b43;
       }
@@ -115,26 +225,49 @@
       }
       .actions {
         display: flex;
-        gap: 10px;
+        gap: 8px;
         flex-wrap: wrap;
-        margin-top: 20px;
+        margin-block-start: 10px;
+      }
+      .permission-decision > .actions {
+        margin-block-start: 0;
       }
       .actions button {
-        flex: 1;
+        flex: 1 1 auto;
+        padding-inline: 10px;
       }
-      .account {
-        background: #edf4ee;
-        border-radius: 10px;
-        padding: 12px;
-        overflow-wrap: anywhere;
+      #continue,
+      #setup,
+      #switch,
+      #login {
+        margin-block-start: 12px;
       }
-      .warning {
-        border-inline-start: 4px solid #b36a1c;
-        padding-inline-start: 14px;
+      #resume {
+        margin-block-start: 8px;
+      }
+      #switch {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 8px;
+      }
+      #switch label {
+        grid-column: 1 / -1;
+        margin: 0;
+      }
+      #login summary {
+        border-block-start: 1px solid #e2eae3;
+        padding-block: 10px;
+        min-height: 44px;
+        color: #245b43;
+        font-weight: 600;
+        cursor: pointer;
       }
       .error {
         color: #a12424;
-        min-height: 1.5em;
+        margin-block: 8px;
+      }
+      .error:empty {
+        margin: 0;
       }
       small {
         color: #526a5a;
@@ -142,8 +275,35 @@
       [hidden] {
         display: none !important;
       }
-      #client {
-        overflow-wrap: anywhere;
+      @media (max-width: 380px) {
+        #current,
+        #switch {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (min-width: 650px) and (max-height: 500px) {
+        body {
+          padding-block: 8px;
+        }
+        main {
+          max-width: 760px;
+          padding: 12px 18px;
+        }
+        .request:has(#current:not([hidden])) {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          align-items: center;
+        }
+        .request,
+        #permission {
+          margin-block-start: 10px;
+        }
+        #permission {
+          grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+          gap: 18px;
+        }
+        #permission:has(#persistence[hidden]) {
+          align-items: end;
+        }
       }
     </style>
   </head>
@@ -154,23 +314,82 @@
           >دورة الناشئة في جامع البوطي</strong
         ><button class="secondary" id="language" type="button" lang="en">English</button>
       </header>
-      <h1 id="heading" data-en="Connect an application" data-ar="ربط تطبيق">ربط تطبيق</h1>
-      <p id="client"></p>
-      <div id="current" class="account" hidden></div>
-      <section id="permission" hidden>
-        <p id="permissions" class="warning"></p>
-        <p
-          data-en="Access works only after your account is approved and any required setup is complete."
-          data-ar="يعمل الوصول فقط بعد الموافقة على حسابك وإكمال أي إعداد مطلوب."
-        >
-          يعمل الوصول فقط بعد الموافقة على حسابك وإكمال أي إعداد مطلوب.
-        </p>
-        <div class="actions">
-          <button id="accept" type="button" data-en="Allow access" data-ar="السماح بالوصول">
-            السماح بالوصول</button
-          ><button id="decline" class="secondary" type="button" data-en="Decline" data-ar="رفض">
-            رفض
-          </button>
+      <div class="request">
+        <div class="application">
+          <div class="application-icon" id="attendance-icon" aria-hidden="true" hidden>
+            <svg
+              width="23"
+              height="23"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3" y="4" width="18" height="12" rx="2" />
+              <path d="M12 16v4m-4 0h8M9 10l2 2 4-4" />
+            </svg>
+          </div>
+          <div>
+            <h1 id="heading" data-en="Connect an application" data-ar="ربط تطبيق">ربط تطبيق</h1>
+            <p id="client">
+              <span id="client-label" data-en="Application ID" data-ar="معرّف التطبيق"
+                >معرّف التطبيق</span
+              >
+              <bdi id="client-name"></bdi>
+            </p>
+          </div>
+        </div>
+        <div id="current" hidden>
+          <span id="current-label" data-en="Signed in as" data-ar="تم تسجيل الدخول باسم"
+            >تم تسجيل الدخول باسم</span
+          >
+          <bdi id="current-name"></bdi>
+        </div>
+      </div>
+      <section id="permission" aria-labelledby="permissions-heading" hidden>
+        <div>
+          <h2 id="permissions-heading" data-en="Requested permissions" data-ar="الصلاحيات المطلوبة">
+            الصلاحيات المطلوبة
+          </h2>
+          <ul id="permissions"></ul>
+          <p
+            id="no-permissions"
+            data-en="No notebook permissions requested."
+            data-ar="لم تُطلب صلاحيات للدفتر."
+            hidden
+          >
+            لم تُطلب صلاحيات للدفتر.
+          </p>
+          <p
+            class="requirement"
+            data-en="Access requires account approval and completion of any required setup."
+            data-ar="يتطلب الوصول الموافقة على حسابك وإكمال الإعدادات المطلوبة."
+          >
+            يتطلب الوصول الموافقة على حسابك وإكمال الإعدادات المطلوبة.
+          </p>
+        </div>
+        <div class="permission-decision">
+          <div id="persistence" hidden>
+            <strong data-en="This computer stays signed in" data-ar="يبقى هذا الجهاز متصلاً"
+              >يبقى هذا الجهاز متصلاً</strong
+            >
+            <p
+              data-en="Access continues after you sign out of the browser. Sign out in Masjid Attendance to disconnect."
+              data-ar="يستمر الوصول بعد تسجيل الخروج من المتصفح. لإنهاء الاتصال، سجّل الخروج من تطبيق حضور المسجد."
+            >
+              يستمر الوصول بعد تسجيل الخروج من المتصفح. لإنهاء الاتصال، سجّل الخروج من تطبيق حضور
+              المسجد.
+            </p>
+          </div>
+          <div class="actions">
+            <button id="accept" type="button" data-en="Allow access" data-ar="السماح بالوصول">
+              السماح بالوصول</button
+            ><button id="decline" class="secondary" type="button" data-en="Decline" data-ar="رفض">
+              رفض
+            </button>
+          </div>
         </div>
       </section>
       <section id="continue" hidden>
@@ -350,53 +569,47 @@
         byId('language').lang = arabic ? 'en' : 'ar'
         byId('language').textContent = arabic ? 'English' : 'العربية'
         updatePasswordVisibility()
-        showClient()
         showPermissions()
-      }
-      function showClient() {
-        byId('client').textContent = isAttendance
-          ? 'Masjid Attendance'
-          : tr('Application ID: ', 'معرّف التطبيق: ') + client
       }
       function showPermissions() {
         const scopes = params.get('scope')?.split(' ') || []
+        const persistent =
+          isAttendance &&
+          scopes.includes('attendance:checkins') &&
+          scopes.includes('attendance:profiles')
         const lines = []
         if (isAttendance)
           lines.push(
             tr(
-              'Share your course account identifier and display name.',
+              'Share your course account ID and display name.',
               'مشاركة معرّف حساب الدورة والاسم الظاهر.',
             ),
           )
-        if (
-          isAttendance &&
-          scopes.includes('attendance:checkins') &&
-          scopes.includes('attendance:profiles')
-        )
+        if (persistent)
           lines.push(
             tr(
-              'Read open course names and aggregate course attendance totals. Stay signed in on this computer after you sign out of the browser. Sign out in Masjid Attendance to disconnect.',
-              'قراءة أسماء الدورات المفتوحة وإجماليات حضورها. يبقى هذا الجهاز متصلاً بعد تسجيل الخروج من المتصفح. لإنهاء الاتصال، سجّل الخروج من تطبيق حضور المسجد.',
+              'Read open course names and attendance totals for each course.',
+              'قراءة أسماء الدورات المفتوحة وإجماليات حضورها.',
             ),
           )
         else if (isAttendance && scopes.includes('attendance:courses'))
           lines.push(
             tr(
-              'Read open course names and aggregate course attendance totals while your session remains active.',
+              'Read open course names and attendance totals for each course while your session remains active.',
               'قراءة أسماء الدورات المفتوحة وإجماليات حضورها ما دامت جلستك نشطة.',
             ),
           )
         if (isAttendance && scopes.includes('attendance:checkins'))
           lines.push(
             tr(
-              'Save new check-ins for students within your access and undo check-ins saved through the desktop app.',
-              'حفظ تسجيلات الحضور الجديدة للطلاب ضمن صلاحياتك والتراجع عن التسجيلات المحفوظة من تطبيق سطح المكتب.',
+              'Check in students you can access and undo check-ins made in the desktop app.',
+              'تسجيل حضور الطلاب ضمن صلاحياتك والتراجع عن الحضور المسجّل من تطبيق سطح المكتب.',
             ),
           )
         if (isAttendance && scopes.includes('attendance:profiles'))
           lines.push(
             tr(
-              'Read student contact details and basic profiles for students within your access.',
+              'Read contact details and basic profiles of students you can access.',
               'قراءة بيانات الاتصال والمعلومات الأساسية للطلاب ضمن صلاحياتك.',
             ),
           )
@@ -442,9 +655,22 @@
               'الاحتفاظ بالوصول ما دامت جلستك نشطة.',
             ),
           )
-        byId('permissions').textContent =
-          lines.join(' ') || tr('No notebook permissions requested.', 'لم تُطلب صلاحيات للدفتر.')
+        const list = byId('permissions')
+        list.replaceChildren(
+          ...lines.map((line) => {
+            const item = document.createElement('li')
+            item.textContent = line
+            return item
+          }),
+        )
+        list.hidden = lines.length === 0
+        byId('no-permissions').hidden = lines.length > 0
+        byId('persistence').hidden = !persistent
       }
+      byId('attendance-icon').hidden = !isAttendance
+      byId('client-label').hidden = isAttendance
+      byId('client-name').textContent = isAttendance ? 'Masjid Attendance' : client
+      if (isAttendance) byId('client-name').lang = 'en'
       byId('language').onclick = () => {
         arabic = !arabic
         try {
@@ -496,9 +722,8 @@
         const saved = await accountsResponse.json()
         activeId = session?.user?.id || ''
         if (activeId) {
+          byId('current-name').textContent = session.user.name || ''
           byId('current').hidden = false
-          byId('current').textContent =
-            tr('Signed in as: ', 'تم تسجيل الدخول باسم: ') + (session.user.name || '')
           byId(isConsent ? 'permission' : 'continue').hidden = false
           const accountResponse = await fetch('/api/me', {
             cache: 'no-store',
