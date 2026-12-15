@@ -98,7 +98,7 @@ These OAuth pages load directly from the server. Defer PWA updates during sign-i
 
 Open `/?page=app#hotspot-test` in a fresh tab. The [hotspot exercise](qr-attendance.md#hotspot-test-with-sample-cards) pairs three stations to one phone without opening the real scanner. Verify shared sample counts, repeat detection, a lost peer and the normal station fallback. The [browser checks](../e2e/hotspot.spec.ts) exercise cached entry and local WebRTC with HTTP blocked. The [landscape journey](../e2e/mobile-landscape.spec.ts) covers both languages. Simulated cameras and local browser pages cannot verify a physical hotspot or Android background behavior.
 
-A fresh entry and exit after **End test** can use a ready PWA update because neither needs in-memory state. Keep the current build while choosing a slot, pairing, scanning, sharing sample cards or recovering a connection. A reload would discard the live links and totals. Normal station navigation and queued delivery are unchanged.
+A fresh entry and exit after **End test** can use a ready PWA update because neither needs in-memory state. Keep the current build while choosing a slot, pairing, scanning, sharing sample cards or recovering a connection. A reload would discard the live links and totals. Normal station navigation and queued delivery are unchanged. The [transport checks](../tests/peer-transport.test.ts) verify that sample pairing codes and channels stay separate from the device protocol.
 
 ## Verification and coverage limits
 

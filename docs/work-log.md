@@ -4674,3 +4674,9 @@ The owner asked for a WebRTC prototype that leaves ordinary attendance uninterru
 Bun 1.4.5 passed `bun run verify:release`, including `bun run verify`, with 221 unit, 606 browser and 179 offline passes and 20, 10 and 5 skips respectively. One initial teardown assertion expected a disabled button after disconnect. The interface removes it and offers retry. The corrected run passed 46 focused cases and all 10 expanded hotspot cases passed. English and Arabic evidence at 1280px, 320px and 800 × 360 is in `.artifacts/verification/hotspot-1215a` through `hotspot-1215c`. With HTTP blocked, four separate Chromium profiles agreed on one unique card and two repeats after simultaneous sends. No attendance API requests or IndexedDB databases were observed. Cached reopening was checked separately with Chromium offline because that switch also blocks WebRTC.
 
 Production health, homepage and station returned HTTP 200 on the prior Railway revision `800475f`. The new deployment, physical cameras, Android hotspot routing, local name resolution and screen locking remain unverified. Keep real attendance on the existing station path.
+
+## 2026-12-15 15:37 Asia/Damascus - Reuse the hotspot transport
+
+The owner asked for local communication across device roles. Extracted the WebRTC link and signal codec so the three-station demonstration keeps its original pairing format and sample counts. The separate device protocol supports twelve links, limits each message to 8,192 bytes and uses local host candidates. It has a distinct code prefix and channel label.
+
+Bun 1.4.5 passed all 13 transport and sample-card tests. These cover cross-protocol rejection, stale answers, limits and failure isolation. Physical Android hotspot routing remains a field check.
