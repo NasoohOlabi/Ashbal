@@ -60,7 +60,10 @@ function startStream(userId: string) {
           hasConnected = true
           notify()
         })
-        client.on('workspace:changed', notify)
+        client.on('workspace:changed', (hint: unknown) => {
+          notify(hint)
+          for (const listener of serverChanges) listener(userId)
+        })
         connect = () => {
           if (!client.active) armWatchdog()
           client.connect()
@@ -94,6 +97,20 @@ function startStream(userId: string) {
 }
 
 let active: ReturnType<typeof startStream> | undefined
+const serverChanges = new Set<(userId: string) => void>()
+
+// Only an actual server event is forwarded. A local refresh must never
+// generate another peer notification or open a second cloud connection.
+export function onServerChange(listener: (userId: string) => void) {
+  serverChanges.add(listener)
+  return () => serverChanges.delete(listener)
+}
+
+export function requestPeerRefresh(userId: string) {
+  if (active?.userId === userId && navigator.onLine) {
+    for (const listener of active.listeners) listener.notify()
+  }
+}
 
 function acquireStream(userId: string) {
   if (active?.userId !== userId) {

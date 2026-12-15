@@ -1,6 +1,7 @@
 ﻿import { createAuthClient } from 'better-auth/react'
 import { z } from 'zod'
 import { accountFetch, newEditVersion } from './accountRequest'
+import { observePeerSupport } from './peers/support'
 import { grantChangeEvent, grantStorageKey, localGrant } from './offlineAccess'
 import {
   neonAccountSchema,
@@ -150,6 +151,8 @@ export async function request(
       window.dispatchEvent(new AccessDeniedEvent(userId, status))
   }
   let response = await accountFetch(path, userId, body, edit, cached?.validator, signal)
+  if (endpoint === '/api/me' && (response.ok || response.status === 304))
+    observePeerSupport(response)
   if (response.status === 304) {
     if (
       cached &&

@@ -67,7 +67,7 @@ async function accessQueue<T>(
   })
 }
 
-async function pendingGrades(scope: Scope) {
+export async function pendingGrades(scope: Scope) {
   if (!inScope(scope)) return []
   const range = IDBKeyRange.bound(
     [scope.userId, scope.generation],

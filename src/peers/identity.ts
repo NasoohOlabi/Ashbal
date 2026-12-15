@@ -1,12 +1,22 @@
 import { z } from 'zod'
-import { localGrant } from '../offlineAccess'
+import { localGrant, rememberPeerGrant } from '../offlineAccess'
+import { identityCacheKey, identityDatabase, identityStore, withIdentityScope } from './purge'
 
 const validityMs = 4 * 60 * 60 * 1000
 const certificateDomain = 'ashbal-peer-v1.'
 const keyCheck = 'ashbal-peer-local-key-v1'
-const storeName = 'identities'
 const deniedStatuses = [401, 403, 409, 410, 423]
-const unavailableStatuses = [502, 503, 504]
+
+function authorizationUnavailable(status: number) {
+  return status === 0 || status === 408 || status === 429 || (status >= 500 && status < 600)
+}
+
+function timedOut(error: unknown, signal: AbortSignal) {
+  return (
+    error instanceof DOMException &&
+    (error.name === 'TimeoutError' || (signal.aborted && error.name === 'AbortError'))
+  )
+}
 
 const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/)
 const publicKeySchema = base64url.length(43)
@@ -158,44 +168,21 @@ function assertScope(scope: IdentityScope, claims: Claims) {
     throw new PeerDeniedError()
 }
 
-function cacheKey(scope: IdentityScope) {
-  return JSON.stringify(
-    scope.role === 'station'
-      ? [scope.role, scope.pairingId, scope.date]
-      : [scope.role, scope.userId, scope.generation, scope.canWrite],
-  )
-}
-
-// Web Locks keeps revocation, key rotation and explicit forgetting ordered across tabs.
-const pending = new Map<string, Promise<unknown>>()
-async function withScope<T>(key: string, action: () => Promise<T>): Promise<T> {
-  const locks = globalThis.navigator?.locks
-  if (locks) return locks.request(`ashbal-peer-identity:${key}`, action)
-
-  const run = (pending.get(key) ?? Promise.resolve()).catch(() => undefined).then(action)
-  pending.set(key, run)
-  try {
-    return await run
-  } finally {
-    if (pending.get(key) === run) pending.delete(key)
-  }
-}
-
 async function withCache<T>(
   mode: IDBTransactionMode,
   access: (store: IDBObjectStore) => IDBRequest<T>,
 ) {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const opening = indexedDB.open('ashbal-peer-identities', 1)
+    const opening = indexedDB.open(identityDatabase, 1)
     opening.onupgradeneeded = () =>
-      opening.result.createObjectStore(storeName).createIndex('expiresAt', 'expiresAt')
+      opening.result.createObjectStore(identityStore).createIndex('expiresAt', 'expiresAt')
     opening.onerror = () => reject(opening.error)
     opening.onsuccess = () => resolve(opening.result)
   })
   try {
     return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(storeName, mode)
-      const request = access(tx.objectStore(storeName))
+      const tx = db.transaction(identityStore, mode)
+      const request = access(tx.objectStore(identityStore))
       tx.oncomplete = () => resolve(request.result)
       tx.onabort = () => reject(tx.error ?? new Error('Peer identity storage unavailable'))
     })
@@ -213,8 +200,8 @@ function getCached(key: string) {
 }
 
 export async function forgetIdentity(scope: IdentityScope): Promise<void> {
-  const key = cacheKey(scope)
-  await withScope(key, () => deleteCached(key))
+  const key = identityCacheKey(scope)
+  await withIdentityScope(key, () => deleteCached(key))
 }
 
 async function readCached(scope: IdentityScope, key: string) {
@@ -239,8 +226,13 @@ async function readCached(scope: IdentityScope, key: string) {
   await deleteCached(key)
 }
 
-function writeCached(key: string, cached: z.infer<typeof cachedIdentitySchema>) {
+function writeCached(
+  scope: IdentityScope,
+  key: string,
+  cached: z.infer<typeof cachedIdentitySchema>,
+) {
   return withCache('readwrite', (store) => {
+    assertGrant(scope)
     const expired = store.index('expiresAt').openKeyCursor(IDBKeyRange.upperBound(Date.now()))
     expired.onsuccess = () => {
       const cursor = expired.result
@@ -270,10 +262,15 @@ function identity(
     issuer,
     certificate,
     sign(text) {
-      return withScope(storageKey, async () => {
+      return withIdentityScope(storageKey, async () => {
         checkAuthority()
         const { data: cached } = cachedIdentitySchema.safeParse(await getCached(storageKey))
-        if (!cached || cached.key !== key || cached.authorization.issuer !== issuer)
+        if (
+          !cached ||
+          cached.key !== key ||
+          cached.authorization.issuer !== issuer ||
+          cached.expiresAt < expiresAt
+        )
           throw new PeerDeniedError()
         const signature = await signText(privateKey, text)
         checkAuthority()
@@ -290,18 +287,22 @@ async function requestAuthorization(scope: IdentityScope, key: string) {
   const body = station ? { key, pairingId: scope.pairingId, date: scope.date } : { key }
   const signal = AbortSignal.timeout(8000)
   try {
-    return await fetch(station ? '/attendance-station/peers/authorize' : '/api/peers/authorize', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      credentials: 'same-origin',
-      mode: 'same-origin',
-      cache: 'no-store',
-      redirect: 'manual',
-      signal,
-    })
+    const response = await fetch(
+      station ? '/attendance-station/peers/authorize' : '/api/peers/authorize',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        credentials: 'same-origin',
+        mode: 'same-origin',
+        cache: 'no-store',
+        redirect: 'manual',
+        signal,
+      },
+    )
+    return { response, signal }
   } catch (error) {
-    if (signal.aborted || error instanceof TypeError) return
+    if (signal.aborted || timedOut(error, signal) || error instanceof TypeError) return
     throw error
   }
 }
@@ -318,18 +319,24 @@ async function deviceKey() {
 export async function prepareIdentity(
   scope: IdentityScope,
   forceOnline = false,
+  checkOnly = false,
 ): Promise<Identity> {
   scope = { ...scope }
-  const storageKey = cacheKey(scope)
-  return withScope(storageKey, async () => {
+  const storageKey = identityCacheKey(scope)
+  return withIdentityScope(storageKey, async () => {
     let clearOnFailure = false
     try {
       assertGrant(scope)
       const existing = await readCached(scope, storageKey)
-      const fromCache = () => {
-        if (forceOnline || !existing) throw new Error('Peer authorization unavailable')
-        const { claims, cached } = existing
+      const reuse = ({ claims, cached }: NonNullable<typeof existing>) => {
+        assertGrant(scope)
+        if (scope.role !== 'station') rememberPeerGrant(scope)
         return identity(scope, storageKey, claims, cached.authorization, cached.privateKey)
+      }
+      const fromCache = () => {
+        if (forceOnline || !existing || !isCurrent(existing.claims.expiresAt))
+          throw new Error('Peer authorization unavailable')
+        return reuse(existing)
       }
       if (!forceOnline && globalThis.navigator?.onLine === false) return fromCache()
 
@@ -337,13 +344,22 @@ export async function prepareIdentity(
         ? { key: existing.claims.key, privateKey: existing.cached.privateKey }
         : await deviceKey()
       assertGrant(scope)
-      const response = await requestAuthorization(scope, key)
+      const result = await requestAuthorization(scope, key)
       assertGrant(scope)
-      if (!response || unavailableStatuses.includes(response.status)) return fromCache()
+      if (!result || authorizationUnavailable(result.response.status)) return fromCache()
+      const { response, signal } = result
       clearOnFailure = true
       if (deniedStatuses.includes(response.status)) throw new PeerDeniedError()
       if (!response.ok) throw new Error('Peer authorization failed')
-      const authorization = responseSchema.parse(await response.json())
+      let payload: unknown
+      try {
+        payload = await response.json()
+      } catch (error) {
+        if (!timedOut(error, signal)) throw error
+        clearOnFailure = false
+        return fromCache()
+      }
+      const authorization = responseSchema.parse(payload)
       const { issuer, ...certificate } = authorization
       if (existing && existing.cached.authorization.issuer !== issuer)
         throw new Error('Peer certificate issuer changed')
@@ -351,7 +367,21 @@ export async function prepareIdentity(
       if (claims.key !== key) throw new Error('Peer certificate belongs to another device')
       assertScope(scope, claims)
       assertGrant(scope)
-      await writeCached(storageKey, { authorization, key, privateKey, expiresAt: claims.expiresAt })
+      if (
+        checkOnly &&
+        existing &&
+        isCurrent(existing.claims.expiresAt) &&
+        claims.courseId === existing.claims.courseId &&
+        claims.expiresAt >= existing.claims.expiresAt
+      )
+        return reuse(existing)
+      if (scope.role !== 'station') rememberPeerGrant(scope)
+      await writeCached(scope, storageKey, {
+        authorization,
+        key,
+        privateKey,
+        expiresAt: claims.expiresAt,
+      })
       return identity(scope, storageKey, claims, authorization, privateKey)
     } catch (error) {
       if (clearOnFailure || error instanceof PeerDeniedError) {

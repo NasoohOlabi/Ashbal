@@ -6,6 +6,20 @@ The server enforces the [role permissions](roles.md) and grant expiry on each re
 
 See [stale edits](stale-writes.md) for observed revisions, compatibility and offline write ordering.
 
+## Local network
+
+The [hotspot workflow](local-network.md) connects up to twelve participants to a staff coordinator through reliable WebRTC data channels. A successful account read, station setup or station status response advertises `x-ashbal-peers: 1`. The app waits for this header before starting automatic discovery, so legacy servers receive only the usual requests.
+
+While online, authorized staff and linked stations post their public keys to the same-origin `/api/peers/rendezvous` or `/attendance-station/peers/rendezvous` route. The Rust service rechecks the grant, elects a staff host and forwards targeted offers and answers through bounded in-memory inboxes. The first active staff device hosts. If that device leaves, an administrator has preference at the next election. Entries expire after 65 seconds of inactivity or earlier at grant expiry. No notebook payloads go through this service.
+
+A shared public IPv4 address or IPv6 network is a discovery hint. When the proxy cannot identify one unambiguous address, discovery is limited to the same owner. Matching addresses alone cannot authorize a connection. Each device requires a locally reachable WebRTC link, a signed role and proof tied to the expected public key. The transport uses only local UDP host candidates with no STUN or TURN. A fresh offline connection can exchange the same two short-lived codes by QR or text. The sample exercise has a different channel label and format. The live protocol limits packet size and acknowledges each fragment.
+
+The browser creates a non-extractable Ed25519 signing key. Rust issues a scoped certificate through `POST /api/peers/authorize` or `POST /attendance-station/peers/authorize` after checking the live cookie, subject or pairing and existing grant. The issuer uses a domain-separated key derived from the server secret. Each side verifies the peer against its own cached issuer and requires proof of possession bound to both pairing codes and the direction of the link. Devices check access on reconnect and periodically while online. A confirmed denial ends the session. A disconnected peer can keep its last valid authorization until expiry. The server allows up to 3 hours 58 minutes to leave two minutes for clock differences under the four-hour client limit.
+
+The separate IndexedDB journal stores provisional copies of existing offline operations, scoped by user, grant generation, issuer and device key. Each author signs the operation ID, audience, local sequence and changed fields. A receiver verifies the signature, write permission, audience and roster membership. A higher sequence supersedes only the same author's entry with the same ID. A signed withdrawal retires a preview when that operation leaves the queue. Relays preserve author signatures. Concurrent authors remain separate. Expired entries are hidden and pruned on subsequent journal activity. The existing HTTP queues, conflict checks, server receipts and database sequence remain authoritative. There is no peer endpoint for submitting changes.
+
+The host gives mounted stations a random salt per course and day. A station sends its queue sequence and a keyed digest of the scanned card to count repeats. Counts are advisory and stay in memory. A station never receives a staff entry. Students receive only empty invalidation messages and refresh through their usual authenticated read. No peer can grant access, alter roles or publish changes as another account.
+
 ## Staff workspace
 
 `src/Workspace.tsx` owns navigation, shared projections and the active notebook. Attendance, roster, student details, summary and history each render in their own `Workspace*.tsx` module. The notebook keeps `useWorkspaceAttendance` mounted across navigation so pending enrollment attempts retain their original request IDs when the teacher returns.

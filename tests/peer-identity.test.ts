@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest-runner'
-import { grantStorageKey } from '../src/offlineAccess'
+import { grantStorageKey, peerGrantKey } from '../src/offlineAccess'
 import {
   forgetIdentity,
   PeerDeniedError,
@@ -25,7 +25,7 @@ const principalId = 'c6653d9d-3019-42d2-8cf9-884f77beeeac'
 const challenge = 'ashbal-peer-hello-v1.nonce.مرحبًا'
 const maxValidity = 4 * 60 * 60 * 1000
 
-function identityStorage() {
+function identityStorage(onOpen?: () => void) {
   const records = new Map<string, { privateKey: CryptoKey; expiresAt: number }>()
   const open = vi.fn(() => {
     const opening = {
@@ -53,7 +53,10 @@ function identityStorage() {
         },
       },
     }
-    queueMicrotask(() => opening.onsuccess?.())
+    queueMicrotask(() => {
+      onOpen?.()
+      opening.onsuccess?.()
+    })
     return opening
   })
   vi.stubGlobal('indexedDB', { open })
@@ -74,9 +77,13 @@ function setGrant(scope: Extract<IdentityScope, { userId: string }> | null) {
       expiresAt: null,
     },
   }
+  const entries = new Map<string, string>()
+  if (grant) entries.set(grantStorageKey, JSON.stringify(grant))
   vi.stubGlobal('localStorage', {
-    getItem: (key: string) => (key === grantStorageKey && grant ? JSON.stringify(grant) : null),
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => entries.set(key, value),
   })
+  return entries
 }
 
 async function createIssuer() {
@@ -233,6 +240,83 @@ describe('offline peer identity', () => {
     await expect(first.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
   })
 
+  it.each([0, 408, 429, 500, 501, 502, 503, 504, 599])(
+    'uses a valid cache when authorization returns HTTP %s',
+    async (status) => {
+      const { records } = identityStorage()
+      const fetch = vi.fn(certificateResponse(await createIssuer()))
+      vi.stubGlobal('fetch', fetch)
+      const identity = await prepareIdentity(teacher)
+      fetch.mockResolvedValue(status === 0 ? Response.error() : new Response(null, { status }))
+
+      await expect(prepareIdentity(teacher)).resolves.toMatchObject({
+        certificate: identity.certificate,
+      })
+      await expect(prepareIdentity(teacher, true, true)).rejects.toThrow('unavailable')
+      expect(records.size).toBe(1)
+    },
+  )
+
+  it('uses the cache when the authorization request times out', async () => {
+    identityStorage()
+    const fetch = vi.fn(certificateResponse(await createIssuer()))
+    vi.stubGlobal('fetch', fetch)
+    const identity = await prepareIdentity(teacher)
+    fetch.mockRejectedValue(new DOMException('Timed out', 'TimeoutError'))
+    await expect(prepareIdentity(teacher)).resolves.toMatchObject({ claims: identity.claims })
+    await expect(prepareIdentity(teacher, true)).rejects.toThrow('unavailable')
+  })
+
+  it('uses the cache when the successful response body times out', async () => {
+    identityStorage()
+    const fetch = vi.fn(certificateResponse(await createIssuer()))
+    vi.stubGlobal('fetch', fetch)
+    const identity = await prepareIdentity(teacher)
+    const response = new Response()
+    vi.spyOn(response, 'json').mockRejectedValue(new DOMException('Timed out', 'TimeoutError'))
+    fetch.mockResolvedValue(response)
+    await expect(prepareIdentity(teacher)).resolves.toMatchObject({ claims: identity.claims })
+    await expect(prepareIdentity(teacher, true)).rejects.toThrow('unavailable')
+  })
+
+  it('checks live authority without advancing expiry and accepts a shorter live expiry', async () => {
+    identityStorage()
+    const issuer = await createIssuer()
+    const expiresAt = Date.now() + 120_000
+    const fetch = vi.fn(certificateResponse(issuer, { expiresAt }))
+    vi.stubGlobal('fetch', fetch)
+    const first = await prepareIdentity(teacher)
+    fetch.mockImplementation(certificateResponse(issuer, { expiresAt: expiresAt + 60_000 }))
+    const checked = await prepareIdentity(teacher, true, true)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(checked.certificate).toEqual(first.certificate)
+    await expect(checked.sign(challenge)).resolves.toMatch(/^[a-zA-Z0-9_-]{86}$/)
+
+    const shorter = expiresAt - 60_000
+    fetch.mockImplementation(certificateResponse(issuer, { expiresAt: shorter }))
+    await expect(prepareIdentity(teacher, true, true)).resolves.toMatchObject({
+      claims: { key: first.claims.key, expiresAt: shorter },
+    })
+    await expect(first.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+
+    fetch.mockImplementation(certificateResponse(issuer, { canWrite: false }))
+    await expect(prepareIdentity(teacher, true, true)).rejects.toBeInstanceOf(PeerDeniedError)
+    await expect(first.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+  })
+
+  it('records cleanup before opening the write and rechecks the grant before storing', async () => {
+    const grants = setGrant(teacher)
+    const marker = `${peerGrantKey}:${teacher.generation}`
+    const { records } = identityStorage(() => {
+      if (grants.has(marker)) grants.delete(grantStorageKey)
+    })
+    vi.stubGlobal('fetch', certificateResponse(await createIssuer()))
+
+    await expect(prepareIdentity(teacher)).rejects.toBeInstanceOf(PeerDeniedError)
+    expect(grants.has(marker)).toBe(true)
+    expect(records.size).toBe(0)
+  })
+
   it('discards an expired cache and generates a new device key on reauthorization', async () => {
     const { records } = identityStorage()
     const issuer = await createIssuer()
@@ -326,6 +410,18 @@ describe('offline peer identity', () => {
     await prepareIdentity(teacher)
     fetch.mockResolvedValue(Response.json({ issuer: issuer.issuer }))
     await expect(prepareIdentity(teacher)).rejects.toThrow()
+    expect(records.size).toBe(0)
+  })
+
+  it('fails closed on a malformed authoritative body even if the timeout has fired', async () => {
+    const { records } = identityStorage()
+    const fetch = vi.fn(certificateResponse(await createIssuer()))
+    vi.stubGlobal('fetch', fetch)
+    await prepareIdentity(teacher)
+
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort())
+    fetch.mockResolvedValue(new Response('{'))
+    await expect(prepareIdentity(teacher)).rejects.toBeInstanceOf(SyntaxError)
     expect(records.size).toBe(0)
   })
 
