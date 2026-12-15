@@ -21,7 +21,13 @@ const DraftGallery =
 const QrStation = lazy(() =>
   import('./QrScanner').then(({ QrStation }) => ({ default: QrStation })),
 )
+const HotspotTest = lazy(() => import('./hotspot/HotspotTest'))
 
+// Only a fresh navigation to the test link can opt in. Never replace a running scanner.
+const hotspotTest =
+  window.location.pathname === '/' &&
+  window.location.search === '?page=app' &&
+  window.location.hash === '#hotspot-test'
 const entryQuery = new URLSearchParams(window.location.search)
 const design = z.enum(['a', 'b']).safeParse(entryQuery.get('design')).data
 const search = sanitizedSearch(window.location.search)
@@ -70,11 +76,11 @@ window.addEventListener('hashchange', () => {
 })
 
 export function ApplicationEntry() {
-  if (stationPage)
+  if (stationPage || hotspotTest)
     return (
       <LanguageProvider>
         <Suspense fallback={null}>
-          <QrStation connection={connection} />
+          {stationPage ? <QrStation connection={connection} /> : <HotspotTest />}
         </Suspense>
       </LanguageProvider>
     )
