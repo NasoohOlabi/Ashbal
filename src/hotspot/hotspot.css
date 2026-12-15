@@ -1,0 +1,258 @@
+.hotspot-test {
+  --hotspot-line: var(--dark-border, #e6e2d2);
+  --hotspot-accent: var(--dark-accent, #625d30);
+  --hotspot-good: var(--dark-present, #216746);
+  --hotspot-problem: var(--dark-absent, #9d332e);
+  max-inline-size: 64rem;
+  margin-inline: auto;
+  padding: clamp(0.75rem, 3vw, 2rem);
+}
+
+.hotspot-test .workspace-page-header {
+  gap: 0.25rem;
+  margin-block-end: 0.875rem;
+}
+
+.hotspot-test .workspace-page-title {
+  flex-wrap: wrap;
+}
+
+.hotspot-test .hotspot-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  align-content: start;
+  gap: 0.625rem;
+  padding: clamp(0.75rem, 2vw, 1.25rem);
+}
+
+.hotspot-panel h2 {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.hotspot-layout,
+.hotspot-roles {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.hotspot-roles > div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.hotspot-roles button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.hotspot-choice {
+  max-inline-size: 43rem;
+}
+
+.hotspot-peers {
+  grid-area: peers;
+}
+
+.hotspot-pairing {
+  grid-area: pairing;
+}
+
+.hotspot-results {
+  grid-area: results;
+}
+
+.hotspot-layout {
+  grid-template-areas:
+    'peers'
+    'pairing'
+    'results';
+}
+
+.hotspot-layout:not(:has(.hotspot-peers)) {
+  grid-template-areas: 'pairing' 'results';
+}
+
+.hotspot-layout:not(:has(.hotspot-pairing)) {
+  grid-template-areas: 'peers' 'results';
+}
+
+.hotspot-panel-heading,
+.hotspot-actions,
+.hotspot-card-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.hotspot-panel-heading h2 {
+  flex: 1 1 auto;
+}
+
+.hotspot-peer-list {
+  border-block-start: 1px solid var(--hotspot-line);
+}
+
+.hotspot-peer-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) auto;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 44px;
+  border-block-end: 1px solid var(--hotspot-line);
+}
+
+.hotspot-peer-list li[data-active] {
+  font-weight: 600;
+}
+
+.hotspot-phase {
+  color: var(--dark-muted, #696d59);
+  font-size: 0.8125rem;
+}
+
+.hotspot-phase::before {
+  display: inline-block;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  margin-inline-end: 0.375rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  content: '';
+}
+
+.hotspot-phase[data-phase='pairing'] {
+  color: var(--hotspot-accent);
+}
+
+.hotspot-phase[data-phase='connected'] {
+  color: var(--hotspot-good);
+}
+
+.hotspot-phase[data-phase='connected']::before {
+  background: currentColor;
+}
+
+.hotspot-phase[data-phase='failed'],
+.hotspot-problem {
+  color: var(--hotspot-problem);
+}
+
+.hotspot-test > .hotspot-problem {
+  margin-block-end: 0.75rem;
+}
+
+.hotspot-qr {
+  display: block;
+  justify-self: center;
+  inline-size: min(100%, 22rem);
+  aspect-ratio: 1;
+  background: white;
+  image-rendering: pixelated;
+}
+
+.hotspot-test .qr-camera video {
+  max-block-size: min(48dvh, 23rem);
+}
+
+.hotspot-pair-text {
+  display: grid;
+  gap: 0.5rem;
+  padding-block-start: 0.625rem;
+  border-block-start: 1px solid var(--hotspot-line);
+}
+
+.hotspot-field-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.hotspot-field-action label {
+  color: var(--dark-text, #43472d);
+}
+
+.hotspot-field-action input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  font-family: monospace;
+}
+
+.hotspot-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: 1px solid var(--hotspot-line);
+}
+
+.hotspot-metrics > div {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.625rem;
+}
+
+.hotspot-metrics > div + div {
+  border-inline-start: 1px solid var(--hotspot-line);
+}
+
+.hotspot-metrics output {
+  color: var(--hotspot-accent);
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.hotspot-metrics span {
+  font-size: 0.875rem;
+}
+
+.hotspot-card-buttons .secondary {
+  min-inline-size: 3rem;
+  padding: 0;
+  font-weight: 700;
+}
+
+@media (min-width: 34rem) {
+  .hotspot-roles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 41rem) {
+  .hotspot-layout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-areas:
+      'peers pairing'
+      'results pairing';
+    grid-template-rows: auto 1fr;
+  }
+
+  .hotspot-layout:not(:has(.hotspot-peers)) {
+    grid-template-areas: 'pairing results';
+  }
+
+  .hotspot-layout:not(:has(.hotspot-pairing)) {
+    grid-template-areas: 'peers results';
+  }
+}
+
+@media (orientation: landscape) and (max-height: 28rem) {
+  .hotspot-test {
+    padding-block: 0.625rem;
+  }
+
+  .hotspot-qr {
+    inline-size: min(100%, 15rem);
+  }
+
+  .hotspot-test .qr-camera {
+    min-block-size: 9rem;
+  }
+}

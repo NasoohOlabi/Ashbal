@@ -19,6 +19,7 @@ import { mockDashboardAbsences, sharedAbsenceNames } from './dashboardAbsencesFi
 import { verifySettingsHub } from './settingsHubJourney'
 import { verifyRosterPhotos } from './rosterPhotoJourney'
 import { verifyAttendanceConsent } from './mcpConsentJourney'
+import { verifyHotspotLayout } from './hotspotJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -40,6 +41,9 @@ async function touchTarget(control: Locator, minimum = 44) {
 }
 
 for (const language of ['en', 'ar'] as const) {
+  test(`hotspot test in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
+    verifyHotspotLayout(page, info, language),
+  )
   test(`Masjid Attendance consent in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
     verifyAttendanceConsent(page, info, language),
   )

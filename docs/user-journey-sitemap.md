@@ -94,6 +94,12 @@ J36 and J38 open a signed browser request. Check the active account and each per
 
 These OAuth pages load directly from the server. Defer PWA updates during sign-in, account or language changes and the authorization redirect to preserve form input and the original signed request. The separate setup tab can open on a fresh build because the consent tab keeps the request.
 
+### J34 · Separate hotspot test
+
+Open `/?page=app#hotspot-test` in a fresh tab. The [hotspot exercise](qr-attendance.md#hotspot-test-with-sample-cards) pairs three stations to one phone without opening the real scanner. Verify shared sample counts, repeat detection, a lost peer and the normal station fallback. The [browser checks](../e2e/hotspot.spec.ts) exercise cached entry and local WebRTC with HTTP blocked. The [landscape journey](../e2e/mobile-landscape.spec.ts) covers both languages. Simulated cameras and local browser pages cannot verify a physical hotspot or Android background behavior.
+
+A fresh entry and exit after **End test** can use a ready PWA update because neither needs in-memory state. Keep the current build while choosing a slot, pairing, scanning, sharing sample cards or recovering a connection. A reload would discard the live links and totals. Normal station navigation and queued delivery are unchanged.
+
 ## Verification and coverage limits
 
 - J21–J24. Administrators open **Settings** from the main navigation or profile menu. Search the directory, use Quick access to start a new record or choose a course and open **Manage groups** without entering the course editor. [Desktop and 320px phone](../e2e/settings-hub.spec.ts) and [800 × 360 landscape](../e2e/mobile-landscape.spec.ts) exercise English and Arabic with synthetic accounts. [Query tests](../tests/query-state.test.ts) cover search isolation. Direct creation and course editing return to the directory after a successful save. Entering the directory, following a link to a list or fresh form and returning without edits are candidates for a ready PWA update when the URL and history restore the destination, selection and filters. Search and course selection stay on the current build. Defer during drafts, pending saves and offline work. After a successful save, update only if the return view and confirmation can be restored without repeating the write.

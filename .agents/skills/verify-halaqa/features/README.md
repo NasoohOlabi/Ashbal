@@ -1,5 +1,7 @@
 # Halaqa verification features
 
+For the [hotspot test](../../../../docs/qr-attendance.md#hotspot-test-with-sample-cards), use `e2e/hotspot.spec.ts` and the hotspot cases in `e2e/mobile-landscape.spec.ts`. Check the role chooser and three host slots in English and Arabic on desktop, 320px portrait and 800 × 360 landscape. Verify the cached link, two-way pairing, shared sample counts, repeated cards and loss of one station. Keep pairing codes out of screenshots. Run `e2e/qr-camera.spec.ts` to check the normal scanner and offline queue independently. Physical Wi-Fi and camera behavior need a separate four-device test.
+
 Use the [site journey sitemap](../../../../docs/user-journey-sitemap.md) to identify affected roles, entry points and executable checks before choosing the feature-specific verification below.
 
 Check **دورة الناشئة في جامع البوطي** and the mosque calligraphy on the wide homepage. Verify that the logo sits to the right of the course name in English and Arabic. Check the compact course name on the narrow homepage and in the sign-in header. In the signed-in workspace header, check the standalone calligraphy and confirm the profile theme controls swap the light and dark images. `e2e/home.spec.ts` checks logo position, `e2e/theme.spec.ts` checks the Settings header, and `e2e/mobile.spec.ts` checks navigation at a short landscape height. Verify the browser favicon and PWA icons.
