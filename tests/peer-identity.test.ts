@@ -1,0 +1,358 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest-runner'
+import { grantStorageKey } from '../src/offlineAccess'
+import {
+  forgetIdentity,
+  PeerDeniedError,
+  prepareIdentity,
+  verifyCertificate,
+  verifyProof,
+  type Claims,
+  type IdentityScope,
+} from '../src/peers/identity'
+
+const teacher = {
+  role: 'teacher',
+  userId: 'test-teacher',
+  generation: 'fdb19978-d546-47bf-9071-8c43c815b112',
+  canWrite: true,
+} as const satisfies IdentityScope
+const station = {
+  role: 'station',
+  pairingId: 'Oev2ciR-X1p2Ka59PBvasQEukJk7L_00n4YTsu2kkJ0',
+  date: '2026-12-15',
+} as const satisfies IdentityScope
+const principalId = 'c6653d9d-3019-42d2-8cf9-884f77beeeac'
+const challenge = 'ashbal-peer-hello-v1.nonce.مرحبًا'
+const maxValidity = 4 * 60 * 60 * 1000
+
+function identityStorage() {
+  const records = new Map<string, { privateKey: CryptoKey; expiresAt: number }>()
+  const open = vi.fn(() => {
+    const opening = {
+      onsuccess: undefined as (() => void) | undefined,
+      result: {
+        close() {},
+        transaction() {
+          const transaction = {
+            oncomplete: undefined as (() => void) | undefined,
+            objectStore: () => ({
+              get: (key: string) => ({ result: structuredClone(records.get(key)) }),
+              put: (record: { privateKey: CryptoKey; expiresAt: number }, key: string) => {
+                records.set(key, structuredClone(record))
+                return { result: key }
+              },
+              delete: (key: string) => {
+                records.delete(key)
+                return { result: undefined }
+              },
+              index: () => ({ openKeyCursor: () => ({ result: null }) }),
+            }),
+          }
+          queueMicrotask(() => transaction.oncomplete?.())
+          return transaction
+        },
+      },
+    }
+    queueMicrotask(() => opening.onsuccess?.())
+    return opening
+  })
+  vi.stubGlobal('indexedDB', { open })
+  vi.stubGlobal('IDBKeyRange', { upperBound: (limit: number) => limit })
+  return { open, records }
+}
+
+function setGrant(scope: Extract<IdentityScope, { userId: string }> | null) {
+  const grant = scope && {
+    userId: scope.userId,
+    generation: scope.generation,
+    account: {
+      id: principalId,
+      name: 'Test Teacher',
+      role: scope.role,
+      canRead: true,
+      canWrite: scope.canWrite,
+      expiresAt: null,
+    },
+  }
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => (key === grantStorageKey && grant ? JSON.stringify(grant) : null),
+  })
+}
+
+async function createIssuer() {
+  const { privateKey, publicKey } = await crypto.subtle.generateKey('Ed25519', false, [
+    'sign',
+    'verify',
+  ])
+  const issuer = Buffer.from(await crypto.subtle.exportKey('raw', publicKey)).toString('base64url')
+  return {
+    issuer,
+    async certificate(key: string, changes: Partial<Claims> = {}) {
+      const claims: Claims = {
+        v: 1,
+        key,
+        role: 'teacher',
+        canWrite: true,
+        expiresAt: Date.now() + 60_000,
+        courseId: null,
+        date: null,
+        ...changes,
+      }
+      const certificate = Buffer.from(JSON.stringify(claims)).toString('base64url')
+      const signature = await crypto.subtle.sign(
+        'Ed25519',
+        privateKey,
+        new TextEncoder().encode(`ashbal-peer-v1.${certificate}`),
+      )
+      return { issuer, certificate, signature: Buffer.from(signature).toString('base64url') }
+    },
+  }
+}
+
+function requestBody(init?: RequestInit): { key: string; pairingId?: string; date?: string } {
+  return JSON.parse(String(init?.body))
+}
+
+function certificateResponse(
+  issuer: Awaited<ReturnType<typeof createIssuer>>,
+  changes: Partial<Claims> = {},
+) {
+  return async (_path: RequestInfo | URL, init?: RequestInit) =>
+    Response.json(await issuer.certificate(requestBody(init).key, changes))
+}
+
+function offline() {
+  return Promise.reject(new TypeError('Network unavailable'))
+}
+
+describe('offline peer identity', () => {
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { onLine: true })
+    setGrant(teacher)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('pins its own issuer and proves possession of a non-extractable device key', async () => {
+    const { open, records } = identityStorage()
+    const issuer = await createIssuer()
+    const fetch = vi.fn(certificateResponse(issuer))
+    vi.stubGlobal('fetch', fetch)
+
+    const identity = await prepareIdentity(teacher)
+    const [path, init] = fetch.mock.calls[0]
+    expect(path).toBe('/api/peers/authorize')
+    expect(init).toMatchObject({ method: 'POST', credentials: 'same-origin', redirect: 'manual' })
+    expect(new Headers(init?.headers).get('x-user-id')).toBe(teacher.userId)
+    expect(requestBody(init)).toEqual({ key: identity.claims.key })
+    expect(identity.issuer).toBe(issuer.issuer)
+    expect(open).toHaveBeenCalledWith('ashbal-peer-identities', 1)
+    const [record] = records.values()
+    expect(record.privateKey.extractable).toBe(false)
+    await expect(crypto.subtle.exportKey('pkcs8', record.privateKey)).rejects.toThrow()
+
+    const claims = await verifyCertificate(identity.issuer, identity.certificate)
+    const signature = await identity.sign(challenge)
+    expect(signature).toMatch(/^[a-zA-Z0-9_-]{86}$/)
+    const publicKey = await crypto.subtle.importKey(
+      'raw',
+      Buffer.from(claims.key, 'base64url'),
+      'Ed25519',
+      false,
+      ['verify'],
+    )
+    await expect(
+      crypto.subtle.verify(
+        'Ed25519',
+        publicKey,
+        Buffer.from(signature, 'base64url'),
+        new TextEncoder().encode(challenge),
+      ),
+    ).resolves.toBe(true)
+    await expect(verifyProof(claims, challenge, signature)).resolves.toBe(true)
+    await expect(verifyProof(claims, challenge + '.', signature)).resolves.toBe(false)
+    await expect(verifyProof(claims, challenge, signature + '=')).resolves.toBe(false)
+
+    const forged = Buffer.from(JSON.stringify({ ...claims, role: 'administrator' })).toString(
+      'base64url',
+    )
+    await expect(
+      verifyCertificate(identity.issuer, { ...identity.certificate, certificate: forged }),
+    ).rejects.toThrow()
+    await expect(
+      verifyCertificate((await createIssuer()).issuer, identity.certificate),
+    ).rejects.toThrow()
+  })
+
+  it('rejects expired, overlong and write-enabled student certificates', async () => {
+    const issuer = await createIssuer()
+    const { issuer: issuerKey, ...certificate } = await issuer.certificate(issuer.issuer, {
+      canWrite: false,
+    })
+    await expect(verifyCertificate(issuerKey, certificate)).resolves.toMatchObject({
+      canWrite: false,
+    })
+
+    for (const changes of [
+      { expiresAt: Date.now() },
+      { expiresAt: Date.now() + maxValidity + 60_000 },
+      { role: 'student', canWrite: true } as const,
+    ]) {
+      const { issuer: signingKey, ...certificate } = await issuer.certificate(issuerKey, changes)
+      await expect(verifyCertificate(signingKey, certificate)).rejects.toThrow()
+    }
+  })
+
+  it('reuses the same key online and offline and requires a response when forced', async () => {
+    identityStorage()
+    const issuer = await createIssuer()
+    const fetch = vi.fn(certificateResponse(issuer))
+    vi.stubGlobal('fetch', fetch)
+
+    const first = await prepareIdentity(teacher)
+    const refreshed = await prepareIdentity(teacher, true)
+    expect(refreshed.claims.key).toBe(first.claims.key)
+    expect(requestBody(fetch.mock.calls[1][1])).toEqual({ key: first.claims.key })
+
+    fetch.mockImplementation(offline)
+    const cached = await prepareIdentity(teacher)
+    expect(cached.certificate).toEqual(refreshed.certificate)
+    await expect(verifyProof(cached.claims, challenge, await cached.sign(challenge))).resolves.toBe(
+      true,
+    )
+    await expect(prepareIdentity(teacher, true)).rejects.toThrow('unavailable')
+
+    fetch.mockResolvedValue(new Response(null, { status: 503 }))
+    await expect(prepareIdentity(teacher)).resolves.toMatchObject({ claims: cached.claims })
+    await expect(prepareIdentity(teacher, true)).rejects.toThrow('unavailable')
+    await forgetIdentity(teacher)
+    await expect(prepareIdentity(teacher)).rejects.toThrow('unavailable')
+    await expect(first.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+  })
+
+  it('discards an expired cache and generates a new device key on reauthorization', async () => {
+    const { records } = identityStorage()
+    const issuer = await createIssuer()
+    const fetch = vi.fn(certificateResponse(issuer))
+    vi.stubGlobal('fetch', fetch)
+    const identity = await prepareIdentity(teacher)
+    const proof = await identity.sign(challenge)
+    vi.spyOn(Date, 'now').mockReturnValue(identity.claims.expiresAt)
+
+    fetch.mockImplementation(offline)
+    await expect(prepareIdentity(teacher)).rejects.toThrow('unavailable')
+    await expect(verifyProof(identity.claims, challenge, proof)).resolves.toBe(false)
+    expect(records.size).toBe(0)
+    fetch.mockImplementation(certificateResponse(issuer))
+    const renewed = await prepareIdentity(teacher)
+    expect(renewed.claims.key).not.toBe(identity.claims.key)
+  })
+
+  it.each([401, 403, 409, 410, 423])(
+    'clears cached authorization after HTTP %s',
+    async (status) => {
+      const { records } = identityStorage()
+      const fetch = vi.fn(certificateResponse(await createIssuer()))
+      vi.stubGlobal('fetch', fetch)
+
+      const identity = await prepareIdentity(teacher)
+      fetch.mockResolvedValue(new Response(null, { status }))
+      await expect(prepareIdentity(teacher)).rejects.toBeInstanceOf(PeerDeniedError)
+      expect(records.size).toBe(0)
+      await expect(identity.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+      fetch.mockImplementation(offline)
+      await expect(prepareIdentity(teacher)).rejects.toThrow('unavailable')
+    },
+  )
+
+  it('rejects live authority changes and checks its grant again after the request', async () => {
+    identityStorage()
+    const issuer = await createIssuer()
+    const fetch = vi.fn(certificateResponse(issuer))
+    vi.stubGlobal('fetch', fetch)
+    const identity = await prepareIdentity(teacher)
+
+    for (const changes of [{ canWrite: false }, { role: 'administrator' } as const]) {
+      fetch.mockImplementation(certificateResponse(issuer, changes))
+      await expect(prepareIdentity(teacher)).rejects.toBeInstanceOf(PeerDeniedError)
+    }
+
+    fetch.mockImplementation(async (path, init) => {
+      setGrant(null)
+      return certificateResponse(issuer)(path, init)
+    })
+    await expect(prepareIdentity(teacher)).rejects.toBeInstanceOf(PeerDeniedError)
+    await expect(identity.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+
+    const newGrant = { ...teacher, generation: 'a21dee6b-fa34-45f1-b450-d1d46201d687' }
+    setGrant(newGrant)
+    fetch.mockImplementation(offline)
+    await expect(prepareIdentity(newGrant)).rejects.toThrow('unavailable')
+  })
+
+  it('prepares a read-only student identity only for the matching local grant', async () => {
+    identityStorage()
+    const scope = { ...teacher, role: 'student', userId: 'test-student', canWrite: false } as const
+    const fetch = vi.fn(
+      certificateResponse(await createIssuer(), { role: 'student', canWrite: false }),
+    )
+    vi.stubGlobal('fetch', fetch)
+
+    await expect(prepareIdentity(scope)).rejects.toBeInstanceOf(PeerDeniedError)
+    expect(fetch).not.toHaveBeenCalled()
+    setGrant(scope)
+    const student = await prepareIdentity(scope)
+    expect(student.claims).toMatchObject({ role: 'student', canWrite: false })
+    await expect(
+      verifyProof(student.claims, challenge, await student.sign(challenge)),
+    ).resolves.toBe(true)
+  })
+
+  it('rejects a changed issuer and does not fall back on an invalid reply', async () => {
+    const { records } = identityStorage()
+    const issuer = await createIssuer()
+    const fetch = vi.fn(certificateResponse(issuer))
+    vi.stubGlobal('fetch', fetch)
+    await prepareIdentity(teacher)
+
+    fetch.mockImplementation(certificateResponse(await createIssuer()))
+    await expect(prepareIdentity(teacher)).rejects.toThrow('issuer changed')
+    expect(records.size).toBe(0)
+
+    fetch.mockImplementation(certificateResponse(issuer))
+    await prepareIdentity(teacher)
+    fetch.mockResolvedValue(Response.json({ issuer: issuer.issuer }))
+    await expect(prepareIdentity(teacher)).rejects.toThrow()
+    expect(records.size).toBe(0)
+  })
+
+  it('scopes station authorization to its pairing and date', async () => {
+    identityStorage()
+    setGrant(null)
+    const issuer = await createIssuer()
+    const stationClaims = { role: 'station', courseId: principalId, date: station.date } as const
+    const fetch = vi.fn(certificateResponse(issuer, stationClaims))
+    vi.stubGlobal('fetch', fetch)
+
+    const identity = await prepareIdentity(station)
+    const [path, init] = fetch.mock.calls[0]
+    expect(path).toBe('/attendance-station/peers/authorize')
+    expect(new Headers(init?.headers).has('x-user-id')).toBe(false)
+    expect(requestBody(init)).toEqual({
+      key: identity.claims.key,
+      pairingId: station.pairingId,
+      date: station.date,
+    })
+    fetch.mockImplementation(offline)
+    await expect(prepareIdentity(station)).resolves.toMatchObject({ claims: identity.claims })
+    await expect(prepareIdentity({ ...station, pairingId: teacher.generation })).rejects.toThrow(
+      'unavailable',
+    )
+
+    fetch.mockImplementation(certificateResponse(issuer, { ...stationClaims, date: '2026-12-16' }))
+    await expect(prepareIdentity(station)).rejects.toBeInstanceOf(PeerDeniedError)
+  })
+})

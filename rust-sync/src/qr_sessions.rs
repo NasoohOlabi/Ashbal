@@ -24,6 +24,7 @@ use crate::{
     writes::Error,
 };
 
+mod peers;
 mod review;
 
 #[derive(Clone)]
@@ -148,6 +149,11 @@ pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
         .route("/attendance-station/status", get(station_status))
         .route("/attendance-station/progress", get(station_progress))
         .route("/attendance-station/scan", post(station_scan))
+        .route("/api/peers/authorize", post(peers::authorize_browser))
+        .route(
+            "/attendance-station/peers/authorize",
+            post(peers::authorize_station),
+        )
         .with_state(QrState {
             pool,
             origin,

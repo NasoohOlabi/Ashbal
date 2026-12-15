@@ -4680,3 +4680,9 @@ Production health, homepage and station returned HTTP 200 on the prior Railway r
 The owner asked for local communication across device roles. Extracted the WebRTC link and signal codec so the three-station demonstration keeps its original pairing format and sample counts. The separate device protocol supports twelve links, limits each message to 8,192 bytes and uses local host candidates. It has a distinct code prefix and channel label.
 
 Bun 1.4.5 passed all 13 transport and sample-card tests. These cover cross-protocol rejection, stale answers, limits and failure isolation. Physical Android hotspot routing remains a field check.
+
+## 2026-12-15 15:44 Asia/Damascus - Authorize nearby devices
+
+The owner requested peer communication for all nodes. After consulting Gemini Neon, added two same-origin Rust authorization routes and short-lived browser device identities. An active browser login or paired station requests a role-scoped certificate for a non-extractable signing key. Peers verify the issuer and both pairing codes before sending content. Authorization expires within four hours and cannot outlive the session, grant or station window. No database migration or standing server grant is added.
+
+Five Rust tests passed with the Windows GNU toolchain and a disposable Docker PostgreSQL 17 database with all 53 migrations. They cover signed claims, missing and revoked access, and station course and date. Browser identity tests cover offline reuse and denial. Local fixtures cannot verify production sessions.
