@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Image,
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Label,
-    [Parameter(Mandatory)][ValidateSet('hplus', 'hplus-warm', 'hplus-admin', 'hplus-dashboard', 'lan', 'lan-preparation', 'stress', 'audit', 'offline', 'qr-stations')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('hplus', 'hplus-warm', 'hplus-admin', 'hplus-dashboard', 'lan', 'lan-preparation', 'stress', 'audit', 'offline', 'qr-stations', 'hotspot')][string]$Mode,
     [ValidateSet('small', 'large')][string]$Fixture = 'small',
     [string[]]$Migrations = @(),
     [switch]$ReclaimEvents,
@@ -10,12 +10,19 @@ param(
     [int]$ProxyPort = 48618,
     [ValidatePattern('^ashbal-perf(?:-[a-z0-9-]+)?$')][string]$ResourcePrefix = 'ashbal-perf',
     [string]$PasswordPath = '.artifacts/performance/fixture-password.local',
-    [string]$SourceRoot = (Resolve-Path "$PSScriptRoot/../..").Path
+    [string]$SourceRoot,
+    [ValidateSet('cloud','peers')][string]$Variant = 'peers',
+    [ValidateSet('smoke','full')][string]$Profile = 'full'
 )
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot/../..").Path
-if ($Mode -in @('audit', 'offline', 'qr-stations')) { $IsolateDatabase = $true }
+if (!$SourceRoot) { $SourceRoot = (Get-Location).Path }
+if ($Mode -in @('audit', 'offline', 'qr-stations', 'hotspot')) { $IsolateDatabase = $true }
+if ($Mode -eq 'hotspot') {
+    $Fixture = if ($Profile -eq 'full') { 'large' } else { 'small' }
+    if (Test-Path -LiteralPath ".artifacts/performance/$Label-hotspot.json") { throw "Hotspot sample exists: $Label" }
+}
 if ($Mode -eq 'qr-stations') { $Fixture = 'large' }
 $templateDatabase = "$ResourcePrefix-db"
 $labDatabase = if ($IsolateDatabase) { "$ResourcePrefix-run-db" } else { $templateDatabase }
@@ -94,6 +101,8 @@ try {
         node (Join-Path $SourceRoot 'scripts/performance/audit.mjs') $Label $ProxyPort $AppPort
     } elseif ($Mode -eq 'offline') {
         node (Join-Path $SourceRoot 'scripts/performance/offline.mjs') $Label $ProxyPort $AppPort $Fixture
+    } elseif ($Mode -eq 'hotspot') {
+        node (Join-Path $SourceRoot 'scripts/performance/hotspot.mjs') $Label $ProxyPort $AppPort $copy $Variant $Profile
     } elseif ($Mode -eq 'qr-stations') {
         node (Join-Path $SourceRoot 'scripts/performance/qr-stations.mjs') $Label $ProxyPort $AppPort $copy
     } else {

@@ -25,6 +25,34 @@ Use unique labels and compare on the same machine with the same container limits
 
 Use `$benchmark-ashbal` to run and interpret the benchmark and `$maintain-ashbal-benchmark` to update journeys and fixtures. See the [Wartaqi benchmark](https://github.com/NasoohOlabi/wartaqi/tree/6509547/scripts/performance) for the reference workflow.
 
+## Hotspot bandwidth
+
+Use the opt-in hotspot workload to separate mobile data from local traffic. Build the production image before editing application code. Keep the same benchmark files, browser, operating system, sample count and host load for the candidate. A previously built image works even after the checkout changes. The manifest records the immutable Docker image ID and the checkout used to run the harness.
+
+```powershell
+./scripts/performance/build.ps1 -Tag ashbal-hotspot:before
+./scripts/performance/benchmark.ps1 -HotspotImage ashbal-hotspot:before -Profile smoke -Label hotspot-check
+./scripts/performance/benchmark.ps1 -HotspotImage ashbal-hotspot:before -Label hotspot-before
+# After the application change
+./scripts/performance/build.ps1 -Tag ashbal-hotspot:after
+./scripts/performance/benchmark.ps1 -HotspotImage ashbal-hotspot:after -Label hotspot-after -Baseline hotspot-before
+node --test scripts/performance/hotspot-meter.test.mjs
+node scripts/performance/hotspot-report.mjs hotspot-after hotspot-before
+```
+
+Protocol 2 runs one signed-in administrator on Attendance and three already paired, auto-approving stations. The app and a restored PostgreSQL 17 database run in separate containers, each limited to one CPU and 512 MiB. Four isolated Chromium phone contexts use the real service worker, QR decoder, local WebRTC channels and server endpoints. The benchmark provides synthetic QR video and a common proxy address. It provisions the account, station cookies and cards outside the measurement. Each arm gets fresh browser storage and a fresh database. The cloud-only control removes only the discovery advertisement from responses. Both arms upload immediately.
+
+The shared loopback proxy simulates 80 ms round-trip latency with a combined 1,000,000 bytes/s down and 250,000 bytes/s up. Cold startup has a fixed 45-second window so precaching is charged consistently. Four subsequent windows cover idle, active scanning, loss of internet with Wi-Fi still up, and automatic recovery. The outage disconnects the proxy including existing sockets. The browsers stay logically online. Recovery lasts 32 seconds to include station backoff. The runner checks each submitted card and its Present event in PostgreSQL, queue depth, server acknowledgements and shared scan totals. A missed scan, lost peer count, incomplete upload or overrun fails the sample.
+
+| Profile | Students | Events before scanning | Idle, active and outage windows | Online + outage scans |        Pairs |
+| ------- | -------: | ---------------------: | ------------------------------- | --------------------: | -----------: |
+| Smoke   |       48 |                  2,488 | 18 s each                       |                 3 + 3 |            1 |
+| Full    |      480 |                121,529 | 32 s each                       |                24 + 6 | 2 by default |
+
+Use `-Samples` for more full pairs. The order alternates each pair to limit warm-up bias. Compare the median of each run's upload plus download. The warm subtotal covers all four post-startup windows. Compare peers against cloud on the same image to measure the cost of enabling local sharing. Compare peers against the previous image's peers to evaluate the 50% optimization target. These comparisons answer different questions.
+
+Reports are under `.artifacts/performance/`. Open `<label>-report-v1.html` and `<label>-card.md`. The manifest links to per-sample JSON with captured timings, checks and route counts. WAN bytes estimate HTTP headers, compressed bodies, socket upgrades and WebSocket frames. Local payload counts outgoing application data once per recipient. TCP, TLS, WebRTC transport overhead, carrier billing, radio behavior, phone suspension, physical camera quality and hotspot routing require field measurements. The dedicated workload runs separately from the general checkout suite. The runner removes its containers and fixture password. The supplied images remain available for repeat runs.
+
 ## Signed-in homepage deployment navigation
 
 Save a verification build at the baseline revision. After applying the candidate changes, build again and run the comparison from the checkout with this script.
