@@ -1,5 +1,6 @@
 import { connectChannel } from './channel'
-import type { Claims, Identity } from './identity'
+import { scheduleExpiry } from './expiry'
+import { permitsStaff, type Claims, type Identity } from './identity'
 import type { PeerView } from './model'
 import { createCoordinator, createParticipant, maxPeers, type Phase } from './transport'
 
@@ -11,7 +12,7 @@ type Attempt = {
   early: unknown[]
   channel?: ReturnType<typeof connectChannel>
   claims?: Claims
-  expiry?: ReturnType<typeof setTimeout>
+  cancelExpiry?: () => void
 }
 
 function canHost(role: Claims['role']) {
@@ -42,7 +43,7 @@ export function createRoom({
   let pairing = joining
   let closed = hosting && !canHost(identity.claims.role)
   let issue: PeerView['issue'] = closed ? 'authorization' : undefined
-  let expiry: ReturnType<typeof setTimeout> | undefined
+  let cancelExpiry: (() => void) | undefined
 
   const coordinator =
     hosting && !closed
@@ -78,7 +79,7 @@ export function createRoom({
   }
 
   function dispose(attempt: Attempt) {
-    clearTimeout(attempt.expiry)
+    attempt.cancelExpiry?.()
     attempt.channel?.close()
     attempt.early.length = 0
   }
@@ -86,7 +87,7 @@ export function createRoom({
   function close() {
     if (closed) return
     closed = true
-    clearTimeout(expiry)
+    cancelExpiry?.()
     for (const attempt of slots.values()) if (attempt) dispose(attempt)
     slots.clear()
     pairing = undefined
@@ -121,10 +122,21 @@ export function createRoom({
     show()
   }
 
+  function trusted(claims: Claims) {
+    if (claims.v !== identity.claims.v) return false
+    if (!canHost(claims.role)) return true
+    if (claims.v === 2 && canHost(identity.claims.role) && !identity.directory) return false
+    return permitsStaff(identity.directory, claims)
+  }
+
   function verified(attempt: Attempt) {
     if (!live(attempt) || !active() || !attempt.claims) return
     if (attempt.claims.expiresAt <= Date.now()) {
       drop(attempt, 'expired')
+      return
+    }
+    if (!trusted(attempt.claims)) {
+      drop(attempt, 'authorization')
       return
     }
     return attempt.claims
@@ -156,6 +168,7 @@ export function createRoom({
           if (!live(attempt) || !active() || attempt.claims) return
           const now = Date.now()
           if (claims.expiresAt <= now) return drop(attempt, 'expired')
+          if (!trusted(claims)) return drop(attempt, 'authorization')
           if (
             (allow && !allow(attempt.slot, claims)) ||
             (!hosting && !canHost(claims.role)) ||
@@ -167,7 +180,7 @@ export function createRoom({
             return drop(attempt, 'pairing')
           }
           attempt.claims = claims
-          attempt.expiry = setTimeout(() => drop(attempt, 'expired'), claims.expiresAt - now)
+          attempt.cancelExpiry = scheduleExpiry(claims.expiresAt, () => drop(attempt, 'expired'))
           if (pairing === attempt) pairing = undefined
           issue = undefined
           show()
@@ -264,7 +277,7 @@ export function createRoom({
     }
   }
 
-  if (!closed) expiry = setTimeout(() => finish('expired'), identity.claims.expiresAt - Date.now())
+  if (!closed) cancelExpiry = scheduleExpiry(identity.claims.expiresAt, () => finish('expired'))
   show()
 
   return {

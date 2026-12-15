@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest-runner'
-import type { Claims } from '../src/peers/identity'
+import { noExpiry, type Claims, type Identity } from '../src/peers/identity'
+import { scheduleExpiry } from '../src/peers/expiry'
 import type { PeerView } from '../src/peers/model'
 
 vi.doMock(import('../src/peers/transport'), async (original) => ({
@@ -34,7 +35,7 @@ function claims(
   return { v: 1, key, role, expiresAt, canWrite: false, courseId: null, date: null }
 }
 
-function setup(hosting = true, local = claims('local')) {
+function setup(hosting = true, local = claims('local'), directory?: Identity['directory']) {
   const callbacks = {
     update: vi.fn<(state: Pick<PeerView, 'pairing' | 'devices' | 'busy' | 'issue'>) => void>(),
     connected: vi.fn(),
@@ -45,6 +46,7 @@ function setup(hosting = true, local = claims('local')) {
     hosting,
     identity: {
       claims: local,
+      directory,
       issuer: 'issuer',
       certificate: { certificate: 'certificate', signature: 'signature' },
       sign: vi.fn(async () => 'proof'),
@@ -108,6 +110,49 @@ test('only teachers and administrators can open a coordinator', () => {
   expect(createParticipant).not.toHaveBeenCalled()
   const { room } = setup(true, claims('local', 'administrator'))
   expect(createCoordinator).toHaveBeenCalledTimes(1)
+  room.close()
+})
+
+test('long grant timers stay armed across the browser timer limit and can be cancelled', async () => {
+  const expire = vi.fn()
+  const day = 86_400_000
+  const cancel = scheduleExpiry(Date.now() + 30 * day, expire)
+  scheduleExpiry(Date.now() + 34 * day, expire)
+  scheduleExpiry(noExpiry, expire)
+  expect(vi.getTimerCount()).toBe(2)
+  await vi.advanceTimersByTimeAsync(29 * day)
+  expect(expire).not.toHaveBeenCalled()
+  cancel()
+  await vi.advanceTimersByTimeAsync(5 * day)
+  expect(expire).toHaveBeenCalledTimes(1)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+test('an all-day link rechecks authorization before sending to a removed staff member', async () => {
+  const members = new Set(['local-grant', 'teacher-grant'])
+  const durable = (key: string, member: string): Claims => ({
+    ...claims(key, 'teacher', noExpiry),
+    v: 2,
+    member,
+  })
+  const { room, view, ended } = setup(true, durable('local', 'local-grant'), {
+    issuedAt: Date.now(),
+    members,
+  })
+  const slot = await offer(room)
+  room.receive('answer-1')
+  hostLink().phase(slot, 'connected')
+  const remote = connection()
+  remote.ready(durable('teacher', 'teacher-grant'))
+  await vi.advanceTimersByTimeAsync(3 * 86_400_000)
+  room.send(slot, 'before')
+  expect(remote.channel.publish).toHaveBeenCalledExactlyOnceWith('before')
+  members.delete('teacher-grant')
+  room.send(slot, 'after')
+  expect(remote.channel.publish).toHaveBeenCalledTimes(1)
+  expect(remote.channel.close).toHaveBeenCalledOnce()
+  expect(view().issue).toBe('authorization')
+  expect(ended).not.toHaveBeenCalled()
   room.close()
 })
 

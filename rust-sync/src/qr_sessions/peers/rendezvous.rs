@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
 
@@ -12,11 +12,15 @@ use ring::hmac;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{Role, browser_authorization, now_ms, station_authorization, validate_key};
+use super::{
+    ACTIVE_STAFF, Role, STAFF_CAN_WRITE, STAFF_EXPIRY_MS, browser_authorization, now_ms,
+    staff_member, station_authorization, validate_key,
+};
 use crate::{
     auth_browser::client_ip,
     qr_sessions::{
-        QrState, Reply, browser, json_body_with_limit, respond, station, unavailable, validate_post,
+        ACTIVE_WINDOW, QrState, Reply, browser, json_body_with_limit, respond, station,
+        unavailable, validate_post,
     },
 };
 
@@ -97,18 +101,22 @@ async fn poll_as_browser(state: &QrState, req: Request) -> Reply {
     if input.pairing_id.is_some() || input.date.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let auth = browser_authorization(state, &owner, &token).await?;
-    if !matches!(auth.role, Role::Administrator | Role::Teacher) {
+    let auth = browser_authorization(state, &owner, &token, false).await?;
+    let Some(member) = auth.member else {
         return Err(StatusCode::FORBIDDEN);
-    }
+    };
     poll(
         state,
         room.unwrap_or(RoomKey::Owner(owner)),
-        Credential::Browser(auth.session_id),
+        Credential::Browser {
+            session_id: auth.session_id,
+            member,
+        },
         matches!(auth.role, Role::Administrator),
-        auth.expires_at,
+        auth.live_expires_at,
         input,
     )
+    .await
 }
 
 pub(in crate::qr_sessions) async fn station_poll(
@@ -130,14 +138,19 @@ async fn poll_as_station(state: &QrState, req: Request) -> Reply {
     poll(
         state,
         room.unwrap_or(RoomKey::Owner(auth.owner)),
-        Credential::Station(digest),
+        Credential::Station {
+            digest,
+            course_id: auth.course_id,
+            date: auth.date,
+        },
         false,
         auth.expires_at,
         input,
     )
+    .await
 }
 
-fn poll(
+async fn poll(
     state: &QrState,
     room: RoomKey,
     credential: Credential,
@@ -145,32 +158,121 @@ fn poll(
     expires_at: i64,
     input: Poll,
 ) -> Reply {
-    let mut rooms = state.rendezvous.lock().map_err(unavailable)?;
-    let now = Instant::now();
-    let remaining_ms = expires_at.saturating_sub(now_ms()?);
-    if remaining_ms <= 0 {
-        return Err(StatusCode::GONE);
+    for _ in 0..3 {
+        let mut checked = state
+            .rendezvous
+            .lock()
+            .map_err(unavailable)?
+            .credentials(&room, Instant::now());
+        checked.insert(credential.clone());
+        let live = live_credentials(state, &checked).await?;
+        if !live.contains(&credential) {
+            return Err(StatusCode::GONE);
+        }
+
+        let mut rooms = state.rendezvous.lock().map_err(unavailable)?;
+        let now = Instant::now();
+        // A concurrent poll can register a peer during the database read.
+        // Retry before sharing any signals with or about an unchecked peer.
+        if !rooms.credentials(&room, now).is_subset(&checked) {
+            continue;
+        }
+        let remaining_ms = expires_at.saturating_sub(now_ms()?);
+        if remaining_ms <= 0 {
+            return Err(StatusCode::GONE);
+        }
+        let deadline = now + IDLE_TIMEOUT.min(Duration::from_millis(remaining_ms as u64));
+        let reply = rooms.poll(
+            now,
+            room,
+            Registration {
+                credential,
+                administrator,
+                deadline,
+            },
+            input,
+            |candidate| live.contains(candidate),
+        )?;
+        return Ok((json!(reply), None));
     }
-    let deadline = now + IDLE_TIMEOUT.min(Duration::from_millis(remaining_ms as u64));
-    let reply = rooms.poll(
-        now,
-        room,
-        Registration {
-            credential,
-            administrator,
-            deadline,
-        },
-        input,
-    )?;
-    Ok((json!(reply), None))
+    Err(StatusCode::SERVICE_UNAVAILABLE)
 }
 
 // Binding a registered key to its credential keeps a paired station from
 // replacing a browser or another station after learning its key.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Credential {
-    Browser(String),
-    Station(String),
+    Browser {
+        session_id: String,
+        member: String,
+    },
+    Station {
+        digest: String,
+        course_id: String,
+        date: String,
+    },
+}
+
+async fn live_credentials(
+    state: &QrState,
+    candidates: &HashSet<Credential>,
+) -> Result<HashSet<Credential>, StatusCode> {
+    let mut sessions = Vec::new();
+    let mut stations = Vec::new();
+    for candidate in candidates {
+        match candidate {
+            Credential::Browser { session_id, .. } => sessions.push(session_id.as_str()),
+            Credential::Station { digest, .. } => stations.push(digest.as_str()),
+        }
+    }
+
+    // Both branches use only the credentials registered in this room.
+    let sql = format!(
+        r#"SELECT false, s.id::text, a.auth_user_id, t.id::text,
+                  a.role='administrator', {STAFF_CAN_WRITE}, {STAFF_EXPIRY_MS}
+           FROM neon_auth.session s JOIN app_accounts a ON a.auth_user_id=s."userId"::text
+           JOIN teachers t ON t.id=a.teacher_id
+           WHERE s.id=ANY(ARRAY(SELECT value::uuid FROM unnest($1::text[]) AS ids(value)))
+             AND s."expiresAt">clock_timestamp() AND {ACTIVE_STAFF}
+             AND COALESCE({STAFF_EXPIRY_MS}>$3, true)
+           UNION ALL
+           SELECT true, q.cookie_hash, q.course_id::text, q.session_date::text, NULL, NULL, NULL
+           FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
+           JOIN neon_auth.session s ON s.id::text=q.auth_session_id AND s."userId"::text=q.owner_id
+           JOIN app_accounts a ON a.auth_user_id=q.owner_id JOIN teachers t ON t.id=a.teacher_id
+           WHERE q.cookie_hash=ANY($2::text[]) AND q.mode='mounted' AND q.enabled AND {ACTIVE_WINDOW}
+             AND s."expiresAt">clock_timestamp() AND {ACTIVE_STAFF} AND {STAFF_CAN_WRITE}
+             AND COALESCE({STAFF_EXPIRY_MS}>$3, true)"#,
+    );
+    let db = state.pool.get().await.map_err(unavailable)?;
+    let rows = db
+        .query(&sql, &[&sessions, &stations, &now_ms()?])
+        .await
+        .map_err(unavailable)?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            if row.get(0) {
+                Credential::Station {
+                    digest: row.get(1),
+                    course_id: row.get(2),
+                    date: row.get(3),
+                }
+            } else {
+                Credential::Browser {
+                    session_id: row.get(1),
+                    member: staff_member(
+                        &state.secret,
+                        row.get(2),
+                        row.get(3),
+                        row.get(4),
+                        row.get(5),
+                        row.get(6),
+                    ),
+                }
+            }
+        })
+        .collect())
 }
 
 struct Registration {
@@ -209,12 +311,23 @@ struct Room {
 pub(in crate::qr_sessions) struct Rooms(HashMap<RoomKey, Room>);
 
 impl Rooms {
+    fn credentials(&self, key: &RoomKey, now: Instant) -> HashSet<Credential> {
+        self.0
+            .get(key)
+            .into_iter()
+            .flat_map(|room| &room.peers)
+            .filter(|peer| peer.registration.deadline > now)
+            .map(|peer| peer.registration.credential.clone())
+            .collect()
+    }
+
     fn poll(
         &mut self,
         now: Instant,
         room: RoomKey,
         registration: Registration,
         input: Poll,
+        live: impl Fn(&Credential) -> bool,
     ) -> Result<PollReply, StatusCode> {
         self.0.retain(|_, room| {
             room.peers
@@ -230,16 +343,18 @@ impl Rooms {
             }
         }
         let room = self.0.entry(room).or_default();
-        room.prune(now);
+        room.prune(now, live);
         room.poll(registration, input)
     }
 }
 
 impl Room {
-    fn prune(&mut self, now: Instant) {
+    fn prune(&mut self, now: Instant, live: impl Fn(&Credential) -> bool) {
         let expired: Vec<_> = self
             .peers
-            .extract_if(.., |peer| peer.registration.deadline <= now)
+            .extract_if(.., |peer| {
+                peer.registration.deadline <= now || !live(&peer.registration.credential)
+            })
             .map(|peer| peer.key)
             .collect();
         if !expired.is_empty() {
@@ -263,7 +378,7 @@ impl Room {
             .or_else(|| {
                 self.peers
                     .iter()
-                    .find(|peer| matches!(peer.registration.credential, Credential::Browser(_)))
+                    .find(|peer| matches!(peer.registration.credential, Credential::Browser { .. }))
             })
             .map(|peer| peer.key.as_str())
     }
@@ -276,7 +391,7 @@ impl Room {
                 return Err(StatusCode::CONFLICT);
             }
         } else {
-            let host_slot = matches!(registration.credential, Credential::Browser(_))
+            let host_slot = matches!(registration.credential, Credential::Browser { .. })
                 || self.preferred_host().is_some();
             if self.peers.len() >= MAX_PARTICIPANTS + usize::from(host_slot) {
                 return Err(StatusCode::TOO_MANY_REQUESTS);
@@ -348,6 +463,13 @@ mod tests {
         URL_SAFE_NO_PAD.encode([value; 32])
     }
 
+    fn browser_credential(session_id: String) -> Credential {
+        Credential::Browser {
+            session_id,
+            member: "member".into(),
+        }
+    }
+
     #[test]
     fn groups_single_hop_addresses_by_site_and_address_family() {
         let room = |values: &[&str], origin: &str| {
@@ -386,9 +508,13 @@ mod tests {
         target: Option<u8>,
     ) -> Result<PollReply, StatusCode> {
         let credential = if station {
-            Credential::Station(format!("station-{participant}"))
+            Credential::Station {
+                digest: format!("station-{participant}"),
+                course_id: "course".into(),
+                date: "2026-12-15".into(),
+            }
         } else {
-            Credential::Browser(format!("browser-{participant}"))
+            browser_credential(format!("browser-{participant}"))
         };
         rooms.poll(
             now,
@@ -405,6 +531,7 @@ mod tests {
                 to: target.map(key),
                 code: target.map(|_| format!("{PREFIX}[\"test\"]")),
             },
+            |_| true,
         )
     }
 
@@ -463,7 +590,7 @@ mod tests {
                 later,
                 RoomKey::Owner(owner.into()),
                 Registration {
-                    credential: Credential::Browser("browser-1".into()),
+                    credential: browser_credential("browser-1".into()),
                     administrator: false,
                     deadline: expired,
                 },
@@ -474,6 +601,7 @@ mod tests {
                     to: Some(key(4)),
                     code: Some(format!("{PREFIX}[\"test\"]")),
                 },
+                |_| true,
             )
             .unwrap();
         let second = poll(&mut rooms, expired, owner, 3, false, None).unwrap();
@@ -505,7 +633,7 @@ mod tests {
                     now,
                     RoomKey::Owner(owner.into()),
                     Registration {
-                        credential: Credential::Browser("administrator-3".into()),
+                        credential: browser_credential("administrator-3".into()),
                         administrator: true,
                         deadline: now + IDLE_TIMEOUT,
                     },
@@ -516,6 +644,7 @@ mod tests {
                         to: None,
                         code: None,
                     },
+                    |_| true,
                 )
                 .unwrap()
         };

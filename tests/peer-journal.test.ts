@@ -6,6 +6,7 @@ import type { WireEntry } from '../src/peers/journal'
 
 vi.stubGlobal('window', { location: { origin: 'http://localhost' }, addEventListener() {} })
 const { canShare, forgetJournal, openJournal } = await import('../src/peers/journal')
+const { noExpiry } = await import('../src/peers/identity')
 vi.unstubAllGlobals()
 
 type StaffScope = Extract<IdentityScope, { userId: string }>
@@ -14,6 +15,7 @@ type Stored = { nextExpiry: number }
 
 const studentId = 'c6653d9d-3019-42d2-8cf9-884f77beeeac'
 const enrollmentId = 'fdb19978-d546-47bf-9071-8c43c815b112'
+const day = 24 * 60 * 60 * 1000
 const attendance: Change = {
   id: 'a21dee6b-fa34-45f1-b450-d1d46201d687',
   studentId,
@@ -89,6 +91,7 @@ function mockStorage() {
         index: () => ({
           openCursor: ({ limit }: { limit: number }) => {
             type Cursor = {
+              primaryKey: unknown[]
               value: Stored
               update(value: Stored): void
               delete(): void
@@ -103,6 +106,7 @@ function mockStorage() {
               const key = keys.shift()
               if (!key) return null
               return {
+                primaryKey: JSON.parse(key),
                 value: structuredClone(rows.get(key)!),
                 update: (value) => {
                   enqueue(() => rows.set(key, structuredClone(value)))
@@ -178,18 +182,33 @@ async function createIssuer() {
       key: device.key,
       role: scope.role,
       canWrite: scope.canWrite,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: overrides.v === 2 ? noExpiry : Date.now() + 60_000,
       courseId: null,
       date: null,
+      ...(overrides.v === 2 ? { member: device.key } : {}),
       ...overrides,
     }
-    const certificate = Buffer.from(JSON.stringify(claims)).toString('base64url')
+    const encoded = {
+      ...claims,
+      expiresAt: claims.expiresAt === noExpiry ? null : claims.expiresAt,
+    }
+    const certificate = Buffer.from(JSON.stringify(encoded)).toString('base64url')
     return {
       claims,
       issuer: issuer.key,
       certificate: { certificate, signature: await issuer.sign('ashbal-peer-v1.' + certificate) },
       sign: device.sign,
     }
+  }
+}
+
+function staffDirectory(
+  issuedAt: number,
+  ...staff: Identity[]
+): NonNullable<Identity['directory']> {
+  return {
+    issuedAt,
+    members: new Set(staff.flatMap(({ claims }) => (claims.member ? [claims.member] : []))),
   }
 }
 
@@ -435,6 +454,187 @@ describe('peer pending-edit journal', () => {
       expect(await restored.receive(olderPacket)).toBeNull()
     })
   })
+
+  it('restores signed previews and withdrawals after days offline and rejects a retired preview', async () => {
+    mockStorage()
+    const issue = await createIssuer()
+    const time = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
+    const writerScope = useScope('durable-writer')
+    const readerScope = useScope('durable-reader')
+    const writer = await issue(writerScope, { v: 2 })
+    const reader = await issue(readerScope, { v: 2 })
+    writer.directory = reader.directory = staffDirectory(time, writer, reader)
+    const pending = { ...attendance, id: crypto.randomUUID() }
+    const [preview, withdrawal, retained] = await onDevice(writerScope, async () => {
+      const journal = await openJournal(writerScope, writer, roster)
+      const [preview, retained] = await journal.sync([attendance, pending])
+      const [withdrawal] = await journal.sync([pending])
+      expect(JSON.parse(withdrawal.body)).toMatchObject({ change: null })
+      return [preview, withdrawal, retained]
+    })
+    await onDevice(readerScope, async () => {
+      const journal = await openJournal(readerScope, reader, roster)
+      expect(await journal.receive(preview)).toEqual(preview)
+      expect(await journal.receive(retained)).toEqual(retained)
+    })
+    clock.mockReturnValue(time + 5 * day)
+    await onDevice(writerScope, async () => {
+      const reopened = await openJournal(writerScope, writer, roster)
+      expect(reopened.entries()).toEqual([retained, withdrawal])
+      expect(await reopened.sync([pending])).toEqual([])
+    })
+    await onDevice(readerScope, async () => {
+      const reopened = await openJournal(readerScope, reader, roster)
+      expect(reopened.view().map(({ change }) => change)).toEqual([attendance, pending])
+      expect(await reopened.receive(withdrawal)).toEqual(withdrawal)
+      clock.mockReturnValue(time + 10 * day)
+      const restored = await openJournal(readerScope, reader, roster)
+      expect(restored.entries()).toEqual([retained, withdrawal])
+      expect(restored.view().map(({ change }) => change)).toEqual([pending])
+      expect(await restored.receive(preview)).toBeNull()
+    })
+  })
+
+  it('expires a dated grant and keeps its replay fence against an older permanent certificate', async () => {
+    const rows = mockStorage()
+    const issue = await createIssuer()
+    const time = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
+    const scope = useScope('dated-reader')
+    const device = await keyPair()
+    const permanent = await issue(scope, { v: 2 }, device)
+    const dated = await issue(scope, { v: 2, expiresAt: time + 2 * day }, device)
+    const recipient = await issue(scope, { v: 2 })
+    recipient.directory = staffDirectory(time, permanent, recipient)
+    const older = await packet(permanent)
+    const newer = await packet(dated, {
+      sequence: 2,
+      change: { ...attendance, status: 'excused' },
+    })
+    await onDevice(scope, async () => {
+      const journal = await openJournal(scope, recipient, roster)
+      expect(await journal.receive(newer)).toEqual(newer)
+      clock.mockReturnValue(time + day)
+      expect(journal.entries()).toEqual([newer])
+      clock.mockReturnValue(time + 3 * day)
+      expect(journal.entries()).toEqual([])
+      const reopened = await openJournal(scope, recipient, roster)
+      expect(reopened.view()).toEqual([])
+      expect(JSON.stringify([...rows.values()])).not.toContain('excused')
+      expect(await reopened.receive(newer)).toBeNull()
+      expect(await reopened.receive(older)).toBeNull()
+    })
+  })
+
+  it('uses the refreshed directory across tabs, storage and reopen even with a stale identity', async () => {
+    const rows = mockStorage()
+    const issue = await createIssuer()
+    const time = Date.now()
+    const scope = useScope('directory-reader')
+    const recipient = await issue(scope, { v: 2 })
+    const revoked = await issue(scope, { v: 2 })
+    const allowed = await issue(scope, { v: 2 })
+    const legacy = await issue(scope)
+    const original = staffDirectory(time, recipient, revoked, allowed)
+    const staleIdentity = { ...recipient, directory: original }
+    recipient.directory = original
+    const removed = await packet(revoked, { change: { ...attendance, status: 'excused' } })
+    const retained = await packet(allowed)
+    await onDevice(scope, async () => {
+      const [fresh, stale] = await Promise.all([
+        openJournal(scope, recipient, roster),
+        openJournal(scope, staleIdentity, roster),
+      ])
+      expect(await fresh.receive(removed)).toEqual(removed)
+      expect(await stale.receive(retained)).toEqual(retained)
+      expect(await stale.receive(await packet(legacy))).toBeNull()
+      expect(stale.entries()).toHaveLength(2)
+      recipient.directory = staffDirectory(time + 1, recipient, allowed)
+      expect(fresh.entries()).toEqual([retained])
+      expect(fresh.view()).toMatchObject([{ author: allowed.claims.key }])
+      await fresh.refreshTrust()
+      expect(stale.entries()).toEqual([retained])
+      expect(await stale.receive(await packet(revoked, { sequence: 2 }))).toBeNull()
+      expect(JSON.stringify([...rows.values()])).not.toContain('excused')
+      const restored = await openJournal(scope, staleIdentity, roster)
+      expect(restored.entries()).toEqual([retained])
+      expect(await restored.receive(removed)).toBeNull()
+
+      recipient.directory = staffDirectory(time + 2, recipient)
+      const reopened = await openJournal(scope, recipient, roster)
+      expect(reopened.entries()).toEqual([])
+      expect(await restored.receive(retained)).toBeNull()
+      expect(JSON.stringify([...rows.values()])).not.toContain('present')
+    })
+  })
+
+  it('compacts thousands of retired edits and preserves signed audience and replay fences', async () => {
+    mockStorage()
+    const issue = await createIssuer()
+    const time = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
+    const writerScope = useScope('compact-writer', 'administrator')
+    const readerScope = useScope('compact-reader')
+    const lateScope = useScope('compact-late-reader', 'administrator')
+    const writer = await issue(writerScope, { v: 2 })
+    const reader = await issue(readerScope, { v: 2 })
+    const late = await issue(lateScope, { v: 2 })
+    writer.directory =
+      reader.directory =
+      late.directory =
+        staffDirectory(time, writer, reader, late)
+    const sender = await onDevice(writerScope, () => openJournal(writerScope, writer, roster))
+    const receiver = await onDevice(readerScope, () => openJournal(readerScope, reader, roster))
+    const gradeEdit = { ...grade, id: crypto.randomUUID() }
+    const [steady, gradePacket] = await onDevice(writerScope, () =>
+      sender.sync([attendance, gradeEdit]),
+    )
+    await onDevice(readerScope, async () => {
+      expect(await receiver.receive(steady)).toEqual(steady)
+    })
+    const replay: WireEntry[] = []
+    const checkpoints: WireEntry[] = []
+    for (let session = 0; session < 3; session++) {
+      clock.mockReturnValue(time + day * session)
+      const changes = Array.from({ length: 720 }, () => ({
+        ...attendance,
+        id: crypto.randomUUID(),
+      }))
+      const [preview] = await onDevice(writerScope, () =>
+        sender.sync([attendance, gradeEdit, ...changes]),
+      )
+      replay.push(preview)
+      const withdrawn = await onDevice(writerScope, () => sender.sync([attendance, gradeEdit]))
+      expect(withdrawn).toHaveLength(1)
+      const [checkpoint] = withdrawn
+      expect(JSON.parse(checkpoint.body)).toMatchObject({ v: 2, audience: 'staff', keep: [1] })
+      checkpoints.push(checkpoint)
+      await onDevice(readerScope, async () => {
+        expect(await receiver.receive(preview)).toEqual(preview)
+        expect(await receiver.receive(checkpoint)).toEqual(checkpoint)
+        expect(receiver.view().map(({ change }) => change)).toEqual([attendance])
+        expect(receiver.entries()).toEqual([checkpoint, steady])
+      })
+    }
+
+    clock.mockReturnValue(time + 7 * day)
+    const checkpoint = checkpoints.at(-1)!
+    await onDevice(lateScope, async () => {
+      const lateReceiver = await openJournal(lateScope, late, roster)
+      expect(await lateReceiver.receive(gradePacket)).toEqual(gradePacket)
+      expect(await lateReceiver.receive(checkpoint)).toEqual(checkpoint)
+      expect(await lateReceiver.receive(steady)).toEqual(steady)
+      for (const packet of [...replay, ...checkpoints])
+        expect(await lateReceiver.receive(packet)).toBeNull()
+      expect(lateReceiver.view().map(({ change }) => change)).toEqual([attendance, gradeEdit])
+    })
+    await onDevice(writerScope, async () => {
+      const reopened = await openJournal(writerScope, writer, roster)
+      expect(reopened.entries()).toEqual([checkpoint, steady, gradePacket])
+      expect(await reopened.sync([attendance, gradeEdit])).toEqual([])
+    })
+  }, 20_000)
 
   it('purges a grant across device keys and discards signatures still in flight', async () => {
     const rows = mockStorage()

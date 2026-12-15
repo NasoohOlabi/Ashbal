@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest-runner'
 import { grantStorageKey, peerGrantKey } from '../src/offlineAccess'
 import {
+  acceptDirectory,
   forgetIdentity,
+  noExpiry,
   PeerDeniedError,
+  permitsStaff,
   prepareIdentity,
+  revokeIdentity,
   verifyCertificate,
   verifyProof,
   type Claims,
@@ -24,6 +28,10 @@ const station = {
 const principalId = 'c6653d9d-3019-42d2-8cf9-884f77beeeac'
 const challenge = 'ashbal-peer-hello-v1.nonce.مرحبًا'
 const maxValidity = 4 * 60 * 60 * 1000
+const ownMember = Buffer.alloc(32, 1).toString('base64url')
+const remoteMember = Buffer.alloc(32, 2).toString('base64url')
+const changedMember = Buffer.alloc(32, 3).toString('base64url')
+type WireClaims = Omit<Claims, 'expiresAt'> & { expiresAt: number | null }
 
 function identityStorage(onOpen?: () => void) {
   const records = new Map<string, { privateKey: CryptoKey; expiresAt: number }>()
@@ -92,10 +100,18 @@ async function createIssuer() {
     'verify',
   ])
   const issuer = Buffer.from(await crypto.subtle.exportKey('raw', publicKey)).toString('base64url')
+  async function sign(text: string) {
+    const signature = await crypto.subtle.sign(
+      'Ed25519',
+      privateKey,
+      new TextEncoder().encode(text),
+    )
+    return Buffer.from(signature).toString('base64url')
+  }
   return {
     issuer,
-    async certificate(key: string, changes: Partial<Claims> = {}) {
-      const claims: Claims = {
+    async certificate(key: string, changes: Partial<WireClaims> = {}) {
+      const claims: WireClaims = {
         v: 1,
         key,
         role: 'teacher',
@@ -106,12 +122,11 @@ async function createIssuer() {
         ...changes,
       }
       const certificate = Buffer.from(JSON.stringify(claims)).toString('base64url')
-      const signature = await crypto.subtle.sign(
-        'Ed25519',
-        privateKey,
-        new TextEncoder().encode(`ashbal-peer-v1.${certificate}`),
-      )
-      return { issuer, certificate, signature: Buffer.from(signature).toString('base64url') }
+      return { issuer, certificate, signature: await sign(`ashbal-peer-v1.${certificate}`) }
+    },
+    async directory(issuedAt: number, members: string[]) {
+      const payload = Buffer.from(JSON.stringify({ v: 1, issuedAt, members })).toString('base64url')
+      return { payload, signature: await sign(`ashbal-peer-directory-v1.${payload}`) }
     },
   }
 }
@@ -122,10 +137,27 @@ function requestBody(init?: RequestInit): { key: string; pairingId?: string; dat
 
 function certificateResponse(
   issuer: Awaited<ReturnType<typeof createIssuer>>,
-  changes: Partial<Claims> = {},
+  changes: Partial<WireClaims> = {},
 ) {
   return async (_path: RequestInfo | URL, init?: RequestInit) =>
     Response.json(await issuer.certificate(requestBody(init).key, changes))
+}
+
+function staffResponse(
+  issuer: Awaited<ReturnType<typeof createIssuer>>,
+  directory: { payload: string; signature: string } | undefined,
+  changes: Partial<WireClaims> = {},
+) {
+  return async (_path: RequestInfo | URL, init?: RequestInit) =>
+    Response.json({
+      ...(await issuer.certificate(requestBody(init).key, {
+        v: 2,
+        member: ownMember,
+        expiresAt: null,
+        ...changes,
+      })),
+      directory,
+    })
 }
 
 function offline() {
@@ -450,5 +482,241 @@ describe('offline peer identity', () => {
 
     fetch.mockImplementation(certificateResponse(issuer, { ...stationClaims, date: '2026-12-16' }))
     await expect(prepareIdentity(station)).rejects.toBeInstanceOf(PeerDeniedError)
+  })
+
+  it('reopens a permanent identity and signs after several days offline within the same grant', async () => {
+    identityStorage()
+    const now = Date.now()
+    const issuer = await createIssuer()
+    const signed = await issuer.directory(now, [ownMember])
+    const fetch = vi.fn(staffResponse(issuer, signed))
+    vi.stubGlobal('fetch', fetch)
+    const first = await prepareIdentity(teacher)
+    expect(first.claims).toMatchObject({ v: 2, member: ownMember, expiresAt: noExpiry })
+    expect(first.directory).toEqual({ issuedAt: now, members: new Set([ownMember]), signed })
+
+    vi.spyOn(Date, 'now').mockReturnValue(now + 7 * 24 * 60 * 60 * 1000)
+    vi.stubGlobal('navigator', { onLine: false })
+    const reopened = await prepareIdentity(teacher)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(reopened.claims.key).toBe(first.claims.key)
+    expect(reopened.directory).toEqual(first.directory)
+    await expect(
+      verifyProof(reopened.claims, challenge, await reopened.sign(challenge)),
+    ).resolves.toBe(true)
+
+    const replacement = { ...teacher, generation: 'a21dee6b-fa34-45f1-b450-d1d46201d687' }
+    setGrant(replacement)
+    await expect(first.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+    await expect(prepareIdentity(replacement)).rejects.toThrow('unavailable')
+    vi.stubGlobal('navigator', { onLine: true })
+    const renewed = await prepareIdentity(replacement)
+    expect(renewed.claims.key).not.toBe(first.claims.key)
+  })
+
+  it('adopts directory changes during checks without replacing live signing handles or rolling back', async () => {
+    identityStorage()
+    const now = Date.now()
+    const issuer = await createIssuer()
+    const before = await issuer.directory(now, [ownMember, remoteMember])
+    const after = await issuer.directory(now + 1, [ownMember, changedMember])
+    const fetch = vi.fn(staffResponse(issuer, before))
+    vi.stubGlobal('fetch', fetch)
+    const first = await prepareIdentity(teacher)
+    const remoteKey = (await createIssuer()).issuer
+    const { issuer: issuerKey, ...certificate } = await issuer.certificate(remoteKey, {
+      v: 2,
+      expiresAt: null,
+      member: remoteMember,
+    })
+    const remote = await verifyCertificate(issuerKey, certificate)
+    const modified = Buffer.from(JSON.stringify({ ...remote, member: changedMember })).toString(
+      'base64url',
+    )
+    await expect(
+      verifyCertificate(issuerKey, { ...certificate, certificate: modified }),
+    ).rejects.toThrow('signature')
+    expect(permitsStaff(first.directory, remote)).toBe(true)
+    expect(permitsStaff(undefined, remote)).toBe(true)
+
+    fetch.mockImplementation(staffResponse(issuer, after))
+    const refreshed = await prepareIdentity(teacher, false, true)
+    expect(refreshed.certificate).toEqual(first.certificate)
+    expect(refreshed.claims.key).toBe(first.claims.key)
+    expect(refreshed.directory?.signed).toEqual(after)
+    expect(permitsStaff(refreshed.directory, remote)).toBe(false)
+    expect(permitsStaff(refreshed.directory, refreshed.claims)).toBe(true)
+    await expect(verifyProof(first.claims, challenge, await first.sign(challenge))).resolves.toBe(
+      true,
+    )
+
+    fetch.mockImplementation(staffResponse(issuer, before))
+    await expect(prepareIdentity(teacher, true, true)).resolves.toMatchObject({
+      directory: refreshed.directory,
+    })
+    vi.stubGlobal('navigator', { onLine: false })
+    await expect(prepareIdentity(teacher)).resolves.toMatchObject({
+      directory: refreshed.directory,
+    })
+  })
+
+  it('requires an issuer-signed staff directory with an authentic own membership and bounded unique digests', async () => {
+    identityStorage()
+    const now = Date.now()
+    const issuer = await createIssuer()
+    const spoof = await createIssuer()
+    const signed = await issuer.directory(now, [ownMember])
+    const malformed = {
+      payload: (await issuer.directory(now, [ownMember, remoteMember])).payload,
+      signature: signed.signature,
+    }
+
+    for (const directory of [
+      undefined,
+      malformed,
+      await spoof.directory(now, [ownMember]),
+      await issuer.directory(now, [ownMember, ownMember]),
+      await issuer.directory(now, [ownMember, 'A'.repeat(42) + 'B']),
+      await issuer.directory(0.5, [ownMember]),
+      await issuer.directory(
+        now,
+        Array.from({ length: 4097 }, (_, index) => {
+          const bytes = Buffer.alloc(32)
+          bytes.writeUInt32BE(index)
+          return bytes.toString('base64url')
+        }),
+      ),
+    ]) {
+      vi.stubGlobal('fetch', staffResponse(issuer, directory))
+      await expect(prepareIdentity(teacher)).rejects.toThrow()
+    }
+
+    vi.stubGlobal('fetch', staffResponse(issuer, await issuer.directory(now - 1, [remoteMember])))
+    await expect(prepareIdentity(teacher)).rejects.toBeInstanceOf(PeerDeniedError)
+
+    const full = Array.from({ length: 4095 }, (_, index) => {
+      const bytes = Buffer.alloc(32)
+      bytes.writeUInt32BE(index)
+      return bytes.toString('base64url')
+    })
+    vi.stubGlobal('fetch', staffResponse(issuer, await issuer.directory(now, [ownMember, ...full])))
+    expect((await prepareIdentity(teacher)).directory?.members.size).toBe(4096)
+  })
+
+  it('rejects a downgrade and invalidates handles when the staff grant digest changes', async () => {
+    identityStorage()
+    const now = Date.now()
+    const issuer = await createIssuer()
+    const original = await issuer.directory(now, [ownMember])
+    const changed = await issuer.directory(now + 1, [changedMember])
+    const fetch = vi.fn(staffResponse(issuer, original))
+    vi.stubGlobal('fetch', fetch)
+    const first = await prepareIdentity(teacher)
+
+    fetch.mockImplementation(certificateResponse(issuer))
+    await expect(prepareIdentity(teacher, true, true)).rejects.toBeInstanceOf(PeerDeniedError)
+    await expect(first.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+
+    fetch.mockImplementation(staffResponse(issuer, original))
+    const restarted = await prepareIdentity(teacher)
+    expect(restarted.claims.key).not.toBe(first.claims.key)
+
+    fetch.mockImplementation(staffResponse(issuer, changed, { member: changedMember }))
+    await expect(prepareIdentity(teacher, true, true)).rejects.toBeInstanceOf(PeerDeniedError)
+    await expect(restarted.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+    fetch.mockImplementation(staffResponse(issuer, original))
+    await expect(prepareIdentity(teacher)).rejects.toBeInstanceOf(PeerDeniedError)
+    fetch.mockImplementation(staffResponse(issuer, changed, { member: changedMember }))
+    await expect(prepareIdentity(teacher)).resolves.toMatchObject({
+      claims: { member: changedMember },
+    })
+  })
+
+  it('bounds legacy lifetimes and validates v2 scope and finite nonstaff expiry', async () => {
+    const issuer = await createIssuer()
+    const now = Date.now()
+    const verify = async (changes: Partial<WireClaims>) => {
+      const { issuer: key, ...certificate } = await issuer.certificate(issuer.issuer, changes)
+      return verifyCertificate(key, certificate)
+    }
+    const legacy = await verify({})
+    expect(permitsStaff(undefined, legacy)).toBe(true)
+    expect(permitsStaff({ issuedAt: now, members: new Set() }, legacy)).toBe(false)
+
+    const student = { v: 2, role: 'student', member: null, canWrite: false } as const
+    const mounted = {
+      v: 2,
+      role: 'station',
+      member: null,
+      courseId: principalId,
+      date: station.date,
+    } as const
+    for (const scope of [student, mounted]) {
+      const claims = await verify({ ...scope, expiresAt: now + 2 * maxValidity })
+      expect(claims.expiresAt).toBe(now + 2 * maxValidity)
+      expect(permitsStaff(undefined, claims)).toBe(false)
+      for (const expiresAt of [null, noExpiry, noExpiry + 1])
+        await expect(verify({ ...scope, expiresAt })).rejects.toThrow()
+      await expect(verify({ ...scope, member: ownMember })).rejects.toThrow()
+    }
+    await expect(verify({ ...student, canWrite: true })).rejects.toThrow()
+    await expect(verify({ ...mounted, canWrite: false })).rejects.toThrow()
+    await expect(verify({ ...mounted, courseId: null })).rejects.toThrow()
+    await expect(verify({ ...mounted, date: null })).rejects.toThrow()
+    await expect(verify({ v: 2, member: null })).rejects.toThrow()
+    await expect(verify({ v: 2, member: ownMember, courseId: principalId })).rejects.toThrow()
+    await expect(verify({ v: 2, member: ownMember, date: station.date })).rejects.toThrow()
+  })
+
+  it('verifies relayed directories, persists only newer snapshots and remembers signed revocation', async () => {
+    identityStorage()
+    const now = Date.now()
+    const issuer = await createIssuer()
+    const otherIssuer = await createIssuer()
+    const initial = await issuer.directory(now, [ownMember, remoteMember])
+    const next = await issuer.directory(now + 1, [ownMember])
+    const revoked = await issuer.directory(now + 2, [remoteMember])
+    vi.stubGlobal('fetch', staffResponse(issuer, initial))
+    const first = await prepareIdentity(teacher)
+    const forged = await otherIssuer.directory(now + 3, [remoteMember])
+    await expect(acceptDirectory(teacher, first, forged)).rejects.toThrow('signature')
+    await expect(acceptDirectory(teacher, first, { payload: 'bad' })).rejects.toThrow()
+    await expect(first.sign(challenge)).resolves.toMatch(/^[a-zA-Z0-9_-]{86}$/)
+
+    const accepted = await acceptDirectory(teacher, first, next)
+    expect(accepted).toEqual({ issuedAt: now + 1, members: new Set([ownMember]), signed: next })
+    expect(first.directory?.signed).toEqual(initial)
+    await expect(acceptDirectory(teacher, first, initial)).resolves.toEqual(accepted)
+    const equal = await issuer.directory(now + 1, [remoteMember])
+    await expect(acceptDirectory(teacher, first, equal)).resolves.toEqual(accepted)
+    vi.stubGlobal('navigator', { onLine: false })
+    const reopened = await prepareIdentity(teacher)
+    expect(reopened.directory).toEqual(accepted)
+    expect(reopened.claims.key).toBe(first.claims.key)
+
+    await expect(acceptDirectory(teacher, first, revoked)).rejects.toBeInstanceOf(PeerDeniedError)
+    await expect(first.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+    await expect(reopened.sign(challenge)).rejects.toBeInstanceOf(PeerDeniedError)
+    await revokeIdentity(teacher)
+    await expect(prepareIdentity(teacher)).rejects.toThrow('unavailable')
+    vi.stubGlobal('navigator', { onLine: true })
+    await expect(prepareIdentity(teacher)).rejects.toBeInstanceOf(PeerDeniedError)
+  })
+
+  it('does not restore forgotten authority from a late directory relay', async () => {
+    const { records } = identityStorage()
+    const now = Date.now()
+    const issuer = await createIssuer()
+    const initial = await issuer.directory(now, [ownMember])
+    const next = await issuer.directory(now + 1, [ownMember])
+    vi.stubGlobal('fetch', staffResponse(issuer, initial))
+    const first = await prepareIdentity(teacher)
+
+    const accepting = expect(acceptDirectory(teacher, first, next)).rejects.toBeInstanceOf(
+      PeerDeniedError,
+    )
+    await forgetIdentity(teacher)
+    await accepting
+    expect(records.size).toBe(0)
   })
 })

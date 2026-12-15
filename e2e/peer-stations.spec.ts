@@ -261,6 +261,9 @@ test(
             .toBeGreaterThanOrEqual(2)
         }
         await setHttpBlocked(page, true)
+        // A full shift after the original authorization, still inside the
+        // synthetic mounted station's 16-hour window.
+        await page.clock.setFixedTime(new Date(Date.now() + 10 * 3_600_000))
       }
       await teacher
         .getByRole('group', { name: 'Attendance for Omar' })
@@ -450,6 +453,7 @@ test(
       expect(traffic).toHaveLength(2)
       // The first data channel belongs to the student, paired before the teacher.
       expect(traffic[0].messages).not.toContainEqual(expect.objectContaining({ type: 'edit' }))
+      expect(traffic[0].messages).not.toContainEqual(expect.objectContaining({ type: 'directory' }))
       expect(traffic[1].messages).toContainEqual(expect.objectContaining({ type: 'edit' }))
       expect(notebook.events).toHaveLength(2)
     } finally {

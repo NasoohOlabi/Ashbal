@@ -4,7 +4,8 @@
 
 1. Start the hotspot with mobile data on. Connect the other phones to it. Open the deployed HTTPS app on each phone.
 2. Open the notebook normally on an administrator or teacher device. Allow the roster to load. Open each already paired station with its scanning window enabled. Start the camera as usual.
-3. Authorized staff and stations find one another automatically, including staff using different accounts. The network icon shows how many devices are connected directly. No settings or pairing screen is required. Keep Wi-Fi connected if mobile data stops.
+3. Authorized staff and stations find one another automatically, including staff using different accounts. No settings or pairing screen is required. Wait for the host's network icon to show all the other devices. With one host and three stations, the count is **3**.
+4. You can now turn off mobile data. Keep the hotspot running, the phones connected to Wi-Fi and the pages open. If a browser restarts or loses its link, restore mobile data briefly on the hotspot. Wait for the count to recover before switching it off again. Restore internet access on all devices to send the day's work to the server.
 
 Staff devices share provisional edits in the background. The attendance screen shows pending peer marks and station scan totals separately from saved attendance. Open the network icon beside the account menu to see the details or leave a session. The station shows a count while scanning. Stop the camera to reach the station’s network icon.
 
@@ -18,7 +19,9 @@ The certificate identifies an authorized device and role. It does not disclose a
 
 ## Starting without mobile data
 
-A device that is already connected can keep working when the internet drops. A browser starting completely offline needs a way to exchange connection information. Each phone must have opened the app online recently enough to cache the app, its data and a current device authorization. Authorization lasts up to 3 hours 58 minutes, capped by the login, grant and station window. The app can renew access online.
+A device that is already connected can keep working when the internet drops. A browser starting completely offline needs a way to exchange connection information. Open the app online first to cache the notebook and authorize the browser. Staff keys survive reloads and days without internet. Staff with a time-limited grant stop at its expiry. Other staff have no separate offline countdown. Students remain limited by their login and grant. Mounted stations run through the assigned Damascus day unless the activating login or grant expires sooner.
+
+Staff browsers exchange a signed list of current permissions whenever one receives an update. They disconnect removed members and drop their pending previews. A fully disconnected group cannot learn about a revocation until someone receives a newer list. Removal applies to an account and its permissions across browsers. There is no separate lost-device block list. Sign out on shared devices.
 
 If automatic discovery is unavailable, choose **Local network → Host network** on the staff phone. On the other phone choose **Join network**. Select **Add device** on the host. Scan the host code on the joining phone, then scan its reply on the host. Pairing text works in either direction. Keep these codes private. Repeat for up to twelve participants. Students only join through this manual flow.
 
@@ -35,8 +38,8 @@ Peer marks appear separately on attendance rows. Conflicting edits stay visible 
 
 ## Reconnect and resolve problems
 
-Bring **each original device** online so its existing queue can submit its own work. Keep it open until the queue drains and resolve any items that need review. A signed withdrawal removes a preview when the owner leaves the pending queue. If the owner was disconnected, reconnect the peers to exchange withdrawals or let the preview expire. Confirm the saved result in the refreshed notebook. A relay cannot upload on behalf of a lost device.
+Bring **each original device** online so its existing queue can submit its own work. Keep it open until the queue drains and resolve any items that need review. A signed withdrawal removes a preview when the owner leaves the pending queue. If the owner was disconnected, reconnect the peers to exchange withdrawals. Staff previews can persist across days. Reconnect stations before the day's window closes and check any late scans for review. Confirm the saved result in the refreshed notebook. A relay cannot upload on behalf of a lost device.
 
 Normal attendance, station delivery and cloud synchronization work independently of the local network. If pairing fails, keep using them. Check the expiration time, active course window, camera permission and hotspot settings. Keep the host awake and the browser in the foreground. Some phones isolate clients, mask local addresses or suspend background tabs. A deployment or browser test cannot establish whether a particular Android hotspot permits all four phones to connect.
 
-Only operations supported by the existing offline notebook have peer previews. Account permissions, roster administration, enrollment, QR credentials, photos and other server-only changes still use the server. Devices do not download another user's full notebook. Offline devices cannot learn about a remote revocation until they reconnect or their authorization expires.
+Only operations supported by the existing offline notebook have peer previews. Account permissions, roster administration, enrollment, QR credentials, photos and other server-only changes still use the server. Devices do not download another user's full notebook.

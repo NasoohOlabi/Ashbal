@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { scheduleExpiry } from './expiry'
 import {
   PeerDeniedError,
   prepareIdentity,
@@ -88,7 +89,7 @@ export function autoConnect({
   const station = scope.role === 'station'
   const endpoint = station ? '/attendance-station/peers/rendezvous' : '/api/peers/rendezvous'
   let identity: Identity | undefined
-  let expiry: ReturnType<typeof setTimeout> | undefined
+  let cancelExpiry: (() => void) | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let request: { controller: AbortController; timeout: ReturnType<typeof setTimeout> } | undefined
   let attempt: Attempt | undefined
@@ -117,7 +118,7 @@ export function autoConnect({
     lifetime.abort()
     cancelRequest()
     clearTimeout(timer)
-    clearTimeout(expiry)
+    cancelExpiry?.()
     clearTimeout(attempt?.timer)
   }
 
@@ -370,7 +371,7 @@ export function autoConnect({
         identity = ready
         const remaining = ready.claims.expiresAt - Date.now()
         if (remaining <= 0) return close()
-        expiry = setTimeout(expire, remaining)
+        cancelExpiry = scheduleExpiry(ready.claims.expiresAt, expire)
       }
       if (identity.claims.expiresAt <= Date.now()) return expire()
       if (online()) await rendezvous(identity)

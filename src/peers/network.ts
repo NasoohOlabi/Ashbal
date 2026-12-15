@@ -6,7 +6,8 @@ import { autoConnect } from './automatic'
 import { onServerChange, requestPeerRefresh } from '../syncStream'
 import { readChanges, readRoster } from './changes'
 import {
-  forgetIdentity,
+  acceptDirectory,
+  revokeIdentity,
   PeerDeniedError,
   prepareIdentity,
   type Claims,
@@ -28,6 +29,7 @@ import {
 } from './scans'
 
 const messageSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('directory'), signed: z.unknown() }),
   z.strictObject({ type: z.literal('edit'), entry: z.unknown() }),
   z.strictObject({ type: z.literal('refresh') }),
   scanSchema,
@@ -38,8 +40,8 @@ function staff(role: Claims['role']) {
   return role === 'teacher' || role === 'administrator'
 }
 
-export function forgetPeers(scope: IdentityScope) {
-  return Promise.allSettled([forgetIdentity(scope), forgetJournal(scope)])
+function revokePeers(scope: IdentityScope) {
+  return Promise.allSettled([revokeIdentity(scope), forgetJournal(scope)])
 }
 
 export function createNetwork(scope: IdentityScope, render: (view: PeerView) => void) {
@@ -77,8 +79,10 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
     const fail = (error: unknown, issue: PeerView['issue']) => {
       if (signal.aborted) return
       if (error instanceof PeerDeniedError) {
+        automatic?.close()
+        automatic = undefined
         stop('authorization')
-        void forgetPeers(scope)
+        void revokePeers(scope)
       } else stop(issue)
     }
     const checkGrant = () => {
@@ -103,8 +107,17 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
     window.addEventListener('pagehide', () => stop(), { signal })
     let issue: PeerView['issue'] = 'unavailable'
     try {
-      const identity = prepared ?? (await prepareIdentity(scope))
+      // Discovery may have been idle for days before a second device appeared.
+      // Recheck the directory on the first link, even when reusing the device key.
+      const identity = prepared?.directory
+        ? await prepareIdentity(scope, false, true)
+        : (prepared ?? (await prepareIdentity(scope)))
       if (signal.aborted) return
+      if (
+        prepared &&
+        (identity.issuer !== prepared.issuer || identity.claims.key !== prepared.claims.key)
+      )
+        throw new PeerDeniedError()
       const { claims } = identity
       issue = 'notebook'
       const roster = await readRoster(scope)
@@ -113,6 +126,33 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
       if (signal.aborted) return
       const refreshRows = () => {
         if (journal && !signal.aborted) update({ updates: journal.view() })
+      }
+      const adoptDirectory = async (directory: Identity['directory'], from?: number) => {
+        const previous = identity.directory
+        if (
+          signal.aborted ||
+          !journal ||
+          !previous ||
+          !directory ||
+          directory.issuedAt <= previous.issuedAt
+        )
+          return
+        identity.directory = directory
+        const changed =
+          directory.members.size !== previous.members.size ||
+          [...previous.members].some((member) => !directory.members.has(member))
+        // Reading peers rechecks every open channel against the new directory
+        // and drops revoked links before sending more data.
+        const peers = room?.peers()
+        if (signal.aborted) return
+        if (changed && directory.signed && peers) {
+          for (const [slot, peer] of peers) {
+            if (slot !== from && staff(peer.role))
+              room?.send(slot, { type: 'directory', signed: directory.signed })
+          }
+        }
+        await journal.refreshTrust()
+        refreshRows()
       }
       const broadcast = (entry: WireEntry, skip?: number) => {
         if (signal.aborted || !room) return
@@ -210,6 +250,8 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
               if (acceptsTotal(remote, total)) room.send(slot, { type: 'total', ...total })
             }
           if (journal && staff(remote.role)) {
+            if (identity.directory?.signed)
+              room.send(slot, { type: 'directory', signed: identity.directory.signed })
             for (const entry of journal.entries()) {
               if (canShare(entry, remote.role)) room.send(slot, { type: 'edit', entry })
             }
@@ -220,6 +262,16 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
           checkGrant()
           if (signal.aborted) return
           const message = messageSchema.parse(value)
+          if (message.type === 'directory' && staff(remote.role) && journal && identity.directory) {
+            try {
+              const directory = await acceptDirectory(scope, identity, message.signed)
+              await adoptDirectory(directory, slot)
+            } catch (error) {
+              if (!(error instanceof PeerDeniedError)) throw error
+              fail(error, 'authorization')
+            }
+            return
+          }
           if (message.type === 'refresh' && staff(remote.role) && scope.role !== 'station') {
             if (Date.now() - lastRefresh >= 2000) {
               lastRefresh = Date.now()
@@ -294,26 +346,24 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
         checking = true
         try {
           const next = await prepareIdentity(scope, false, true)
+          if (signal.aborted) return
           if (
             next.issuer !== identity.issuer ||
             next.claims.key !== claims.key ||
+            next.claims.member !== claims.member ||
             next.claims.courseId !== claims.courseId ||
             next.claims.expiresAt < claims.expiresAt - 1000
           )
             throw new PeerDeniedError()
+          await adoptDirectory(next.directory)
         } catch (error) {
           fail(error, 'unavailable')
         } finally {
           checking = false
         }
       }
-      const expiry = window.setTimeout(
-        () => stop('expired'),
-        Math.max(0, claims.expiresAt - Date.now()),
-      )
       const timer = window.setInterval(() => void check(), 60_000)
       signal.addEventListener('abort', () => {
-        clearTimeout(expiry)
         clearInterval(timer)
       })
       window.addEventListener('online', () => void check(), { signal })
@@ -363,7 +413,7 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
         automatic?.close()
         automatic = undefined
         stop('authorization')
-        void forgetPeers(scope)
+        void revokePeers(scope)
       },
     })
   }

@@ -12,6 +12,7 @@ use ring::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tokio_postgres::Transaction;
 
 use crate::{access, ledger};
 
@@ -24,8 +25,18 @@ pub(super) mod rendezvous;
 
 const ISSUER_PURPOSE: &[u8] = b"ashbal:peer-certificate:ed25519:v1";
 const SIGNATURE_PREFIX: &str = "ashbal-peer-v1.";
-// The browser enforces four hours against its own clock.
-const MAX_LIFETIME_MS: i64 = (4 * 60 - 2) * 60 * 1000;
+const MEMBER_PURPOSE: &[u8] = b"ashbal:peer-staff-member:v1\0";
+const DIRECTORY_PREFIX: &str = "ashbal-peer-directory-v1.";
+const MAX_STAFF_MEMBERS: i64 = 4096;
+
+// Keep these predicates and the effective expiry in sync with access::load.
+const STAFF_CAN_WRITE: &str = "(a.role='teacher' OR t.access_mode<>'read_only')";
+const STAFF_EXPIRY_MS: &str =
+    "floor(extract(epoch from LEAST(a.expires_at, t.expires_at)) * 1000)::bigint";
+const ACTIVE_STAFF: &str = "a.role IN ('administrator','teacher') AND a.active AND t.active
+    AND t.archived_at IS NULL AND (a.role='teacher' OR t.access_mode<>'write_only')
+    AND NOT (a.invitation_requires_setup
+      AND (a.invitation_username IS NOT NULL OR a.invitation_request_id IS NOT NULL))";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,16 +68,28 @@ struct Certificate<'a> {
     key: &'a str,
     role: Role,
     can_write: bool,
-    expires_at: i64,
+    expires_at: Option<i64>,
     course_id: Option<&'a str>,
     date: Option<&'a str>,
+    member: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StaffDirectory {
+    v: u8,
+    issued_at: i64,
+    members: Vec<String>,
 }
 
 struct BrowserAuthorization {
     session_id: String,
     role: Role,
     can_write: bool,
-    expires_at: i64,
+    expires_at: Option<i64>,
+    live_expires_at: i64,
+    member: Option<String>,
+    directory: Option<StaffDirectory>,
 }
 
 struct StationAuthorization {
@@ -86,18 +109,20 @@ async fn browser_certificate(state: &QrState, req: Request) -> Reply {
     let BrowserRequest { key } = json_body(req).await?;
     validate_key(&key)?;
 
-    let auth = browser_authorization(state, &owner, &token).await?;
+    let auth = browser_authorization(state, &owner, &token, true).await?;
     issue(
         &state.secret,
         Certificate {
-            v: 1,
+            v: 2,
             key: &key,
             role: auth.role,
             can_write: auth.can_write,
             expires_at: auth.expires_at,
             course_id: None,
             date: None,
+            member: auth.member.as_deref(),
         },
+        auth.directory,
     )
 }
 
@@ -105,6 +130,7 @@ async fn browser_authorization(
     state: &QrState,
     owner: &str,
     token: &str,
+    include_directory: bool,
 ) -> Result<BrowserAuthorization, StatusCode> {
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
@@ -122,12 +148,16 @@ async fn browser_authorization(
         // The grant loader only returns administrator, student, and teacher grants.
         Role::Teacher
     };
-    // Recheck the same session after locking the grant. An expired or revoked login
-    // must not issue a certificate even if the request started with a valid cookie.
-    let expires_at = tx
+    let directory = if include_directory && !grant.is_student() {
+        Some(staff_directory(&tx, &state.secret).await?)
+    } else {
+        None
+    };
+    // Recheck the same session after reading the locked grant and any directory.
+    let row = tx
         .query_opt(
-            r#"SELECT floor(extract(epoch from LEAST(s."expiresAt", $4::text::timestamptz,
-                    statement_timestamp()+interval '4 hours')) * 1000)::bigint
+            r#"SELECT floor(extract(epoch from LEAST(s."expiresAt", $4::text::timestamptz)) * 1000)::bigint,
+                      floor(extract(epoch from $4::text::timestamptz) * 1000)::bigint
                FROM neon_auth.session s
                WHERE s.id::text=$1 AND s."userId"::text=$2 AND s.token=$3
                  AND s."expiresAt">clock_timestamp()"#,
@@ -135,15 +165,105 @@ async fn browser_authorization(
         )
         .await
         .map_err(unavailable)?
-        .ok_or(StatusCode::UNAUTHORIZED)?
-        .get(0);
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let live_expires_at: i64 = row.get(0);
+    if live_expires_at <= now_ms()? {
+        return Err(StatusCode::GONE);
+    }
+    let grant_expiry = row.get(1);
     let can_write = !grant.is_student() && grant.can_write();
+    let member = (!grant.is_student()).then(|| {
+        staff_member(
+            &state.secret,
+            owner,
+            grant.id(),
+            grant.is_admin(),
+            can_write,
+            grant_expiry,
+        )
+    });
+    if let Some(directory) = &directory
+        && !member
+            .as_ref()
+            .is_some_and(|member| directory.members.binary_search(member).is_ok())
+    {
+        return Err(StatusCode::GONE);
+    }
     tx.commit().await.map_err(unavailable)?;
     Ok(BrowserAuthorization {
         session_id,
         role,
         can_write,
-        expires_at,
+        expires_at: if grant.is_student() {
+            Some(live_expires_at)
+        } else {
+            grant_expiry
+        },
+        live_expires_at,
+        member,
+        directory,
+    })
+}
+
+fn staff_member(
+    secret: &str,
+    owner: &str,
+    teacher: &str,
+    administrator: bool,
+    can_write: bool,
+    expires_at: Option<i64>,
+) -> String {
+    let role = if administrator {
+        "administrator"
+    } else {
+        "teacher"
+    };
+    let grant = json!([owner, teacher, role, can_write, expires_at]).to_string();
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+    let mut mac = hmac::Context::with_key(&key);
+    mac.update(MEMBER_PURPOSE);
+    mac.update(grant.as_bytes());
+    URL_SAFE_NO_PAD.encode(mac.sign().as_ref())
+}
+
+async fn staff_directory(tx: &Transaction<'_>, secret: &str) -> Result<StaffDirectory, StatusCode> {
+    let sql = format!(
+        "WITH snapshot AS (
+           SELECT floor(extract(epoch from statement_timestamp()) * 1000)::bigint AS issued_at
+         )
+         SELECT a.auth_user_id, t.id::text, a.role='administrator', {STAFF_CAN_WRITE},
+                {STAFF_EXPIRY_MS}, snapshot.issued_at
+         FROM app_accounts a JOIN teachers t ON t.id=a.teacher_id CROSS JOIN snapshot
+         WHERE {ACTIVE_STAFF}
+           AND COALESCE({STAFF_EXPIRY_MS}>snapshot.issued_at, true)
+         LIMIT $1"
+    );
+    let rows = tx
+        .query(&sql, &[&(MAX_STAFF_MEMBERS + 1)])
+        .await
+        .map_err(unavailable)?;
+    if rows.len() > MAX_STAFF_MEMBERS as usize {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let issued_at = rows.first().ok_or(StatusCode::GONE)?.get(5);
+    let mut members: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            staff_member(
+                secret,
+                row.get(0),
+                row.get(1),
+                row.get(2),
+                row.get(3),
+                row.get(4),
+            )
+        })
+        .collect();
+    members.sort_unstable();
+    Ok(StaffDirectory {
+        v: 1,
+        issued_at,
+        members,
     })
 }
 
@@ -160,14 +280,16 @@ async fn station_certificate(state: &QrState, req: Request) -> Reply {
     issue(
         &state.secret,
         Certificate {
-            v: 1,
+            v: 2,
             key: &input.key,
             role: Role::Station,
             can_write: true,
-            expires_at: auth.expires_at,
+            expires_at: Some(auth.expires_at),
             course_id: Some(&auth.course_id),
             date: Some(&auth.date),
+            member: None,
         },
+        None,
     )
 }
 
@@ -195,7 +317,6 @@ async fn station_authorization(
     let sql = format!(
         r#"SELECT q.course_id::text, q.session_date::text,
              floor(extract(epoch from LEAST(q.expires_at, s."expiresAt", $5::text::timestamptz,
-               statement_timestamp()+interval '4 hours',
                ((q.session_date+1)::timestamp AT TIME ZONE 'Asia/Damascus'))) * 1000)::bigint
            FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
            JOIN neon_auth.session s ON s.id::text=q.auth_session_id AND s."userId"::text=q.owner_id
@@ -235,12 +356,12 @@ fn now_ms() -> Result<i64, StatusCode> {
     i64::try_from(elapsed.as_millis()).map_err(unavailable)
 }
 
-fn issue(secret: &str, mut claims: Certificate<'_>) -> Reply {
-    let now = now_ms()?;
-    if claims.expires_at <= now {
+fn issue(secret: &str, claims: Certificate<'_>, directory: Option<StaffDirectory>) -> Reply {
+    if let Some(expiry) = claims.expires_at
+        && expiry <= now_ms()?
+    {
         return Err(StatusCode::GONE);
     }
-    claims.expires_at = claims.expires_at.min(now + MAX_LIFETIME_MS);
 
     let seed = hmac::sign(
         &hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes()),
@@ -249,14 +370,20 @@ fn issue(secret: &str, mut claims: Certificate<'_>) -> Reply {
     let issuer = Ed25519KeyPair::from_seed_unchecked(seed.as_ref()).map_err(unavailable)?;
     let certificate = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).map_err(unavailable)?);
     let signature = issuer.sign(format!("{SIGNATURE_PREFIX}{certificate}").as_bytes());
-    Ok((
-        json!({
-            "issuer": URL_SAFE_NO_PAD.encode(issuer.public_key().as_ref()),
-            "certificate": certificate,
+    let mut envelope = json!({
+        "issuer": URL_SAFE_NO_PAD.encode(issuer.public_key().as_ref()),
+        "certificate": certificate,
+        "signature": URL_SAFE_NO_PAD.encode(signature.as_ref()),
+    });
+    if let Some(directory) = directory {
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&directory).map_err(unavailable)?);
+        let signature = issuer.sign(format!("{DIRECTORY_PREFIX}{payload}").as_bytes());
+        envelope["directory"] = json!({
+            "payload": payload,
             "signature": URL_SAFE_NO_PAD.encode(signature.as_ref()),
-        }),
-        None,
-    ))
+        });
+    }
+    Ok((envelope, None))
 }
 
 #[cfg(test)]
@@ -289,15 +416,16 @@ mod tests {
         let key = key();
         let expiry = now_ms().unwrap() + 60_000;
         let claims = Certificate {
-            v: 1,
+            v: 2,
             key: &key,
             role: Role::Station,
             can_write: true,
-            expires_at: expiry,
+            expires_at: Some(expiry),
             course_id: Some(COURSE),
             date: Some(DATE),
+            member: None,
         };
-        let (envelope, cookie) = issue(SECRET, claims).unwrap();
+        let (envelope, cookie) = issue(SECRET, claims, None).unwrap();
         assert!(cookie.is_none());
         assert_eq!(envelope.as_object().unwrap().len(), 3);
         let issuer = URL_SAFE_NO_PAD
@@ -323,13 +451,14 @@ mod tests {
         assert_eq!(
             claims,
             json!({
-                "v": 1,
+                "v": 2,
                 "key": key,
                 "role": "station",
                 "canWrite": true,
                 "expiresAt": expiry,
                 "courseId": COURSE,
                 "date": DATE,
+                "member": null,
             })
         );
         for (field, value) in [
@@ -339,6 +468,7 @@ mod tests {
             ("expiresAt", json!(expiry + 1)),
             ("courseId", Value::Null),
             ("date", json!("2026-12-16")),
+            ("member", json!(URL_SAFE_NO_PAD.encode([15; 32]))),
         ] {
             let original = format!("\"{field}\":{}", claims[field]);
             let replacement = format!("\"{field}\":{value}");
@@ -353,25 +483,46 @@ mod tests {
     }
 
     #[test]
-    fn browser_claims_use_the_same_issuer_and_bound_expiry() {
+    fn browser_claims_use_the_same_issuer_and_keep_grant_expiry() {
         let key = key();
         let now = now_ms().unwrap();
-        let make_claims = |role, can_write, expires_at| Certificate {
-            v: 1,
+        let make_claims = |role, can_write, expires_at, member| Certificate {
+            v: 2,
             key: &key,
             role,
             can_write,
             expires_at,
             course_id: None,
             date: None,
+            member,
         };
+        let member = staff_member(SECRET, "owner", "teacher", true, false, None);
         let mut issuer = None;
-        for (role, label, can_write) in [
-            (Role::Administrator, "administrator", false),
-            (Role::Teacher, "teacher", true),
-            (Role::Student, "student", false),
+        for (role, label, can_write, expiry, member) in [
+            (
+                Role::Administrator,
+                "administrator",
+                false,
+                None,
+                Some(member.as_str()),
+            ),
+            (
+                Role::Teacher,
+                "teacher",
+                true,
+                Some(now + 2 * 86_400_000),
+                Some(member.as_str()),
+            ),
+            (
+                Role::Student,
+                "student",
+                false,
+                Some(now + 86_400_000),
+                None,
+            ),
         ] {
-            let (envelope, _) = issue(SECRET, make_claims(role, can_write, i64::MAX)).unwrap();
+            let (envelope, _) =
+                issue(SECRET, make_claims(role, can_write, expiry, member), None).unwrap();
             if let Some(expected) = &issuer {
                 assert_eq!(&envelope["issuer"], expected);
             }
@@ -389,22 +540,40 @@ mod tests {
                 Some(&Value::Null)
             );
             assert_eq!(claims.as_object().unwrap().get("date"), Some(&Value::Null));
-            let lifetime = (4 * 60 - 2) * 60 * 1000;
-            assert!(
-                (now + lifetime..=now_ms().unwrap() + lifetime)
-                    .contains(&claims["expiresAt"].as_i64().unwrap())
-            );
+            assert_eq!(claims["expiresAt"], json!(expiry));
+            assert_eq!(claims["member"], json!(member));
         }
         let (other, _) = issue(
             "different-fixture-secret",
-            make_claims(Role::Student, false, i64::MAX),
+            make_claims(Role::Student, false, Some(i64::MAX), None),
+            None,
         )
         .unwrap();
         assert_ne!(other["issuer"], issuer.unwrap());
         assert_eq!(
-            issue(SECRET, make_claims(Role::Student, false, now)),
+            issue(
+                SECRET,
+                make_claims(Role::Student, false, Some(now), None),
+                None
+            ),
             Err(StatusCode::GONE)
         );
+    }
+
+    #[test]
+    fn staff_member_is_opaque_and_bound_to_each_effective_grant_field() {
+        let member = staff_member(SECRET, "owner", "teacher", true, false, None);
+        assert_eq!(validate_key(&member), Ok(()));
+        for changed in [
+            staff_member("other-secret", "owner", "teacher", true, false, None),
+            staff_member(SECRET, "other-owner", "teacher", true, false, None),
+            staff_member(SECRET, "owner", "other-teacher", true, false, None),
+            staff_member(SECRET, "owner", "teacher", false, false, None),
+            staff_member(SECRET, "owner", "teacher", true, true, None),
+            staff_member(SECRET, "owner", "teacher", true, false, Some(1_000)),
+        ] {
+            assert_ne!(member, changed);
+        }
     }
 
     #[test]

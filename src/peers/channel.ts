@@ -6,6 +6,9 @@ const proofSchema = z.strictObject({
   certificate: z.unknown(),
   proof: z.string().max(100),
 })
+// Allow a signed directory of up to 4096 opaque grant digests. The same
+// small, acknowledged frames and bounded send queue apply to every message.
+const maxMessageChars = 256 * 1024
 const packetSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('ack'), index: z.int().positive() }),
   z.strictObject({
@@ -122,7 +125,8 @@ export function connectChannel({
       pump()
       return
     }
-    if (packet.index !== ++received || buffer.length + packet.data.length > 131072) return fail()
+    if (packet.index !== ++received || buffer.length + packet.data.length > maxMessageChars)
+      return fail()
     buffer += packet.data
     if (packet.end) {
       const message: unknown = JSON.parse(buffer)
@@ -148,7 +152,7 @@ export function connectChannel({
       const text = JSON.stringify(value)
       if (
         !text ||
-        text.length > 131072 ||
+        text.length > maxMessageChars ||
         (queued += text.length) > 8 * 1024 * 1024 ||
         pending.length >= 5000
       )

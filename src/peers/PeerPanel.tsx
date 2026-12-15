@@ -5,6 +5,7 @@ import { TestAction, TestPairing } from '../hotspot/TestPairing'
 import { stationActivityTime } from '../qrStationTime'
 import { useLanguage, type Language } from '../useLanguage'
 import type { Change } from './changes'
+import { noExpiry } from './identity'
 import type { PeerActions, PeerView, ScanTotal } from './model'
 import { maxPeers } from './transport'
 import '../hotspot/hotspot.css'
@@ -573,13 +574,21 @@ export default function PeerPanel({
                     ? 'وصّل الأجهزة بنقطة الاتصال نفسها. يمكنك إغلاق اللوحة مع إبقاء الشبكة متصلة.'
                     : 'Connect all devices to the same hotspot. You can close this panel and keep the network running.'}
                 </Dialog.Description>
-                {view.expiresAt !== undefined && (
+                {view.expiresAt === noExpiry ? (
                   <p className="muted">
-                    {ar ? 'ينتهي إذن الشبكة في' : 'Network access expires'}{' '}
-                    <time dateTime={new Date(view.expiresAt).toISOString()}>
-                      {stationActivityTime[language].format(view.expiresAt)}
-                    </time>
+                    {ar
+                      ? 'هذا المتصفح موثوق دون اتصال. تُراجع الصلاحيات عند عودة الإنترنت.'
+                      : 'This browser is trusted offline. Permissions are checked when the internet returns.'}
                   </p>
+                ) : (
+                  view.expiresAt !== undefined && (
+                    <p className="muted">
+                      {ar ? 'ينتهي إذن الشبكة في' : 'Network access expires'}{' '}
+                      <time dateTime={new Date(view.expiresAt).toISOString()}>
+                        {stationActivityTime[language].format(view.expiresAt)}
+                      </time>
+                    </p>
+                  )
                 )}
                 <div className="peer-panel-network">
                   {(hosting || view.devices.length > 0) && (

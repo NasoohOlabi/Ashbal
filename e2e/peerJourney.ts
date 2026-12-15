@@ -6,18 +6,24 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 export const peerUrl = '/?page=app&tab=attendance&course=' + courseId + '&date=2026-11-18'
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-export function issuer() {
+export function issuer(teacherActive = () => true) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const administrator = Buffer.alloc(32, 1).toString('base64url')
+  const teacher = Buffer.alloc(32, 2).toString('base64url')
+  let version = Date.now()
   return async (page: Page, role: 'teacher' | 'administrator' | 'station' | 'student') => {
     await page.route('**/peers/authorize', (route) => {
       const { key, date } = route.request().postDataJSON()
+      if (role === 'teacher' && !teacherActive()) return route.fulfill({ status: 403 })
+      const member = role === 'administrator' ? administrator : role === 'teacher' ? teacher : null
       const certificate = Buffer.from(
         JSON.stringify({
-          v: 1,
+          v: 2,
           key,
           role,
+          member,
           canWrite: role !== 'student',
-          expiresAt: Date.now() + 3_600_000,
+          expiresAt: member ? null : Date.now() + 16 * 3_600_000,
           courseId: role === 'station' ? courseId : null,
           date: role === 'station' ? date : null,
         }),
@@ -27,8 +33,25 @@ export function issuer() {
         Buffer.from('ashbal-peer-v1.' + certificate),
         privateKey,
       ).toString('base64url')
+      const payload = Buffer.from(
+        JSON.stringify({
+          v: 1,
+          issuedAt: ++version,
+          members: teacherActive() ? [administrator, teacher] : [administrator],
+        }),
+      ).toString('base64url')
+      const directory = member
+        ? {
+            payload,
+            signature: sign(
+              null,
+              Buffer.from('ashbal-peer-directory-v1.' + payload),
+              privateKey,
+            ).toString('base64url'),
+          }
+        : undefined
       return route.fulfill({
-        json: { issuer: publicKey.export({ format: 'jwk' }).x, certificate, signature },
+        json: { issuer: publicKey.export({ format: 'jwk' }).x, certificate, signature, directory },
       })
     })
   }
@@ -72,10 +95,14 @@ export async function peerLayout(page: Page, info: TestInfo, language: 'en' | 'a
   await expect(add).toBeVisible()
   await button(page, ar ? 'إنهاء الشبكة' : 'End network').click()
   await page.context().setOffline(true)
+  await page.clock.setFixedTime(new Date(Date.now() + 3 * 86_400_000))
   expect((await page.reload())?.fromServiceWorker()).toBe(true)
   await showNetwork(page, ar)
   await host.click()
   await expect(add).toBeVisible()
+  await expect(
+    page.getByText(ar ? /هذا المتصفح موثوق دون اتصال/ : /This browser is trusted offline/),
+  ).toBeVisible()
   await capture('offline')
 }
 

@@ -3,6 +3,8 @@ import { localGrant } from '../offlineAccess'
 import { changeSchema, type Change, type RosterScope } from './changes'
 import {
   PeerDeniedError,
+  noExpiry,
+  permitsStaff,
   verifyCertificate,
   verifyProof,
   type Certificate,
@@ -14,10 +16,11 @@ import {
 const database = 'ashbal-peer-journal'
 const storeName = 'journals'
 const domain = 'ashbal-peer-edit-v1.'
-const replayLifetime = 4 * 60 * 60 * 1000
+const legacyReplayLifetime = 4 * 60 * 60 * 1000
 const maxBodyBytes = 72 * 1024
 const maxOwnEntries = 1024
 const maxPeerEntries = 2048
+const withdrawalBatchSize = 64
 // The channel queues one complete backlog. Leave space for the other
 // authors, JSON escaping, envelope fields and live traffic.
 const maxWireBytes = 1800 * 1024
@@ -29,31 +32,49 @@ const wireSchema = z.strictObject({
   body: z.string().max(maxBodyBytes),
   signature: signatureSchema,
 })
-const bodySchema = z
+const audienceSchema = z.enum(['staff', 'administrator'])
+const sequenceSchema = z.int().positive()
+const editSchema = z
   .strictObject({
     v: z.literal(1),
     id: z.uuid(),
-    sequence: z.int().positive(),
-    audience: z.enum(['staff', 'administrator']),
+    sequence: sequenceSchema,
+    audience: audienceSchema,
     change: changeSchema.nullable(),
   })
   .refine(
     ({ id, audience, change }) => !change || (change.id === id && audienceFor(change) === audience),
   )
+const checkpointSchema = z
+  .strictObject({
+    v: z.literal(2),
+    sequence: sequenceSchema,
+    audience: audienceSchema,
+    keep: z.array(sequenceSchema).max(maxOwnEntries),
+  })
+  .refine(({ sequence, keep }) =>
+    keep.every((entry, index) => entry < sequence && (index === 0 || keep[index - 1] < entry)),
+  )
+const bodySchema = z.discriminatedUnion('v', [editSchema, checkpointSchema])
 
 export type WireEntry = { certificate: Certificate; body: string; signature: string }
 
-type Body = z.infer<typeof bodySchema>
+type Edit = z.infer<typeof editSchema>
+type Checkpoint = z.infer<typeof checkpointSchema>
+type Body = Edit | Checkpoint
+type Payload = Omit<Edit, 'sequence'> | Omit<Checkpoint, 'sequence'>
 type StaffRole = 'teacher' | 'administrator'
 type BrowserScope = Extract<IdentityScope, { userId: string }>
 type StaffClaims = Claims & { role: StaffRole }
 type PendingEdit = { author: string; role: StaffRole; sequence: number; change: Change }
+type Directory = Pick<NonNullable<Identity['directory']>, 'issuedAt' | 'members'> | undefined
 
 export type Journal = {
   sync(changes: Change[]): Promise<WireEntry[]>
   receive(input: unknown): Promise<WireEntry | null>
   entries(): WireEntry[]
   view(): PendingEdit[]
+  refreshTrust(): Promise<void>
   clear(): Promise<void>
 }
 
@@ -65,6 +86,8 @@ type Record = {
   audience: Body['audience']
   expiresAt: number
   retainUntil: number
+  claims?: StaffClaims
+  keep?: number[]
   wire: WireEntry | null
 }
 
@@ -75,6 +98,7 @@ type State = {
   nextExpiry: number
   sequence: number
   records: Record[]
+  directory?: Directory
 }
 
 type ScopeKey = [userId: string, generation: string]
@@ -88,9 +112,36 @@ function isWriter(claims: Claims): claims is StaffClaims {
   return claims.canWrite && isStaff(claims.role)
 }
 
-function isCurrent(expiresAt: number, now = Date.now()) {
-  const remaining = expiresAt - now
-  return remaining > 0 && remaining <= replayLifetime
+function latestDirectory(a: Directory, b: Directory): Directory {
+  return b && (!a || b.issuedAt > a.issuedAt) ? b : a
+}
+
+function storedDirectory(directory: Directory): Directory {
+  return directory && { issuedAt: directory.issuedAt, members: directory.members }
+}
+
+function trusted(directory: Directory, claims: Claims) {
+  return (claims.v === 1 || !!directory) && permitsStaff(directory, claims)
+}
+
+function currentGrant(claims: Claims, now = Date.now()) {
+  const remaining = claims.expiresAt - now
+  return remaining > 0 && (claims.v === 2 || remaining <= legacyReplayLifetime)
+}
+
+function authorClaims(entry: Record): StaffClaims {
+  // Records written before staff directories only contain verified v1 claims.
+  return (
+    entry.claims ?? {
+      v: 1,
+      key: entry.author,
+      role: entry.role,
+      canWrite: true,
+      expiresAt: entry.expiresAt,
+      courseId: null,
+      date: null,
+    }
+  )
 }
 
 function audienceFor(change: Change) {
@@ -111,6 +162,11 @@ function readBody(text: string): Body | undefined {
   }
 }
 
+function changeOf(wire: WireEntry | null) {
+  const body = wire && readBody(wire.body)
+  return body && body.v === 1 ? body.change : null
+}
+
 export function canShare(entry: WireEntry, role: Claims['role']): boolean {
   if (!isStaff(role)) return false
   const parsed = wireSchema.safeParse(entry)
@@ -127,18 +183,20 @@ function record(claims: StaffClaims, body: Body, wire: WireEntry): Record {
   return {
     author: claims.key,
     role: claims.role,
-    id: body.id,
+    id: body.v === 1 ? body.id : checkpointId(body.audience),
     sequence: body.sequence,
     audience: body.audience,
     expiresAt: claims.expiresAt,
-    retainUntil: Date.now() + replayLifetime,
+    retainUntil: claims.v === 1 ? Date.now() + legacyReplayLifetime : noExpiry,
+    claims,
+    ...(body.v === 2 ? { keep: body.keep } : {}),
     wire,
   }
 }
 
 function updateState(state: State, changes: Partial<State> = {}): State {
   const next = { ...state, ...changes, revision: state.revision + 1 }
-  next.nextExpiry = next.expiresAt + replayLifetime
+  next.nextExpiry = next.expiresAt + legacyReplayLifetime
   for (const entry of next.records) {
     const expiry = entry.wire ? Math.min(entry.expiresAt, next.expiresAt) : entry.retainUntil
     next.nextExpiry = Math.min(next.nextExpiry, expiry)
@@ -146,17 +204,18 @@ function updateState(state: State, changes: Partial<State> = {}): State {
   return next
 }
 
-function prune(state: State, now: number): State | undefined {
-  if (state.expiresAt + replayLifetime <= now) return
-  if (state.nextExpiry > now) return state
+function prune(state: State, now: number, verified?: Directory): State | undefined {
+  if (state.expiresAt + legacyReplayLifetime <= now) return
+  const directory = latestDirectory(state.directory, verified)
+  if (state.nextExpiry > now && directory === state.directory) return state
   const records = state.records
-    .filter((entry) => entry.retainUntil > now)
+    .filter((entry) => entry.retainUntil > now && trusted(directory, authorClaims(entry)))
     .map((entry) =>
       entry.wire && Math.min(entry.expiresAt, state.expiresAt) <= now
         ? { ...entry, wire: null }
         : entry,
     )
-  return updateState(state, { records })
+  return updateState(state, { records, directory: storedDirectory(directory) })
 }
 
 async function transaction<T>(
@@ -185,16 +244,23 @@ async function transaction<T>(
   }
 }
 
-function openState(key: JournalKey, expiresAt: number, active: () => boolean) {
+function openState(
+  key: JournalKey,
+  expiresAt: number,
+  active: () => boolean,
+  directory: () => Directory,
+) {
   return transaction<State | undefined>('readwrite', (store, result) => {
     const now = Date.now()
     const expired = store.index('nextExpiry').openCursor(IDBKeyRange.upperBound(now))
     expired.onsuccess = () => {
       const cursor = expired.result
       if (!cursor) return
-      const next = prune(cursor.value, now)
-      if (next) cursor.update(next)
-      else cursor.delete()
+      if (JSON.stringify(cursor.primaryKey) !== JSON.stringify(key)) {
+        const next = prune(cursor.value, now)
+        if (next) cursor.update(next)
+        else cursor.delete()
+      }
       cursor.continue()
     }
 
@@ -202,7 +268,7 @@ function openState(key: JournalKey, expiresAt: number, active: () => boolean) {
     existing.onsuccess = () => {
       if (!active()) return result(undefined)
       const stored: State | undefined = existing.result
-      const current = stored && prune(stored, now)
+      const current = stored && prune(stored, now, directory())
       const state = current
         ? expiresAt > current.expiresAt
           ? updateState(current, { expiresAt })
@@ -211,9 +277,10 @@ function openState(key: JournalKey, expiresAt: number, active: () => boolean) {
             epoch: crypto.randomUUID(),
             revision: 0,
             expiresAt,
-            nextExpiry: expiresAt + replayLifetime,
+            nextExpiry: expiresAt + legacyReplayLifetime,
             sequence: 0,
             records: [],
+            directory: storedDirectory(directory()),
           }
       if (state !== stored) store.put(state, key)
       result(state)
@@ -229,12 +296,13 @@ function readState(key: JournalKey) {
 }
 
 // Signing happens outside IndexedDB. Compare the revision and write in the same transaction.
-function commitState(key: JournalKey, previous: State, next: State) {
+function commitState(key: JournalKey, previous: State, next: State, allowed: () => boolean) {
   return transaction<boolean>('readwrite', (store, result) => {
     const reading = store.get(key)
     reading.onsuccess = () => {
       const stored: State | undefined = reading.result
-      const matches = stored?.epoch === previous.epoch && stored.revision === previous.revision
+      const matches =
+        stored?.epoch === previous.epoch && stored.revision === previous.revision && allowed()
       if (matches && previous !== next) store.put(next, key)
       result(matches)
     }
@@ -321,12 +389,30 @@ function grantIsCurrent(scope: BrowserScope) {
   )
 }
 
-function recordKey({ author, id }: Pick<Record, 'author' | 'id'>) {
-  return author + '.' + id.toLowerCase()
+function sourceKey(entry: Record) {
+  return entry.author + '.' + (entry.claims?.member ?? '')
+}
+
+function recordKey(entry: Record) {
+  return sourceKey(entry) + '.' + entry.id.toLowerCase()
+}
+
+function checkpointId(audience: Body['audience']) {
+  return 'checkpoint:' + audience
+}
+
+function coveredBy(checkpoint: Record, entry: Record) {
+  return (
+    entry.sequence <= checkpoint.sequence &&
+    entry.audience === checkpoint.audience &&
+    sourceKey(entry) === sourceKey(checkpoint) &&
+    !checkpoint.keep?.includes(entry.sequence)
+  )
 }
 
 function byAuthorAndSequence(a: Record, b: Record) {
   if (a.author !== b.author) return a.author < b.author ? -1 : 1
+  if (!!a.keep !== !!b.keep) return a.keep ? -1 : 1
   if (a.sequence !== b.sequence) return a.sequence - b.sequence
   const left = recordKey(a)
   const right = recordKey(b)
@@ -334,7 +420,7 @@ function byAuthorAndSequence(a: Record, b: Record) {
 }
 
 function wireSize(entry: Record) {
-  if (!entry.wire) return 0
+  if (!entry.wire) return (entry.keep?.length ?? 0) * 8
   const { body, certificate, signature } = entry.wire
   return (
     encoder.encode(body).byteLength +
@@ -349,6 +435,10 @@ function fits(records: Record[], cap: number) {
     records.length <= cap &&
     records.reduce((sum, entry) => sum + wireSize(entry), 0) <= maxWireBytes
   )
+}
+
+function fitsOwn(records: Record[]) {
+  return fits(records, maxOwnEntries + records.filter((entry) => entry.keep).length)
 }
 
 export async function openJournal(
@@ -369,41 +459,56 @@ export async function openJournal(
   liveScopes.set(name, new WeakRef(live))
   const updates = notifications()
   const claims = await verifyCertificate(issuer, certificate)
-  const active = () => !live.forgotten && isCurrent(claims.expiresAt) && grantIsCurrent(staff)
+  const available = () => !live.forgotten && grantIsCurrent(staff)
+  const authorized = (directory: Directory) =>
+    available() && currentGrant(claims) && trusted(directory, claims)
   if (
     claims.key !== identity.claims.key ||
     claims.role !== staff.role ||
     claims.canWrite !== staff.canWrite ||
-    !active()
+    !authorized(identity.directory)
   )
     throw new PeerDeniedError()
 
   const key: JournalKey = [...scopeKey, issuer, claims.key]
   const journalName = JSON.stringify(key)
-  const state = await openState(key, claims.expiresAt, active)
-  if (!state || !active()) throw new PeerDeniedError()
+  const state = await openState(
+    key,
+    claims.expiresAt,
+    () => authorized(identity.directory),
+    () => identity.directory,
+  )
+  if (!state) throw new PeerDeniedError()
   const snapshot = openSnapshot(key, state)
+  const directory = () => latestDirectory(snapshot.state?.directory, identity.directory)
+  const active = () => authorized(directory())
   updates?.postMessage({ type: 'update', key: journalName })
   if (!active()) throw new PeerDeniedError()
 
   async function merge<T>(
     denied: T,
     edit: (current: State) => Promise<{ result: T; next?: State }>,
+    allowed = authorized,
   ): Promise<T> {
-    while (active()) {
+    while (allowed(directory())) {
       const persisted = await readState(key)
       if (!persisted || persisted.epoch !== snapshot.epoch) {
         updateSnapshot(snapshot, undefined)
         return denied
       }
-      const current = prune(persisted, Date.now())
-      if (!current || !active()) return denied
+      const verified = latestDirectory(persisted.directory, identity.directory)
+      const current = prune(persisted, Date.now(), verified)
+      if (!current || !allowed(verified)) {
+        updateSnapshot(snapshot, persisted)
+        return denied
+      }
       const { result, next = current } = await edit(current)
-      if (!active()) return denied
-      if (await commitState(key, persisted, next)) {
+      const canCommit = () =>
+        verified === latestDirectory(verified, identity.directory) && allowed(verified)
+      if (await commitState(key, persisted, next, canCommit)) {
         updateSnapshot(snapshot, next)
         if (next !== persisted) updates?.postMessage({ type: 'update', key: journalName })
-        return active() ? result : denied
+        return allowed(directory()) ? result : denied
       }
     }
     return denied
@@ -412,11 +517,14 @@ export async function openJournal(
   function visible() {
     if (!active() || !snapshot.state) return []
     const now = Date.now()
+    const verified = directory()
     return snapshot.state.records
       .filter((entry) => {
-        if (!entry.wire || !isCurrent(entry.expiresAt, now)) return false
+        if (!entry.wire) return false
+        const author = authorClaims(entry)
+        if (!currentGrant(author, now) || !trusted(verified, author)) return false
         const body = readBody(entry.wire.body)
-        return body && (!body.change || roster.allows(body.change))
+        return body && (body.v === 2 || !body.change || roster.allows(body.change))
       })
       .sort(byAuthorAndSequence)
   }
@@ -441,17 +549,17 @@ export async function openJournal(
             .filter(({ author }) => author === claims.key)
             .map((entry) => [entry.id.toLowerCase(), entry]),
         )
-        const deltas: WireEntry[] = []
-        async function append(id: string, audience: Body['audience'], change: Change | null) {
+        const deltas: Record[] = []
+        async function append(payload: Payload) {
           if (!Number.isSafeInteger(++sequence)) throw new Error('Peer journal sequence exhausted')
-          const body: Body = { v: 1, id, sequence, audience, change }
+          const body: Body = { ...payload, sequence }
           const text = JSON.stringify(body)
           if (encoder.encode(text).byteLength > maxBodyBytes) throw new Error('Peer edit too large')
           const packet = { certificate, body: text }
           const signature = signatureSchema.parse(await sign(proof(packet)))
-          const wire = { ...packet, signature }
-          own.set(id.toLowerCase(), record(writer, body, wire))
-          deltas.push(wire)
+          const entry = record(writer, body, { ...packet, signature })
+          own.set(entry.id.toLowerCase(), entry)
+          deltas.push(entry)
         }
 
         for (const [id, change] of pending) {
@@ -459,21 +567,40 @@ export async function openJournal(
           const audience = audienceFor(change)
           if (previous && previous.audience !== audience)
             throw new Error('Peer edit audience changed')
-          const before = previous?.wire && readBody(previous.wire.body)
-          if (!before || JSON.stringify(before.change) !== JSON.stringify(change))
-            await append(change.id, audience, change)
+          const before = changeOf(previous?.wire ?? null)
+          if (JSON.stringify(before) !== JSON.stringify(change))
+            await append({ v: 1, id: change.id, audience, change })
         }
-        for (const [id, previous] of own) {
-          if (!pending.has(id) && previous.wire && readBody(previous.wire.body)?.change)
-            await append(previous.id, previous.audience, null)
+        const withdrawals = [...own].filter(
+          ([id, entry]) => !pending.has(id) && changeOf(entry.wire),
+        )
+        if (!deltas.length && !withdrawals.length) return { result: [] }
+        if (writer.v === 2) {
+          for (const audience of audienceSchema.options) {
+            const group = [...own.values()].filter((entry) => entry.audience === audience)
+            const live = group.filter((entry) => pending.has(entry.id.toLowerCase()))
+            const retired = group.length - live.length - Number(group.some((entry) => entry.keep))
+            if (retired < withdrawalBatchSize && (retired === 0 || fitsOwn([...own.values()])))
+              continue
+            // The author signs which older revisions remain live. A relay can
+            // replace the individual withdrawals without accepting an old preview.
+            const keep = new Set(live.map((entry) => entry.sequence))
+            for (const entry of group)
+              if (!keep.has(entry.sequence)) own.delete(entry.id.toLowerCase())
+            await append({ v: 2, audience, keep: [...keep].sort((a, b) => a - b) })
+          }
         }
-        if (!deltas.length) return { result: [] }
-        if (!fits([...own.values()], maxOwnEntries))
-          throw new Error('Peer journal capacity exceeded')
+        for (const [id, previous] of withdrawals) {
+          if (own.has(id))
+            await append({ v: 1, id: previous.id, audience: previous.audience, change: null })
+        }
+        if (!fitsOwn([...own.values()])) throw new Error('Peer journal capacity exceeded')
         const records = current.records.filter(({ author }) => author !== claims.key)
         records.push(...own.values())
         return {
-          result: structuredClone(deltas),
+          result: structuredClone(
+            deltas.sort(byAuthorAndSequence).flatMap(({ wire }) => (wire ? [wire] : [])),
+          ),
           next: updateState(current, { records, sequence }),
         }
       })
@@ -485,10 +612,11 @@ export async function openJournal(
       if (!parsed.success) return null
       const wire = parsed.data
       const body = readBody(wire.body)
+      const change = body?.v === 1 ? body.change : null
       if (
         !body ||
         !withinAudience(body.audience, claims.role) ||
-        (body.change && !roster.allows(body.change))
+        (change && !roster.allows(change))
       )
         return null
       let author: Claims
@@ -500,13 +628,18 @@ export async function openJournal(
       if (
         !isWriter(author) ||
         author.key === claims.key ||
+        (body.v === 2 && author.v !== 2) ||
         !withinAudience(body.audience, author.role) ||
         !(await verifyProof(author, proof(wire), wire.signature))
       )
         return null
       const incoming = record(author, body, wire)
-      return merge<WireEntry | null>(null, async (current) => {
-        if (!isCurrent(incoming.expiresAt) || (body.change && !roster.allows(body.change)))
+      const accepted = await merge<WireEntry | null>(null, async (current) => {
+        if (
+          !currentGrant(author) ||
+          !trusted(current.directory, author) ||
+          (change && !roster.allows(change))
+        )
           return { result: null }
         const records = new Map(current.records.map((entry) => [recordKey(entry), entry]))
         const id = recordKey(incoming)
@@ -517,6 +650,13 @@ export async function openJournal(
         )
           return { result: null }
 
+        if (incoming.keep) {
+          for (const entry of records.values())
+            if (coveredBy(incoming, entry)) records.delete(recordKey(entry))
+        } else {
+          const checkpoint = records.get(sourceKey(incoming) + '.' + checkpointId(body.audience))
+          if (checkpoint && coveredBy(checkpoint, incoming)) return { result: null }
+        }
         records.set(id, incoming)
         const all = [...records.values()]
         if (
@@ -528,15 +668,19 @@ export async function openJournal(
           return { result: null }
         return { result: structuredClone(wire), next: updateState(current, { records: all }) }
       })
+      return currentGrant(author) && trusted(directory(), author) ? accepted : null
     },
 
     entries: () => visible().flatMap(({ wire }) => (wire ? [structuredClone(wire)] : [])),
     view: () =>
       visible().flatMap(({ author, role, sequence, wire }) => {
         if (author === claims.key || !wire) return []
-        const change = readBody(wire.body)?.change
+        const change = changeOf(wire)
         return change ? [{ author, role, sequence, change }] : []
       }),
+    async refreshTrust() {
+      await merge(undefined, async () => ({ result: undefined }), available)
+    },
     clear: () => forgetJournal(staff),
   }
 }

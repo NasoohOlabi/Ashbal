@@ -26,6 +26,74 @@ async function disconnect(page: Page) {
 }
 
 test(
+  'local network learns a staff revocation from the only browser back online',
+  { tag: '@offline' },
+  async ({ page: host, browser, baseURL }) => {
+    test.setTimeout(60_000)
+    let active = true
+    const authorize = issuer(() => active)
+    const teacher = await browser.newPage({ baseURL })
+    const reader = await browser.newPage({ baseURL })
+    try {
+      const roster = await mockSyntheticNotebook(host, { names: ['Emil', 'Omar'] })
+      const writer = await mockSyntheticNotebook(teacher, {
+        sharedRoster: roster,
+        role: 'teacher',
+        userId: crypto.randomUUID(),
+      })
+      await mockSyntheticNotebook(reader, { sharedRoster: roster, userId: crypto.randomUUID() })
+      await Promise.all(
+        [host, teacher, reader].map(async (page) => {
+          await page.context().grantPermissions(['camera'])
+          await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))
+          await authorize(page, page === teacher ? 'teacher' : 'administrator')
+          await page.goto(peerUrl)
+          await page.evaluate(() => navigator.serviceWorker.ready)
+          await showNetwork(page)
+          await button(page, page === host ? 'Host network' : 'Join network').click()
+          await expect(
+            button(page, page === host ? 'Add device' : 'Show pairing text'),
+          ).toBeVisible()
+          await disconnect(page)
+          await page.clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000))
+        }),
+      )
+      await pairDevice(host, teacher)
+      await button(teacher, 'Close network panel').click()
+      await teacher
+        .getByRole('group', { name: 'Attendance for Omar' })
+        .getByRole('button', { name: /present/i })
+        .click()
+      await button(teacher, 'Record for this date').click()
+      await expect(host.getByRole('dialog').getByText('Omar', { exact: true })).toBeVisible()
+      await pairDevice(host, reader)
+      await expect(reader.getByRole('dialog').getByText('Omar', { exact: true })).toBeVisible()
+      active = false
+      await reader.unroute('**/*')
+      await reader.evaluate(() => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+        window.dispatchEvent(new Event('online'))
+      })
+      for (const page of [reader, host]) {
+        await expect(page.getByText('No incoming changes yet.')).toBeVisible()
+        await expect(page.getByRole('dialog').getByText('Connected', { exact: true })).toHaveCount(
+          1,
+        )
+      }
+      await expect(button(teacher, 'Local network')).not.toHaveAttribute(
+        'aria-description',
+        /Connected devices/,
+      )
+      expect(writer.events).toHaveLength(2)
+      expect(roster.events).toHaveLength(2)
+    } finally {
+      await teacher.close()
+      await reader.close()
+    }
+  },
+)
+
+test(
   'local network relays pending notebook changes without writing another device’s queue',
   { tag: '@offline' },
   async ({ page: host, browser, baseURL }) => {

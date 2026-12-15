@@ -57,24 +57,77 @@ async fn with_forwarding(
     response
 }
 
-async fn signed_claims(response: Response) -> (String, Value) {
+async fn signed_claims(response: Response) -> (String, Value, Option<Value>) {
     assert_eq!(response.status(), StatusCode::OK);
     let envelope: Value =
-        serde_json::from_slice(&to_bytes(response.into_body(), 2048).await.unwrap()).unwrap();
-    assert_eq!(envelope.as_object().unwrap().len(), 3);
+        serde_json::from_slice(&to_bytes(response.into_body(), 256_000).await.unwrap()).unwrap();
     let issuer = envelope["issuer"].as_str().unwrap();
     let certificate = envelope["certificate"].as_str().unwrap();
     let signature = URL_SAFE_NO_PAD
         .decode(envelope["signature"].as_str().unwrap())
         .unwrap();
-    UnparsedPublicKey::new(&ED25519, URL_SAFE_NO_PAD.decode(issuer).unwrap())
+    let verifier = UnparsedPublicKey::new(&ED25519, URL_SAFE_NO_PAD.decode(issuer).unwrap());
+    verifier
         .verify(
             format!("ashbal-peer-v1.{certificate}").as_bytes(),
             &signature,
         )
         .unwrap();
-    let claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(certificate).unwrap()).unwrap();
-    (issuer.to_owned(), claims)
+    let claims: Value =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(certificate).unwrap()).unwrap();
+    let staff = matches!(claims["role"].as_str(), Some("teacher" | "administrator"));
+    assert_eq!(
+        envelope.as_object().unwrap().len(),
+        if staff { 4 } else { 3 }
+    );
+    assert_eq!(envelope.get("directory").is_some(), staff);
+    let directory = envelope.get("directory").map(|directory| {
+        assert_eq!(directory.as_object().unwrap().len(), 2);
+        let payload = directory["payload"].as_str().unwrap();
+        let signature = URL_SAFE_NO_PAD
+            .decode(directory["signature"].as_str().unwrap())
+            .unwrap();
+        verifier
+            .verify(
+                format!("ashbal-peer-directory-v1.{payload}").as_bytes(),
+                &signature,
+            )
+            .unwrap();
+        assert!(
+            verifier
+                .verify(format!("ashbal-peer-v1.{payload}").as_bytes(), &signature)
+                .is_err()
+        );
+        let value: Value =
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
+        assert_eq!(value.as_object().unwrap().len(), 3);
+        assert_eq!(value["v"], 1);
+        assert!(value["issuedAt"].as_i64().unwrap() > 0);
+        let members = value["members"].as_array().unwrap();
+        assert!(members.len() <= MAX_STAFF_MEMBERS as usize);
+        assert!(
+            members
+                .iter()
+                .all(|member| validate_key(member.as_str().unwrap()).is_ok())
+        );
+        assert!(
+            members
+                .windows(2)
+                .all(|pair| pair[0].as_str() < pair[1].as_str())
+        );
+        assert!(members.contains(&claims["member"]));
+        let changed = URL_SAFE_NO_PAD.encode(br#"{"v":1,"issuedAt":1,"members":[]}"#);
+        assert!(
+            verifier
+                .verify(
+                    format!("ashbal-peer-directory-v1.{changed}").as_bytes(),
+                    &signature
+                )
+                .is_err()
+        );
+        value
+    });
+    (issuer.to_owned(), claims, directory)
 }
 
 async fn poll_body(response: Response) -> Value {
@@ -243,7 +296,7 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
         .unwrap();
     assert_eq!(status.status(), StatusCode::OK);
     assert_eq!(status.headers()["x-ashbal-peers"], "1");
-    let (_, student_claims) = signed_claims(
+    let (_, student_claims, _) = signed_claims(
         authorize(
             &app,
             BROWSER,
@@ -255,6 +308,16 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     )
     .await;
     assert_eq!(student_claims["role"], "student");
+    assert_eq!(student_claims["member"], Value::Null);
+    let student_expiry: i64 = db
+        .query_one(
+            r#"SELECT floor(extract(epoch from "expiresAt") * 1000)::bigint FROM neon_auth.session WHERE token=$1"#,
+            &[&other_token],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(student_claims["expiresAt"], student_expiry);
     assert_eq!(
         other_poll(json!({"key": other_key})).await.status(),
         StatusCode::FORBIDDEN
@@ -354,6 +417,16 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
             body,
         )
     };
+    let nearby_other = |body| {
+        with_forwarding(
+            &app,
+            BROWSER_POLL,
+            other_cookie,
+            Some(&other),
+            &other_network,
+            body,
+        )
+    };
     assert_eq!(
         poll_body(nearby_browser(json!({"key": key})).await).await,
         json!({"host": key, "peers": [], "inbox": []})
@@ -392,12 +465,60 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
             json!({"host": expected, "peers": [], "inbox": []})
         );
     }
+    let authorize_other = || {
+        authorize(
+            &app,
+            BROWSER,
+            other_cookie,
+            Some(&other),
+            json!({"key": other_key}),
+        )
+    };
+    let (_, other_claims, _) = signed_claims(authorize_other().await).await;
+    assert_eq!(other_claims["expiresAt"], Value::Null);
+    db.execute(
+        r#"UPDATE neon_auth.session SET "expiresAt"=now()+interval '1 hour' WHERE token=$1"#,
+        &[&other_token],
+    )
+    .await
+    .unwrap();
+    let (_, same_grant, _) = signed_claims(authorize_other().await).await;
+    assert_eq!(same_grant, other_claims);
+    assert_eq!(
+        nearby_other(json!({"key": other_key, "to": key, "code": code}))
+            .await
+            .status(),
+        StatusCode::OK
+    );
     db.execute(
         "UPDATE app_accounts SET role='administrator' WHERE auth_user_id=$1",
         &[&other],
     )
     .await
     .unwrap();
+    let (_, changed_role, changed_directory) = signed_claims(authorize_other().await).await;
+    assert_eq!(changed_role["role"], "administrator");
+    assert_ne!(changed_role["member"], other_claims["member"]);
+    assert!(
+        !changed_directory.unwrap()["members"]
+            .as_array()
+            .unwrap()
+            .contains(&other_claims["member"])
+    );
+    assert_eq!(
+        poll_body(nearby_browser(json!({"key": key})).await).await,
+        json!({"host": key, "peers": [], "inbox": []})
+    );
+    assert_eq!(
+        nearby_browser(json!({"key": key, "to": other_key, "code": code}))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        poll_body(nearby_other(json!({"key": other_key})).await).await,
+        json!({"host": key, "peers": [], "inbox": []})
+    );
     let other_station_token = URL_SAFE_NO_PAD.encode(crate::qr_sessions::bytes::<32>().unwrap());
     let other_digest = oauth::hash(other_station_token.as_bytes());
     let other_pairing = pairing_id(&other_digest);
@@ -468,21 +589,29 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
         json!({"host": key, "peers": [station_key], "inbox": []})
     );
 
-    let (issuer, claims) = signed_claims(browser().await).await;
+    let (issuer, claims, directory) = signed_claims(browser().await).await;
     assert_eq!(
         claims,
         json!({
-            "v": 1, "key": key, "role": "teacher", "canWrite": true,
+            "v": 2, "key": key, "role": "teacher", "canWrite": true,
             "expiresAt": grant_expiry, "courseId": null, "date": null,
+            "member": staff_member(&secret, &owner, &owner, false, true, Some(grant_expiry)),
         })
     );
-    let (station_issuer, claims) = signed_claims(station(date).await).await;
+    assert!(
+        directory.unwrap()["members"]
+            .as_array()
+            .unwrap()
+            .contains(&changed_role["member"])
+    );
+    let (station_issuer, claims, _) = signed_claims(station(date).await).await;
     assert_eq!(station_issuer, issuer);
     assert_eq!(
         claims,
         json!({
-            "v": 1, "key": key, "role": "station", "canWrite": true,
+            "v": 2, "key": key, "role": "station", "canWrite": true,
             "expiresAt": station_expiry, "courseId": owner, "date": date,
+            "member": null,
         })
     );
     let challenge = b"synthetic peer proof";
@@ -568,6 +697,97 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     }
 
     db.execute(
+        "UPDATE app_accounts SET expires_at=NULL WHERE auth_user_id=$1",
+        &[&owner],
+    )
+    .await
+    .unwrap();
+    let teacher_expiry: i64 = db
+        .query_one(
+            "UPDATE teachers SET expires_at=now()+interval '2 days' WHERE auth_user_id=$1
+             RETURNING floor(extract(epoch from expires_at) * 1000)::bigint",
+            &[&owner],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let (_, durable_claim, _) = signed_claims(browser().await).await;
+    assert_eq!(durable_claim["expiresAt"], teacher_expiry);
+    db.execute(
+        r#"UPDATE neon_auth.session SET "expiresAt"=now()+interval '3 days' WHERE token=$1"#,
+        &[&token],
+    )
+    .await
+    .unwrap();
+    let midnight: i64 = db
+        .query_one(
+            "UPDATE qr_scan_sessions SET expires_at=now()+interval '2 days' WHERE owner_id=$1
+             RETURNING floor(extract(epoch from ((session_date+1)::timestamp
+               AT TIME ZONE 'Asia/Damascus')) * 1000)::bigint",
+            &[&owner],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let (_, midnight_claim, _) = signed_claims(station(date).await).await;
+    assert_eq!(midnight_claim["expiresAt"], midnight);
+    let login_expiry: i64 = db
+        .query_one(
+            r#"UPDATE neon_auth.session SET "expiresAt"=now()+(to_timestamp($2::bigint/1000.0)-now())/2
+               WHERE token=$1 RETURNING floor(extract(epoch from "expiresAt") * 1000)::bigint"#,
+            &[&token, &midnight],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let (_, login_claim, _) = signed_claims(station(date).await).await;
+    assert_eq!(login_claim["expiresAt"], login_expiry);
+    let permission_expiry: i64 = db
+        .query_one(
+            "UPDATE teachers SET expires_at=now()+(to_timestamp($2::bigint/1000.0)-now())/2
+             WHERE auth_user_id=$1 RETURNING floor(extract(epoch from expires_at) * 1000)::bigint",
+            &[&owner, &login_expiry],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let (_, permission_claim, _) = signed_claims(station(date).await).await;
+    assert_eq!(permission_claim["expiresAt"], permission_expiry);
+    db.execute(
+        "UPDATE teachers SET expires_at=NULL WHERE auth_user_id=$1",
+        &[&owner],
+    )
+    .await
+    .unwrap();
+
+    for (disable, restore) in [
+        (
+            "UPDATE app_accounts SET invitation_username=$1, invitation_requires_setup=true WHERE auth_user_id=$1",
+            "UPDATE app_accounts SET invitation_username=NULL, invitation_requires_setup=false WHERE auth_user_id=$1",
+        ),
+        (
+            "UPDATE teachers SET active=false WHERE auth_user_id=$1",
+            "UPDATE teachers SET active=true WHERE auth_user_id=$1",
+        ),
+        (
+            "UPDATE teachers SET expires_at=now()-interval '1 minute' WHERE auth_user_id=$1",
+            "UPDATE teachers SET expires_at=NULL WHERE auth_user_id=$1",
+        ),
+    ] {
+        db.execute(disable, &[&owner]).await.unwrap();
+        let (_, _, directory) = signed_claims(authorize_other().await).await;
+        let member = json!(staff_member(&secret, &owner, &owner, false, true, None));
+        assert!(
+            !directory.unwrap()["members"]
+                .as_array()
+                .unwrap()
+                .contains(&member)
+        );
+        assert_eq!(browser().await.status(), StatusCode::FORBIDDEN, "{disable}");
+        db.execute(restore, &[&owner]).await.unwrap();
+    }
+
+    db.execute(
         "UPDATE app_accounts SET role='administrator' WHERE auth_user_id=$1",
         &[&owner],
     )
@@ -579,7 +799,7 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     )
     .await
     .unwrap();
-    let (_, claims) = signed_claims(browser().await).await;
+    let (_, claims, _) = signed_claims(browser().await).await;
     assert_eq!(claims["role"], "administrator");
     assert_eq!(claims["canWrite"], false);
     assert_eq!(station(date).await.status(), StatusCode::FORBIDDEN);
@@ -591,12 +811,29 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
         station_poll(active_station()).await.status(),
         StatusCode::FORBIDDEN
     );
+    assert_eq!(
+        nearby_browser(json!({"key": key, "to": other_key, "code": code}))
+            .await
+            .status(),
+        StatusCode::OK
+    );
     db.execute(
         "UPDATE app_accounts SET active=false WHERE auth_user_id=$1",
         &[&owner],
     )
     .await
     .unwrap();
+    let (_, _, directory) = signed_claims(authorize_other().await).await;
+    assert!(
+        !directory.unwrap()["members"]
+            .as_array()
+            .unwrap()
+            .contains(&claims["member"])
+    );
+    assert_eq!(
+        poll_body(nearby_other(json!({"key": other_key})).await).await,
+        json!({"host": other_key, "peers": [other_station_key], "inbox": []})
+    );
     assert_eq!(browser().await.status(), StatusCode::FORBIDDEN);
     assert_eq!(station(date).await.status(), StatusCode::FORBIDDEN);
     assert_eq!(
