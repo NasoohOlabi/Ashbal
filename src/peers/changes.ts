@@ -77,13 +77,13 @@ export async function readRoster(scope: IdentityScope) {
   if (localGrant(userId)?.generation !== generation) throw new Error('Access changed')
   const snapshot = await getOfflineSnapshot(userId)
   if (!snapshot && navigator.onLine) {
-    // A focused attendance read may finish before the full offline roster.
-    // Do not write to the notebook cache or overwrite a concurrent cloud read.
-    const data = await getNotebookView(userId)
+    // Discovery only needs the roster. Leave the history download to the notebook.
+    // Small notebooks and older servers can still return a complete snapshot.
+    const data = await getNotebookView(userId, { kind: 'catalog' })
     if (
       localGrant(userId)?.generation !== generation ||
       data.teacher.role !== scope.role ||
-      data.focus
+      (data.focus && data.focus.kind !== 'catalog')
     )
       throw new Error('Access changed')
     return rosterScope({

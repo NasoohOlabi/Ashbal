@@ -11,7 +11,17 @@ import {
   type StudentNameError,
 } from '../shared/neon'
 import type { Attendance, LedgerEvent } from '../shared/ledger'
-import { notebookSummarySchema } from './notebookSummary'
+import {
+  applyNotebookDelta,
+  notebookBaseHeader,
+  notebookDeltaHeader,
+  NotebookDeltaError,
+  notebookViewSchema,
+  parseNotebookBaseToken,
+  type NotebookView,
+} from './notebookDelta'
+
+export type { NotebookView }
 
 export const apiUrl = window.location.origin
 export const authClient = createAuthClient({ sessionOptions: { refetchInterval: 60 * 60 } })
@@ -66,33 +76,6 @@ export class AccessDeniedEvent extends Event {
 }
 
 const privateReadPaths = new Set(['/api/notebook', '/api/admin', '/api/student/attendance'])
-const notebookViewSchema = neonSnapshotSchema.extend({
-  focus: z
-    .discriminatedUnion('kind', [
-      z.object({
-        kind: z.literal('session'),
-        recordedEnrollmentIds: z.array(z.uuid()),
-        presentCountsByStudentId: z.record(z.uuid(), z.number().int().positive()).optional(),
-      }),
-      z.object({ kind: z.literal('summary'), summary: notebookSummarySchema }),
-      z.object({ kind: z.literal('register'), summary: notebookSummarySchema }),
-      z.object({
-        kind: z.literal('student'),
-        sessionDates: z.record(z.uuid(), z.array(z.iso.date())).optional(),
-      }),
-      z.object({ kind: z.literal('catalog') }),
-      z.object({
-        kind: z.literal('history'),
-        nextBefore: z
-          .string()
-          .regex(/^[1-9]\d{0,18}$/)
-          .nullable(),
-        reversedIds: z.array(z.uuid()),
-      }),
-    ])
-    .optional(),
-})
-export type NotebookView = z.infer<typeof notebookViewSchema>
 const parsedNotebookViews = new WeakMap<object, NotebookView>()
 export type NotebookFocus =
   | { kind: 'session'; date: string; course: string }
@@ -107,15 +90,39 @@ export function savesNetworkData() {
     (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData,
   )
 }
+type NotebookBaseEntry = {
+  path: string
+  mode: 'full' | 'focus'
+  token: string
+  snapshot: NotebookView
+  seq: number
+}
 let privateReadScope = ''
 let privateReadSequence = 0
+let notebookRequestSeq = 0
+let notebookFullBase: NotebookBaseEntry | undefined
+let notebookFocusBase: NotebookBaseEntry | undefined
 const privateReads = new Map<string, { path: string; validator: string; value: unknown }>()
 const privateReadVersions = new Map<string, number>()
 function clearPrivateReads() {
   privateReads.clear()
   privateReadVersions.clear()
+  notebookFullBase = undefined
+  notebookFocusBase = undefined
   privateReadScope = ''
   privateReadSequence++
+}
+function syncPrivateReadScope(userId: string) {
+  const generation = localGrant(userId)?.generation
+  const scope = generation ? JSON.stringify([userId, generation]) : ''
+  if (scope !== privateReadScope) {
+    clearPrivateReads()
+    privateReadScope = scope
+  }
+  return { generation, scope }
+}
+function privateReadCacheKey(path: string, endpoint: string) {
+  return endpoint === '/api/notebook' && path.includes('?') ? '/api/notebook?focus' : endpoint
 }
 window.addEventListener(grantChangeEvent, clearPrivateReads)
 window.addEventListener('storage', (event) => {
@@ -130,19 +137,15 @@ export async function request(
   edit = body !== undefined ? newEditVersion() : undefined,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const generation = localGrant(userId)?.generation
-  const scope = generation ? JSON.stringify([userId, generation]) : ''
-  if (scope !== privateReadScope) {
-    clearPrivateReads()
-    privateReadScope = scope
-  }
+  const { generation, scope } = syncPrivateReadScope(userId)
   const endpoint = path.split('?', 1)[0]
+  const cacheKey = privateReadCacheKey(path, endpoint)
   const cacheable = body === undefined && !!scope && privateReadPaths.has(endpoint)
-  const entry = cacheable ? privateReads.get(endpoint) : undefined
+  const entry = cacheable ? privateReads.get(cacheKey) : undefined
   const cached = entry?.path === path ? entry : undefined
   const epoch = privateReadSequence
-  const version = cacheable ? (privateReadVersions.get(endpoint) ?? 0) + 1 : 0
-  if (cacheable) privateReadVersions.set(endpoint, version)
+  const version = cacheable ? (privateReadVersions.get(cacheKey) ?? 0) + 1 : 0
+  if (cacheable) privateReadVersions.set(cacheKey, version)
   const deny = (status: 401 | 403) => {
     if (privateReadScope === scope) {
       clearPrivateReads()
@@ -158,7 +161,7 @@ export async function request(
       cached &&
       privateReadScope === scope &&
       localGrant(userId)?.generation === generation &&
-      privateReads.get(endpoint) === cached
+      privateReads.get(cacheKey) === cached
     )
       return cached.value
     if (privateReadScope !== scope || localGrant(userId)?.generation !== generation)
@@ -188,9 +191,9 @@ export async function request(
     privateReadScope === scope &&
     localGrant(userId)?.generation === generation &&
     epoch === privateReadSequence &&
-    version === privateReadVersions.get(endpoint)
+    version === privateReadVersions.get(cacheKey)
   )
-    privateReads.set(endpoint, { path, validator, value })
+    privateReads.set(cacheKey, { path, validator, value })
   return value
 }
 export type InvitationProfile = z.infer<
@@ -215,6 +218,144 @@ export async function getNotebook(userId: string) {
   return snapshot
 }
 
+async function fetchNotebookView(
+  path: string,
+  userId: string,
+  focus: NotebookFocus | undefined,
+  signal?: AbortSignal,
+): Promise<NotebookView> {
+  const { generation, scope } = syncPrivateReadScope(userId)
+  const cacheKey = privateReadCacheKey(path, '/api/notebook')
+  const cacheable = !!scope
+  const entry = cacheable ? privateReads.get(cacheKey) : undefined
+  const cached = entry?.path === path ? entry : undefined
+  const sentBase = cacheable
+    ? focus
+      ? notebookFocusBase?.path === path
+        ? notebookFocusBase
+        : notebookFullBase?.path === path
+          ? notebookFullBase
+          : undefined
+      : notebookFullBase
+    : undefined
+  const epoch = privateReadSequence
+  const seq = ++notebookRequestSeq
+  const version = cacheable ? (privateReadVersions.get(cacheKey) ?? 0) + 1 : 0
+  if (cacheable) privateReadVersions.set(cacheKey, version)
+  const deny = (status: 401 | 403) => {
+    if (privateReadScope === scope) clearPrivateReads()
+    if (localGrant(userId)?.generation === generation)
+      window.dispatchEvent(new AccessDeniedEvent(userId, status))
+  }
+  let activeBase = sentBase
+  let response = await accountFetch(
+    path,
+    userId,
+    undefined,
+    undefined,
+    cached?.validator,
+    signal,
+    activeBase?.token,
+  )
+  if (response.status === 304) {
+    if (
+      cached &&
+      privateReadScope === scope &&
+      localGrant(userId)?.generation === generation &&
+      epoch === privateReadSequence &&
+      privateReads.get(cacheKey) === cached
+    ) {
+      const key =
+        cached.value !== null && typeof cached.value === 'object' ? cached.value : undefined
+      const snapshot =
+        (key && parsedNotebookViews.get(key)) ?? notebookViewSchema.parse(cached.value)
+      if (snapshot.focus && snapshot.focus.kind !== focus?.kind)
+        throw new InvalidNotebookSnapshotError()
+      if (key) parsedNotebookViews.set(key, snapshot)
+      return snapshot
+    }
+    if (privateReadScope !== scope || localGrant(userId)?.generation !== generation)
+      throw new NeonRequestError(409)
+    activeBase = undefined
+    response = await accountFetch(path, userId, undefined, undefined, undefined, signal, undefined)
+  }
+  if (response.ok && response.headers.get(notebookDeltaHeader) === '1') {
+    if (privateReadScope !== scope || localGrant(userId)?.generation !== generation)
+      throw new NeonRequestError(409)
+    if (!activeBase) throw new InvalidNotebookSnapshotError()
+    if (epoch !== privateReadSequence) {
+      activeBase = undefined
+      response = await accountFetch(
+        path,
+        userId,
+        undefined,
+        undefined,
+        undefined,
+        signal,
+        undefined,
+      )
+    }
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) deny(response.status)
+    throw new NeonRequestError(response.status)
+  }
+  const isDelta = response.headers.get(notebookDeltaHeader) === '1'
+  const raw: unknown = await response.json()
+  let snapshot: NotebookView
+  if (isDelta) {
+    if (!activeBase) throw new InvalidNotebookSnapshotError()
+    if (
+      privateReadScope !== scope ||
+      localGrant(userId)?.generation !== generation ||
+      epoch !== privateReadSequence
+    )
+      throw new NeonRequestError(409)
+    snapshot = applyNotebookDelta(activeBase.snapshot, raw)
+  } else {
+    snapshot = notebookViewSchema.parse(raw)
+  }
+  if (snapshot.focus && snapshot.focus.kind !== focus?.kind)
+    throw new InvalidNotebookSnapshotError()
+  parsedNotebookViews.set(snapshot, snapshot)
+  const validator = response.headers.get('ETag')
+  const baseToken = parseNotebookBaseToken(response.headers.get(notebookBaseHeader))
+  const canCache =
+    cacheable &&
+    privateReadScope === scope &&
+    localGrant(userId)?.generation === generation &&
+    epoch === privateReadSequence
+  if (canCache && validator && version === privateReadVersions.get(cacheKey)) {
+    privateReads.set(cacheKey, { path, validator, value: snapshot })
+  }
+  if (canCache) {
+    const actualMode = snapshot.focus ? 'focus' : 'full'
+    if (baseToken && baseToken.mode === actualMode) {
+      const nextEntry: NotebookBaseEntry = {
+        path,
+        mode: actualMode,
+        token: baseToken.token,
+        snapshot,
+        seq,
+      }
+      if (actualMode === 'full') {
+        if (!notebookFullBase || seq >= notebookFullBase.seq) {
+          notebookFullBase = nextEntry
+          if (!focus && notebookFocusBase && seq >= notebookFocusBase.seq)
+            notebookFocusBase = undefined
+        }
+      } else if (!notebookFocusBase || seq >= notebookFocusBase.seq) {
+        notebookFocusBase = nextEntry
+      }
+    } else if (actualMode === 'full') {
+      if (notebookFullBase && seq >= notebookFullBase.seq) notebookFullBase = undefined
+    } else if (notebookFocusBase && seq >= notebookFocusBase.seq) {
+      notebookFocusBase = undefined
+    }
+  }
+  return snapshot
+}
+
 export async function getNotebookView(userId: string, focus?: NotebookFocus, signal?: AbortSignal) {
   const query = new URLSearchParams()
   if (focus) {
@@ -231,17 +372,15 @@ export async function getNotebookView(userId: string, focus?: NotebookFocus, sig
   }
   try {
     const path = focus ? `/api/notebook?${query}` : '/api/notebook'
-    const value = await request(path, userId, undefined, true, undefined, signal)
-    // A checked 304 returns the same private response object while its grant is current.
-    const key = value !== null && typeof value === 'object' ? value : undefined
-    const snapshot = (key && parsedNotebookViews.get(key)) ?? notebookViewSchema.parse(value)
-    if (snapshot.focus && snapshot.focus.kind !== focus?.kind)
-      throw new InvalidNotebookSnapshotError()
-    if (key) parsedNotebookViews.set(key, snapshot)
-    return snapshot
+    return await fetchNotebookView(path, userId, focus, signal)
   } catch (cause) {
-    if (cause instanceof NeonRequestError) throw cause
-    if (cause instanceof z.ZodError || cause instanceof SyntaxError)
+    if (cause instanceof NeonRequestError || cause instanceof InvalidNotebookSnapshotError)
+      throw cause
+    if (
+      cause instanceof z.ZodError ||
+      cause instanceof SyntaxError ||
+      cause instanceof NotebookDeltaError
+    )
       throw new InvalidNotebookSnapshotError()
     throw new Error('The request failed. Please try again.')
   }

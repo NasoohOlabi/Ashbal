@@ -102,6 +102,8 @@ A fresh entry and exit after **End test** can use a ready PWA update because nei
 
 ### J41 · Local network
 
+On a cold start, discovery can [read the catalog](../tests/notebook-delta.test.ts) while the notebook prepares the full offline copy. A complete response also works. On later scans the server verifies the active grant, roster and event prefix before sending only the new events. Check [full and incremental responses](../rust-sync/src/staff_reads.rs) for equivalent marks and complete fallback on mismatch. The same refresh logic runs with discovery unavailable. Reads keep the current page and never initiate a PWA repaint.
+
 The [hotspot benchmark](../scripts/performance/README.md#hotspot-bandwidth) opens Attendance and three enabled stations in fresh phone contexts. It meters a shared mobile connection separately from WebRTC, cuts the upstream link, checks queued scans and shared counts, then restores connectivity and checks every saved Present event in PostgreSQL. Repeat against the cloud-only control with the same fixture. These background changes do not create an update point. The simulated connection cannot predict a carrier bill.
 
 Start the notebook and existing stations normally with mobile data on. In the [online delivery check](../e2e/peer-stations.spec.ts), hold back server replies and confirm the teacher’s mark and the station count reach the host while both uploads are in flight. Release the replies and confirm the original queues settle once. Check [overlapping notifications](../tests/peer-refresh.test.ts) in both orders and the fallback when the socket is quiet. These background updates stay on the same document. Defer a ready PWA update while a device is delivering work. Actual data savings depend on network timing.

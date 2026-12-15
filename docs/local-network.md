@@ -40,6 +40,8 @@ Peer marks appear separately on attendance rows. Conflicting edits stay visible 
 
 ## Reconnect and resolve problems
 
+When the offline roster is unavailable, discovery requests the catalog so a large notebook can load its history separately. After the notebook loads, the server can send only the new events when the browser already has the same roster and earlier history. This also works when a local connection is unavailable. The first download and changes to the roster can still require the complete view. Discovery adds mobile traffic while online. See the [hotspot benchmark](../scripts/performance/README.md#hotspot-bandwidth) for how to measure both effects.
+
 Bring **each original device** online so its existing queue can submit its own work. Keep it open until the queue drains and resolve any items that need review. A signed withdrawal removes a preview when the owner leaves the pending queue. If the owner was disconnected, reconnect the peers to exchange withdrawals. Staff previews can persist across days. Reconnect stations before the day's window closes and check any late scans for review. Confirm the saved result in the refreshed notebook. A relay cannot upload on behalf of a lost device.
 
 Normal attendance, station delivery and cloud synchronization work independently of the local network. If pairing fails, keep using them. Check the expiration time, active course window, camera permission and hotspot settings. Keep the host awake and the browser in the foreground. Some phones isolate clients, mask local addresses or suspend background tabs. A deployment or browser test cannot establish whether a particular Android hotspot permits all four phones to connect.

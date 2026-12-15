@@ -11,6 +11,7 @@ export function accountFetch(
   edit?: ReturnType<typeof newEditVersion>,
   validator?: string,
   signal?: AbortSignal,
+  notebookBase?: string,
 ) {
   const timeout = AbortSignal.timeout(15000)
   return fetch(`${window.location.origin}${path}`, {
@@ -19,6 +20,7 @@ export function accountFetch(
       'X-User-Id': userId,
       ...(edit?.base ? { 'X-Edit-Base': edit.base } : {}),
       ...(validator ? { 'If-None-Match': validator } : {}),
+      ...(notebookBase ? { 'X-Notebook-Base': notebookBase } : {}),
       ...(edit ? { 'X-Edit-Time': edit.time, 'X-Edit-Id': edit.id } : {}),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
