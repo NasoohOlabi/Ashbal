@@ -26,6 +26,8 @@ use crate::{
 
 mod peers;
 mod review;
+#[cfg(test)]
+mod station_day;
 
 #[derive(Clone)]
 struct QrState {
@@ -120,10 +122,6 @@ const SESSION_PROJECTION: &str = r#"q.mode, q.owner_id, q.auth_session_id, q.cou
     q.last_student_id::text AS last_student, q.last_sequence, q.last_digest, q.last_outcome,
     q.last_status, c.name AS course_name, c.open AS course_open, q.link_nonce, q.link_hash, q.cookie_hash,
     to_char(q.pair_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS pair_expiry"#;
-const SESSION_EXPIRY: &str = r#"LEAST(clock_timestamp()+interval '4 hours',s."expiresAt",
-    $7::text::timestamptz,CASE WHEN $5='mounted' THEN
-      (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Damascus')+interval '1 day')
-      AT TIME ZONE 'Asia/Damascus' END)"#;
 const STATION_LIMIT: i64 = 24;
 const ACTIVITY_PAGE_SIZE: usize = 50;
 
@@ -470,6 +468,19 @@ async fn create(State(state): State<QrState>, req: Request) -> Response {
     respond(create_session(&state, req).await)
 }
 
+const INSERT_SESSION: &str = r#"INSERT INTO qr_scan_sessions
+    (owner_id,auth_session_id,course_id,session_date,mode,expires_at,pair_hash,pair_expires_at,station_name)
+    SELECT $1,$2,c.id,$4::text::date,$5,
+      LEAST(s."expiresAt",$7::text::timestamptz,
+        CASE WHEN $5='mounted' THEN ($4::text::date + 1)::timestamp AT TIME ZONE 'Asia/Damascus'
+             ELSE clock_timestamp()+interval '4 hours' END),
+      $6,CASE WHEN $5='mounted' THEN clock_timestamp()+interval '3 minutes' END,
+      COALESCE($8::text,'Station')
+    FROM courses c JOIN neon_auth.session s ON s.id::text=$2 AND s."userId"::text=$1
+    WHERE c.id=$3::text::uuid AND c.open AND s."expiresAt">clock_timestamp()
+      AND ($5<>'mounted' OR $4::text::date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date)
+    RETURNING id::text"#;
+
 async fn create_session(state: &QrState, req: Request) -> Reply {
     validate_post(state, &req)?;
     let (owner, token) = browser(state, req.headers())?;
@@ -513,20 +524,9 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
     )
     .await
     .map_err(unavailable)?;
-    let sql = format!(
-        r#"INSERT INTO qr_scan_sessions
-             (owner_id,auth_session_id,course_id,session_date,mode,expires_at,pair_hash,pair_expires_at,station_name)
-           SELECT $1,$2,c.id,$4::text::date,$5,{SESSION_EXPIRY},$6,
-             CASE WHEN $5='mounted' THEN clock_timestamp()+interval '3 minutes' END,
-             COALESCE($8::text,'Station')
-           FROM courses c JOIN neon_auth.session s ON s.id::text=$2
-           WHERE c.id=$3::text::uuid AND c.open AND s."expiresAt">clock_timestamp()
-             AND ($5<>'mounted' OR $4::text::date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date)
-           RETURNING id::text"#
-    );
     let row = tx
         .query_opt(
-            &sql,
+            INSERT_SESSION,
             &[
                 &owner,
                 &auth_id,
@@ -1021,6 +1021,21 @@ async fn update_station_session(state: &QrState, id: String, req: Request) -> Re
     Ok((value, None))
 }
 
+// Keep an active same-session window on repeated requests. An explicit resume
+// after pausing or expiry can open a fresh window within the current limits.
+const ENABLE_STATION: &str = r#"UPDATE qr_scan_sessions q SET enabled=true, auth_session_id=$2,
+    session_date=$3::text::date,
+    last_digest=CASE WHEN q.session_date=$3::text::date THEN q.last_digest END,
+    expires_at=LEAST(s."expiresAt",$4::text::timestamptz,
+      ($3::text::date + 1)::timestamp AT TIME ZONE 'Asia/Damascus',
+      CASE WHEN q.enabled AND q.auth_session_id=$2 AND q.session_date=$3::text::date
+        AND q.expires_at>clock_timestamp() THEN q.expires_at END)
+    FROM neon_auth.session s, courses c
+    WHERE q.id=$1::text::uuid AND q.mode='mounted' AND NOT q.ended
+      AND c.id=q.course_id AND c.open
+      AND s.id::text=$2 AND s."userId"::text=q.owner_id AND s."expiresAt">clock_timestamp()
+      AND $3::text::date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date"#;
+
 async fn enable_station(
     tx: &Transaction<'_>,
     id: &str,
@@ -1029,22 +1044,7 @@ async fn enable_station(
     grant_expiry: Option<&str>,
 ) -> Result<(), StatusCode> {
     let changed = tx
-        .execute(
-            r#"UPDATE qr_scan_sessions q SET enabled=true, auth_session_id=$2,
-                 session_date=$3::text::date,
-                 last_digest=CASE WHEN q.session_date=$3::text::date THEN q.last_digest END,
-                 expires_at=CASE
-                   WHEN q.auth_session_id=$2 AND q.session_date=$3::text::date
-                     AND q.expires_at>clock_timestamp() THEN q.expires_at
-                   ELSE LEAST(clock_timestamp()+interval '4 hours',s."expiresAt",$4::text::timestamptz,
-                     (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Damascus')+interval '1 day')
-                     AT TIME ZONE 'Asia/Damascus')
-                 END
-               FROM neon_auth.session s WHERE q.id=$1::text::uuid AND s.id::text=$2
-                 AND s."userId"::text=q.owner_id AND s."expiresAt">clock_timestamp()
-                 AND $3::text::date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date"#,
-            &[&id, &auth_id, &date, &grant_expiry],
-        )
+        .execute(ENABLE_STATION, &[&id, &auth_id, &date, &grant_expiry])
         .await
         .map_err(unavailable)?;
     if changed == 0 {
@@ -1113,6 +1113,18 @@ async fn pair_station(state: &QrState, req: Request) -> Reply {
         }
     }
     db.execute("DELETE FROM qr_pair_limits WHERE bucket IN (SELECT bucket FROM qr_pair_limits WHERE window_start < clock_timestamp()-interval '1 day' LIMIT 50)", &[]).await.map_err(unavailable)?;
+    let tx = db.transaction().await.map_err(unavailable)?;
+    let result = redeem_pairing(state, &tx, &code, existing_cookie.as_deref()).await?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(result)
+}
+
+async fn redeem_pairing(
+    state: &QrState,
+    tx: &Transaction<'_>,
+    code: &str,
+    existing_cookie: Option<&str>,
+) -> Reply {
     let trimmed = code.trim();
     let magic = long_code(trimmed);
     let legacy = trimmed.to_ascii_uppercase();
@@ -1122,15 +1134,14 @@ async fn pair_station(state: &QrState, req: Request) -> Reply {
     let hash = oauth::hash(if magic { trimmed } else { &legacy }.as_bytes());
     let cookie_value = URL_SAFE_NO_PAD.encode(bytes::<32>()?);
     let cookie_digest = oauth::hash(cookie_value.as_bytes());
-    let tx = db.transaction().await.map_err(unavailable)?;
     let selector = if magic {
         "q.link_hash=$1 AND q.mode='mounted'"
     } else {
         "q.pair_hash=$1 AND q.pair_expires_at>clock_timestamp() AND q.mode='mounted'"
     };
-    let candidate = session(&tx, selector, &hash, false).await?;
-    grant(&tx, candidate.get("owner_id"), true).await?;
-    let row = session(&tx, selector, &hash, true).await?;
+    let candidate = session(tx, selector, &hash, false).await?;
+    grant(tx, candidate.get("owner_id"), true).await?;
+    let row = session(tx, selector, &hash, true).await?;
     if row.get::<_, bool>("ended")
         || !row.get::<_, bool>("course_open")
         || (!magic && !enabled(&row))
@@ -1145,29 +1156,22 @@ async fn pair_station(state: &QrState, req: Request) -> Reply {
         if !valid {
             return Err(StatusCode::GONE);
         }
-        if let Some(digest) = existing_cookie.as_deref() {
+        if let Some(digest) = existing_cookie {
             if row.get::<_, Option<&str>>("cookie_hash") == Some(digest) {
-                let value = status(&row, Some(digest));
-                tx.commit().await.map_err(unavailable)?;
-                return Ok((value, None));
+                return Ok((status(&row, Some(digest)), None));
             }
         }
     }
     tx.execute("UPDATE qr_scan_sessions SET cookie_hash=$2,pair_hash=NULL,pair_expires_at=NULL WHERE id=$1::text::uuid", &[&id,&cookie_digest]).await.map_err(unavailable)?;
-    record_activity(&tx, &id, row.get("date"), "connected", None).await?;
+    record_activity(tx, &id, row.get("date"), "connected", None).await?;
     let mut value = status(&row, Some(&cookie_digest));
     value["paired"] = json!(true);
-    tx.commit().await.map_err(unavailable)?;
     let secure = if state.origin.starts_with("https://") {
         "; Secure"
     } else {
         ""
     };
-    let max_age = if magic {
-        30 * 24 * 60 * 60
-    } else {
-        4 * 60 * 60
-    };
+    let max_age = 30 * 24 * 60 * 60;
     let cookie = format!(
         "{COOKIE}={cookie_value}; Path=/attendance-station; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}"
     );
