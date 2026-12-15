@@ -55,3 +55,5 @@ Apply migrations 033, 034, 038, 040, 041 and 043 before exposing QR routes. A co
 Selective backup format 18 includes issued QR codes and rotation fields. Retain private full database archives and end restored stations before serving traffic. An existing imported-roster group and course conflict blocked a selective restore rehearsal with all migrations enabled. Resolve and verify that recovery path before production rollout.
 
 Course summary and Set up self-checkout also show live station competition when the course has stations. Today includes active stations. Yesterday and All include qualifying archived stations. Standings require an online response.
+
+For [local scan totals](local-network.md), open the staff notebook and already paired stations on the same hotspot while online. They connect automatically. After internet loss, keep the same pages open. The attendance screen shows provisional counts. The existing station queue still handles delivery and review.

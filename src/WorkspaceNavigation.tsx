@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ProfileMenu, type Profile } from './ProfileMenu'
+import { NetworkButton } from './peers/PeerAccess'
 import { ArrowLeft, House, Settings, Star, UserRound } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
 import {
@@ -148,6 +149,7 @@ export function WorkspaceNavigation({
           )}
           <AshbalLogo markOnly />
         </div>
+        <NetworkButton />
         <ProfileMenu
           profile={profile}
           administrator={administrator}
