@@ -7,7 +7,9 @@
 3. Authorized staff and stations find one another automatically, including staff using different accounts. No settings or pairing screen is required. Wait for the host's network icon to show all the other devices. With one host and three stations, the count is **3**.
 4. You can now turn off mobile data. Keep the hotspot running, the phones connected to Wi-Fi and the pages open. If a browser restarts or loses its link, restore mobile data briefly on the hotspot. Wait for the count to recover before switching it off again. Restore internet access on all devices to send the day's work to the server.
 
-Staff devices share provisional edits in the background. The attendance screen shows pending peer marks and station scan totals separately from saved attendance. Open the network icon beside the account menu to see the details or leave a session. The station shows a count while scanning. Stop the camera to reach the station’s network icon.
+Staff devices share provisional edits in the background even when mobile data is on. Nearby devices can see pending changes and scan totals before the cloud replies. Each device starts its own cloud upload immediately. The app combines overlapping update notifications to avoid extra downloads. It still checks permissions and fetches confirmed records from the server.
+
+The attendance screen shows pending peer marks and station scan totals separately from saved attendance. Open the network icon beside the account menu to see the details or leave a session. The station shows a count while scanning. Stop the camera to reach the station’s network icon.
 
 The first staff device online hosts the group. For grade sharing, open an administrator’s notebook first. For automatic discovery the server needs to see a common network address. Some mobile providers, VPNs and proxies hide this. If the count does not appear, use the code exchange below. Devices must still be able to reach each other directly on the hotspot.
 

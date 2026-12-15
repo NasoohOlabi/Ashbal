@@ -2,8 +2,10 @@ import { z } from 'zod'
 import { subscribeGradeQueue } from '../gradeSync'
 import { rosterCachedEvent, snapshotKey, subscribeOfflineQueue } from '../offlineAttendanceStore'
 import { grantChangeEvent, grantStorageKey, localGrant } from '../offlineAccess'
+import { readPendingStationScans } from '../qrStationQueue'
 import { autoConnect } from './automatic'
 import { onServerChange, requestPeerRefresh } from '../syncStream'
+import { subscribeStationCaptures } from './capture'
 import { readChanges, readRoster } from './changes'
 import {
   acceptDirectory,
@@ -50,8 +52,7 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
   let mayDiscover = true
   let current: AbortController | undefined
   let room: Room | undefined
-  let pending: readonly Capture[] = []
-  let publishScans: (() => void) | undefined
+  let publishScans: ((scans: readonly Capture[]) => void) | undefined
   const update = (patch: Partial<PeerView>) => {
     view = { ...view, ...patch }
     render(view)
@@ -311,8 +312,9 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
             if (signal.aborted) return
             let lastSequence = 0
             let publishing = Promise.resolve()
-            publishScans = () => {
-              for (const scan of pending) {
+            const publish = (scans: readonly Capture[]) => {
+              if (signal.aborted) return
+              for (const scan of scans) {
                 if (
                   scan.pairingId !== scope.pairingId ||
                   scan.date !== scope.date ||
@@ -320,16 +322,17 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
                 )
                   continue
                 lastSequence = scan.sequence
-                publishing = publishing
-                  .then(async () => {
-                    if (signal.aborted) return
-                    const packet = await scanMessage(key, scan)
+                publishing = Promise.all([publishing, scanMessage(key, scan)])
+                  .then(([, packet]) => {
                     if (!signal.aborted) room?.send(slot, packet)
                   })
                   .catch((error) => fail(error, 'pairing'))
               }
             }
-            publishScans()
+            publishScans = publish
+            subscribeStationCaptures(scope, publish, signal)
+            // Replay the durable queue when the salt arrives, even if React has not committed.
+            void readPendingStationScans(scope).then(publish, () => {})
             return
           }
           throw new Error('Unexpected peer message')
@@ -440,8 +443,7 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
       end: close,
     } satisfies PeerActions,
     scans(scans: readonly Capture[]) {
-      pending = scans
-      publishScans?.()
+      publishScans?.(scans)
     },
   }
 }

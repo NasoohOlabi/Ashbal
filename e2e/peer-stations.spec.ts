@@ -186,107 +186,147 @@ async function prepareHost(page: Page, authorize: ReturnType<typeof issuer>) {
   return notebook
 }
 
-test(
-  'local network connects existing stations automatically with another staff account and stays live after internet loss',
-  { tag: '@offline' },
-  async ({ page: host, browser, baseURL }) => {
-    test.setTimeout(110_000)
-    if (!baseURL) throw new Error('Station contexts require a baseURL')
-    const authorize = issuer()
-    let coordinator: string | null = null
-    const boxes = new Map<string, { from: string; code: string }[]>()
-    const discover = (page: Page) =>
-      page.route('**/peers/rendezvous', async (route) => {
-        const { key, to, code } = route.request().postDataJSON()
-        if (page === host) coordinator = key
-        if (!boxes.has(key)) boxes.set(key, [])
-        if (to && code) boxes.get(to)?.push({ from: key, code })
-        await route.fulfill({
-          json: {
-            host: coordinator,
-            peers: page === host ? [...boxes.keys()].filter((id) => id !== key) : [],
-            inbox: boxes.get(key)!.splice(0),
-          },
+for (const online of [true, false])
+  test(
+    online
+      ? 'local network delivers changes while immediate cloud uploads await replies'
+      : 'local network connects existing stations automatically with another staff account and stays live after internet loss',
+    online ? {} : { tag: '@offline' },
+    async ({ page: host, browser, baseURL }) => {
+      test.setTimeout(110_000)
+      if (!baseURL) throw new Error('Station contexts require a baseURL')
+      const authorize = issuer()
+      let coordinator: string | null = null
+      const boxes = new Map<string, { from: string; code: string }[]>()
+      const discover = (page: Page) =>
+        page.route('**/peers/rendezvous', async (route) => {
+          const { key, to, code } = route.request().postDataJSON()
+          if (page === host) coordinator = key
+          if (!boxes.has(key)) boxes.set(key, [])
+          if (to && code) boxes.get(to)?.push({ from: key, code })
+          await route.fulfill({
+            json: {
+              host: coordinator,
+              peers: page === host ? [...boxes.keys()].filter((id) => id !== key) : [],
+              inbox: boxes.get(key)!.splice(0),
+            },
+          })
         })
-      })
-    const roster = await mockSyntheticNotebook(host, {
-      names: ['Emil', 'Omar'],
-      sessionDate: date,
-      supportsPeers: true,
-    })
-    await authorize(host, 'administrator')
-    await discover(host)
-    await host.goto(peerUrl)
-    const contexts: BrowserContext[] = []
-    try {
-      const teacherContext = await newPeer(browser, baseURL)
-      contexts.push(teacherContext)
-      const teacher = await teacherContext.newPage()
-      await mockSyntheticNotebook(teacher, {
-        supportsPeers: true,
-        sharedRoster: roster,
-        userId: crypto.randomUUID(),
-        role: 'teacher',
+      const roster = await mockSyntheticNotebook(host, {
+        names: ['Emil', 'Omar'],
         sessionDate: date,
+        supportsPeers: true,
       })
-      await authorize(teacher, 'teacher')
-      await discover(teacher)
-      await teacher.goto(peerUrl)
-      const stations = await Promise.all(
-        [1, 2, 3].map(async (slot) => {
-          const context = await newPeer(browser, baseURL)
-          contexts.push(context)
-          const page = await context.newPage()
-          await discover(page)
-          return prepareStation(page, slot, authorize, true)
-        }),
-      )
-      await expect(button(host, 'Local network')).toHaveAttribute(
-        'aria-description',
-        'Connected devices · 4',
-        { timeout: 75000 },
-      )
-      for (const page of [host, teacher, ...stations.map((station) => station.page)]) {
-        await expect(panel(page)).toHaveCount(0)
-        await expect(page.locator('video')).toHaveCount(0)
-        // These isolated contexts disable the service worker. Load the scanner
-        // before cutting HTTP just as an operator starting a shift would.
-        if (page !== host && page !== teacher) {
-          await page.bringToFront()
-          await button(page, 'Start camera').click()
-          await expect
-            .poll(() =>
-              page.locator('video').evaluate((video) => (video as HTMLVideoElement).readyState),
-            )
-            .toBeGreaterThanOrEqual(2)
-        }
-        await setHttpBlocked(page, true)
-        // A full shift after the original authorization, still inside the
-        // synthetic mounted station's 16-hour window.
-        await page.clock.setFixedTime(new Date(Date.now() + 10 * 3_600_000))
-      }
-      await teacher
-        .getByRole('group', { name: 'Attendance for Omar' })
-        .getByRole('button', { name: /present/i })
-        .click()
-      await button(teacher, 'Record for this date').click()
-      await expect(host.getByText(/Pending on peer/)).toBeVisible()
-      await expect(panel(host)).toHaveCount(0)
-      for (const { page } of stations) {
-        await page.bringToFront()
-        await page.locator('body').evaluate((body) => {
-          body.dataset.showCard = 'true'
+      await authorize(host, 'administrator')
+      await discover(host)
+      await host.goto(peerUrl)
+      const contexts: BrowserContext[] = []
+      try {
+        const teacherContext = await newPeer(browser, baseURL)
+        contexts.push(teacherContext)
+        const teacher = await teacherContext.newPage()
+        const writer = await mockSyntheticNotebook(teacher, {
+          supportsPeers: true,
+          sharedRoster: roster,
+          userId: crypto.randomUUID(),
+          role: 'teacher',
+          sessionDate: date,
         })
-        await expect(waiting(page)).toBeVisible()
-        await expect(page.getByText('Unique 1', { exact: true })).toBeVisible()
+        await authorize(teacher, 'teacher')
+        await discover(teacher)
+        await teacher.goto(peerUrl)
+        const stations = await Promise.all(
+          (online ? [1] : [1, 2, 3]).map(async (slot) => {
+            const context = await newPeer(browser, baseURL)
+            contexts.push(context)
+            const page = await context.newPage()
+            await discover(page)
+            return prepareStation(page, slot, authorize, true)
+          }),
+        )
+        await expect(button(host, 'Local network')).toHaveAttribute(
+          'aria-description',
+          'Connected devices · ' + (stations.length + 1),
+          { timeout: 75000 },
+        )
+        for (const page of [host, teacher, ...stations.map((station) => station.page)]) {
+          await expect(panel(page)).toHaveCount(0)
+          await expect(page.locator('video')).toHaveCount(0)
+          // These isolated contexts disable the service worker. Load the scanner
+          // before cutting HTTP just as an operator starting a shift would.
+          if (page !== host && page !== teacher) {
+            await page.bringToFront()
+            await button(page, 'Start camera').click()
+            await expect
+              .poll(() =>
+                page.locator('video').evaluate((video) => (video as HTMLVideoElement).readyState),
+              )
+              .toBeGreaterThanOrEqual(2)
+          }
+          if (online) continue
+          await setHttpBlocked(page, true)
+          // A full shift after the original authorization, still inside the
+          // synthetic mounted station's 16-hour window.
+          await page.clock.setFixedTime(new Date(Date.now() + 10 * 3_600_000))
+        }
+        // On a slow internet connection both uploads must already be in flight
+        // when the local changes appear. Only the original devices upload.
+        const uploads: string[] = []
+        let release!: () => void
+        const replies = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        if (online) {
+          const hold = async (route: Route) => {
+            uploads.push(new URL(route.request().url()).pathname)
+            await replies
+            await route.fallback()
+          }
+          await teacher.route('**/api/attendance/sync', hold)
+          await stations[0].page.route('**/attendance-station/scan', hold)
+        }
+        try {
+          await teacher
+            .getByRole('group', { name: 'Attendance for Omar' })
+            .getByRole('button', { name: /present/i })
+            .click()
+          await button(teacher, 'Record for this date').click()
+          await expect(host.getByText(/Pending on peer/)).toBeVisible()
+          await expect(panel(host)).toHaveCount(0)
+          for (const { page } of stations) {
+            await page.bringToFront()
+            await page.locator('body').evaluate((body) => {
+              body.dataset.showCard = 'true'
+            })
+            await expect(waiting(page)).toBeVisible()
+            await expect(page.getByText('Unique 1', { exact: true })).toBeVisible()
+          }
+          const total = 'Station scans · 1 unique · ' + (stations.length - 1) + ' repeats'
+          await expect(host.getByText(total)).toBeVisible()
+          await expect(teacher.getByText(total)).toBeVisible()
+          if (online) {
+            await expect
+              .poll(() => uploads.slice().sort())
+              .toEqual(['/api/attendance/sync', '/attendance-station/scan'])
+            expect(stations[0].scans).toHaveLength(0)
+            expect(writer.events).toHaveLength(2)
+          }
+        } finally {
+          release()
+        }
+        if (online) {
+          await expect.poll(() => writer.events.length).toBe(3)
+          await expect(waiting(stations[0].page)).toHaveCount(0)
+          await expect(host.getByText(/Pending on peer/)).toHaveCount(0)
+          expect(stations[0].scans).toHaveLength(1)
+          expect(uploads).toHaveLength(2)
+          expect(roster.events).toHaveLength(2)
+        }
+      } finally {
+        await Promise.all(contexts.map((context) => context.close()))
       }
-      await expect(host.getByText('Station scans · 1 unique · 2 repeats')).toBeVisible()
-      await expect(teacher.getByText('Station scans · 1 unique · 2 repeats')).toBeVisible()
-    } finally {
-      await Promise.all(contexts.map((context) => context.close()))
-    }
-  },
-)
+    },
+  )
 
 test(
   'local network shares private scan totals across three mounted stations',

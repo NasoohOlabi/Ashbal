@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
+import { notifyStationCapture } from './peers/capture'
 import { purgeStationIdentity } from './peers/purge'
 import { observePeerSupport } from './peers/support'
 
@@ -187,6 +188,11 @@ function denied(error: unknown) {
 
 function accepting(station: StationStatus | null) {
   return !!station?.enabled && Date.parse(station.expiresAt) > Date.now()
+}
+
+export async function readPendingStationScans(scope: Scope) {
+  const { station, scans } = await stationQueue()
+  return sameScope(station, scope) && accepting(station) ? scans : []
 }
 
 export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
@@ -382,6 +388,7 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
     }
     try {
       let captured: Feedback['scan'] | undefined
+      let enqueued = false
       const next = await stationQueue((queue) => {
         const current = queue.station
         if (!current || !sameScope(current, station) || !accepting(current)) return queue
@@ -393,12 +400,14 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
         }
         if (queue.scans.length >= maxPendingScans || nextSequence >= sequenceLimit) return queue
         captured = { date, pairingId, sequence: nextSequence }
+        enqueued = true
         return {
           ...queue,
           station: { ...current, nextSequence: nextSequence + 1 },
           scans: [...queue.scans, { ...captured, qr }],
         }
       })
+      if (captured && enqueued) notifyStationCapture(captured, next.scans)
       publish(next)
       if (captured) {
         setIssue((current) => (current === 'storage' ? null : current))
