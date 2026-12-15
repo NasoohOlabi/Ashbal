@@ -16,7 +16,7 @@ For self-checkout, use today's Damascus session date and choose **Set up self-ch
 
 The same station link works on later days and can reconnect a replacement device. Each station needs its own device or browser profile. Only the most recently paired browser can use that station. Keep the link private. If it was shared with the wrong person, reset it to revoke both the old link and the connected browser.
 
-Each station has its own on/off switch. Switching off pauses scans and keeps the browser paired. Scanning also pauses when the activating sign-in or grant expires, after four hours, or at Damascus midnight, whichever comes first. Switch the station on again from today's session to accept scans.
+Each station has its own on/off switch. Switching off pauses scans and keeps the browser paired. Scanning pauses at Damascus midnight or earlier if the activating sign-in or grant expires. Pause and resume from today's session to refresh an older, shorter window. A repeated enable preserves the active cutoff. Both pairing methods remember the browser for up to 30 days. Each day needs its own activation. Handheld sessions keep their four-hour limit.
 
 Station scans go to review by default. Refresh the scanner while online to load the latest version before turning on **Auto-approve scans** in **Set up self-checkout**. The station owner can turn it on for each trusted station. The server immediately records Present for each eligible, unmarked student when it receives the scan. Existing Present, Absent and Excused marks are preserved. Auto-approved check-ins appear in **Station activity** and count toward station progress and competition. Submissions already in **Review attendance** still require a decision. The setting is saved with the station across pauses, pairing and new session dates. Turn it off to send new submissions to review again.
 
@@ -55,3 +55,5 @@ Apply migrations 033, 034, 038, 040, 041 and 043 before exposing QR routes. A co
 Selective backup format 18 includes issued QR codes and rotation fields. Retain private full database archives and end restored stations before serving traffic. An existing imported-roster group and course conflict blocked a selective restore rehearsal with all migrations enabled. Resolve and verify that recovery path before production rollout.
 
 Course summary and Set up self-checkout also show live station competition when the course has stations. Today includes active stations. Yesterday and All include qualifying archived stations. Standings require an online response.
+
+For [local scan totals](local-network.md), open the staff notebook and already paired stations on the same hotspot while online. They connect automatically. After internet loss, keep the same pages open. The attendance screen shows provisional counts. The existing station queue still handles delivery and review.

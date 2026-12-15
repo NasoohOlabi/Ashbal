@@ -1,4 +1,5 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider'
+import { StationNetwork } from './peers/PeerAccess'
 import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
 import {
@@ -568,6 +569,15 @@ function Scanner({
               >
                 {ar ? 'English' : 'العربية'}
               </button>
+            )}
+            {mountedInfo && !paused && (
+              <StationNetwork
+                key={scope}
+                pairingId={mountedInfo.pairingId}
+                date={mountedInfo.date}
+                scans={mounted.pendingScans}
+                scanning={cameraActive}
+              />
             )}
             {mountedInfo && <QrStationProgress key={mountedInfo.pairingId} ar={ar} />}
           </div>

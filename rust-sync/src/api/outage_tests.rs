@@ -170,7 +170,9 @@ async fn auth_outage_preserves_browser_and_mcp_sessions_and_allows_exact_write_r
     };
     let me = || browser("/api/me", user, None);
     let notebook = || browser("/api/notebook", user, None);
-    assert_eq!(me().await.unwrap().status(), StatusCode::OK);
+    let account = me().await.unwrap();
+    assert_eq!(account.status(), StatusCode::OK);
+    assert_eq!(account.headers()["x-ashbal-peers"], "1");
     assert_eq!(notebook().await.unwrap().status(), StatusCode::OK);
     assert_eq!(mcp(&bearer).await.unwrap().status(), StatusCode::OK);
 

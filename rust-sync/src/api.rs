@@ -13,6 +13,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_postgres::NoTls;
 
+pub(crate) mod notebook_delta;
 mod notebook_reads;
 #[cfg(test)]
 mod outage_tests;
@@ -381,6 +382,14 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             }
         }
     };
+    if path == "/api/me"
+        && *method == Method::GET
+        && (response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED)
+    {
+        response
+            .headers_mut()
+            .insert("x-ashbal-peers", HeaderValue::from_static("1"));
+    }
     if from.is_some() {
         response
             .headers_mut()
@@ -788,13 +797,18 @@ async fn authorized(
             .and_then(|v| v.to_str().ok())
             == Some(tag.as_str())
         {
+            let vary = if matches!(route, Route::Notebook) {
+                "accept-encoding, x-notebook-base"
+            } else {
+                "accept-encoding"
+            };
             tx.commit().await?;
             return Ok((
                 StatusCode::NOT_MODIFIED,
                 [
                     (header::CACHE_CONTROL, "private, no-store"),
                     (header::ETAG, tag.as_str()),
-                    (header::VARY, "accept-encoding"),
+                    (header::VARY, vary),
                 ],
             )
                 .into_response());
@@ -921,22 +935,44 @@ async fn authorized(
         Route::Notebook if !grant.is_student() && grant.can_read() => {
             let gzip = accepts_gzip(headers);
             let query = parts.uri.query();
+            let requested_base = headers
+                .get(notebook_delta::BASE_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(notebook_delta::NotebookBase::parse);
             let slice = notebook_slice(&tx, &grant, query.unwrap_or("")).await?;
             let encode = || async {
-                staff_reads::notebook(&tx, &grant, gzip, slice)
-                    .await
-                    .map(Bytes::from)
-                    .map_err(Error::Other)
+                let encoded = staff_reads::notebook_with_base(
+                    &tx,
+                    subject,
+                    &grant,
+                    gzip,
+                    slice,
+                    requested_base.as_ref(),
+                )
+                .await
+                .map_err(Error::Other)?;
+                Ok::<_, Error>(notebook_delta::EncodedNotebook {
+                    body: Bytes::from(encoded.bytes),
+                    base: encoded.base,
+                    delta: encoded.delta,
+                    gzip: encoded.gzip,
+                })
             };
-            let bytes = if let (None, Some(tag)) = (query, validator.as_deref()) {
+            let encoded = if let (None, Some(tag)) = (query, validator.as_deref()) {
                 // Every caller has checked its own grant and read-only snapshot.
-                let active = state.notebook_reads.active(subject, tag, gzip);
+                let flight_base = requested_base
+                    .as_ref()
+                    .map(notebook_delta::NotebookBase::format);
+                let active =
+                    state
+                        .notebook_reads
+                        .active(subject, tag, gzip, flight_base.as_deref());
                 active.get_or_try_init(encode).await?.clone()
             } else {
                 encode().await?
             };
             tx.commit().await?;
-            let mut response = Response::new(Body::from(bytes));
+            let mut response = Response::new(Body::from(encoded.body));
             let headers = response.headers_mut();
             headers.insert(
                 header::CONTENT_TYPE,
@@ -946,8 +982,18 @@ async fn authorized(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("private, no-store"),
             );
-            headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
-            if gzip {
+            headers.insert(
+                header::VARY,
+                HeaderValue::from_static("accept-encoding, x-notebook-base"),
+            );
+            headers.insert(
+                notebook_delta::BASE_HEADER,
+                HeaderValue::from_str(&encoded.base).map_err(|error| Error::Other(error.into()))?,
+            );
+            if encoded.delta {
+                headers.insert(notebook_delta::DELTA_HEADER, HeaderValue::from_static("1"));
+            }
+            if encoded.gzip {
                 headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
             }
             if let Some(tag) = validator {

@@ -197,9 +197,7 @@ export function TestPairing({
       {showText && (
         <div className="hotspot-pair-text">
           <p className="muted">
-            {ar
-              ? 'شارك الرموز مع الجهاز الآخر فقط.'
-              : 'Share codes only with the other test device.'}
+            {ar ? 'شارك الرموز مع الجهاز الآخر فقط.' : 'Share codes only with the other device.'}
           </p>
           {code && (
             <div className="hotspot-field-action">

@@ -8,6 +8,7 @@ import { WorkspaceLoading } from './WorkspaceLoading'
 import { WorkspaceToastProvider } from './WorkspaceToasts'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { InvitationSignIn } from './InvitationSignIn'
+import { WorkspacePeers } from './peers/PeerAccess'
 
 const HomePage = lazy(() => import('./HomePage').then(({ HomePage }) => ({ default: HomePage })))
 let workspaceModule: Promise<typeof import('./Workspace')> | undefined
@@ -93,18 +94,25 @@ function AppContent({
       >
         {(userId, account, signOut, profile, cached) => (
           <Suspense fallback={<WorkspaceLoading message={t('Loading your session…')} />}>
-            <Workspace
+            <WorkspacePeers
+              key={JSON.stringify([userId, account.id, account.role, account.canWrite])}
               userId={userId}
-              account={account}
-              signOut={signOut}
-              profile={profile}
-              cached={cached}
-              invitedCourse={
-                account.role === 'teacher' && invitedCourse?.userId === userId
-                  ? { courseId: invitedCourse.courseId, clear: clearInvitedCourse }
-                  : undefined
-              }
-            />
+              role={account.role}
+              canWrite={account.canWrite}
+            >
+              <Workspace
+                userId={userId}
+                account={account}
+                signOut={signOut}
+                profile={profile}
+                cached={cached}
+                invitedCourse={
+                  account.role === 'teacher' && invitedCourse?.userId === userId
+                    ? { courseId: invitedCourse.courseId, clear: clearInvitedCourse }
+                    : undefined
+                }
+              />
+            </WorkspacePeers>
           </Suspense>
         )}
       </NeonAuth>

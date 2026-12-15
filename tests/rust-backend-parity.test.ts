@@ -1536,6 +1536,14 @@ parity(
       await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM courses WHERE id = $1', [publicCourseId])
+      const variants = (response: Response) =>
+        new Set(
+          response.headers
+            .get('vary')
+            ?.toLowerCase()
+            .split(',')
+            .map((token) => token.trim()),
+        )
       // Conditional reads still check the current session, role and snapshot before 304.
       for (const [path, principal] of [
         ['/api/notebook', teacher],
@@ -1551,7 +1559,13 @@ parity(
         const me = await fetch(`${rust.origin}/api/me`, { headers: principal })
         expect(me.status).toBe(200)
         expect(me.headers.get('etag')).toBeNull()
-        const conditional = { ...principal, 'if-none-match': tag }
+        const base = first.headers.get('x-notebook-base')
+        expect(!!base).toBe(path === '/api/notebook')
+        const conditional = {
+          ...principal,
+          'if-none-match': tag,
+          ...(base && { 'x-notebook-base': base }),
+        }
         await pool.query('SELECT pg_current_xact_id()')
         // The validator includes the database snapshot. If it moved, retry with the new tag.
         await expect
@@ -1565,6 +1579,7 @@ parity(
               expect(nextTag).not.toBe(conditional['if-none-match'])
               conditional['if-none-match'] = nextTag
             }
+            if (response.status === 304) expect(variants(response)).toEqual(variants(first))
             return response.status
           })
           .toBe(304)
@@ -1624,14 +1639,11 @@ parity(
             status === 200 &&
             ['/api/notebook', '/api/admin', '/api/student/attendance'].includes(path)
           ) {
-            const variants = (value: string | null) =>
-              value
-                ?.toLowerCase()
-                .split(',')
-                .map((token) => token.trim()) ?? []
-            expect(new Set(variants(candidate.headers.get(header)))).toEqual(
-              new Set([...variants(baseline.headers.get(header)), 'accept-encoding']),
-            )
+            const expected = variants(baseline)
+            expected.add('accept-encoding')
+            // Only the Rust notebook can return a delta for a matching base.
+            if (path === '/api/notebook') expected.add('x-notebook-base')
+            expect(variants(candidate)).toEqual(expected)
             continue
           }
           expect(candidate.headers.get(header)).toBe(

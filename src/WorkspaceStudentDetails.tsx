@@ -31,6 +31,7 @@ import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
 import { StudentCourseMemberships } from './StudentCourseMemberships'
 import { StudentFlags } from './StudentFlags'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
+import { usePeers } from './peers/usePeers'
 import { RosterPhotoAction, RosterPortrait } from './RosterPhoto'
 import { isRosterPhotoId, useRosterPhoto } from './rosterPhotos'
 import {
@@ -93,6 +94,7 @@ export function StudentDetails({
 }) {
   const { t, language } = useLanguage()
   const ar = language === 'ar'
+  const peers = usePeers()
   const [editing, setEditing] = useState(false)
   const [note, setNote] = useState('')
   const [tags, setTags] = useState('')
@@ -193,6 +195,11 @@ export function StudentDetails({
             </>
           }
         />
+        {peers?.view.updates.some(({ change }) => change.studentId === student.studentId) && (
+          <button type="button" className="secondary" onClick={peers.open}>
+            {ar ? 'تغييرات معلّقة على أجهزة أخرى' : 'Pending changes on other devices'}
+          </button>
+        )}
         {student.deleted && <p role="status">{ar ? 'طالب محذوف' : 'Deleted student'}</p>}
         {selectedCourse && !courseMembership?.active && (
           <p className="student-course-warning" role="status">
