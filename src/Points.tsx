@@ -394,8 +394,13 @@ export function Points({
       return
     }
     if (!to?.trim()) setTo(null)
-    secondRef.current?.focus()
-    requestAnimationFrame(() => secondRef.current?.select())
+    const end = secondRef.current
+    if (!end) return
+    end.focus()
+    requestAnimationFrame(() => {
+      // Selecting a blurred field would move the next keystroke back into it.
+      if (document.activeElement === end) end.select()
+    })
   }
   async function send(item: Pending, retry = false) {
     if (busy || !canWrite || !navigator.onLine) {

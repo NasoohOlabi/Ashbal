@@ -4692,3 +4692,7 @@ Five Rust tests passed with the Windows GNU toolchain and a disposable Docker Po
 The owner asked to connect staff across accounts on the same local network without a settings step. The Rust web service now advertises discovery on regular account and station reads. It uses a short-lived network digest to introduce authorized devices, elects a staff host and forwards targeted connection codes. Ambiguous proxy addresses restrict discovery to the same owner. Station access remains tied to the active pairing, date and course. No event or database schema changed.
 
 All 85 Rust web tests passed against fresh, migrated PostgreSQL 17 databases, including session outages, the capability header, network grouping, cross-account discovery and denial. Rust formatting passed. The disposable container was removed. Production forwarding and Android hotspot reachability still require device verification.
+
+## 2026-12-15 16:24 Asia/Damascus - Keep rapid keyboard edits in the chosen field
+
+While checking that the new network work preserves normal operation, the existing English Points test caught a delayed selection moving input from the start page into the end page. The trace showed the next edit began 14 ms after Enter. Select the end value only while that same input still owns focus. The existing bilingual keyboard, phone and Android landscape journeys passed. A worker replacement timeout in the broader run also passed on both projects without changing worker behavior. Halaqa recorded eight passing cases under `peers-1215f`.
