@@ -381,6 +381,14 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             }
         }
     };
+    if path == "/api/me"
+        && *method == Method::GET
+        && (response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED)
+    {
+        response
+            .headers_mut()
+            .insert("x-ashbal-peers", HeaderValue::from_static("1"));
+    }
     if from.is_some() {
         response
             .headers_mut()

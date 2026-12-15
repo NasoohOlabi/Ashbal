@@ -20,9 +20,12 @@ use super::{
     session, station, unavailable, validate_post,
 };
 
+pub(super) mod rendezvous;
+
 const ISSUER_PURPOSE: &[u8] = b"ashbal:peer-certificate:ed25519:v1";
 const SIGNATURE_PREFIX: &str = "ashbal-peer-v1.";
-const MAX_LIFETIME_MS: i64 = 4 * 60 * 60 * 1000;
+// The browser enforces four hours against its own clock.
+const MAX_LIFETIME_MS: i64 = (4 * 60 - 2) * 60 * 1000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +62,20 @@ struct Certificate<'a> {
     date: Option<&'a str>,
 }
 
+struct BrowserAuthorization {
+    session_id: String,
+    role: Role,
+    can_write: bool,
+    expires_at: i64,
+}
+
+struct StationAuthorization {
+    owner: String,
+    course_id: String,
+    date: String,
+    expires_at: i64,
+}
+
 pub(super) async fn authorize_browser(State(state): State<QrState>, req: Request) -> Response {
     respond(browser_certificate(&state, req).await)
 }
@@ -69,10 +86,30 @@ async fn browser_certificate(state: &QrState, req: Request) -> Reply {
     let BrowserRequest { key } = json_body(req).await?;
     validate_key(&key)?;
 
+    let auth = browser_authorization(state, &owner, &token).await?;
+    issue(
+        &state.secret,
+        Certificate {
+            v: 1,
+            key: &key,
+            role: auth.role,
+            can_write: auth.can_write,
+            expires_at: auth.expires_at,
+            course_id: None,
+            date: None,
+        },
+    )
+}
+
+async fn browser_authorization(
+    state: &QrState,
+    owner: &str,
+    token: &str,
+) -> Result<BrowserAuthorization, StatusCode> {
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let auth_id = browser_session(&tx, &owner, &token).await?;
-    let grant = access::load(&tx, &owner)
+    let session_id = browser_session(&tx, owner, token).await?;
+    let grant = access::load(&tx, owner)
         .await
         .map_err(unavailable)?
         .filter(|grant| grant.can_read() && !grant.requires_setup())
@@ -87,34 +124,27 @@ async fn browser_certificate(state: &QrState, req: Request) -> Reply {
     };
     // Recheck the same session after locking the grant. An expired or revoked login
     // must not issue a certificate even if the request started with a valid cookie.
-    let expiry = tx
+    let expires_at = tx
         .query_opt(
             r#"SELECT floor(extract(epoch from LEAST(s."expiresAt", $4::text::timestamptz,
                     statement_timestamp()+interval '4 hours')) * 1000)::bigint
                FROM neon_auth.session s
                WHERE s.id::text=$1 AND s."userId"::text=$2 AND s.token=$3
                  AND s."expiresAt">clock_timestamp()"#,
-            &[&auth_id, &owner, &token, &grant.expires_at()],
+            &[&session_id, &owner, &token, &grant.expires_at()],
         )
         .await
         .map_err(unavailable)?
         .ok_or(StatusCode::UNAUTHORIZED)?
         .get(0);
     let can_write = !grant.is_student() && grant.can_write();
-    let reply = issue(
-        &state.secret,
-        Certificate {
-            v: 1,
-            key: &key,
-            role,
-            can_write,
-            expires_at: expiry,
-            course_id: None,
-            date: None,
-        },
-    )?;
     tx.commit().await.map_err(unavailable)?;
-    Ok(reply)
+    Ok(BrowserAuthorization {
+        session_id,
+        role,
+        can_write,
+        expires_at,
+    })
 }
 
 pub(super) async fn authorize_station(State(state): State<QrState>, req: Request) -> Response {
@@ -126,16 +156,37 @@ async fn station_certificate(state: &QrState, req: Request) -> Reply {
     let digest = station(req.headers())?;
     let input: StationRequest = json_body(req).await?;
     validate_key(&input.key)?;
-    if !ledger::date(&input.date) || input.date.starts_with("0000") {
+    let auth = station_authorization(state, &digest, &input.pairing_id, &input.date).await?;
+    issue(
+        &state.secret,
+        Certificate {
+            v: 1,
+            key: &input.key,
+            role: Role::Station,
+            can_write: true,
+            expires_at: auth.expires_at,
+            course_id: Some(&auth.course_id),
+            date: Some(&auth.date),
+        },
+    )
+}
+
+async fn station_authorization(
+    state: &QrState,
+    digest: &str,
+    pairing: &str,
+    date: &str,
+) -> Result<StationAuthorization, StatusCode> {
+    if !ledger::date(date) || date.starts_with("0000") {
         return Err(StatusCode::BAD_REQUEST);
     }
-    if input.pairing_id != pairing_id(&digest) {
+    if pairing != pairing_id(digest) {
         return Err(StatusCode::CONFLICT);
     }
 
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let candidate = session(&tx, "q.cookie_hash=$1 AND q.mode='mounted'", &digest, false).await?;
+    let candidate = session(&tx, "q.cookie_hash=$1 AND q.mode='mounted'", digest, false).await?;
     let owner: &str = candidate.get("owner_id");
     let session_id: &str = candidate.get("session_id");
     let grant = grant(&tx, owner, true).await?;
@@ -155,31 +206,18 @@ async fn station_certificate(state: &QrState, req: Request) -> Reply {
     let row = tx
         .query_opt(
             &sql,
-            &[
-                &session_id,
-                &owner,
-                &digest,
-                &input.date,
-                &grant.expires_at(),
-            ],
+            &[&session_id, &owner, &digest, &date, &grant.expires_at()],
         )
         .await
         .map_err(unavailable)?
         .ok_or(StatusCode::GONE)?;
-    let reply = issue(
-        &state.secret,
-        Certificate {
-            v: 1,
-            key: &input.key,
-            role: Role::Station,
-            can_write: true,
-            expires_at: row.get(2),
-            course_id: Some(row.get(0)),
-            date: Some(row.get(1)),
-        },
-    )?;
     tx.commit().await.map_err(unavailable)?;
-    Ok(reply)
+    Ok(StationAuthorization {
+        owner: owner.to_owned(),
+        course_id: row.get(0),
+        date: row.get(1),
+        expires_at: row.get(2),
+    })
 }
 
 fn validate_key(key: &str) -> Result<(), StatusCode> {
@@ -351,8 +389,9 @@ mod tests {
                 Some(&Value::Null)
             );
             assert_eq!(claims.as_object().unwrap().get("date"), Some(&Value::Null));
+            let lifetime = (4 * 60 - 2) * 60 * 1000;
             assert!(
-                (now + MAX_LIFETIME_MS..=now_ms().unwrap() + MAX_LIFETIME_MS)
+                (now + lifetime..=now_ms().unwrap() + lifetime)
                     .contains(&claims["expiresAt"].as_i64().unwrap())
             );
         }
@@ -405,6 +444,8 @@ mod tests {
         let pairing = pairing_id(&crate::oauth::hash(station_token.as_bytes()));
         let browser_path = "/api/peers/authorize";
         let station_path = "/attendance-station/peers/authorize";
+        let browser_poll = "/api/peers/rendezvous";
+        let station_poll = "/attendance-station/peers/rendezvous";
         let request = |path, cookie: &str, subject: Option<&str>, body: Value| {
             let req = Request::post(path)
                 .header(header::ORIGIN, origin)
@@ -461,6 +502,39 @@ mod tests {
                     json!({ "key": key(), "pairingId": "other", "date": DATE }),
                 ),
                 StatusCode::CONFLICT,
+            ),
+            (
+                Request::post(browser_poll)
+                    .header(header::ORIGIN, "https://different.example.test")
+                    .body(Body::empty())
+                    .unwrap(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Request::post(station_poll).body(Body::empty()).unwrap(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                request(browser_poll, &browser_cookie, None, json!({ "key": key() })),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                request(
+                    browser_poll,
+                    &browser_cookie,
+                    Some("fixture"),
+                    json!({ "key": key(), "owner": "other" }),
+                ),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                request(
+                    station_poll,
+                    &browser_cookie,
+                    Some("fixture"),
+                    json!({ "key": key(), "pairingId": pairing, "date": DATE }),
+                ),
+                StatusCode::UNAUTHORIZED,
             ),
         ];
         for (request, expected) in cases {
