@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { metric } from './metrics'
 import { verifyCertificate, verifyProof, type Claims, type Identity } from './identity'
 
 const proofSchema = z.strictObject({
@@ -51,6 +52,7 @@ export function connectChannel({
   let sent = 0
   let received = 0
   let waiting = false
+  let sentAt = 0
   let buffer = ''
   let processing = 0
 
@@ -88,6 +90,7 @@ export function connectChannel({
       offset = 0
     }
     waiting = true
+    sentAt = performance.now()
     arm()
     send({ type: 'part', index: ++sent, data, end })
   }
@@ -120,6 +123,8 @@ export function connectChannel({
     const packet = packetSchema.parse(value)
     if (packet.type === 'ack') {
       if (!waiting || packet.index !== sent) return fail()
+      metric('pingCount')
+      metric('pingMs', performance.now() - sentAt)
       clearTimeout(timer)
       waiting = false
       pump()

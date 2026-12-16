@@ -44,6 +44,16 @@ async fn with_forwarding(
     if let Some(subject) = subject {
         request = request.header("x-user-id", subject);
     }
+    // Both valid and malformed telemetry must leave the entire discovery
+    // contract unchanged, including denied requests and forwarded signals.
+    if matches!(path, BROWSER_POLL | STATION_POLL) && !forwarded.is_empty() {
+        let report = if forwarded.len() == 1 {
+            r#"{"attempts":2,"verified":1}"#
+        } else {
+            r#"{"unrecognized":"discard"}"#
+        };
+        request = request.header("x-ashbal-metrics", report);
+    }
     for address in forwarded {
         request = request.header("x-forwarded-for", *address);
     }

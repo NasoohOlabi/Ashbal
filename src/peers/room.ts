@@ -2,6 +2,7 @@ import { connectChannel } from './channel'
 import { scheduleExpiry } from './expiry'
 import { permitsStaff, type Claims, type Identity } from './identity'
 import type { PeerView } from './model'
+import { metric } from './metrics'
 import { createCoordinator, createParticipant, maxPeers, type Phase } from './transport'
 
 type Attempt = {
@@ -112,6 +113,7 @@ export function createRoom({
 
   function drop(attempt: Attempt, reason?: PeerView['issue']) {
     if (!live(attempt)) return
+    if (reason && attempt.opened && !attempt.claims) metric('proofFailed')
     if (!hosting) return finish(reason)
     if (pairing === attempt) pairing = undefined
     if (reason) slots.set(attempt.slot, undefined)

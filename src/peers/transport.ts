@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { metric } from './metrics'
 import { createLocalTransport, createSignalCodec } from './signal'
 
 export type { Phase } from './signal'
@@ -14,4 +15,6 @@ const codec = createSignalCodec(z.int().min(1).max(maxPeers), {
 export const { createCoordinator, createParticipant } = createLocalTransport(codec, {
   channelLabel: 'ashbal-peers-1',
   maxMessageBytes,
+  metric,
+  allowPartialGathering: true,
 })

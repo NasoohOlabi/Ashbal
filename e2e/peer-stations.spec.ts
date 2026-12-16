@@ -198,8 +198,16 @@ for (const online of [true, false])
       const authorize = issuer()
       let coordinator: string | null = null
       const boxes = new Map<string, { from: string; code: string }[]>()
+      const verifiedStations = new Set<Page>()
       const discover = (page: Page) =>
         page.route('**/peers/rendezvous', async (route) => {
+          const header = route.request().headers()['x-ashbal-metrics']
+          if (header) {
+            const counts = z.record(z.string(), z.int().nonnegative()).parse(JSON.parse(header))
+            expect(header.length).toBeLessThanOrEqual(1024)
+            if (counts.verified && route.request().url().includes('/attendance-station/'))
+              verifiedStations.add(page)
+          }
           const { key, to, code } = route.request().postDataJSON()
           if (page === host) coordinator = key
           if (!boxes.has(key)) boxes.set(key, [])
@@ -249,6 +257,7 @@ for (const online of [true, false])
           'Connected devices · ' + (stations.length + 1),
           { timeout: 75000 },
         )
+        if (online) await expect.poll(() => verifiedStations.size, { timeout: 45_000 }).toBe(1)
         for (const page of [host, teacher, ...stations.map((station) => station.page)]) {
           await expect(panel(page)).toHaveCount(0)
           await expect(page.locator('video')).toHaveCount(0)
@@ -327,6 +336,76 @@ for (const online of [true, false])
       }
     },
   )
+
+test(
+  'local network reports an ICE failure without blocking station recovery',
+  { tag: '@offline' },
+  async ({ page }) => {
+    // Exercise the real answer path, then simulate an unreachable hotspot peer.
+    await page.addInitScript(() => {
+      const original = RTCPeerConnection.prototype.setRemoteDescription
+      RTCPeerConnection.prototype.setRemoteDescription = function (description) {
+        window.addEventListener(
+          'simulate-isolation',
+          () => {
+            Object.defineProperty(this, 'iceConnectionState', { value: 'failed' })
+            this.dispatchEvent(new Event('iceconnectionstatechange'))
+          },
+          { once: true },
+        )
+        return Reflect.apply(original, this, [description])
+      }
+    })
+    const host = Buffer.alloc(32, 4).toString('base64url')
+    const offer =
+      'ASHBAL-PEERS-1:' +
+      JSON.stringify([
+        'offer',
+        1,
+        crypto.randomUUID(),
+        'actpass',
+        [
+          'ufrg',
+          'a'.repeat(24),
+          'f'.repeat(64),
+          '0',
+          5000,
+          true,
+          [['A', 2122260223, crypto.randomUUID() + '.local', 12345]],
+        ],
+      ])
+    const inbox = [{ from: host, code: offer }]
+    let answered = false
+    let report: unknown
+    await page.route('**/peers/rendezvous', async (route) => {
+      const header = route.request().headers()['x-ashbal-metrics']
+      if (header) {
+        report = JSON.parse(header)
+        return route.abort()
+      }
+      if (route.request().postDataJSON().code) answered = true
+      await route.fulfill({ json: { host, peers: [], inbox: inbox.splice(0) } })
+    })
+    const { pairingId, scans } = await prepareStation(page, 1, issuer(), true)
+    await expect.poll(() => answered, { timeout: 15000 }).toBe(true)
+    await page.evaluate(() => window.dispatchEvent(new Event('simulate-isolation')))
+    await expect
+      .poll(() => report)
+      .toMatchObject({ attempts: 1, answers: 1, remoteMdnsOnly: 1, iceFailed: 1 })
+    await button(page, 'Start camera').click()
+    await expect(page.locator('video')).toBeVisible()
+    await setHttpBlocked(page, true)
+    await page.locator('body').evaluate((body) => {
+      body.dataset.showCard = 'true'
+    })
+    await expect(waiting(page)).toBeVisible()
+    expect(scans).toHaveLength(0)
+    await button(page, 'Stop').click()
+    await setHttpBlocked(page, false)
+    await expect(waiting(page)).toHaveCount(0)
+    expect(scans).toEqual([{ pairingId, date, sequence: 1, qr: card }])
+  },
+)
 
 test(
   'local network shares private scan totals across three mounted stations',
