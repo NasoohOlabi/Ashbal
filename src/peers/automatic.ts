@@ -8,6 +8,7 @@ import {
   type IdentityScope,
 } from './identity'
 import type { PeerActions, PeerView } from './model'
+import { metric, metricsHeader, resetMetrics } from './metrics'
 import { createSignalCodec } from './signal'
 import { maxPeers } from './transport'
 
@@ -98,10 +99,19 @@ export function autoConnect({
   let manualControl = false
   let ownsDiscovery = false
   let polling = false
+  let lastPollSucceeded = false
   let pollRequested = false
   let viewQueued = false
   let offerHost: string | null = null
   let waitForOfferUntil = 0
+  let measuredAt = performance.now()
+  let startedAt = measuredAt
+
+  function measureLinks() {
+    const now = performance.now()
+    if (verified.size) metric('linkSeconds', ((now - measuredAt) * verified.size) / 1000)
+    measuredAt = now
+  }
 
   const online = () => navigator.onLine !== false
   const connected = (view: PeerView, slot: number) =>
@@ -115,6 +125,8 @@ export function autoConnect({
   }
 
   function close() {
+    if (signal.aborted) return
+    if (ownsDiscovery) resetMetrics()
     lifetime.abort()
     cancelRequest()
     clearTimeout(timer)
@@ -166,6 +178,8 @@ export function autoConnect({
     let updated = false
     for (const slot of verified.keys()) {
       if (!connected(view, slot)) {
+        measureLinks()
+        metric('dropped')
         verified.delete(slot)
         updated = true
       }
@@ -174,7 +188,11 @@ export function autoConnect({
     const pending = attempt
     if (!pending) return updated
     if (view.mode === pending.mode && connected(view, pending.slot)) {
+      measureLinks()
       verified.set(pending.slot, pending.key)
+      metric('verified')
+      metric('setupMs', measuredAt - startedAt)
+      retryAfter.delete(pending.key)
       finishAttempt(pending, false)
       return true
     }
@@ -233,11 +251,16 @@ export function autoConnect({
   }
 
   function beginAttempt(pending: Attempt) {
+    metric('attempts')
+    startedAt = performance.now()
     attempt = pending
     pending.timer = setTimeout(() => {
       if (signal.aborted || attempt !== pending) return
       observe()
-      if (attempt === pending) retry(pending, true)
+      if (attempt === pending) {
+        metric('expired')
+        retry(pending, true)
+      }
       wake()
     }, rendezvousLifetime)
   }
@@ -247,8 +270,7 @@ export function autoConnect({
     const hosting = host === key && !station
     const otherPeers = new Set(peers.filter((peer) => peer !== key))
     const now = Date.now()
-    for (const [peer, until] of retryAfter)
-      if (!otherPeers.has(peer) || until <= now) retryAfter.delete(peer)
+    for (const peer of retryAfter.keys()) if (!otherPeers.has(peer)) retryAfter.delete(peer)
 
     observe()
     const active = attempt
@@ -281,9 +303,13 @@ export function autoConnect({
       actions.end()
     }
     if (hosting) {
-      const peer = [...otherPeers].find(
-        (candidate) => !retryAfter.has(candidate) && ![...verified.values()].includes(candidate),
-      )
+      // ICE can take longer to fail than the retry delay. Preserve the order
+      // of past failures so two unreachable phones cannot starve the rest.
+      const deadline = (key: string) => retryAfter.get(key) ?? 0
+      const connectedKeys = new Set(verified.values())
+      const peer = [...otherPeers]
+        .filter((key) => deadline(key) <= now && !connectedKeys.has(key))
+        .sort((a, b) => deadline(a) - deadline(b))[0]
       if (
         !peer ||
         view.pairing ||
@@ -333,12 +359,18 @@ export function autoConnect({
     const controller = new AbortController()
     request = { controller, timeout: setTimeout(() => controller.abort(), 8000) }
     let message: z.infer<typeof rendezvousSchema>
+    measureLinks()
+    // Wi-Fi can stay "online" for hours without mobile data. Hold new counts
+    // after a failed request until a normal round trip succeeds again.
+    const report = lastPollSucceeded ? metricsHeader(performance.now()) : {}
+    lastPollSucceeded = false
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           ...(!station && { 'x-user-id': scope.userId }),
+          ...report,
         },
         body: JSON.stringify(body),
         credentials: 'same-origin',
@@ -349,9 +381,11 @@ export function autoConnect({
       })
       if (signal.aborted || controller.signal.aborted) return
       if ([401, 403, 410].includes(response.status)) return refuse()
-      if (!response.ok) return
+      if (!response.ok) return metric('discoveryFailed')
       const result = rendezvousSchema.safeParse(await response.json())
-      if (signal.aborted || controller.signal.aborted || !result.success) return
+      if (signal.aborted || controller.signal.aborted) return
+      if (!result.success) return metric('discoveryFailed')
+      lastPollSucceeded = true
       if (pending && code) pending.sent = code
       message = result.data
     } finally {
@@ -377,6 +411,7 @@ export function autoConnect({
       if (online()) await rendezvous(identity)
     } catch (error) {
       if (!signal.aborted && error instanceof PeerDeniedError) refuse()
+      else if (!signal.aborted) metric('discoveryFailed')
     } finally {
       polling = false
       const immediate = pollRequested

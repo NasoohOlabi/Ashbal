@@ -19,6 +19,7 @@ import {
 import { canShare, forgetJournal, openJournal, type WireEntry } from './journal'
 import { idleView, type PeerActions, type PeerView, type ScanTotal } from './model'
 import { createRoom, type Room } from './room'
+import { metric } from './metrics'
 import {
   acceptsTotal,
   scanCounter,
@@ -287,6 +288,7 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
           if (message.type === 'edit' && staff(remote.role) && journal) {
             const entry = await journal.receive(message.entry)
             if (entry && !signal.aborted) {
+              metric('updates')
               refreshRows()
               if (hosting) broadcast(entry, slot)
             }
@@ -295,6 +297,7 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
           if (hosting && message.type === 'scan' && remote.role === 'station') {
             const total = counter.record(remote, message)
             if (total) {
+              metric('updates')
               setTotal(total)
               for (const [id, peer] of room.peers()) {
                 if (acceptsTotal(peer, total)) room.send(id, { type: 'total', ...total })
@@ -303,6 +306,7 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
             return
           }
           if (!hosting && message.type === 'total' && acceptsTotal(claims, message)) {
+            metric('updates')
             const { courseId, date, unique, repeats } = message
             setTotal({ courseId, date, unique, repeats })
             return

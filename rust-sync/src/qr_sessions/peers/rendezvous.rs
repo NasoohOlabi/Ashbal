@@ -1,3 +1,5 @@
+mod diagnostics;
+
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
@@ -97,6 +99,7 @@ async fn poll_as_browser(state: &QrState, req: Request) -> Reply {
     validate_post(state, &req)?;
     let (owner, token) = browser(state, req.headers())?;
     let room = network_room(req.headers(), &state.origin, &state.secret);
+    let metrics = diagnostics::header(req.headers());
     let input = request(req).await?;
     if input.pairing_id.is_some() || input.date.is_some() {
         return Err(StatusCode::BAD_REQUEST);
@@ -115,6 +118,7 @@ async fn poll_as_browser(state: &QrState, req: Request) -> Reply {
         matches!(auth.role, Role::Administrator),
         auth.live_expires_at,
         input,
+        metrics,
     )
     .await
 }
@@ -130,6 +134,7 @@ async fn poll_as_station(state: &QrState, req: Request) -> Reply {
     validate_post(state, &req)?;
     let digest = station(req.headers())?;
     let room = network_room(req.headers(), &state.origin, &state.secret);
+    let metrics = diagnostics::header(req.headers());
     let input = request(req).await?;
     let (Some(pairing), Some(date)) = (input.pairing_id.as_deref(), input.date.as_deref()) else {
         return Err(StatusCode::BAD_REQUEST);
@@ -146,6 +151,7 @@ async fn poll_as_station(state: &QrState, req: Request) -> Reply {
         false,
         auth.expires_at,
         input,
+        metrics,
     )
     .await
 }
@@ -157,6 +163,7 @@ async fn poll(
     administrator: bool,
     expires_at: i64,
     input: Poll,
+    metrics: Option<axum::http::HeaderValue>,
 ) -> Reply {
     for _ in 0..3 {
         let mut checked = state
@@ -182,6 +189,14 @@ async fn poll(
             return Err(StatusCode::GONE);
         }
         let deadline = now + IDLE_TIMEOUT.min(Duration::from_millis(remaining_ms as u64));
+        let reporting = metrics.map(|header| {
+            let network_group = matches!(room, RoomKey::Network(_));
+            let role = match credential {
+                Credential::Browser { .. } => diagnostics::Role::Staff,
+                Credential::Station { .. } => diagnostics::Role::Station,
+            };
+            (header, network_group, role, input.key.clone())
+        });
         let reply = rooms.poll(
             now,
             room,
@@ -193,6 +208,15 @@ async fn poll(
             input,
             |candidate| live.contains(candidate),
         )?;
+        drop(rooms);
+        if let Some((header, network_group, role, key)) = reporting {
+            diagnostics::report(
+                role,
+                header,
+                network_group,
+                reply.host.as_ref() == Some(&key),
+            );
+        }
         return Ok((json!(reply), None));
     }
     Err(StatusCode::SERVICE_UNAVAILABLE)

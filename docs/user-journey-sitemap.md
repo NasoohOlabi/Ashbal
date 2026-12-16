@@ -102,6 +102,8 @@ A fresh entry and exit after **End test** can use a ready PWA update because nei
 
 ### J41 · Local network
 
+After startup, [background diagnostics](local-network.md#diagnosing-a-session) count verified connections and distinguish failed discovery, local connectivity and identity checks. Test [two slow failures before a third device](../tests/peer-automatic.test.ts), [partial address gathering](../tests/peer-transport.test.ts) and [bounded reports](../tests/peer-metrics.test.ts). In the [station recovery journey](../e2e/peer-stations.spec.ts), simulate failed ICE and a failed report, scan offline and expect one upload after reconnection. There is no new navigation or safe repaint point. Browser tests cannot establish the cause of an earlier device failure.
+
 The [production HTTP contract test](../tests/rust-backend-parity.test.ts) checks that only staff notebook reads vary by the cached notebook base. A 304 reply must retain the same response selection headers as the initial read. Administrator and student projections keep their existing cache behavior.
 
 On a cold start, discovery can [read the catalog](../tests/notebook-delta.test.ts) while the notebook prepares the full offline copy. A complete response also works. On later scans the server verifies the active grant, roster and event prefix before sending only the new events. Check [full and incremental responses](../rust-sync/src/staff_reads.rs) for equivalent marks and complete fallback on mismatch. The same refresh logic runs with discovery unavailable. Reads keep the current page and never initiate a PWA repaint.

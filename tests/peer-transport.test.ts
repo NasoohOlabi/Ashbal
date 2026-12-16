@@ -1,6 +1,12 @@
 ﻿import { afterEach, beforeEach, expect, test, vi } from 'vitest-runner'
 import { createHost, createStation } from '../src/hotspot/peer'
+import { metricsHeader, resetMetrics } from '../src/peers/metrics'
 import { createCoordinator, createParticipant, maxPeers } from '../src/peers/transport'
+
+const candidates = [
+  'a=candidate:1 1 udp 2122260223 192.168.43.1 50000 typ host',
+  'a=candidate:2 1 udp 2122260222 8.8.8.8 50001 typ host',
+]
 
 function description(type: 'offer' | 'answer'): RTCSessionDescriptionInit {
   return {
@@ -13,8 +19,7 @@ function description(type: 'offer' | 'answer'): RTCSessionDescriptionInit {
       `a=setup:${type === 'offer' ? 'actpass' : 'active'}`,
       'a=mid:0',
       'a=sctp-port:5000',
-      'a=candidate:1 1 udp 2122260223 192.168.43.1 50000 typ host',
-      'a=candidate:2 1 udp 2122260222 8.8.8.8 50001 typ host',
+      ...Peer.candidates,
     ].join('\r\n'),
   }
 }
@@ -27,6 +32,7 @@ class Channel {
   bufferedAmount = 0
   onopen?: (() => void) | null
   onclose?: (() => void) | null
+  onerror?: (() => void) | null
   onmessage?: ((event: { data: unknown }) => void) | null
   remote?: Channel
 
@@ -50,11 +56,15 @@ class Channel {
 class Peer extends EventTarget {
   static instances: Peer[] = []
   static gather = true
+  static candidates = candidates
   iceGatheringState = 'new'
+  iceConnectionState = 'new'
   connectionState = 'new'
   localDescription?: RTCSessionDescriptionInit
   remoteDescription?: RTCSessionDescriptionInit
   ondatachannel?: ((event: { channel: Channel }) => void) | null
+  oniceconnectionstatechange?: (() => void) | null
+  onconnectionstatechange?: (() => void) | null
   channel?: Channel
   applyRemote?: () => Promise<void>
 
@@ -106,6 +116,12 @@ function callbacks() {
   return { phase: vi.fn(), message: vi.fn() }
 }
 
+function readMetrics() {
+  const report = metricsHeader(Date.now())['x-ashbal-metrics']
+  resetMetrics()
+  return JSON.parse(report ?? '{}')
+}
+
 function reviseCode(code: string, revise: (fields: unknown[]) => void) {
   const offset = code.indexOf(':') + 1
   const fields: unknown[] = JSON.parse(code.slice(offset))
@@ -129,6 +145,8 @@ async function pair(
 beforeEach(() => {
   Peer.instances = []
   Peer.gather = true
+  Peer.candidates = candidates
+  resetMetrics()
   vi.useFakeTimers()
   vi.stubGlobal('RTCPeerConnection', Peer)
 })
@@ -213,6 +231,54 @@ test('isolates the demo wire and rejects altered, stale and replayed answers', a
   participant.close()
 })
 
+test('records candidate composition once per outgoing code and excludes the demo', async () => {
+  const demoHost = createHost(vi.fn())
+  const demoStation = createStation(vi.fn())
+  const demoReply = await demoStation.join(await demoHost.offer(1))
+  await demoHost.answer(1, demoReply.code)
+  const [demoPeer, demoRemote] = Peer.instances
+  demoPeer.connect(demoRemote)
+  demoStation.send('A')
+  demoHost.close()
+  demoStation.close()
+  expect(readMetrics()).toEqual({})
+
+  const mdns =
+    'a=candidate:3 1 udp 2122260221 01234567-abcd-4123-8123-0123456789ab.local 50002 typ host'
+  const ipv6 = 'a=candidate:4 1 udp 2122260220 fe80::1 50003 typ host'
+  Peer.candidates = [...candidates, candidates[0], mdns, ipv6, ipv6]
+  const coordinator = createCoordinator(callbacks())
+  const participant = createParticipant(callbacks())
+  const offer = await coordinator.offer(1)
+  Peer.candidates = [mdns, mdns]
+  const answer = await participant.join(offer)
+  await coordinator.answer(1, answer.code)
+
+  expect(readMetrics()).toEqual({
+    offers: 1,
+    ipv4: 1,
+    ipv6: 1,
+    answers: 1,
+    mdnsOnly: 1,
+    remoteMdnsOnly: 1,
+  })
+  coordinator.close()
+  participant.close()
+})
+
+test('counts a missing LAN candidate separately from an invalid incoming signal', async () => {
+  const coordinator = createCoordinator(callbacks())
+  const participant = createParticipant(callbacks())
+  Peer.candidates = [candidates[1]]
+  await expect(coordinator.offer(1)).rejects.toThrow('Peer pairing failed')
+  expect(readMetrics()).toEqual({ noCandidate: 1, signalFailed: 1 })
+
+  await expect(participant.join('invalid')).rejects.toThrow('Peer pairing failed')
+  expect(readMetrics()).toEqual({ signalFailed: 1 })
+  coordinator.close()
+  participant.close()
+})
+
 test('enforces a UTF-8 byte limit in both directions and bounds buffered sends', async () => {
   const state = callbacks()
   const coordinator = createCoordinator(state)
@@ -223,6 +289,7 @@ test('enforces a UTF-8 byte limit in both directions and bounds buffered sends',
   const overLimit = atLimit + 'x'
   const circular: { self?: unknown } = {}
   circular.self = circular
+  resetMetrics()
 
   for (const value of [undefined, overLimit, circular, 1n]) {
     coordinator.send(4, value)
@@ -234,6 +301,7 @@ test('enforces a UTF-8 byte limit in both directions and bounds buffered sends',
   peer.channel?.onmessage?.({ data: new Uint8Array([0]) })
   expect(device.message).not.toHaveBeenCalled()
   expect(state.message).not.toHaveBeenCalled()
+  expect(readMetrics()).toEqual({})
 
   coordinator.send(4, atLimit)
   participant.send(atLimit)
@@ -246,6 +314,7 @@ test('enforces a UTF-8 byte limit in both directions and bounds buffered sends',
   expect(state.phase).toHaveBeenLastCalledWith(4, 'failed')
   expect(hostPeer.connectionState).toBe('closed')
   expect(device.message).toHaveBeenCalledTimes(1)
+  expect(readMetrics()).toEqual({ rxBytes: 16384, txBytes: 16384, channelFailed: 1 })
   coordinator.close()
   participant.close()
 })
@@ -282,6 +351,7 @@ test('opens only after applying the answer and delivers early messages after con
   expect(state.phase.mock.invocationCallOrder.at(-1)).toBeLessThan(
     state.message.mock.invocationCallOrder[0],
   )
+  expect(readMetrics()).toMatchObject({ opened: 2, txBytes: 14, rxBytes: 14 })
   coordinator.close()
   participant.close()
 })
@@ -355,12 +425,14 @@ test('expires gathering, unused offers and unanswered connections', async () => 
   const device = callbacks()
   const participant = createParticipant(device)
   Peer.gather = false
+  Peer.candidates = []
   const gathering = expect(coordinator.offer(5)).rejects.toThrow('Peer pairing failed')
   await vi.advanceTimersByTimeAsync(8000)
   await gathering
   expect(state.phase).toHaveBeenLastCalledWith(5, 'failed')
 
   Peer.gather = true
+  Peer.candidates = candidates
   const answer = await participant.join(await coordinator.offer(6))
   await coordinator.answer(6, answer.code)
   const expiredAnswer = await participant.join(await coordinator.offer(7))
@@ -370,7 +442,53 @@ test('expires gathering, unused offers and unanswered connections', async () => 
   expect(state.phase).toHaveBeenLastCalledWith(7, 'failed')
   expect(device.phase).toHaveBeenLastCalledWith(7, 'failed')
   await expect(coordinator.answer(7, expiredAnswer.code)).rejects.toThrow('Peer pairing failed')
+  expect(readMetrics()).toEqual({ noCandidate: 1, timeout: 4, offers: 2, answers: 2, ipv4: 4 })
   expect(vi.getTimerCount()).toBe(0)
+  coordinator.close()
+  participant.close()
+})
+
+test('uses gathered LAN candidates when the browser has not marked gathering complete', async () => {
+  Peer.gather = false
+  const coordinator = createCoordinator(callbacks())
+  const participant = createParticipant(callbacks())
+  const [offer] = await Promise.all([coordinator.offer(1), vi.advanceTimersByTimeAsync(8000)])
+  const [reply] = await Promise.all([participant.join(offer), vi.advanceTimersByTimeAsync(8000)])
+  await coordinator.answer(1, reply.code)
+  const [hostPeer, peer] = Peer.instances
+  expect(hostPeer.remoteDescription?.sdp).toContain(candidates[0])
+  expect(peer.remoteDescription?.sdp).toContain(candidates[0])
+  expect(hostPeer.remoteDescription?.sdp).not.toContain('8.8.8.8')
+  expect(peer.remoteDescription?.sdp).not.toContain('8.8.8.8')
+  expect(readMetrics()).toEqual({ offers: 1, answers: 1, ipv4: 2 })
+  coordinator.close()
+  participant.close()
+})
+
+test.each([
+  ['failed', 'iceFailed'],
+  ['disconnected', 'iceDisconnected'],
+  ['connected', 'channelFailed'],
+])('attributes a terminal link with %s ICE once', async (state, reason) => {
+  const host = callbacks()
+  const coordinator = createCoordinator(host)
+  const participant = createParticipant(callbacks())
+  const [hostPeer] = await pair(coordinator, participant, 1)
+  resetMetrics()
+  const iceChanged = hostPeer.oniceconnectionstatechange
+  const connectionChanged = hostPeer.onconnectionstatechange
+  const channelError = hostPeer.channel?.onerror
+  hostPeer.iceConnectionState = state
+  if (state === 'disconnected') {
+    hostPeer.connectionState = state
+    connectionChanged?.()
+  } else if (state === 'failed') iceChanged?.()
+  else channelError?.()
+  iceChanged?.()
+  connectionChanged?.()
+  channelError?.()
+  expect(readMetrics()).toEqual({ [reason]: 1 })
+  expect(host.phase).toHaveBeenLastCalledWith(1, 'failed')
   coordinator.close()
   participant.close()
 })

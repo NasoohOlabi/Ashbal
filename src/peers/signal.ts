@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { metric as recordMetric } from './metrics'
 
 const maxCodeLength = 1400
 const maxCandidates = 8
@@ -27,6 +28,7 @@ const candidateSchema = z.tuple([
   z.string().max(42).refine(localAddress),
   portSchema,
 ])
+type Candidate = z.infer<typeof candidateSchema>
 
 // QR contents carry typed ICE and DTLS fields. The browser only sees SDP rebuilt from them.
 const transportSchema = z.tuple([
@@ -41,7 +43,7 @@ const transportSchema = z.tuple([
 type Transport = z.infer<typeof transportSchema>
 
 function readHostCandidates(lines: string[]) {
-  const candidates: z.infer<typeof candidateSchema>[] = []
+  const candidates: Candidate[] = []
   for (const line of lines) {
     const match = /^a=candidate:([^ ]+) 1 udp (\d+) ([^ ]+) (\d+) typ host(?: |$)/i.exec(line)
     if (!match) continue
@@ -51,6 +53,10 @@ function readHostCandidates(lines: string[]) {
     if (candidates.length === maxCandidates) break
   }
   return candidates
+}
+
+function mdnsOnly(candidates: Candidate[]) {
+  return candidates.every(([, , address]) => mdnsName.test(address))
 }
 
 function localTransport(description: RTCSessionDescription) {
@@ -77,7 +83,7 @@ function localTransport(description: RTCSessionDescription) {
       Number(field('a=sctp-port:')),
       bundle,
       readHostCandidates(lines),
-    ],
+    ] as const,
   }
 }
 
@@ -124,9 +130,15 @@ export function createSignalCodec<Slot extends number>(
     throw pairingError()
   }
 
-  function writeSignal(description: RTCSessionDescription, slot: Slot, nonce: string) {
+  function writeSignal(
+    description: RTCSessionDescription,
+    slot: Slot,
+    nonce: string,
+    metric?: typeof recordMetric,
+  ) {
     const transport = localTransport(description)
     if (!transport) throw pairingError()
+    if (metric && !transport.fields[6].length) metric('noCandidate')
     const result = signalSchema.safeParse([
       description.type,
       slot,
@@ -143,6 +155,12 @@ export function createSignalCodec<Slot extends number>(
       code = prefix + JSON.stringify(result.data)
     }
     if (code.length > maxCodeLength) throw pairingError()
+    if (metric) {
+      metric(description.type === 'offer' ? 'offers' : 'answers')
+      if (mdnsOnly(candidates)) metric('mdnsOnly')
+      if (candidates.some(([, , address]) => ipv4Schema.safeParse(address).success)) metric('ipv4')
+      if (candidates.some(([, , address]) => address.includes(':'))) metric('ipv6')
+    }
     return code
   }
 
@@ -198,10 +216,10 @@ const maxPendingMessages = 16
 
 function waitForIce(connection: RTCPeerConnection, signal: AbortSignal, pairingError: () => Error) {
   if (signal.aborted) return Promise.reject(pairingError())
-  if (connection.iceGatheringState === 'complete') return Promise.resolve()
+  if (connection.iceGatheringState === 'complete') return Promise.resolve(true)
 
-  return new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(cancel, gatherTimeout)
+  return new Promise<boolean>((resolve, reject) => {
+    const timeout = setTimeout(() => finish(false), gatherTimeout)
     signal.addEventListener('abort', cancel, { once: true })
     connection.addEventListener('icegatheringstatechange', onGatheringChange)
 
@@ -216,10 +234,13 @@ function waitForIce(connection: RTCPeerConnection, signal: AbortSignal, pairingE
       reject(pairingError())
     }
 
-    function onGatheringChange() {
-      if (connection.iceGatheringState !== 'complete') return
+    function finish(complete: boolean) {
       cleanup()
-      resolve()
+      resolve(complete)
+    }
+
+    function onGatheringChange() {
+      if (connection.iceGatheringState === 'complete') finish(true)
     }
   })
 }
@@ -229,10 +250,14 @@ function createLink(
     channelLabel,
     maxMessageBytes,
     pairingError,
+    metric,
+    allowPartialGathering,
   }: {
     channelLabel: string
     maxMessageBytes: number
     pairingError: () => Error
+    metric?: typeof recordMetric
+    allowPartialGathering?: boolean
   },
   callbacks: {
     acceptRemoteChannel: boolean
@@ -249,9 +274,9 @@ function createLink(
   let opened = false
   let receiving = false
   let failing = false
-  const pending: string[] = []
+  const pending: { text: string; bytes: number }[] = []
   let pendingBytes = 0
-  let timer = setTimeout(fail, scanTimeout)
+  let timer = setTimeout(() => fail('timeout'), scanTimeout)
 
   function close() {
     if (signal.aborted) return
@@ -260,6 +285,7 @@ function createLink(
     pending.length = 0
     connection.ondatachannel = null
     connection.onconnectionstatechange = null
+    connection.oniceconnectionstatechange = null
     if (channel) {
       channel.onopen = null
       channel.onclose = null
@@ -270,25 +296,35 @@ function createLink(
     connection.close()
   }
 
-  function fail() {
+  function fail(
+    reason: 'iceFailed' | 'iceDisconnected' | 'channelFailed' | 'signalFailed' | 'timeout',
+  ) {
     if (signal.aborted) return
+    metric?.(reason)
     close()
     callbacks.failed()
+  }
+
+  function channelFailure() {
+    if (connection.iceConnectionState === 'failed') fail('iceFailed')
+    else if (connection.iceConnectionState === 'disconnected') fail('iceDisconnected')
+    else fail('channelFailed')
   }
 
   function failSoon() {
     if (failing) return
     failing = true
-    queueMicrotask(fail)
+    queueMicrotask(channelFailure)
   }
 
-  function deliver(text: string) {
+  function deliver(text: string, bytes: number) {
     let data: unknown
     try {
       data = JSON.parse(text)
     } catch {
       return
     }
+    metric?.('rxBytes', bytes)
     callbacks.message(data)
   }
 
@@ -296,11 +332,12 @@ function createLink(
     if (!ready || opened || failing || signal.aborted || channel?.readyState !== 'open') return
     opened = true
     clearTimeout(timer)
+    metric?.('opened')
     // A data channel can open before the browser finishes applying the pairing description.
     callbacks.opened()
-    for (const text of pending) {
+    for (const { text, bytes } of pending) {
       if (signal.aborted || failing) break
-      deliver(text)
+      deliver(text, bytes)
     }
     pending.length = 0
     receiving = true
@@ -320,28 +357,28 @@ function createLink(
       next.readyState === 'closing'
     ) {
       next.close()
-      fail()
+      fail('channelFailed')
       return
     }
 
     channel = next
     next.onopen = open
-    next.onclose = fail
-    next.onerror = fail
+    next.onclose = channelFailure
+    next.onerror = channelFailure
     next.onmessage = ({ data }: MessageEvent<unknown>) => {
       if (signal.aborted || failing || next.readyState !== 'open') return
       if (typeof data !== 'string' || data.length > maxMessageBytes) return
       const bytes = encoder.encode(data).byteLength
       if (bytes > maxMessageBytes) return
       if (receiving) {
-        deliver(data)
+        deliver(data, bytes)
         return
       }
       if (pending.length >= maxPendingMessages || pendingBytes + bytes > maxBufferedBytes) {
         failSoon()
         return
       }
-      pending.push(data)
+      pending.push({ text: data, bytes })
       pendingBytes += bytes
     }
     open()
@@ -352,7 +389,10 @@ function createLink(
     else event.channel.close()
   }
   connection.onconnectionstatechange = () => {
-    if (['closed', 'disconnected', 'failed'].includes(connection.connectionState)) fail()
+    if (['closed', 'disconnected', 'failed'].includes(connection.connectionState)) channelFailure()
+  }
+  connection.oniceconnectionstatechange = () => {
+    if (connection.iceConnectionState === 'failed') fail('iceFailed')
   }
 
   function checkLive() {
@@ -383,24 +423,38 @@ function createLink(
     checkLive,
     close,
     fail,
-    async gather(type: 'offer' | 'answer') {
+    async gather(type: 'offer' | 'answer', encode: (description: RTCSessionDescription) => string) {
       checkLive()
-      if (type === 'offer') attach(connection.createDataChannel(channelLabel))
+      if (type === 'offer') {
+        try {
+          attach(connection.createDataChannel(channelLabel))
+        } catch (error) {
+          fail('channelFailed')
+          throw error
+        }
+      }
       const description = await whileLive(() =>
         type === 'offer' ? connection.createOffer() : connection.createAnswer(),
       )
       await whileLive(() => connection.setLocalDescription(description))
-      await waitForIce(connection, signal, pairingError)
+      const complete = await waitForIce(connection, signal, pairingError)
       checkLive()
-      if (!connection.localDescription) throw pairingError()
-      return connection.localDescription
+      try {
+        // The gathering deadline can arrive after eligible host candidates are already in SDP.
+        if ((!complete && !allowPartialGathering) || !connection.localDescription)
+          throw pairingError()
+        return encode(connection.localDescription)
+      } catch (error) {
+        if (!complete) fail('timeout')
+        throw error
+      }
     },
     applyRemote: (description: RTCSessionDescriptionInit) =>
       whileLive(() => connection.setRemoteDescription(description)),
     expectConnection() {
       checkLive()
       clearTimeout(timer)
-      timer = setTimeout(fail, connectTimeout)
+      timer = setTimeout(() => fail('timeout'), connectTimeout)
     },
     allowConnection() {
       checkLive()
@@ -427,7 +481,9 @@ function createLink(
         channel.send(text)
       } catch {
         failSoon()
+        return
       }
+      metric?.('txBytes', bytes)
     },
   }
 }
@@ -436,11 +492,35 @@ type Link = ReturnType<typeof createLink>
 
 export function createLocalTransport<Slot extends number>(
   codec: ReturnType<typeof createSignalCodec<Slot>>,
-  limits: { channelLabel: string; maxMessageBytes: number },
+  limits: {
+    channelLabel: string
+    maxMessageBytes: number
+    metric?: typeof recordMetric
+    allowPartialGathering?: boolean
+  },
 ) {
   const { validSlot, pairingError, readSignal, writeSignal, remoteDescription } = codec
+  const { metric } = limits
   const options = { ...limits, pairingError }
   type PhaseCallback = (slot: Slot, phase: Phase) => void
+
+  function signalFailure() {
+    metric?.('signalFailed')
+    return pairingError()
+  }
+
+  function readRemote(code: string) {
+    try {
+      return readSignal(code)
+    } catch {
+      throw signalFailure()
+    }
+  }
+
+  function describeRemote(signal: ReturnType<typeof readSignal>) {
+    if (metric && mdnsOnly(signal[4][6])) metric('remoteMdnsOnly')
+    return remoteDescription(signal)
+  }
 
   function createCoordinator(callbacks: {
     phase: PhaseCallback
@@ -477,14 +557,18 @@ export function createLocalTransport<Slot extends number>(
           pairings.set(slot, pairing)
           callbacks.phase(slot, 'pairing')
 
-          const description = await link.gather('offer')
+          const code = await link.gather('offer', (description) =>
+            writeSignal(description, slot, nonce, metric),
+          )
           link.checkLive()
-          const code = writeSignal(description, slot, nonce)
           pairing.waitingForAnswer = true
           return code
         } catch {
-          if (link) link.fail()
-          else callbacks.phase(slot, 'failed')
+          if (link) link.fail('signalFailed')
+          else {
+            metric?.('signalFailed')
+            callbacks.phase(slot, 'failed')
+          }
           throw pairingError()
         }
       },
@@ -492,17 +576,17 @@ export function createLocalTransport<Slot extends number>(
       async answer(slot: Slot, code: string): Promise<void> {
         const pairing = pairings.get(slot)
         if (closed || !pairing?.waitingForAnswer) throw pairingError()
-        const signal = readSignal(code)
+        const signal = readRemote(code)
         if (signal[0] !== 'answer' || signal[1] !== slot || signal[2] !== pairing.nonce) {
-          throw pairingError()
+          throw signalFailure()
         }
         pairing.waitingForAnswer = false
         try {
           pairing.link.expectConnection()
-          await pairing.link.applyRemote(remoteDescription(signal))
+          await pairing.link.applyRemote(describeRemote(signal))
           pairing.link.allowConnection()
         } catch {
-          pairing.link.fail()
+          pairing.link.fail('signalFailed')
           throw pairingError()
         }
       },
@@ -541,8 +625,8 @@ export function createLocalTransport<Slot extends number>(
       async join(code: string): Promise<{ slot: Slot; code: string }> {
         if (closed) throw pairingError()
         discard()
-        const signal = readSignal(code)
-        if (signal[0] !== 'offer') throw pairingError()
+        const signal = readRemote(code)
+        if (signal[0] !== 'offer') throw signalFailure()
         const [, slot, nonce] = signal
         let attempt: Link | undefined
         try {
@@ -557,15 +641,18 @@ export function createLocalTransport<Slot extends number>(
           })
           link = attempt
           callbacks.phase(slot, 'pairing')
-          await attempt.applyRemote(remoteDescription(signal))
-          const description = await attempt.gather('answer')
-          attempt.checkLive()
-          const answer = writeSignal(description, slot, nonce)
+          await attempt.applyRemote(describeRemote(signal))
+          const answer = await attempt.gather('answer', (description) =>
+            writeSignal(description, slot, nonce, metric),
+          )
           attempt.allowConnection()
           return { slot, code: answer }
         } catch {
-          if (attempt) attempt.fail()
-          else callbacks.phase(slot, 'failed')
+          if (attempt) attempt.fail('signalFailed')
+          else {
+            metric?.('signalFailed')
+            callbacks.phase(slot, 'failed')
+          }
           throw pairingError()
         }
       },

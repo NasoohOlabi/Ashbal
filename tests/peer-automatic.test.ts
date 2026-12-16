@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest-runner'
 import type { Claims, IdentityScope } from '../src/peers/identity'
 import { idleView, type PeerView } from '../src/peers/model'
+import { metric } from '../src/peers/metrics'
 
 vi.doMock('../src/peers/identity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/peers/identity')>()),
@@ -158,6 +159,37 @@ afterEach(() => {
 })
 
 describe('automatic peer rendezvous', () => {
+  it('keeps new counts through a hotspot outage without adding discovery calls', async () => {
+    http.mockRejectedValueOnce(new TypeError('no upstream'))
+    create(station)
+    await advance()
+    metric('updates', 5)
+    await advance(12_000)
+    metric('updates')
+    await advance(24_000)
+    expect(http).toHaveBeenCalledTimes(4)
+    const reports = http.mock.calls.flatMap(([, init]) => {
+      const value = new Headers(init.headers).get('x-ashbal-metrics')
+      return value ? [JSON.parse(value)] : []
+    })
+    expect(reports).toEqual([{ discoveryFailed: 1, updates: 6 }])
+  })
+
+  it('tries the third device before retrying two slow unreachable peers', async () => {
+    const third = Buffer.alloc(32, 4).toString('base64url')
+    http.mockImplementation(async () => reply(localKey, [hostKey, otherKey, third]))
+    const { automatic, update, verify } = create()
+    await advance()
+    for (const key of [hostKey, otherKey]) {
+      expect(automatic.allow(1, claims(key))).toBe(true)
+      await advance(16_000)
+      update({ pairing: undefined, devices: [{ slot: 1, phase: 'failed' }] })
+      await advance(5)
+    }
+    expect(automatic.allow(1, claims(hostKey))).toBe(false)
+    expect(verify(1, third)).toBe(true)
+  })
+
   it('prepares an active staff device without prompting and does not start a room alone', async () => {
     const prompt = vi.fn()
     vi.stubGlobal('navigator', {

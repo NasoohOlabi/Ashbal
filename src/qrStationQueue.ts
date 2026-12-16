@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { notifyStationCapture } from './peers/capture'
+import { metric } from './peers/metrics'
 import { purgeStationIdentity } from './peers/purge'
 import { observePeerSupport } from './peers/support'
 
@@ -254,6 +255,7 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
             const scan = current.scans[0]
             if (!scan || !current.station?.enabled) return
             let outcome: Outcome
+            const started = performance.now()
             try {
               outcome = outcomeSchema.parse(await request('scan', scan)).outcome
             } catch (error) {
@@ -292,6 +294,7 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
               }
               return
             }
+            const elapsed = performance.now() - started
             let acknowledged = false
             const next = await stationQueue((queue) => {
               if (!sameHead(queue, scan)) return queue
@@ -300,6 +303,8 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
             })
             publish(next)
             if (acknowledged) {
+              metric('cloudWrites')
+              metric('cloudMs', elapsed)
               retryDelay.current = 1000
               setIssue(null)
               const { date, pairingId, sequence } = scan
