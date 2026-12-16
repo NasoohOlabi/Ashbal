@@ -206,7 +206,7 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     let mut db = pool.get().await.unwrap();
     let station_token = URL_SAFE_NO_PAD.encode(crate::qr_sessions::bytes::<32>().unwrap());
     let digest = oauth::hash(station_token.as_bytes());
-    let pairing = pairing_id(&digest);
+    let pairing = pairing_id(&digest, None);
     let tx = db.transaction().await.unwrap();
     let (owner, token) = fixture_login(&tx).await;
     let (other, other_token) = fixture_login(&tx).await;
@@ -278,7 +278,7 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     let grant_expiry: i64 = db
         .query_one(
             "INSERT INTO app_accounts (auth_user_id, role, teacher_id, expires_at)
-             VALUES ($1, 'teacher', $1::text::uuid, now() + interval '1 hour')
+             VALUES ($1, 'administrator', $1::text::uuid, now() + interval '1 hour')
              RETURNING floor(extract(epoch from expires_at) * 1000)::bigint",
             &[&owner],
         )
@@ -531,7 +531,7 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     );
     let other_station_token = URL_SAFE_NO_PAD.encode(crate::qr_sessions::bytes::<32>().unwrap());
     let other_digest = oauth::hash(other_station_token.as_bytes());
-    let other_pairing = pairing_id(&other_digest);
+    let other_pairing = pairing_id(&other_digest, None);
     let tx = db.transaction().await.unwrap();
     let other_window = fixture_station(&tx, &other, &other_token, &other_digest).await;
     tx.commit().await.unwrap();
@@ -603,9 +603,9 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     assert_eq!(
         claims,
         json!({
-            "v": 2, "key": key, "role": "teacher", "canWrite": true,
+            "v": 2, "key": key, "role": "administrator", "canWrite": true,
             "expiresAt": grant_expiry, "courseId": null, "date": null,
-            "member": staff_member(&secret, &owner, &owner, false, true, Some(grant_expiry)),
+            "member": staff_member(&secret, &owner, &owner, true, true, Some(grant_expiry)),
         })
     );
     assert!(
@@ -653,7 +653,7 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     .await
     .unwrap();
     let unknown_token = URL_SAFE_NO_PAD.encode(crate::qr_sessions::bytes::<32>().unwrap());
-    let unknown_pairing = pairing_id(&oauth::hash(unknown_token.as_bytes()));
+    let unknown_pairing = pairing_id(&oauth::hash(unknown_token.as_bytes()), None);
     assert_eq!(
         authorize(
             &app,
@@ -786,7 +786,7 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     ] {
         db.execute(disable, &[&owner]).await.unwrap();
         let (_, _, directory) = signed_claims(authorize_other().await).await;
-        let member = json!(staff_member(&secret, &owner, &owner, false, true, None));
+        let member = json!(staff_member(&secret, &owner, &owner, true, true, None));
         assert!(
             !directory.unwrap()["members"]
                 .as_array()
@@ -797,12 +797,6 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
         db.execute(restore, &[&owner]).await.unwrap();
     }
 
-    db.execute(
-        "UPDATE app_accounts SET role='administrator' WHERE auth_user_id=$1",
-        &[&owner],
-    )
-    .await
-    .unwrap();
     db.execute(
         "UPDATE teachers SET access_mode='read_only' WHERE auth_user_id=$1",
         &[&owner],
@@ -855,7 +849,13 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
         StatusCode::FORBIDDEN
     );
     db.execute(
-        "UPDATE app_accounts SET active=true, role='teacher' WHERE auth_user_id=$1",
+        "UPDATE app_accounts SET active=true WHERE auth_user_id=$1",
+        &[&owner],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "UPDATE teachers SET access_mode='read_write' WHERE auth_user_id=$1",
         &[&owner],
     )
     .await

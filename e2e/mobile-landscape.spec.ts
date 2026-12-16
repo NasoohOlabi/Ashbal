@@ -890,10 +890,11 @@ for (const language of ['en', 'ar'] as const) {
       await page.getByRole('button', { name: ar ? 'الحضور' : 'Attendance', exact: true }).tap()
 
       await page.getByRole('link', { name: 'QR', exact: true }).tap()
-      const start = page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' })
+      const start = page.getByRole('button', { name: ar ? 'الماسح' : 'Scanner', exact: true })
       await start.scrollIntoViewIfNeeded()
       await touchTarget(start)
-      await capture(page, testInfo, `qr-scanner-${language}`)
+      await expect(page.getByRole('region', { name: ar ? 'المحطات' : 'Stations' })).toBeVisible()
+      await capture(page, testInfo, `qr-stations-${language}`)
 
       await home.tap()
       await expect(controls).toBeVisible()
@@ -1037,7 +1038,7 @@ for (const language of ['en', 'ar'] as const) {
     `station link, history and review controls fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
-      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await mockSyntheticNotebook(page, { role: 'administrator' })
       await page.addInitScript(
         (locale) => localStorage.setItem('halaqa-language-preference', locale),
         language,
@@ -1100,9 +1101,6 @@ for (const language of ['en', 'ar'] as const) {
       })
       await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
       await page.getByRole('link', { name: 'QR', exact: true }).tap()
-      await page
-        .getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' })
-        .tap()
       const row = page.getByRole('listitem', { name: station.name, exact: true })
       const link = row.getByRole('button', {
         name: ar ? 'رابط المحطة' : 'Station link',

@@ -8,7 +8,7 @@ use serde_json::json;
 use tokio_postgres::Transaction;
 
 use super::{
-    Access, ActivityPage, Credential, QrState, authorize, error, json_body, qr_scan, respond,
+    Access, ActivityPage, Credential, QrState, authorize_staff, error, json_body, qr_scan, respond,
     unavailable, validate_post,
 };
 
@@ -48,18 +48,19 @@ pub(super) async fn submit(
     station: &str,
     date: &str,
     student: &str,
+    scanned_by: &str,
 ) -> Result<(), StatusCode> {
     // The scan holds the station row lock, which also serializes decisions.
     tx.execute(
-        "INSERT INTO qr_station_activity(station_id,session_date,kind,student_id)
-         SELECT $1::text::uuid,$2::text::date,'pending',$3::text::uuid
+        "INSERT INTO qr_station_activity(station_id,session_date,kind,student_id,scanned_by)
+         SELECT $1::text::uuid,$2::text::date,'pending',$3::text::uuid,$4
          WHERE NOT EXISTS (
            SELECT 1 FROM qr_station_activity p
            WHERE p.station_id=$1::text::uuid AND p.session_date=$2::text::date
              AND p.student_id=$3::text::uuid AND p.kind='pending'
              AND NOT EXISTS (SELECT 1 FROM qr_station_activity r WHERE r.review_of=p.sequence)
          )",
-        &[&station, &date, &student],
+        &[&station, &date, &student, &scanned_by],
     )
     .await
     .map_err(unavailable)?;
@@ -81,7 +82,7 @@ pub(super) async fn list(
             }
             let mut db = state.pool.get().await.map_err(unavailable)?;
             let tx = db.transaction().await.map_err(unavailable)?;
-            let (station, _, _) = authorize(&tx, &key, Access::Activity).await?;
+            let (station, _, _) = authorize_staff(&tx, &key, Access::Activity).await?;
             if station.get::<_, String>("mode") != "mounted" {
                 return Err(StatusCode::FORBIDDEN);
             }
@@ -152,7 +153,7 @@ pub(super) async fn decide(
             };
             let mut db = state.pool.get().await.map_err(unavailable)?;
             let tx = db.transaction().await.map_err(unavailable)?;
-            let (station, grant, _) = authorize(&tx, &key, Access::Review).await?;
+            let (station, grant, _) = authorize_staff(&tx, &key, Access::Review).await?;
             if station.get::<_, String>("mode") != "mounted" {
                 return Err(StatusCode::FORBIDDEN);
             }

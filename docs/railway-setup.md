@@ -24,6 +24,8 @@ Apply `neon/048-roster-sign-in.sql` after 047 through private Railway SSH using 
 
 Before deploying additional student phones, apply `neon/047-student-contact-phones.sql` through private Railway SSH with `psql -X --single-transaction --set ON_ERROR_STOP=1`. The five nullable columns leave existing WhatsApp numbers untouched. Keep them on image rollback. Version 24 backups preserve the additional numbers and label. Older backups restore with empty fields and cannot compare against records with saved additional phones.
 
+Apply [migration 052](../neon/052-shared-qr-stations.sql) after 051 through private Railway SSH with `psql -X --single-transaction --set ON_ERROR_STOP=1` before the web rollout. Check the nullable activation fields on qr_scan_sessions and scanned_by on qr_station_activity. Existing station links remain valid. Previously recorded activity has no inferred operator.
+
 Apply [migration 051](../neon/051-roster-photos.sql) after 050 through private Railway SSH with `psql -X --single-transaction --set ON_ERROR_STOP=1` before the web rollout. Check that `roster_photo` is nullable on both students and teachers. The migration keeps photo and QR changes independent of student edit revisions. Keep the columns and trigger function on image rollback. Selective backup version 28 preserves roster photos. Earlier backups restore without photos and cannot compare against records with saved photos. Keep backups private.
 
 ### Changing the public origin

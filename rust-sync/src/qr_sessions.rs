@@ -109,16 +109,18 @@ struct ActivityPage {
 
 const COOKIE: &str = "ashbal_attendance_station";
 const PAIR_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const ACTIVATOR: &str = "COALESCE(q.activated_by,q.owner_id)";
 const PARENT_ALIVE: &str = r#"EXISTS (
     SELECT 1 FROM neon_auth.session s WHERE s.id::text=q.auth_session_id
-      AND s."userId"::text=q.owner_id AND s."expiresAt">clock_timestamp()
+      AND s."userId"::text=COALESCE(q.activated_by,q.owner_id) AND s."expiresAt">clock_timestamp()
 )"#;
 const ACTIVE_WINDOW: &str = "NOT q.ended AND q.expires_at>clock_timestamp() AND c.open
     AND (q.mode='handheld' OR q.session_date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date)";
 const STATION_PROJECTION: &str = r#"q.id::text AS session_id, q.station_name, q.enabled AS switched_on,
     q.ended, q.auto_approve, q.cookie_hash IS NOT NULL AS paired, q.session_date::text AS date,
     to_char(q.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiry"#;
-const SESSION_PROJECTION: &str = r#"q.mode, q.owner_id, q.auth_session_id, q.course_id::text AS course,
+const SESSION_PROJECTION: &str = r#"q.mode, q.owner_id, COALESCE(q.activated_by,q.owner_id) AS activator,
+    q.activation_id::text, q.auth_session_id, q.course_id::text AS course,
     q.last_student_id::text AS last_student, q.last_sequence, q.last_digest, q.last_outcome,
     q.last_status, c.name AS course_name, c.open AS course_open, q.link_nonce, q.link_hash, q.cookie_hash,
     to_char(q.pair_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS pair_expiry"#;
@@ -303,8 +305,12 @@ fn magic_code(state: &QrState, id: &str, nonce: &str) -> String {
     URL_SAFE_NO_PAD.encode(hmac::sign(&key, message.as_bytes()).as_ref())
 }
 
-fn pairing_id(cookie_digest: &str) -> String {
-    oauth::hash(format!("ashbal:attendance-station:pairing:v1:{cookie_digest}").as_bytes())
+fn pairing_id(cookie_digest: &str, activation: Option<&str>) -> String {
+    let input = match activation {
+        Some(id) => format!("ashbal:attendance-station:pairing:v2:{cookie_digest}:{id}"),
+        None => format!("ashbal:attendance-station:pairing:v1:{cookie_digest}"),
+    };
+    oauth::hash(input.as_bytes())
 }
 
 async fn issue_link(
@@ -325,7 +331,8 @@ async fn issue_link(
             "UPDATE qr_scan_sessions SET link_nonce=$2,link_hash=$3,
               cookie_hash=CASE WHEN $4 THEN NULL ELSE cookie_hash END,
               pair_hash=CASE WHEN $4 THEN NULL ELSE pair_hash END,
-              pair_expires_at=CASE WHEN $4 THEN NULL ELSE pair_expires_at END
+              pair_expires_at=CASE WHEN $4 THEN NULL ELSE pair_expires_at END,
+              last_digest=CASE WHEN $4 THEN NULL ELSE last_digest END
              WHERE id=$1::text::uuid",
             &[&id, &nonce, &hash, &rotate],
         )
@@ -353,10 +360,6 @@ fn enabled(row: &Row) -> bool {
     row.get::<_, bool>("switched_on") && row.get::<_, bool>("active_window")
 }
 
-fn durable(row: &Row) -> bool {
-    row.get::<_, Option<String>>("link_nonce").is_some()
-}
-
 fn station_summary(row: &Row, selected_date: Option<&str>) -> Value {
     let for_date = selected_date.is_none_or(|date| row.get::<_, String>("date") == date);
     json!({
@@ -378,7 +381,7 @@ fn add_pairing_details(value: &mut Value, row: &Row, code: String) {
 fn status(row: &Row, station_cookie_digest: Option<&str>) -> Value {
     let mut value = json!({"courseName":row.get::<_, String>("course_name"),"date":row.get::<_, String>("date"),"expiresAt":row.get::<_, String>("expiry"),"nextSequence":row.get::<_, i32>("last_sequence") + 1,"paired":row.get::<_, bool>("paired")});
     if let Some(digest) = station_cookie_digest {
-        value["pairingId"] = json!(pairing_id(digest));
+        value["pairingId"] = json!(pairing_id(digest, row.get("activation_id")));
     } else {
         value["sessionId"] = json!(row.get::<_, String>("session_id"));
         value["courseId"] = json!(row.get::<_, String>("course"));
@@ -394,6 +397,19 @@ fn status(row: &Row, station_cookie_digest: Option<&str>) -> Value {
     value
 }
 
+fn live_window() -> String {
+    let staff = peers::ACTIVE_STAFF;
+    let writable = peers::STAFF_CAN_WRITE;
+    format!(
+        "{ACTIVE_WINDOW} AND {PARENT_ALIVE} AND (q.mode='handheld' OR EXISTS (
+           SELECT 1 FROM app_accounts a JOIN teachers t ON t.id=a.teacher_id
+           WHERE a.auth_user_id={ACTIVATOR} AND a.role='administrator'
+             AND {staff} AND {writable}
+             AND COALESCE(LEAST(a.expires_at,t.expires_at)>clock_timestamp(),true)
+         ))"
+    )
+}
+
 async fn session(
     tx: &Transaction<'_>,
     selector: &str,
@@ -401,8 +417,9 @@ async fn session(
     lock: bool,
 ) -> Result<Row, StatusCode> {
     let sql = format!(
-        "SELECT {STATION_PROJECTION}, {SESSION_PROJECTION}, ({ACTIVE_WINDOW} AND {PARENT_ALIVE}) AS active_window
+        "SELECT {STATION_PROJECTION}, {SESSION_PROJECTION}, ({}) AS active_window
          FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id WHERE {selector}{}",
+        live_window(),
         if lock { " FOR UPDATE OF q" } else { "" }
     );
     tx.query_opt(&sql, &[&value])
@@ -441,19 +458,19 @@ async fn list_stations(state: &QrState, input: StationList, headers: &HeaderMap)
     }
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let auth_id = browser_session(&tx, &owner, &token).await?;
-    grant(&tx, &owner, true).await?;
+    browser_session(&tx, &owner, &token).await?;
+    if !grant(&tx, &owner, false).await?.is_admin() {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let sql = format!(
-        "SELECT {STATION_PROJECTION}, ({ACTIVE_WINDOW} AND {PARENT_ALIVE}) AS active_window
+        "SELECT {STATION_PROJECTION}, ({}) AS active_window
          FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
-         WHERE q.owner_id=$1 AND q.course_id=$3::text::uuid AND q.mode='mounted'
-           AND (q.link_nonce IS NOT NULL
-             OR (q.auth_session_id=$2 AND {ACTIVE_WINDOW})
-             OR EXISTS (SELECT 1 FROM qr_station_activity a WHERE a.station_id=q.id))
-         ORDER BY q.ended, q.expires_at DESC, q.id"
+         WHERE q.course_id=$1::text::uuid AND q.mode='mounted'
+         ORDER BY q.ended, q.expires_at DESC, q.id",
+        live_window(),
     );
     let rows = tx
-        .query(&sql, &[&owner, &auth_id, &input.course_id])
+        .query(&sql, &[&input.course_id])
         .await
         .map_err(unavailable)?;
     let stations: Vec<Value> = rows
@@ -469,13 +486,13 @@ async fn create(State(state): State<QrState>, req: Request) -> Response {
 }
 
 const INSERT_SESSION: &str = r#"INSERT INTO qr_scan_sessions
-    (owner_id,auth_session_id,course_id,session_date,mode,expires_at,pair_hash,pair_expires_at,station_name)
+    (owner_id,auth_session_id,course_id,session_date,mode,expires_at,pair_hash,pair_expires_at,station_name,activated_by)
     SELECT $1,$2,c.id,$4::text::date,$5,
       LEAST(s."expiresAt",$7::text::timestamptz,
         CASE WHEN $5='mounted' THEN ($4::text::date + 1)::timestamp AT TIME ZONE 'Asia/Damascus'
              ELSE clock_timestamp()+interval '4 hours' END),
       $6,CASE WHEN $5='mounted' THEN clock_timestamp()+interval '3 minutes' END,
-      COALESCE($8::text,'Station')
+      COALESCE($8::text,'Station'),CASE WHEN $5='mounted' THEN $1 END
     FROM courses c JOIN neon_auth.session s ON s.id::text=$2 AND s."userId"::text=$1
     WHERE c.id=$3::text::uuid AND c.open AND s."expiresAt">clock_timestamp()
       AND ($5<>'mounted' OR $4::text::date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date)
@@ -496,15 +513,24 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
     let auth_id = browser_session(&tx, &owner, &token).await?;
-    // The grant locks the staff account so concurrent creation shares one station limit.
     let grant = grant(&tx, &owner, true).await?;
     if mounted {
+        if !grant.is_admin() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        // Serialize creation by course across administrators.
+        tx.query_opt(
+            "SELECT id FROM courses WHERE id=$1::text::uuid AND open FOR NO KEY UPDATE",
+            &[&input.course_id],
+        )
+        .await
+        .map_err(unavailable)?
+        .ok_or(StatusCode::FORBIDDEN)?;
         let count: i64 = tx
             .query_one(
-                "SELECT count(*) FROM qr_scan_sessions q WHERE q.owner_id=$1 AND q.mode='mounted'
-                   AND NOT q.ended AND (q.link_nonce IS NOT NULL OR q.expires_at>clock_timestamp()
-                   OR EXISTS (SELECT 1 FROM qr_station_activity a WHERE a.station_id=q.id))",
-                &[&owner],
+                "SELECT count(*) FROM qr_scan_sessions
+                 WHERE course_id=$1::text::uuid AND mode='mounted' AND NOT ended",
+                &[&input.course_id],
             )
             .await
             .map_err(unavailable)?
@@ -516,8 +542,7 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
     tx.execute(
         "DELETE FROM qr_scan_sessions WHERE id IN (
            SELECT q.id FROM qr_scan_sessions q WHERE q.expires_at<clock_timestamp()-interval '1 day'
-             AND q.link_nonce IS NULL
-             AND NOT EXISTS (SELECT 1 FROM qr_station_activity a WHERE a.station_id=q.id)
+             AND q.mode='handheld'
            LIMIT 100 FOR UPDATE OF q SKIP LOCKED
          )",
         &[],
@@ -547,7 +572,7 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
     if let Some(code) = code {
         add_pairing_details(&mut value, &row, code);
         value["magicCode"] = json!(issue_link(state, &tx, &id, &row, false).await?);
-        record_activity(&tx, &id, &input.date, "enabled", None).await?;
+        record_activity(&tx, &id, &input.date, "enabled", None, None).await?;
     }
     tx.commit().await.map_err(unavailable)?;
     Ok((value, None))
@@ -567,7 +592,6 @@ enum Credential {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Access {
     Read,
-    Progress,
     Scan,
     Update,
     End,
@@ -604,48 +628,51 @@ impl Credential {
     }
 }
 
-async fn authorize(
+async fn authorize_staff(
     tx: &Transaction<'_>,
     key: &Credential,
     access: Access,
-) -> Result<(Row, Grant, Option<String>), StatusCode> {
-    let candidate = key.lookup(tx, false).await?;
-    let owner: String = candidate.get("owner_id");
-    let mounted = candidate.get::<_, String>("mode") == "mounted";
-    let staff_session = if let Credential::Staff {
-        owner: subject,
-        token,
-        ..
-    } = key
-    {
-        if *subject != owner || (access == Access::Scan && mounted) {
-            return Err(StatusCode::FORBIDDEN);
-        }
-        let auth_id = browser_session(tx, subject, token).await?;
-        if !mounted && candidate.get::<_, String>("auth_session_id") != auth_id {
-            return Err(StatusCode::GONE);
-        }
-        Some(auth_id)
-    } else {
-        None
+) -> Result<(Row, Grant, String), StatusCode> {
+    let Credential::Staff { owner, token, .. } = key else {
+        return Err(StatusCode::FORBIDDEN);
     };
-    let grant = grant(tx, &owner, access != Access::Progress).await?;
+    let auth_id = browser_session(tx, owner, token).await?;
     let lock = matches!(
         access,
         Access::Scan | Access::Update | Access::End | Access::Review
     );
+    let grant = grant(tx, owner, lock).await?;
     let row = key.lookup(tx, lock).await?;
-    if matches!(access, Access::End | Access::Activity | Access::Review) {
-        return Ok((row, grant, staff_session));
+    let mounted = row.get::<_, &str>("mode") == "mounted";
+    if mounted {
+        if !grant.is_admin() || access == Access::Scan {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    } else {
+        if owner != row.get::<_, &str>("owner_id") {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if auth_id != row.get::<_, &str>("auth_session_id") {
+            return Err(StatusCode::GONE);
+        }
     }
+    if access == Access::Update && row.get::<_, bool>("ended") {
+        return Err(StatusCode::GONE);
+    }
+    if matches!(access, Access::Read | Access::Scan) {
+        require_open(&row)?;
+        if !mounted && !row.get::<_, bool>("active_window") {
+            return Err(StatusCode::GONE);
+        }
+    }
+    Ok((row, grant, auth_id))
+}
+
+fn require_open(row: &Row) -> Result<(), StatusCode> {
     if row.get::<_, bool>("ended") || !row.get::<_, bool>("course_open") {
         return Err(StatusCode::GONE);
     }
-    let may_wait = mounted && (durable(&row) || staff_session.is_some());
-    if !row.get::<_, bool>("active_window") && !may_wait {
-        return Err(StatusCode::GONE);
-    }
-    Ok((row, grant, staff_session))
+    Ok(())
 }
 
 async fn staff_status(
@@ -685,14 +712,17 @@ async fn station_status(State(state): State<QrState>, req: Request) -> Response 
 async fn read_status(state: &QrState, key: Credential) -> Reply {
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let (row, _, _) = authorize(&tx, &key, Access::Read).await?;
-    let value = status(
-        &row,
-        match &key {
-            Credential::Station { digest } => Some(digest),
-            Credential::Staff { .. } => None,
-        },
-    );
+    let value = match &key {
+        Credential::Staff { .. } => {
+            let (row, _, _) = authorize_staff(&tx, &key, Access::Read).await?;
+            status(&row, None)
+        }
+        Credential::Station { digest } => {
+            let row = key.lookup(&tx, false).await?;
+            require_open(&row)?;
+            status(&row, Some(digest))
+        }
+    };
     tx.commit().await.map_err(unavailable)?;
     Ok((value, None))
 }
@@ -708,7 +738,8 @@ async fn station_progress(State(state): State<QrState>, req: Request) -> Respons
                 .start()
                 .await
                 .map_err(unavailable)?;
-            let (station, _, _) = authorize(&tx, &key, Access::Progress).await?;
+            let station = key.lookup(&tx, false).await?;
+            require_open(&station)?;
             let id: String = station.get("session_id");
             let digest: String = station.get("cookie_hash");
             let rows = course_competition(&tx, &id, Some(&digest)).await?;
@@ -846,12 +877,13 @@ async fn record_activity(
     date: &str,
     kind: &str,
     student_id: Option<&str>,
+    scanned_by: Option<&str>,
 ) -> Result<(), StatusCode> {
     tx.execute(
-        "INSERT INTO qr_station_activity(station_id,session_date,kind,student_id,auto_approved)
+        "INSERT INTO qr_station_activity(station_id,session_date,kind,student_id,auto_approved,scanned_by)
          VALUES ($1::text::uuid,$2::text::date,
-           CASE WHEN $3='auto_approved' THEN 'saved' ELSE $3 END,$4::text::uuid,$3='auto_approved')",
-        &[&id, &date, &kind, &student_id],
+           CASE WHEN $3='auto_approved' THEN 'saved' ELSE $3 END,$4::text::uuid,$3='auto_approved',$5)",
+        &[&id, &date, &kind, &student_id, &scanned_by],
     )
     .await
     .map_err(unavailable)?;
@@ -872,7 +904,7 @@ async fn station_activity(
             }
             let mut db = state.pool.get().await.map_err(unavailable)?;
             let tx = db.transaction().await.map_err(unavailable)?;
-            let (row, _, _) = authorize(&tx, &key, Access::Activity).await?;
+            let (row, _, _) = authorize_staff(&tx, &key, Access::Activity).await?;
             if row.get::<_, String>("mode") != "mounted" {
                 return Err(StatusCode::FORBIDDEN);
             }
@@ -933,7 +965,10 @@ async fn update_station_session(state: &QrState, id: String, req: Request) -> Re
     let action: StationAction = json_body(req).await?;
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let (row, grant, staff_session) = authorize(&tx, &key, Access::Update).await?;
+    let (row, grant, auth_id) = authorize_staff(&tx, &key, Access::Update).await?;
+    let Credential::Staff { owner, .. } = &key else {
+        return Err(StatusCode::FORBIDDEN);
+    };
     if row.get::<_, String>("mode") != "mounted" {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -956,16 +991,18 @@ async fn update_station_session(state: &QrState, id: String, req: Request) -> Re
             enabled: true,
             date,
         } => {
-            let auth_id = staff_session.ok_or(StatusCode::UNAUTHORIZED)?;
             let current_date: String = row.get("date");
             let date = date.as_deref().unwrap_or(&current_date);
             if !ledger::date(date) {
                 return Err(StatusCode::BAD_REQUEST);
             }
-            let same_session = row.get::<_, String>("auth_session_id") == auth_id;
-            enable_station(&tx, &id, &auth_id, date, grant.expires_at()).await?;
-            if !enabled(&row) || date != current_date || !same_session {
-                record_activity(&tx, &id, date, "enabled", None).await?;
+            let same_session = row.get::<_, &str>("auth_session_id") == auth_id
+                && row.get::<_, &str>("activator") == owner;
+            if same_session || date != current_date || !enabled(&row) {
+                enable_station(&tx, &id, &auth_id, date, grant.expires_at(), owner).await?;
+                if !enabled(&row) || date != current_date {
+                    record_activity(&tx, &id, date, "enabled", None, None).await?;
+                }
             }
         }
         StationAction::SetEnabled { enabled: false, .. } => {
@@ -976,7 +1013,7 @@ async fn update_station_session(state: &QrState, id: String, req: Request) -> Re
                 )
                 .await
                 .map_err(unavailable)?;
-                record_activity(&tx, &id, row.get("date"), "disabled", None).await?;
+                record_activity(&tx, &id, row.get("date"), "disabled", None, None).await?;
             }
         }
         StationAction::SetAutoApprove { auto_approve } => {
@@ -1006,7 +1043,7 @@ async fn update_station_session(state: &QrState, id: String, req: Request) -> Re
         }
         StationAction::RotateLink => {
             link = Some(issue_link(state, &tx, &id, &row, true).await?);
-            record_activity(&tx, &id, row.get("date"), "link_rotated", None).await?;
+            record_activity(&tx, &id, row.get("date"), "link_rotated", None, None).await?;
         }
     }
     let row = key.lookup(&tx, false).await?;
@@ -1021,19 +1058,26 @@ async fn update_station_session(state: &QrState, id: String, req: Request) -> Re
     Ok((value, None))
 }
 
-// Keep an active same-session window on repeated requests. An explicit resume
-// after pausing or expiry can open a fresh window within the current limits.
-const ENABLE_STATION: &str = r#"UPDATE qr_scan_sessions q SET enabled=true, auth_session_id=$2,
+// A same-session resume can drain that day's queue. A handoff invalidates the
+// previous queue and short code while keeping the station link and cookie.
+const ENABLE_STATION: &str = r#"UPDATE qr_scan_sessions q SET enabled=true,
+    auth_session_id=$2, activated_by=$5,
     session_date=$3::text::date,
-    last_digest=CASE WHEN q.session_date=$3::text::date THEN q.last_digest END,
+    activation_id=CASE WHEN q.auth_session_id=$2 AND COALESCE(q.activated_by,q.owner_id)=$5
+      THEN q.activation_id ELSE gen_random_uuid() END,
+    pair_hash=CASE WHEN q.auth_session_id=$2 AND COALESCE(q.activated_by,q.owner_id)=$5 THEN q.pair_hash END,
+    pair_expires_at=CASE WHEN q.auth_session_id=$2 AND COALESCE(q.activated_by,q.owner_id)=$5 THEN q.pair_expires_at END,
+    last_digest=CASE WHEN q.auth_session_id=$2 AND COALESCE(q.activated_by,q.owner_id)=$5
+      AND q.session_date=$3::text::date THEN q.last_digest END,
     expires_at=LEAST(s."expiresAt",$4::text::timestamptz,
       ($3::text::date + 1)::timestamp AT TIME ZONE 'Asia/Damascus',
-      CASE WHEN q.enabled AND q.auth_session_id=$2 AND q.session_date=$3::text::date
+      CASE WHEN q.enabled AND q.auth_session_id=$2 AND COALESCE(q.activated_by,q.owner_id)=$5
+        AND q.session_date=$3::text::date
         AND q.expires_at>clock_timestamp() THEN q.expires_at END)
     FROM neon_auth.session s, courses c
     WHERE q.id=$1::text::uuid AND q.mode='mounted' AND NOT q.ended
       AND c.id=q.course_id AND c.open
-      AND s.id::text=$2 AND s."userId"::text=q.owner_id AND s."expiresAt">clock_timestamp()
+      AND s.id::text=$2 AND s."userId"::text=$5 AND s."expiresAt">clock_timestamp()
       AND $3::text::date=(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date"#;
 
 async fn enable_station(
@@ -1042,9 +1086,13 @@ async fn enable_station(
     auth_id: &str,
     date: &str,
     grant_expiry: Option<&str>,
+    activator: &str,
 ) -> Result<(), StatusCode> {
     let changed = tx
-        .execute(ENABLE_STATION, &[&id, &auth_id, &date, &grant_expiry])
+        .execute(
+            ENABLE_STATION,
+            &[&id, &auth_id, &date, &grant_expiry, &activator],
+        )
         .await
         .map_err(unavailable)?;
     if changed == 0 {
@@ -1060,7 +1108,7 @@ async fn end(State(state): State<QrState>, Path(id): Path<String>, req: Request)
             let key = Credential::staff(&state, id.clone(), &req)?;
             let mut db = state.pool.get().await.map_err(unavailable)?;
             let tx = db.transaction().await.map_err(unavailable)?;
-            let (row, _, _) = authorize(&tx, &key, Access::End).await?;
+            let (row, _, _) = authorize_staff(&tx, &key, Access::End).await?;
             if !row.get::<_, bool>("ended") {
                 tx.execute(
                     "UPDATE qr_scan_sessions SET ended=true,enabled=false,cookie_hash=NULL,
@@ -1070,7 +1118,7 @@ async fn end(State(state): State<QrState>, Path(id): Path<String>, req: Request)
                 .await
                 .map_err(unavailable)?;
                 if row.get::<_, String>("mode") == "mounted" {
-                    record_activity(&tx, &id, row.get("date"), "deleted", None).await?;
+                    record_activity(&tx, &id, row.get("date"), "deleted", None, None).await?;
                 }
             }
             tx.commit().await.map_err(unavailable)?;
@@ -1139,13 +1187,9 @@ async fn redeem_pairing(
     } else {
         "q.pair_hash=$1 AND q.pair_expires_at>clock_timestamp() AND q.mode='mounted'"
     };
-    let candidate = session(tx, selector, &hash, false).await?;
-    grant(tx, candidate.get("owner_id"), true).await?;
     let row = session(tx, selector, &hash, true).await?;
-    if row.get::<_, bool>("ended")
-        || !row.get::<_, bool>("course_open")
-        || (!magic && !enabled(&row))
-    {
+    require_open(&row)?;
+    if !magic && !enabled(&row) {
         return Err(StatusCode::GONE);
     }
     let id: String = row.get("session_id");
@@ -1162,8 +1206,8 @@ async fn redeem_pairing(
             }
         }
     }
-    tx.execute("UPDATE qr_scan_sessions SET cookie_hash=$2,pair_hash=NULL,pair_expires_at=NULL WHERE id=$1::text::uuid", &[&id,&cookie_digest]).await.map_err(unavailable)?;
-    record_activity(tx, &id, row.get("date"), "connected", None).await?;
+    tx.execute("UPDATE qr_scan_sessions SET cookie_hash=$2,pair_hash=NULL,pair_expires_at=NULL,last_digest=NULL WHERE id=$1::text::uuid", &[&id,&cookie_digest]).await.map_err(unavailable)?;
+    record_activity(tx, &id, row.get("date"), "connected", None, None).await?;
     let mut value = status(&row, Some(&cookie_digest));
     value["paired"] = json!(true);
     let secure = if state.origin.starts_with("https://") {
@@ -1202,6 +1246,62 @@ async fn station_scan(State(state): State<QrState>, req: Request) -> Response {
     )
 }
 
+fn check_scan_scope(row: &Row, digest: &str, input: &Scan) -> Result<(), StatusCode> {
+    require_open(row)?;
+    let (Some(expected_pairing), Some(expected_date)) = (&input.pairing_id, &input.date) else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    if *expected_pairing != pairing_id(digest, row.get("activation_id"))
+        || expected_date != row.get::<_, &str>("date")
+    {
+        return Err(StatusCode::CONFLICT);
+    }
+    if !enabled(row) {
+        return Err(StatusCode::LOCKED);
+    }
+    Ok(())
+}
+
+async fn authorize_station_scan(
+    tx: &Transaction<'_>,
+    key: &Credential,
+    digest: &str,
+    input: &Scan,
+) -> Result<(Row, Grant), StatusCode> {
+    let candidate = key.lookup(tx, false).await?;
+    check_scan_scope(&candidate, digest, input)?;
+    let activator: &str = candidate.get("activator");
+    let auth_id: &str = candidate.get("auth_session_id");
+    let grant = grant(tx, activator, true).await.map_err(|status| {
+        if status == StatusCode::FORBIDDEN {
+            StatusCode::LOCKED
+        } else {
+            status
+        }
+    })?;
+    if !grant.is_admin() {
+        return Err(StatusCode::LOCKED);
+    }
+    // Login revocation and scan acceptance must serialize. The station lock
+    // then lets us check the queue scope and perform the write atomically.
+    tx.query_opt(
+        r#"SELECT 1 FROM neon_auth.session WHERE id::text=$1 AND "userId"::text=$2
+           AND "expiresAt">clock_timestamp() FOR SHARE"#,
+        &[&auth_id, &activator],
+    )
+    .await
+    .map_err(unavailable)?
+    .ok_or(StatusCode::LOCKED)?;
+    let row = key.lookup(tx, true).await?;
+    check_scan_scope(&row, digest, input)?;
+    if row.get::<_, &str>("activator") != activator
+        || row.get::<_, &str>("auth_session_id") != auth_id
+    {
+        return Err(StatusCode::CONFLICT);
+    }
+    Ok((row, grant))
+}
+
 async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
     validate_post(state, &req)?;
     let input: Scan = json_body(req).await?;
@@ -1217,14 +1317,16 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
     let hash = oauth::hash(input.qr.as_bytes());
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
-    let (row, grant, _) = authorize(&tx, &key, Access::Scan).await?;
-    if let Some(expected) = input.pairing_id {
-        match &key {
-            Credential::Station { digest } if expected == pairing_id(digest) => {}
-            Credential::Station { .. } => return Err(StatusCode::CONFLICT),
-            Credential::Staff { .. } => return Err(StatusCode::BAD_REQUEST),
+    let (row, grant) = match &key {
+        Credential::Staff { .. } => {
+            if input.pairing_id.is_some() {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let (row, grant, _) = authorize_staff(&tx, &key, Access::Scan).await?;
+            (row, grant)
         }
-    }
+        Credential::Station { digest } => authorize_station_scan(&tx, &key, digest, &input).await?,
+    };
     if !enabled(&row) {
         return Err(StatusCode::LOCKED);
     }
@@ -1269,6 +1371,7 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
             .await
             .map_err(error)?;
         let id: String = row.get("session_id");
+        let activator: &str = row.get("activator");
         tx.execute("UPDATE qr_scan_sessions SET last_sequence=$2,last_digest=$3,last_outcome=$4,last_status=$5,last_student_id=$6::text::uuid WHERE id=$1::text::uuid", &[&id,&input.sequence,&hash,&result.outcome,&result.status,&result.student_id]).await.map_err(unavailable)?;
         if result.outcome == "submitted" {
             review::submit(
@@ -1279,6 +1382,7 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
                     .student_id
                     .as_deref()
                     .ok_or(StatusCode::SERVICE_UNAVAILABLE)?,
+                activator,
             )
             .await?;
         } else if key.mounted() {
@@ -1286,7 +1390,15 @@ async fn run_scan(state: &QrState, key: Credential, req: Request) -> Reply {
                 "saved" => "auto_approved",
                 outcome => outcome,
             };
-            record_activity(&tx, &id, &date, kind, result.student_id.as_deref()).await?;
+            record_activity(
+                &tx,
+                &id,
+                &date,
+                kind,
+                result.student_id.as_deref(),
+                Some(activator),
+            )
+            .await?;
         }
         (
             result.outcome.to_owned(),

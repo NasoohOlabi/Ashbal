@@ -14,7 +14,7 @@ HTTPS is required outside localhost. The native prompt is not available in every
 
 ## Attendance station setup
 
-Pair the device and choose **Install station / تثبيت المحطة**. Tap the new home-screen icon to open the scanner directly at `/attendance-station`. On iPhone or iPad, open the paired station in Safari and choose **Share → Add to Home Screen**, then turn on **Open as Web App** if shown. iOS and iPadOS 17.2 and later copy the pairing cookie when adding the icon. If pairing is requested, ask the station owner to help reconnect the device. Installation controls are hidden in standalone mode. [WebKit’s cookie behavior](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)
+Pair the device and choose **Install station / تثبيت المحطة**. Tap the new home-screen icon to open the scanner directly at `/attendance-station`. On iPhone or iPad, open the paired station in Safari and choose **Share → Add to Home Screen**, then turn on **Open as Web App** if shown. iOS and iPadOS 17.2 and later copy the pairing cookie when adding the icon. If pairing is requested, ask an administrator to help reconnect the device. Installation controls are hidden in standalone mode. [WebKit’s cookie behavior](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)
 
 The station uses its own manifest and app identity. Its start URL contains no pairing credentials. Let any scans waiting on the original device finish sending before switching to the installed app, as a browser can give the installed app separate storage.
 

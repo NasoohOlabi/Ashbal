@@ -21,7 +21,7 @@ use super::{
 use crate::{
     auth_browser::client_ip,
     qr_sessions::{
-        ACTIVE_WINDOW, QrState, Reply, browser, json_body_with_limit, respond, station,
+        ACTIVATOR, ACTIVE_WINDOW, QrState, Reply, browser, json_body_with_limit, respond, station,
         unavailable, validate_post,
     },
 };
@@ -147,6 +147,7 @@ async fn poll_as_station(state: &QrState, req: Request) -> Reply {
             digest,
             course_id: auth.course_id,
             date: auth.date,
+            activation_id: auth.activation_id,
         },
         false,
         auth.expires_at,
@@ -234,6 +235,7 @@ enum Credential {
         digest: String,
         course_id: String,
         date: String,
+        activation_id: Option<String>,
     },
 }
 
@@ -253,19 +255,21 @@ async fn live_credentials(
     // Both branches use only the credentials registered in this room.
     let sql = format!(
         r#"SELECT false, s.id::text, a.auth_user_id, t.id::text,
-                  a.role='administrator', {STAFF_CAN_WRITE}, {STAFF_EXPIRY_MS}
+                  a.role='administrator', {STAFF_CAN_WRITE}, {STAFF_EXPIRY_MS}, NULL::text
            FROM neon_auth.session s JOIN app_accounts a ON a.auth_user_id=s."userId"::text
            JOIN teachers t ON t.id=a.teacher_id
            WHERE s.id=ANY(ARRAY(SELECT value::uuid FROM unnest($1::text[]) AS ids(value)))
              AND s."expiresAt">clock_timestamp() AND {ACTIVE_STAFF}
              AND COALESCE({STAFF_EXPIRY_MS}>$3, true)
            UNION ALL
-           SELECT true, q.cookie_hash, q.course_id::text, q.session_date::text, NULL, NULL, NULL
+           SELECT true, q.cookie_hash, q.course_id::text, q.session_date::text, NULL, NULL, NULL,
+                  q.activation_id::text
            FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
-           JOIN neon_auth.session s ON s.id::text=q.auth_session_id AND s."userId"::text=q.owner_id
-           JOIN app_accounts a ON a.auth_user_id=q.owner_id JOIN teachers t ON t.id=a.teacher_id
+           JOIN neon_auth.session s ON s.id::text=q.auth_session_id AND s."userId"::text={ACTIVATOR}
+           JOIN app_accounts a ON a.auth_user_id={ACTIVATOR} JOIN teachers t ON t.id=a.teacher_id
            WHERE q.cookie_hash=ANY($2::text[]) AND q.mode='mounted' AND q.enabled AND {ACTIVE_WINDOW}
-             AND s."expiresAt">clock_timestamp() AND {ACTIVE_STAFF} AND {STAFF_CAN_WRITE}
+             AND s."expiresAt">clock_timestamp() AND a.role='administrator'
+             AND {ACTIVE_STAFF} AND {STAFF_CAN_WRITE}
              AND COALESCE({STAFF_EXPIRY_MS}>$3, true)"#,
     );
     let db = state.pool.get().await.map_err(unavailable)?;
@@ -281,6 +285,7 @@ async fn live_credentials(
                     digest: row.get(1),
                     course_id: row.get(2),
                     date: row.get(3),
+                    activation_id: row.get(7),
                 }
             } else {
                 Credential::Browser {
@@ -536,6 +541,7 @@ mod tests {
                 digest: format!("station-{participant}"),
                 course_id: "course".into(),
                 date: "2026-12-15".into(),
+                activation_id: None,
             }
         } else {
             browser_credential(format!("browser-{participant}"))
