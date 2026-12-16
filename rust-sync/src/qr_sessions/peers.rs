@@ -17,8 +17,8 @@ use tokio_postgres::Transaction;
 use crate::{access, ledger};
 
 use super::{
-    ACTIVE_WINDOW, QrState, Reply, browser, browser_session, grant, json_body, pairing_id, respond,
-    session, station, unavailable, validate_post,
+    ACTIVATOR, ACTIVE_WINDOW, QrState, Reply, browser, browser_session, grant, json_body,
+    pairing_id, respond, session, station, unavailable, validate_post,
 };
 
 pub(super) mod rendezvous;
@@ -30,10 +30,11 @@ const DIRECTORY_PREFIX: &str = "ashbal-peer-directory-v1.";
 const MAX_STAFF_MEMBERS: i64 = 4096;
 
 // Keep these predicates and the effective expiry in sync with access::load.
-const STAFF_CAN_WRITE: &str = "(a.role='teacher' OR t.access_mode<>'read_only')";
+pub(super) const STAFF_CAN_WRITE: &str = "(a.role='teacher' OR t.access_mode<>'read_only')";
 const STAFF_EXPIRY_MS: &str =
     "floor(extract(epoch from LEAST(a.expires_at, t.expires_at)) * 1000)::bigint";
-const ACTIVE_STAFF: &str = "a.role IN ('administrator','teacher') AND a.active AND t.active
+pub(super) const ACTIVE_STAFF: &str =
+    "a.role IN ('administrator','teacher') AND a.active AND t.active
     AND t.archived_at IS NULL AND (a.role='teacher' OR t.access_mode<>'write_only')
     AND NOT (a.invitation_requires_setup
       AND (a.invitation_username IS NOT NULL OR a.invitation_request_id IS NOT NULL))";
@@ -97,6 +98,7 @@ struct StationAuthorization {
     course_id: String,
     date: String,
     expires_at: i64,
+    activation_id: Option<String>,
 }
 
 pub(super) async fn authorize_browser(State(state): State<QrState>, req: Request) -> Response {
@@ -302,32 +304,46 @@ async fn station_authorization(
     if !ledger::date(date) || date.starts_with("0000") {
         return Err(StatusCode::BAD_REQUEST);
     }
-    if pairing != pairing_id(digest) {
+    if !super::long_code(pairing) {
         return Err(StatusCode::CONFLICT);
     }
-
     let mut db = state.pool.get().await.map_err(unavailable)?;
     let tx = db.transaction().await.map_err(unavailable)?;
     let candidate = session(&tx, "q.cookie_hash=$1 AND q.mode='mounted'", digest, false).await?;
-    let owner: &str = candidate.get("owner_id");
+    let activation_id: Option<&str> = candidate.get("activation_id");
+    if pairing != pairing_id(digest, activation_id) {
+        return Err(StatusCode::CONFLICT);
+    }
+    let owner: &str = candidate.get("activator");
     let session_id: &str = candidate.get("session_id");
     let grant = grant(&tx, owner, true).await?;
-    // Recheck the live pairing, date and originating login together after locking the
+    if !grant.is_admin() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    // Recheck the live pairing, date and activating login together after locking the
     // grant. Durable pairing alone can survive a disabled or expired station window.
     let sql = format!(
         r#"SELECT q.course_id::text, q.session_date::text,
              floor(extract(epoch from LEAST(q.expires_at, s."expiresAt", $5::text::timestamptz,
                ((q.session_date+1)::timestamp AT TIME ZONE 'Asia/Damascus'))) * 1000)::bigint
            FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id
-           JOIN neon_auth.session s ON s.id::text=q.auth_session_id AND s."userId"::text=q.owner_id
-           WHERE q.id=$1::text::uuid AND q.owner_id=$2 AND q.cookie_hash=$3 AND q.mode='mounted'
+           JOIN neon_auth.session s ON s.id::text=q.auth_session_id AND s."userId"::text={ACTIVATOR}
+           WHERE q.id=$1::text::uuid AND {ACTIVATOR}=$2 AND q.cookie_hash=$3 AND q.mode='mounted'
              AND q.session_date=$4::text::date AND q.enabled AND {ACTIVE_WINDOW}
+             AND q.activation_id::text IS NOT DISTINCT FROM $6
              AND s."expiresAt">clock_timestamp()"#,
     );
     let row = tx
         .query_opt(
             &sql,
-            &[&session_id, &owner, &digest, &date, &grant.expires_at()],
+            &[
+                &session_id,
+                &owner,
+                &digest,
+                &date,
+                &grant.expires_at(),
+                &activation_id,
+            ],
         )
         .await
         .map_err(unavailable)?
@@ -338,6 +354,7 @@ async fn station_authorization(
         course_id: row.get(0),
         date: row.get(1),
         expires_at: row.get(2),
+        activation_id: activation_id.map(str::to_owned),
     })
 }
 
@@ -610,7 +627,7 @@ mod tests {
         let browser_cookie = format!("better-auth.session_token={token}.{signature}");
         let station_token = URL_SAFE_NO_PAD.encode([42; 32]);
         let station_cookie = format!("ashbal_attendance_station={station_token}");
-        let pairing = pairing_id(&crate::oauth::hash(station_token.as_bytes()));
+        let pairing = pairing_id(&crate::oauth::hash(station_token.as_bytes()), None);
         let browser_path = "/api/peers/authorize";
         let station_path = "/attendance-station/peers/authorize";
         let browser_poll = "/api/peers/rendezvous";

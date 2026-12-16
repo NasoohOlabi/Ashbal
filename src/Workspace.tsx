@@ -1249,8 +1249,9 @@ function Notebook({
             )}
             {qrAttendance && selectedCourse?.open && !disabled && !ledger.offline && (
               <QrScanner
-                key={`${selectedCourse.id}:${query.date}`}
+                key={`${userId}:${selectedCourse.id}:${query.date}:${administrator}`}
                 userId={userId}
+                administrator={administrator}
                 courseId={selectedCourse.id}
                 courseName={selectedCourse.name}
                 date={query.date}

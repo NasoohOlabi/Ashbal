@@ -260,6 +260,10 @@ async function setupCourses(page: Page, initialRevision?: string) {
     if (path.startsWith('/api/auth/')) return route.fallback()
     if (path === '/api/me')
       return route.fulfill({ json: { account: { ...teacher, id: administratorId } } })
+    if (path === '/api/attendance/qr/sessions' && route.request().method() === 'GET')
+      return route.fulfill({ json: { stations: [] } })
+    if (path === '/api/attendance/qr/competition')
+      return route.fulfill({ json: { today: '2026-12-01', yesterday: '2026-11-30', stations: [] } })
     if (path === '/api/admin/courses/settings') {
       const body = route.request().postDataJSON()
       const index = courses.findIndex((item) => item.id === body.id)
@@ -630,7 +634,7 @@ for (const language of ['en', 'ar']) {
       await expect(section).toHaveAttribute('aria-current', 'page')
       await expect(main).toHaveCSS('background-image', dawnSky)
       if (section === qr) {
-        await expect(main.locator('.qr-toolbar')).toBeVisible()
+        await expect(main.getByRole('region', { name: ar ? 'المحطات' : 'Stations' })).toBeVisible()
         await info.attach(`dawn-qr-${language}`, {
           body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
           contentType: 'image/png',

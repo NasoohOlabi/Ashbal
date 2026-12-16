@@ -445,6 +445,8 @@
     ],
     "benchmark": ["qr-scanner", "attendance-present"],
     "cases": [
+      "qr-camera.spec.ts :: administrators open stations first and release the camera on navigation in en",
+      "qr-camera.spec.ts :: administrators open stations first and release the camera on navigation in ar",
       "qr-camera.spec.ts :: reuses a station link and reviews station activity in en",
       "qr-camera.spec.ts :: reuses a station link and reviews station activity in ar",
       "qr-camera.spec.ts :: approves and rejects individual and bulk station attendance in en",

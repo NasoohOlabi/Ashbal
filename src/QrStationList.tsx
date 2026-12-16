@@ -454,6 +454,9 @@ export function QrStationList({
         </p>
       )}
       {stations === null && <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>}
+      {stations?.length === 0 && !error && (
+        <p>{ar ? 'لا توجد محطات حضور بعد.' : 'No attendance stations yet.'}</p>
+      )}
       {error && (
         <p role="alert">
           {error === 'load'
@@ -465,14 +468,6 @@ export function QrStationList({
               : 'Could not update the station.'}
         </p>
       )}
-      <StationCompetitionChart
-        courseId={courseId}
-        userId={userId}
-        ar={ar}
-        defaultMode="today"
-        refreshKey={refreshTick}
-        framed
-      />
       {active && (
         <ul className="grid min-w-0 gap-2 sm:grid-cols-2">
           {active.map((station) => (
@@ -490,6 +485,19 @@ export function QrStationList({
           ))}
         </ul>
       )}
+      <p className="text-sm">
+        {ar
+          ? 'يمكن لأي مشرف تشغيل هذه المحطات أو إيقافها. تُنسب عمليات المسح إلى المشرف الذي شغّل المحطة.'
+          : 'Any administrator can turn these stations on or off. Scans are attributed to the administrator who turned the station on.'}
+      </p>
+      <StationCompetitionChart
+        courseId={courseId}
+        userId={userId}
+        ar={ar}
+        defaultMode="today"
+        refreshKey={refreshTick}
+        framed
+      />
       {archived && archived.length > 0 && (
         <Collapsible.Root>
           <Collapsible.Trigger className="min-h-11">

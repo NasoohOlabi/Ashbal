@@ -158,6 +158,11 @@ export async function mockSyntheticNotebook(
         return route.fulfill({ json: { flags: [] } })
       case '/api/dawn-attendance':
         return route.fulfill({ json: { attendance: [] } })
+      case '/api/attendance/qr/sessions':
+        if (route.request().method() !== 'GET') return route.fallback()
+        return route.fulfill(
+          role === 'administrator' ? { json: { stations: [] } } : { status: 403 },
+        )
       case '/api/attendance/qr/competition':
         return route.fulfill({
           json: { today: attendanceToday(), yesterday: attendanceToday(), stations: [] },

@@ -452,12 +452,14 @@ async function installSyntheticCamera(page: Page, vibrate: 'record' | 'missing')
 function mockQrSession(page: Page, studentName = 'Omar') {
   const scans: { sequence: number; qr: string }[] = []
   const starts: unknown[] = []
+  const ends: string[] = []
   let outcome: 'saved' | 'already_present' | 'ask_staff' | 'fail' = 'saved'
   let nextSequence = 1
   const expiresAt = '2099-01-01T00:00:00.000Z'
   return {
     scans,
     starts,
+    ends,
     setOutcome(next: typeof outcome) {
       outcome = next
     },
@@ -488,6 +490,7 @@ function mockQrSession(page: Page, studentName = 'Omar') {
           })
         }
         if (pathname === `/api/attendance/qr/sessions/${sessionId}/end`) {
+          ends.push(sessionId)
           return route.fulfill({ json: {} })
         }
         return route.fallback()
@@ -505,12 +508,13 @@ test('handheld QR confirms the historical date before starting a session', async
   await qr.install()
   await page.goto(`/?page=app&tab=attendance&course=${courseId}&date=${date}`)
   await page.getByRole('link', { name: 'QR', exact: true }).click()
-  const start = page.getByRole('button', { name: 'Start scanning', exact: true })
+  const start = page.getByRole('button', { name: 'Scanner', exact: true })
   const dialog = page.getByRole('alertdialog', { name: 'Confirm attendance date' })
   await start.click()
   await expect(dialog.locator('time')).toHaveAttribute('datetime', date)
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(start).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Stations', exact: true })).toBeVisible()
   expect(qr.starts).toHaveLength(0)
 
   await start.click()
@@ -529,10 +533,12 @@ test('handheld QR confirms the historical date before starting a session', async
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
 })
 
-async function startHandheldScan(page: Page, ar = false) {
+async function startHandheldScan(page: Page, administrator = false, ar = false) {
   await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
   await page.getByRole('link', { name: 'QR', exact: true }).click()
-  await page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning' }).click()
+  const scanner = ar ? 'الماسح' : 'Scanner'
+  const start = ar ? 'بدء المسح' : 'Start scanning'
+  await page.getByRole('button', { name: administrator ? scanner : start, exact: true }).click()
   return page.locator('.qr-scanner [role="status"]')
 }
 
@@ -611,12 +617,11 @@ mountedTest(
   { tag: '@offline' },
   async ({ page, context }) => {
     const mounted = mockMountedStations({ interruptFirstScan: true })
-    await mockSyntheticNotebook(page, { role: 'teacher' })
+    await mockSyntheticNotebook(page, { role: 'administrator' })
     await mounted.installStaff(page)
     await installSyntheticCamera(page, 'missing')
     await page.goto(stationAttendancePath)
     await page.getByRole('link', { name: 'QR', exact: true }).click()
-    await page.getByRole('button', { name: 'Set up self-checkout' }).click()
     const stations = page.getByRole('region', { name: 'Stations', exact: true })
     await stations.getByRole('button', { name: 'Add station', exact: true }).click()
     await expect(stations.getByRole('listitem')).toHaveCount(1)
@@ -900,7 +905,7 @@ for (const language of ['en', 'ar']) {
       const mounted = mockMountedStations()
       const firstName = ar ? 'المدخل الرئيسي' : 'Main door'
       const secondName = ar ? 'المدخل الجانبي' : 'Side door'
-      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await mockSyntheticNotebook(page, { role: 'administrator' })
       await mounted.installStaff(page)
       if (testInfo.project.name === 'mobile')
         await page.setViewportSize({ width: 320, height: 720 })
@@ -919,11 +924,6 @@ for (const language of ['en', 'ar']) {
       async function openStations() {
         await page.goto(stationAttendancePath)
         await page.getByRole('link', { name: 'QR', exact: true }).click()
-        await page
-          .getByRole('button', {
-            name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout',
-          })
-          .click()
       }
       await openStations()
       const panel = page.getByRole('region', { name: ar ? 'المحطات' : 'Stations', exact: true })
@@ -1342,7 +1342,7 @@ for (const language of ['en', 'ar']) {
       test.setTimeout(60_000)
       const ar = language === 'ar'
       const mounted = mockMountedStations()
-      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await mockSyntheticNotebook(page, { role: 'administrator' })
       await mounted.installStaff(page)
       if (testInfo.project.name === 'mobile')
         await page.setViewportSize({ width: 320, height: 720 })
@@ -1352,9 +1352,6 @@ for (const language of ['en', 'ar']) {
       )
       await page.goto(stationAttendancePath)
       await page.getByRole('link', { name: 'QR', exact: true }).click()
-      await page
-        .getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' })
-        .click()
       await page
         .getByRole('button', { name: ar ? 'إضافة محطة' : 'Add station', exact: true })
         .click()
@@ -1537,6 +1534,10 @@ for (const { language, theme } of [
     await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
     await page.getByRole('link', { name: 'QR', exact: true }).click()
     await expect(page.locator('.workspace-context')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: ar ? 'المحطات' : 'Stations' })).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' }),
+    ).toHaveCount(0)
     const frontLabel = ar ? 'التبديل إلى الكاميرا الأمامية' : 'Switch to front camera'
     const front = page.getByRole('button', { name: frontLabel, exact: true })
     const rear = page.getByRole('button', {
@@ -1669,6 +1670,113 @@ test('pulses once when a QR scan saves Present', async ({ page }) => {
 
 for (const language of ['en', 'ar']) {
   test(
+    `administrators open stations first and release the camera on navigation in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const ar = language === 'ar'
+      const stationName = ar ? 'محطة المدخل' : 'Entrance station'
+      if (testInfo.project.name === 'mobile')
+        await page.setViewportSize({ width: 320, height: 720 })
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.clock.setFixedTime(stationTime)
+      await mockSyntheticNotebook(page, { role: 'administrator', sessionDate: stationDate })
+      await installSyntheticCamera(page, 'missing')
+      const qr = mockQrSession(page)
+      await qr.install()
+      await page.route('**/api/attendance/qr/sessions?*', (route) =>
+        route.fulfill({
+          json: {
+            stations: [
+              {
+                sessionId: '4d184490-978f-47dd-ac83-07433ec313f0',
+                name: stationName,
+                enabled: true,
+                autoApprove: false,
+                paired: true,
+                expiresAt: stationStatus.expiresAt,
+              },
+            ],
+          },
+        }),
+      )
+
+      await page.goto(stationAttendancePath)
+      const qrTab = page.getByRole('link', { name: 'QR', exact: true })
+      const sessionTab = page.getByRole('button', { name: ar ? 'الجلسة' : 'Session', exact: true })
+      await qrTab.click()
+      await page.locator('body').evaluate((body) => {
+        body.dataset.qrFrame = 'clear'
+      })
+      const stations = page.getByRole('button', {
+        name: ar ? 'محطات الحضور' : 'Attendance stations',
+        exact: true,
+      })
+      const scanner = page.getByRole('button', { name: ar ? 'الماسح' : 'Scanner', exact: true })
+      const row = page.getByRole('listitem', { name: stationName, exact: true })
+      const video = page.locator('.qr-camera video')
+      await expect(stations).toHaveAttribute('aria-current', 'page')
+      await expect(row).toBeVisible()
+      await expect(video).toHaveCount(0)
+      expect(qr.starts).toHaveLength(0)
+      await testInfo.attach(`qr-attendance-stations-${language}`, {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
+
+      async function openCamera() {
+        await scanner.click()
+        await expect(scanner).toHaveAttribute('aria-current', 'page')
+        await expect(row).toHaveCount(0)
+        await expect(
+          page.getByRole('button', { name: ar ? 'بدء المسح' : 'Start scanning', exact: true }),
+        ).toHaveCount(0)
+        await expect(page.getByText('Synthetic rear camera', { exact: true })).toBeVisible()
+        await expect(video).toBeInViewport({ ratio: 0.99 })
+        return video.evaluateHandle((element) => {
+          if (element instanceof HTMLVideoElement && element.srcObject instanceof MediaStream)
+            return element.srcObject.getVideoTracks()[0]
+          throw new Error('Missing synthetic camera track')
+        })
+      }
+
+      const track = await openCamera()
+      expect(await track.evaluate((cameraTrack) => cameraTrack.readyState)).toBe('live')
+      await testInfo.attach(`qr-attendance-scanner-${language}`, {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
+      await stations.click()
+      await expect(stations).toHaveAttribute('aria-current', 'page')
+      await expect(row).toBeVisible()
+      await expect(video).toHaveCount(0)
+      expect(await track.evaluate((cameraTrack) => cameraTrack.readyState)).toBe('ended')
+      await track.dispose()
+      await expect.poll(() => qr.ends).toHaveLength(1)
+
+      const reopenedTrack = await openCamera()
+      await sessionTab.click()
+      await expect(video).toHaveCount(0)
+      expect(await reopenedTrack.evaluate((cameraTrack) => cameraTrack.readyState)).toBe('ended')
+      await reopenedTrack.dispose()
+      await expect.poll(() => qr.ends).toHaveLength(2)
+      await qrTab.click()
+      await expect(stations).toHaveAttribute('aria-current', 'page')
+      await expect(row).toBeVisible()
+      await expect(video).toHaveCount(0)
+      expect(qr.starts).toEqual([
+        { mode: 'handheld', date: stationDate, courseId },
+        { mode: 'handheld', date: stationDate, courseId },
+      ])
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(1)
+    },
+  )
+
+  test(
     `shows the station check and a large student name after saving Present in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
@@ -1687,7 +1795,7 @@ for (const language of ['en', 'ar']) {
       await installSyntheticCamera(page, 'missing')
       const session = mockQrSession(page, studentName)
       await session.install()
-      const status = await startHandheldScan(page, ar)
+      const status = await startHandheldScan(page, true, ar)
       const preview = page.locator('.qr-camera-preview')
       const accepted = preview.locator('.qr-camera-feedback.accepted')
       const confirmation = ar ? 'تم تسجيل الحضور' : 'Present saved'
@@ -1725,7 +1833,7 @@ for (const language of ['en', 'ar']) {
     async ({ page }, testInfo) => {
       const ar = language === 'ar'
       const mounted = mockMountedStations()
-      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await mockSyntheticNotebook(page, { role: 'administrator' })
       await mounted.installStaff(page)
       await page.route('**/api/attendance/qr/competition?*', (route) =>
         route.fulfill({
@@ -1778,9 +1886,6 @@ for (const language of ['en', 'ar']) {
         await page.setViewportSize({ width: 320, height: 720 })
       await page.goto(stationAttendancePath)
       await page.getByRole('link', { name: 'QR', exact: true }).click()
-      await page
-        .getByRole('button', { name: ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout' })
-        .click()
       const chart = page.getByRole('region', {
         name: ar ? 'منافسة المحطات' : 'Station competition',
       })

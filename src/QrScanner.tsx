@@ -4,7 +4,6 @@ import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
 import {
   Check,
-  Monitor,
   Power,
   QrCode,
   RotateCcw,
@@ -20,6 +19,7 @@ import { InstallApp } from './InstallApp'
 import { QrCamera } from './QrCamera'
 import { QrStationList } from './QrStationList'
 import { QrStationProgress } from './QrStationProgress'
+import { WorkspaceSections } from './WorkspaceSections'
 import { accountFetch } from './accountRequest'
 import { isStandalone } from './installPrompt'
 import { attendanceToday } from './queryState'
@@ -88,18 +88,22 @@ function vibrateSavedPresent(outcome: Result['outcome']) {
 }
 export function QrScanner({
   userId,
+  administrator,
   courseId,
   courseName,
   date,
   confirmDate,
 }: {
   userId: string
+  administrator: boolean
   courseId: string
   courseName: string
   date: string
   confirmDate: (action: () => void) => void
 }) {
-  return <Scanner userId={userId} course={{ courseId, courseName, date, confirmDate }} />
+  return (
+    <Scanner userId={userId} course={{ courseId, courseName, date, confirmDate, administrator }} />
+  )
 }
 export function QrStation({ connection }: { connection?: StationConnection }) {
   return <Scanner connection={connection} />
@@ -110,20 +114,17 @@ function ScannerAction({
   label,
   onClick,
   primary,
-  pressed,
 }: {
   icon: LucideIcon
   label: string
   onClick: () => void
   primary?: boolean
-  pressed?: boolean
 }) {
   return (
     <button
       type="button"
       className={`icon-button size-11 shrink-0 ${primary ? 'primary' : ''}`}
       aria-label={label}
-      aria-pressed={pressed}
       title={label}
       onClick={onClick}
     >
@@ -142,6 +143,7 @@ function Scanner({
     courseName: string
     date: string
     confirmDate: (action: () => void) => void
+    administrator: boolean
   }
   userId?: string
   connection?: StationConnection
@@ -150,6 +152,7 @@ function Scanner({
   const ar = language === 'ar'
   const cameraLabel = ar ? 'الكاميرا' : 'Camera'
   const station = !course
+  const administrator = course?.administrator === true
   const [facing, setFacing] = useState<'user' | 'environment'>(station ? 'user' : 'environment')
   const flipCameraLabel =
     facing === 'environment'
@@ -174,7 +177,7 @@ function Scanner({
     return () => document.removeEventListener('visibilitychange', pauseOtherDate)
   }, [handheldDate])
   const [session, setSession] = useState('')
-  const [showStations, setShowStations] = useState(false)
+  const [showStations, setShowStations] = useState(administrator)
   const [code, setCode] = useState(connection?.kind === 'code' ? connection.code : '')
   const [magicCode, setMagicCode] = useState(connection?.kind === 'link' ? connection.code : '')
   const [pairingRequested, setPairingRequested] = useState(Boolean(connection))
@@ -237,11 +240,14 @@ function Scanner({
     return () => window.clearTimeout(timer)
   }, [receipt, station, stationAccepted])
   const openSession = useRef('')
+  const starting = useRef<symbol | null>(null)
   useEffect(() => {
     return () => {
+      starting.current = null
       void audio.current?.close().catch(() => {})
       audio.current = null
       const id = openSession.current
+      openSession.current = ''
       if (userId && id) {
         void request(`/api/attendance/qr/sessions/${id}/end`, {}, userId).catch(() => {})
       }
@@ -326,6 +332,7 @@ function Scanner({
     inFlight.current = true
     try {
       const next = resultSchema.parse(await request(`${endpoint}/scan`, item, userId))
+      if (openSession.current !== session) return
       pending.current = null
       setRetryAvailable(false)
       sequence.current = item.sequence + 1
@@ -336,10 +343,16 @@ function Scanner({
       nextAllowed.current = Date.now() + 1200
       const deadline = nextAllowed.current
       window.setTimeout(() => {
-        if (cardRemoved.current && nextAllowed.current === deadline) setResult(null)
+        if (
+          openSession.current === session &&
+          cardRemoved.current &&
+          nextAllowed.current === deadline
+        )
+          setResult(null)
       }, 1200)
       setMessage('')
     } catch {
+      if (openSession.current !== session) return
       if (!retry) {
         inFlight.current = false
         return send(item, true)
@@ -352,7 +365,7 @@ function Scanner({
           : 'Connection lost. Ask staff or retry.',
       )
     } finally {
-      inFlight.current = false
+      if (openSession.current === session) inFlight.current = false
     }
   }
   const scan = (qr: string) => {
@@ -375,7 +388,11 @@ function Scanner({
     void send(item)
   }
   async function start() {
-    if (!course) return
+    if (!course || starting.current || openSession.current) return
+    const attempt = Symbol()
+    starting.current = attempt
+    setShowStations(false)
+    setMessage('')
     const visibility = handheldVisibility.current
     handheldStartedOn.current = attendanceToday()
     try {
@@ -386,7 +403,12 @@ function Scanner({
           userId,
         ),
       )
-      setShowStations(false)
+      if (starting.current !== attempt) {
+        void request(`/api/attendance/qr/sessions/${next.sessionId}/end`, {}, userId).catch(
+          () => {},
+        )
+        return
+      }
       openSession.current = next.sessionId
       setSession(next.sessionId)
       setInfo({
@@ -399,7 +421,10 @@ function Scanner({
       setActive(visibility === handheldVisibility.current)
       setMessage('')
     } catch {
-      setMessage(ar ? 'تعذر بدء الجلسة.' : 'Could not start session.')
+      if (starting.current === attempt)
+        setMessage(ar ? 'تعذر بدء الجلسة.' : 'Could not start session.')
+    } finally {
+      if (starting.current === attempt) starting.current = null
     }
   }
   async function pair() {
@@ -449,28 +474,45 @@ function Scanner({
     const visibility = handheldVisibility.current
     handheldStartedOn.current = attendanceToday()
     try {
-      showStatus(await getStatus())
+      const next = await getStatus()
+      if (openSession.current !== session) return
+      showStatus(next)
       setResult(null)
       setActive(visibility === handheldVisibility.current)
     } catch {
-      setMessage(ar ? 'تعذر استئناف الجلسة.' : 'Could not resume the session.')
+      if (openSession.current === session)
+        setMessage(ar ? 'تعذر استئناف الجلسة.' : 'Could not resume the session.')
     }
   }
-  async function end() {
+  async function end(leaveScanner = false) {
+    starting.current = null
+    handheldVisibility.current++
     setActive(false)
     if (session) {
-      try {
-        await request(`${endpoint}/end`, {}, userId)
-      } catch {
-        setMessage(ar ? 'تعذر إنهاء المحطة.' : 'Could not end station.')
-        return
+      const closing = request(`${endpoint}/end`, {}, userId)
+      if (leaveScanner) {
+        void closing.catch(() => {})
+      } else {
+        try {
+          await closing
+        } catch {
+          if (openSession.current === session)
+            setMessage(ar ? 'تعذر إنهاء الجلسة.' : 'Could not end session.')
+          return
+        }
+        if (openSession.current !== session) return
       }
     }
     openSession.current = ''
     setSession('')
     setInfo(null)
     setResult(null)
+    setMessage('')
+    setRetryAvailable(false)
+    inFlight.current = false
     pending.current = null
+    nextAllowed.current = 0
+    if (administrator) setShowStations(true)
   }
   const outcome = station ? stationFeedback?.outcome : result?.outcome
   const text =
@@ -742,66 +784,82 @@ function Scanner({
   const context = info ?? course
   return (
     <section className="qr-scanner" dir={ar ? 'rtl' : 'ltr'}>
-      <header className="qr-toolbar">
-        <h1 className="sr-only">{ar ? 'ماسح الحضور' : 'Attendance scanner'}</h1>
+      <header className={`qr-toolbar${administrator ? ' qr-admin-toolbar' : ''}`}>
+        <h1 className="sr-only">{ar ? 'الحضور بالرمز' : 'QR attendance'}</h1>
+        {administrator && (
+          <WorkspaceSections label={ar ? 'صفحات الحضور بالرمز' : 'QR attendance pages'}>
+            <button
+              type="button"
+              aria-current={showStations ? 'page' : undefined}
+              onClick={() => {
+                if (!showStations) void end(true)
+              }}
+            >
+              {ar ? 'محطات الحضور' : 'Attendance stations'}
+            </button>
+            <button
+              type="button"
+              aria-current={showStations ? undefined : 'page'}
+              onClick={() => {
+                if (showStations) course.confirmDate(() => void start())
+              }}
+            >
+              {ar ? 'الماسح' : 'Scanner'}
+            </button>
+          </WorkspaceSections>
+        )}
         {context && (
           <p className="qr-session-context">
             <strong>{context.courseName}</strong> <bdi>{context.date}</bdi>
           </p>
         )}
-        <div className="qr-toolbar-actions">
-          {!session && (
-            <>
+        {!showStations && (
+          <div className="qr-toolbar-actions">
+            {!session && (!administrator || message) && (
               <ScannerAction
                 primary
                 icon={ScanLine}
                 label={ar ? 'بدء المسح' : 'Start scanning'}
                 onClick={() => course?.confirmDate(() => void start())}
               />
-              <ScannerAction
-                icon={Monitor}
-                label={ar ? 'إعداد التسجيل الذاتي' : 'Set up self-checkout'}
-                pressed={showStations}
-                onClick={() => setShowStations((current) => !current)}
-              />
-            </>
-          )}
-          <ScannerAction
-            icon={SwitchCamera}
-            label={flipCameraLabel}
-            onClick={() =>
-              setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
-            }
-          />
-          {session && (
-            <>
-              {active ? (
-                <ScannerAction icon={Square} label={stopLabel} onClick={stop} />
-              ) : (
-                info && (
+            )}
+            <ScannerAction
+              icon={SwitchCamera}
+              label={flipCameraLabel}
+              onClick={() =>
+                setFacing((current) => (current === 'environment' ? 'user' : 'environment'))
+              }
+            />
+            {session && (
+              <>
+                {active ? (
+                  <ScannerAction icon={Square} label={stopLabel} onClick={stop} />
+                ) : (
+                  info && (
+                    <ScannerAction
+                      primary
+                      icon={Video}
+                      label={resumeLabel}
+                      onClick={() => course?.confirmDate(() => void resume())}
+                    />
+                  )
+                )}
+                {retryAvailable && !active && (
                   <ScannerAction
-                    primary
-                    icon={Video}
-                    label={resumeLabel}
-                    onClick={() => course?.confirmDate(() => void resume())}
+                    icon={RotateCcw}
+                    label={retryLabel}
+                    onClick={() => pending.current && void send(pending.current, true)}
                   />
-                )
-              )}
-              {retryAvailable && !active && (
+                )}
                 <ScannerAction
-                  icon={RotateCcw}
-                  label={retryLabel}
-                  onClick={() => pending.current && void send(pending.current, true)}
+                  icon={Power}
+                  label={ar ? 'إنهاء الجلسة' : 'End session'}
+                  onClick={() => void end()}
                 />
-              )}
-              <ScannerAction
-                icon={Power}
-                label={ar ? 'إنهاء الجلسة' : 'End session'}
-                onClick={() => void end()}
-              />
-            </>
-          )}
-        </div>
+              </>
+            )}
+          </div>
+        )}
       </header>
       {showStations && course && userId && (
         <QrStationList
@@ -813,22 +871,26 @@ function Scanner({
         />
       )}
       {camera}
-      <p className="qr-scan-status" role="status" aria-live="polite">
-        {message ||
-          (result && (
-            <>
-              {text}
-              {result.studentName && (
-                <>
-                  {' · '}
-                  <bdi className={result.outcome === 'saved' ? 'qr-scan-student-name' : undefined}>
-                    {result.studentName}
-                  </bdi>
-                </>
-              )}
-            </>
-          ))}
-      </p>
+      {!showStations && (
+        <p className="qr-scan-status" role="status" aria-live="polite">
+          {message ||
+            (result && (
+              <>
+                {text}
+                {result.studentName && (
+                  <>
+                    {' · '}
+                    <bdi
+                      className={result.outcome === 'saved' ? 'qr-scan-student-name' : undefined}
+                    >
+                      {result.studentName}
+                    </bdi>
+                  </>
+                )}
+              </>
+            ))}
+        </p>
+      )}
     </section>
   )
 }

@@ -726,11 +726,15 @@ parity(
         magicCode: z.base64url().length(43),
       })
       const createStation = async () => {
-        const response = await postQr(qrSessions, {
-          courseId: publicCourseId,
-          date: today,
-          mode: 'mounted',
-        })
+        const response = await postQr(
+          qrSessions,
+          {
+            courseId: publicCourseId,
+            date: today,
+            mode: 'mounted',
+          },
+          admin,
+        )
         expect(response.status).toBe(200)
         return stationSchema.parse(await response.json())
       }
@@ -840,7 +844,7 @@ parity(
       await pool.query("UPDATE teachers SET access_mode = 'read_write' WHERE id = $1", [adminId])
       await pool.query("UPDATE teachers SET access_mode = 'read_write' WHERE id = $1", [teacherId])
       const stationList = `${qrSessions}?courseId=${publicCourseId}&date=${today}`
-      const listed = await fetch(stationList, { headers: teacher })
+      const listed = await fetch(stationList, { headers: admin })
       expect(listed.status).toBe(200)
       const stationRows = z.object({ stations: z.array(z.record(z.string(), z.unknown())) })
       expect(stationRows.parse(await listed.json()).stations).toEqual(
@@ -856,9 +860,13 @@ parity(
           ),
         ),
       )
-      const otherList = await fetch(stationList, { headers: admin })
-      expect(await otherList.json()).toEqual({ stations: [] })
-      const updateGate = (action: object, principal: Record<string, string> = teacher) =>
+      const otherList = await fetch(stationList, { headers: teacher })
+      expect(otherList.status).toBe(403)
+      expect(
+        (await postQr(qrSessions, { courseId: publicCourseId, date: today, mode: 'mounted' }))
+          .status,
+      ).toBe(403)
+      const updateGate = (action: object, principal: Record<string, string> = admin) =>
         postQr(`${qrSessions}/${gate.sessionId}/station`, action, principal)
       const gateName = 'الباب الرئيسي'
       const renamed = await updateGate({ action: 'rename', name: gateName })
@@ -890,7 +898,7 @@ parity(
       }
       const { cookie: gateCookie, pairingId: gatePairing } = await connectStation(gate.pairingCode)
       const { cookie: hallCookie, pairingId: hallPairing } = await connectStation(hall.pairingCode)
-      expect((await updateGate(trustOn, admin)).status).toBe(403)
+      expect((await updateGate(trustOn, teacher)).status).toBe(403)
       expect((await updateGate(trustOn, { cookie: gateCookie, origin })).status).toBe(401)
       expect((await updateGate({ action: 'set_auto_approve', autoApprove: 'true' })).status).toBe(
         400,
@@ -950,7 +958,7 @@ parity(
         sequence = 1,
         date = today,
         card = qr,
-        pairingId?: string,
+        pairingId = cookie === gateCookie ? gatePairing : hallPairing,
       ) =>
         fetch(`${stationBase}/scan`, {
           method: 'POST',
@@ -965,13 +973,13 @@ parity(
         pendingCount: z.number().int(),
         through: z.string().nullable(),
       })
-      const readReview = async (stationId: string, principal = teacher) => {
+      const readReview = async (stationId: string, principal = admin) => {
         const response = await fetch(reviewUrl(stationId), { headers: principal })
         expect(response.status).toBe(200)
         expect(response.headers.get('cache-control')).toBe('no-store')
         return reviewPage.parse(await response.json())
       }
-      const decide = async (stationId: string, body: object, principal = teacher) => {
+      const decide = async (stationId: string, body: object, principal = admin) => {
         const response = await postQr(reviewUrl(stationId), body, principal)
         expect(response.status).toBe(200)
         return z
@@ -996,7 +1004,7 @@ parity(
       expect(gateScan.status).toBe(200)
       expect(await gateScan.json()).toEqual({ outcome: 'submitted' })
       expect(await attendanceDates([today])).toEqual([])
-      expect((await fetch(reviewUrl(hall.sessionId), { headers: admin })).status).toBe(403)
+      expect((await fetch(reviewUrl(hall.sessionId), { headers: teacher })).status).toBe(403)
       expect(
         (await fetch(reviewUrl(hall.sessionId), { headers: { cookie: hallCookie } })).status,
       ).toBe(401)
@@ -1013,7 +1021,7 @@ parity(
           await postQr(
             reviewUrl(hall.sessionId),
             { decision: 'approve', target: firstHallRecord },
-            admin,
+            teacher,
           )
         ).status,
       ).toBe(403)
@@ -1127,11 +1135,27 @@ parity(
       expect(gateLink.status).toBe(200)
       expect(gateLink.headers.get('cache-control')).toBe('no-store')
       expect(await gateLink.json()).toMatchObject({ magicCode: gate.magicCode })
-      expect((await updateGate({ action: 'get_link' }, admin)).status).toBe(403)
+      expect((await updateGate({ action: 'get_link' }, teacher)).status).toBe(403)
       const trustGate = await updateGate(trustOn)
       expect(trustGate.status).toBe(200)
       expect(await trustGate.json()).toMatchObject({ enabled: true, autoApprove: true })
-      const pausedGate = await updateGate({ action: 'set_enabled', enabled: false })
+      // A second administrator can pause a running station without becoming its operator.
+      await pool.query("UPDATE app_accounts SET role='administrator' WHERE auth_user_id=$1", [
+        users[0],
+      ])
+      const nextSignIn = await signIn('+12025550181', users[0], rust.origin)
+      expect(
+        (await updateGate({ action: 'set_enabled', enabled: true, date: today }, nextSignIn))
+          .status,
+      ).toBe(200)
+      const operator = async () =>
+        (
+          await pool.query('SELECT activated_by FROM qr_scan_sessions WHERE id=$1', [
+            gate.sessionId,
+          ])
+        ).rows[0].activated_by
+      expect(await operator()).toBe(users[1])
+      const pausedGate = await updateGate({ action: 'set_enabled', enabled: false }, nextSignIn)
       expect(pausedGate.status).toBe(200)
       expect(await pausedGate.json()).toMatchObject({ enabled: false, autoApprove: true })
 
@@ -1141,7 +1165,7 @@ parity(
         "UPDATE qr_scan_sessions SET session_date=$2::text::date,expires_at=clock_timestamp()-interval '2 days' WHERE id=$1",
         [gate.sessionId, previousDate],
       )
-      const nextSignIn = await signIn('+12025550181', users[0], rust.origin)
+
       const inactiveList = await fetch(stationList, { headers: nextSignIn })
       expect(await inactiveList.json()).toMatchObject({
         stations: expect.arrayContaining([
@@ -1185,17 +1209,30 @@ parity(
       expect(
         (await scanStation(secondLinkCookie, 2, previousDate, qr, secondLinkPairing)).status,
       ).toBe(409)
-      expect(await (await linkStatus(secondLinkCookie)).json()).toMatchObject({
+      expect(await operator()).toBe(users[0])
+      expect((await scanStation(secondLinkCookie, 2, today, qr, secondLinkPairing)).status).toBe(
+        409,
+      )
+      const afterHandoff = await (await linkStatus(secondLinkCookie)).json()
+      const currentPairing = pairing.parse(afterHandoff).pairingId
+      expect(currentPairing).not.toBe(secondLinkPairing)
+      expect(afterHandoff).toMatchObject({
         enabled: true,
-        pairingId: secondLinkPairing,
+        pairingId: currentPairing,
         nextSequence: 2,
       })
       for (const _ of [1, 2]) {
-        const scan = await scanStation(secondLinkCookie, 2, today, qr, secondLinkPairing)
+        const scan = await scanStation(secondLinkCookie, 2, today, qr, currentPairing)
         expect(scan.status).toBe(200)
         expect(await scan.json()).toEqual({ outcome: 'already_present' })
       }
-      const unknownCard = await scanStation(secondLinkCookie, 3, today, 'unknown-card')
+      const unknownCard = await scanStation(
+        secondLinkCookie,
+        3,
+        today,
+        'unknown-card',
+        currentPairing,
+      )
       expect(await unknownCard.json()).toEqual({ outcome: 'ask_staff' })
 
       const rotated = await updateGate({ action: 'rotate_link' }, nextSignIn)
@@ -1222,7 +1259,7 @@ parity(
       expect(archived).not.toHaveProperty('magicCode')
 
       const activityUrl = `${qrSessions}/${gate.sessionId}/activity`
-      expect((await fetch(activityUrl, { headers: admin })).status).toBe(403)
+      expect((await fetch(activityUrl, { headers: admin })).status).toBe(200)
       expect((await fetch(activityUrl, { headers: { cookie: replacementCookie } })).status).toBe(
         401,
       )
@@ -1243,6 +1280,14 @@ parity(
         nextBefore: z.string().nullable(),
       })
       const { entries } = activity.parse(await activityResponse.json())
+      const attribution = await pool.query(
+        "SELECT kind,scanned_by FROM qr_station_activity WHERE station_id=$1 AND kind IN ('pending','already_present') ORDER BY sequence",
+        [gate.sessionId],
+      )
+      expect(attribution.rows).toEqual([
+        { kind: 'pending', scanned_by: users[1] },
+        { kind: 'already_present', scanned_by: users[0] },
+      ])
       expect(entries[0]).toMatchObject({ kind: 'deleted', date: today })
       expect(entries).toEqual(
         expect.arrayContaining([
@@ -1461,6 +1506,8 @@ parity(
       expect(await readHallScan(8)).toEqual({ outcome: 'submitted' })
       expect(await attendanceDates([today])).toEqual([])
 
+      await pool.query("UPDATE app_accounts SET role='teacher' WHERE auth_user_id=$1", [users[0]])
+      expect((await fetch(stationList, { headers: nextSignIn })).status).toBe(403)
       const peerId = nameChecks[6]
       await pool.query(
         "UPDATE students SET active = true, first_name = 'Synthetic', last_name = 'learner' WHERE id = $1",

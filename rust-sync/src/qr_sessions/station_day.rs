@@ -43,6 +43,20 @@ async fn login(tx: &Transaction<'_>) -> (String, String) {
         .await
         .unwrap()
         .get(0);
+    tx.execute(
+        "INSERT INTO teachers (id,auth_user_id,name,access_mode)
+         VALUES ($1::text::uuid,$1,'Station test administrator','read_write')",
+        &[&owner],
+    )
+    .await
+    .unwrap();
+    tx.execute(
+        "INSERT INTO app_accounts (auth_user_id,role,teacher_id)
+         VALUES ($1,'administrator',$1::text::uuid)",
+        &[&owner],
+    )
+    .await
+    .unwrap();
     (owner, auth_id)
 }
 
@@ -81,17 +95,22 @@ async fn activate(
     auth_id: &str,
     date: &str,
     grant: Option<&str>,
+    activator: &str,
     now: &str,
 ) -> u64 {
-    tx.execute(&at(ENABLE_STATION, now), &[&id, &auth_id, &date, &grant])
-        .await
-        .unwrap()
+    tx.execute(
+        &at(ENABLE_STATION, now),
+        &[&id, &auth_id, &date, &grant, &activator],
+    )
+    .await
+    .unwrap()
 }
 
 async fn window(tx: &Transaction<'_>, id: &str, now: &str) -> Row {
     let sql = format!(
-        "SELECT {STATION_PROJECTION}, {SESSION_PROJECTION}, ({ACTIVE_WINDOW} AND {PARENT_ALIVE}) AS active_window
-         FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id WHERE q.id=$1::text::uuid"
+        "SELECT {STATION_PROJECTION}, {SESSION_PROJECTION}, ({}) AS active_window
+         FROM qr_scan_sessions q JOIN courses c ON c.id=q.course_id WHERE q.id=$1::text::uuid",
+        live_window()
     );
     tx.query_one(&at(&sql, now), &[&id]).await.unwrap()
 }
@@ -164,20 +183,23 @@ async fn session_insert_keeps_mounted_stations_until_midnight_or_earlier_expiry(
 }
 
 #[tokio::test]
-async fn station_activation_requires_owner_and_current_open_day() {
+async fn station_activation_can_use_a_new_admin_on_the_current_open_day() {
     let Some(pool) = test_pool() else {
         return;
     };
     let mut db = pool.get().await.unwrap();
     let tx = db.transaction().await.unwrap();
     let (owner, auth_id) = login(&tx).await;
-    let (_, other_auth_id) = login(&tx).await;
+    let (other, other_auth_id) = login(&tx).await;
     course(&tx, &owner).await;
     let id = create(&tx, &owner, &auth_id, DATE, "mounted", Some(GRANT_EXPIRY))
         .await
         .unwrap();
 
-    assert_eq!(activate(&tx, &id, &auth_id, DATE, None, MORNING).await, 1);
+    assert_eq!(
+        activate(&tx, &id, &auth_id, DATE, None, &owner, MORNING).await,
+        1
+    );
     assert_window(window(&tx, &id, MORNING).await, GRANT_EXPIRY, true);
     assert_window(window(&tx, &id, GRANT_EXPIRY).await, GRANT_EXPIRY, false);
 
@@ -189,24 +211,54 @@ async fn station_activation_requires_owner_and_current_open_day() {
     .unwrap();
     assert_window(window(&tx, &id, MORNING).await, GRANT_EXPIRY, false);
     assert_eq!(
-        activate(&tx, &id, &other_auth_id, DATE, None, MORNING).await,
+        activate(&tx, &id, &other_auth_id, DATE, None, &owner, MORNING).await,
         0
     );
-    assert_eq!(activate(&tx, &id, &auth_id, DATE, None, MIDNIGHT).await, 0);
-    assert_eq!(activate(&tx, &id, &auth_id, DATE, None, MORNING).await, 1);
+    assert_eq!(
+        activate(&tx, &id, &auth_id, DATE, None, &owner, MIDNIGHT).await,
+        0
+    );
+    assert_eq!(
+        activate(&tx, &id, &auth_id, DATE, None, &owner, MORNING).await,
+        1
+    );
     assert_window(window(&tx, &id, MORNING).await, MIDNIGHT, true);
     assert_window(window(&tx, &id, MIDNIGHT).await, MIDNIGHT, false);
 
     assert_eq!(
-        activate(&tx, &id, &auth_id, DATE, Some(GRANT_EXPIRY), MORNING).await,
+        activate(
+            &tx,
+            &id,
+            &auth_id,
+            DATE,
+            Some(GRANT_EXPIRY),
+            &owner,
+            MORNING
+        )
+        .await,
         1
     );
     assert_window(window(&tx, &id, GRANT_EXPIRY).await, GRANT_EXPIRY, false);
+    tx.execute(
+        r#"UPDATE neon_auth.session SET "expiresAt"=$2::text::timestamptz WHERE id=$1::text::uuid"#,
+        &[&auth_id, &AUTH_EXPIRY],
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        activate(&tx, &id, &auth_id, DATE, None, GRANT_EXPIRY).await,
+        activate(&tx, &id, &auth_id, DATE, None, &owner, GRANT_EXPIRY).await,
+        0
+    );
+    assert_eq!(
+        activate(&tx, &id, &other_auth_id, DATE, None, &other, GRANT_EXPIRY).await,
         1
     );
-    assert_window(window(&tx, &id, GRANT_EXPIRY).await, MIDNIGHT, true);
+    let active = window(&tx, &id, GRANT_EXPIRY).await;
+    assert_eq!(active.get::<_, &str>("owner_id"), owner);
+    assert_eq!(active.get::<_, &str>("activator"), other);
+    assert_eq!(active.get::<_, &str>("auth_session_id"), other_auth_id);
+    assert!(active.get::<_, Option<&str>>("activation_id").is_some());
+    assert_window(active, MIDNIGHT, true);
 
     tx.execute(
         "UPDATE courses SET open=false WHERE id=$1::text::uuid",
@@ -215,7 +267,7 @@ async fn station_activation_requires_owner_and_current_open_day() {
     .await
     .unwrap();
     assert_eq!(
-        activate(&tx, &id, &auth_id, DATE, None, GRANT_EXPIRY).await,
+        activate(&tx, &id, &other_auth_id, DATE, None, &other, GRANT_EXPIRY).await,
         0
     );
     assert_window(window(&tx, &id, GRANT_EXPIRY).await, MIDNIGHT, false);
@@ -249,20 +301,6 @@ async fn both_station_pairing_methods_issue_a_durable_cookie() {
     let tx = db.transaction().await.unwrap();
     let (owner, auth_id) = login(&tx).await;
     course(&tx, &owner).await;
-    tx.execute(
-        "INSERT INTO teachers (id,auth_user_id,name,access_mode)
-         VALUES ($1::text::uuid,$1,'Station test owner','read_write')",
-        &[&owner],
-    )
-    .await
-    .unwrap();
-    tx.execute(
-        "INSERT INTO app_accounts (auth_user_id,role,teacher_id)
-         VALUES ($1,'teacher',$1::text::uuid)",
-        &[&owner],
-    )
-    .await
-    .unwrap();
     let code = pairing_code().unwrap();
     let hash = oauth::hash(code.as_bytes());
     let id: String = tx
@@ -284,11 +322,19 @@ async fn both_station_pairing_methods_issue_a_durable_cookie() {
 
     let (short_status, short_cookie) = redeem_pairing(&state, &tx, &code, None).await.unwrap();
     let short_digest = paired_cookie_digest(short_cookie);
-    assert_eq!(short_status["pairingId"], pairing_id(&short_digest));
+    assert_eq!(short_status["pairingId"], pairing_id(&short_digest, None));
     let short_key = Credential::Station {
-        digest: short_digest,
+        digest: short_digest.clone(),
     };
-    let (row, _, _) = authorize(&tx, &short_key, Access::Scan).await.unwrap();
+    let scan = Scan {
+        sequence: 1,
+        qr: "synthetic-card".into(),
+        date: short_status["date"].as_str().map(str::to_owned),
+        pairing_id: short_status["pairingId"].as_str().map(str::to_owned),
+    };
+    let (row, _) = authorize_station_scan(&tx, &short_key, &short_digest, &scan)
+        .await
+        .unwrap();
     assert!(enabled(&row));
     assert_eq!(
         redeem_pairing(&state, &tx, &code, None).await,
@@ -297,14 +343,72 @@ async fn both_station_pairing_methods_issue_a_durable_cookie() {
 
     let (link_status, link_cookie) = redeem_pairing(&state, &tx, &link, None).await.unwrap();
     let link_digest = paired_cookie_digest(link_cookie);
-    assert_eq!(link_status["pairingId"], pairing_id(&link_digest));
+    assert_eq!(link_status["pairingId"], pairing_id(&link_digest, None));
     assert_eq!(
         short_key.lookup(&tx, false).await.err(),
         Some(StatusCode::GONE)
     );
     assert_eq!(
         redeem_pairing(&state, &tx, &link, Some(&link_digest)).await,
-        Ok((link_status, None))
+        Ok((link_status.clone(), None))
+    );
+
+    let (other, other_auth) = login(&tx).await;
+    let other_key = Credential::Staff {
+        id: id.clone(),
+        owner: other.clone(),
+        token: other.clone(),
+    };
+    assert!(
+        authorize_staff(&tx, &other_key, Access::Review)
+            .await
+            .is_ok()
+    );
+    let date = link_status["date"].as_str().unwrap();
+    tx.execute(
+        "UPDATE qr_scan_sessions SET enabled=false WHERE id=$1::text::uuid",
+        &[&id],
+    )
+    .await
+    .unwrap();
+    enable_station(&tx, &id, &other_auth, date, None, &other)
+        .await
+        .unwrap();
+
+    let link_key = Credential::Station {
+        digest: link_digest.clone(),
+    };
+    let mut scan = Scan {
+        pairing_id: link_status["pairingId"].as_str().map(str::to_owned),
+        ..scan
+    };
+    assert_eq!(
+        authorize_station_scan(&tx, &link_key, &link_digest, &scan)
+            .await
+            .err(),
+        Some(StatusCode::CONFLICT)
+    );
+    let row = link_key.lookup(&tx, false).await.unwrap();
+    scan.pairing_id = Some(pairing_id(&link_digest, row.get("activation_id")));
+    let (_, grant) = authorize_station_scan(&tx, &link_key, &link_digest, &scan)
+        .await
+        .unwrap();
+    assert_eq!(grant.id(), other);
+    tx.execute(
+        "UPDATE app_accounts SET role='teacher' WHERE auth_user_id=$1",
+        &[&other],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        authorize_station_scan(&tx, &link_key, &link_digest, &scan)
+            .await
+            .err(),
+        Some(StatusCode::LOCKED)
+    );
+    assert_eq!(
+        authorize_staff(&tx, &other_key, Access::Review).await.err(),
+        Some(StatusCode::FORBIDDEN)
     );
 
     tx.rollback().await.unwrap();
