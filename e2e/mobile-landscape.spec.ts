@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { z } from 'zod'
 import { makeEvent } from '../shared/ledger'
+import { verifyDawnArches } from './dawnArchJourney'
 import { verifyAttendanceDateGuard } from './attendanceDateJourney'
 import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { verifyPageEntry, verifySurahEntry } from './pageEntryJourney'
@@ -588,6 +589,7 @@ for (const language of ['en', 'ar'] as const) {
         true,
       )
       await capture(page, testInfo, `dawn-milestones-${language}`)
+      await verifyDawnArches(page, testInfo, language)
     },
   )
 

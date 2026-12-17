@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { disconnect, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
+import { verifyDawnArches } from './dawnArchJourney'
 
 const dates = Array.from(
   { length: 10 },
@@ -98,6 +99,7 @@ test('Dawn honor roll switches periods, remembers a selection and exports the se
   await expect(scores).toHaveText(['10/10', '9/10', '8/10'])
   await expect(page).not.toHaveURL(/dawnPeriod/)
   await expect(poster(page, 10).getByRole('listitem')).toHaveCount(40)
+  for (const language of ['en', 'ar']) await verifyDawnArches(page, testInfo, language)
 })
 
 test('admin downloads the combined milestone PNGs and sign out keeps the names visible', async ({

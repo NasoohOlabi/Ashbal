@@ -8,7 +8,15 @@ const watermarks = {
   gate: 'M102 126l41-15V63l-41 23m156 40-41-15V63l41 23M114 122V85m11 33V79m10 35V74m111 48V85m-11 33V79m-10 35V74',
 }
 
-function WeakLanternLight({ paused, haloFill }: { paused: boolean; haloFill: string }) {
+function WeakLanternLight({
+  paused,
+  haloFill,
+  haloRadius,
+}: {
+  paused: boolean
+  haloFill: string
+  haloRadius: number
+}) {
   const light = useRef<SVGGElement>(null)
 
   useEffect(() => {
@@ -52,7 +60,7 @@ function WeakLanternLight({ paused, haloFill }: { paused: boolean; haloFill: str
 
   return (
     <g className="lantern-light" ref={light}>
-      <circle cy="24" r="20" fill={haloFill} opacity="0.62" />
+      <circle cy="24" r={haloRadius} fill={haloFill} opacity="0.62" />
       <LanternGlass fill="#ffe1a0" core="#fffbea" />
     </g>
   )
@@ -84,12 +92,16 @@ export function LanternArc({
 }) {
   const id = useId()
   const missed = total - litCount
-  // Keep the decorative arc readable for long seasons. The card still shows the exact score.
-  const lampCount = Math.min(total, 30)
-  const lampScale = Math.min(1, 10 / lampCount)
+  const archCount = Math.ceil(total / 14)
+  const layered = archCount > 1
+  const archGap = 55
+  const artworkHeight = layered ? 96 + (archCount - 1) * archGap : 148
+  const archRise = layered ? 20 : (38 * 148) / 128
+  const haloRadius = layered ? 18 : 34
+  const lampHalfWidth = layered ? 19 : 36
 
   return (
-    <svg className="dawn-lantern-arc" aria-hidden="true" focusable="false">
+    <svg className="dawn-lantern-arc" height={artworkHeight} aria-hidden="true" focusable="false">
       <defs>
         <radialGradient id={`${id}-halo`}>
           <stop offset="0" stopColor="#ffce66" stopOpacity="0.45" />
@@ -113,44 +125,83 @@ export function LanternArc({
           />
         </g>
       </defs>
-      <svg width="100%" height="100%" viewBox="0 0 360 128">
+      <svg y={artworkHeight - 148} width="100%" height="148" viewBox="0 0 360 128">
         <g className="lantern-watermark" fill="none" strokeWidth="1.15" strokeLinejoin="round">
           <path d="M102 126V88c0-23 27-48 78-72 51 24 78 49 78 72v38M91 126h178" />
           <path d={watermarks[tier]} />
         </g>
       </svg>
-      <svg width="100%" height="100%" viewBox="0 0 360 128" preserveAspectRatio="none">
-        <path
-          className="lantern-guide"
-          d="M30 74.5Q180-1.5 330 74.5"
-          fill="none"
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
-      {Array.from({ length: lampCount }, (_, index) => {
-        const progress = lampCount === 1 ? 0.5 : index / (lampCount - 1)
-        const x = ((330 - 300 * progress) / 360) * 100
-        const y = ((34 + 38 * (2 * progress - 1) ** 2) / 128) * 100
-        const off = (missed > 0 && index === lampCount - 1) || (missed === 2 && index === 0)
+      {Array.from({ length: archCount }, (_, archIndex) => {
+        const start = Math.round((total * archIndex) / archCount)
+        const end = Math.round((total * (archIndex + 1)) / archCount)
+        const lampCount = end - start
+        const archInset = layered ? 30 + 18 * (1 - archIndex / (archCount - 1)) : 30
+        const archTop = layered ? 13 + archIndex * archGap : (34 * 148) / 128
+        const archWidth = 360 - 2 * archInset
+        const lampScale = layered ? 0.75 : Math.min(1, 10 / lampCount)
+        // Fit the painted area at the ends. On short arches only the soft halos can blend.
+        const spacing = lampCount === 1 ? 360 : archWidth / (lampCount - 1)
+        const edge = lampCount === 1 ? 180 : archInset
+        const spacingWidth = layered ? spacing : (spacing * lampHalfWidth) / 12
+        const lampWidth = Math.min(2 * edge, 0.94 * spacingWidth)
+        const guideCenter = archTop - archRise + 1.5
+        const guideEnd = archTop + archRise + 1.5
         return (
-          <g
-            key={index}
-            data-dawn-lamp={off ? 'off' : 'lit'}
-            style={{
-              transform: `translate(${x.toFixed(2)}%, ${y.toFixed(2)}%) scale(${lampScale})`,
-            }}
-          >
-            {off ? (
-              <WeakLanternLight paused={paused} haloFill={`url(#${id}-halo)`} />
-            ) : (
-              <g className="lantern-glow" style={{ animationDelay: `${-0.39 * index}s` }}>
-                <circle className="lantern-halo" cy="24" r="34" fill={`url(#${id}-halo)`} />
-                <g className="lantern-light">
-                  <LanternGlass fill={`url(#${id}-glass)`} core="#fff8cf" />
-                </g>
-              </g>
-            )}
-            <use className="lantern-frame" href={`#${id}-frame`} />
+          <g key={archIndex}>
+            <svg
+              width="100%"
+              height={artworkHeight}
+              viewBox={`0 0 360 ${artworkHeight}`}
+              preserveAspectRatio="none"
+            >
+              <path
+                className="lantern-guide"
+                d={`M${archInset} ${guideEnd}Q180 ${guideCenter} ${360 - archInset} ${guideEnd}`}
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+            {Array.from({ length: lampCount }, (_, lampIndex) => {
+              const index = start + lampIndex
+              const progress = lampCount === 1 ? 0.5 : lampIndex / (lampCount - 1)
+              const x = 360 - archInset - archWidth * progress
+              const y = archTop + archRise * (2 * progress - 1) ** 2
+              const off = index < Math.floor(missed / 2) || index >= total - Math.ceil(missed / 2)
+              return (
+                <svg
+                  key={index}
+                  data-dawn-lamp={off ? 'off' : 'lit'}
+                  x={`${((x - lampWidth / 2) / 360) * 100}%`}
+                  y={y}
+                  width={`${(lampWidth / 360) * 100}%`}
+                  height={44 * lampScale}
+                  viewBox={`${-lampHalfWidth} 0 ${2 * lampHalfWidth} 44`}
+                  preserveAspectRatio="xMidYMin meet"
+                  overflow="visible"
+                >
+                  {off ? (
+                    <WeakLanternLight
+                      paused={paused}
+                      haloFill={`url(#${id}-halo)`}
+                      haloRadius={Math.min(20, haloRadius)}
+                    />
+                  ) : (
+                    <g className="lantern-glow" style={{ animationDelay: `${-0.39 * index}s` }}>
+                      <circle
+                        className="lantern-halo"
+                        cy="24"
+                        r={haloRadius}
+                        fill={`url(#${id}-halo)`}
+                      />
+                      <g className="lantern-light">
+                        <LanternGlass fill={`url(#${id}-glass)`} core="#fff8cf" />
+                      </g>
+                    </g>
+                  )}
+                  <use className="lantern-frame" href={`#${id}-frame`} />
+                </svg>
+              )
+            })}
           </g>
         )
       })}

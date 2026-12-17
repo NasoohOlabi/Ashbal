@@ -175,9 +175,12 @@
   --dawn-name-ink: #1b312c;
 }
 .dawn-poster-heading {
+  --dawn-heading-inset: clamp(1rem, 2.4vw, 1.375rem);
   position: relative;
   isolation: isolate;
-  padding: 0.875rem clamp(1rem, 2.4vw, 1.375rem) 8.5rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.875rem var(--dawn-heading-inset) 0;
   min-block-size: 260px;
   background: linear-gradient(180deg, var(--dawn-sky-start) 0%, var(--dawn-sky-end) 100%);
   color: #fffaf0;
@@ -238,12 +241,13 @@
   background: var(--dawn-sky-start);
 }
 .dawn-lantern-arc {
-  position: absolute;
+  position: relative;
   z-index: -1;
-  inset: auto 0 0;
   display: block;
-  inline-size: 100%;
-  block-size: 148px;
+  flex: none;
+  inline-size: calc(100% + 2 * var(--dawn-heading-inset));
+  margin-block-start: auto;
+  margin-inline: calc(-1 * var(--dawn-heading-inset));
   pointer-events: none;
 }
 .lantern-watermark {
@@ -253,9 +257,6 @@
   stroke: var(--dawn-watermark);
   stroke-dasharray: 1.5 3.5;
   stroke-linecap: round;
-}
-.dawn-lantern-arc [data-dawn-lamp] {
-  transform-box: view-box;
 }
 .lantern-frame {
   color: #e8c56b;
