@@ -4775,8 +4775,32 @@ Bun 1.4.5 verification passed. Disposable PostgreSQL 17 in Docker passed 100 Rus
 
 Physical cameras and live account handoff remain untested. Apply migration 052 before deploying and verify the merged commit on Railway.
 
+## 2026-12-17 06:51 Asia/Damascus - Prepare a local P2P rollback
+
+The owner requested a rollback, then preferred a fix if supported by telemetry. Keep this commit local as a fallback. Remove WebRTC discovery and sharing, the sample hotspot page, diagnostics and the hotspot benchmark. Preserve server notebook deltas, all-day station pairing, shared administrator controls and scan attribution. Clear only obsolete device keys, preview copies and their grant markers at launch. No schema or event changes.
+
+Bun 1.4.5 verify and verify:release passed with 219 unit tests, 602 browser cases, 171 offline cases and 20, 10 and 5 skips respectively. All 271 browser titles mapped. All 85 Rust web tests passed against migrated disposable PostgreSQL 17 in Docker after removing the obsolete test state field. The local Rust server returned 404 for all four retired POST routes, 200 for health and 401 for unauthenticated station status. Ten focused Halaqa cases passed including the offline upgrade with two unsent scans. Bilingual synthetic evidence is in .artifacts/verification/rollback-p2p-1217. No physical camera test or deployment.
+
+## 2026-12-17 07:46 Asia/Damascus - Choose server delivery and fix first-use offline scanning
+
+The owner prioritized uninterrupted attendance and required strong evidence before shipping another P2P attempt. All ten reported station attempts failed before a channel opened. A separate local experiment recovered an established connection after brief loss but still failed with traffic blocked during setup. Gemini Neon identified several plausible causes. Neither the hotspot policy nor the cause of the phone's Wi-Fi prompts was established. Promote the rollback above and leave the experiment local. Already-open clients may run older code until an update takes effect.
+
+Three fresh, isolated Chromium stations all failed to load the QR decoder if disconnected after pairing and before camera start. Import the decoder with the scanner and exercise the cold first page separately from the administrator. The repeat saved six offline scans across reloads, survived a 503 and a dropped response, and produced six review entries with no WebRTC or peer requests. No physical phone or production attendance was used.
+
+Bun 1.4.5 verify:release passed including verify, 219 unit tests, 602 browser cases, 171 offline cases and 271 mapped titles with 20, 10 and 5 skips. All 30 focused checks passed under .artifacts/verification/fresh-stations-1217. The production image against disposable PostgreSQL 17 passed all seven four-station checks with 480 synthetic students. All 40 scans reached review, with zero timing misses and exactly 37 Present events for 37 distinct cards after concurrent approvals. See .artifacts/performance/safeqr1217-qr-stations.json. An additional manual attendance benchmark found intermittent offline status and separate online-only enrollment expectations. Investigate these independently.
+
 ### 2026-12-17 07:51 Asia/Damascus - Prepare web origin retirement
 
 The owner requested a three-day transition to youth.masjid-albouti.net. Point both PWA related application IDs, public links and integration instructions there. Add coverage for the station ID. On Railway, redirect the old custom homepage while retaining the two existing homepage redirects and sync endpoints. Move Telegram's web origin and configure the public Mini App bot ID on ashbal. Keep the worker callback unchanged.
 
 Bun 1.4.5 verification and four desktop/mobile PWA cases passed. All three live redirects preserved a test query. Canonical health, anonymous session, OAuth and MCP metadata and worker health passed. Old auth traffic continues. External grants may need reconnection. Physical installs, signed-in Telegram and external client flows remain unverified. No domains or services removed.
+
+## 2026-12-17 08:19 Asia/Damascus - Keep offline attendance available when a pre-disconnect read arrives late
+
+The owner asked for additional safeguards against blocking normal attendance. The first manual Docker run passed seven of twelve checks. Present and clear persisted and synced, but an older response hid Offline and triggered failed uploads. In a traced repeat on a synthetic phone, the notebook request began at 199 ms, the device disconnected at 210 ms and the old success arrived at 237 ms. Both desktop and mobile reproduced the false recovery in an automated delayed-response test.
+
+Invalidate earlier notebook reads on disconnect, stop the background full read and let a new read run without waiting. Preserve authorization failures, local queues and the ability to recover when the browser's online flag is stale. No new UI or changes to attendance semantics. Both regression cases and all 14 focused checks passed under .artifacts/verification/offline-late-read-1217.
+
+The final production image passed all nine Present, Excused and clear scenarios twice with fresh databases. The four-station run again delivered 40 of 40 submissions and 37 of 37 distinct marks without timing misses. The existing extra benchmark for adding a new student assumes offline enrollment and still conflicts with the online-only workflow. A separate disposable check verified that enrollment is unavailable offline, preserves a stalled draft and saves after reconnect with Present visible after reload. See the safeqr1217final, safemarks1217fixed, safemarks1217repeat and safeenroll1217 reports in .artifacts/performance. Retain the earlier synthetic failure reports for diagnosis.
+
+Bun 1.4.5 verify:release passed again with 219 unit, 602 browser and 171 offline cases, 20, 10 and 5 skips, and history and dependency checks. Real hotspot prompts, physical cameras and live attendance remain unverified.

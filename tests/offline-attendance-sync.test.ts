@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest-runner'
 import { makeEvent } from '../shared/ledger'
-import { metricsHeader, resetMetrics } from '../src/peers/metrics'
 import {
   offlineAttendanceRecordSchema,
   offlineAttendanceSyncSchema,
@@ -59,7 +58,6 @@ function postedBatches() {
 }
 
 beforeEach(() => {
-  resetMetrics()
   vi.resetAllMocks()
   vi.stubGlobal('navigator', {
     locks: { request: async (_name: string, run: () => Promise<unknown>) => run() },
@@ -102,7 +100,6 @@ test('batches independent marks and preserves predecessor versions for subsequen
   const outcomes = await syncOfflineAttendance(userId)
 
   const batches = postedBatches()
-  expect(JSON.parse(metricsHeader(30_000)['x-ashbal-metrics']).cloudWrites).toBe(2)
   expect(batches.map(({ records }) => records.map(({ event }) => event.id))).toEqual([
     [first.event.id, independent.event.id, cleared.event.id],
     [next.event.id, independentNext.event.id, clearedNext.event.id],
@@ -213,7 +210,6 @@ test.each([
   vi.mocked(request).mockResolvedValueOnce({ outcomes: arrange(saved(first), saved(second)) })
 
   await expect(syncOfflineAttendance(userId)).rejects.toThrow('did not match the queued records')
-  expect(metricsHeader(30_000)).toEqual({})
 
   expect(recordAttendanceOutcome).not.toHaveBeenCalled()
 })

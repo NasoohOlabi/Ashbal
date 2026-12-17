@@ -146,7 +146,7 @@ impl RateLimit {
         None
     }
 }
-pub(crate) fn client_ip(headers: &HeaderMap) -> Option<String> {
+fn client_ip(headers: &HeaderMap) -> Option<String> {
     // Without configured trusted proxies Better Auth rejects multi-hop headers.
     let mut ip = None;
     for value in headers.get_all("x-forwarded-for") {

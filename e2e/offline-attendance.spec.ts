@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Route } from '@playwright/test'
 import {
   offlineAttendanceRecordSchema,
   offlineAttendanceSyncSchema,
@@ -273,9 +273,23 @@ test(
       await page.keyboard.press('Escape')
     })
 
-    networkAvailable = false
-    await context.setOffline(true)
-    await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+    await test.step('a notebook read started before disconnect cannot restore online status', async () => {
+      const lateRead = Promise.withResolvers<Route>()
+      await page.route('**/api/notebook*', (route) => lateRead.resolve(route), { times: 1 })
+      await page.goto(courseUrl)
+      const route = await lateRead.promise
+      await expect(onlineHeading).toBeVisible()
+      networkAvailable = false
+      await context.setOffline(true)
+      await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+      const reply = page.waitForResponse('**/api/notebook*')
+      await route.fulfill({ json: { ...snapshot, events: [] } })
+      await (await reply).finished()
+      const row = page.getByRole('group', { name: `Attendance for ${names[0]}` })
+      await row.getByRole('button', { name: /present/i }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+      await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+    })
     const offlinePage = await context.newPage()
     await offlinePage.addInitScript(() => {
       const actual = Date.now

@@ -386,6 +386,7 @@ export function useLedger(
         const accepted = await accept(snapshot, session, cacheKey, view.key)
         if (
           accepted &&
+          epoch === readEpoch.current &&
           snapshot.focus &&
           rapid &&
           !(view.value?.kind === 'history' && view.value.before) &&
@@ -429,6 +430,8 @@ export function useLedger(
           setServerLoaded(false)
           setOfflinePrepared(false)
           setReadError(errorText(cause))
+        } else if (epoch !== readEpoch.current) {
+          return false
         } else if (!(cause instanceof InvalidNotebookSnapshotError)) {
           connected.current = false
           offlineRef.current = true
@@ -590,10 +593,15 @@ export function useLedger(
     if (offlineRef.current && document.visibilityState === 'visible') void refresh()
   })
   const onDisconnect = useEffectEvent(() => {
+    // A reply already in transit cannot establish that the new network is usable.
+    // Let reconnect start a fresh read without waiting on the old connection.
+    readEpoch.current += 1
+    readInFlight.current = null
+    stopCompleteRead()
     connected.current = false
     offlineRef.current = true
     setOffline(true)
-    void loadOffline().catch(() => {})
+    onQueueChange()
   })
   const checkOfflineAccess = useEffectEvent(() => {
     if (visibleScope.current && visibleScope.current !== snapshotKey(neonUserId)) {

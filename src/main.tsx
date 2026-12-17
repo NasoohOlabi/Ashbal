@@ -9,6 +9,23 @@ import './roles.css'
 import './index.css'
 import './theme.css'
 
+// Retire provisional copies and device keys only. Original writes live in separate queues.
+try {
+  indexedDB.deleteDatabase('ashbal-peer-identities')
+  indexedDB.deleteDatabase('ashbal-peer-journal')
+} catch {
+  // Storage may be restricted. Retry on the next launch.
+}
+try {
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const key = localStorage.key(i)
+    if (key === 'ashbal-peer-grant' || key?.startsWith('ashbal-peer-grant:'))
+      localStorage.removeItem(key)
+  }
+} catch {
+  // The app can start without local storage.
+}
+
 const station = location.pathname === '/attendance-station'
 if (station) {
   const manifest = document.querySelector<HTMLLinkElement>('link[rel=manifest]')

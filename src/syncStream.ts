@@ -2,48 +2,18 @@ import type { Socket } from 'socket.io-client'
 import { createWorkspaceRefresh, startWorkspaceRepair } from '../shared/workspaceSync'
 
 const websocketWaitMs = 2_000
-const peerRefreshWindowMs = 150
 
 function startStream(userId: string) {
-  const listeners = new Set<{
-    notify: (hint?: unknown) => void
-    notifyPeer: () => void
-    stop: () => void
-  }>()
+  const listeners = new Set<{ notify: (hint?: unknown) => void; stop: () => void }>()
   const reconnectListeners = new Set<() => void>()
   let socket: Socket | undefined
   let watchdog: number | undefined
-  let peerRefreshTimer: number | undefined
-  let lastServerChange = -Infinity
-  let lastPeerRefresh = -Infinity
   let connect = () => socket?.connect()
   let stopped = false
   let hasConnected = false
   const notify = (hint?: unknown) => {
     if (hint !== 'ledger') repair.requested()
     for (const listener of listeners) listener.notify(hint)
-  }
-  const cancelPeerRefresh = () => {
-    window.clearTimeout(peerRefreshTimer)
-    peerRefreshTimer = undefined
-  }
-  const refreshFromPeer = () => {
-    cancelPeerRefresh()
-    if (stopped || !navigator.onLine || listeners.size === 0) return
-    lastPeerRefresh = performance.now()
-    for (const listener of listeners) listener.notifyPeer()
-  }
-  const requestPeerRefresh = () => {
-    if (!navigator.onLine || listeners.size === 0 || peerRefreshTimer !== undefined) return
-    const now = performance.now()
-    if (now - lastPeerRefresh < peerRefreshWindowMs) return
-    if (!socket?.connected) {
-      refreshFromPeer()
-      return
-    }
-    // Both transports carry content-free hints. Give the scoped server event a brief lead.
-    if (now - lastServerChange < peerRefreshWindowMs) return
-    peerRefreshTimer = window.setTimeout(refreshFromPeer, peerRefreshWindowMs)
   }
   const foreground = () => {
     if (document.visibilityState !== 'visible') return
@@ -57,7 +27,6 @@ function startStream(userId: string) {
   const repair = startWorkspaceRepair(() => socket?.connected ?? false, foreground)
   window.addEventListener('focus', foreground)
   window.addEventListener('online', online)
-  window.addEventListener('offline', cancelPeerRefresh)
   document.addEventListener('visibilitychange', foreground)
   void import('socket.io-client')
     .then(({ io }) => {
@@ -91,16 +60,7 @@ function startStream(userId: string) {
           hasConnected = true
           notify()
         })
-        client.on('disconnect', () => {
-          lastServerChange = -Infinity
-          if (peerRefreshTimer !== undefined) refreshFromPeer()
-        })
-        client.on('workspace:changed', (hint: unknown) => {
-          lastServerChange = performance.now()
-          cancelPeerRefresh()
-          notify(hint)
-          for (const listener of serverChanges) listener(userId)
-        })
+        client.on('workspace:changed', notify)
         connect = () => {
           if (!client.active) armWatchdog()
           client.connect()
@@ -116,7 +76,6 @@ function startStream(userId: string) {
     userId,
     listeners,
     reconnectListeners,
-    requestPeerRefresh,
     stop() {
       if (stopped) return
       stopped = true
@@ -125,10 +84,8 @@ function startStream(userId: string) {
       reconnectListeners.clear()
       window.removeEventListener('focus', foreground)
       window.removeEventListener('online', online)
-      window.removeEventListener('offline', cancelPeerRefresh)
       document.removeEventListener('visibilitychange', foreground)
       repair.stop()
-      cancelPeerRefresh()
       window.clearTimeout(watchdog)
       socket?.removeAllListeners()
       socket?.disconnect()
@@ -137,18 +94,6 @@ function startStream(userId: string) {
 }
 
 let active: ReturnType<typeof startStream> | undefined
-const serverChanges = new Set<(userId: string) => void>()
-
-// Only an actual server event is forwarded. A local refresh must never
-// generate another peer notification or open a second cloud connection.
-export function onServerChange(listener: (userId: string) => void) {
-  serverChanges.add(listener)
-  return () => serverChanges.delete(listener)
-}
-
-export function requestPeerRefresh(userId: string) {
-  if (active?.userId === userId) active.requestPeerRefresh()
-}
 
 function acquireStream(userId: string) {
   if (active?.userId !== userId) {
@@ -181,23 +126,16 @@ export function subscribeWorkspaceChanges(
   options?: { skipLedger?: boolean },
 ): () => void {
   const stream = acquireStream(userId)
-  let independentRefresh = false
-  const { schedule, stop } = createWorkspaceRefresh(() => {
-    const shouldRefresh = independentRefresh || navigator.onLine
-    independentRefresh = false
-    if (shouldRefresh) return refresh()
-  })
+  const { schedule, stop } = createWorkspaceRefresh(refresh)
   const listener = {
     notify(hint?: unknown) {
       if (hint === 'ledger' && options?.skipLedger) return
-      independentRefresh = true
       schedule()
     },
-    notifyPeer: schedule,
     stop,
   }
   stream.listeners.add(listener)
-  listener.notify()
+  schedule()
   return () => {
     stream.listeners.delete(listener)
     stop()

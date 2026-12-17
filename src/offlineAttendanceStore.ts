@@ -409,7 +409,6 @@ export async function getOfflineSnapshot(
   })
 }
 
-export const rosterCachedEvent = 'ashbal-roster-cached'
 export async function cacheOfflineRoster(
   userId: string,
   input: NeonSnapshot,
@@ -472,7 +471,6 @@ export async function cacheOfflineRoster(
       tx.onerror = () => reject(tx.error)
       tx.onabort = () => reject(tx.error ?? new Error('Offline storage transaction aborted.'))
     })
-    window.dispatchEvent(new CustomEvent(rosterCachedEvent, { detail: key }))
   } finally {
     db.close()
   }

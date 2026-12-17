@@ -32,18 +32,6 @@ Open **Review attendance** on a station to see the pending students and session 
 
 The camera preview has a bright green frame. Align the card inside the smaller green guide. On devices and browsers that support web vibration, the handheld scanner requests one 500 ms pulse when a scan records a new Present mark. Every scan shows its result on screen.
 
-## Hotspot test with sample cards
-
-Use the [hotspot test](https://albouti.up.railway.app/?page=app#hotspot-test) in a separate tab **outside attendance time**. It needs no sign-in or station setup. It uses the camera only to pair test devices. It cannot mark students, approve scans, extend an activation window or change a station's queue. Leave the regular station and its pairing intact.
-
-1. While online, open the test link on the Android phone and on each of the three station devices. Bookmark it. Let the app download, then switch off mobile data, keep the hotspot on and join its Wi-Fi on every station. Turn off other internet connections for this test. Reload the test on each device to check that it opens from the cache.
-2. Choose **Host test** on the hotspot phone. Choose **Join test** on the three other devices. Keep all four screens awake and the test tabs visible.
-3. Pair one station at a time. On the host, choose **Pair station 1**. On the station, use **Scan code** to read the host's QR. Then use **Scan code** on the host to read the station's reply. Repeat with slots 2 and 3. If scanning fails, use **Show pairing text** to exchange the two codes privately. They contain temporary connection details. Keep them out of messages, logs and screenshots.
-4. Send sample card A from station 1 and A again from station 2. All four screens should show one unique card and one repeat. Send B from station 3 and check for two unique cards. Disconnect one station, send C from another, then pair the disconnected station again. It should see three unique cards and one repeat.
-5. End the test and close the tabs. For real attendance, open the usual station icon or `/attendance-station`. Switching apps can pause a camera, so avoid running this exercise alongside a live scan.
-
-This prototype uses one direct WebRTC connection per station, with no signaling server or internet relay. Only the host combines sample cards. Results live in memory and disappear when the host ends or reloads the test. A lost connection requires a fresh pairing. If pairing fails, check camera access and the shared Wi-Fi, then retry with a new code. Some phones hide the hotspot interface from browsers or block local traffic or name resolution. Record which devices could open the test offline, exchange codes and share counts. A successful browser test on one computer cannot confirm those hardware properties.
-
 ## Local development
 
 Use `scripts/start-dev.ps1` to start the local Compose stack. Open `http://127.0.0.1:5173/?page=app` with the local administrator described by the script, then create a synthetic course and student or use the sample roster already seeded for QR testing. Use an incognito window for the mounted route at `http://127.0.0.1:5173/attendance-station`. Camera access is available to the browser on loopback. A separate phone requires a reachable HTTPS origin.
@@ -55,5 +43,3 @@ Apply migrations 033, 034, 038, 040, 041, 043 and 052 before exposing QR routes.
 Selective backup format 18 includes issued QR codes and rotation fields. Retain private full database archives and end restored stations before serving traffic. An existing imported-roster group and course conflict blocked a selective restore rehearsal with all migrations enabled. Resolve and verify that recovery path before production rollout.
 
 Course summary and Attendance stations also show live station competition when the course has stations. Today includes active stations. Yesterday and All include qualifying archived stations. Standings require an online response.
-
-For [local scan totals](local-network.md), open the staff notebook and already paired stations on the same hotspot while online. They connect automatically. After internet loss, keep the same pages open. The attendance screen shows provisional counts. The existing station queue still handles delivery and review.
