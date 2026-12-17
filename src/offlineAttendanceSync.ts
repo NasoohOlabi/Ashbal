@@ -1,6 +1,5 @@
 import { offlineStudentOutcomeSchema } from '../shared/offlineStudent'
 import { NeonRequestError, request } from './neon'
-import { metric } from './peers/metrics'
 import {
   attendanceKey,
   listPendingAttendance,
@@ -90,7 +89,6 @@ export async function syncOfflineAttendance(
         if (records.length === maxAttendanceRecords) break
       }
       if (!records.length) break
-      const started = performance.now()
       const result = await sendQueuedOperation(
         '/api/attendance/sync',
         userId,
@@ -105,11 +103,6 @@ export async function syncOfflineAttendance(
         new Set(response.outcomes.map(({ id }) => id)).size !== records.length
       )
         throw new Error('The attendance sync response did not match the queued records.')
-
-      if (response.outcomes.some(({ kind }) => kind === 'saved' || kind === 'unchanged')) {
-        metric('cloudWrites')
-        metric('cloudMs', performance.now() - started)
-      }
 
       for (const [index, outcome] of response.outcomes.entries()) {
         if (!isCurrent()) return outcomes

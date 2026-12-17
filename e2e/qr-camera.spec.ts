@@ -647,9 +647,34 @@ mountedTest(
     const waiting = page.getByText('2 scans waiting to send', { exact: true })
     await expect(waiting).toBeVisible()
 
+    // Simulate an upgrade with retired local sharing data alongside unsent scans.
+    await page.evaluate(async () => {
+      localStorage.setItem('ashbal-peer-grant', 'old')
+      localStorage.setItem('ashbal-peer-grant:old', 'old')
+      for (const name of ['ashbal-peer-identities', 'ashbal-peer-journal']) {
+        await new Promise<void>((resolve, reject) => {
+          const request = indexedDB.open(name)
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            request.result.close()
+            resolve()
+          }
+        })
+      }
+    })
     const navigation = await page.reload()
     expect(navigation?.fromServiceWorker()).toBe(true)
     await expect(waiting).toBeVisible()
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const databases = await indexedDB.databases()
+          return [...Object.keys(localStorage), ...databases.map(({ name }) => name)].filter(
+            (key) => key?.startsWith('ashbal-peer-'),
+          )
+        }),
+      )
+      .toEqual([])
     expect(station.pending).toEqual([])
     expect(mounted.scanAttempts).toEqual([])
 

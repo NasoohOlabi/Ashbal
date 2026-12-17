@@ -24,7 +24,6 @@ use crate::{
     writes::Error,
 };
 
-mod peers;
 mod review;
 #[cfg(test)]
 mod station_day;
@@ -34,7 +33,6 @@ struct QrState {
     pool: Pool,
     origin: String,
     secret: Arc<str>,
-    rendezvous: Arc<std::sync::Mutex<peers::rendezvous::Rooms>>,
 }
 
 type Reply = Result<(Value, Option<String>), StatusCode>;
@@ -150,24 +148,10 @@ pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
         .route("/attendance-station/status", get(station_status))
         .route("/attendance-station/progress", get(station_progress))
         .route("/attendance-station/scan", post(station_scan))
-        .route("/api/peers/authorize", post(peers::authorize_browser))
-        .route(
-            "/attendance-station/peers/authorize",
-            post(peers::authorize_station),
-        )
-        .route(
-            "/api/peers/rendezvous",
-            post(peers::rendezvous::browser_poll),
-        )
-        .route(
-            "/attendance-station/peers/rendezvous",
-            post(peers::rendezvous::station_poll),
-        )
         .with_state(QrState {
             pool,
             origin,
             secret,
-            rendezvous: Default::default(),
         })
 }
 
@@ -223,13 +207,6 @@ fn validate_post(state: &QrState, req: &Request) -> Result<(), StatusCode> {
 }
 
 async fn json_body<T: DeserializeOwned>(request: Request) -> Result<T, StatusCode> {
-    json_body_with_limit(request, 1024).await
-}
-
-async fn json_body_with_limit<T: DeserializeOwned>(
-    request: Request,
-    limit: usize,
-) -> Result<T, StatusCode> {
     let content_type = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -238,7 +215,7 @@ async fn json_body_with_limit<T: DeserializeOwned>(
     if content_type.split(';').next() != Some("application/json") {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
-    let bytes = to_bytes(request.into_body(), limit)
+    let bytes = to_bytes(request.into_body(), 1024)
         .await
         .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
     serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)
@@ -398,13 +375,15 @@ fn status(row: &Row, station_cookie_digest: Option<&str>) -> Value {
 }
 
 fn live_window() -> String {
-    let staff = peers::ACTIVE_STAFF;
-    let writable = peers::STAFF_CAN_WRITE;
+    // Mounted stations require a current administrator with both read and write access.
     format!(
         "{ACTIVE_WINDOW} AND {PARENT_ALIVE} AND (q.mode='handheld' OR EXISTS (
            SELECT 1 FROM app_accounts a JOIN teachers t ON t.id=a.teacher_id
            WHERE a.auth_user_id={ACTIVATOR} AND a.role='administrator'
-             AND {staff} AND {writable}
+             AND a.active AND t.active AND t.archived_at IS NULL
+             AND t.access_mode NOT IN ('write_only','read_only')
+             AND NOT (a.invitation_requires_setup
+               AND (a.invitation_username IS NOT NULL OR a.invitation_request_id IS NOT NULL))
              AND COALESCE(LEAST(a.expires_at,t.expires_at)>clock_timestamp(),true)
          ))"
     )
@@ -689,18 +668,8 @@ async fn staff_status(
     )
 }
 
-fn station_setup(result: Reply) -> Response {
-    let mut response = respond(result);
-    if response.status().is_success() {
-        response
-            .headers_mut()
-            .insert("x-ashbal-peers", header::HeaderValue::from_static("1"));
-    }
-    response
-}
-
 async fn station_status(State(state): State<QrState>, req: Request) -> Response {
-    station_setup(
+    respond(
         async move {
             let key = Credential::station(&req)?;
             read_status(&state, key).await
@@ -1129,7 +1098,7 @@ async fn end(State(state): State<QrState>, Path(id): Path<String>, req: Request)
 }
 
 async fn pair(State(state): State<QrState>, req: Request) -> Response {
-    station_setup(pair_station(&state, req).await)
+    respond(pair_station(&state, req).await)
 }
 
 async fn pair_station(state: &QrState, req: Request) -> Reply {

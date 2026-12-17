@@ -72,7 +72,6 @@ export function AttendanceRows({
     name: string
     groupName: string
     teacherName: string
-    peerLabel?: string
     status: Status | null
     correctable: boolean
   }[]
@@ -123,9 +122,6 @@ export function AttendanceRows({
                         >
                           {row.name}
                         </button>
-                        {row.peerLabel && (
-                          <span className="attendance-excused-cue">{row.peerLabel}</span>
-                        )}
                         {row.status === 'excused' && (
                           <span className="attendance-excused-cue">{t('excused')}</span>
                         )}

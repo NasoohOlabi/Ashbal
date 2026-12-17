@@ -293,7 +293,7 @@ export function NeonAuth({
     }
   }, [expiresAt, offlineSession?.userId, userId])
   const signOut = async () => {
-    const cleanup = clearOfflineAccess()
+    clearOfflineAccess()
     setOfflineSession(null)
     setLogout('pending')
     try {
@@ -307,7 +307,7 @@ export function NeonAuth({
         setLogout('failed')
         return
       }
-      await Promise.all([cleanup, clearOfflineAccess()])
+      clearOfflineAccess()
       announceSessionChange()
       onSignOut()
     } catch {

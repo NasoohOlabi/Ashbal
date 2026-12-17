@@ -1,14 +1,5 @@
 [
   {
-    "reason": "The online case checks immediate uploads alongside local delivery. With HTTP blocked, the same authorized peers exchange pending marks and station counts while each device preserves its queue.",
-    "tests": [
-      "peer-stations.spec.ts :: local network connects existing stations automatically with another staff account and stays live after internet loss"
-    ],
-    "cases": [
-      "peer-stations.spec.ts :: local network delivers changes while immediate cloud uploads await replies"
-    ]
-  },
-  {
     "reason": "The prepared notebook keeps explicit dates offline. It confirms historical edits before queuing them and cancel leaves the queue empty. The Settings and public Homepage transitions use the signed-in online browser journey.",
     "tests": [
       "attendance-date-chooser.spec.ts :: keeps the native chevron clear of the date in Arabic",

@@ -2,9 +2,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9]+(?:-[a-z0-9]+)*$')][string]$Label,
     [ValidatePattern('^[a-z0-9]+(?:-[a-z0-9]+)*$')][string]$Baseline,
     [ValidateSet('full', 'smoke')][string]$Profile = 'full',
-    [string]$HarnessBase = 'node:24-bookworm',
-    [ValidatePattern('^[a-z0-9][a-z0-9:._/-]+$')][string]$HotspotImage,
-    [ValidateRange(1,10)][int]$Samples = 2
+    [string]$HarnessBase = 'node:24-bookworm'
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot/../..").Path
@@ -28,60 +26,6 @@ function Get-FreePort {
 $appPort = Get-FreePort
 $proxyPort = Get-FreePort
 while ($proxyPort -eq $appPort) { $proxyPort = Get-FreePort }
-if ($HotspotImage) {
-    $imageId = docker image inspect --format '{{.Id}}' $HotspotImage
-    if ($LASTEXITCODE -or !$imageId) { throw 'Build the local production image first.' }
-    $runs = if ($Profile -eq 'smoke') { 1 } else { $Samples }
-    $manifest = [ordered]@{
-        protocol = 'ashbal-hotspot-v2'; label = $Label; profile = $Profile; samples = $runs
-        imageId = $imageId; commit = (git rev-parse HEAD); dirty = [bool](git status --porcelain)
-        node = (node --version); host = [Environment]::OSVersion.VersionString
-        workload = (Get-FileHash scripts/performance/hotspot.mjs).Hash
-        meter = (Get-FileHash scripts/performance/meter.mjs).Hash
-        stages = @(); passed = $false
-    }
-    function Save-HotspotManifest {
-        [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 6))
-    }
-    if ($Baseline) {
-        $previous = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $artifacts "$Baseline-benchmark.json") | ConvertFrom-Json
-        foreach ($field in @('profile','protocol','workload','meter','node','host','samples')) {
-            if ($previous.$field -ne $manifest[$field]) { throw "Incompatible hotspot baseline field: $field" }
-        }
-        if (!$previous.passed) { throw 'Baseline did not pass.' }
-    }
-    Save-HotspotManifest
-    try {
-        $fixture = [ordered]@{ name = 'fixtures'; status = 'failed' }
-        $manifest.stages += $fixture
-        & ./scripts/performance/prepare.ps1 -ResourcePrefix $prefix -PasswordPath $passwordPath -SourceRoot $root
-        $fixture.status = 'passed'
-        Save-HotspotManifest
-        for ($i = 1; $i -le $runs; $i++) {
-            $variants = @('cloud','peers')
-            if ($i % 2 -eq 0) { [array]::Reverse($variants) }
-            foreach ($variant in $variants) {
-                $sample = "$Label-$variant-$i"
-                $stage = [ordered]@{ name = "$variant-$i"; status = 'failed'; report = "$sample-hotspot.json" }
-                $manifest.stages += $stage
-                Save-HotspotManifest
-                & ./scripts/performance/run.ps1 -Mode hotspot -Profile $Profile -Variant $variant -Label $sample -Image $imageId `
-                    -AppPort $appPort -ProxyPort $proxyPort -ResourcePrefix $prefix -PasswordPath $passwordPath -SourceRoot $root
-                $stage.status = 'passed'
-                Save-HotspotManifest
-            }
-        }
-        $manifest.passed = $true
-    } finally {
-        Save-HotspotManifest
-        if (docker ps -aq --filter "name=^/$labDatabase$" --filter "label=ashbal.performance.owner=$prefix") { docker stop $labDatabase }
-        if (docker network ls -q --filter "name=^$labNetwork$" --filter "label=ashbal.performance.owner=$prefix") { docker network rm $labNetwork }
-        if (Test-Path -LiteralPath $passwordPath) { Remove-Item -LiteralPath $passwordPath }
-        node scripts/performance/hotspot-report.mjs $Label $Baseline
-    }
-    if ($LASTEXITCODE -or !$manifest.passed) { throw "See $manifestPath" }
-    return
-}
 $network = "$prefix-ci"
 $volume = $network + '-deps'
 $image = "${prefix}:app"

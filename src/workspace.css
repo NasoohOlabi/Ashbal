@@ -20,7 +20,7 @@
 .workspace-brand {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   margin: 4px 12px 20px;
@@ -40,17 +40,9 @@
   background: var(--ashbal-cloud);
 }
 @media (width > 700px) {
-  .workspace-brand:has(.workspace-course-controls[data-numbered='true']) {
-    margin-inline: -12px;
+  .workspace-brand:where(:has(.workspace-course-controls[data-numbered='true'])) {
+    margin-inline: 0;
     column-gap: 4px;
-  }
-  .workspace-brand {
-    margin-inline: 4px;
-    column-gap: 4px;
-  }
-  .workspace-brand:has(.workspace-course-controls[data-numbered='true']) .ashbal-mark {
-    width: 3.25rem;
-    height: 3.25rem;
   }
   .workspace-brand .ashbal-mark {
     width: 4rem;
@@ -58,36 +50,8 @@
   }
 }
 .workspace-brand > .profile-menu {
-  grid-column: 4;
-  grid-row: 1;
-}
-.workspace-brand .peer-link {
   grid-column: 3;
   grid-row: 1;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  min-height: 44px;
-  border-radius: 50%;
-  color: inherit;
-}
-.workspace-brand .peer-link:is(:hover, :focus-visible) {
-  background: #ffffff1a;
-}
-.workspace-brand .peer-link bdi {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  background: #e4efbc;
-  color: #333c21;
-  border-radius: 1rem;
-  min-width: 1.15rem;
-  padding: 2px 3px;
-  line-height: 1;
-  font-weight: 700;
-  font-size: 0.75rem;
 }
 .workspace-up {
   display: none;

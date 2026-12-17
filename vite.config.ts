@@ -169,7 +169,7 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
     proxy: {
       '/api': backend ?? 'http://127.0.0.1:3000',
-      '^/attendance-station/(pair|status|scan|progress|peers/(authorize|rendezvous))(?:\\?|$)':
+      '^/attendance-station/(pair|status|scan|progress)(?:\\?|$)':
         backend ?? 'http://127.0.0.1:3000',
       ...(backend
         ? {

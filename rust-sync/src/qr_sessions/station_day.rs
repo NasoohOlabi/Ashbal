@@ -295,7 +295,6 @@ async fn both_station_pairing_methods_issue_a_durable_cookie() {
         pool: pool.clone(),
         origin: "https://station.example.test".into(),
         secret: "synthetic-station-pairing-test-key".into(),
-        rendezvous: Default::default(),
     };
     let mut db = pool.get().await.unwrap();
     let tx = db.transaction().await.unwrap();
