@@ -96,7 +96,7 @@ J36 and J38 open a signed browser request. Check the active account and each per
 
 These OAuth pages load directly from the server. Defer PWA updates during sign-in, account or language changes and the authorization redirect to preserve form input and the original signed request. The separate setup tab can open on a fresh build because the consent tab keeps the request.
 
-In J34, [reload a paired station offline](../e2e/qr-camera.spec.ts) with two queued scans. Startup removes obsolete device keys and provisional copies. The original queue survives and sends both scans once on reconnect. A fresh launch can take a ready PWA update because the queue is durable. Defer updates during active scanning. This uses a simulated camera and network.
+In J34, [pair a fresh station](../e2e/qr-camera.spec.ts) in a separate browser from the administrator. Disconnect before starting the camera while the first page still has no controlling service worker. The QR decoder loads with the scanner so both cards can be captured offline. Reload with two queued scans. Startup removes obsolete device keys and provisional copies. The original queue survives and both scans are accepted once on reconnect despite retries. A fresh launch can take a ready PWA update because the queue is durable. Defer updates during active scanning. This uses a simulated camera and network.
 
 ## Verification and coverage limits
 

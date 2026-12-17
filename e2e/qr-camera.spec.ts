@@ -615,18 +615,22 @@ test(
 mountedTest(
   'keeps mounted scans across an offline reload and retries delivery without duplicates',
   { tag: '@offline' },
-  async ({ page, context }) => {
+  async ({ page, context, browser }) => {
     const mounted = mockMountedStations({ interruptFirstScan: true })
-    await mockSyntheticNotebook(page, { role: 'administrator' })
-    await mounted.installStaff(page)
-    await installSyntheticCamera(page, 'missing')
-    await page.goto(stationAttendancePath)
-    await page.getByRole('link', { name: 'QR', exact: true }).click()
-    const stations = page.getByRole('region', { name: 'Stations', exact: true })
+    // Staff must not warm the scanner's cache or install a worker on its behalf.
+    const staff = await browser.newPage({ timezoneId: 'UTC' })
+    await staff.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))
+    await mockSyntheticNotebook(staff, { role: 'administrator' })
+    await mounted.installStaff(staff)
+    await staff.goto(stationAttendancePath)
+    await staff.getByRole('link', { name: 'QR', exact: true }).click()
+    const stations = staff.getByRole('region', { name: 'Stations', exact: true })
     await stations.getByRole('button', { name: 'Add station', exact: true }).click()
     await expect(stations.getByRole('listitem')).toHaveCount(1)
     const [station] = mounted.stations
-    await mounted.installDevice(page, new URL('/attendance-station', page.url()))
+    await mounted.installDevice(page, new URL('/attendance-station', staff.url()))
+    await staff.close()
+    await installSyntheticCamera(page, 'missing')
 
     await page.goto('/attendance-station')
     await page.getByRole('textbox', { name: 'Setup code' }).fill(station.pairingCode)
@@ -634,6 +638,7 @@ mountedTest(
     const startCamera = page.getByRole('button', { name: 'Start camera', exact: true })
     await expect(startCamera).toBeVisible()
     await page.evaluate(() => navigator.serviceWorker.ready)
+    expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true)
     await context.setOffline(true)
     await startCamera.click()
     const status = page.getByRole('status')
