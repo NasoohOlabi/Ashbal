@@ -4804,3 +4804,9 @@ Invalidate earlier notebook reads on disconnect, stop the background full read a
 The final production image passed all nine Present, Excused and clear scenarios twice with fresh databases. The four-station run again delivered 40 of 40 submissions and 37 of 37 distinct marks without timing misses. The existing extra benchmark for adding a new student assumes offline enrollment and still conflicts with the online-only workflow. A separate disposable check verified that enrollment is unavailable offline, preserves a stalled draft and saves after reconnect with Present visible after reload. See the safeqr1217final, safemarks1217fixed, safemarks1217repeat and safeenroll1217 reports in .artifacts/performance. Retain the earlier synthetic failure reports for diagnosis.
 
 Bun 1.4.5 verify:release passed again with 219 unit, 602 browser and 171 offline cases, 20, 10 and 5 skips, and history and dependency checks. Real hotspot prompts, physical cameras and live attendance remain unverified.
+
+## 2026-12-17 13:58 Asia/Damascus — Dawn lantern arches
+
+The owner expects 40 mornings. Replaced the 30-lantern cap on public cards with balanced arches of up to 14 lanterns each. The 19-day view uses two arches and the 40-day view uses three. Scores, motion controls and downloadable artwork are unchanged.
+
+The old layout failed the 19-day check. All 10 focused checks passed with the change, including frame bounds and separation in English and Arabic on desktop, 320px portrait and 800 × 360 landscape. Synthetic evidence is in .artifacts/verification/arches-1217a. Bun 1.4.5 passed verify after formatting the new helper. Full browser checks, CI and deployment are pending. Physical devices were not tested.
