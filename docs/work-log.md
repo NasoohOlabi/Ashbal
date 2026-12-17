@@ -4789,6 +4789,12 @@ Three fresh, isolated Chromium stations all failed to load the QR decoder if dis
 
 Bun 1.4.5 verify:release passed including verify, 219 unit tests, 602 browser cases, 171 offline cases and 271 mapped titles with 20, 10 and 5 skips. All 30 focused checks passed under .artifacts/verification/fresh-stations-1217. The production image against disposable PostgreSQL 17 passed all seven four-station checks with 480 synthetic students. All 40 scans reached review, with zero timing misses and exactly 37 Present events for 37 distinct cards after concurrent approvals. See .artifacts/performance/safeqr1217-qr-stations.json. An additional manual attendance benchmark found intermittent offline status and separate online-only enrollment expectations. Investigate these independently.
 
+### 2026-12-17 07:51 Asia/Damascus - Prepare web origin retirement
+
+The owner requested a three-day transition to youth.masjid-albouti.net. Point both PWA related application IDs, public links and integration instructions there. Add coverage for the station ID. On Railway, redirect the old custom homepage while retaining the two existing homepage redirects and sync endpoints. Move Telegram's web origin and configure the public Mini App bot ID on ashbal. Keep the worker callback unchanged.
+
+Bun 1.4.5 verification and four desktop/mobile PWA cases passed. All three live redirects preserved a test query. Canonical health, anonymous session, OAuth and MCP metadata and worker health passed. Old auth traffic continues. External grants may need reconnection. Physical installs, signed-in Telegram and external client flows remain unverified. No domains or services removed.
+
 ## 2026-12-17 08:19 Asia/Damascus - Keep offline attendance available when a pre-disconnect read arrives late
 
 The owner asked for additional safeguards against blocking normal attendance. The first manual Docker run passed seven of twelve checks. Present and clear persisted and synced, but an older response hid Offline and triggered failed uploads. In a traced repeat on a synthetic phone, the notebook request began at 199 ms, the device disconnected at 210 ms and the old success arrived at 237 ms. Both desktop and mobile reproduced the false recovery in an automated delayed-response test.

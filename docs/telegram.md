@@ -142,7 +142,7 @@ The bot sends new text replies and documents without Telegram content protection
 | `TELEGRAM_STORAGE_KEY`   | Base64-encoded 32 random bytes, supplied privately     |
 | `TELEGRAM_WORKER_SECRET` | A separate random secret shared with the Ashbal server |
 | `TELEGRAM_DB_PATH`       | `/data/albouti-bot.sqlite`                             |
-| `ASHBAL_ORIGIN`          | `https://albouti.up.railway.app`                       |
+| `ASHBAL_ORIGIN`          | `https://youth.masjid-albouti.net`                     |
 | `TELEGRAM_PUBLIC_ORIGIN` | `https://albouti-telegram.up.railway.app`              |
 | `PORT`                   | `3000`                                                 |
 
@@ -150,7 +150,7 @@ Use canonical HTTPS origins without a trailing slash. The worker needs no applic
 
 The web services and `ashbal-telegram` share `TELEGRAM_WORKER_SECRET` for phone sign-in and the teacher memorization tools. Browser-linked teachers also need an authorized OAuth session. Use at least 32 random bytes encoded as base64url. Telegram phone sessions expire after 30 days. Keep the previous bot's SQLite file with its volume backups. The new bot uses a fresh file for its polling offset and sessions.
 
-For Mini App sign-in, set `TELEGRAM_MINI_APP_BOT_ID` to the public numeric bot ID on `albouti`. The deployed `@alboutibot` ID is `9217177141`. The web service verifies Telegram’s signed launch data and waits for the worker to confirm a fresh self-contact from that Telegram account. It then issues a regular browser session after checking the verified phone and the account’s current access. Deploy the web and worker images from the same commit before verifying the flow. Use a separate bot and its own public ID for provider testing.
+For Mini App sign-in, set `TELEGRAM_MINI_APP_BOT_ID` to the public numeric bot ID on `ashbal`. The deployed `@alboutibot` ID is `9217177141`. The web service verifies Telegram’s signed launch data and waits for the worker to confirm a fresh self-contact from that Telegram account. It then issues a regular browser session after checking the verified phone and the account’s current access. Deploy the web and worker images from the same commit before verifying the flow. Use a separate bot and its own public ID for provider testing.
 
 The worker saves the next polling offset before handling each update. It also advances the offset past rejected or unsupported updates with a usable ID. Updates below the saved offset are skipped before validation or notification. If an offset write fails, the worker stops the batch and retries from the last saved offset.
 
