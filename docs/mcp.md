@@ -1,6 +1,6 @@
 # Al-Bouti Mosque Youth Course MCP
 
-1. Add a remote **Streamable HTTP** server in your MCP client. Use `https://albouti.up.railway.app/mcp` and choose **OAuth**.
+1. Add a remote **Streamable HTTP** server in your MCP client. Use `https://youth.masjid-albouti.net/mcp` and choose **OAuth**.
 2. In the browser window, choose the intended account or sign in with its verified phone number and password. If you have an invitation link, open it in the same browser first. If you have an older temporary-password invitation, follow **Finish setting up your course account** and then return to the connection window.
 3. Approve the requested scopes. Ask “Which course account am I using?” to check the connection with `get_account`. Students can then ask for their attendance. Staff can ask “Which courses can I open?”
 

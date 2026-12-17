@@ -6,7 +6,7 @@
 
 Ashbal is a nonprofit project that helps course staff take attendance, keep tagged notes, and follow up with students. The public site introduces the course. The private notebook works on phones and desktops in English and right-to-left Arabic, and students can check their own attendance.
 
-[Visit the course site](https://albouti.up.railway.app/) · [Open the notebook](https://albouti.up.railway.app/?page=app) · [Open Telegram](https://t.me/alboutibot)
+[Visit the course site](https://youth.masjid-albouti.net/) · [Open the notebook](https://youth.masjid-albouti.net/?page=app) · [Open Telegram](https://t.me/alboutibot)
 
 ## Why Rust
 

@@ -196,7 +196,7 @@ test(
     expect(manifest.related_applications).toContainEqual({
       platform: 'webapp',
       url: './manifest.webmanifest',
-      id: 'https://albouti.up.railway.app/',
+      id: 'https://youth.masjid-albouti.net/',
     })
     for (const icon of manifest.icons) {
       const size = Number(icon.sizes.split('x')[0])
@@ -700,6 +700,14 @@ test.describe('attendance station installation', () => {
     await cdp.detach()
     expect(manifest.errors).toEqual([])
     expect(manifest.url).toBe(manifestUrl)
+    const station = z
+      .object({
+        related_applications: z.array(z.object({ id: z.string() })),
+      })
+      .parse(await (await page.request.get(manifestUrl)).json())
+    expect(station.related_applications).toContainEqual({
+      id: 'https://youth.masjid-albouti.net/attendance-station',
+    })
     expect(manifest.manifest).toMatchObject({
       id: stationUrl,
       scope: stationUrl,
