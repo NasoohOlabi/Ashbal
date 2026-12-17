@@ -4774,3 +4774,9 @@ Administrators asked to open QR on the selected course’s stations and start th
 Bun 1.4.5 verification passed. Disposable PostgreSQL 17 in Docker passed 100 Rust web tests and four Rust HTTP parity cases, including cross-admin handoff and stale queue rejection. The initial landscape run exposed clipping. After adjusting the scanner grid, all 24 focused checks passed. English and Arabic evidence is under the ignored verification labels sharedqr-1216 and sharedqr-fit-1216. The release run passed 632 browser cases with 10 skips and stopped at two unmapped offline titles. Added them to the existing manual fallback journey and resumed the remaining gates. All 284 titles were audited, 195 offline cases passed with five skips, and history and dependency checks passed. Rust formatting passed for changed modules. The whole crate has pre-existing formatting differences outside this change.
 
 Physical cameras and live account handoff remain untested. Apply migration 052 before deploying and verify the merged commit on Railway.
+
+### 2026-12-17 07:51 Asia/Damascus - Prepare web origin retirement
+
+The owner requested a three-day transition to youth.masjid-albouti.net. Point both PWA related application IDs, public links and integration instructions there. Add coverage for the station ID. On Railway, redirect the old custom homepage while retaining the two existing homepage redirects and sync endpoints. Move Telegram's web origin and configure the public Mini App bot ID on ashbal. Keep the worker callback unchanged.
+
+Bun 1.4.5 verification and four desktop/mobile PWA cases passed. All three live redirects preserved a test query. Canonical health, anonymous session, OAuth and MCP metadata and worker health passed. Old auth traffic continues. External grants may need reconnection. Physical installs, signed-in Telegram and external client flows remain unverified. No domains or services removed.
