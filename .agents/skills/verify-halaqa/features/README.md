@@ -33,6 +33,8 @@ Run the affected scenarios and the full UI suite as directed by the [verificatio
 | [Roster](roster.md)                                 | Assigned students and sample roster editing.                          |
 | [Corrections](corrections.md)                       | Append reversal and retain original history.                          |
 | [Access and delivery](access.md)                    | Session, role scope, retries, storage and tabs.                       |
+| [Messages](messaging.md)                            | Private inbox, contact picker, replies and account changes.           |
+| [Site assistant](assistant.md)                      | Saved chats, approvals, feedback, dashboards and model settings.      |
 | [Courses](courses.md)                               | Course enrollment and independent attendance.                         |
 | [Assignments](assigned.md)                          | Teacher defaults, cross-group records and reassignment.               |
 | [Memorization and roster groups](memorization.md)   | Saved pages, course credit, and teacher changes.                      |

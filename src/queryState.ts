@@ -56,12 +56,15 @@ export function useQueryState() {
         'profile',
         'history',
         'telegram',
+        'messages',
         'changes',
       ])
       .safeParse(query.get('view')).data ?? 'notebook'
   return {
     page: z.enum(['home', 'app']).safeParse(query.get('page')).data ?? 'home',
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
+    messagePeer: query.get('messagePeer') ?? '',
+    messageView: query.get('messageView') === 'new' ? 'new' : '',
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
     settingsHub: isSettingsHub(query),
     settingsSearch: query.get('settingsSearch') ?? '',
@@ -139,6 +142,27 @@ export function useQueryState() {
 }
 const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login', 'dawnPeriod'])
 const dawnPeriodSchema = z.union([z.literal('all'), z.string().regex(/^[1-9]\d{0,5}$/)])
+const messageKeys = new Set(['page', 'view', 'login', 'messagePeer', 'messageView', 'q'])
+
+export const messagesInbox = { view: 'messages', messagePeer: '', messageView: '', q: '' }
+
+function sanitizeMessageNavigation(query: URLSearchParams) {
+  if (query.get('view') === 'messages') {
+    for (const key of [...query.keys()]) if (!messageKeys.has(key)) query.delete(key)
+    const peer = z.uuid().safeParse(query.get('messagePeer')).data
+    if (peer) {
+      query.set('messagePeer', peer.toLowerCase())
+      query.delete('messageView')
+      query.delete('q')
+      return
+    }
+    query.delete('messagePeer')
+    if (query.get('messageView') === 'new') return
+    query.delete('q')
+  }
+  query.delete('messagePeer')
+  query.delete('messageView')
+}
 
 export function useDawnPeriod() {
   const search = useSyncExternalStore(subscribe, () => window.location.search)
@@ -153,6 +177,7 @@ export function useDawnPeriod() {
 export function sanitizedSearch(search: string) {
   const query = new URLSearchParams(search)
   for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)
+  sanitizeMessageNavigation(query)
   if (
     query.has('dawnPeriod') &&
     (query.get('page') === 'app' || !dawnPeriodSchema.safeParse(query.get('dawnPeriod')).success)
@@ -272,6 +297,7 @@ export function queryHref(values: Record<string, string>) {
     if (value) query.set(key, value)
     else query.delete(key)
   }
+  sanitizeMessageNavigation(query)
   clearSettingsSearchOutsideHub(query)
   if (query.get('settingsSection') !== 'qr-cards') {
     for (const key of [

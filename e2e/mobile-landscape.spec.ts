@@ -20,6 +20,7 @@ import { mockDashboardAbsences, sharedAbsenceNames } from './dashboardAbsencesFi
 import { verifySettingsHub } from './settingsHubJourney'
 import { verifyRosterPhotos } from './rosterPhotoJourney'
 import { verifyAttendanceConsent } from './mcpConsentJourney'
+import { mockSiteMessages } from './siteMessagesFixture'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -61,6 +62,50 @@ for (const language of ['en', 'ar'] as const) {
     async ({ page }, info) => verifyCourseGroups(page, info, language),
   )
   const ar = language === 'ar'
+  test(
+    `Messages, assistant and staff contacts fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const t = (en: string, arabic: string) => (ar ? arabic : en)
+      const fixture = await mockSiteMessages(page, language, 'administrator')
+      await page.goto('/?page=app&view=messages')
+      const open = page.getByRole('button', { name: t('Open site assistant', 'فتح مساعد الموقع') })
+      await expect(open).toContainText(fixture.recent)
+      const newChat = page.getByRole('button', {
+        name: t('New assistant chat', 'محادثة جديدة مع المساعد'),
+      })
+      const history = page.getByRole('button', {
+        name: t('Assistant chat history', 'سجل محادثات المساعد'),
+      })
+      await touchTarget(newChat)
+      await touchTarget(history)
+      await capture(page, testInfo, `messages-${language}`)
+      await open.tap()
+      const dialog = page.getByRole('dialog', { name: t('Site assistant', 'مساعد الموقع') })
+      await expect(dialog.getByRole('log')).toContainText(fixture.recent)
+      const question = dialog.getByRole('textbox', { name: t('Your question', 'سؤالك') })
+      await expect(question).toBeInViewport()
+      await capture(page, testInfo, `site-assistant-${language}`)
+      const close = dialog.getByRole('button', { name: t('Close assistant', 'إغلاق المساعد') })
+      await touchTarget(close)
+      await close.tap()
+      await history.tap()
+      await expect(dialog.getByTestId('assistant-chat-history')).toBeVisible()
+      await capture(page, testInfo, `assistant-history-${language}`)
+      await close.tap()
+      const contacts = page.getByRole('button', { name: t('New message', 'رسالة جديدة') })
+      await touchTarget(contacts)
+      await contacts.tap()
+      const peer = page.getByRole('link', { name: new RegExp(fixture.learner.peerName, 'u') })
+      await touchTarget(peer)
+      await capture(page, testInfo, `message-contacts-${language}`)
+      await peer.tap()
+      await expect(page.getByRole('log')).toContainText(fixture.message.body)
+      const send = page.getByRole('button', { name: t('Send message', 'إرسال الرسالة') })
+      await touchTarget(send)
+      await capture(page, testInfo, `direct-message-${language}`)
+    },
+  )
   test(
     `dashboard groups shared absence dates in ${language}`,
     { tag: '@landscape' },

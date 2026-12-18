@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { ProfileMenu, type Profile } from './ProfileMenu'
-import { ArrowLeft, House, Settings, Star, UserRound } from 'lucide-react'
+import { ArrowLeft, House, MessagesSquare, Settings, Star, UserRound } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
 import {
+  messagesInbox,
   navigateNotebook,
   openChildView,
+  queryHref,
   returnToParent,
   setQuery,
   settingsDestination,
@@ -54,6 +56,23 @@ export function WorkspaceNavigation({
   const { t, language } = useLanguage()
   const query = useQueryState()
   const ar = language === 'ar'
+  const messages = query.view === 'messages'
+  const messagesLink = (
+    <a
+      href={queryHref(messagesInbox)}
+      className={messages ? 'active' : ''}
+      aria-current={messages ? 'page' : undefined}
+      onClick={(event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+          return
+        event.preventDefault()
+        setQuery(messagesInbox, true)
+      }}
+    >
+      <MessagesSquare size={20} strokeWidth={1.6} aria-hidden="true" />
+      <span>{ar ? 'الرسائل' : 'Messages'}</span>
+    </a>
+  )
   const points = query.view === 'points'
   const addAttendanceStudent = query.view === 'add-attendance-student'
   const roster = query.view === 'notebook' && query.tab === 'roster'
@@ -269,13 +288,18 @@ export function WorkspaceNavigation({
         {student ? (
           <>
             <button
-              className={query.view !== 'profile' ? 'active' : ''}
-              aria-current={query.view !== 'profile' ? 'page' : undefined}
-              onClick={() => returnToParent({ view: 'notebook' })}
+              className={query.view !== 'profile' && !messages ? 'active' : ''}
+              aria-current={query.view !== 'profile' && !messages ? 'page' : undefined}
+              onClick={() =>
+                messages
+                  ? setQuery({ view: 'notebook', q: '' }, true)
+                  : returnToParent({ view: 'notebook' })
+              }
             >
               <AshbalIcon name="attendance" />
               <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
             </button>
+            {messagesLink}
             <button
               className={query.view === 'profile' ? 'active' : ''}
               aria-current={query.view === 'profile' ? 'page' : undefined}
@@ -367,6 +391,7 @@ export function WorkspaceNavigation({
                 </button>
               )
             })}
+            {messagesLink}
             {administrator && (
               <button
                 className={settingsActive ? 'active' : ''}

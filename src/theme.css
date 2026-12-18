@@ -37,12 +37,12 @@
   background: var(--dark-navigation);
   color: var(--dark-text);
 }
-:root[data-theme='dark'] .workspace-rail nav button,
+:root[data-theme='dark'] .workspace-rail nav :is(button, a),
 :root[data-theme='dark'] .workspace-brand,
 :root[data-theme='dark'] .workspace-topline {
   color: var(--dark-muted);
 }
-:root[data-theme='dark'] .workspace-rail nav button:is(:hover, .active) {
+:root[data-theme='dark'] .workspace-rail nav :is(button, a):is(:hover, .active) {
   background: var(--dark-active);
   color: var(--dark-text);
   box-shadow: none;

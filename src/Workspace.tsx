@@ -54,6 +54,8 @@ import { Summary } from './WorkspaceSummary'
 import { History } from './WorkspaceHistory'
 import { useWorkspaceAttendance } from './useWorkspaceAttendance'
 
+import MessagesPage from './messaging/MessagesPage'
+
 function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
   return (
     !!query.student &&
@@ -110,6 +112,19 @@ export default function Workspace({
   const query = useQueryState()
   const { language, t } = useLanguage()
   const administrator = account.role === 'administrator'
+  if (query.view === 'messages') {
+    return (
+      <MessagesPage
+        key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
+        userId={userId}
+        role={account.role}
+        canWrite={account.canWrite}
+        profile={profile}
+        signOut={signOut}
+        cached={cached}
+      />
+    )
+  }
   const liveOnly =
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
@@ -284,6 +299,8 @@ function AdministratorSettingsHub({
       />
       <main id="main-content" className="workspace-main" tabIndex={-1}>
         <SettingsHub
+          userId={userId}
+          offline={offline}
           courses={ledger.courses}
           selectedCourseId={selectedCourse?.id ?? ''}
           onSelectCourse={(id) => setQuery({ course: id || 'none' })}

@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { useRef } from 'react'
 import { matchesText } from '../shared/studentSearch'
+import { AssistantSettings } from './AssistantSettings'
+import { assistantSettingsLabels } from './assistantSettingsLabels'
 import {
   openChildView,
   queryHref,
@@ -73,12 +75,16 @@ function SettingsLink({ item }: { item: SettingsItem }) {
 }
 
 export function SettingsHub({
+  userId,
+  offline,
   courses,
   selectedCourseId,
   onSelectCourse,
   canWrite,
   coursesLoaded,
 }: {
+  userId: string
+  offline: boolean
   courses: readonly { id: string; name: string; open: boolean; pointsEnabled?: boolean }[]
   selectedCourseId: string
   onSelectCourse: (id: string) => void
@@ -171,6 +177,15 @@ export function SettingsHub({
   ]
 
   const searching = settingsSearch.trim().length > 0
+  const assistantLabels = assistantSettingsLabels[language]
+  const showAssistant =
+    !searching ||
+    [assistantLabels.title, assistantLabels.description, 'OpenAI'].some((label) =>
+      matchesText(label, settingsSearch),
+    )
+  const assistant = (
+    <AssistantSettings key={userId} userId={userId} language={language} offline={offline} />
+  )
   const visibleCourseItems = searching
     ? courseItems.filter(({ label }) => matchesText(label, settingsSearch))
     : courseItems
@@ -269,7 +284,8 @@ export function SettingsHub({
               ))}
             </div>
           )}
-          {visibleCourseItems.length === 0 && results.length === 0 && (
+          {showAssistant && assistant}
+          {visibleCourseItems.length === 0 && results.length === 0 && !showAssistant && (
             <p className="panel muted" role="status">
               {ar ? 'لا توجد نتائج مطابقة' : 'No matching settings'}
             </p>
@@ -303,6 +319,7 @@ export function SettingsHub({
               ))}
             </div>
           </nav>
+          {assistant}
         </>
       )}
     </div>

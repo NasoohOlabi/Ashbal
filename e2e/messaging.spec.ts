@@ -1,0 +1,220 @@
+import { expect, test } from '@playwright/test'
+import type { AssistantChat } from '../src/siteAssistantApi'
+import { mockSiteMessages } from './siteMessagesFixture'
+
+test.use({ trace: 'off' })
+
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `Messages separates assistant history from staff contacts and direct replies in ${language}`,
+    { tag: '@offline' },
+    async ({ page, isMobile, context }) => {
+      const t = (en: string, ar: string) => (language === 'ar' ? ar : en)
+      if (isMobile) await page.setViewportSize({ width: 320, height: 640 })
+      const fixture = await mockSiteMessages(page, language)
+      await page.goto('/?page=app')
+      await page.getByRole('link', { name: t('Messages', 'الرسائل'), exact: true }).click()
+      const assistant = page.getByRole('button', {
+        name: t('Open site assistant', 'فتح مساعد الموقع'),
+      })
+      await expect(assistant).toContainText(fixture.recent)
+      expect(fixture.calls).toEqual(['list'])
+      expect(fixture.directCalls).not.toContain('contacts')
+      const history = page.getByRole('button', {
+        name: t('Assistant chat history', 'سجل محادثات المساعد'),
+      })
+      const newChat = page.getByRole('button', {
+        name: t('New assistant chat', 'محادثة جديدة مع المساعد'),
+      })
+      for (const control of [history, newChat]) {
+        const box = await control.boundingBox()
+        expect(box?.width).toBeGreaterThanOrEqual(44)
+        expect(box?.height).toBeGreaterThanOrEqual(44)
+      }
+      await newChat.click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await expect(page.getByRole('dialog').getByRole('log')).not.toContainText(fixture.recent)
+      await page.keyboard.press('Escape')
+      expect(fixture.calls).not.toContain('open')
+
+      await page.getByRole('button', { name: t('New message', 'رسالة جديدة') }).click()
+      await expect(page).toHaveURL(/messageView=new/)
+      await expect(assistant).toHaveCount(0)
+      expect(fixture.directCalls).toContain('contacts')
+      const search = page.getByRole('searchbox', {
+        name: t('Search contacts', 'البحث في جهات الاتصال'),
+      })
+      await search.fill(t('Learner', 'سالم'))
+      await expect(
+        page.getByRole('link', { name: new RegExp(fixture.teacher.peerName, 'u') }),
+      ).toHaveCount(0)
+      await page.getByRole('link', { name: new RegExp(fixture.learner.peerName, 'u') }).click()
+      await expect(page).toHaveURL(new RegExp(`messagePeer=${fixture.learner.peerId}$`))
+      const transcript = page.getByRole('log')
+      await expect(transcript).toContainText(fixture.message.body)
+      await page
+        .getByRole('button', { name: t('Load earlier messages', 'تحميل الرسائل السابقة') })
+        .click()
+      await expect(transcript).toContainText(fixture.older.body)
+      const input = page.getByRole('textbox', { name: t('Your message', 'رسالتك') })
+      const reply = t('Synthetic reply <b>safe text</b>', 'رد تجريبي <b>نص آمن</b>')
+      await input.fill(reply)
+      await page.getByRole('button', { name: t('Send message', 'إرسال الرسالة') }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(input).not.toBeEditable()
+      await page.getByRole('button', { name: t('Retry sending', 'إعادة الإرسال') }).click()
+      await expect(transcript.getByText(reply, { exact: true })).toHaveCount(1)
+      await expect(transcript.locator('b')).toHaveCount(0)
+      expect(fixture.draftRequests).toHaveLength(2)
+      expect(fixture.draftRequests[0]).toEqual(fixture.draftRequests[1])
+      await page.reload()
+      await expect(page.getByRole('log')).toContainText(reply)
+      await context.setOffline(true)
+      await expect(page.getByRole('log')).toHaveCount(0)
+      await expect(
+        page.getByText(t('Connect to Ashbal to open messages.', 'اتصل بأشبال لفتح الرسائل.')),
+      ).toBeVisible()
+      expect(
+        await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage })),
+      ).not.toContain(reply)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        page.viewportSize()!.width + 1,
+      )
+    },
+  )
+}
+
+test('switching accounts in another tab clears an open assistant and ignores its late answer', async ({
+  context,
+  page,
+}) => {
+  const first = {
+    userId: '00000000-0000-4000-8000-000000000051',
+    name: 'First Synthetic Account',
+    identifier: 'first@example.test',
+  }
+  const second = {
+    userId: '00000000-0000-4000-8000-000000000052',
+    name: 'Second Synthetic Account',
+    identifier: 'second@example.test',
+  }
+  const chats: Record<string, AssistantChat> = {}
+  const time = '2026-11-18T10:00:00Z'
+  for (const [index, account] of [first, second].entries())
+    chats[account.userId] = {
+      id: crypto.randomUUID(),
+      title: index === 0 ? 'First private chat' : 'Second private chat',
+      preview: '',
+      updatedAt: time,
+      revision: 1,
+      pinned: false,
+      archived: false,
+    }
+  const askStarted = Promise.withResolvers<void>()
+  const oldAnswer = Promise.withResolvers<void>()
+  const response = Promise.withResolvers<void>()
+  const opens: { userId: string; id: string }[] = []
+  let active = first
+  await context.route('**/api/**', async (route) => {
+    const request = route.request()
+    const account = {
+      id: active.userId,
+      name: active.name,
+      role: 'teacher',
+      canRead: true,
+      canWrite: true,
+      expiresAt: null,
+    }
+    const chat = chats[active.userId]
+    switch (new URL(request.url()).pathname) {
+      case '/api/auth/get-session':
+        return route.fulfill({
+          json: {
+            user: {
+              id: active.userId,
+              name: active.name,
+              email: active.identifier,
+              emailVerified: true,
+              createdAt: time,
+              updatedAt: time,
+            },
+            session: {
+              id: 'synthetic-session',
+              userId: active.userId,
+              token: 'synthetic',
+              expiresAt: new Date(Date.now() + 3600000).toISOString(),
+              createdAt: time,
+              updatedAt: time,
+            },
+          },
+        })
+      case '/api/device-accounts':
+        return route.fulfill({ json: { accounts: [first, second] } })
+      case '/api/device-accounts/switch':
+        expect(request.postDataJSON()).toEqual({ userId: second.userId })
+        active = second
+        return route.fulfill({ json: { ok: true } })
+      case '/api/me':
+        return route.fulfill({ json: { account } })
+      case '/api/notebook':
+        return route.fulfill({ json: { teacher: account, students: [], courses: [], events: [] } })
+      case '/api/messages/direct/rooms':
+        return route.fulfill({ json: { rooms: [] } })
+      case '/api/assistant/chats': {
+        expect(request.headers()['x-user-id']).toBe(active.userId)
+        const { action, conversationId } = request.postDataJSON()
+        if (action === 'list') return route.fulfill({ json: { chats: [chat] } })
+        expect(action).toBe('open')
+        opens.push({ userId: active.userId, id: conversationId })
+        expect(conversationId).toBe(chat.id)
+        return route.fulfill({
+          json: { chat, messages: [{ kind: 'answer', text: `${chat.title} answer`, at: time }] },
+        })
+      }
+      case '/api/assistant':
+        expect(request.headers()['x-user-id']).toBe(first.userId)
+        askStarted.resolve()
+        await oldAnswer.promise
+        await route
+          .fulfill({ json: { kind: 'answer', text: 'Late first-account answer' } })
+          .catch(() => {})
+        response.resolve()
+        return
+      default:
+        return route.fulfill({ status: 404 })
+    }
+  })
+
+  const otherTab = await context.newPage()
+  await Promise.all([
+    page.goto('/?page=app&view=messages'),
+    otherTab.goto('/?page=app&view=profile'),
+  ])
+  const dialog = page.getByRole('dialog', { name: 'Site assistant' })
+  const launch = page.getByRole('button', { name: 'Open site assistant' })
+  try {
+    await launch.click()
+    await expect(dialog.getByRole('log')).toContainText('First private chat answer')
+    await dialog.getByRole('textbox', { name: 'Your question' }).fill('Show another record')
+    await dialog.getByRole('button', { name: 'Send question' }).click()
+    await askStarted.promise
+    await otherTab.locator('.profile-trigger').click()
+    await otherTab.getByRole('button', { name: /Second Synthetic Account/u }).click()
+    await expect(page).toHaveURL(/\?page=app$/)
+    await expect(dialog).toHaveCount(0)
+    await page.getByRole('link', { name: 'Messages', exact: true }).click()
+    await expect(launch).toContainText('Second private chat')
+    await launch.click()
+    await expect(dialog.getByRole('log')).toContainText('Second private chat answer')
+    oldAnswer.resolve()
+    await response.promise
+    await expect(dialog).not.toContainText(/First private chat answer|Late first-account answer/u)
+    expect(opens).toEqual([
+      { userId: first.userId, id: chats[first.userId].id },
+      { userId: second.userId, id: chats[second.userId].id },
+    ])
+  } finally {
+    oldAnswer.resolve()
+    await otherTab.close()
+  }
+})
