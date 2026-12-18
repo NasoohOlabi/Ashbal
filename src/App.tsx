@@ -37,7 +37,18 @@ export function App({ invitation }: { invitation?: { code: string | null; course
   return (
     <LanguageProvider>
       <div className="ashbal-site">
-        <a className="skip-link" href="#main-content">
+        <a
+          className="skip-link"
+          href="#main-content"
+          onClick={(event) => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            const main = document.getElementById('main-content')
+            if (!main) return
+            event.preventDefault()
+            main.focus()
+            main.scrollIntoView()
+          }}
+        >
           <SkipText />
         </a>
         <InstallApp />

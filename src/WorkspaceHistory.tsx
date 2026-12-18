@@ -182,14 +182,14 @@ export function History({
           aria-label={language === 'ar' ? 'صفحات السجل' : 'History pages'}
         >
           {query.before && (
-            <button className="secondary" onClick={() => setQuery({ before: '' }, true)}>
+            <button className="secondary" onClick={() => setQuery({ before: '' })}>
               {language === 'ar' ? 'أحدث السجلات' : 'Newest records'}
             </button>
           )}
           {page.nextBefore && (
             <button
               className="secondary"
-              onClick={() => setQuery({ before: page.nextBefore ?? '' }, true)}
+              onClick={() => setQuery({ before: page.nextBefore ?? '' })}
             >
               {language === 'ar' ? 'سجلات أقدم' : 'Older records'}
             </button>

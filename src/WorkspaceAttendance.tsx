@@ -419,7 +419,7 @@ export function AttendanceView({
         recording={{
           value: query.attendanceRecords,
           onChange: (value) =>
-            setQuery({ attendanceRecords: value === 'all' ? '' : value, unmarked: '' }, true),
+            setQuery({ attendanceRecords: value === 'all' ? '' : value, unmarked: '' }),
         }}
       >
         <h1 className="title">

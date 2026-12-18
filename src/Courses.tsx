@@ -54,6 +54,7 @@ import {
   courseListBack,
   openChildView,
   queryHref,
+  replaceWorkspaceView,
   returnToParent,
   setQuery,
   useQueryState,
@@ -414,6 +415,15 @@ function CourseSections({
   ar: boolean
   current: CoursePageSection
 }) {
+  const { rosterGroupView } = useQueryState()
+  const levels =
+    current === 'group-assignments'
+      ? 1
+      : current === 'groups' && rosterGroupView !== 'list'
+        ? ['teacher', 'transfer', 'remove'].includes(rosterGroupView)
+          ? 2
+          : 1
+        : 0
   const sections = [
     {
       id: 'students',
@@ -467,7 +477,7 @@ function CourseSections({
         href: `?${new URLSearchParams({ page: 'app', view: 'courses', course: course.id, courseView: id })}`,
         navigate: () => {
           if (current !== id)
-            setQuery(
+            replaceWorkspaceView(
               {
                 view: 'courses',
                 course: course.id,
@@ -479,7 +489,7 @@ function CourseSections({
                 rosterGroup: '',
                 rosterGroupView: '',
               },
-              true,
+              levels,
             )
         },
       }))}
@@ -774,13 +784,13 @@ export function Courses({
     )
   }
   const go = (courseView: string, courseId = query.course) =>
-    setQuery({ courseView, course: courseId, q: '', group: '', student: '' }, true)
+    openChildView({ courseView, course: courseId, q: '', group: '', student: '' })
   function navigateGroups(mode: RosterGroupView, id = query.rosterGroup) {
     const values = {
       rosterGroupView: mode === 'list' ? '' : mode,
       rosterGroup: mode === 'list' || mode === 'new' ? '' : id,
     }
-    if (mode === 'list' && query.rosterGroupView === 'remove') setQuery(values)
+    if (mode === 'list' && query.rosterGroupView === 'remove') returnToParent(values, 2)
     else if (mode === 'list') returnToParent(values)
     else if (mode === 'group' && ['teacher', 'transfer', 'remove'].includes(query.rosterGroupView))
       returnToParent(values)
@@ -1191,10 +1201,9 @@ export function Courses({
                 window.location.search !== source
               )
                 return
-              if (query.settingsSection === 'hub') {
+              if (query.settingsSection === 'hub')
                 notify({ kind: 'success', message: ar ? 'تم الحفظ' : 'Saved' })
-                back.onClick()
-              } else go('', '')
+              back.onClick()
             }}
           />
         </>

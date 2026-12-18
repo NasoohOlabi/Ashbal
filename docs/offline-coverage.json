@@ -56,6 +56,17 @@
     ]
   },
   {
+    "reason": "Offline staff can return from Attendance to Dashboard without replaying Messages. The Settings directory and direct teacher links require connected administration.",
+    "tests": [
+      "messaging.spec.ts :: warm staff tabs never show a skeleton or restart the full snapshot"
+    ],
+    "benchmark": ["attendance-present"],
+    "cases": [
+      "dashboard.spec.ts :: workspace Back follows parents in en",
+      "dashboard.spec.ts :: workspace Back follows parents in ar"
+    ]
+  },
+  {
     "reason": "The prepared notebook keeps explicit dates offline. It confirms historical edits before queuing them and cancel leaves the queue empty. The Settings and public Homepage transitions use the signed-in online browser journey.",
     "tests": [
       "attendance-date-chooser.spec.ts :: keeps the native chevron clear of the date in Arabic",
@@ -63,7 +74,7 @@
     ],
     "benchmark": ["attendance-present", "attendance-clear"],
     "cases": [
-      "attendance-date-chooser.spec.ts :: fresh attendance navigation uses today and Back restores the original session",
+      "attendance-date-chooser.spec.ts :: fresh attendance navigation uses today and Back returns to Dashboard",
       "attendance-date-chooser.spec.ts :: confirms past attendance before saving in en",
       "attendance-date-chooser.spec.ts :: confirms past attendance before saving in ar"
     ]

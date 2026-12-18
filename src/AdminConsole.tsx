@@ -136,10 +136,10 @@ export function AdminConsole({
   const offline = Boolean(cached)
   const connectionRequired = administrationConnectionMessage(ar)
   const [busy, setBusy] = useState(false)
-  const [inviting, setInviting] = useState(false)
+  const inviting = query.settingsSection === 'teacher-invites'
   const [inviteSending, setInviteSending] = useState(false)
   const initialCreateStudent = newStudent !== undefined
-  const [creating, setCreating] = useState(initialCreateStudent)
+  const creating = initialCreateStudent
   const courseId = newStudent && newStudent.kind !== 'roster' ? newStudent.courseId : ''
   const attendanceDate = newStudent?.kind === 'attendance' ? newStudent.date : undefined
   const courseName = ledger.courses.find((course) => course.id === courseId)?.name ?? ''
@@ -169,14 +169,14 @@ export function AdminConsole({
       board?.students.some(({ authUserId }) => authUserId === directAccountId) ||
       board?.teacherDirectory.some(({ authUserId }) => authUserId === directAccountId)),
   )
-  const editingStudentId = initialCreateStudent || creating || directAccountId ? '' : query.student
+  const editingStudentId = initialCreateStudent || directAccountId ? '' : query.student
   const activeEditing = board?.students.find((student) => student.studentId === editingStudentId)
   const teacherView = query.rosterTeacherView
   const teacherFromHub = query.settingsSection === 'hub' && teacherView === 'new'
   const selectedSection =
     initialCreateStudent || directAccountId || editingStudentId
       ? 'students'
-      : teacherFromHub
+      : teacherFromHub || inviting
         ? 'teachers'
         : query.settingsSection
   const teacherSettings = selectedSection === 'teachers'
@@ -189,7 +189,6 @@ export function AdminConsole({
   }
   const teacherList = teacherSettings && teacherView === 'list'
   const settingsBack = backToSettings(ar)
-  if (!teacherList && inviting) setInviting(false)
   function navigateTeachers(mode: RosterTeacherView, id = query.rosterTeacher) {
     const values = {
       settingsSection: 'teachers',
@@ -197,7 +196,7 @@ export function AdminConsole({
       rosterTeacher: mode === 'list' || mode === 'new' ? '' : id,
     }
     if (mode === 'list' && teacherFromHub) settingsBack.onClick()
-    else if (mode === 'list' && teacherView === 'remove') setQuery(values, true)
+    else if (mode === 'list' && teacherView === 'remove') returnToParent(values, 2)
     else if (mode === 'list' || (mode === 'edit' && teacherView === 'remove'))
       returnToParent(values)
     else openChildView(values)
@@ -236,16 +235,18 @@ export function AdminConsole({
         ? { view: 'notebook', tab: 'attendance', courseView: '', student: '' }
         : courseId
           ? { view: 'courses', courseView: 'students' }
-          : studentFromHub
-            ? settingsDestination('hub')
-            : { view: 'notebook' },
+          : query.settingsSection === 'students'
+            ? studentsSettings
+            : studentFromHub
+              ? settingsDestination('hub')
+              : { view: 'notebook' },
     )
   const editingFromProfile = query.view === 'edit-student'
   const returnFromStudentEdit = () =>
     returnToParent(editingFromProfile ? { view: 'student' } : studentsSettings)
   const teachersBackLabel = ar ? 'العودة إلى المعلمين' : 'Back to teachers'
   const returnFromInvitation = () => {
-    setInviting(false)
+    returnToParent({ view: 'settings', settingsSection: 'teachers' })
     void refresh()
   }
   const back = initialCreateStudent
@@ -259,7 +260,7 @@ export function AdminConsole({
                 ? ar
                   ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0637\u0644\u0627\u0628 \u0627\u0644\u062f\u0648\u0631\u0629'
                   : 'Back to course students'
-                : query.tab === 'roster'
+                : query.settingsSection === 'students' || query.tab === 'roster'
                   ? ar
                     ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0644\u0627\u0628'
                     : 'Back to students'
@@ -271,10 +272,7 @@ export function AdminConsole({
     : directAccountId
       ? {
           label: studentsBackLabel,
-          onClick: () => {
-            if (window.history.state?.workspaceChild === true) returnToParent(studentsSettings)
-            else setQuery(studentsSettings, true)
-          },
+          onClick: () => returnToParent(studentsSettings),
         }
       : editingStudentId
         ? {
@@ -285,16 +283,11 @@ export function AdminConsole({
               : studentsBackLabel,
             onClick: returnFromStudentEdit,
           }
-        : selectedSection === 'students' && creating
-          ? {
-              label: studentsBackLabel,
-              onClick: () => setCreating(false),
-            }
-          : inviting
-            ? inviteSending
-              ? undefined
-              : { label: teachersBackLabel, onClick: returnFromInvitation }
-            : settingsBack
+        : inviting
+          ? inviteSending
+            ? undefined
+            : { label: teachersBackLabel, onClick: returnFromInvitation }
+          : settingsBack
   const studentTable = useDataTable(
     'admin-students',
     (board?.students ?? []).filter(
@@ -398,7 +391,7 @@ export function AdminConsole({
         ar={ar}
         roster={roster}
         direct={Boolean(directAccountId)}
-        onDeleted={() => setQuery(studentsSettings)}
+        onDeleted={() => returnToParent(studentsSettings)}
       />
     )
   }
@@ -486,7 +479,8 @@ export function AdminConsole({
                     changeTrash={changeTrash}
                     onConfirmed={() => {
                       if (window.location.search !== editSource) return
-                      setQuery(studentsSettings)
+                      if (editingFromProfile) returnToParent(studentsSettings, 2)
+                      else returnToParent(studentsSettings)
                     }}
                   />
                 )}
@@ -499,10 +493,7 @@ export function AdminConsole({
                       className="icon-button"
                       aria-label={addStudentLabel}
                       title={addStudentLabel}
-                      onClick={() => {
-                        setCreating(true)
-                        window.scrollTo(0, 0)
-                      }}
+                      onClick={() => openChildView({ ...studentsSettings, view: 'add-student' })}
                     >
                       <UserRoundPlus size={22} aria-hidden="true" />
                     </button>
@@ -525,10 +516,7 @@ export function AdminConsole({
                       aria-label={createAccountsLabel}
                       title={createAccountsLabel}
                       disabled={offline || !canWrite}
-                      onClick={() => {
-                        setInviting(true)
-                        window.scrollTo(0, 0)
-                      }}
+                      onClick={() => openChildView({ settingsSection: 'teacher-invites' })}
                     >
                       <Plus size={22} aria-hidden="true" />
                     </button>
@@ -700,7 +688,6 @@ export function AdminConsole({
                           returnFromStudentEdit()
                           return
                         }
-                        setCreating(false)
                       }
                     }}
                     cancel={() => {
@@ -712,7 +699,6 @@ export function AdminConsole({
                         returnFromStudentEdit()
                         return
                       }
-                      setCreating(false)
                     }}
                   />
                 )}

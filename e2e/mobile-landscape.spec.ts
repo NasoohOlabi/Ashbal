@@ -1,3 +1,4 @@
+import { verifyWorkspaceBack } from './workspaceBackJourney'
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { z } from 'zod'
 import { makeEvent } from '../shared/ledger'
@@ -42,6 +43,11 @@ async function touchTarget(control: Locator, minimum = 44) {
 }
 
 for (const language of ['en', 'ar'] as const) {
+  test(
+    `workspace Back follows parents in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, info) => verifyWorkspaceBack(page, info, language),
+  )
   test(`Masjid Attendance consent in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
     verifyAttendanceConsent(page, info, language),
   )
@@ -89,6 +95,8 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
       await capture(page, testInfo, `warm-attendance-${language}`)
       await page.goBack()
+      await expect(page.locator('.dashboard')).toBeVisible()
+      await page.getByRole('link', { name: t('Messages', 'الرسائل'), exact: true }).tap()
       await expect(open).toContainText(fixture.recent)
       await open.tap()
       const dialog = page.getByRole('dialog', { name: t('Site assistant', 'مساعد الموقع') })

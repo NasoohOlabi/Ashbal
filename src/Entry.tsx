@@ -9,7 +9,7 @@ import {
   stationSetupCodeSchema,
   type StationConnection,
 } from './qrStationCredentials'
-import { sanitizedSearch } from './queryState'
+import { initializeWorkspaceHistory, sanitizedSearch } from './queryState'
 import { captureTelegramLaunch } from './telegramMiniApp'
 
 const DraftGallery =
@@ -52,10 +52,11 @@ const connection: StationConnection | undefined = magicCode
 const hash =
   telegramLaunch || stationLink || invitation || fragment.has('access') ? '' : window.location.hash
 window.history.replaceState(
-  null,
+  window.history.state,
   '',
   window.location.pathname + (search.size ? `?${search}` : '') + hash,
 )
+if (!stationPage && !design) initializeWorkspaceHistory()
 try {
   sessionStorage.removeItem('halaqa-access-v1')
 } catch {
@@ -66,7 +67,11 @@ window.addEventListener('hashchange', () => {
   if (fragment.has('invite') || (stationPage && (fragment.has('station') || fragment.has('code'))))
     window.location.reload()
   else if (fragment.has('access'))
-    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + window.location.search,
+    )
 })
 
 export function ApplicationEntry() {

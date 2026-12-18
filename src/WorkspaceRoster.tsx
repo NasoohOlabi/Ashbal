@@ -249,13 +249,13 @@ export function RosterView({
                 id: 'list',
                 label: ar ? 'الكل' : 'All',
                 href: queryHref({ rosterView: '' }),
-                navigate: () => setQuery({ rosterView: '' }, true),
+                navigate: () => setQuery({ rosterView: '' }),
               },
               {
                 id: 'groups',
                 label: ar ? 'حسب المجموعة' : 'By group',
                 href: queryHref({ rosterView: 'groups' }),
-                navigate: () => setQuery({ rosterView: 'groups' }, true),
+                navigate: () => setQuery({ rosterView: 'groups' }),
               },
             ]}
           />

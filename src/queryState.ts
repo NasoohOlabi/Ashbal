@@ -1,10 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 import { appViewQueryKeys } from './appViewQueryKeys'
+import { telegramConversationIdSchema } from '../shared/telegram-conversations'
 
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
 const settingsSectionSchema = z
-  .enum(['hub', 'students', 'teachers', 'student-trash', 'qr-cards'])
+  .enum(['hub', 'students', 'teachers', 'teacher-invites', 'student-trash', 'qr-cards'])
   .catch('students')
 const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
 const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
@@ -33,7 +34,7 @@ function subscribe(callback: () => void) {
   return () => window.removeEventListener('popstate', callback)
 }
 export function useQueryState() {
-  const search = useSyncExternalStore(subscribe, () => window.location.search)
+  const search = useSyncExternalStore(subscribe, workspaceSearch)
   const query = sanitizedSearch(search)
   const explicitTab = tabSchema.safeParse(query.get('tab')).data
   const explicitDate = z.iso.date().safeParse(query.get('date')).data
@@ -65,6 +66,7 @@ export function useQueryState() {
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
     messagePeer: query.get('messagePeer') ?? '',
     messageView: query.get('messageView') === 'new' ? 'new' : '',
+    telegramConversation: query.get('telegramConversation') ?? '',
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
     settingsHub: isSettingsHub(query),
     settingsSearch: query.get('settingsSearch') ?? '',
@@ -147,6 +149,11 @@ const messageKeys = new Set(['page', 'view', 'login', 'messagePeer', 'messageVie
 export const messagesInbox = { view: 'messages', messagePeer: '', messageView: '', q: '' }
 
 function sanitizeMessageNavigation(query: URLSearchParams) {
+  if (
+    query.get('view') !== 'telegram' ||
+    !telegramConversationIdSchema.safeParse(query.get('telegramConversation')).success
+  )
+    query.delete('telegramConversation')
   if (query.get('view') === 'messages') {
     for (const key of [...query.keys()]) if (!messageKeys.has(key)) query.delete(key)
     const peer = z.uuid().safeParse(query.get('messagePeer')).data
@@ -165,7 +172,7 @@ function sanitizeMessageNavigation(query: URLSearchParams) {
 }
 
 export function useDawnPeriod() {
-  const search = useSyncExternalStore(subscribe, () => window.location.search)
+  const search = useSyncExternalStore(subscribe, workspaceSearch)
   const value = sanitizedSearch(search).get('dawnPeriod')
   const period = value === 'all' ? 0 : Number(value ?? 1)
   function selectPeriod(next: number) {
@@ -217,6 +224,118 @@ function isSettingsHub(query: URLSearchParams) {
 
 function clearSettingsSearchOutsideHub(query: URLSearchParams) {
   if (!isSettingsHub(query)) query.delete('settingsSearch')
+}
+
+// A direct link has no visited parent. Use its explicit context to build one.
+function workspaceParent(query: URLSearchParams): URLSearchParams | undefined {
+  const view = query.get('view') ?? 'notebook'
+  const tab = query.get('tab')
+  const section = query.get('settingsSection')
+  const courseView = query.get('courseView')
+  const fromHub = section === 'hub'
+  function parent(values: Record<string, string>) {
+    const next = new URLSearchParams(query)
+    for (const [key, value] of Object.entries(values)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    return sanitizedSearch(next.toString())
+  }
+  const notebook = (tab = '') =>
+    parent({
+      view: 'notebook',
+      tab,
+      student: '',
+      courseView: '',
+      settingsSection: '',
+      pointsView: '',
+      pointsAction: '',
+      q: '',
+      before: '',
+    })
+  const settings = (settingsSection = 'hub') =>
+    parent({
+      view: 'settings',
+      settingsSection,
+      student: '',
+      account: '',
+      inviteMessage: '',
+      rosterTeacher: '',
+      rosterTeacherView: '',
+      rosterGroup: '',
+      rosterGroupView: '',
+      courseView: '',
+      before: '',
+    })
+  switch (view) {
+    case 'notebook':
+      if (tab === 'history') return settings()
+      if (tab === 'summary') return notebook('attendance')
+      return tab === 'attendance' || tab === 'roster' ? notebook() : undefined
+    case 'settings':
+    case 'administration': {
+      if (isSettingsHub(query)) return notebook()
+      if (query.has('student') || query.has('account') || section === 'student-trash')
+        return settings('students')
+      const teacherView = query.get('rosterTeacherView')
+      if (section === 'teachers' && teacherView === 'remove')
+        return parent({ rosterTeacherView: 'edit' })
+      if (
+        section === 'teacher-invites' ||
+        (section === 'teachers' && teacherView && teacherView !== 'list')
+      )
+        return settings('teachers')
+      return settings()
+    }
+    case 'courses': {
+      const groupView = query.get('rosterGroupView')
+      if (courseView === 'group-assignments') return parent({ courseView: 'groups' })
+      if (courseView === 'groups' && groupView && groupView !== 'list') {
+        return ['teacher', 'transfer', 'remove'].includes(groupView)
+          ? parent({ rosterGroupView: 'group' })
+          : parent({ rosterGroupView: '', rosterGroup: '' })
+      }
+      return courseView && !fromHub
+        ? parent({ courseView: '', course: '', student: '', q: '', group: '', before: '' })
+        : settings()
+    }
+    case 'student':
+      return courseView === 'students' || courseView === 'points' || courseView === 'grades'
+        ? parent({ view: 'courses', student: '' })
+        : parent({ view: 'notebook', tab: tab || 'roster', student: '' })
+    case 'edit-student':
+      return parent({ view: 'student' })
+    case 'memorization':
+      return courseView === 'memorization'
+        ? parent({ view: 'courses', student: '' })
+        : parent({ view: 'student' })
+    case 'record-pages':
+      return parent({ view: 'memorization' })
+    case 'add-student':
+      if (courseView === 'students' && query.has('course')) return parent({ view: 'courses' })
+      if (section === 'students' || fromHub) return settings(section)
+      return parent({ view: 'notebook', student: '' })
+    case 'qr-scanner':
+    case 'add-attendance-student':
+      return parent({ view: 'notebook', tab: 'attendance', student: '' })
+    case 'points':
+      return query.get('pointsAction') === 'add' ? parent({ pointsAction: '' }) : notebook()
+    case 'messages':
+      return query.has('messagePeer') || query.has('messageView')
+        ? parent(messagesInbox)
+        : notebook()
+    case 'history':
+      return settings()
+    case 'telegram':
+      return query.has('telegramConversation') ? parent({ telegramConversation: '' }) : settings()
+    case 'invitation-message':
+      return settings('students')
+    case 'profile':
+    case 'changes':
+      return notebook(tab ?? '')
+    default:
+      return undefined
+  }
 }
 
 const settingsDestinations = {
@@ -314,44 +433,140 @@ export function queryHref(values: Record<string, string>) {
   return window.location.pathname + (search ? `?${search}` : '')
 }
 
-function writeQuery(values: Record<string, string>, push: boolean, child = false) {
+function workspaceChain(query: URLSearchParams) {
+  const chain = [query]
+  for (let parent = workspaceParent(query); parent; parent = workspaceParent(parent))
+    chain.unshift(parent)
+  return chain
+}
+
+function workspaceDepth(): number | undefined {
+  return window.history.state?.workspaceDepth
+}
+
+function writeWorkspaceEntry(query: URLSearchParams, depth: number, push: boolean) {
+  const href = window.location.pathname + '?' + query.toString()
+  window.history[push ? 'pushState' : 'replaceState']({ workspaceDepth: depth }, '', href)
+}
+
+export function initializeWorkspaceHistory() {
+  const query = sanitizedSearch(window.location.search)
+  if (query.get('page') !== 'app' || workspaceDepth() !== undefined) return
+  const fragment = window.location.hash
+  workspaceChain(query).forEach((entry, depth, chain) => {
+    // Keep an ordinary fragment on the linked destination only.
+    const href = window.location.pathname + '?' + entry.toString()
+    const hash = depth === chain.length - 1 ? fragment : ''
+    window.history[depth ? 'pushState' : 'replaceState']({ workspaceDepth: depth }, '', href + hash)
+  })
+}
+
+function publishNavigation(scroll: boolean) {
+  window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+  if (scroll) window.scrollTo(0, 0)
+}
+
+export function setQuery(values: Record<string, string>) {
   const href = queryHref(values)
   const current = window.location.pathname + window.location.search + window.location.hash
   if (href === current) return
-  const state = push
-    ? child
-      ? {
-          workspaceChild: true,
-          settingsHubChild: isSettingsHub(sanitizedSearch(window.location.search)),
-        }
-      : null
-    : window.history.state
-  window.history[push ? 'pushState' : 'replaceState'](state, '', href)
-  window.dispatchEvent(new PopStateEvent('popstate'))
-  if (push) window.scrollTo(0, 0)
+  window.history.replaceState(window.history.state, '', href)
+  publishNavigation(false)
 }
 
-export function setQuery(values: Record<string, string>, push = false) {
-  writeQuery(values, push)
+function destinationQuery(values: Record<string, string>) {
+  return sanitizedSearch(new URL(queryHref(values), window.location.href).search)
 }
 
 export function openChildView(values: Record<string, string>) {
-  writeQuery(values, true, true)
+  if (sectionTraversal || queryHref(values) === window.location.pathname + window.location.search)
+    return
+  const destination = destinationQuery(values)
+  initializeWorkspaceHistory()
+  writeWorkspaceEntry(destination, (workspaceDepth() ?? 0) + 1, true)
+  publishNavigation(true)
 }
 
-export function returnToParent(fallback: Record<string, string>) {
-  if (window.history.state?.workspaceChild === true) window.history.back()
+// A render between history.go and popstate must not request the intermediate
+// ancestor's data (for example Home before its default course was loaded).
+let sectionTraversal: string | undefined
+function workspaceSearch() {
+  return sectionTraversal ?? window.location.search
+}
+let queuedTab: (() => void) | undefined
+
+// History traversal is asynchronous. Notify that the new branch is ready after
+// writing it, including when a native popstate already notified subscribers.
+function afterWorkspaceTraversal(steps: number, write: () => void) {
+  if (sectionTraversal) return
+  if (!steps) {
+    write()
+    publishNavigation(true)
+    return
+  }
+  sectionTraversal = window.location.search
+  const finish = (event: PopStateEvent) => {
+    if (!event.isTrusted) return
+    window.removeEventListener('popstate', finish, true)
+    sectionTraversal = undefined
+    write()
+    publishNavigation(true)
+    const queued = queuedTab
+    queuedTab = undefined
+    queued?.()
+  }
+  window.addEventListener('popstate', finish, true)
+  window.history.go(-steps)
+}
+
+export function navigateWorkspaceTab(values: Record<string, string>, reload = false) {
+  if (sectionTraversal) {
+    queuedTab = () =>
+      navigateWorkspaceTab(
+        values.view === 'notebook' && values.tab === 'attendance'
+          ? { ...values, date: '' }
+          : values,
+        reload,
+      )
+    return
+  }
+  if (queryHref(values) === window.location.pathname + window.location.search) return
+  const destination = destinationQuery(values)
+  initializeWorkspaceHistory()
+  const depth = workspaceDepth() ?? 0
+  const chain = workspaceChain(destination)
+  if (depth === 1 && chain.length === 2) {
+    writeWorkspaceEntry(destination, 1, false)
+    if (reload) window.location.reload()
+    else publishNavigation(true)
+    return
+  }
+  afterWorkspaceTraversal(depth, () => {
+    if (chain.length === 1) writeWorkspaceEntry(destination, 0, false)
+    else chain.slice(1).forEach((entry, index) => writeWorkspaceEntry(entry, index + 1, true))
+    if (reload) window.location.reload()
+  })
+}
+
+export function replaceWorkspaceView(values: Record<string, string>, levels = 0) {
+  const destination = destinationQuery(values)
+  const depth = workspaceDepth() ?? 0
+  const steps = Math.min(levels, depth)
+  afterWorkspaceTraversal(steps, () => writeWorkspaceEntry(destination, depth - steps, false))
+}
+
+export function returnToParent(fallback: Record<string, string>, levels = 1) {
+  if (sectionTraversal) return
+  initializeWorkspaceHistory()
+  const depth = workspaceDepth() ?? 0
+  if (depth) window.history.go(-Math.min(depth, levels))
   else setQuery(fallback)
 }
 
 export function backToSettings(ar: boolean) {
   return {
     label: ar ? 'العودة إلى الإعدادات' : 'Back to settings',
-    onClick: () => {
-      const values = settingsDestination('hub')
-      if (window.history.state?.settingsHubChild === true) returnToParent(values)
-      else setQuery(values)
-    },
+    onClick: () => returnToParent(settingsDestination('hub')),
   }
 }
 
@@ -361,23 +576,23 @@ export function courseListBack(ar: boolean, { clearStudentFilters = false } = {}
   return {
     label: ar ? 'كل الدورات' : 'All courses',
     onClick: () =>
-      setQuery(
-        {
-          view: 'courses',
-          courseView: '',
-          course: '',
-          q: '',
-          ...(clearStudentFilters ? { group: '', student: '' } : {}),
-        },
-        true,
-      ),
+      returnToParent({
+        view: 'courses',
+        courseView: '',
+        course: '',
+        q: '',
+        ...(clearStudentFilters ? { group: '', student: '' } : {}),
+      }),
   }
 }
 
 export function navigatePage(page: 'home' | 'app') {
-  window.history.pushState(null, '', window.location.pathname + (page === 'app' ? '?page=app' : ''))
-  window.dispatchEvent(new PopStateEvent('popstate'))
-  window.scrollTo(0, 0)
+  window.history.pushState(
+    page === 'app' ? { workspaceDepth: 0 } : null,
+    '',
+    window.location.pathname + (page === 'app' ? '?page=app' : ''),
+  )
+  publishNavigation(true)
 }
 
 const coursePreferenceKey = (accountId: string) => `halaqa-course:${accountId}`
@@ -473,7 +688,7 @@ export function useCoursePreference(
     if (accountId) saveCoursePreference(accountId, course)
     setSavedCourse(course)
     const scope = course || (defaultsReady ? globalDefault || 'none' : '')
-    if (view === 'notebook' && courseParam !== scope) setQuery({ course: scope, student: '' }, true)
+    if (view === 'notebook' && courseParam !== scope) setQuery({ course: scope, student: '' })
   }
   return {
     ready:
@@ -508,7 +723,7 @@ export function navigateNotebook(
   defaultCourse: string | undefined,
   values?: Record<string, string>,
 ) {
-  setQuery(notebookDestination(tab, defaultCourse, values), true)
+  navigateWorkspaceTab(notebookDestination(tab, defaultCourse, values))
 }
 
 const tableStateSchema = z.object({
@@ -548,7 +763,7 @@ function readTableStates(search: string) {
   }
 }
 export function useTableQuery(id: string) {
-  const search = useSyncExternalStore(subscribe, () => window.location.search)
+  const search = useSyncExternalStore(subscribe, workspaceSearch)
   return readTableStates(search)[id] ?? emptyTableState
 }
 export function setTableQuery(id: string, state: TableState) {

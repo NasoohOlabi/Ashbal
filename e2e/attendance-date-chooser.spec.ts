@@ -9,9 +9,7 @@ test.use({
   },
 })
 
-test('fresh attendance navigation uses today and Back restores the original session', async ({
-  page,
-}) => {
+test('fresh attendance navigation uses today and Back returns to Dashboard', async ({ page }) => {
   await verifyAttendanceDateNavigation(page)
 })
 
