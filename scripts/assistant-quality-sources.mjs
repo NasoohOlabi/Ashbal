@@ -94,7 +94,7 @@ const observation = z.object({
     'gpt-5-mini',
     'gpt-5-nano',
   ]),
-  version: z.literal('ashbal_agent_v1'),
+  version: z.enum(['ashbal_agent_v1', 'ashbal_agent_v2']),
   tools: z.array(tools).max(16),
   signal: z.enum([
     'ok',

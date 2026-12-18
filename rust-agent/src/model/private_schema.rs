@@ -3,13 +3,12 @@ use serde_json::{Value, json};
 use super::{Allowed, Name};
 
 pub(super) fn definition(tool: &Allowed) -> Value {
-    let standard = tool.model_definition();
     json!({
         "type":"function",
         "function":{
             "name":tool.name.wire(),
             "description":description(tool.name),
-            "parameters":structure(&standard["function"]["parameters"], ""),
+            "parameters":structure(&tool.model_parameters(), ""),
         }
     })
 }
@@ -17,22 +16,38 @@ pub(super) fn definition(tool: &Allowed) -> Value {
 fn description(name: Name) -> &'static str {
     use Name::*;
     match name {
-        GetAccount => "Check the current account.",
-        GetProfile => "Read the current account profile.",
-        GetMyAttendance => "Read the signed-in student's own attendance.",
+        GetAccount => "Check the signed-in account and its role.",
+        GetProfile => "Read the signed-in account profile.",
+        GetMyAttendance => {
+            "Read only the signed-in student's projected attendance. Takes no arguments."
+        }
         ListCourses => {
-            "Find available courses. Returns a course handle when a local match is unique."
+            "Discover accessible courses and their open or closed status. Pass the requested day as attendanceDate to check for saved attendance on that day. A locally resolved course is returned as courseId."
         }
         FindStudents => {
-            "Search with a phrase handle. Returns a student handle for a unique local match."
+            "Find accessible students using a request_phrase handle as query. An optional courseId limits the search to active members of that course. A locally resolved student is returned as studentId."
         }
-        GetStudentDetails => "Read a discovered student's details.",
-        GetCourseAttendanceView => "Read a dated attendance session or course overview.",
-        GetCourseWorkflow => "Read course membership, grades or readiness.",
-        GetNotebookHistory => "Read notebook history for a course and optional student.",
-        ExportCourseReport => "Read a course report or return a requested workbook.",
-        SyncAttendance => "Propose a change from the currently verified attendance session.",
-        SyncStudent => "Propose a basic profile patch or note.",
+        GetStudentDetails => {
+            "Read the profile, enrollments, attendance and notes of a discovered student. Optionally scope the records to a discovered course."
+        }
+        GetCourseAttendanceView => {
+            "Read course attendance. For the roster and saved marks of one session, use view=session with a requested day and discovered course. Use overview for summarized attendance and chart for chart data."
+        }
+        GetCourseWorkflow => {
+            "Read a discovered course's membership (view=membership), grades (view=grades) or readiness (view=readiness). Use missingScores for incomplete grades and a request_phrase handle as search for a named student."
+        }
+        GetNotebookHistory => {
+            "Read saved notebook history for a discovered course. Pass studentId, kind, from or to to focus the results when requested."
+        }
+        ExportCourseReport => {
+            "Return saved course report rows using the requested report type and filters. Use xlsx for an explicit workbook download request."
+        }
+        SyncAttendance => {
+            "Propose a change from the currently verified attendance session using its course, student, enrollment, day and expected mark event."
+        }
+        SyncStudent => {
+            "Propose a note or change to a student's name, location or birth year. Include the current value of each changed field in expected."
+        }
         AppendEvents => "Propose a note or correction.",
         SaveCourse => "Propose creating or renaming a course.",
         SetCourseStatus => "Propose opening or closing a course.",

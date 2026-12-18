@@ -52,6 +52,15 @@ function localState(t) {
   return { root, directory, file: join(directory, 'state.json') }
 }
 
+test('reads both deployed harness versions during rollout and rejects unknown metadata', () => {
+  for (const version of ['ashbal_agent_v1', 'ashbal_agent_v2']) {
+    assert.equal(parseWebsite(webOutput({ ...website, version }))[0].version, version)
+    assert.equal(parseTelegram(wrapped({ ...telegram, version })).version, version)
+  }
+  assert.throws(() => parseWebsite(webOutput({ ...website, version: 'unknown' })))
+  assert.throws(() => parseTelegram(wrapped({ ...telegram, version: 'unknown' })))
+})
+
 test('accepts each supported assistant model on both channels', () => {
   for (const model of [
     'gpt-6-luna',

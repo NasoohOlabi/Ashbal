@@ -300,11 +300,10 @@ pub(super) async fn plan(
     }))
 }
 
-const MAX_COURSE_CHOICES: usize = 6;
 const MAX_SESSION_ROWS: usize = 30;
 const ANSWER_LIMIT: usize = 3500;
 
-fn name_matches(name: &str, query: &str) -> bool {
+pub(super) fn name_matches(name: &str, query: &str) -> bool {
     let name = intent::words(name);
     name == query
         || name.split_once(' ').is_some_and(|(prefix, rest)| {
@@ -338,22 +337,18 @@ fn choices(
             )
             .to_owned(),
     };
-    for course in candidates.iter().take(MAX_COURSE_CHOICES) {
+    for course in candidates.iter().take(super::MAX_CHOICES) {
         let status = if course.open {
             lang.text("Open", "مفتوحة")
         } else {
             lang.text("Closed", "مغلقة")
         };
-        if turn.interactive {
-            turn.choices.push(AttendanceChoice {
-                label: bounded(&format!("{} ({status})", course.name), 72),
-                selection: AttendanceSelection::Course(course.id.clone()),
-            });
-        } else {
-            text.push_str(&format!("\n• {} ({status})", course.name));
-        }
+        turn.choices.push(AttendanceChoice {
+            label: bounded(&format!("{} ({status})", course.name), 72),
+            selection: AttendanceSelection::Course(course.id.clone()),
+        });
     }
-    if candidates.len() > MAX_COURSE_CHOICES {
+    if candidates.len() > super::MAX_CHOICES {
         text.push('\n');
         text.push_str(lang.text(
             "Open Courses for the full list.",
@@ -364,9 +359,6 @@ fn choices(
 }
 
 fn date_choices(lookup: &intent::Lookup, lang: Language, turn: &mut Turn<'_, impl Backend>) {
-    if !turn.interactive {
-        return;
-    }
     let today = lookup.today.to_string();
     let yesterday = lookup
         .today
@@ -392,9 +384,6 @@ fn date_choices(lookup: &intent::Lookup, lang: Language, turn: &mut Turn<'_, imp
 }
 
 fn status_choices(lookup: &intent::Lookup, lang: Language, turn: &mut Turn<'_, impl Backend>) {
-    if !turn.interactive {
-        return;
-    }
     let statuses = [
         Some(Status::Present),
         Some(Status::Absent),

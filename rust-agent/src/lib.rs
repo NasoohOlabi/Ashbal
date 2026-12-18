@@ -12,6 +12,7 @@ mod model;
 mod observation;
 mod openai;
 mod schema;
+mod shortcuts;
 mod tools;
 
 #[cfg(test)]
@@ -64,7 +65,7 @@ pub trait Backend: Sync {
     fn call(&self, name: &str, args: Value) -> impl Future<Output = Result<Value>> + Send;
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
     En,
@@ -97,6 +98,10 @@ pub struct Context {
     model_question: Option<String>,
     #[serde(default, skip_serializing_if = "SelectedModelOptions::is_empty")]
     model_selection: SelectedModelOptions,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    choices: Vec<AttendanceChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    choice_language: Option<Language>,
 }
 
 #[derive(Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -140,16 +145,81 @@ fn deserialize_turns<'de, D: serde::Deserializer<'de>>(
 }
 
 impl Context {
-    /// Keep a channel's name-only shortcuts from intercepting attendance follow-ups.
-    pub fn continues_attendance(&self, question: &str) -> bool {
-        self.attendance.as_ref().is_some_and(|attendance| {
-            let today = intent::damascus_date(chrono::Utc::now());
-            intent::lookup(question, Some(attendance), today).is_some()
-        })
-    }
-
-    pub fn awaits_model_answer(&self) -> bool {
-        self.model_question.is_some()
+    fn typed_choice(&self, question: &str) -> Option<AttendanceSelection> {
+        if !self.clarifying
+            || self.choices.is_empty()
+            || requests_write(question)
+            || has_private_input(question)
+        {
+            return None;
+        }
+        let query = intent::words(question);
+        if query.is_empty() {
+            return None;
+        }
+        if let Some(number) = query
+            .strip_prefix("option ")
+            .or_else(|| query.strip_prefix("خيار "))
+            .or_else(|| query.strip_prefix("الخيار "))
+            && let Some(index) = number.parse::<usize>().ok().and_then(|n| n.checked_sub(1))
+        {
+            return self
+                .choices
+                .get(index)
+                .filter(|choice| choice.valid())
+                .map(|choice| choice.selection.clone());
+        }
+        let today = intent::damascus_date(chrono::Utc::now());
+        let matching = |exact: bool| {
+            let mut candidates = self.choices.iter().filter(|choice| {
+                if !choice.valid() {
+                    return false;
+                }
+                match &choice.selection {
+                    AttendanceSelection::Course(_)
+                    | AttendanceSelection::Model(ModelSelection::Course(_)) => {
+                        let base = choice
+                            .label
+                            .strip_suffix(" (Open)")
+                            .or_else(|| choice.label.strip_suffix(" (Closed)"))
+                            .or_else(|| choice.label.strip_suffix(" (مفتوحة)"))
+                            .or_else(|| choice.label.strip_suffix(" (مغلقة)"))
+                            .unwrap_or(&choice.label);
+                        if exact {
+                            intent::words(&choice.label) == query || intent::words(base) == query
+                        } else {
+                            let name = query
+                                .strip_prefix("in ")
+                                .or_else(|| query.strip_prefix("في "))
+                                .unwrap_or(&query);
+                            attendance::name_matches(base, name)
+                        }
+                    }
+                    AttendanceSelection::Date(date)
+                    | AttendanceSelection::Model(ModelSelection::Date(date)) => {
+                        if exact {
+                            (intent::words(&choice.label) == query
+                                && intent::exact_day(&choice.label, today)
+                                    .is_none_or(|day| &day == date))
+                                || choice.label.split_once(" · ").is_some_and(|(label, _)| {
+                                    intent::words(label) == query
+                                        && intent::exact_day(question, today).is_none()
+                                })
+                        } else {
+                            intent::date_followup(question, today)
+                                && intent::exact_day(question, today).as_ref() == Some(date)
+                        }
+                    }
+                    AttendanceSelection::Model(ModelSelection::Student(_)) => {
+                        exact && intent::words(&choice.label) == query
+                    }
+                    AttendanceSelection::Status(_) => false,
+                }
+            });
+            let first = candidates.next()?;
+            candidates.next().is_none().then(|| first.selection.clone())
+        };
+        matching(true).or_else(|| matching(false))
     }
 
     /// Keep short date and course-number replies in the discussion's language.
@@ -184,6 +254,8 @@ impl Context {
         if let Some(attendance) = &mut self.attendance {
             attendance.sanitize();
         }
+        self.choices.retain(AttendanceChoice::valid);
+        self.choices.truncate(MAX_CHOICES);
     }
 }
 
@@ -217,20 +289,46 @@ pub enum ModelSelection {
     Date(String),
 }
 
+#[derive(Clone, Deserialize, PartialEq, Eq, Serialize)]
 pub struct AttendanceChoice {
     pub label: String,
     pub selection: AttendanceSelection,
 }
 
-pub struct InteractiveReply {
+const MAX_CHOICES: usize = 6;
+
+impl AttendanceChoice {
+    fn valid(&self) -> bool {
+        tools::safe_label(&self.label)
+            && match &self.selection {
+                AttendanceSelection::Course(id)
+                | AttendanceSelection::Model(
+                    ModelSelection::Course(id) | ModelSelection::Student(id),
+                ) => schema::uuid(id),
+                AttendanceSelection::Date(date)
+                | AttendanceSelection::Model(ModelSelection::Date(date)) => schema::date(date),
+                AttendanceSelection::Status(_) => true,
+            }
+    }
+}
+
+/// An incoming question or a local choice authenticated by the adapter.
+pub enum TurnInput<'a> {
+    Question(&'a str),
+    Choice(AttendanceSelection),
+}
+
+pub struct TurnOutcome {
     pub reply: Reply,
     pub observation: Observation,
     pub choices: Vec<AttendanceChoice>,
+    pub language: Language,
+    help: Option<copy::Help>,
+    clarifying: bool,
 }
 
 pub struct Agent {
     model: Option<model::Model>,
-    telegram_help: bool,
 }
 
 struct Turn<'a, B> {
@@ -238,8 +336,9 @@ struct Turn<'a, B> {
     required_tools: HashSet<Name>,
     deadline: Instant,
     observation: Recorder,
-    interactive: bool,
     choices: Vec<AttendanceChoice>,
+    help: Option<copy::Help>,
+    remember_choices: bool,
 }
 
 impl<'a, B: Backend> Turn<'a, B> {
@@ -249,13 +348,21 @@ impl<'a, B: Backend> Turn<'a, B> {
             required_tools: HashSet::new(),
             deadline: Instant::now() + TURN_LIMIT,
             observation: Recorder::new(),
-            interactive: false,
             choices: Vec::new(),
+            help: None,
+            remember_choices: false,
         }
     }
 
     fn current(&self) -> Result<()> {
         self.backend.current()
+    }
+
+    fn help(&mut self, help: copy::Help) -> Reply {
+        self.observation.help();
+        self.help = Some(help);
+        self.remember_choices = true;
+        Reply::Answer(help.website.into())
     }
 
     async fn catalog(&self) -> Result<Vec<Allowed>> {
@@ -370,22 +477,17 @@ impl Agent {
     pub fn from_env() -> Result<Self> {
         Ok(Self {
             model: model::Model::from_env()?,
-            telegram_help: false,
         })
     }
 
     pub fn without_model() -> Self {
-        Self {
-            model: None,
-            telegram_help: false,
-        }
+        Self { model: None }
     }
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn with_openai_fixture(endpoint: &str) -> Result<Self> {
         Ok(Self {
             model: Some(model::Model::OpenAi(openai::OpenAi::fixture(endpoint)?)),
-            telegram_help: false,
         })
     }
 
@@ -403,134 +505,117 @@ impl Agent {
         };
         Ok(Self {
             model: Some(model::Model::OpenAi(model.with_selection(selection)?)),
-            telegram_help: self.telegram_help,
         })
     }
 
-    /// Use Telegram navigation instructions in canned help replies.
-    pub fn for_telegram(mut self) -> Self {
-        self.telegram_help = true;
-        self
-    }
-
-    pub async fn respond(
+    /// One conversation path for every host. The backend supplies current grants
+    /// and data. A proposal still requires a separately bound confirmation.
+    pub async fn turn(
         &self,
         backend: &impl Backend,
-        question: &str,
-        lang: Language,
+        input: TurnInput<'_>,
+        fallback: Language,
         context: &mut Context,
-    ) -> Result<Reply> {
-        self.respond_observed(backend, question, lang, context)
-            .await
-            .map(|(reply, _)| reply)
-    }
-
-    pub async fn respond_observed(
-        &self,
-        backend: &impl Backend,
-        question: &str,
-        lang: Language,
-        context: &mut Context,
-    ) -> Result<(Reply, Observation)> {
-        let response = self
-            .interact(backend, question, lang, context, false)
-            .await?;
-        Ok((response.reply, response.observation))
-    }
-
-    pub async fn respond_interactive(
-        &self,
-        backend: &impl Backend,
-        question: &str,
-        lang: Language,
-        context: &mut Context,
-    ) -> Result<InteractiveReply> {
-        self.interact(backend, question, lang, context, true).await
-    }
-
-    async fn interact(
-        &self,
-        backend: &impl Backend,
-        question: &str,
-        lang: Language,
-        context: &mut Context,
-        interactive: bool,
-    ) -> Result<InteractiveReply> {
-        let question = question.trim();
-        let lang = context.response_language(question, lang);
-        if interactive
-            && self.model.is_some()
-            && let Some(prior) = context.model_question.as_deref()
-            && brief_model_answer(question)
-        {
-            let clarified = format!("{prior}\n{question}");
-            if clarified.encode_utf16().count() <= MAX_QUESTION && !requests_write(&clarified) {
-                return self
-                    .resume_model(backend, None, Some(clarified), lang, context)
-                    .await;
-            }
-        }
+    ) -> Result<TurnOutcome> {
         let mut turn = Turn::new(backend);
-        turn.interactive = interactive;
-        turn.observation.language(lang);
-        let reply = self
-            .respond_turn(question, lang, context, &mut turn)
-            .await?;
-        let observation = turn.observation.finish(&reply);
-        Ok(InteractiveReply {
+        let (lang, reply) = match input {
+            TurnInput::Question(question) => {
+                let question = question.trim();
+                let lang = context.response_language(question, fallback);
+                let choice = (question.encode_utf16().count() <= MAX_QUESTION)
+                    .then(|| context.typed_choice(question))
+                    .flatten();
+                let lang = choice.as_ref().and(context.choice_language).unwrap_or(lang);
+                turn.observation.language(lang);
+                let reply = if let Some(choice) = choice {
+                    self.choose(choice, lang, context, &mut turn).await
+                } else if let Some(prior) = context.model_question.as_deref()
+                    && self.model.is_some()
+                    && brief_model_answer(question)
+                {
+                    let clarified = format!("{prior}\n{question}");
+                    if clarified.encode_utf16().count() <= MAX_QUESTION
+                        && !requests_write(&clarified)
+                    {
+                        self.resume_model(None, Some(clarified), lang, context, &mut turn)
+                            .await
+                    } else {
+                        self.respond_turn(question, lang, context, &mut turn).await
+                    }
+                } else {
+                    self.respond_turn(question, lang, context, &mut turn).await
+                };
+                (lang, reply)
+            }
+            TurnInput::Choice(choice) => {
+                let lang = context.choice_language.unwrap_or(fallback);
+                turn.observation.language(lang);
+                (lang, self.choose(choice, lang, context, &mut turn).await)
+            }
+        };
+        let reply = reply?;
+        turn.choices.retain(AttendanceChoice::valid);
+        turn.choices.truncate(MAX_CHOICES);
+        let clarifying = turn.observation.clarifying();
+        if turn.remember_choices {
+            if clarifying {
+                context.choices.clone_from(&turn.choices);
+            } else {
+                context.choices.clear();
+            }
+            context.choice_language = (!turn.choices.is_empty()).then_some(lang);
+        }
+        let reply = match reply {
+            Reply::Answer(text) => Reply::Answer(bounded(&text, 3500)),
+            reply => reply,
+        };
+        Ok(TurnOutcome {
+            observation: turn.observation.finish(&reply),
             reply,
-            observation,
             choices: turn.choices,
+            language: lang,
+            help: turn.help,
+            clarifying,
         })
     }
 
-    /// Resolve a read-only selection from this conversation against current records.
-    pub async fn select_attendance(
+    async fn choose(
         &self,
-        backend: &impl Backend,
         selection: AttendanceSelection,
         lang: Language,
         context: &mut Context,
-    ) -> Result<(String, Vec<AttendanceChoice>)> {
-        let mut turn = Turn::new(backend);
-        turn.interactive = true;
+        turn: &mut Turn<'_, impl Backend>,
+    ) -> Result<Reply> {
+        if let AttendanceSelection::Model(selection) = selection {
+            return self
+                .resume_model(Some(selection), None, lang, context, turn)
+                .await;
+        }
         let catalog = turn.catalog().await?;
         let mut focus = context
             .attendance
             .clone()
             .ok_or("attendance question expired")?;
         focus.sanitize();
-        let reply = attendance::select(selection, lang, &catalog, &mut turn, &mut focus).await?;
+        turn.observation.attendance_choice(&selection);
+        let reply = attendance::select(selection, lang, &catalog, turn, &mut focus).await?;
         turn.recheck(None).await?;
-        let Reply::Answer(text) = reply else {
-            return Err("attendance selection did not return an answer".into());
-        };
         context.attendance = Some(focus);
         context.clarifying = turn.observation.clarifying();
-        Ok((bounded(&text, 3500), turn.choices))
-    }
-
-    /// Resume the same provider-assisted lookup with a server-issued local selection.
-    pub async fn select_model(
-        &self,
-        backend: &impl Backend,
-        selection: ModelSelection,
-        lang: Language,
-        context: &mut Context,
-    ) -> Result<InteractiveReply> {
-        self.resume_model(backend, Some(selection), None, lang, context)
-            .await
+        turn.remember_choices = true;
+        Ok(reply)
     }
 
     async fn resume_model(
         &self,
-        backend: &impl Backend,
         selection: Option<ModelSelection>,
         text_answer: Option<String>,
         lang: Language,
         context: &mut Context,
-    ) -> Result<InteractiveReply> {
+        turn: &mut Turn<'_, impl Backend>,
+    ) -> Result<Reply> {
         let mut next = context.clone();
+        next.sanitize();
         let prior = next
             .model_question
             .take()
@@ -549,24 +634,31 @@ impl Agent {
             .model
             .as_ref()
             .ok_or("assistant provider unavailable")?;
-        let mut turn = Turn::new(backend);
-        turn.interactive = true;
         let catalog = turn.catalog().await?;
         let tools: Vec<_> = catalog
             .into_iter()
             .filter(|tool| !tool.name.write())
             .collect();
-        let available = shortlist(&question, &next, &tools);
+        if tools.is_empty() {
+            turn.observation.mark(Signal::Denied);
+            return Ok(Reply::Answer(denied(lang).into()));
+        }
+        let available: Vec<_> = tools.iter().collect();
         let today = intent::damascus_date(chrono::Utc::now());
-        turn.observation.language(lang);
         let mut observed_context = next.clone();
         observed_context.turns.retain(|turn| turn != &question);
         turn.observation
             .request(&question, today, &observed_context);
-        let reply = model
-            .answer(&question, today, lang, &mut next, &available, &mut turn)
+        let deadline = turn.deadline;
+        turn.deadline = deadline - Duration::from_secs(2);
+        let reply = match model
+            .answer(&question, today, lang, &mut next, &available, turn)
             .await
-            .unwrap_or_else(|| Reply::Answer(unsupported(lang).into()));
+        {
+            Some(reply) => reply,
+            None => attendance::fallback(&question, lang, &tools, turn).await,
+        };
+        turn.deadline = deadline;
         if matches!(reply, Reply::Approval { .. }) {
             return Err("assistant selection cannot prepare a write".into());
         }
@@ -576,15 +668,8 @@ impl Agent {
             next.model_selection = SelectedModelOptions::default();
         }
         *context = next;
-        let reply = match reply {
-            Reply::Answer(text) => Reply::Answer(bounded(&text, 3500)),
-            reply => reply,
-        };
-        Ok(InteractiveReply {
-            observation: turn.observation.finish(&reply),
-            reply,
-            choices: turn.choices,
-        })
+        turn.remember_choices = true;
+        Ok(reply)
     }
 
     async fn respond_turn(
@@ -626,7 +711,6 @@ impl Agent {
         turn.observation.request(question, today, &next);
         let subject = intent::words(question);
         if intent::asks_about_html(&subject) && !requests_write(question) {
-            turn.observation.help();
             let Ok(catalog) = turn.catalog().await else {
                 turn.observation.mark(Signal::Denied);
                 return Ok(Reply::Answer(denied(lang).into()));
@@ -639,14 +723,15 @@ impl Agent {
                 .iter()
                 .all(|name| catalog.iter().any(|tool| tool.name == *name))
             {
-                copy::inline_report(lang, self.telegram_help)
+                copy::inline_report(lang)
             } else {
                 turn.observation.mark(Signal::Unsupported);
-                copy::no_html(lang)
+                copy::Help::shared(copy::no_html(lang))
             };
             context.model_question = None;
             context.model_selection = SelectedModelOptions::default();
-            return Ok(Reply::Answer(text.into()));
+            context.clarifying = false;
+            return Ok(turn.help(text));
         }
         if (!intent::is_attendance(&subject) || intent::guidance(&subject))
             && !matches(
@@ -655,14 +740,13 @@ impl Agent {
             )
             && (!requests_write(question)
                 || matches(r"(?i)\b(how|steps|guide)\b|كيف|شلون", question))
-            && let Some(text) = copy::canned(question, lang, self.telegram_help)
+            && let Some(text) = copy::canned(question, lang)
         {
             context.attendance = None;
             context.model_question = None;
             context.model_selection = SelectedModelOptions::default();
             context.clarifying = false;
-            turn.observation.help();
-            return Ok(Reply::Answer(text.into()));
+            return Ok(turn.help(text));
         }
         if matches(
             r"(?i)\b(password|passcode|sign.in phone|verification code)\b|كلمة (?:السر|المرور)|رقم الدخول|رمز التحقق",
@@ -672,10 +756,7 @@ impl Agent {
             context.model_question = None;
             context.model_selection = SelectedModelOptions::default();
             context.clarifying = false;
-            turn.observation.help();
-            return Ok(Reply::Answer(
-                copy::account(lang, self.telegram_help).into(),
-            ));
+            return Ok(turn.help(copy::account(lang)));
         }
         // Reserve time to recheck the current tool scope after inference.
         let deadline = turn.deadline;
@@ -693,7 +774,7 @@ impl Agent {
         {
             reply
         } else {
-            let available = shortlist(question, &next, &catalog);
+            let available = planning_tools(question, &catalog);
             let reply = if let Some(model) = &self.model
                 && let Some(reply) = model
                     .answer(question, today, lang, &mut next, &available, turn)
@@ -720,10 +801,8 @@ impl Agent {
         next.turns.push(question.into());
         next.sanitize();
         *context = next;
-        Ok(match reply {
-            Reply::Answer(text) => Reply::Answer(bounded(&text, 3500)),
-            reply => reply,
-        })
+        turn.remember_choices = true;
+        Ok(reply)
     }
 
     /// Dispatch an approval that the caller has already bound and consumed.
@@ -879,40 +958,32 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
     }
 }
 
-fn shortlist<'a>(question: &str, context: &Context, tools: &'a [Allowed]) -> Vec<&'a Allowed> {
+fn planning_tools<'a>(question: &str, tools: &'a [Allowed]) -> Vec<&'a Allowed> {
     use Name::*;
-    let subject = if requests_write(question) || intent::is_attendance(&intent::words(question)) {
-        question.to_owned()
-    } else {
-        format!("{} {question}", context.turns.join(" "))
-    };
-    let mut names = HashSet::from([
-        ListCourses,
-        FindStudents,
-        GetStudentDetails,
-        GetMyAttendance,
-    ]);
+    // Any authorized read can supply evidence. Only a current, explicit
+    // change request can expose proposal tools, never a previous turn.
+    if !requests_write(question) {
+        return tools.iter().filter(|tool| !tool.name.write()).collect();
+    }
+    let mut names = HashSet::new();
     let mut matched = false;
     let mut include = |pattern, tools: &[Name]| {
-        if matches(pattern, &subject) {
+        if matches(pattern, question) {
             matched = true;
-            names.extend(tools);
+            names.extend(tools.iter().copied());
         }
     };
     include(
         r"(?i)attend|atend|absen|present|excused|unmarked|mark|حضور|حضر|غياب|غاب|غايب|غائب|حاضر|معذور",
-        &[GetCourseAttendanceView, SyncAttendance],
+        &[SyncAttendance],
     );
     include(
         r"(?i)note|history|correct|ملاحظ|تصحيح",
-        &[GetNotebookHistory, AppendEvents, SyncStudent],
+        &[AppendEvents, SyncStudent],
     );
     include(
         r"(?i)course|class|enroll|member|grade|result|handbook|report|export|xlsx|workbook|spreadsheet|excel|download|attachment|دور|تسجيل|علام|درج|تقرير|ملف|تحميل|اكسل|إكسل",
         &[
-            GetCourseWorkflow,
-            GetCourseAttendanceView,
-            ExportCourseReport,
             SaveCourse,
             SetCourseStatus,
             SetCourseThresholds,
@@ -926,10 +997,10 @@ fn shortlist<'a>(question: &str, context: &Context, tools: &'a [Allowed]) -> Vec
         r"(?i)student|roster|contact|phone|whatsapp|طالب|طلاب|رقم|هاتف",
         &[SyncStudent],
     );
-    include(r"(?i)profile|account|ملف|حساب", &[GetAccount, GetProfile]);
+    include(r"(?i)profile|account|ملف|حساب", &[]);
     tools
         .iter()
-        .filter(|tool| !matched || names.contains(&tool.name))
+        .filter(|tool| !tool.name.write() || !matched || names.contains(&tool.name))
         .collect()
 }
 

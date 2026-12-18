@@ -8,6 +8,34 @@ use serde_json::json;
 
 use super::*;
 
+impl Agent {
+    pub(super) async fn respond(
+        &self,
+        backend: &impl Backend,
+        question: &str,
+        lang: Language,
+        context: &mut Context,
+    ) -> Result<Reply> {
+        self.respond_observed(backend, question, lang, context)
+            .await
+            .map(|(reply, _)| reply)
+    }
+
+    pub(super) async fn respond_observed(
+        &self,
+        backend: &impl Backend,
+        question: &str,
+        lang: Language,
+        context: &mut Context,
+    ) -> Result<(Reply, Observation)> {
+        let mut outcome = self
+            .turn(backend, TurnInput::Question(question), lang, context)
+            .await?;
+        outcome.apply_website_choices();
+        Ok((outcome.reply, outcome.observation))
+    }
+}
+
 fn catalog() -> Value {
     serde_json::from_str(include_str!("../../rust-sync/src/mcp_tool_catalog.json")).unwrap()
 }
@@ -432,15 +460,14 @@ async fn date_discovery_only_offers_recorded_courses_and_respects_explicit_looku
 }
 
 #[tokio::test]
-async fn interactive_attendance_choices_preserve_scope_with_live_read_only_followups() -> Result<()>
-{
+async fn shared_attendance_choices_preserve_scope_with_live_read_only_followups() -> Result<()> {
     let agent = Agent::without_model();
     let backend = Sessions::new();
     let mut context = Context::default();
     let turn = agent
-        .respond_interactive(
+        .turn(
             &backend,
-            "Who was absent on 2026-11-23?",
+            TurnInput::Question("Who was absent on 2026-11-23?"),
             Language::En,
             &mut context,
         )
@@ -454,23 +481,46 @@ async fn interactive_attendance_choices_preserve_scope_with_live_read_only_follo
         turn.choices[0].selection,
         AttendanceSelection::Course(CLOSED_COURSE.into())
     );
-    let (answer, filters) = agent
-        .select_attendance(
+    let mut typed_context = serde_json::from_value(serde_json::to_value(&context)?)?;
+    let selected = agent
+        .turn(
             &backend,
-            turn.choices[0].selection.clone(),
+            TurnInput::Choice(turn.choices[0].selection.clone()),
             Language::En,
             &mut context,
         )
         .await?;
-    assert!(answer.contains("Demo Lina: Absent"));
-    let present = filters
+    let typed = agent
+        .turn(
+            &backend,
+            TurnInput::Question("5"),
+            Language::Ar,
+            &mut typed_context,
+        )
+        .await?;
+    assert!(
+        matches!((&selected.reply, &typed.reply), (Reply::Answer(answer), Reply::Answer(typed)) if answer == typed && answer.contains("Demo Lina: Absent"))
+    );
+    assert!(matches!(typed.language, Language::En));
+    assert_eq!(typed.observation.intent, "attendance_read");
+    assert_eq!(typed.observation.features, selected.observation.features);
+    assert_eq!(typed.observation.tools, selected.observation.tools);
+    let present = selected
+        .choices
         .into_iter()
         .find(|choice| choice.label == "Present")
         .unwrap();
-    let (filtered, _) = agent
-        .select_attendance(&backend, present.selection, Language::En, &mut context)
+    let filtered = agent
+        .turn(
+            &backend,
+            TurnInput::Choice(present.selection),
+            Language::En,
+            &mut context,
+        )
         .await?;
-    assert!(filtered.contains("Demo Nour: Present") && !filtered.contains("Demo Lina"));
+    assert!(
+        matches!(filtered.reply, Reply::Answer(text) if text.contains("Demo Nour: Present") && !text.contains("Demo Lina"))
+    );
     assert!(
         backend
             .session_calls()
@@ -479,7 +529,12 @@ async fn interactive_attendance_choices_preserve_scope_with_live_read_only_follo
     );
 
     let turn = agent
-        .respond_interactive(&backend, "قصدي ٣٢ كانون الأول", Language::Ar, &mut context)
+        .turn(
+            &backend,
+            TurnInput::Question("قصدي ٣٢ كانون الأول"),
+            Language::Ar,
+            &mut context,
+        )
         .await?;
     assert!(matches!(turn.reply, Reply::Answer(text) if text.contains("أي يوم")));
     assert!(
@@ -507,11 +562,16 @@ async fn interactive_attendance_choices_preserve_scope_with_live_read_only_follo
         .retain(|course| course["id"] != CLOSED_COURSE);
     assert!(
         agent
-            .select_attendance(&backend, previous.selection, Language::Ar, &mut context)
+            .turn(
+                &backend,
+                TurnInput::Choice(previous.selection),
+                Language::Ar,
+                &mut context
+            )
             .await
             .is_err()
     );
-    assert_eq!(backend.session_calls().len(), 2);
+    assert_eq!(backend.session_calls().len(), 3);
     Ok(())
 }
 
@@ -534,7 +594,7 @@ async fn website_prompts_use_the_same_verified_session_path_with_or_without_a_pr
             )
         );
         let html = ask(&agent, &backend, HTML_QUESTION, &mut context).await?;
-        assert_eq!(html, copy::inline_report(Language::En, false));
+        assert_eq!(html, copy::inline_report(Language::En).website);
         assert!(backend.session_calls().is_empty());
 
         context = serde_json::from_slice(&serde_json::to_vec(&context)?)?;
@@ -1204,6 +1264,12 @@ fn live_schemas_validate_versions_and_fail_closed_on_unlisted_fields() -> Result
     let catalog = catalog();
     for (name, definition) in catalog.as_object().unwrap() {
         if serde_json::from_value::<Name>(json!(name)).is_ok() {
+            let read = definition["annotations"]["readOnlyHint"] == true;
+            assert_eq!(
+                Tool::method(name),
+                Some(if read { "GET" } else { "POST" }),
+                "{name}"
+            );
             let tool = Allowed::from_tool(serde_json::from_value(definition.clone())?);
             assert!(
                 tool.is_some(),
@@ -1249,6 +1315,7 @@ fn assistant_student_writes_cannot_change_sign_in_fields() -> Result<()> {
     ] {
         let tool = serde_json::from_value(catalog[name].clone())?;
         assert!(Allowed::from_tool(tool).is_none(), "{name} changes sign-in");
+        assert_eq!(Tool::method(name), None);
     }
 
     let sync = Allowed::from_tool(serde_json::from_value(catalog["sync_student"].clone())?)
@@ -1285,7 +1352,7 @@ fn assistant_student_writes_cannot_change_sign_in_fields() -> Result<()> {
     ] {
         assert!(sync.validate(&patch(expected, changes)?).is_err());
     }
-    assert!(!sync.model_definition().to_string().contains("whatsapp"));
+    assert!(!sync.model_parameters().to_string().contains("whatsapp"));
     Ok(())
 }
 
@@ -1311,4 +1378,64 @@ fn inferred_absence_does_not_replace_the_saved_write_version() {
     assert!(!attendance::matches_source(&draft, &source));
     draft["records"][0]["expectedEventId"] = json!(cleared);
     assert!(attendance::matches_source(&draft, &source));
+}
+
+#[tokio::test]
+async fn mixed_topics_keep_authorized_reads_and_exclude_writes() -> Result<()> {
+    let (agent, requests, server) = model_fixture(|_, _| proposal_text("ASK_DETAIL")).await?;
+    let backend = FakeBackend::new(&[
+        "get_course_workflow",
+        "find_students",
+        "get_notebook_history",
+        "save_grades",
+    ]);
+    for question in [
+        "Which students have missing scores?",
+        "مين الطلاب اللي عندهم امتحان؟",
+    ] {
+        agent
+            .respond(&backend, question, Language::En, &mut Context::default())
+            .await?;
+    }
+    server.abort();
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in &*requests {
+        let names: Vec<_> = request["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(names.contains(&"get_course_workflow"), "{names:?}");
+        assert!(names.contains(&"find_students"));
+        assert!(!names.contains(&"save_grades"));
+        assert!(!names.contains(&"get_profile"));
+    }
+    assert!(backend.calls().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_saved_question_cannot_resume_inference_after_read_access_is_lost() -> Result<()> {
+    let (agent, requests, server) = model_fixture(no_provider_call).await?;
+    let backend = FakeBackend::new(&[]);
+    let mut context = Context {
+        model_question: Some("Show course grades".into()),
+        clarifying: true,
+        ..Context::default()
+    };
+    let result = agent
+        .turn(
+            &backend,
+            TurnInput::Question("Demo"),
+            Language::En,
+            &mut context,
+        )
+        .await?;
+    server.abort();
+    assert_eq!(result.observation.signal, "denied");
+    assert!(backend.calls().is_empty());
+    assert!(requests.lock().unwrap().is_empty());
+    Ok(())
 }

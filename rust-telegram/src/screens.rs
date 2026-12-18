@@ -970,38 +970,6 @@ pub(crate) async fn direct_attendance(
         || !query
             .chars()
             .all(|c| c.is_alphabetic() || matches!(c, ' ' | '\'' | '’' | '-'))
-        || words.iter().any(|word| {
-            matches!(
-                *word,
-                "help"
-                    | "hello"
-                    | "hi"
-                    | "show"
-                    | "list"
-                    | "find"
-                    | "mark"
-                    | "record"
-                    | "attendance"
-                    | "please"
-                    | "what"
-                    | "how"
-                    | "who"
-                    | "when"
-                    | "where"
-                    | "why"
-                    | "can"
-                    | "is"
-                    | "my"
-                    | "مرحبا"
-                    | "اعرض"
-                    | "الحضور"
-                    | "كيف"
-                    | "ماذا"
-                    | "من"
-                    | "هل"
-                    | "اريد"
-            )
-        })
     {
         return Ok(None);
     }

@@ -4,7 +4,7 @@ use axum::{Json, Router, routing::post};
 use tokio::net::TcpListener;
 
 use super::*;
-use crate::{Agent, Tool};
+use crate::{Agent, Tool, TurnInput};
 
 const COURSE_ID: &str = "10000000-0000-4000-8000-000000000001";
 const STUDENT_ID: &str = "20000000-0000-4000-8000-000000000002";
@@ -106,6 +106,127 @@ fn private_facts_and_tool_definitions_are_closed_and_handles_are_turn_local() {
     }
 }
 
+#[test]
+fn private_discovery_uses_the_authorized_catalog_and_checks_choices_locally() {
+    let tools: Vec<_> = catalog(&["list_courses", "find_students", "get_course_workflow"])
+        .into_iter()
+        .map(|tool| Allowed::from_tool(tool).unwrap())
+        .collect();
+    let available: Vec<_> = tools.iter().collect();
+    let today = NaiveDate::from_ymd_opt(2026, 3, 21).unwrap();
+    let context = Context::default();
+    for (question, lang, name, day) in [
+        (
+            "Did \"Example Learner\" attend yesterday?",
+            Language::En,
+            "Example Learner",
+            "2026-03-20",
+        ),
+        (
+            "Did Example Finch attend yesterday?",
+            Language::En,
+            "Example Finch",
+            "2026-03-20",
+        ),
+        (
+            "هل حضر سامح الغريب مبارح؟",
+            Language::Ar,
+            STUDENT,
+            "2026-03-20",
+        ),
+    ] {
+        let mut recorder = Recorder::new();
+        recorder.request(question, today, &context);
+        let mut plan = private::Plan::new(question, today, lang, &context, &recorder).unwrap();
+        assert!(plan.discovery(Clarification::Course, &[]).is_none());
+        assert!(
+            plan.discovery(Clarification::Student, &available[..1])
+                .is_none()
+        );
+
+        let (tool, args) = plan.discovery(Clarification::Course, &available).unwrap();
+        assert!(tool == Name::ListCourses);
+        let (local, masked) = plan.arguments(available[0], &args.to_string()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&local).unwrap(),
+            json!({"attendanceDate":day})
+        );
+        assert!(!masked.to_string().contains(day));
+
+        let (tool, args) = plan.discovery(Clarification::Student, &available).unwrap();
+        assert!(tool == Name::FindStudents);
+        let (local, masked) = plan.arguments(available[1], &args.to_string()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&local).unwrap(),
+            json!({"query":name})
+        );
+        assert!(!masked.to_string().contains(name));
+
+        let duplicate = Read {
+            name: Name::FindStudents,
+            session: false,
+            raw: json!({"total":2,"students":[
+                {"studentId":STUDENT_ID,"name":name},
+                {"studentId":FOREIGN_ID,"name":name},
+            ]}),
+            safe: Value::Null,
+        };
+        let ambiguous = plan.evidence(&duplicate, &local);
+        assert_eq!(ambiguous, json!({"status":"choose_student"}));
+        assert!(!plan.selection_resolved(Clarification::Student));
+        assert!(plan.discovery(Clarification::Student, &available).is_none());
+        let pending = Context {
+            clarifying: true,
+            choices: plan.choices(Clarification::Student, today, lang),
+            ..Context::default()
+        };
+        assert_eq!(pending.choices.len(), 2);
+        assert!(pending.typed_choice(name).is_none());
+        assert!(pending.typed_choice("Option 3").is_none());
+        assert_eq!(
+            pending.typed_choice(lang.text("Option 2", "الخيار ٢")),
+            Some(AttendanceSelection::Model(ModelSelection::Student(
+                FOREIGN_ID.into()
+            )))
+        );
+
+        let unique = Read {
+            raw: json!({"total":1,"students":[{"studentId":STUDENT_ID,"name":name}]}),
+            ..duplicate
+        };
+        let resolved = plan.evidence(&unique, &local);
+        assert!(plan.selection_resolved(Clarification::Student));
+        let replay = json!(plan.replay(tool, &masked, resolved, 1)).to_string();
+        for value in [name, STUDENT_ID, FOREIGN_ID, question] {
+            assert!(!replay.contains(value));
+        }
+    }
+}
+
+#[test]
+fn a_grade_lookup_requires_grade_evidence_in_both_languages() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 21).unwrap();
+    let context = Context::default();
+    for (question, lang) in [
+        ("Show the course grades", Language::En),
+        ("اعرض درجات الدورة", Language::Ar),
+    ] {
+        let mut recorder = Recorder::new();
+        recorder.request(question, today, &context);
+        let plan = private::Plan::new(question, today, lang, &context, &recorder).unwrap();
+        let mut read = Read {
+            name: Name::GetStudentDetails,
+            session: false,
+            raw: Value::Null,
+            safe: Value::Null,
+        };
+        assert!(!plan.grounds(&read, "{}"));
+        read.name = Name::GetCourseWorkflow;
+        assert!(plan.grounds(&read, r#"{"view":"grades"}"#));
+        assert!(!plan.grounds(&read, r#"{"view":"membership"}"#));
+    }
+}
+
 #[derive(Default)]
 struct Fixture {
     calls: Mutex<Vec<(String, Value)>>,
@@ -152,7 +273,9 @@ impl Backend for Fixture {
     }
 }
 
-async fn wire_fixture() -> Result<(Agent, Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>)> {
+async fn wire_fixture(
+    ask_first: bool,
+) -> Result<(Agent, Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>)> {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let captured = requests.clone();
     let routes = Router::new().route(
@@ -172,6 +295,8 @@ async fn wire_fixture() -> Result<(Agent, Arc<Mutex<Vec<Value>>>, tokio::task::J
                     } else {
                         ("get_course_attendance_view", json!({"courseId":evidence["courseId"],"date":handle(&facts,"requested_day"),"view":"session"}))
                     }
+                } else if ask_first {
+                    ("ask_question", json!({"kind":"course"}))
                 } else {
                     let args = if facts["dateScope"] == "exact" {
                         json!({"attendanceDate":handle(&facts,"requested_day")})
@@ -197,35 +322,43 @@ async fn wire_fixture() -> Result<(Agent, Arc<Mutex<Vec<Value>>>, tokio::task::J
 #[tokio::test]
 async fn openai_replays_only_masked_arguments_and_local_handles_and_renders_locally() -> Result<()>
 {
-    let (agent, requests, server) = wire_fixture().await?;
+    let (agent, requests, server) = wire_fixture(false).await?;
     let backend = Fixture::default();
     let mut context = Context::default();
     let question = format!("Did {STUDENT} attend in course {COURSE} on {DAY}?");
     let reply = agent
-        .respond(&backend, &question, Language::En, &mut context)
-        .await?;
+        .turn(
+            &backend,
+            TurnInput::Question(&question),
+            Language::En,
+            &mut context,
+        )
+        .await?
+        .reply;
     assert!(
         matches!(reply, Reply::Answer(text) if text.contains(STUDENT) && !text.contains(FOREIGN) && !text.contains("ref_"))
     );
     let reply = agent
-        .respond(
+        .turn(
             &backend,
-            &format!("Actually {CORRECTION}"),
+            TurnInput::Question(&format!("Actually {CORRECTION}")),
             Language::En,
             &mut context,
         )
-        .await?;
+        .await?
+        .reply;
     assert!(
         matches!(reply, Reply::Answer(text) if text.contains(STUDENT) && text.contains(CORRECTION) && !text.contains(FOREIGN))
     );
     let reply = agent
-        .respond(
+        .turn(
             &backend,
-            &format!("Download attendance workbook for course {COURSE}"),
+            TurnInput::Question(&format!("Download attendance workbook for course {COURSE}")),
             Language::En,
             &mut context,
         )
-        .await?;
+        .await?
+        .reply;
     assert!(matches!(reply, Reply::Report(bytes) if bytes == b"PK\x03\x04Private file content"));
     server.abort();
     let calls = backend.calls.lock().unwrap();
@@ -262,18 +395,58 @@ async fn openai_replays_only_masked_arguments_and_local_handles_and_renders_loca
 }
 
 #[tokio::test]
-async fn model_question_offers_authorized_choices_and_rechecks_selected_course() -> Result<()> {
-    let (agent, requests, server) = wire_fixture().await?;
+async fn a_resolvable_question_gets_a_verified_answer_on_the_first_turn() -> Result<()> {
+    let (agent, requests, server) = wire_fixture(true).await?;
+    for question in [
+        format!("Did {STUDENT} attend in course {COURSE} on {DAY}?"),
+        format!("هل حضر {STUDENT} في دورة {COURSE} يوم {DAY}؟"),
+    ] {
+        let backend = Fixture::default();
+        let mut context = Context::default();
+        let result = agent
+            .turn(
+                &backend,
+                TurnInput::Question(&question),
+                Language::En,
+                &mut context,
+            )
+            .await?;
+        assert!(matches!(result.reply, Reply::Answer(text)
+            if text.contains(STUDENT) && text.contains(DAY) && !text.contains(FOREIGN)));
+        assert_eq!(result.observation.signal, "ok");
+        assert_eq!(
+            result.observation.tools,
+            ["list_courses", "get_course_attendance_view"]
+        );
+        assert!(!context.clarifying);
+        assert!(context.model_question.is_none());
+    }
+    server.abort();
+    assert_eq!(requests.lock().unwrap().len(), 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn premature_course_question_checks_live_choices_and_revalidates_the_answer() -> Result<()> {
+    let (agent, requests, server) = wire_fixture(true).await?;
     let backend = Fixture::default();
     let mut context = Context::default();
     let question = format!("Did {STUDENT} attend on {DAY}?");
-    let first = agent
-        .respond_interactive(&backend, &question, Language::En, &mut context)
+    let mut first = agent
+        .turn(
+            &backend,
+            TurnInput::Question(&question),
+            Language::En,
+            &mut context,
+        )
         .await?;
+    first.apply_website_choices();
     assert!(
-        matches!(first.reply, Reply::Answer(text) if text.contains("أي دورة") || text.contains("Which course"))
+        matches!(first.reply, Reply::Answer(text) if text.contains(COURSE)
+        && text.contains("Another Private Course") && !text.contains(COURSE_ID))
     );
     assert_eq!(first.choices.len(), 2);
+    let mut restored: Context = serde_json::from_value(serde_json::to_value(&context)?)?;
     let selected = first
         .choices
         .into_iter()
@@ -283,15 +456,40 @@ async fn model_question_offers_authorized_choices_and_rechecks_selected_course()
         panic!("expected a model continuation choice");
     };
     let last = agent
-        .select_model(&backend, selection, Language::En, &mut context)
+        .turn(
+            &backend,
+            TurnInput::Choice(AttendanceSelection::Model(selection)),
+            Language::En,
+            &mut context,
+        )
+        .await?;
+    let typed = agent
+        .turn(
+            &backend,
+            TurnInput::Question(COURSE),
+            Language::Ar,
+            &mut restored,
+        )
         .await?;
     assert!(
-        matches!(last.reply, Reply::Answer(text) if text.contains(STUDENT) && !text.contains(FOREIGN))
+        matches!((last.reply, typed.reply), (Reply::Answer(text), Reply::Answer(other))
+        if text == other && text.contains(STUDENT) && !text.contains(FOREIGN))
     );
+    assert_eq!(last.observation.tools, typed.observation.tools);
+    assert_eq!(last.observation.features, typed.observation.features);
+    assert!(context == restored);
     assert!(last.choices.is_empty());
     server.abort();
+    let calls = backend.calls.lock().unwrap();
+    assert_eq!(calls.len(), 5);
+    assert_eq!(calls[1..3], calls[3..5]);
+    assert_eq!(
+        calls[0],
+        ("list_courses".into(), json!({"attendanceDate":DAY}))
+    );
+    assert_eq!(calls[1], calls[0]);
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 6);
     assert!(
         requests[0]["tools"]
             .as_array()

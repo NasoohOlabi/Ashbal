@@ -42,7 +42,9 @@ To propose a change, try **Mark Sync Student excused in Sync Course on 2026-11-1
 
 ## What the model can do
 
-Both Rust services use the same `ashbal-agent` library. The library handles language selection, tool selection and validation, bounded follow-ups, attendance planning, proposal review and outcome checks. Each service supplies a trusted Ashbal dispatcher and stores its own approval records.
+The website and Telegram send questions through the same [assistant harness](architecture.md#shared-assistant). It checks the reads your account allows and can look up courses and students before asking for more information. A question about more than one topic can use evidence from several tools. A list of names alone cannot answer a question about grades.
+
+If several records match, type a displayed choice in either channel or tap a Telegram button. When identical labels have an option number on the website, type **Option 2** or **الخيار ٢** to choose the second one. The assistant checks current access and reads the record again. Choosing a record cannot approve a change.
 
 - The assistant can request named Ashbal functions only. The server intersects an explicit list with the current account's MCP catalog and validates the arguments. There is no shell, code interpreter, command runner, file browser, URL fetcher, general SQL interface or model-selected MCP server. The model cannot add tools, delegate or supply credentials. Server-side HTTP clients communicate with configured services. Each service enforces this capability boundary inside its own process.
 - On the website, `POST /api/assistant` accepts a question or a decision. The separate `POST /api/assistant/chats` endpoint manages saved chats. A signed HttpOnly session identifies the caller. The origin and expected account must match. The adapter dispatches through the same Rust operations as [Ashbal MCP](mcp.md). Browser cookies do not authorize the public MCP endpoint. A chat ID grants no access by itself.
