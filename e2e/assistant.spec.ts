@@ -633,12 +633,14 @@ test('teacher previews, cancels and confirms once each', async ({ page }) => {
     })
     await expect(dialog.getByRole('status')).toHaveText('Saving the confirmed change…')
     await expect(dialog.getByRole('button', { name: 'New chat' })).toBeDisabled()
+    await expect(page.locator('.workspace-rail')).toHaveJSProperty('inert', true)
     await page.keyboard.press('Escape')
     await expect(dialog).toBeVisible()
   } finally {
     decision.resolve()
   }
   await expect(dialog.getByText('Change saved.')).toBeVisible()
+  await expect(page.locator('.workspace-rail')).toHaveJSProperty('inert', false)
   await expect(confirm).toHaveCount(0)
   const conversationId = calls[0].conversationId
   expect(
@@ -770,6 +772,15 @@ test('session replies keep names, marks and date readable in both directions', a
     await page.emulateMedia({ colorScheme: theme })
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     const dialog = await openAssistant(page, ar)
+    const messages = page.locator('.workspace-rail nav a[aria-current="page"]')
+    await expect(messages).toBeInViewport()
+    await messages.click({ trial: true, timeout: 2500 })
+    const rail = await page.locator('.workspace-rail nav').boundingBox()
+    const chat = await dialog.boundingBox()
+    if (!rail || !chat) throw new Error('Missing workspace navigation or assistant')
+    if (phoneLayout) expect(chat.y + chat.height).toBeLessThanOrEqual(rail.y + 1)
+    else if (ar) expect(chat.x + chat.width).toBeLessThanOrEqual(rail.x + 1)
+    else expect(chat.x).toBeGreaterThanOrEqual(rail.x + rail.width - 1)
     const workspace = await page.locator('.workspace').evaluate((node) => {
       const style = getComputedStyle(node)
       return { background: style.backgroundColor, text: style.color }
@@ -831,8 +842,9 @@ test('session replies keep names, marks and date readable in both directions', a
     await expect(table.last().locator('tbody tr')).toHaveCount(8)
     await expect(table.last().locator('td [data-status="present"]')).toHaveCount(8)
     await expectNoOverflow(page)
-    await page.keyboard.press('Escape')
+    await messages.click()
     await expect(dialog).toHaveCount(0)
+    await expect(page.locator('.inbox-assistant-open')).toBeVisible()
     if (phoneLayout) await page.setViewportSize({ width: 390, height: 844 })
   }
 })

@@ -266,7 +266,7 @@
   color: #ffc1c5;
 }
 
-/* The inbox, full-screen chat and standalone settings share the workspace palette. */
+/* The inbox, workspace chat and standalone settings share the workspace palette. */
 :where(.messages-main, .site-assistant-dialog, .assistant-settings) {
   --assistant-surface: var(--dark-page, #faf8ef);
   --assistant-raised: var(--dark-card, #fff);

@@ -37,6 +37,7 @@ export function WorkspaceNavigation({
   leave,
   disabled,
   back,
+  onMessages,
 }: {
   administrator: boolean
   student?: boolean
@@ -52,6 +53,7 @@ export function WorkspaceNavigation({
   leave: () => void
   disabled?: boolean
   back?: WorkspaceBack
+  onMessages?: () => void
 }) {
   const { t, language } = useLanguage()
   const query = useQueryState()
@@ -66,6 +68,7 @@ export function WorkspaceNavigation({
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
           return
         event.preventDefault()
+        onMessages?.()
         setQuery(messagesInbox, true)
       }}
     >

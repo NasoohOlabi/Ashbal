@@ -1,5 +1,5 @@
 import { History, Sparkles, SquarePen } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { type RefObject, useEffect, useId, useState } from 'react'
 import { AssistantDialog, type AssistantLaunchMode, type AssistantRole } from '../SiteAssistant'
 import { listAssistantChats } from '../siteAssistantApi'
 import { newestChatFirst } from '../siteAssistantHistoryModel'
@@ -24,11 +24,13 @@ const copy = {
 }
 
 export function InboxAssistant({
+  dialog,
   userId,
   connected,
   canWrite,
   role,
 }: {
+  dialog: RefObject<HTMLDialogElement | null>
   userId: string
   connected: boolean
   canWrite: boolean
@@ -44,6 +46,7 @@ export function InboxAssistant({
       )}
       {mode && (
         <AssistantDialog
+          dialog={dialog}
           userId={userId}
           connected={connected}
           canWrite={canWrite}

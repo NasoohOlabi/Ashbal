@@ -54,6 +54,7 @@ export default function MessagesPage({
   cached?: CachedAccess
 }) {
   const { language, t } = useLanguage()
+  const assistant = useRef<HTMLDialogElement>(null)
   const labels = messageLabels(language)
   const { messagePeer, messageView, q } = useQueryState()
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
@@ -71,6 +72,7 @@ export default function MessagesPage({
         offline={!connected}
         profile={profile}
         leave={signOut}
+        onMessages={() => assistant.current?.close()}
         back={!inbox ? back : undefined}
       />
       <main id="main-content" tabIndex={-1} className="workspace-main messages-main">
@@ -99,7 +101,13 @@ export default function MessagesPage({
           />
         )}
         {inbox && (
-          <InboxAssistant userId={userId} connected={connected} canWrite={canWrite} role={role} />
+          <InboxAssistant
+            dialog={assistant}
+            userId={userId}
+            connected={connected}
+            canWrite={canWrite}
+            role={role}
+          />
         )}
         {!connected ? (
           <>

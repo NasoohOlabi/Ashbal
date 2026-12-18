@@ -4834,3 +4834,9 @@ The first release run exhausted preview-server memory. The next caught a reprodu
 The owner noticed that chat used a different color scheme. Messages, the Site assistant, history, reports and settings now share Ashbal's cream and olive surfaces, dark theme and gold accents. The welcome mark uses the Ashbal arch. Conversation behavior and data access are unchanged.
 
 The new session reply check reproduced the blue send button on desktop and phone, then passed on both after the fix. Halaqa passed 52 synthetic assistant, model and messaging cases plus two English and Arabic Android landscape cases. Reviewed light and dark screenshots and ran `bun run verify` successfully. These checks used browser emulation and synthetic replies. No live inference, Telegram message or physical device test was involved.
+
+## 2026-12-18 10:27 Asia/Damascus — Keep workspace navigation visible while chatting
+
+The owner wanted the main sidebar to remain available. The assistant now occupies the Messages pane. Chat history adapts to the pane width, Messages returns to the inbox and close restores focus. Phone navigation stays below chat until the keyboard needs the space. The navigation remains inert during a confirmed write.
+
+Before the fix, the modal blocked navigation clicks in both browser projects. A landscape check caught an unnecessary history takeover and a phone check caught lost focus after Escape. After correcting both, all 52 synthetic assistant and messaging cases and both 800 × 360 landscape cases passed in Halaqa. Reviewed English and Arabic screenshots. `bun run verify` passed with 231 tests and 20 skipped. Real keyboards, live accounts and providers were outside these synthetic checks.
