@@ -2,6 +2,7 @@ mod access;
 mod admin_accounts;
 mod api;
 mod assets;
+mod assistant;
 mod auth_browser;
 mod auth_get_session;
 mod auth_invitation_profile;
@@ -15,6 +16,7 @@ mod catalog_legacy;
 mod credentials;
 mod desktop_checkins;
 mod device_sessions;
+mod direct_messages;
 mod grade_sync;
 mod fingerprints;
 mod ledger;
@@ -224,6 +226,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let routes = api.router();
     let pool = api.pool().clone();
+    let assistant_agent = ashbal_agent::Agent::from_env().unwrap_or_else(|_| {
+        eprintln!("Assistant provider configuration unavailable; using built-in responses");
+        ashbal_agent::Agent::without_model()
+    });
+    let assistant_build = env::var("RAILWAY_GIT_COMMIT_SHA")
+        .ok()
+        .filter(|value| {
+            value.len() == 40
+                && value
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        })
+        .map(Arc::<str>::from);
+    let assistant_routes = assistant::router(
+        pool.clone(),
+        &origin,
+        secret.clone(),
+        assistant_agent,
+        assistant_build,
+    );
     let (socket_service, io) = SocketIo::builder().max_payload(4096).build_svc();
     io.ns(
         "/",
@@ -255,8 +277,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     let address = listener.local_addr()?;
     let task = tokio::spawn(listen(database_url, io.clone()));
+    tokio::spawn(assistant::expire(pool.clone()));
     let mut app = Router::new()
         .merge(routes)
+        .merge(assistant_routes)
+        .merge(direct_messages::router(
+            pool.clone(),
+            origin.clone(),
+            secret.clone(),
+        ))
         .merge(qr_card_download::router(
             pool.clone(),
             secret.clone(),

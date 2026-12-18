@@ -177,8 +177,14 @@
   },
   "list_courses": {
     "name": "list_courses",
-    "description": "List accessible courses and whether they are open.",
-    "inputSchema": { "type": "object", "properties": {} },
+    "description": "List accessible courses and whether they are open. Supply attendanceDate to include whether each course has recorded attendance on that date.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "attendanceDate": { "type": "string", "format": "date" }
+      },
+      "additionalProperties": false
+    },
     "annotations": { "readOnlyHint": true },
     "execution": { "taskSupport": "forbidden" }
   },

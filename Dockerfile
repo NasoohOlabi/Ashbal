@@ -17,14 +17,16 @@ RUN bun scripts/build-qr-card-pdf.mjs /app
 FROM rust:1.93-bookworm AS rust-build
 WORKDIR /app/rust-sync
 COPY rust-common/Cargo.toml /app/rust-common/Cargo.toml
+COPY rust-agent/Cargo.toml /app/rust-agent/Cargo.toml
 COPY rust-sync/Cargo.toml rust-sync/Cargo.lock ./
 # Cache locked dependencies before copying application source.
-RUN mkdir -p src /app/rust-common/src \
+RUN mkdir -p src /app/rust-common/src /app/rust-agent/src \
     && printf 'fn main() {}\n' > src/main.rs \
-    && touch /app/rust-common/src/lib.rs \
+    && touch /app/rust-common/src/lib.rs /app/rust-agent/src/lib.rs \
     && cargo build --release --locked \
-    && cargo clean --release --locked -p ashbal-workspace-relay -p ashbal-common
+    && cargo clean --release --locked -p ashbal-workspace-relay -p ashbal-common -p ashbal-agent
 COPY rust-common /app/rust-common
+COPY rust-agent/src /app/rust-agent/src
 COPY rust-sync/src ./src
 RUN cargo build --release --locked
 

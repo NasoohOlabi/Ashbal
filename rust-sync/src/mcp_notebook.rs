@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde_json::{Value, json};
 use ashbal_common::{normalize_name, rank_by_name};
+use serde_json::{Value, json};
 
 use crate::ledger;
 
@@ -90,6 +90,59 @@ pub(crate) fn array<'a>(value: &'a Value, key: &str) -> Result<&'a [Value], &'st
 
 pub(crate) fn string<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
+}
+
+pub(crate) fn list_courses(snapshot: &Value, date: Option<&str>) -> Result<Value, &'static str> {
+    let courses = array(snapshot, "courses")?;
+    let recorded = date
+        .map(|date| recorded_courses(snapshot, date))
+        .transpose()?;
+    let mut result = Vec::with_capacity(courses.len());
+    for course in courses {
+        let id = course.get("id").ok_or("Invalid response")?;
+        let name = course.get("name").ok_or("Invalid response")?;
+        let open = course.get("open").ok_or("Invalid response")?;
+        let mut item = json!({"id":id,"name":name,"open":open});
+        if let Some(recorded) = &recorded {
+            item["recordedOnDate"] = json!(id.as_str().is_some_and(|id| recorded.contains(id)));
+        }
+        result.push(item);
+    }
+    Ok(json!(result))
+}
+
+fn peer_recorded(snapshot: &Value, enrollment: &Value, date: &str) -> bool {
+    snapshot["peerCourseDates"][string(enrollment, "courseId")]
+        .as_array()
+        .is_some_and(|dates| dates.iter().any(|day| day == date))
+}
+
+fn recorded_courses<'a>(snapshot: &'a Value, date: &str) -> Result<HashSet<&'a str>, &'static str> {
+    let enrollments = array(snapshot, "enrollments")?;
+    let membership: HashMap<_, _> = enrollments
+        .iter()
+        .map(|entry| ((string(entry, "studentId"), string(entry, "id")), entry))
+        .collect();
+    let projection = Projection::new(array(snapshot, "events")?);
+    let mut courses = HashSet::new();
+    for (_, mark) in projection
+        .attendance()
+        .filter(|(_, mark)| mark["date"] == date)
+    {
+        let key = (string(mark, "studentId"), string(mark, "enrollmentId"));
+        if let Some(entry) = membership.get(&key) {
+            courses.insert(string(entry, "courseId"));
+        }
+    }
+    for entry in enrollments
+        .iter()
+        .filter(|entry| entry["active"] == true && entry["provisional"] != true)
+    {
+        if peer_recorded(snapshot, entry, date) {
+            courses.insert(string(entry, "courseId"));
+        }
+    }
+    Ok(courses)
 }
 
 pub(crate) fn find_students(snapshot: &Value, filter: &Value) -> Result<Value, &'static str> {
@@ -373,7 +426,7 @@ pub(crate) fn attendance_view(
         .collect();
     let ids: HashSet<_> = enrollments
         .values()
-        .map(|item| string(item, "id"))
+        .map(|item| (string(item, "id"), string(item, "studentId")))
         .collect();
     let mut students: Vec<_> = array(snapshot, "students")?
         .iter()
@@ -400,7 +453,7 @@ pub(crate) fn attendance_view(
         if course_id == "none" {
             enrollment_id.is_empty()
         } else {
-            ids.contains(enrollment_id)
+            ids.contains(&(enrollment_id, string(value, "studentId")))
         }
     }) {
         let id = string(value, "studentId");
@@ -463,12 +516,20 @@ pub(crate) fn attendance_view(
                     .is_none_or(|item| item["active"] == true)
         })
         .collect();
+    let recorded = dates.contains_key(date);
     let session: Vec<_> = active.iter().map(|student| {
         let id = string(student, "studentId");
         let enrollment = enrollments.get(id).copied().unwrap_or(&Value::Null);
         let record = projection.version((id, string(enrollment, "id"), date));
         let status = record.and_then(|record| record.value.as_ref()).map_or("unmarked", |value| string(value, "status"));
-        json!({"studentId":id,"name":student["name"],"enrollmentId":enrollment["id"],"level":enrollment.get("level").unwrap_or(&student["group"]),"teacherId":enrollment["teacherId"],"teacherName":enrollment["teacherName"],"status":status,"eventId":record.map(|record| &record.event["id"])})
+        let effective = if status == "unmarked" && course_id != "none" && enrollment["provisional"] != true
+            && (recorded || peer_recorded(snapshot, enrollment, date))
+        {
+            "absent"
+        } else {
+            status
+        };
+        json!({"studentId":id,"name":student["name"],"enrollmentId":enrollment["id"],"level":enrollment.get("level").unwrap_or(&student["group"]),"teacherId":enrollment["teacherId"],"teacherName":enrollment["teacherName"],"status":status,"savedStatus":status,"effectiveStatus":effective,"eventId":record.map(|record| &record.event["id"])})
     }).collect();
     let marked = session
         .iter()
@@ -567,5 +628,63 @@ mod tests {
         let students = find_students(&snapshot, &query).unwrap();
         assert_eq!(students["total"], 1);
         assert_eq!(students["students"][0]["level"], "");
+    }
+    #[test]
+    fn date_discovery_and_inferred_absences_preserve_saved_marks() {
+        let day = "2026-11-27";
+        let snapshot = json!({
+            "students":[
+                {"studentId":"marked","active":true,"name":"A"},
+                {"studentId":"cleared","active":true,"name":"B"},
+                {"studentId":"provisional","active":true,"name":"C"},
+                {"studentId":"peer","active":true,"name":"D"}
+            ],
+            "courses":[
+                {"id":"course","name":"Local records","open":true},
+                {"id":"peer-course","name":"Peer records","open":false},
+                {"id":"empty","name":"No records","open":true}
+            ],
+            "enrollments":[
+                {"id":"m","courseId":"course","studentId":"marked","active":true},
+                {"id":"c","courseId":"course","studentId":"cleared","active":true},
+                {"id":"p","courseId":"course","studentId":"provisional","active":true,"provisional":true},
+                {"id":"peer","courseId":"peer-course","studentId":"peer","active":true}
+            ],
+            "events":[
+                {"id":"one","payload":{"kind":"attendance","studentId":"marked","enrollmentId":"m","date":day,"status":"early"}},
+                {"id":"two","payload":{"kind":"attendance","studentId":"cleared","enrollmentId":"c","date":day,"status":"excused"}},
+                {"id":"clear","payload":{"kind":"attendance","studentId":"cleared","enrollmentId":"c","date":day,"status":null}}
+            ],
+            "peerCourseDates":{"peer-course":[day]}
+        });
+        let courses = list_courses(&snapshot, Some(day)).unwrap();
+        assert_eq!(courses[0]["recordedOnDate"], true);
+        assert_eq!(courses[1]["recordedOnDate"], true);
+        assert_eq!(courses[2]["recordedOnDate"], false);
+        assert!(
+            list_courses(&snapshot, None).unwrap()[0]
+                .get("recordedOnDate")
+                .is_none()
+        );
+        let view = |course| {
+            attendance_view(
+                &snapshot,
+                &json!({"courseId":course,"date":day,"view":"session"}),
+                "https://assistant.test",
+            )
+            .unwrap()
+        };
+        let local = view("course");
+        assert_eq!(local["sessionCounts"], json!({"marked":1,"unmarked":2}));
+        assert_eq!(local["session"][0]["effectiveStatus"], "present");
+        assert_eq!(local["session"][1]["effectiveStatus"], "absent");
+        assert_eq!(local["session"][1]["status"], "unmarked");
+        assert_eq!(local["session"][1]["savedStatus"], "unmarked");
+        assert_eq!(local["session"][1]["eventId"], "clear");
+        assert_eq!(local["session"][2]["effectiveStatus"], "unmarked");
+        let peer = view("peer-course");
+        assert_eq!(peer["session"][0]["effectiveStatus"], "absent");
+        assert!(peer["session"][0]["eventId"].is_null());
+        assert_eq!(view("none")["session"][0]["effectiveStatus"], "unmarked");
     }
 }

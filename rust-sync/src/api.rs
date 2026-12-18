@@ -165,6 +165,10 @@ impl Api {
             .route(TELEGRAM_TURNS_PATH, any(handle))
             .route("/api/telegram/student", any(telegram_student_request))
             .route(
+                "/api/telegram/assistant-settings",
+                any(telegram_assistant_settings),
+            )
+            .route(
                 "/api/telegram/web-sign-in",
                 post(telegram_web_sign_in).fallback(|| async {
                     error(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed")
@@ -416,6 +420,15 @@ async fn telegram_ingest(State(state): State<Api>, request: Request) -> Response
         return response;
     }
     error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable")
+}
+
+async fn telegram_assistant_settings(State(state): State<Api>, request: Request) -> Response {
+    crate::assistant::telegram_settings(
+        &state.pool,
+        state.telegram_worker_secret.as_deref(),
+        request,
+    )
+    .await
 }
 
 async fn telegram_student_request(State(state): State<Api>, request: Request) -> Response {

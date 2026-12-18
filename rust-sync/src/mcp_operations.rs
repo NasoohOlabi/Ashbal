@@ -1,5 +1,6 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use deadpool_postgres::Pool;
+use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
@@ -8,8 +9,8 @@ use crate::{
     admin_accounts, auth_invitation_profile, auth_profile, catalog, catalog_legacy, ledger,
     ledger_writes,
     mcp_tools::{Access, Operation, ResponseMapping, Role, map_failure, map_success},
-    memorization, oauth, qr_card_download, roster_admin, staff_reads, student_flags,
-    student_writes, telegram_teacher,
+    memorization, oauth, qr_card_download, roster_admin, session_identity, staff_reads,
+    student_flags, student_writes, telegram_teacher,
     writes::Error,
 };
 
@@ -17,6 +18,143 @@ use crate::{
 pub(crate) enum Identity<'a> {
     Telegram(&'a telegram_teacher::Credential),
     OAuth(&'a oauth::Grant),
+    Browser(&'a BrowserSession),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct BrowserAccess {
+    role: Role,
+    roster_id: String,
+    read: bool,
+    write: bool,
+    expires_at: Option<String>,
+    assignments: Vec<String>,
+}
+
+impl BrowserAccess {
+    pub(crate) fn role(&self) -> Role {
+        self.role
+    }
+
+    pub(crate) fn can_manage(&self) -> bool {
+        self.role == Role::Administrator && self.read && self.write
+    }
+
+    pub(crate) fn chat_fingerprint(&self) -> Vec<u8> {
+        let role = match self.role {
+            Role::Administrator => "administrator",
+            Role::Teacher => "teacher",
+            Role::Student => "student",
+        };
+        // A versioned encoding of permission values only, independent of login and signing key.
+        let scope = json!([1, role, self.roster_id, self.read, self.write]);
+        digest(&SHA256, scope.to_string().as_bytes())
+            .as_ref()
+            .to_vec()
+    }
+
+    pub(crate) fn teacher_scope(&self) -> &[String] {
+        &self.assignments
+    }
+}
+
+pub(crate) struct BrowserSession {
+    token: String,
+    pub session_id: String,
+    pub user_id: String,
+    pub access: BrowserAccess,
+}
+
+impl BrowserSession {
+    pub(crate) async fn authenticate(
+        pool: &Pool,
+        token: String,
+        expected: &str,
+    ) -> Result<Option<Self>, Error> {
+        let mut db = pool
+            .get()
+            .await
+            .map_err(|error| Error::Other(error.into()))?;
+        if session_identity::user_id(&**db, &token).await?.as_deref() != Some(expected) {
+            return Ok(None);
+        }
+        let tx = db.transaction().await?;
+        let Some(grant) = access::load(&tx, expected).await? else {
+            return Ok(None);
+        };
+        let Some(access) = Self::permissions(&tx, &grant).await? else {
+            return Ok(None);
+        };
+        let Some(session_id) = Self::session_id(&tx, &token, expected).await? else {
+            return Ok(None);
+        };
+        tx.commit().await?;
+        Ok(Some(Self {
+            token,
+            session_id,
+            user_id: expected.to_owned(),
+            access,
+        }))
+    }
+
+    async fn permissions(
+        tx: &Transaction<'_>,
+        grant: &Grant,
+    ) -> Result<Option<BrowserAccess>, Error> {
+        if grant.requires_setup() || !grant.can_read() {
+            return Ok(None);
+        }
+        let role = role(grant);
+        // A change in the Teacher's roster invalidates draft and conversation data read
+        // with earlier permissions, even when the Teacher's application role is unchanged.
+        let assignments = if role == Role::Teacher {
+            tx.query_one(
+                "SELECT coalesce(array_agg(id::text ORDER BY id), '{}'::text[])
+                 FROM students WHERE active AND deleted_at IS NULL AND teacher_id = $1::text::uuid",
+                &[&grant.id()],
+            )
+            .await?
+            .get(0)
+        } else {
+            Vec::new()
+        };
+        Ok(Some(BrowserAccess {
+            role,
+            roster_id: grant.id().to_owned(),
+            read: grant.can_read(),
+            write: grant.can_write(),
+            expires_at: grant.expires_at().map(str::to_owned),
+            assignments,
+        }))
+    }
+
+    async fn session_id(
+        tx: &Transaction<'_>,
+        token: &str,
+        subject: &str,
+    ) -> Result<Option<String>, Error> {
+        Ok(tx.query_opt(
+            r#"SELECT s.id::text FROM neon_auth.session s JOIN neon_auth."user" u ON u.id = s."userId"
+               WHERE s.token = $1 AND s."userId" = $2::text::uuid AND s."expiresAt" > statement_timestamp()
+               FOR SHARE OF s"#,
+            &[&token, &subject],
+        ).await?.map(|row| row.get(0)))
+    }
+
+    pub(crate) async fn authorize(&self, tx: &Transaction<'_>) -> Result<Option<Grant>, Error> {
+        let Some(grant) = access::load(tx, &self.user_id).await? else {
+            return Ok(None);
+        };
+        if Self::permissions(tx, &grant).await?.as_ref() != Some(&self.access)
+            || Self::session_id(tx, &self.token, &self.user_id)
+                .await?
+                .as_deref()
+                != Some(&self.session_id)
+        {
+            return Ok(None);
+        }
+        Ok(Some(grant))
+    }
 }
 
 impl Identity<'_> {
@@ -24,6 +162,7 @@ impl Identity<'_> {
         match self {
             Self::Telegram(credential) => credential.subject(),
             Self::OAuth(grant) => &grant.user_id,
+            Self::Browser(session) => &session.user_id,
         }
     }
 
@@ -40,6 +179,7 @@ impl Identity<'_> {
                 }
                 Ok(access::load(tx, self.subject()).await?)
             }
+            Self::Browser(session) => session.authorize(tx).await,
         }
     }
 
@@ -47,6 +187,7 @@ impl Identity<'_> {
         match self {
             Self::Telegram(_) => true,
             Self::OAuth(grant) => grant.scopes.iter().any(|scope| scope == wanted),
+            Self::Browser(_) => matches!(wanted, "mcp:read" | "mcp:write"),
         }
     }
 }
@@ -54,6 +195,16 @@ impl Identity<'_> {
 pub(crate) struct Session {
     pub access: Access,
     pub year: i32,
+}
+
+fn role(grant: &Grant) -> Role {
+    if grant.is_admin() {
+        Role::Administrator
+    } else if grant.is_student() {
+        Role::Student
+    } else {
+        Role::Teacher
+    }
 }
 
 pub(crate) async fn open(
@@ -74,16 +225,9 @@ pub(crate) async fn open(
         .await?
         .get(0);
     tx.commit().await?;
-    let role = if grant.is_admin() {
-        Role::Administrator
-    } else if grant.is_student() {
-        Role::Student
-    } else {
-        Role::Teacher
-    };
     Ok(Some(Session {
         access: Access {
-            role,
+            role: role(&grant),
             read_scope: identity.has_scope("mcp:read"),
             write_scope: identity.has_scope("mcp:write"),
             can_read: grant.can_read(),
@@ -189,7 +333,7 @@ async fn qr_card_pdf_result(
     let mut metadata = json!({"filename":filename,"cards":included});
     let download = match identity {
         Identity::OAuth(grant) => qr_card_download::keep(origin, grant, pdf.clone()),
-        Identity::Telegram(_) => None,
+        Identity::Telegram(_) | Identity::Browser(_) => None,
     };
     if let Some(url) = &download {
         metadata["downloadUrl"] = json!(url);
@@ -257,7 +401,11 @@ async fn execute(
         .get()
         .await
         .map_err(|error| Error::Other(error.into()))?;
-    let tx = if operation.edit.as_ref().is_some_and(|e| e.base.is_some()) {
+    // A repeatable snapshot keeps each assistant read consistent. Locking each course
+    // as well can abort the read if an unrelated course changes during the scan.
+    // Browser tools revalidate the session and assignments again after dispatch.
+    let browser_read = matches!(identity, Identity::Browser(_)) && operation.method == "GET";
+    let tx = if browser_read || operation.edit.as_ref().is_some_and(|e| e.base.is_some()) {
         db.build_transaction()
             .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
             .start()
@@ -333,9 +481,20 @@ async fn execute(
             ))
         }
         ("GET", "/api/notebook") if staff && grant.can_read() => {
-            staff_reads::snapshot(&tx, &grant, true)
+            let mut snapshot = staff_reads::snapshot_with_locks(&tx, &grant, true, !browser_read)
                 .await
-                .map_err(Error::Other)?
+                .map_err(Error::Other)?;
+            if !grant.all_students()
+                && matches!(
+                    operation.response,
+                    ResponseMapping::Courses(Some(_)) | ResponseMapping::AttendanceView(_)
+                )
+            {
+                let dates =
+                    crate::notebook_student::outside_roster_course_dates(&tx, &grant).await?;
+                snapshot["peerCourseDates"] = json!(dates);
+            }
+            snapshot
         }
         ("GET", memorization::TELEGRAM_STATUS) if classroom => {
             memorization::telegram_status(&tx, &grant, input()?).await?
@@ -356,7 +515,7 @@ async fn execute(
             .await
             .map_err(Error::Other)?,
         ("GET", "/mcp/course-workflow" | "/mcp/course-report") if admin => {
-            let snapshot = staff_reads::snapshot(&tx, &grant, true)
+            let snapshot = staff_reads::snapshot_with_locks(&tx, &grant, true, !browser_read)
                 .await
                 .map_err(Error::Other)?;
             let board = staff_reads::admin_board(&tx, false)

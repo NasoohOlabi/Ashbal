@@ -38,7 +38,7 @@ pub(crate) struct EditVersion {
 #[derive(PartialEq, Eq)]
 pub(crate) enum ResponseMapping {
     Direct,
-    Courses,
+    Courses(Option<String>),
     History(Value),
     SavedCount(usize),
     FindStudents(Value),
@@ -451,7 +451,28 @@ pub(crate) fn operation(
             body: None,
             edit: None,
             response: match name {
-                "list_courses" => ResponseMapping::Courses,
+                "list_courses" => {
+                    if arguments
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .any(|key| key != "attendanceDate")
+                    {
+                        return Err(());
+                    }
+                    ResponseMapping::Courses(
+                        arguments
+                            .get("attendanceDate")
+                            .map(|value| {
+                                value
+                                    .as_str()
+                                    .filter(|date| crate::ledger::date(date))
+                                    .map(str::to_owned)
+                                    .ok_or(())
+                            })
+                            .transpose()?,
+                    )
+                }
                 "get_notebook_history" => ResponseMapping::History(history_filter(arguments)?),
                 "find_students" => {
                     ResponseMapping::FindStudents(crate::mcp_notebook::directory_filter(arguments)?)
@@ -649,17 +670,8 @@ pub(crate) fn map_success(
         | ResponseMapping::QrCardPdf { .. }
         | ResponseMapping::Invitation
         | ResponseMapping::Handoff => Ok(value),
-        ResponseMapping::Courses => {
-            let courses = value
-                .get("courses")
-                .and_then(Value::as_array)
-                .ok_or("Invalid response")?;
-            let mut result = Vec::with_capacity(courses.len());
-            for course in courses {
-                let item = course.as_object().ok_or("Invalid response")?;
-                result.push(json!({"id": item.get("id").ok_or("Invalid response")?, "name": item.get("name").ok_or("Invalid response")?, "open": item.get("open").ok_or("Invalid response")?}));
-            }
-            Ok(json!(result))
+        ResponseMapping::Courses(date) => {
+            crate::mcp_notebook::list_courses(&value, date.as_deref())
         }
     }
 }
@@ -796,7 +808,7 @@ fn history(snapshot: &Value, filter: &Value) -> Result<Value, &'static str> {
 
 pub(crate) fn map_failure(mapping: &ResponseMapping, message: &str) -> String {
     match mapping {
-        ResponseMapping::Courses => "Unable to load courses",
+        ResponseMapping::Courses(_) => "Unable to load courses",
         ResponseMapping::FindStudents(_) => "Unable to load students",
         ResponseMapping::StudentDetails(_) => "Unable to load student",
         ResponseMapping::Invitation => "Invitation could not be confirmed. Check accounts before retrying; reset a password if necessary.",
@@ -959,7 +971,7 @@ mod tests {
         assert_eq!(result["records"][0]["target"]["id"], "event-a");
         assert_eq!(result["records"][1]["undone"], true);
         assert_eq!(
-            map_failure(&ResponseMapping::Courses, "ignored"),
+            map_failure(&ResponseMapping::Courses(None), "ignored"),
             "Unable to load courses"
         );
         assert!(
