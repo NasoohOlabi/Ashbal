@@ -22,6 +22,13 @@
     ]
   },
   {
+    "reason": "Inbox previews can refresh in place only while connected. The offline switch test checks that disconnecting clears previews immediately and reconnecting fetches the latest title and rooms.",
+    "tests": ["messaging.spec.ts :: Students and Messages keep their content on every return"],
+    "cases": [
+      "messaging.spec.ts :: Students and Messages refresh stale previews in place and discard expired ones"
+    ]
+  },
+  {
     "reason": "Saved conversations, ratings and approvals require current online access. The disconnected dialog blocks submissions and never retries a decision. Messages drops private content on disconnect.",
     "tests": [
       "assistant.spec.ts :: uncertain confirmation is never replayed and an offline dialog cannot send",

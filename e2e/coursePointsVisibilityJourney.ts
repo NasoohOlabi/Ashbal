@@ -63,6 +63,31 @@ export async function verifyCoursePointsVisibility(
 
   await page.goto(`/?page=app&course=${courseId}`)
   await expect(points).toBeVisible()
+  const targets = () =>
+    nav.locator(':scope > :is(button,a)').evaluateAll((items) =>
+      items.map((item) => {
+        const { x, y, width, height } = item.getBoundingClientRect()
+        return [x, y, width, height]
+      }),
+    )
+  const initialTargets = await targets()
+  for (const [, , width, height] of initialTargets) {
+    expect(width).toBeGreaterThanOrEqual(44)
+    expect(height).toBeGreaterThanOrEqual(44)
+  }
+  expect(
+    await nav
+      .locator(':scope > :is(button,a) > span:visible')
+      .evaluateAll((labels) =>
+        labels
+          .filter(
+            (label) =>
+              label.getBoundingClientRect().height >
+              parseFloat(getComputedStyle(label).lineHeight) + 1,
+          )
+          .map((label) => label.textContent),
+      ),
+  ).toEqual([])
   await openCourseSettings(page, ar)
   await edit()
   await expect(toggle).toBeChecked()
@@ -90,8 +115,27 @@ export async function verifyCoursePointsVisibility(
   await page.goto(`/?page=app&view=points&pointsAction=add&course=${courseId}`)
   await expect(attendance).toHaveAttribute('aria-current', 'page')
   await expect(page).toHaveURL(new RegExp(`course=${courseId}`))
-  await expect(points).toHaveCount(0)
+  expect.soft(await targets()).toEqual(initialTargets)
+  await expect(points).toBeDisabled()
+  await expect(points).toHaveAttribute(
+    'title',
+    ar ? 'النقاط غير مفعّلة لهذه الدورة' : 'Points are off for this course',
+  )
   await capture('course-without-points')
+  const messages = nav.getByRole('link', { name: ar ? 'الرسائل' : 'Messages', exact: true })
+  const students = nav.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true })
+  await page.route('**/api/messages/direct/rooms', (route) =>
+    route.fulfill({ json: { rooms: [] } }),
+  )
+  await page.route('**/api/assistant/chats', (route) => route.fulfill({ json: { chats: [] } }))
+  await messages.click()
+  await expect(messages).toHaveAttribute('aria-current', 'page')
+  await expect(points).toBeDisabled()
+  expect(await targets()).toEqual(initialTargets)
+  await students.click()
+  await expect(students).toHaveAttribute('aria-current', 'page')
+  await expect(points).toBeDisabled()
+  expect(await targets()).toEqual(initialTargets)
 
   for (const section of ['points', 'memorization']) {
     await page.goto(`${settingsLink}&courseView=${section}`)
@@ -108,7 +152,14 @@ export async function verifyCoursePointsVisibility(
   await attendance.click()
   await changeCourse.click()
   await courseMenu.getByRole('button', { name: otherCourse.name, exact: true }).click()
-  await expect(points).toBeVisible()
+  await expect(points).toBeEnabled()
+  expect(await targets()).toEqual(initialTargets)
+  await messages.click()
+  await expect(messages).toHaveAttribute('aria-current', 'page')
+  await expect(points).toBeEnabled()
+  await students.click()
+  await expect(page).toHaveURL(new RegExp(`course=${otherCourse.id}`))
+  await expect(points).toBeEnabled()
   await points.click()
   await changeCourse.click()
   await expect(courseMenu.getByRole('button', { name: dayCourse.name, exact: true })).toHaveCount(0)
@@ -136,7 +187,7 @@ export async function verifyCoursePointsVisibility(
   await page.goto(`/?page=app&course=${courseId}`)
   const home = page.locator('.dashboard')
   await home.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' }).fill(student)
-  await expect(points).toHaveCount(0)
+  await expect(points).toBeDisabled()
   await home.getByRole('button', { name: student, exact: true }).click()
   const actions = page.getByRole('dialog', { name: student })
   await expect(

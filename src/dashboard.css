@@ -143,8 +143,7 @@
   .dashboard-followups > li {
     padding-block-start: 0.25rem;
   }
-  .dashboard-followups
-    > li:has(.dashboard-strip > li:only-child):has(.dashboard-followup-students > li:only-child) {
+  .dashboard-followups > li:has(.dashboard-followup-students > li:only-child) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

@@ -4,6 +4,7 @@ import { AssistantDialog, type AssistantLaunchMode, type AssistantRole } from '.
 import { listAssistantChats } from '../siteAssistantApi'
 import { newestChatFirst } from '../siteAssistantHistoryModel'
 import { useLanguage } from '../useLanguage'
+import type { InboxPreview } from './inboxPreview'
 import './inboxAssistant.css'
 
 const copy = {
@@ -24,12 +25,14 @@ const copy = {
 }
 
 export function InboxAssistant({
+  preview,
   dialog,
   userId,
   connected,
   canWrite,
   role,
 }: {
+  preview: InboxPreview['title']
   dialog: RefObject<HTMLDialogElement | null>
   userId: string
   connected: boolean
@@ -42,7 +45,15 @@ export function InboxAssistant({
   return (
     <>
       {connected && (
-        <InboxAssistantEntry userId={userId} onLaunch={setMode} refreshVersion={refreshVersion} />
+        <InboxAssistantEntry
+          userId={userId}
+          preview={preview}
+          onLaunch={(next) => {
+            preview.clear()
+            setMode(next)
+          }}
+          refreshVersion={refreshVersion}
+        />
       )}
       {mode && (
         <AssistantDialog
@@ -63,10 +74,12 @@ export function InboxAssistant({
 }
 
 function InboxAssistantEntry({
+  preview,
   userId,
   onLaunch,
   refreshVersion,
 }: {
+  preview: InboxPreview['title']
   userId: string
   onLaunch: (mode: AssistantLaunchMode) => void
   refreshVersion: number
@@ -74,25 +87,30 @@ function InboxAssistantEntry({
   const { language } = useLanguage()
   const labels = copy[language]
   const descriptionId = useId()
-  const [latestTitle, setLatestTitle] = useState('')
+  const [latestTitle, setLatestTitle] = useState(() => preview.read() ?? '')
 
   useEffect(() => {
-    if (!navigator.onLine) return
+    if (!navigator.onLine || (!refreshVersion && preview.fresh())) return
     const request = new AbortController()
     async function refresh() {
       try {
         const chats = await listAssistantChats(userId, request.signal)
         if (request.signal.aborted || !navigator.onLine) return
         const latest = chats.filter(({ archived }) => !archived).sort(newestChatFirst)[0]
-        setLatestTitle(latest?.title.trim() ?? '')
+        const title = latest?.title.trim() ?? ''
+        preview.save(title)
+        setLatestTitle(title)
       } catch {
-        if (!request.signal.aborted) setLatestTitle('')
+        if (!request.signal.aborted) {
+          preview.clear()
+          setLatestTitle('')
+        }
       }
     }
 
     void refresh()
     return () => request.abort()
-  }, [userId, refreshVersion])
+  }, [userId, refreshVersion, preview])
 
   return (
     <div className="inbox-assistant">

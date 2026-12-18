@@ -22,4 +22,4 @@ Open **Settings → Courses** as an administrator. Verify the existing course de
 
 ## Course visibility
 
-Disable **Show points** in one synthetic course. Its main Points tab disappears, and an old Points link opens Attendance for the same course. Switch to an enabled course and check that Points and **All points** are still reachable. In Points, the top selector omits the disabled course. Use `e2e/course-points-visibility.spec.ts` and its Android landscape journey in both languages.
+Disable **Show points** in one synthetic course. The main Points button stays in its slot, disabled with a localized reason. An old Points link opens Attendance for the same course. Check that the navigation target rectangles stay fixed through Students, Messages and course switches. Switch to an enabled course and check that Points and **All points** are still reachable. In Points, the top selector omits the disabled course. Use `e2e/course-points-visibility.spec.ts` and its Android landscape journey in both languages.

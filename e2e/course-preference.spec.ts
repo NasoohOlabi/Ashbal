@@ -163,6 +163,8 @@ test(
           ).toBeLessThanOrEqual(1)
         }
         await compactHeader(page, '.workspace-brand')
+        const nav = page.locator('.workspace-rail > nav')
+        const initialNav = await nav.boundingBox()
         const trigger = page.locator('.workspace-course-switcher summary')
         const triggerBox = await trigger.boundingBox()
         expect(triggerBox?.width).toBeGreaterThanOrEqual(44)
@@ -211,6 +213,7 @@ test(
 
         await page.goto(`/?page=app&tab=attendance&course=${language === 'ar' ? third : first}`)
         await expect(courseTitle).toHaveText(language === 'ar' ? '5' : brandedNumber)
+        expect(await nav.boundingBox()).toEqual(initialNav)
         await expect(courseTitle).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
         const logo = await page.locator('.workspace-brand .ashbal-logo').boundingBox()
         const badge = await courseTitle.boundingBox()

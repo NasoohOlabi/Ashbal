@@ -28,6 +28,7 @@ import {
   type DirectRoom,
 } from './directMessagesApi'
 import { InboxAssistant } from './InboxAssistant'
+import type { InboxPreview } from './inboxPreview'
 import { messageLabels, type MessageLabels } from './messageLabels'
 import './messages.css'
 
@@ -41,6 +42,8 @@ function subscribeOnline(update: () => void) {
 }
 
 export default function MessagesPage({
+  preview,
+  returnCourse,
   userId,
   role,
   canWrite,
@@ -48,6 +51,8 @@ export default function MessagesPage({
   signOut,
   cached,
 }: {
+  preview: InboxPreview
+  returnCourse: string
   userId: string
   role: AssistantRole
   canWrite: boolean
@@ -71,6 +76,11 @@ export default function MessagesPage({
     query,
   )
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
+  const course =
+    ledger?.courses.find(({ id }) => id === returnCourse) ??
+    (returnCourse === 'all' || returnCourse === 'none'
+      ? undefined
+      : ledger?.courses.find(({ id }) => id === defaultCourse))
   const connected = online && !cached
   const canStart = canWrite && role !== 'student'
   const picker = messageView === 'new'
@@ -80,7 +90,11 @@ export default function MessagesPage({
   return (
     <div className="workspace">
       <WorkspaceNavigation
-        defaultCourse={defaultCourse || undefined}
+        defaultCourse={
+          course?.id ??
+          (returnCourse === 'all' || returnCourse === 'none' ? returnCourse : undefined)
+        }
+        pointsEnabled={course?.pointsEnabled !== false}
         administrator={role === 'administrator'}
         student={role === 'student'}
         offline={!connected}
@@ -116,6 +130,7 @@ export default function MessagesPage({
         )}
         {inbox && (
           <InboxAssistant
+            preview={preview.title}
             dialog={assistant}
             userId={userId}
             connected={connected}
@@ -140,6 +155,7 @@ export default function MessagesPage({
           <p role="status">{labels.denied}</p>
         ) : (
           <DirectRoomList
+            preview={picker ? undefined : preview.rooms}
             key={picker ? 'contacts' : 'rooms'}
             userId={userId}
             picker={picker}
@@ -187,29 +203,41 @@ type ListedRoom = DirectRoom & { peerRole?: 'teacher' | 'student' }
 type ListState = { kind: 'loading' | 'error' | 'denied' } | { kind: 'ready'; rooms: ListedRoom[] }
 
 function DirectRoomList({
+  preview,
   userId,
   picker,
   search,
 }: {
+  preview?: InboxPreview['rooms']
   userId: string
   picker: boolean
   search: string
 }) {
   const { language } = useLanguage()
   const labels = messageLabels(language)
-  const [state, setState] = useState<ListState>({ kind: 'loading' })
+  const [state, setState] = useState<ListState>(() => {
+    const rooms = preview?.read()
+    return rooms ? { kind: 'ready', rooms } : { kind: 'loading' }
+  })
   const [retry, setRetry] = useState(0)
   useEffect(() => {
+    if (preview?.fresh()) return
     const request = new AbortController()
     const read = picker ? readDirectContacts : readDirectRooms
     void read({ userId, signal: request.signal }).then(
-      (rooms) => setState({ kind: 'ready', rooms }),
+      (rooms) => {
+        if (request.signal.aborted) return
+        preview?.save(rooms)
+        setState({ kind: 'ready', rooms })
+      },
       (error: unknown) => {
-        if (!request.signal.aborted) setState({ kind: accessDenied(error) ? 'denied' : 'error' })
+        if (request.signal.aborted) return
+        preview?.clear()
+        setState({ kind: accessDenied(error) ? 'denied' : 'error' })
       },
     )
     return () => request.abort()
-  }, [userId, picker, retry])
+  }, [userId, picker, retry, preview])
   if (state.kind !== 'ready') {
     if (state.kind === 'loading') return <p role="status">{labels.loading}</p>
     if (state.kind === 'denied') return <p role="status">{labels.denied}</p>
