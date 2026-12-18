@@ -26,6 +26,7 @@ export async function mockSyntheticNotebook(
     studentDetails = [],
     userId = defaultUserId,
     sharedRoster,
+    supportsPeers = false,
     sessionDate = attendanceToday(),
   }: {
     phone?: string | null
@@ -35,6 +36,7 @@ export async function mockSyntheticNotebook(
     courses?: (typeof course & { pointsEnabled?: boolean })[]
     seedDefaultCourse?: boolean
     userId?: string
+    supportsPeers?: boolean
     sessionDate?: string
     sharedRoster?: Pick<NeonSnapshot, 'students' | 'enrollments'>
     studentDetails?: Pick<
@@ -137,7 +139,10 @@ export async function mockSyntheticNotebook(
       case '/api/device-accounts':
         return route.fulfill({ json: { accounts: [] } })
       case '/api/me':
-        return route.fulfill({ json: { account: teacher } })
+        return route.fulfill({
+          headers: supportsPeers ? { 'x-ashbal-peers': '1' } : undefined,
+          json: { account: teacher },
+        })
       case '/api/student-search':
         return route.fulfill({
           json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },

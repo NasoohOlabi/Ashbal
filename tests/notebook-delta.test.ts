@@ -1,7 +1,8 @@
-import { expect, test } from 'vitest-runner'
+import { expect, test, vi } from 'vitest-runner'
 import { neonAccountSchema } from '../shared/neon'
 import type { LedgerEvent } from '../shared/ledger'
-import { authorizeLocalGrant, clearOfflineAccess } from '../src/offlineAccess'
+import { authorizeLocalGrant, clearOfflineAccess, localGrant } from '../src/offlineAccess'
+import * as metrics from '../src/peers/metrics'
 import {
   applyNotebookDelta,
   notebookBaseHeader,
@@ -194,6 +195,47 @@ test('applyNotebookDelta strictly validates and recombines full and focused delt
   ).toThrow(NotebookDeltaError)
 })
 
+test('discovery requests the catalog when the full offline notebook is still loading', async () => {
+  const restore = withMockBrowser()
+  vi.stubGlobal('navigator', { onLine: true })
+  try {
+    const store = await import('../src/offlineAttendanceStore')
+    vi.spyOn(store, 'getOfflineSnapshot').mockResolvedValue(null)
+    const { readRoster } = await import('../src/peers/changes')
+    authorizeLocalGrant('host', neonAccountSchema.parse(makeTeacher()))
+    const urls: string[] = []
+    globalThis.fetch = async (input) => {
+      urls.push(new URL(String(input)).search)
+      return Response.json(makeSnapshot([], urls.length === 1 ? { kind: 'catalog' } : undefined))
+    }
+    const generation = localGrant('host')!.generation
+    for (let i = 0; i < 2; i++) {
+      const roster = await readRoster({
+        userId: 'host',
+        generation,
+        role: 'administrator',
+        canWrite: true,
+      })
+      const mark = {
+        kind: 'attendance' as const,
+        id: crypto.randomUUID(),
+        date: '2026-12-18',
+        studentId,
+        enrollmentId,
+        status: 'present' as const,
+        review: false,
+      }
+      expect(roster?.allows(mark)).toBe(true)
+      expect(roster?.allows({ ...mark, studentId: crypto.randomUUID() })).toBe(false)
+    }
+    expect(urls).toEqual(['?focusView=catalog', '?focusView=catalog'])
+  } finally {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    restore()
+  }
+})
+
 test('getNotebookView uses delta bases across full reads, focused alternation, 304s, concurrency and revocation', async () => {
   const restore = withMockBrowser()
   const e1 = makeAttendanceEvent('33333333-3333-4333-8333-333333333331', '2026-12-14')
@@ -368,6 +410,57 @@ test('getNotebookView uses delta bases across full reads, focused alternation, 3
     await getNotebook('admin-2')
     expect(seen.at(-1)).toEqual({ url: '/api/notebook', etag: null, base: null })
   } finally {
+    restore()
+  }
+})
+
+test('notebook metrics use encoded lengths and retain comparable baselines across appends', async () => {
+  const restore = withMockBrowser()
+  const record = vi.spyOn(metrics, 'metric').mockImplementation(() => {})
+  const focus = { kind: 'catalog' } as const
+  const baseToken = `v1:focus:${digestA}:0:${digestB}`
+  const headers = { ETag: 'W/"catalog"', [notebookBaseHeader]: baseToken }
+  const append = { delta: 'focus_append', baseCount: 0, events: [], focus }
+  const deltaHeaders = { ...headers, [notebookDeltaHeader]: '1' }
+  const responses = [
+    Response.json(makeSnapshot([], focus), {
+      headers: { ...headers, 'Content-Length': '1000', 'Content-Encoding': 'gzip' },
+    }),
+    Response.json(append, { headers: { ...deltaHeaders, 'Content-Length': '100' } }),
+    new Response(null, { status: 304, headers: { 'Content-Length': '1000' } }),
+    Response.json(append, { headers: deltaHeaders }),
+    Response.json(append, { headers: { ...deltaHeaders, 'Content-Length': '120' } }),
+    Response.json(
+      { delta: 'focus_replace', events: [], focus },
+      { headers: { ...deltaHeaders, 'Content-Length': '300' } },
+    ),
+    Response.json(append, { headers: { ...deltaHeaders, 'Content-Length': '140' } }),
+    Response.json(
+      { ...append, baseCount: 99 },
+      { headers: { ...deltaHeaders, 'Content-Length': '200' } },
+    ),
+  ]
+  globalThis.fetch = async () => responses.shift()!
+  try {
+    const { getNotebookView, InvalidNotebookSnapshotError } = await import('../src/neon')
+    authorizeLocalGrant('metrics-admin', neonAccountSchema.parse(makeTeacher()))
+    for (let i = 0; i < 7; i++) await getNotebookView('metrics-admin', focus)
+    await expect(getNotebookView('metrics-admin', focus)).rejects.toBeInstanceOf(
+      InvalidNotebookSnapshotError,
+    )
+    const amounts = (name: Parameters<typeof metrics.metric>[0]) =>
+      record.mock.calls.filter(([key]) => key === name).map(([, amount]) => amount ?? 1)
+    expect(amounts('notebookFull')).toEqual([1])
+    expect(amounts('notebookDelta')).toEqual([1, 1, 1, 1, 1])
+    expect(amounts('notebookUnchanged')).toEqual([1])
+    expect(amounts('notebookBytes')).toEqual([1000, 100, 120, 300, 140])
+    expect(amounts('baselineBytes')).toEqual([1000, 1000])
+    expect(amounts('deltaBytes')).toEqual([100, 120])
+    expect(amounts('notebookMs')).toHaveLength(7)
+    expect(amounts('notebookMs').every((amount) => amount >= 0)).toBe(true)
+    expect(responses).toHaveLength(0)
+  } finally {
+    record.mockRestore()
     restore()
   }
 })

@@ -5,12 +5,15 @@ import {
   type NeonAccount,
   type NeonTeacher,
 } from '../shared/neon'
+import { purgeWorkspacePeerStorage } from './peers/purge'
 
 const key = 'halaqa-offline-access'
 export type CachedAccess = { offline: boolean; reconnect: () => void }
 
 export const grantStorageKey = 'ashbal-local-grant'
+export const peerGrantKey = 'ashbal-attendance-peer-grant'
 export const grantChangeEvent = 'ashbal-local-grant-change'
+const peerGrantPrefix = `${peerGrantKey}:`
 const localAccountSchema = z.union([
   neonTeacherSchema.omit({ invitationProfile: true }),
   neonStudentAccountSchema.omit({ invitationProfile: true }),
@@ -20,6 +23,11 @@ const grantSchema = z.object({
   generation: z.uuid(),
   account: localAccountSchema,
 })
+const peerScopeSchema = grantSchema.pick({ userId: true, generation: true }).extend({
+  role: z.enum(['administrator', 'teacher', 'student']),
+  canWrite: z.boolean(),
+})
+const purging = new Map<string, Promise<void>>()
 
 function readGrant() {
   try {
@@ -81,6 +89,7 @@ export function authorizeLocalGrant(userId: string, account: NeonAccount) {
   } catch {
     /* Storage may be unavailable. */
   }
+  void retryPeerPurges()
 }
 
 const schema = z.object({
@@ -105,14 +114,74 @@ export function allowOfflineAccess(
 ) {
   localStorage.setItem(key, JSON.stringify(schema.parse({ userId, actor, expires, teacher })))
 }
+export function rememberPeerGrant(scope: z.infer<typeof peerScopeSchema>) {
+  const marker = peerGrantPrefix + scope.generation
+  if (localStorage.getItem(marker) === null) localStorage.setItem(marker, JSON.stringify(scope))
+}
+
+async function retryPeerPurges() {
+  const work: Promise<void>[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const marker = localStorage.key(i)
+      if (!marker?.startsWith(peerGrantPrefix)) continue
+      const pending = purging.get(marker)
+      if (pending) {
+        work.push(pending)
+        continue
+      }
+      let payload: unknown
+      try {
+        payload = JSON.parse(localStorage.getItem(marker) ?? 'null')
+      } catch {
+        continue
+      }
+      const { data: scope } = peerScopeSchema.safeParse(payload)
+      if (
+        !scope ||
+        marker !== peerGrantPrefix + scope.generation ||
+        readGrant()?.generation === scope.generation
+      )
+        continue
+      const purge = purgeWorkspacePeerStorage(scope)
+        .then((deleted) => {
+          if (deleted) localStorage.removeItem(marker)
+        })
+        .catch(() => undefined)
+        .finally(() => purging.delete(marker))
+      purging.set(marker, purge)
+      work.push(purge)
+    }
+  } catch {
+    /* A later workspace visit can retry cleanup. */
+  }
+  await Promise.all(work)
+}
+
 export function clearOfflineAccess() {
   clearLegacyOfflineAccess()
   try {
-    localStorage.removeItem(grantStorageKey)
-    window.dispatchEvent(new Event(grantChangeEvent))
+    const previous = readGrant()
+    if (previous && localStorage.getItem(peerGrantKey) === previous.generation) {
+      const {
+        userId,
+        generation,
+        account: { role, canWrite },
+      } = previous
+      rememberPeerGrant({ userId, generation, role, canWrite })
+      localStorage.removeItem(peerGrantKey)
+    }
   } catch {
     /* Storage may be unavailable. */
   }
+  try {
+    localStorage.removeItem(grantStorageKey)
+  } catch {
+    /* Storage may be unavailable. */
+  }
+  const cleanup = retryPeerPurges()
+  globalThis.window?.dispatchEvent(new Event(grantChangeEvent))
+  return cleanup
 }
 
 export function clearLegacyOfflineAccess() {

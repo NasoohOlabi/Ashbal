@@ -1,6 +1,8 @@
 ﻿import { createAuthClient } from 'better-auth/react'
 import { z } from 'zod'
 import { accountFetch, newEditVersion } from './accountRequest'
+import { metric } from './peers/metrics'
+import { observePeerSupport } from './peers/support'
 import { grantChangeEvent, grantStorageKey, localGrant } from './offlineAccess'
 import {
   neonAccountSchema,
@@ -17,6 +19,7 @@ import {
   NotebookDeltaError,
   notebookViewSchema,
   parseNotebookBaseToken,
+  type NotebookDelta,
   type NotebookView,
 } from './notebookDelta'
 
@@ -95,6 +98,7 @@ type NotebookBaseEntry = {
   token: string
   snapshot: NotebookView
   seq: number
+  fullBodyBytes?: number
 }
 let privateReadScope = ''
 let privateReadSequence = 0
@@ -122,6 +126,12 @@ function syncPrivateReadScope(userId: string) {
 }
 function privateReadCacheKey(path: string, endpoint: string) {
   return endpoint === '/api/notebook' && path.includes('?') ? '/api/notebook?focus' : endpoint
+}
+function encodedBodyBytes(response: Response) {
+  const length = response.headers.get('Content-Length')
+  if (!length || !/^\d+$/.test(length)) return
+  const bytes = Number(length)
+  if (Number.isSafeInteger(bytes) && bytes > 0) return bytes
 }
 window.addEventListener(grantChangeEvent, clearPrivateReads)
 window.addEventListener('storage', (event) => {
@@ -153,6 +163,8 @@ export async function request(
       window.dispatchEvent(new AccessDeniedEvent(userId, status))
   }
   let response = await accountFetch(path, userId, body, edit, cached?.validator, signal)
+  if (endpoint === '/api/me' && (response.ok || response.status === 304))
+    observePeerSupport(response)
   if (response.status === 304) {
     if (
       cached &&
@@ -245,6 +257,7 @@ async function fetchNotebookView(
       window.dispatchEvent(new AccessDeniedEvent(userId, status))
   }
   let activeBase = sentBase
+  const started = performance.now()
   let response = await accountFetch(
     path,
     userId,
@@ -269,6 +282,11 @@ async function fetchNotebookView(
       if (snapshot.focus && snapshot.focus.kind !== focus?.kind)
         throw new InvalidNotebookSnapshotError()
       if (key) parsedNotebookViews.set(key, snapshot)
+      if (!signal?.aborted) {
+        const elapsed = performance.now() - started
+        metric('notebookUnchanged')
+        metric('notebookMs', elapsed)
+      }
       return snapshot
     }
     if (privateReadScope !== scope || localGrant(userId)?.generation !== generation)
@@ -300,6 +318,7 @@ async function fetchNotebookView(
   const isDelta = response.headers.get(notebookDeltaHeader) === '1'
   const raw: unknown = await response.json()
   let snapshot: NotebookView
+  let baselineBytes: number | undefined
   if (isDelta) {
     if (!activeBase) throw new InvalidNotebookSnapshotError()
     if (
@@ -309,19 +328,22 @@ async function fetchNotebookView(
     )
       throw new NeonRequestError(409)
     snapshot = applyNotebookDelta(activeBase.snapshot, raw)
+    // A replacement may cover a different slice, so it ends this size comparison.
+    if ((raw as NotebookDelta).delta !== 'focus_replace') baselineBytes = activeBase.fullBodyBytes
   } else {
     snapshot = notebookViewSchema.parse(raw)
   }
   if (snapshot.focus && snapshot.focus.kind !== focus?.kind)
     throw new InvalidNotebookSnapshotError()
   parsedNotebookViews.set(snapshot, snapshot)
+  const responseBytes = signal?.aborted ? undefined : encodedBodyBytes(response)
   const validator = response.headers.get('ETag')
   const baseToken = parseNotebookBaseToken(response.headers.get(notebookBaseHeader))
-  const canCache =
-    cacheable &&
+  const currentScope =
     privateReadScope === scope &&
     localGrant(userId)?.generation === generation &&
     epoch === privateReadSequence
+  const canCache = cacheable && currentScope
   if (canCache && validator && version === privateReadVersions.get(cacheKey)) {
     privateReads.set(cacheKey, { path, validator, value: snapshot })
   }
@@ -334,6 +356,7 @@ async function fetchNotebookView(
         token: baseToken.token,
         snapshot,
         seq,
+        fullBodyBytes: isDelta ? baselineBytes : responseBytes,
       }
       if (actualMode === 'full') {
         if (!notebookFullBase || seq >= notebookFullBase.seq) {
@@ -348,6 +371,18 @@ async function fetchNotebookView(
       if (notebookFullBase && seq >= notebookFullBase.seq) notebookFullBase = undefined
     } else if (notebookFocusBase && seq >= notebookFocusBase.seq) {
       notebookFocusBase = undefined
+    }
+  }
+  if (currentScope && !signal?.aborted) {
+    const elapsed = performance.now() - started
+    metric(isDelta ? 'notebookDelta' : 'notebookFull')
+    metric('notebookMs', elapsed)
+    if (responseBytes !== undefined) {
+      metric('notebookBytes', responseBytes)
+      if (baselineBytes !== undefined) {
+        metric('baselineBytes', baselineBytes)
+        metric('deltaBytes', responseBytes)
+      }
     }
   }
   return snapshot

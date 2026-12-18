@@ -43,3 +43,7 @@ Apply migrations 033, 034, 038, 040, 041, 043 and 052 before exposing QR routes.
 Selective backup format 18 includes issued QR codes and rotation fields. Retain private full database archives and end restored stations before serving traffic. An existing imported-roster group and course conflict blocked a selective restore rehearsal with all migrations enabled. Resolve and verify that recovery path before production rollout.
 
 Course summary and Attendance stations also show live station competition when the course has stations. Today includes active stations. Yesterday and All include qualifying archived stations. Standings require an online response.
+
+## Local scan counts
+
+Enabled stations automatically try [local attendance sharing](local-network.md). A connected scanner can display a local unique count. Staff can see local unique and repeat counts in Attendance. These provisional numbers exclude scans the host never received and may include invalid cards. Always use station activity and review for confirmed delivery. A failed link needs no action.

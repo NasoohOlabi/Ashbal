@@ -1,5 +1,14 @@
 [
   {
+    "reason": "The online case checks immediate uploads alongside local delivery. With HTTP blocked, the same authorized peers exchange pending marks and station counts while each device preserves its queue.",
+    "tests": [
+      "peer-stations.spec.ts :: local network connects existing stations automatically with another staff account and stays live after internet loss"
+    ],
+    "cases": [
+      "peer-stations.spec.ts :: local network delivers changes while immediate cloud uploads await replies"
+    ]
+  },
+  {
     "reason": "Model settings and usage require an online administrator. The offline case checks unavailable settings and explicit recovery.",
     "tests": [
       "assistant-model.spec.ts :: settings handle offline, rejected reads, failed saves, stale revisions and empty usage"

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
+import { notifyStationCapture } from './peers/capture'
+import { metric } from './peers/metrics'
+import { purgeStationIdentity } from './peers/purge'
+import { observePeerSupport } from './peers/support'
 
 const sequenceLimit = 2147483647
 const maxPendingScans = 1000
@@ -70,6 +74,7 @@ async function stationQueue(update?: (queue: Queue) => Queue): Promise<Queue> {
       const store = tx.objectStore(storeName)
       const request = store.get(queueKey)
       let next = emptyQueue
+      let retired: Scope | undefined
       request.onsuccess = () => {
         const parsed = queueSchema.safeParse(request.result ?? emptyQueue)
         if (!parsed.success) {
@@ -79,11 +84,22 @@ async function stationQueue(update?: (queue: Queue) => Queue): Promise<Queue> {
         const current = parsed.data
         next = update?.(current) ?? current
         if (next !== current) {
+          if (
+            current.station &&
+            (!sameScope(current.station, next.station) ||
+              (current.station.enabled && !next.station?.enabled))
+          ) {
+            const { pairingId, date } = current.station
+            retired = { pairingId, date }
+          }
           next = { ...next, revision: current.revision + 1 }
           store.put(next, queueKey)
         }
       }
-      tx.oncomplete = () => resolve(next)
+      tx.oncomplete = () => {
+        if (retired) void purgeStationIdentity({ role: 'station', ...retired }).catch(() => {})
+        resolve(next)
+      }
       tx.onabort = () => reject(tx.error ?? new Error('Station storage unavailable'))
     })
   } finally {
@@ -163,6 +179,7 @@ async function request(path: 'pair' | 'status' | 'scan', body?: StationScan | { 
     signal: AbortSignal.timeout(15000),
   })
   if (!response.ok) throw new StationRequestError(response.status)
+  if (path !== 'scan') observePeerSupport(response)
   return response.json()
 }
 
@@ -172,6 +189,11 @@ function denied(error: unknown) {
 
 function accepting(station: StationStatus | null) {
   return !!station?.enabled && Date.parse(station.expiresAt) > Date.now()
+}
+
+export async function readPendingStationScans(scope: Scope) {
+  const { station, scans } = await stationQueue()
+  return sameScope(station, scope) && accepting(station) ? scans : []
 }
 
 export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
@@ -233,6 +255,7 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
             const scan = current.scans[0]
             if (!scan || !current.station?.enabled) return
             let outcome: Outcome
+            const started = performance.now()
             try {
               outcome = outcomeSchema.parse(await request('scan', scan)).outcome
             } catch (error) {
@@ -271,6 +294,7 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
               }
               return
             }
+            const elapsed = performance.now() - started
             let acknowledged = false
             const next = await stationQueue((queue) => {
               if (!sameHead(queue, scan)) return queue
@@ -279,6 +303,8 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
             })
             publish(next)
             if (acknowledged) {
+              metric('cloudWrites')
+              metric('cloudMs', elapsed)
               retryDelay.current = 1000
               setIssue(null)
               const { date, pairingId, sequence } = scan
@@ -367,6 +393,7 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
     }
     try {
       let captured: Feedback['scan'] | undefined
+      let enqueued = false
       const next = await stationQueue((queue) => {
         const current = queue.station
         if (!current || !sameScope(current, station) || !accepting(current)) return queue
@@ -378,12 +405,14 @@ export function useQrStationQueue(mounted: boolean, pairingRequested: boolean) {
         }
         if (queue.scans.length >= maxPendingScans || nextSequence >= sequenceLimit) return queue
         captured = { date, pairingId, sequence: nextSequence }
+        enqueued = true
         return {
           ...queue,
           station: { ...current, nextSequence: nextSequence + 1 },
           scans: [...queue.scans, { ...captured, qr }],
         }
       })
+      if (captured && enqueued) notifyStationCapture(captured, next.scans)
       publish(next)
       if (captured) {
         setIssue((current) => (current === 'storage' ? null : current))
