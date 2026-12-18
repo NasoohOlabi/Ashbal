@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ashbal_agent::{Agent, Draft, Language, Reply, has_private_input};
+use ashbal_agent::{Agent, Draft, Language, Reply, TurnInput, TurnOutcome, has_private_input};
 use axum::{
     Json, Router,
     body::to_bytes,
@@ -517,14 +517,25 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
                 tx.commit().await.map_err(unavailable)?;
                 started
             };
-            let language = context.response_language(question, language);
             turn.invalidate()?;
             let selected_agent = settings::for_ask(&app.pool, &app.agent).await;
             let agent = selected_agent.as_ref().unwrap_or(&app.agent);
-            let (reply, observation) = agent
-                .respond_observed(&backend, question, language, &mut context)
+            let mut outcome = agent
+                .turn(
+                    &backend,
+                    TurnInput::Question(question),
+                    language,
+                    &mut context,
+                )
                 .await
                 .map_err(unavailable)?;
+            outcome.apply_website_choices();
+            let TurnOutcome {
+                reply,
+                observation,
+                language,
+                ..
+            } = outcome;
             // Usage belongs to the provider attempt, even if the chat cannot be saved.
             settings::record_site(&app.pool, &observation).await;
             backend.revalidate().await?;

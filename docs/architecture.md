@@ -10,6 +10,16 @@ See [stale edits](stale-writes.md) for observed revisions, compatibility and off
 
 `src/Workspace.tsx` owns navigation, shared projections and the active notebook. Attendance, roster, student details, summary and history each render in their own `Workspace*.tsx` module. The notebook keeps `useWorkspaceAttendance` mounted across navigation so pending enrollment attempts retain their original request IDs when the teacher returns.
 
+## Shared assistant
+
+The website and Telegram both call [`ashbal_agent::Agent::turn`](../rust-agent/src/lib.rs). A turn takes the authenticated backend, a question or a selected choice, a fallback language and the conversation context. It returns a reply, language, choices and a diagnostic observation. There is no channel flag in the planner. Keep conversation behavior in this crate so both clients pick up the same changes.
+
+- The harness selects the language, interprets follow-ups, handles direct lookups and runs a bounded planning loop. The [instructions](../rust-agent/src/model/private_prompt.rs) and [tool definitions](../rust-agent/src/model/private_schema.rs) are shared. The provider receives fixed cues and temporary handles. Ashbal resolves the handles and renders the answer locally.
+- The current grant limits which Ashbal tools are available. Any authorized read can help resolve a question. Before asking for a course or student, the harness can search for it and continue with a unique match. Discovery alone cannot prove a grade or attendance mark. Ambiguous results produce choices. A typed selection or a button resumes a read-only lookup against current records. Only a new explicit change request can produce a draft, which needs separate confirmation.
+- The [website](../rust-sync/src/assistant.rs) owns session checks, saved chats, numbered text choices and confirmation receipts. The [Telegram worker](../rust-telegram/src/agent.rs) owns its grant, expiring chat state, callback validation, menus and delivery. A standalone name can open the Telegram attendance menu only outside a pending lookup. Accounts and histories stay separate. Each backend enforces access again on dispatch.
+
+[Shared regression tests](../rust-agent/src/model/private_tests.rs) simulate a premature clarification in English and Arabic and compare a typed reply after restoring context with a button selection. They check the resulting answer, tool calls and provider payloads.
+
 ## Events and projection
 
 The Session roster has one Present toggle. Excused remains a profile exception and existing Absent marks remain valid. A course date exists while at least one effective non-null mark survives in that course, including a QR check-in. Each active, saved membership of an active student without a mark on that date counts as Absent. The current roster is used because enrollment start and end dates are unavailable. Inactive and provisional memberships retain only real records. Unscoped history is unchanged.

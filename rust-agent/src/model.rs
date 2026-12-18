@@ -23,6 +23,16 @@ mod private_tests;
 const MAX_REPORT: usize = 8 * 1024 * 1024;
 const MAX_READS: usize = 5;
 const MAX_STEPS: usize = 6;
+
+pub(super) fn has_request_cue(text: &str) -> bool {
+    // A student label can be part of a standalone name. A lookup verb,
+    // requested field or other topic takes precedence over the menu.
+    private_prompt::facts(text)
+        .0
+        .iter()
+        .any(|cue| *cue != "student")
+}
+
 pub(super) enum Model {
     OpenAi(OpenAi),
 }
@@ -54,7 +64,7 @@ enum Proposal {
     Clarify(Option<Clarification>),
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Clarification {
     Date,
@@ -291,7 +301,7 @@ impl Model {
         if !write {
             definitions.push(json!({"type":"function","function":{
                 "name":ASK_QUESTION,
-                "description":"Ask one localized follow-up question using a fixed question type.",
+                "description":"Ask one focused question only for a required detail still unresolved after authorized discovery. Prefer the specific missing field over detail.",
                 "parameters":{"type":"object","properties":{
                     "kind":{"type":"string","enum":["date","course","student","detail"]}
                 },"required":["kind"],"additionalProperties":false}
@@ -302,6 +312,7 @@ impl Model {
             &subject,
         ) && !matches(r"\b(?:pdf|csv|html)\b", &subject);
         let mut repaired = false;
+        let mut discovered = HashSet::new();
         let mut reads = 0;
         let mut read_requests = HashSet::new();
         for step in 0..MAX_STEPS {
@@ -333,126 +344,108 @@ impl Model {
                     break;
                 }
             };
-            match proposal {
+            let (name, arguments) = match proposal {
                 Proposal::Clarify(clarification) => {
                     if write {
                         turn.observation.mark(Signal::Clarification);
                         return Some(not_saved(lang));
                     }
-                    if let Some((text, required)) = clarification.and_then(|marker| {
-                        marker.question(
-                            lang,
-                            &subject,
-                            requested_date.is_some(),
-                            context,
-                            available,
-                            &turn.observation,
-                        )
-                    }) {
-                        turn.required_tools.insert(required);
-                        turn.observation.mark(Signal::Clarification);
-                        if let Some(marker) = clarification
-                            && turn.interactive
+                    let pending = clarification.and_then(|marker| {
+                        marker
+                            .question(
+                                lang,
+                                &subject,
+                                requested_date.is_some(),
+                                context,
+                                available,
+                                &turn.observation,
+                            )
+                            .map(|question| (marker, question))
+                    });
+                    if let Some((marker, (text, required))) = pending
+                        && !plan.selection_resolved(marker)
+                    {
+                        if let Some((name, args)) = plan.discovery(marker, available)
+                            && discovered.insert(marker)
                         {
-                            let mut choices = plan.choices(marker, today, lang);
-                            if matches!(marker, Clarification::Course)
-                                && choices.is_empty()
-                                && let Some(tool) =
-                                    available.iter().find(|tool| tool.name == Name::ListCourses)
-                            {
-                                let args = if let Some(date) = &requested_date
-                                    && tool.schema["properties"].get("attendanceDate").is_some()
-                                {
-                                    json!({"attendanceDate":date})
-                                } else {
-                                    json!({})
-                                };
-                                if let Ok(raw) = turn.read(tool, args.clone()).await
-                                    && verify_read(tool.name, &args, &raw).is_ok()
-                                {
-                                    plan.seed_course_choices(&raw);
-                                    choices = plan.choices(marker, today, lang);
-                                }
-                            }
-                            if !choices.is_empty() {
-                                turn.choices.extend(choices);
-                                context.model_question = Some(question.to_owned());
-                            }
+                            (name, args.to_string())
+                        } else {
+                            turn.required_tools.insert(required);
+                            turn.observation.mark(Signal::Clarification);
+                            turn.choices.extend(plan.choices(marker, today, lang));
+                            context.model_question = Some(question.to_owned());
+                            return Some(Reply::Answer(text.into()));
                         }
-                        return Some(Reply::Answer(text.into()));
-                    }
-                    if repaired || reads > 0 {
-                        break;
-                    }
-                    repaired = true;
-                    messages.push(json!({"role":"user", "content":"Use the current authorized lookup for this question. If a necessary detail cannot be determined, use the matching clarification marker without guessing. Discovery alone does not answer a record question."}));
-                }
-                Proposal::Call(call) => {
-                    let Some(tool) = available
-                        .iter()
-                        .find(|tool| tool.name == call.function.name)
-                    else {
-                        turn.observation.mark(Signal::WrongTool);
-                        diagnostic("proposal_denied");
-                        break;
-                    };
-                    let Ok((arguments, masked)) = plan.arguments(tool, &call.function.arguments)
-                    else {
-                        turn.observation.mark(Signal::WrongTool);
-                        diagnostic("proposal_invalid");
-                        break;
-                    };
-                    if !tool.name.write() && !read_requests.insert((tool.name, arguments.clone())) {
-                        turn.observation.mark(Signal::WrongTool);
-                        break;
-                    }
-                    let proposal = process_call(
-                        question,
-                        lang,
-                        tool,
-                        &arguments,
-                        &mut current_labels,
-                        &current_courses,
-                        requested_date.as_deref(),
-                        last.as_ref(),
-                        turn,
-                        write,
-                        file,
-                    )
-                    .await;
-                    match proposal {
-                        Ok(CallResult::Read(read)) => {
-                            if read.name == Name::ListCourses {
-                                current_courses = read
-                                    .raw
-                                    .as_array()
-                                    .into_iter()
-                                    .flatten()
-                                    .filter_map(|course| course["id"].as_str().map(str::to_owned))
-                                    .collect();
-                            }
-                            tools::collect_labels(&read.safe, &mut current_labels, 0, "");
-                            tools::collect_labels(&read.safe, &mut context.labels, 0, "");
-                            let evidence = plan.evidence(&read, &arguments);
-                            if !write && plan.grounds(read.name, &subject) {
-                                return plan.reply(&read, lang, &subject, &mut turn.observation);
-                            }
-                            if write {
-                                last = Some(read);
-                            }
-                            reads += 1;
-                            if reads >= MAX_READS {
-                                break;
-                            }
-                            messages.extend(plan.replay(tool.name, &masked, evidence, step));
-                        }
-                        Ok(CallResult::Reply(reply)) => return Some(reply),
-                        Err(_) => {
-                            turn.observation.mark(Signal::WrongTool);
-                            diagnostic("proposal_invalid");
+                    } else {
+                        if repaired {
                             break;
                         }
+                        repaired = true;
+                        messages.push(json!({"role":"user", "content":"Use the current authorized lookup for this question. If a necessary detail cannot be determined, use the matching clarification marker without guessing. Discovery alone does not answer a record question."}));
+                        continue;
                     }
+                }
+                Proposal::Call(call) => (call.function.name, call.function.arguments),
+            };
+            let Some(tool) = available.iter().find(|tool| tool.name == name) else {
+                turn.observation.mark(Signal::WrongTool);
+                diagnostic("proposal_denied");
+                break;
+            };
+            let Ok((arguments, masked)) = plan.arguments(tool, &arguments) else {
+                turn.observation.mark(Signal::WrongTool);
+                diagnostic("proposal_invalid");
+                break;
+            };
+            if !tool.name.write() && !read_requests.insert((tool.name, arguments.clone())) {
+                turn.observation.mark(Signal::WrongTool);
+                break;
+            }
+            let proposal = process_call(
+                question,
+                lang,
+                tool,
+                &arguments,
+                &mut current_labels,
+                &current_courses,
+                requested_date.as_deref(),
+                last.as_ref(),
+                turn,
+                write,
+                file,
+            )
+            .await;
+            match proposal {
+                Ok(CallResult::Read(read)) => {
+                    if read.name == Name::ListCourses {
+                        current_courses = read
+                            .raw
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|course| course["id"].as_str().map(str::to_owned))
+                            .collect();
+                    }
+                    tools::collect_labels(&read.safe, &mut current_labels, 0, "");
+                    tools::collect_labels(&read.safe, &mut context.labels, 0, "");
+                    let evidence = plan.evidence(&read, &arguments);
+                    if !write && plan.grounds(&read, &arguments) {
+                        return plan.reply(&read, lang, &mut turn.observation);
+                    }
+                    if write {
+                        last = Some(read);
+                    }
+                    reads += 1;
+                    if reads >= MAX_READS {
+                        break;
+                    }
+                    messages.extend(plan.replay(tool.name, &masked, evidence, step));
+                }
+                Ok(CallResult::Reply(reply)) => return Some(reply),
+                Err(_) => {
+                    turn.observation.mark(Signal::WrongTool);
+                    diagnostic("proposal_invalid");
+                    break;
                 }
             }
         }
@@ -600,31 +593,6 @@ fn verify_read(name: Name, args: &Value, raw: &Value) -> Result<Value> {
         return Err("agent result differs from requested source".into());
     }
     tools::safe_result(raw).ok_or_else(|| "invalid agent tool result".into())
-}
-
-fn grounding_read(name: Name, question: &str) -> bool {
-    if intent::own(question) {
-        return name == Name::GetMyAttendance;
-    }
-    if intent::is_attendance(question) {
-        return name == Name::GetCourseAttendanceView;
-    }
-    if matches(r"\b(?:note|notes|history)\b|ملاحظ[ةات]|السجل", question) {
-        return name == Name::GetNotebookHistory;
-    }
-    if matches(
-        r"\b(?:grade|grades|report|members|enrollment|enrollments)\b|علامات|تقرير|انتساب",
-        question,
-    ) {
-        return matches!(name, Name::GetCourseWorkflow | Name::ExportCourseReport);
-    }
-    if matches(r"\b(?:students?|roster)\b|طالب|طلاب", question) {
-        return matches!(
-            name,
-            Name::FindStudents | Name::GetStudentDetails | Name::GetCourseWorkflow
-        );
-    }
-    true
 }
 
 fn observed_reply(read: &Read, lang: Language, observation: &mut Recorder) -> Reply {

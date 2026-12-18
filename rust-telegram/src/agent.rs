@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use ashbal_agent::{
     Agent as Harness, AttendanceChoice, AttendanceSelection, Backend, Confirmation, Context, Draft,
-    Observation, Reply, Tool,
+    Observation, Reply, Tool, TurnInput, TurnOutcome,
 };
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -294,19 +294,19 @@ impl std::error::Error for ApprovalAlreadyConsumed {}
 
 impl Agent {
     pub(crate) fn from_env() -> Result<Self> {
-        Ok(Self(Harness::from_env()?.for_telegram()))
+        Ok(Self(Harness::from_env()?))
     }
 
     #[cfg(test)]
     pub(crate) fn without_model() -> Self {
-        Self(Harness::without_model().for_telegram())
+        Self(Harness::without_model())
     }
 
     #[cfg(test)]
     pub(crate) fn with_fixture(origin: &url::Url) -> Result<Self> {
-        Ok(Self(
-            Harness::with_openai_fixture(origin.join("/v1/responses")?.as_str())?.for_telegram(),
-        ))
+        Ok(Self(Harness::with_openai_fixture(
+            origin.join("/v1/responses")?.as_str(),
+        )?))
     }
 
     pub(crate) fn invalidate(auth: &Auth, chat: &str) -> Result<()> {
@@ -323,8 +323,7 @@ impl Agent {
         let context = load_context(auth, chat, &fingerprint(access))?;
         Ok(auth.store.get(&key("pending", chat))?.is_none()
             && auth.store.get(&legacy_key("pending", chat))?.is_none()
-            && !context.awaits_model_answer()
-            && !context.continues_attendance(text))
+            && context.allows_name_shortcut(text))
     }
 
     pub(crate) async fn respond(
@@ -367,27 +366,34 @@ impl Agent {
         let configured = self.configured(auth).await;
         let harness = configured.as_ref().unwrap_or(&self.0);
         let mut context = load_context(auth, chat, &grant)?;
-        let lang = context.response_language(question, lang);
         let original = context.clone();
-        let response = harness
-            .respond_interactive(&backend, question, lang, &mut context)
+        let mut response = harness
+            .turn(&backend, TurnInput::Question(question), lang, &mut context)
             .await?;
+        response.apply_telegram_help();
+        let TurnOutcome {
+            reply,
+            choices,
+            observation,
+            language: lang,
+            ..
+        } = response;
         if let Some(selection) = harness.openai_selection() {
-            settings::report_usage(auth, &selection, &response.observation);
+            settings::report_usage(auth, &selection, &observation);
         }
         let _guard = STATE.lock().map_err(|_| "agent state lock failed")?;
         backend.finish()?;
         if !ashbal_agent::has_private_input(question) {
-            QualityEvent::new(response.observation).log();
+            QualityEvent::new(observation).log();
         }
         if context == original
-            && response.choices.is_empty()
-            && let Reply::Answer(text) = response.reply
+            && choices.is_empty()
+            && let Reply::Answer(text) = reply
         {
             return Ok(screen(text));
         }
-        if let Reply::Answer(text) = response.reply {
-            return save_answer(&backend, context, lang, text, response.choices);
+        if let Reply::Answer(text) = reply {
+            return save_answer(&backend, context, lang, text, choices);
         }
         let context = serde_json::to_value(BoundContext {
             grant: grant.clone(),
@@ -395,7 +401,7 @@ impl Agent {
         })?;
         let context_key = key("context", chat);
         let expiry = now()?;
-        match response.reply {
+        match reply {
             Reply::Answer(_) => unreachable!(),
             Reply::Report(bytes) => {
                 auth.store
@@ -495,33 +501,33 @@ impl Agent {
             worker_epoch: Some(worker_epoch),
         };
         let mut context = load_context(auth, chat, &backend.grant)?;
-        let (text, choices, document) = if let AttendanceSelection::Model(selection) = selection {
-            let configured = self.configured(auth).await;
-            let harness = configured.as_ref().unwrap_or(&self.0);
-            let response = harness
-                .select_model(&backend, selection, lang, &mut context)
-                .await?;
-            if let Some(model) = harness.openai_selection() {
-                settings::report_usage(auth, &model, &response.observation);
-            }
-            QualityEvent::new(response.observation).log();
-            match response.reply {
-                Reply::Answer(text) => (text, response.choices, None),
-                Reply::Report(bytes) => (
-                    lang.text("Course report", "تقرير الدورة").into(),
-                    Vec::new(),
-                    Some(("course-report.xlsx".into(), bytes)),
-                ),
-                Reply::Approval { .. } => {
-                    return Err("a question choice cannot approve a write".into());
-                }
-            }
+        let configured = if matches!(selection, AttendanceSelection::Model(_)) {
+            self.configured(auth).await
         } else {
-            let (text, choices) = self
-                .0
-                .select_attendance(&backend, selection, lang, &mut context)
-                .await?;
-            (text, choices, None)
+            None
+        };
+        let harness = configured.as_ref().unwrap_or(&self.0);
+        let response = harness
+            .turn(&backend, TurnInput::Choice(selection), lang, &mut context)
+            .await?;
+        if let Some(model) = harness.openai_selection() {
+            settings::report_usage(auth, &model, &response.observation);
+        }
+        let TurnOutcome {
+            reply,
+            choices,
+            observation,
+            language: lang,
+            ..
+        } = response;
+        QualityEvent::new(observation).log();
+        let (text, document) = match reply {
+            Reply::Answer(text) => (text, None),
+            Reply::Report(bytes) => (
+                lang.text("Course report", "تقرير الدورة").into(),
+                Some(("course-report.xlsx".into(), bytes)),
+            ),
+            Reply::Approval { .. } => return Err("a question choice cannot approve a write".into()),
         };
         let _guard = STATE.lock().map_err(|_| "agent state lock failed")?;
         backend.finish()?;

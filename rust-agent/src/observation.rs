@@ -31,7 +31,7 @@ pub struct Observation {
 }
 
 // Keep this version in sync with changes to the agent's prompt.
-const VERSION: &str = "ashbal_agent_v1";
+const VERSION: &str = "ashbal_agent_v2";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Signal {
@@ -252,6 +252,18 @@ impl Recorder {
         }
         if dissatisfied {
             self.mark(Signal::LikelyDissatisfaction);
+        }
+    }
+
+    pub(super) fn attendance_choice(&mut self, choice: &super::AttendanceSelection) {
+        use super::AttendanceSelection::*;
+        self.intent = "attendance_read";
+        self.features.extend(["has_context", "followup"]);
+        match choice {
+            Course(_) => self.features.push("course_reference"),
+            Date(_) => self.features.push("exact_date"),
+            Status(_) => self.features.push("status_requested"),
+            Model(_) => unreachable!("model choices resume the original question"),
         }
     }
 

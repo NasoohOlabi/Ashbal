@@ -1421,10 +1421,12 @@ async fn assistant_attendance_buttons_are_read_only_localized_and_bound_to_the_m
     );
 
     let arabic = "ورجيني الحضور في دورة Synthetic Course";
+    let notebook_reads = mock.count("get_notebook");
     mock.update(message(7, 9, arabic));
     poll(&worker, &mut poller).await?;
     wait_for_calls(&mock, "SendMessage", 5).await?;
     let date_question = mock.last("SendMessage");
+    assert_eq!(mock.count("get_notebook"), notebook_reads);
     assert!(date_question["text"].as_str().unwrap().contains("اكتب ردّك"));
     let yesterday = button_labels(&date_question)
         .find(|label| label.starts_with("مبارح"))

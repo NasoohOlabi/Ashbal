@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::{
     Allowed, AttendanceChoice, AttendanceSelection, Clarification, Context, Language,
-    ModelSelection, Name, Read, Recorder, Reply, Result, Signal, attendance, grounding_read,
-    intent, matches, private_prompt, private_schema, schema, tools,
+    ModelSelection, Name, Read, Recorder, Reply, Result, Signal, attendance, intent, matches,
+    private_prompt, private_schema, schema, tools,
 };
 use crate::{date_spans, normalize_digits, requests_write};
 
@@ -56,6 +56,9 @@ pub(super) struct Plan {
     student: Option<String>,
     courses: Vec<(String, String)>,
     students: Vec<(String, String)>,
+    course_checked: Option<bool>,
+    student_checked: bool,
+    course_name: Option<String>,
     goal: &'static str,
     write: bool,
     create: bool,
@@ -114,6 +117,9 @@ impl Plan {
             student: context.model_selection.student_id.clone(),
             courses: Vec::new(),
             students: Vec::new(),
+            course_checked: None,
+            student_checked: false,
+            course_name: None,
             goal,
             write: requests_write(question),
             create,
@@ -239,6 +245,64 @@ impl Plan {
         self.date.as_deref()
     }
 
+    fn student_query(&self) -> Option<&Reference> {
+        unique(self.refs.iter().filter(|reference| {
+            reference.kind == Kind::Phrase
+                && reference.value.as_str().is_some_and(|phrase| {
+                    self.course_name
+                        .as_ref()
+                        .is_none_or(|course| intent::words(phrase) != *course)
+                })
+        }))
+    }
+
+    pub(super) fn discovery(
+        &self,
+        marker: Clarification,
+        available: &[&Allowed],
+    ) -> Option<(Name, Value)> {
+        match marker {
+            Clarification::Course => {
+                let tool = available
+                    .iter()
+                    .find(|tool| tool.name == Name::ListCourses)?;
+                let date = self.date.as_deref().and_then(|date| {
+                    self.refs
+                        .iter()
+                        .find(|reference| reference.kind == Kind::Date && reference.value == date)
+                });
+                let args = match date {
+                    Some(date) if tool.schema["properties"].get("attendanceDate").is_some() => {
+                        json!({"attendanceDate":date.handle})
+                    }
+                    _ => json!({}),
+                };
+                let dated = args.get("attendanceDate").is_some();
+                (self.course_checked != Some(dated)).then_some((Name::ListCourses, args))
+            }
+            Clarification::Student if !self.student_checked => {
+                available
+                    .iter()
+                    .find(|tool| tool.name == Name::FindStudents)?;
+                Some((
+                    Name::FindStudents,
+                    json!({"query":self.student_query()?.handle}),
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn selection_resolved(&self, marker: Clarification) -> bool {
+        let kind = match marker {
+            Clarification::Course => Kind::Course,
+            Clarification::Student => Kind::Student,
+            Clarification::Date => return self.date.is_some(),
+            Clarification::Detail => return false,
+        };
+        self.refs.iter().any(|reference| reference.kind == kind)
+    }
+
     pub(super) fn arguments(&self, tool: &Allowed, text: &str) -> Result<(String, Value)> {
         let masked: Value = serde_json::from_str(text)?;
         let definition = private_schema::definition(tool);
@@ -360,32 +424,38 @@ impl Plan {
         let mut result = json!({"status":"checked"});
         match read.name {
             Name::ListCourses => {
+                self.course_checked = Some(args.get("attendanceDate").is_some());
                 self.courses = choices(raw, "id");
                 if let Some(row) = raw.as_array().and_then(|rows| self.course(rows)) {
+                    self.course_name = row["name"].as_str().map(intent::words);
                     self.append_id(&mut result, "courseId", Kind::Course, &row["id"]);
+                } else if raw.as_array().is_some_and(Vec::is_empty) {
+                    result = json!({"status":"no_course_match"});
                 } else {
                     result = json!({"status":"choose_course"});
                 }
             }
             Name::FindStudents => {
+                let queried_name = self
+                    .student_query()
+                    .is_some_and(|query| query.value == args["query"]);
+                self.student_checked |= queried_name;
                 self.students = choices(&raw["students"], "studentId");
                 let selected = raw["students"].as_array().and_then(|rows| {
                     if let Some(student) = &self.student {
                         return unique(rows.iter().filter(|row| row["studentId"] == *student));
                     }
                     self.matched(rows).or_else(|| {
-                        (!self.write
-                            && raw["total"] == 1
-                            && args["query"]
-                                .as_str()
-                                .is_some_and(|query| !query.is_empty()))
-                        .then(|| unique(rows.iter()))
-                        .flatten()
+                        (!self.write && raw["total"] == 1 && queried_name)
+                            .then(|| unique(rows.iter()))
+                            .flatten()
                     })
                 });
                 if let Some(row) = selected {
                     self.student = row["studentId"].as_str().map(str::to_owned);
                     self.append_id(&mut result, "studentId", Kind::Student, &row["studentId"]);
+                } else if raw["total"] == 0 {
+                    result = json!({"status":"no_student_match"});
                 } else {
                     result = json!({"status":"choose_student"});
                 }
@@ -420,6 +490,9 @@ impl Plan {
                     } else {
                         self.append_id(&mut result, "expectedEventId", Kind::Event, &event);
                     }
+                } else if self.individual_attendance() {
+                    self.students = choices(&raw["session"], "studentId");
+                    result = json!({"status":"choose_student"});
                 }
             }
             Name::GetCourseWorkflow => {
@@ -502,16 +575,17 @@ impl Plan {
         }
     }
 
-    pub(super) fn seed_course_choices(&mut self, value: &Value) {
-        self.courses = choices(value, "id");
-    }
-
     fn session_student<'a>(&self, raw: &'a Value) -> Option<&'a Value> {
         let rows = raw["session"].as_array()?;
         if let Some(student) = &self.student {
             return unique(rows.iter().filter(|row| row["studentId"] == *student));
         }
         self.matched(rows)
+    }
+
+    fn individual_attendance(&self) -> bool {
+        intent::about_individual(&self.subject)
+            || self.prior.as_deref().is_some_and(intent::about_individual)
     }
 
     pub(super) fn replay(
@@ -530,36 +604,57 @@ impl Plan {
         ]
     }
 
-    pub(super) fn grounds(&self, name: Name, subject: &str) -> bool {
-        match name {
-            Name::ListCourses => {
-                self.goal == "courses"
-                    && matches!(
-                        subject.split_whitespace().next(),
-                        Some("list" | "show" | "اعرض" | "ارني")
-                    )
-                    && !matches(
-                        r"\b(?:details?|reports?|progress|results?|enrollment|grades?|schedules?|times?|hours?|starts?|ends?)\b|تفاصيل|تقرير|درجات|تقدم",
-                        subject,
-                    )
+    pub(super) fn grounds(&self, read: &Read, arguments: &str) -> bool {
+        use Name::*;
+        let args: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
+        let view = args["view"].as_str();
+        let report = args["report"].as_str();
+        let own = intent::own(&self.subject) || self.prior.as_deref().is_some_and(intent::own);
+        match (self.goal, read.name) {
+            ("attendance_read" | "attendance_report", GetMyAttendance) => own,
+            ("attendance_read" | "attendance_report", GetCourseAttendanceView) => {
+                !own && (self.date.is_none() || intent::range(&self.subject) || read.session)
+                    && (!self.individual_attendance()
+                        || read.session
+                            && (self.student.is_some()
+                                || read.raw["session"].as_array().is_some_and(Vec::is_empty)))
             }
-            Name::FindStudents => {
-                self.goal == "students"
-                    && matches!(
-                        subject.split_whitespace().next(),
-                        Some("find" | "search" | "list" | "ابحث" | "اعرض")
-                    )
+            ("attendance_report", ExportCourseReport) => !own && report == Some("attendance"),
+            ("grades", GetCourseWorkflow) => matches!(view, None | Some("grades" | "readiness")),
+            ("grades", ExportCourseReport) => report == Some("grades"),
+            ("enrollment", GetCourseWorkflow) => view == Some("membership"),
+            ("enrollment", ExportCourseReport) => {
+                matches!(report, Some("participants" | "students"))
             }
-            Name::GetCourseAttendanceView => {
-                matches!(self.goal, "attendance_read" | "attendance_report")
-                    && !intent::own(subject)
+            ("notes", GetNotebookHistory) => true,
+            ("students", GetStudentDetails) => true,
+            ("students", FindStudents) => {
+                matches(
+                    r"^(?:please )?(?:find|search|list|show|look up|which students)\b|^(?:ابحث|دور|اعرض|ارني|ورجيني)\b",
+                    &self.subject,
+                ) && !matches(
+                    r"\b(?:details?|profile|information|birth year|location)\b|تفاصيل|معلومات|بيانات|سنة الميلاد|السكن",
+                    &self.subject,
+                )
             }
-            Name::GetMyAttendance => {
-                matches!(self.goal, "attendance_read" | "attendance_report")
-                    && (intent::own(subject) || self.prior.as_deref().is_some_and(intent::own))
+            ("students", GetCourseWorkflow) => {
+                view == Some("membership")
+                    && matches(r"\b(?:courses?|classes?)\b|دور[ةه]|حلق[ةه]", &self.subject)
             }
-            Name::GetAccount | Name::GetProfile => self.goal == "account",
-            _ => self.goal != "unknown" && grounding_read(name, subject),
+            ("courses", ListCourses) => {
+                attendance::course_listing(&self.subject)
+                    || matches(r"\b(?:courses|classes)\b|دورات|حلقات", &self.subject)
+                        && !matches(
+                            r"\b(?:details?|reports?|progress|results?|schedules?|times?|hours?|starts?|ends?)\b|تفاصيل|تقارير|تقرير|نتائج|تقدم|مواعيد",
+                            &self.subject,
+                        )
+            }
+            ("courses", ExportCourseReport) => matches(
+                r"\b(?:reports?|exports?)\b|تقارير|تقرير|تصدير",
+                &self.subject,
+            ),
+            ("account", GetAccount | GetProfile) => true,
+            _ => false,
         }
     }
 
@@ -567,19 +662,19 @@ impl Plan {
         &self,
         read: &Read,
         lang: Language,
-        subject: &str,
         recorder: &mut Recorder,
     ) -> Option<Reply> {
         if read.session {
             let mut raw = read.raw.clone();
-            if intent::about_individual(subject)
-                || self.prior.as_deref().is_some_and(intent::about_individual)
-            {
+            if self.individual_attendance() {
                 let Some(row) = self.session_student(&raw).cloned() else {
-                    recorder.mark(Signal::Clarification);
+                    recorder.mark(Signal::NoEvidence);
                     return Some(Reply::Answer(
-                        lang.text("Which student should I check?", "عن أي طالب عم تسأل؟")
-                            .into(),
+                        lang.text(
+                            "I found no attendance row for that student in this session.",
+                            "ما لقيت سجل حضور لهالطالب بهالجلسة.",
+                        )
+                        .into(),
                     ));
                 };
                 raw["session"] = json!([row]);
@@ -615,7 +710,7 @@ fn choices(value: &Value, id_key: &str) -> Vec<(String, String)> {
                 .filter(|name| tools::safe_label(name))?;
             Some((id.to_owned(), name.to_owned()))
         })
-        .take(6)
+        .take(crate::MAX_CHOICES)
         .collect()
 }
 

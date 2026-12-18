@@ -2,6 +2,8 @@
 
 Use synthetic accounts and records. Keep traces off for real authentication. The model tests use fixture responses. Leave provider credentials out of the test environment.
 
+- Run the shared Rust suite for both assistant entry points. In English and Arabic, simulate a planner requesting a course already named in the question. Verify a fresh authorized lookup answers on that turn. With multiple matches, restore the saved context and compare a typed choice with the corresponding Telegram callback. Check for identical results and tool calls, denial after grant withdrawal, and no raw names or dates on the provider wire. Confirm the quality CLI accepts both deployed prompt versions.
+
 - In the session reply test, compare the dialog background and text with the workspace. Check the inbox icon, question bubble and send button in both themes. Verify the workspace navigation stays usable beside chat or below it on phones. Select Messages to return to the inbox. Check navigation locks only during a confirmed save. Inspect the English and Arabic Android landscape captures for consistent colors and both sidebars.
 - In both administrator entry points, check that the model picker is a single English, left-to-right control even on the Arabic site. Exercise model search, no matches, reasoning choices and mode compatibility. Enter in search must not save. Escape should close the picker and return focus while leaving the surrounding dashboard open. Verify the localized usage chart and check that only explicit save and reset send changes.
 

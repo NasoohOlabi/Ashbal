@@ -240,8 +240,16 @@ const STUDENT_PROFILE_FIELDS: &[&str] = &["firstName", "lastName", "location", "
 
 pub(super) struct Allowed {
     pub(super) name: Name,
-    pub(super) description: String,
     pub(super) schema: Value,
+}
+
+impl Tool {
+    /// Disallow unknown tools and keep transport checks in sync with the
+    /// planner's read/proposal distinction. Hosts still enforce their grants.
+    pub fn method(name: &str) -> Option<&'static str> {
+        let name: Name = serde_json::from_value(json!(name)).ok()?;
+        Some(if name.write() { "POST" } else { "GET" })
+    }
 }
 
 impl Allowed {
@@ -252,7 +260,6 @@ impl Allowed {
         }
         Some(Self {
             name,
-            description: bounded(&tool.description, 500),
             schema: tool.input_schema,
         })
     }
@@ -292,7 +299,7 @@ impl Allowed {
         Ok(())
     }
 
-    pub(super) fn model_definition(&self) -> Value {
+    pub(super) fn model_parameters(&self) -> Value {
         let mut parameters = self.schema.clone();
         match self.name {
             Name::AppendEvents => {
@@ -362,22 +369,7 @@ impl Allowed {
             }
             _ => {}
         }
-        let description = match self.name {
-            Name::ListCourses => {
-                "List accessible courses. Resolve a named course or unique course number before reading a session or exporting a report. For attendance on a specific day with no course specified, supply attendanceDate. Use the course with recordedOnDate true, even if closed. Ask which course only if several match."
-            }
-            Name::GetCourseAttendanceView => {
-                "Read session attendance for an authorized course and date. Use effectiveStatus when present for projected attendance and savedStatus or status for explicit marks. Use session for a specific date, overview for recent sessions and totals, or chart for anonymous summaries."
-            }
-            Name::GetMyAttendance => {
-                "Read the signed-in student's own projected marks, including course names and dates. Use no arguments. Never use these records to answer for another student or an entire course."
-            }
-            Name::SyncStudent => {
-                "Prepare a note or update a student's name, location or birth year. Any changed profile field requires its current value in expected. Use the Ashbal account settings for changes to sign-in information."
-            }
-            _ => &self.description,
-        };
-        json!({"type":"function", "function":{"name":self.name, "description":description, "parameters":parameters}})
+        parameters
     }
 }
 

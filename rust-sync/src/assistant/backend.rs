@@ -63,36 +63,8 @@ impl<'a> Browser<'a> {
     }
 }
 
-// Keep browser credentials and account administration outside the assistant catalog.
-// The role-specific catalog and dispatcher still validate each exposed tool.
-pub(super) fn method(name: &str) -> Option<&'static str> {
-    match name {
-        "get_account"
-        | "get_profile"
-        | "get_my_attendance"
-        | "list_courses"
-        | "find_students"
-        | "get_student_details"
-        | "get_course_attendance_view"
-        | "get_course_workflow"
-        | "get_notebook_history"
-        | "export_course_report" => Some("GET"),
-        "sync_attendance"
-        | "sync_student"
-        | "append_events"
-        | "save_course"
-        | "set_course_status"
-        | "set_course_thresholds"
-        | "save_enrollment"
-        | "save_grades"
-        | "save_grade_decision"
-        | "set_handbook_received" => Some("POST"),
-        _ => None,
-    }
-}
-
 fn allowed(role: Role, name: &str) -> bool {
-    method(name).is_some()
+    Tool::method(name).is_some()
         && (role != Role::Student || matches!(name, "get_account" | "get_my_attendance"))
 }
 
@@ -160,7 +132,7 @@ impl Backend for Browser<'_> {
         {
             return Err("Assistant tool limit reached".into());
         }
-        let expected = method(name).ok_or("Assistant tool unavailable")?;
+        let expected = Tool::method(name).ok_or("Assistant tool unavailable")?;
         let session = self
             .open()
             .await

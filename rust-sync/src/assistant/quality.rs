@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_postgres::{Row, Transaction, types::ToSql};
 
-use super::{HttpResult, backend, chats, unavailable};
+use super::{HttpResult, chats, unavailable};
 use crate::{ledger, mcp_operations::BrowserSession, mcp_tools::Role};
 
 #[derive(Deserialize)]
@@ -192,7 +192,7 @@ pub(super) async fn observe(
 ) -> Option<String> {
     metadata
         .tools
-        .retain(|name| backend::method(name).is_some());
+        .retain(|name| ashbal_agent::Tool::method(name).is_some());
     metadata.tools.truncate(16);
     let role = match session.access.role() {
         Role::Administrator => "administrator",

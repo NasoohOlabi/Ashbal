@@ -1,17 +1,72 @@
-use super::{Language, clean_words, matches};
+use std::collections::HashSet;
 
-pub(super) fn inline_report(lang: Language, telegram: bool) -> &'static str {
-    if telegram {
-        lang.text(
-            "The Ashbal site can show an inline table of recorded session attendance. Here I can share the report as text. I can’t run or render arbitrary HTML.",
-            "يعرض موقع أشبال جدولاً ضمن المحادثة للحضور المسجّل. هون فيني أعرض التقرير كنص. ما فيني شغّل أو أعرض HTML مخصّص.",
-        )
-    } else {
-        lang.text(
-            "On the Ashbal site, I can show an inline table from recorded session attendance. I can’t run or render arbitrary HTML.",
-            "على موقع أشبال، فيني أعرض جدولاً ضمن المحادثة من سجل حضور الجلسة. ما فيني شغّل أو أعرض HTML مخصّص.",
-        )
+use super::{Language, Reply, TurnOutcome, bounded, clean_words, intent, matches};
+
+impl TurnOutcome {
+    pub fn apply_website_choices(&mut self) {
+        if self.clarifying
+            && let Reply::Answer(text) = &mut self.reply
+        {
+            let mut labels = HashSet::new();
+            let needs_numbering = self
+                .choices
+                .iter()
+                .any(|choice| !labels.insert(intent::words(&choice.label)));
+            for (index, choice) in self.choices.iter().enumerate() {
+                text.push_str("\n• ");
+                if needs_numbering {
+                    let option = self.language.text("Option", "الخيار");
+                    text.push_str(&format!("{option} {} — ", index + 1));
+                }
+                text.push_str(&choice.label);
+            }
+            *text = bounded(text, 3500);
+        }
     }
+
+    pub fn apply_telegram_help(&mut self) {
+        if let (Reply::Answer(text), Some(help)) = (&mut self.reply, self.help) {
+            *text = help.telegram.into();
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Help {
+    pub(super) website: &'static str,
+    pub(super) telegram: &'static str,
+}
+
+impl Help {
+    pub(super) fn shared(text: &'static str) -> Self {
+        Self {
+            website: text,
+            telegram: text,
+        }
+    }
+
+    fn localized(
+        lang: Language,
+        en: &'static str,
+        ar: &'static str,
+        web_en: &'static str,
+        web_ar: &'static str,
+    ) -> Self {
+        Self {
+            website: lang.text(web_en, web_ar),
+            telegram: lang.text(en, ar),
+        }
+    }
+}
+
+pub(super) fn inline_report(lang: Language) -> Help {
+    Help::localized(
+        lang,
+        "The Ashbal site can show an inline table of recorded session attendance. Here I can share the report as text. I can’t run or render arbitrary HTML.",
+        "يعرض موقع أشبال جدولاً ضمن المحادثة للحضور المسجّل. هون فيني أعرض التقرير كنص. ما فيني شغّل أو أعرض HTML مخصّص.",
+        "On the Ashbal site, I can show an inline table from recorded session attendance. I can’t run or render arbitrary HTML.",
+        "على موقع أشبال، فيني أعرض جدولاً ضمن المحادثة من سجل حضور الجلسة. ما فيني شغّل أو أعرض HTML مخصّص.",
+    )
 }
 
 pub(super) fn no_html(lang: Language) -> &'static str {
@@ -21,29 +76,20 @@ pub(super) fn no_html(lang: Language) -> &'static str {
     )
 }
 
-pub(super) fn account(lang: Language, telegram: bool) -> &'static str {
-    if telegram {
-        lang.text(
-            "Open /menu → My account → Profile for account changes. Ask an administrator for help with access.",
-            "افتح /menu ثم حسابي ثم الملف الشخصي لتعديل الحساب. اسأل المسؤول للمساعدة في صلاحية الدخول.",
-        )
-    } else {
-        lang.text(
-            "Open Profile in Ashbal to manage your account. Ask an administrator for help with access.",
-            "افتح الملف الشخصي في أشبال لإدارة حسابك. اسأل المسؤول للمساعدة في صلاحية الدخول.",
-        )
-    }
+pub(super) fn account(lang: Language) -> Help {
+    Help::localized(
+        lang,
+        "Open /menu → My account → Profile for account changes. Ask an administrator for help with access.",
+        "افتح /menu ثم حسابي ثم الملف الشخصي لتعديل الحساب. اسأل المسؤول للمساعدة في صلاحية الدخول.",
+        "Open Profile in Ashbal to manage your account. Ask an administrator for help with access.",
+        "افتح الملف الشخصي في أشبال لإدارة حسابك. اسأل المسؤول للمساعدة في صلاحية الدخول.",
+    )
 }
 
-pub(super) fn canned(question: &str, lang: Language, telegram: bool) -> Option<&'static str> {
+pub(super) fn canned(question: &str, lang: Language) -> Option<Help> {
     let question = clean_words(question);
-    let guidance = |en, ar, web_en, web_ar| {
-        if telegram {
-            lang.text(en, ar)
-        } else {
-            lang.text(web_en, web_ar)
-        }
-    };
+    let guidance = |en, ar, web_en, web_ar| Help::localized(lang, en, ar, web_en, web_ar);
+    let shared = |en, ar| Help::shared(lang.text(en, ar));
     if matches(
         r#"^(hi|hello|hey|salam|مرحبا|اهلا|هلا|السلام عليكم|سلام|صباح الخير|مسا الخير)$"#,
         &question,
@@ -59,7 +105,7 @@ pub(super) fn canned(question: &str, lang: Language, telegram: bool) -> Option<&
         r#"\b(privacy|who can (?:see|read) my (?:questions|messages))\b|خصوصي|مين بيشوف اسئلتي"#,
         &question,
     ) {
-        return Some(lang.text(
+        return Some(shared(
             r#"The assistant uses the text of some questions to choose where to look. Leave out passwords, codes and phone numbers. Students can only see their own attendance."#,
             r#"يستخدم المساعد نص بعض الأسئلة ليحدد أين يبحث. لا ترسل كلمات المرور أو الرموز أو أرقام الهاتف. الطالب يشوف سجل حضوره فقط."#,
         ));
@@ -96,25 +142,26 @@ pub(super) fn canned(question: &str, lang: Language, telegram: bool) -> Option<&
         ));
     }
     if matches(
-        r#"\b(show|list|who|what is my|what are my|give me)\b|مين|من غاب|من حضر|اعرض|اريني|شو حضوري"#,
+        r#"\b(show|list|who|which|find|what is my|what are my|give me)\b|مين|اي من|من غاب|من حضر|اعرض|ارني|اريني|ورجيني|ابحث|شو حضوري"#,
         &question,
     ) {
         return None;
     }
-    if telegram
-        && matches(r#"\b(code|codes)\b|كود|رمز"#, &question)
+    if matches(r#"\b(code|codes)\b|كود|رمز"#, &question)
         && matches(r#"\b(expired|expire|expires)\b|انته|خلص|صلاحي"#, &question)
     {
-        return Some(lang.text(
+        return Some(guidance(
             r#"A link code lasts five minutes. Send /cancel then /linkaccount. Sign in and approve again, then send the new eight-digit code by itself in this same private chat."#,
             r#"رمز الربط صالح لخمس دقائق. أرسل /cancel ثم /linkaccount. سجّل الدخول ووافق من جديد، ثم أرسل الرمز الجديد من ثمانية أرقام وحده في نفس المحادثة الخاصة."#,
+            "Restart the Telegram account linking process to get a new code. A code lasts five minutes.",
+            "أعد بدء ربط حساب تيليغرام لتلقي رمز جديد. صلاحية الرمز خمس دقائق.",
         ));
     }
     if matches(
         r#"\bwhat does excused mean\b|شو يعني معذور|ما معني معذور"#,
         &question,
     ) {
-        return Some(lang.text(
+        return Some(shared(
             r#"Excused means the teacher marked the absence as excused. Ashbal counts it separately from Present and Absent."#,
             r#"معذور يعني أن المعلم سجّل غيابك بعذر. أشبال يحسبه بشكل منفصل عن حاضر وغائب."#,
         ));
@@ -139,15 +186,15 @@ pub(super) fn canned(question: &str, lang: Language, telegram: bool) -> Option<&
             "افتح الملف الشخصي لتغيير كلمة المرور. إذا نسيتها، اطلب من المسؤول إعادة تعيينها.",
         ));
     }
-    if telegram
-        && matches(
-            r#"\b(unlink|disconnect|unpair)\b|الغاء الربط|الغي الربط|فك الربط|افصل الحساب"#,
-            &question,
-        )
-    {
-        return Some(lang.text(
+    if matches(
+        r#"\b(unlink|disconnect|unpair)\b|الغاء الربط|الغي الربط|فك الربط|افصل الحساب"#,
+        &question,
+    ) {
+        return Some(guidance(
             r#"Send /unlink to disconnect this chat from Ashbal. Messages already delivered to Telegram may remain visible."#,
             r#"أرسل /unlink لإلغاء ربط هذه المحادثة بأشبال. قد تبقى الرسائل التي وصلت إلى تيليغرام ظاهرة."#,
+            "To disconnect Ashbal in Telegram, send /unlink in your private chat.",
+            "لفصل أشبال عن تيليغرام، أرسل /unlink في محادثتك الخاصة.",
         ));
     }
     if matches(
@@ -161,10 +208,12 @@ pub(super) fn canned(question: &str, lang: Language, telegram: bool) -> Option<&
             "استخدم إعداد اللغة للتبديل بين العربية والإنجليزية.",
         ));
     }
-    if telegram && matches(r#"\b(link|connect|linking)\b|ربط|اربط"#, &question) {
-        return Some(lang.text(
+    if matches(r#"\b(link|connect|linking)\b|ربط|اربط"#, &question) {
+        return Some(guidance(
             r#"Send /linkaccount, open Ashbal, sign in and approve the connection. Copy the eight-digit code and send it in this same private chat within five minutes. Administrators use this browser route."#,
             r#"أرسل /linkaccount وافتح أشبال، ثم سجّل الدخول ووافق على الربط. انسخ الرمز المؤلف من ثمانية أرقام وأرسله في نفس المحادثة الخاصة خلال خمس دقائق. المسؤول يستخدم الربط عبر المتصفح."#,
+            "In your private Telegram chat, send /linkaccount and follow the sign-in and approval steps.",
+            "أرسل /linkaccount في محادثتك الخاصة في تيليغرام واتبع خطوات تسجيل الدخول والموافقة.",
         ));
     }
     if matches(
@@ -182,7 +231,7 @@ pub(super) fn canned(question: &str, lang: Language, telegram: bool) -> Option<&
         r#"\b(privacy|private|secure|data|questions|messages)\b|خصوصي|سري|بيانات|اسئلتي|رسائلي"#,
         &question,
     ) {
-        return Some(lang.text(
+        return Some(shared(
             r#"The assistant uses the text of some questions to choose where to look. Leave out passwords, codes and phone numbers."#,
             r#"يستخدم المساعد نص بعض الأسئلة ليحدد أين يبحث. لا ترسل كلمات المرور أو الرموز أو أرقام الهاتف."#,
         ));
@@ -191,7 +240,7 @@ pub(super) fn canned(question: &str, lang: Language, telegram: bool) -> Option<&
         r#"\b(offline|internet|browser|website)\b|بدون نت|بدون انترنت|اوفلاين|متصفح|الموقع"#,
         &question,
     ) {
-        return Some(lang.text(
+        return Some(shared(
             r#"Offline attendance and device settings are available on the Ashbal website in your browser. Reconnect to sync pending changes."#,
             r#"الحضور دون إنترنت وإعدادات الجهاز متاحة على موقع أشبال في المتصفح. أعد الاتصال لمزامنة التغييرات المعلّقة."#,
         ));
