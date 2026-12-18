@@ -1,4 +1,5 @@
 import { Button } from '@base-ui/react/button'
+import { usePeers } from './peers/usePeers'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { attendanceStudentName, studentDisplayName } from './studentSearch'
@@ -62,6 +63,7 @@ export function AttendanceView({
   }
 }) {
   const { t, language } = useLanguage()
+  const peers = usePeers()
   const query = useQueryState()
   const [recordFilter, setRecordFilter] = useState(query.attendanceRecords)
   const showWithoutRecords = query.attendanceRecords === 'without'
@@ -306,16 +308,45 @@ export function AttendanceView({
     if (searchReady && searching)
       learning.observe([...visible, ...unenrolledMatches].map((student) => student.studentId))
   })
+  const peerMarks = new Map<string, Set<string>>()
+  if (peers?.updates.length) {
+    const membership = new Set(enrollments.map((item) => item.id))
+    for (const { change } of peers.updates) {
+      if (
+        change.kind !== 'attendance' ||
+        change.date !== date ||
+        !membership.has(change.enrollmentId)
+      )
+        continue
+      const values = peerMarks.get(change.studentId) ?? new Set<string>()
+      values.add(change.status ? t(change.status) : language === 'ar' ? 'مسح' : 'Clear')
+      peerMarks.set(change.studentId, values)
+    }
+  }
+  const scans = peers?.totals.find((item) => item.date === date && item.courseId === query.course)
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
     name: attendanceStudentName(student),
     groupName: studentGroup(student),
     teacherName: teacherName(student),
+    peerLabel: peerMarks.has(student.studentId)
+      ? [
+          language === 'ar' ? 'معلّق على جهاز آخر' : 'Pending on peer',
+          ...peerMarks.get(student.studentId)!,
+        ].join(' · ')
+      : undefined,
     status: retainedRows[student.studentId] ? 'present' : recordedStatus(student.studentId),
     correctable: !pendingMarks[student.studentId] && current.has(student.studentId),
   }))
   return (
     <section className="panel attendance-session">
+      {scans && (
+        <p className="muted mb-2" role="status">
+          {language === 'ar'
+            ? `مسح محلي · ${scans.unique.toLocaleString('ar-SY')} فريدة · ${scans.repeats.toLocaleString('ar-SY')} مكرّرة`
+            : `Local scans · ${scans.unique} unique · ${scans.repeats} repeats`}
+        </p>
+      )}
       <dialog
         ref={correctionDialog}
         className="grade-dialog attendance-correction-dialog rounded-xl"

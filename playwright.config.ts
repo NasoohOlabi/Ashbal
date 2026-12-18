@@ -41,7 +41,11 @@ export default defineConfig({
     },
     {
       name: 'mobile-landscape',
-      testMatch: ['**/mobile-landscape.spec.ts', '**/qr-camera.spec.ts'],
+      testMatch: [
+        '**/mobile-landscape.spec.ts',
+        '**/qr-camera.spec.ts',
+        '**/peer-stations.spec.ts',
+      ],
       grep: /@landscape\b/,
       use: {
         ...devices['Pixel 7 landscape'],
