@@ -120,5 +120,30 @@ FROM fixture_memberships m WHERE membership = 0 AND m.n % 6 = 0
 ORDER BY m.n;
 \endif
 
+SELECT EXISTS (SELECT 1 FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'points_enabled')
+  AS has_course_points_visibility \gset
+\if :has_course_points_visibility
+UPDATE courses SET points_enabled = false WHERE id = pg_temp.fixture_id('course-2');
+\endif
+
+SELECT to_regclass('public.direct_messages') IS NOT NULL AS has_direct_messages \gset
+\if :has_direct_messages
+INSERT INTO direct_messages (id, staff_subject, peer_subject, peer_is_student, author_subject, sender_name, body)
+SELECT pg_temp.fixture_id('staff-tabs-message'), staff, student, true, student,
+       'Fixture learner 0001', 'Synthetic inbox message for staff navigation measurements.'
+FROM (SELECT pg_temp.fixture_id('staff-login-0') AS staff, pg_temp.fixture_id('student-login-1') AS student) ids;
+\endif
+
+SELECT to_regclass('public.assistant_chats') IS NOT NULL AS has_assistant_chats \gset
+\if :has_assistant_chats
+-- Match the administrator access fingerprint used by the Rust chat list.
+INSERT INTO assistant_chats (id, owner_user_id, owner_account_id, access_fingerprint, title, context)
+SELECT pg_temp.fixture_id('staff-tabs-chat'), staff, staff::text,
+       sha256(convert_to(format('[1,"administrator","%s",true,true]', pg_temp.fixture_id('teacher-0')), 'UTF8')),
+       'Fixture navigation chat', '{}'::jsonb
+FROM (SELECT pg_temp.fixture_id('staff-login-0') AS staff) ids;
+\endif
+
 COMMIT;
 VACUUM (ANALYZE);

@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Image,
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Label,
-    [Parameter(Mandatory)][ValidateSet('hplus', 'hplus-warm', 'hplus-admin', 'hplus-dashboard', 'lan', 'lan-preparation', 'stress', 'audit', 'offline', 'qr-stations')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('hplus', 'hplus-warm', 'hplus-admin', 'hplus-dashboard', 'lan', 'lan-preparation', 'stress', 'audit', 'staff-tabs', 'offline', 'qr-stations')][string]$Mode,
     [ValidateSet('small', 'large')][string]$Fixture = 'small',
     [string[]]$Migrations = @(),
     [switch]$ReclaimEvents,
@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot/../..").Path
 if (!$SourceRoot) { $SourceRoot = (Get-Location).Path }
-if ($Mode -in @('audit', 'offline', 'qr-stations')) { $IsolateDatabase = $true }
+if ($Mode -in @('audit', 'staff-tabs', 'offline', 'qr-stations')) { $IsolateDatabase = $true }
 if ($Mode -eq 'qr-stations') { $Fixture = 'large' }
 $templateDatabase = "$ResourcePrefix-db"
 $labDatabase = if ($IsolateDatabase) { "$ResourcePrefix-run-db" } else { $templateDatabase }
@@ -93,6 +93,8 @@ try {
         node (Join-Path $SourceRoot 'scripts/performance/stress.mjs') $Label $ProxyPort $AppPort
     } elseif ($Mode -eq 'audit') {
         node (Join-Path $SourceRoot 'scripts/performance/audit.mjs') $Label $ProxyPort $AppPort
+    } elseif ($Mode -eq 'staff-tabs') {
+        node (Join-Path $SourceRoot 'scripts/performance/staff-tabs.mjs') $Label $ProxyPort $AppPort $Fixture
     } elseif ($Mode -eq 'offline') {
         node (Join-Path $SourceRoot 'scripts/performance/offline.mjs') $Label $ProxyPort $AppPort $Fixture
     } elseif ($Mode -eq 'qr-stations') {
