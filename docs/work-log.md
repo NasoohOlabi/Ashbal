@@ -4810,3 +4810,9 @@ Bun 1.4.5 verify:release passed again with 219 unit, 602 browser and 171 offline
 The owner expects 40 mornings. Replaced the 30-lantern cap on public cards with balanced arches of up to 14 lanterns each. The 19-day view uses two arches and the 40-day view uses three. Scores, motion controls and downloadable artwork are unchanged.
 
 The old layout failed the 19-day check. All 10 focused checks passed with the change, including frame bounds and separation in English and Arabic on desktop, 320px portrait and 800 × 360 landscape. Synthetic evidence is in .artifacts/verification/arches-1217a. Bun 1.4.5 passed verify after formatting the new helper. Full browser checks, CI and deployment are pending. Physical devices were not tested.
+
+## 2026-12-18 09:02 Asia/Damascus — Retire the legacy Telegram inference lab
+
+The owner requested full removal of the LM Studio integration while moving both assistants to OpenAI. Removed external inference and model configuration from the legacy TypeScript worker. Replaced the live comparison scripts with offline fixtures and kept the benchmark’s synthetic inputs and JSON format. Historical exchanges retain their existing handling. The coordinating operator reported removing all three Railway variables, redeploying the worker, checking variable absence and both health endpoints (200), and removing the Windows task, proxy, tunnel and local credentials.
+
+All 88 focused TypeScript tests passed. The fixture command returned 53 valid results. A separate disposable PostgreSQL test passed with the Rust web binary, synthetic model decisions, simulated Telegram delivery, explicit confirmation and Arabic read-back. The live bot was not messaged. The production Rust planner and its checks follow separately.

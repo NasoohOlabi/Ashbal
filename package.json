@@ -31,8 +31,7 @@
     "db:seed": "bun scripts/seed-workbooks.ts",
     "neon:admin": "tsx scripts/neon-admin.ts",
     "verify:neon:live": "tsx scripts/verify-neon-live.ts",
-    "prepare": "husky",
-    "agent:lab": "bun run --no-env-file scripts/agent-lab.ts"
+    "prepare": "husky"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
