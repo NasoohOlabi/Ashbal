@@ -766,9 +766,23 @@ test('session replies keep names, marks and date readable in both directions', a
   await signIn(page)
   for (const ar of [false, true]) {
     if (ar) await clickAccountAction(page, 'العربية')
-    await page.emulateMedia({ colorScheme: ar ? 'light' : 'dark' })
-    await expect(page.locator('html')).toHaveAttribute('data-theme', ar ? 'light' : 'dark')
+    const theme = ar ? 'light' : 'dark'
+    await page.emulateMedia({ colorScheme: theme })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     const dialog = await openAssistant(page, ar)
+    const workspace = await page.locator('.workspace').evaluate((node) => {
+      const style = getComputedStyle(node)
+      return { background: style.backgroundColor, text: style.color }
+    })
+    await expect(dialog).toHaveCSS('background-color', workspace.background)
+    await expect(dialog).toHaveCSS('color', workspace.text)
+    await expect(dialog.locator('.site-assistant-send')).toHaveCSS(
+      'background-color',
+      'rgb(98, 93, 48)',
+    )
+    const accent = theme === 'dark' ? 'rgb(224, 200, 121)' : 'rgb(98, 93, 48)'
+    await expect(page.locator('.inbox-assistant-mark')).toHaveCSS('color', accent)
+    await expect(dialog.locator('.site-assistant-motif')).toHaveCSS('color', accent)
     await expect(dialog.getByRole('textbox', { name: ar ? 'سؤالك' : 'Your question' })).toHaveCSS(
       'direction',
       ar ? 'rtl' : 'ltr',
@@ -782,6 +796,10 @@ test('session replies keep names, marks and date readable in both directions', a
     const date = dialog.locator('time').filter({ hasText: '2026-12-12' })
     await expect(date).toBeInViewport()
     await expect(dialog.getByText(question, { exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(dialog.locator('.site-assistant-message[data-kind="question"]').last()).toHaveCSS(
+      'background-color',
+      theme === 'dark' ? 'rgb(72, 70, 56)' : 'rgb(232, 235, 217)',
+    )
     await expect(date).toHaveCSS('direction', 'ltr')
     const counts = dialog.getByRole('listitem')
     await expect(counts).toHaveText(

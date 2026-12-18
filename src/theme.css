@@ -265,3 +265,17 @@
 :root[data-theme='dark'] .role-table input.grade-fail {
   color: #ffc1c5;
 }
+
+/* The inbox, full-screen chat and standalone settings share the workspace palette. */
+:where(.messages-main, .site-assistant-dialog, .assistant-settings) {
+  --assistant-surface: var(--dark-page, #faf8ef);
+  --assistant-raised: var(--dark-card, #fff);
+  --assistant-soft: var(--dark-raised, #f3f0e2);
+  --assistant-border: var(--dark-border, #dedbc7);
+  --assistant-input-border: var(--dark-control-border, #918d79);
+  --assistant-question: var(--dark-active, #e8ebd9);
+  --assistant-text: var(--dark-text, #343a28);
+  --assistant-muted: var(--dark-muted, #595e47);
+  --assistant-accent: var(--dark-accent, #625d30);
+  --assistant-error: var(--dark-absent, #a3373f);
+}
