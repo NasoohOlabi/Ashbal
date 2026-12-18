@@ -535,8 +535,14 @@ export function useLedger(
 
   async function requestRefresh(retryBlocked = false) {
     if (!enabled) return false
-    if (retryBlocked && syncInFlight.current) await syncInFlight.current
+    const session = active.current
+    while (retryBlocked && syncInFlight.current) await syncInFlight.current
+    if (active.current !== session) return false
     if (!(await readNotebook())) return false
+    // A foreground probe sharing this read may have started an automatic
+    // sync. Joining it would silently drop the user's retry of blocked writes.
+    while (retryBlocked && syncInFlight.current) await syncInFlight.current
+    if (active.current !== session) return false
     const synced = await drain(retryBlocked)
     return !retryBlocked || synced
   }
@@ -553,7 +559,17 @@ export function useLedger(
     if (!enabled || (confirmed.current && !confirmed.current.focus)) return
     let cancelled = false
     void Promise.resolve(readInFlight.current).then(() => {
-      if (!cancelled && (!confirmed.current || confirmed.current.focus)) void refresh()
+      if (cancelled) return
+      // Going back during a read can reuse a scope already displayed with
+      // the current pending changes, but never a partially applied response.
+      if (
+        confirmed.current &&
+        (!confirmed.current.focus ||
+          (confirmedFocusKey.current === focusKey &&
+            lastAppliedPendingEpoch.current === pendingEpoch.current))
+      )
+        return
+      void refresh()
     })
     return () => {
       cancelled = true
@@ -973,6 +989,7 @@ export function useLedger(
     pending,
     storageBlocked,
     loaded: loaded && (!focused || focused.key === focusKey),
+    changingFocus: loaded && !!focused && focused.key !== focusKey,
     serverLoaded,
     focus: focused?.key === focusKey ? focused?.value : undefined,
     busy,

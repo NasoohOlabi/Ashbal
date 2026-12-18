@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef } from 'react'
+import { StaffLedgerContext } from './staffReplicaContext'
+import { hasReadyPwaUpdate } from './pwa'
 import { ProfileMenu, type Profile } from './ProfileMenu'
 import { ArrowLeft, House, MessagesSquare, Settings, Star, UserRound } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
 import {
   messagesInbox,
-  navigateNotebook,
+  notebookDestination,
   openChildView,
   queryHref,
   returnToParent,
@@ -36,6 +38,7 @@ export function WorkspaceNavigation({
   profile,
   leave,
   disabled,
+  deferUpdate = false,
   back,
   onMessages,
 }: {
@@ -52,6 +55,7 @@ export function WorkspaceNavigation({
   profile?: Profile
   leave: () => void
   disabled?: boolean
+  deferUpdate?: boolean
   back?: WorkspaceBack
   onMessages?: () => void
 }) {
@@ -59,6 +63,41 @@ export function WorkspaceNavigation({
   const query = useQueryState()
   const ar = language === 'ar'
   const messages = query.view === 'messages'
+  const ledger = useContext(StaffLedgerContext)
+  // Only top-level, restorable screens may cross a document boundary. The
+  // destination URL is identical to normal navigation, with a single Back entry.
+  function switchSection(destination: Record<string, string>, active: boolean) {
+    const safeSource =
+      query.view === 'notebook' ||
+      (query.view === 'points' && !query.pointsAction) ||
+      query.settingsHub ||
+      (messages && !query.messagePeer && !query.messageView)
+    if (
+      !active &&
+      safeSource &&
+      !student &&
+      !offline &&
+      !disabled &&
+      !deferUpdate &&
+      ledger &&
+      !ledger.offline &&
+      !ledger.busy &&
+      !ledger.error &&
+      !ledger.invalidSnapshot &&
+      !ledger.pending.length &&
+      !ledger.offlinePendingCount &&
+      !ledger.storageBlocked &&
+      hasReadyPwaUpdate() &&
+      !document.querySelector('dialog[open], [data-grade-pending]') &&
+      !Array.from(document.querySelectorAll('[role="dialog"]')).some(
+        (dialog) => dialog.getClientRects().length > 0,
+      )
+    ) {
+      window.location.assign(queryHref(destination))
+      return
+    }
+    setQuery(destination, true)
+  }
   const messagesLink = (
     <a
       href={queryHref(messagesInbox)}
@@ -69,7 +108,7 @@ export function WorkspaceNavigation({
           return
         event.preventDefault()
         onMessages?.()
-        setQuery(messagesInbox, true)
+        switchSection(messagesInbox, messages)
       }}
     >
       <MessagesSquare size={20} strokeWidth={1.6} aria-hidden="true" />
@@ -320,11 +359,14 @@ export function WorkspaceNavigation({
               aria-label={language === 'ar' ? 'الرئيسية' : 'Dashboard'}
               aria-current={notebookActive && query.tab === 'dashboard' ? 'page' : undefined}
               onClick={() =>
-                navigateNotebook('dashboard', notebookCourse, {
-                  courseView: '',
-                  student: '',
-                  account: '',
-                })
+                switchSection(
+                  notebookDestination('dashboard', notebookCourse, {
+                    courseView: '',
+                    student: '',
+                    account: '',
+                  }),
+                  notebookActive && query.tab === 'dashboard',
+                )
               }
             >
               <House size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
@@ -340,7 +382,7 @@ export function WorkspaceNavigation({
                 className={points ? 'active' : ''}
                 aria-current={points ? 'page' : undefined}
                 onClick={() =>
-                  setQuery(
+                  switchSection(
                     {
                       view: 'points',
                       pointsView: '',
@@ -349,7 +391,7 @@ export function WorkspaceNavigation({
                       student: '',
                       account: '',
                     },
-                    true,
+                    points,
                   )
                 }
               >
@@ -370,15 +412,18 @@ export function WorkspaceNavigation({
                   aria-label={t(tab.label)}
                   aria-current={active ? 'page' : undefined}
                   onClick={() =>
-                    navigateNotebook(
-                      tab.id,
-                      tab.id === 'roster' && query.courseScope === 'all' ? 'all' : notebookCourse,
-                      {
-                        student: '',
-                        account: '',
-                        courseView: '',
-                        ...(tab.id === 'attendance' && !inAttendance ? { date: '' } : {}),
-                      },
+                    switchSection(
+                      notebookDestination(
+                        tab.id,
+                        tab.id === 'roster' && query.courseScope === 'all' ? 'all' : notebookCourse,
+                        {
+                          student: '',
+                          account: '',
+                          courseView: '',
+                          ...(tab.id === 'attendance' && !inAttendance ? { date: '' } : {}),
+                        },
+                      ),
+                      active,
                     )
                   }
                 >
@@ -399,7 +444,7 @@ export function WorkspaceNavigation({
               <button
                 className={settingsActive ? 'active' : ''}
                 aria-current={settingsActive ? 'page' : undefined}
-                onClick={() => setQuery(settingsDestination('hub'), true)}
+                onClick={() => switchSection(settingsDestination('hub'), settingsActive)}
               >
                 <Settings size={20} strokeWidth={1.6} aria-hidden="true" />
                 <span>{language === 'ar' ? 'الإعدادات' : 'Settings'}</span>

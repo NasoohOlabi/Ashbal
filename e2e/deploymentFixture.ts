@@ -35,16 +35,21 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
     const versionedWorker = worker.replace(/(const cacheName = prefix \+ ".+?)"/, `$1-${version}"`)
     if (versionedWorker === worker) throw new Error('Expected an Ashbal worker cache version')
     return {
-      index: index.replace(
-        '</head>',
-        `<meta name="test-version" content="${version}"><script src="/${asset}" defer></script></head>`,
-      ),
+      index: index
+        .replace(/(name="ashbal-pwa-build" content="[^"]+)"/, `$1-${version}"`)
+        .replace(
+          '</head>',
+          `<meta name="test-version" content="${version}"><script src="/${asset}" defer></script></head>`,
+        ),
       worker: versionedWorker.replace('const urls = [', `const urls = ["${asset}",`),
       asset,
       script: `document.documentElement.dataset.deploymentAssetVersion = '${version}'`,
     }
   })
   let revision = revisions[0]
+  let releaseAsset: (() => void) | undefined
+  let assetGate: Promise<void> | undefined
+  let downloadFailures = 0
   let connections = 0
   const requests: { method: string; path: string }[] = []
   const now = new Date().toISOString()
@@ -74,7 +79,7 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
     canWrite: true,
     expiresAt: null,
   }
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost')
     if (pathname.startsWith('/api/')) {
       const path = pathname.slice('/api/'.length)
@@ -97,6 +102,14 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
       return
     }
     const file = pathname.slice(1) || 'index.html'
+    if (assetGate && file === revisions[1].asset) {
+      await assetGate
+      if (downloadFailures > 0) {
+        downloadFailures--
+        response.writeHead(503, { 'cache-control': 'no-store' }).end()
+        return
+      }
+    }
     const body =
       file === 'index.html'
         ? revision.index
@@ -153,11 +166,19 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
       return connections
     },
     reconnect,
+    holdDownload({ failures = 0 } = {}) {
+      downloadFailures = failures
+      assetGate = new Promise<void>((resolve) => {
+        releaseAsset = resolve
+      })
+      return () => releaseAsset?.()
+    },
     deploy() {
       revision = revisions[1]
       reconnect()
     },
     async close() {
+      releaseAsset?.()
       server.closeAllConnections()
       await io.close()
     },

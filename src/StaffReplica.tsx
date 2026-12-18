@@ -13,17 +13,24 @@ export function StaffReplicaProvider({
   neon,
   cached,
   notebookView,
+  catalogOnly,
   focus,
   children,
 }: {
   neon: { userId: string; teacher: NeonTeacher }
   cached?: CachedAccess
   notebookView: boolean
+  catalogOnly: boolean
   focus?: NotebookFocus
   children: ReactNode
 }) {
   const [started, setStarted] = useState(notebookView)
-  const ledger = useLedger(neon, cached?.offline ?? false, started || notebookView, focus)
+  // Every notebook response includes the course catalog. Keep the current
+  // attendance or roster scope while visiting sections that only need courses.
+  const [lastFocus, setLastFocus] = useState(focus)
+  const requested = !notebookView || (catalogOnly && started) ? lastFocus : focus
+  if (JSON.stringify(lastFocus) !== JSON.stringify(requested)) setLastFocus(requested)
+  const ledger = useLedger(neon, cached?.offline ?? false, started || notebookView, requested)
   useStudentSearchSync(neon.teacher.canRead ? neon.userId : '')
   const { language } = useLanguage()
   const { show, dismiss } = useWorkspaceToastManager()

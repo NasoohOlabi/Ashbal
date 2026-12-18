@@ -29,7 +29,8 @@ import {
   offlineAccess,
   type CachedAccess,
 } from './offlineAccess'
-import { subscribeWorkspaceChanges } from './syncStream'
+import { subscribeWorkspaceChanges, subscribeWorkspaceReconnect } from './syncStream'
+import { checkForPwaUpdate } from './pwa'
 import './auth.css'
 
 const deviceLimitMessage = 'Five accounts are signed in. Sign out of one to add another.'
@@ -235,8 +236,10 @@ export function NeonAuth({
     }
     if (!navigator.onLine) void refresh()
     const unsubscribe = subscribeWorkspaceChanges(userId, refresh, { skipLedger: true })
+    const stopUpdateChecks = subscribeWorkspaceReconnect(userId, checkForPwaUpdate)
     return () => {
       cancelled = true
+      stopUpdateChecks()
       unsubscribe()
     }
   }, [userId, accountAttempt, logout, addingAccount, sessionDenied, prepareWorkspace])

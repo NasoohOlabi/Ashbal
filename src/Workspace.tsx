@@ -112,19 +112,7 @@ export default function Workspace({
   const query = useQueryState()
   const { language, t } = useLanguage()
   const administrator = account.role === 'administrator'
-  if (query.view === 'messages') {
-    return (
-      <MessagesPage
-        key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
-        userId={userId}
-        role={account.role}
-        canWrite={account.canWrite}
-        profile={profile}
-        signOut={signOut}
-        cached={cached}
-      />
-    )
-  }
+  const messages = query.view === 'messages'
   const liveOnly =
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
@@ -168,7 +156,17 @@ export default function Workspace({
     newStudent?.kind === 'attendance'
       ? `attendance:${newStudent.courseId}:${newStudent.date}`
       : newStudent?.kind
-  const content = (
+  const content = messages ? (
+    <MessagesPage
+      key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
+      userId={userId}
+      role={account.role}
+      canWrite={account.canWrite}
+      profile={profile}
+      signOut={signOut}
+      cached={cached}
+    />
+  ) : (
     <>
       <CopyViewLink />
       {!cached && query.view === 'telegram' && account.role === 'administrator' ? (
@@ -233,12 +231,14 @@ export default function Workspace({
       key={`${userId}:${account.role}:${account.id}`}
       neon={{ userId, teacher: account }}
       cached={cached}
+      catalogOnly={settingsHub || query.view === 'points'}
       notebookView={
-        !administratorSettings ||
-        settingsHub ||
-        isAdminStudentEdit(query) ||
-        (newStudent !== undefined && newStudent.kind !== 'roster') ||
-        (query.view === 'settings' && query.settingsSection === 'qr-cards')
+        !messages &&
+        (!administratorSettings ||
+          settingsHub ||
+          isAdminStudentEdit(query) ||
+          (newStudent !== undefined && newStudent.kind !== 'roster') ||
+          (query.view === 'settings' && query.settingsSection === 'qr-cards'))
       }
       focus={notebookFocus(query, administrator)}
     >
@@ -688,20 +688,23 @@ function Notebook({
     ledger.invalidSnapshot ||
     ledger.offlineExpired ||
     (ledger.offline && !ledger.offlinePrepared)
-  const { pendingMarks, markAttendance, enrollPresent, enrollmentStatus } = useWorkspaceAttendance({
-    userId,
-    courseId: query.course,
-    courseScope: query.courseScope,
-    date: query.date,
-    disabled,
-    unenrolledStudents,
-    activeEnrollments,
-    attendanceVersions: scopedProjection.attendanceVersions,
-    save: ledger.save,
-    refreshAfterWrite: ledger.refreshAfterWrite,
-  })
+  const { pendingMarks, markAttendance, enrollPresent, enrollmentStatus, unsettled } =
+    useWorkspaceAttendance({
+      userId,
+      courseId: query.course,
+      courseScope: query.courseScope,
+      date: query.date,
+      disabled,
+      unenrolledStudents,
+      activeEnrollments,
+      attendanceVersions: scopedProjection.attendanceVersions,
+      save: ledger.save,
+      refreshAfterWrite: ledger.refreshAfterWrite,
+    })
   const studentPendingMark = pendingMarks?.[query.student]
-  if (!ledger.loaded || !preference.ready)
+  const switchingSection =
+    ledger.changingFocus && query.view === 'notebook' && !ledger.offlineExpired && !ledger.error
+  if (!switchingSection && (!ledger.loaded || !preference.ready))
     return ledger.offlineExpired || ledger.error ? (
       <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
         <p role="alert">
@@ -838,10 +841,20 @@ function Notebook({
       }
       leave={leave}
       disabled={ledger.busy}
+      deferUpdate={unsettled || !!cached}
     />
   )
   const needsConnection =
     memorizationView || ['points', 'profile', 'invitation-message', 'telegram'].includes(query.view)
+  if (switchingSection)
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          <p role="status">{t('Loading records…')}</p>
+        </main>
+      </div>
+    )
   const offlineNotice = ledger.offline && (
     <div
       role="status"

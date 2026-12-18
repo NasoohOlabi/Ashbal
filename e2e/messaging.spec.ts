@@ -4,6 +4,119 @@ import { mockSiteMessages } from './siteMessagesFixture'
 
 test.use({ trace: 'off' })
 
+for (const compact of [false, true])
+  test(
+    `warm staff tabs never show a skeleton or restart the ${compact ? 'focused' : 'full'} snapshot`,
+    { tag: '@offline' },
+    async ({ page, context }) => {
+      const { notebook } = await mockSiteMessages(page, 'en', compact ? 'administrator' : 'teacher')
+      await page.route('**/api/points/records?*', (route) =>
+        route.fulfill({ json: { records: [], nextBefore: null } }),
+      )
+      if (compact) {
+        await page.addInitScript(() =>
+          Object.defineProperty(navigator, 'connection', { value: { saveData: true } }),
+        )
+        await page.route('**/api/notebook?focusView=session&**', (route) =>
+          route.fulfill({
+            json: { ...notebook, focus: { kind: 'session', recordedEnrollmentIds: [] } },
+          }),
+        )
+      }
+      await page.goto('/?page=app')
+      const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true })
+      const attendance = page.getByRole('button', { name: 'Attendance', exact: true })
+      const messages = page.getByRole('link', { name: 'Messages', exact: true })
+      const section = (name: string) =>
+        page
+          .getByRole('navigation', { name: 'Main navigation' })
+          .getByRole('button', { name, exact: true })
+      await attendance.click()
+      await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
+      const snapshots: string[] = []
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname === '/api/notebook') snapshots.push(request.method())
+      })
+      await page.evaluate(() => {
+        new MutationObserver((records) => {
+          for (const record of records)
+            for (const node of record.addedNodes)
+              if (
+                node instanceof Element &&
+                (node.matches('.workspace-loading') || node.querySelector('.workspace-loading'))
+              )
+                document.documentElement.dataset.skeleton = 'seen'
+        }).observe(document.body, { childList: true, subtree: true })
+      })
+      for (const destination of [dashboard, attendance, dashboard, attendance]) {
+        await messages.click()
+        await expect(page.getByRole('button', { name: 'Open site assistant' })).toBeVisible()
+        await destination.click()
+        await expect(destination).toHaveAttribute('aria-current', 'page')
+      }
+      for (const name of compact
+        ? ['Points', 'Settings', 'Dashboard', 'Attendance']
+        : ['Students', 'Points', 'Dashboard', 'Attendance']) {
+        await section(name).click()
+        await expect(section(name)).toHaveAttribute('aria-current', 'page')
+      }
+      await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
+      expect.soft(snapshots).toEqual([])
+      if (compact) {
+        let release = () => {}
+        const held = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        await page.route('**/api/notebook?focusView=summary&**', async (route) => {
+          await held
+          await route.fulfill({
+            json: {
+              ...notebook,
+              focus: {
+                kind: 'summary',
+                summary: { dates: [], students: [], enrollments: [], marks: [], notes: [] },
+              },
+            },
+          })
+        })
+        const lateSummary = page.waitForResponse('**/api/notebook?focusView=summary&**')
+        try {
+          const loading = page.waitForRequest('**/api/notebook?focusView=summary&**')
+          await section('Students').click()
+          await loading
+          await expect(section('Students')).toHaveAttribute('aria-current', 'page')
+          await expect(page.getByRole('main')).toContainText('Loading records')
+          await attendance.click()
+          await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
+        } finally {
+          release()
+        }
+        await (await lateSummary).finished()
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        )
+        await expect(attendance).toHaveAttribute('aria-current', 'page')
+        await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
+        expect(snapshots).toEqual(['GET'])
+      }
+      if (!compact) {
+        await context.setOffline(true)
+        await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+        await messages.click()
+        await expect(page.getByText('Connect to Ashbal to open messages.')).toBeVisible()
+        await dashboard.click()
+        await attendance.click()
+        await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
+        await page.goBack()
+        await expect(dashboard).toHaveAttribute('aria-current', 'page')
+      }
+      expect(await page.locator('html').getAttribute('data-skeleton')).toBeNull()
+    },
+  )
+
 for (const language of ['en', 'ar'] as const) {
   test(
     `Messages separates assistant history from staff contacts and direct replies in ${language}`,

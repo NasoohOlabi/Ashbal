@@ -42,6 +42,13 @@ function pwa(): Plugin {
         hash.update(name).update(output.type === 'chunk' ? output.code : output.source)
       }
       const version = hash.digest('hex').slice(0, 16)
+      const html = bundle['index.html']
+      if (html?.type === 'asset' && typeof html.source === 'string') {
+        html.source = html.source.replace(
+          '</head>',
+          `  <meta name="ashbal-pwa-build" content="${version}" />\n  </head>`,
+        )
+      }
       const source = `
 const scope = new URL(self.registration.scope)
 const prefix = 'ashbal-' + encodeURIComponent(scope.pathname) + '-'
@@ -50,14 +57,32 @@ const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
 const index = new URL('index.html', scope).href
 const appNavigationKeys = new Set(${JSON.stringify(appViewQueryKeys)})
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName)
-    .then((cache) => cache.addAll(urls.map((url) => new Request(url, { priority: 'low' }))))
-    .then(() => self.skipWaiting()))
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName)
+    const populate = () => cache.addAll(urls.map((url) => new Request(url, { priority: 'low' })))
+    try {
+      await populate()
+    } catch (error) {
+      // One interrupted asset rejects the entire atomic batch. Allow one
+      // retry during rollout, keeping the previous worker on repeated failure.
+      if (!self.navigator.onLine) throw error
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      await populate()
+    }
+    await self.skipWaiting()
+  })())
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(
     keys.filter((key) => key.startsWith(prefix) && key !== cacheName).slice(0, -1).map((key) => caches.delete(key))
   )))
+})
+self.addEventListener('message', (event) => {
+  const build = event.data
+  if (build?.type !== 'ashbal-pwa-build-check' || typeof build.version !== 'string') return
+  if (prefix + build.version !== cacheName) {
+    event.source?.postMessage({ type: 'ashbal-pwa-update-ready' })
+  }
 })
 self.addEventListener('fetch', (event) => {
   const request = event.request

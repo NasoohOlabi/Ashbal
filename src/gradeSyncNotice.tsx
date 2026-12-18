@@ -71,7 +71,11 @@ export function GradeSyncNotice({ userId, confirmed }: { userId: string; confirm
         </p>
       )}
       {items.length + recovered.length > 0 && (
-        <aside className="grid gap-2" aria-label={ar ? 'مزامنة الدرجات' : 'Grade sync'}>
+        <aside
+          data-grade-pending=""
+          className="grid gap-2"
+          aria-label={ar ? 'مزامنة الدرجات' : 'Grade sync'}
+        >
           {items.some(({ outcome }) => !outcome) && (
             <p role="status">
               {ar

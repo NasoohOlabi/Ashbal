@@ -32,7 +32,9 @@ The Rust web server revalidates the HTML shell, service worker and other unversi
 
 The sign-in form appears after the session check. The growing bookmark appears during session and account loading. A failed session check, or one still pending after ten seconds, offers **Try again** without clearing typed input. Retry cancels the previous session fetch through the SDK. Private notebook content uses server approval. Prepared attendance uses a limited account-scoped local roster, separate from the authenticated notebook and its session.
 
-Ashbal checks for updates when you return to a tab, regain connectivity, or keep the site visible and online for an hour. On the homepage, an approved signed-in account also connects to the workspace socket. After a deployment closes that connection, a successful reconnect triggers an immediate worker check in the visible tab. A replacement worker prepares the new assets in the background. Open pages stay on their current version until the next full navigation or reload so reading and notebook drafts continue uninterrupted. A tab still running the older automatic-refresh code can reload once during the transition. Cache cleanup keeps the previous scoped cache for assets needed by older open pages and removes earlier scoped caches. A tab kept open across multiple deployments may need a refresh to load an old lazy asset. See [service-worker lifecycle guidance](https://web.dev/articles/service-worker-lifecycle).
+Ashbal checks for updates when you return to a tab, regain connectivity, or keep the site visible and online for an hour. In the signed-in workspace and on the signed-in homepage, a socket reconnect after deployment also checks for updates. The worker downloads the public assets in the background. Once activated, a replacement worker compares the open document’s build ID with its own. Only a different build enables a refresh on the next safe section switch. Installation, reconnecting and returning to a browser tab never interrupt the current screen.
+
+An already open version from before this change needs one ordinary reload or a fresh launch to gain this behavior. Cache cleanup keeps the previous scoped cache for assets needed by older open pages and removes earlier scoped caches. A tab kept open across multiple deployments may need a refresh to load an old lazy asset. See [service-worker lifecycle guidance](https://web.dev/articles/service-worker-lifecycle).
 
 ### Major repaint criteria
 
@@ -42,7 +44,11 @@ For each transition, ask **would the user expect a different screen, and could A
 - **Stay on the current build.** Searching, filtering, marking attendance in place and saving while a form stays open continue the same task. Returning to a browser tab or reconnecting can prepare an update in the background.
 - **Defer if unsafe.** Protect drafts, pending or failed saves, active scans and offline work. If the build is still downloading or the destination depends on state held only in memory, follow normal navigation immediately. Reassess on the next eligible transition.
 
-Today, in-app navigation keeps the running build. Record eligibility separately from implemented behavior. Keep update decisions in shared navigation and PWA code. When enabling an update at a transition, use the [two-revision deployment fixture](../e2e/deploymentFixture.ts) to verify that the destination opens once on the new build and that deferring the update preserves the current work.
+The staff main navigation can apply an update when leaving Dashboard, Attendance, Students, the Points list, the Messages inbox or the Settings hub for a different section. It opens the destination URL directly, preserving the normal Back entry. Other transitions stay in the current document. Keep these decisions in shared navigation and PWA code. Use the [two-revision deployment fixture](../e2e/deploymentFixture.ts) to verify each new transition.
+
+Ordinary trips through Messages, Points and the Settings hub keep the signed-in staff notebook and its current data scope mounted. Returning to the same scope reuses the loaded records while background synchronization continues. With a partial notebook, a new scope such as Students may require a read. The navigation remains available during that read and the previous section’s records stay hidden. Messages and assistant conversations still require live access and stay outside the offline cache.
+
+If downloading the public assets fails while online, the worker retries the complete batch once after one second. A second failure leaves the existing worker in control. A later update check can try again.
 
 ## Verification
 

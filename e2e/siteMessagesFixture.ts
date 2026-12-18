@@ -10,7 +10,7 @@ export async function mockSiteMessages(
 ) {
   const ar = language === 'ar'
   const history = chatFixture(ar)
-  await mockSyntheticNotebook(page, { role })
+  const notebook = await mockSyntheticNotebook(page, { role })
   await page.addInitScript(
     (value) => localStorage.setItem('halaqa-language-preference', value),
     language,
@@ -80,6 +80,7 @@ export async function mockSiteMessages(
   })
   return {
     ...history,
+    notebook,
     calls: callLog,
     directCalls,
     draftRequests,
