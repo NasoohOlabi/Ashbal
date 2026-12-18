@@ -46,7 +46,9 @@ For each transition, ask **would the user expect a different screen, and could A
 
 The staff main navigation can apply an update when leaving Dashboard, Attendance, Students, the Points list, the Messages inbox or the Settings hub for a different section. It opens the destination URL directly, preserving the normal Back entry. Other transitions stay in the current document. Keep these decisions in shared navigation and PWA code. Use the [two-revision deployment fixture](../e2e/deploymentFixture.ts) to verify each new transition.
 
-Ordinary trips through Messages keep the signed-in staff notebook and its current data scope mounted. Returning to the same scope reuses the loaded records while background synchronization continues. New scopes may still require a read when the device only has a partial notebook. Messages and assistant conversations still require live access and stay outside the offline cache.
+Ordinary trips through Messages, Points and the Settings hub keep the signed-in staff notebook and its current data scope mounted. Returning to the same scope reuses the loaded records while background synchronization continues. With a partial notebook, a new scope such as Students may require a read. The navigation remains available during that read and the previous section’s records stay hidden. Messages and assistant conversations still require live access and stay outside the offline cache.
+
+If downloading the public assets fails while online, the worker retries the complete batch once after one second. A second failure leaves the existing worker in control. A later update check can try again.
 
 ## Verification
 

@@ -9,7 +9,10 @@ for (const compact of [false, true])
     `warm staff tabs never show a skeleton or restart the ${compact ? 'focused' : 'full'} snapshot`,
     { tag: '@offline' },
     async ({ page, context }) => {
-      const { notebook } = await mockSiteMessages(page, 'en', compact ? 'teacher' : 'administrator')
+      const { notebook } = await mockSiteMessages(page, 'en', compact ? 'administrator' : 'teacher')
+      await page.route('**/api/points/records?*', (route) =>
+        route.fulfill({ json: { records: [], nextBefore: null } }),
+      )
       if (compact) {
         await page.addInitScript(() =>
           Object.defineProperty(navigator, 'connection', { value: { saveData: true } }),
@@ -24,12 +27,15 @@ for (const compact of [false, true])
       const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true })
       const attendance = page.getByRole('button', { name: 'Attendance', exact: true })
       const messages = page.getByRole('link', { name: 'Messages', exact: true })
+      const section = (name: string) =>
+        page
+          .getByRole('navigation', { name: 'Main navigation' })
+          .getByRole('button', { name, exact: true })
       await attendance.click()
       await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
       const snapshots: string[] = []
-      await page.route('**/api/notebook*', (route) => {
-        snapshots.push(route.request().method())
-        return route.fallback()
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname === '/api/notebook') snapshots.push(request.method())
       })
       await page.evaluate(() => {
         new MutationObserver((records) => {
@@ -48,8 +54,54 @@ for (const compact of [false, true])
         await destination.click()
         await expect(destination).toHaveAttribute('aria-current', 'page')
       }
+      for (const name of compact
+        ? ['Points', 'Settings', 'Dashboard', 'Attendance']
+        : ['Students', 'Points', 'Dashboard', 'Attendance']) {
+        await section(name).click()
+        await expect(section(name)).toHaveAttribute('aria-current', 'page')
+      }
       await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
       expect.soft(snapshots).toEqual([])
+      if (compact) {
+        let release = () => {}
+        const held = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        await page.route('**/api/notebook?focusView=summary&**', async (route) => {
+          await held
+          await route.fulfill({
+            json: {
+              ...notebook,
+              focus: {
+                kind: 'summary',
+                summary: { dates: [], students: [], enrollments: [], marks: [], notes: [] },
+              },
+            },
+          })
+        })
+        const lateSummary = page.waitForResponse('**/api/notebook?focusView=summary&**')
+        try {
+          const loading = page.waitForRequest('**/api/notebook?focusView=summary&**')
+          await section('Students').click()
+          await loading
+          await expect(section('Students')).toHaveAttribute('aria-current', 'page')
+          await expect(page.getByRole('main')).toContainText('Loading records')
+          await attendance.click()
+          await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
+        } finally {
+          release()
+        }
+        await (await lateSummary).finished()
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        )
+        await expect(attendance).toHaveAttribute('aria-current', 'page')
+        await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
+        expect(snapshots).toEqual(['GET'])
+      }
       if (!compact) {
         await context.setOffline(true)
         await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()

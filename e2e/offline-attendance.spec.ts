@@ -99,6 +99,7 @@ test(
     let lostNoteReply = false
     let rejectFirstStudent = true
     let networkAvailable = true
+    let notebookGate: Promise<void> | undefined
     await context.route('**/api/**', async (route) => {
       if (!networkAvailable) return route.abort('internetdisconnected')
       const { pathname: path, searchParams } = new URL(route.request().url())
@@ -114,7 +115,8 @@ test(
         return route.fulfill({
           json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
         })
-      if (path === '/api/notebook')
+      if (path === '/api/notebook') {
+        await notebookGate
         return route.fulfill({
           json: {
             ...snapshot,
@@ -132,6 +134,7 @@ test(
             events: [...accepted.values(), ...notes.values()],
           },
         })
+      }
       if (path === '/api/student/sync') {
         const { operation } = offlineStudentSyncSchema.parse(route.request().postDataJSON())
         if (operation.kind === 'note') {
@@ -435,7 +438,19 @@ test(
     expect(studentAttempts).toHaveLength(3)
 
     rejectFirstStudent = false
-    await offlinePage.getByRole('button', { name: 'Sync now' }).click()
+    await test.step('a foreground read cannot swallow an explicit retry of blocked marks', async () => {
+      const release = Promise.withResolvers<void>()
+      notebookGate = release.promise
+      try {
+        const read = offlinePage.waitForRequest('**/api/notebook*')
+        await offlinePage.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await read
+        await offlinePage.getByRole('button', { name: 'Sync now' }).click()
+      } finally {
+        notebookGate = undefined
+        release.resolve()
+      }
+    })
     await expect(offlinePage.getByText('2 pending sync')).toBeVisible()
     expect(accepted.size).toBe(1)
     expect(attempts.filter((id) => id === [...accepted.keys()][0]).length).toBeGreaterThanOrEqual(2)

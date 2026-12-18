@@ -49,6 +49,7 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
   let revision = revisions[0]
   let releaseAsset: (() => void) | undefined
   let assetGate: Promise<void> | undefined
+  let downloadFailures = 0
   let connections = 0
   const requests: { method: string; path: string }[] = []
   const now = new Date().toISOString()
@@ -101,7 +102,14 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
       return
     }
     const file = pathname.slice(1) || 'index.html'
-    if (assetGate && file === revisions[1].asset) await assetGate
+    if (assetGate && file === revisions[1].asset) {
+      await assetGate
+      if (downloadFailures > 0) {
+        downloadFailures--
+        response.writeHead(503, { 'cache-control': 'no-store' }).end()
+        return
+      }
+    }
     const body =
       file === 'index.html'
         ? revision.index
@@ -158,7 +166,8 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
       return connections
     },
     reconnect,
-    holdDownload() {
+    holdDownload({ failures = 0 } = {}) {
+      downloadFailures = failures
       assetGate = new Promise<void>((resolve) => {
         releaseAsset = resolve
       })

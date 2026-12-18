@@ -231,6 +231,7 @@ export default function Workspace({
       key={`${userId}:${account.role}:${account.id}`}
       neon={{ userId, teacher: account }}
       cached={cached}
+      catalogOnly={settingsHub || query.view === 'points'}
       notebookView={
         !messages &&
         (!administratorSettings ||
@@ -701,7 +702,9 @@ function Notebook({
       refreshAfterWrite: ledger.refreshAfterWrite,
     })
   const studentPendingMark = pendingMarks?.[query.student]
-  if (!ledger.loaded || !preference.ready)
+  const switchingSection =
+    ledger.changingFocus && query.view === 'notebook' && !ledger.offlineExpired && !ledger.error
+  if (!switchingSection && (!ledger.loaded || !preference.ready))
     return ledger.offlineExpired || ledger.error ? (
       <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
         <p role="alert">
@@ -843,6 +846,15 @@ function Notebook({
   )
   const needsConnection =
     memorizationView || ['points', 'profile', 'invitation-message', 'telegram'].includes(query.view)
+  if (switchingSection)
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          <p role="status">{t('Loading records…')}</p>
+        </main>
+      </div>
+    )
   const offlineNotice = ledger.offline && (
     <div
       role="status"

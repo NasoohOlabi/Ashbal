@@ -19,7 +19,9 @@ test(
       const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true })
       const messages = page.getByRole('link', { name: 'Messages', exact: true })
       await expect(attendance).toBeVisible()
-      await page.evaluate(() => navigator.serviceWorker.ready)
+      await page.waitForFunction(
+        async () => (await navigator.serviceWorker.ready).active?.state === 'activated',
+      )
       await expect.poll(() => fixture.connections).toBeGreaterThan(0)
       if (isMobile) {
         const connections = fixture.connections
@@ -28,9 +30,6 @@ test(
         expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
         await expect.poll(() => fixture.connections).toBeGreaterThan(connections)
       }
-      const previous = await page.evaluateHandle(
-        async () => (await navigator.serviceWorker.ready).active,
-      )
       const documents: string[] = []
       await page.evaluate(() => {
         navigator.serviceWorker.addEventListener('message', (event) => {
@@ -41,7 +40,7 @@ test(
       page.on('request', (request) => {
         if (request.isNavigationRequest()) documents.push(request.url())
       })
-      const release = fixture.holdDownload()
+      const release = fixture.holdDownload({ failures: isMobile ? 0 : 1 })
       fixture.deploy()
       await expect
         .poll(
@@ -55,12 +54,27 @@ test(
       await draft.fill('Synthetic pending question')
       expect(documents).toEqual([])
       release()
-      await expect
-        .poll(() => previous.evaluate((worker) => worker?.state), { timeout: activationTimeout })
-        .toBe('redundant')
-      await previous.dispose()
       const html = page.locator('html')
-      await expect(html).toHaveAttribute('data-ready-update', 'yes')
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () => {
+              const registration = await navigator.serviceWorker.getRegistration()
+              return {
+                installing: registration?.installing?.state,
+                waiting: registration?.waiting?.state,
+                active: registration?.active?.state,
+                ready: document.documentElement.dataset.readyUpdate,
+                cached: !!(await caches.match('/assets/deployment-two.js')),
+              }
+            }),
+          { timeout: activationTimeout },
+        )
+        .toEqual({ active: 'activated', ready: 'yes', cached: true })
+      if (!isMobile)
+        expect(
+          fixture.requests.filter(({ path }) => path === '/assets/deployment-two.js'),
+        ).toHaveLength(2)
       await expect(draft).toHaveValue('Synthetic pending question')
       await page.keyboard.press('Escape')
       await expect(draft).toBeHidden()
@@ -83,6 +97,54 @@ test(
       await page.goBack()
       await expect(messages).toHaveAttribute('aria-current', 'page')
     } finally {
+      await fixture.close()
+    }
+  },
+)
+
+test(
+  'a failed replacement keeps the last complete notebook available offline',
+  { tag: '@offline' },
+  async ({ page, context }) => {
+    test.setTimeout(60_000)
+    const fixture = await startDeploymentFixture(directory)
+    try {
+      await mockSiteMessages(page, 'en')
+      const url = fixture.origin + '/?page=app&course=' + courseId
+      await page.goto(url)
+      const attendance = page.getByRole('button', { name: 'Attendance', exact: true })
+      await expect(attendance).toBeVisible()
+      await page.waitForFunction(
+        async () => (await navigator.serviceWorker.ready).active?.state === 'activated',
+      )
+      await expect.poll(() => fixture.connections).toBeGreaterThan(0)
+      const release = fixture.holdDownload({ failures: 2 })
+      fixture.deploy()
+      const attempts = () =>
+        fixture.requests.filter(({ path }) => path === '/assets/deployment-two.js').length
+      await expect.poll(attempts, { timeout: activationTimeout }).toBe(1)
+      release()
+      await expect.poll(attempts, { timeout: activationTimeout }).toBe(2)
+      await expect
+        .poll(() =>
+          page.evaluate(
+            async () => (await navigator.serviceWorker.getRegistration())?.installing?.state,
+          ),
+        )
+        .toBeUndefined()
+      await attendance.click()
+      await expect(attendance).toHaveAttribute('aria-current', 'page')
+      await expect(page.locator('html')).toHaveAttribute('data-deployment-asset-version', 'one')
+      await expect
+        .poll(() => page.evaluate(() => !!localStorage.getItem('halaqa-offline-access')))
+        .toBe(true)
+      await page.route('**/api/**', (route) => route.abort('internetdisconnected'))
+      await context.setOffline(true)
+      await page.reload()
+      await expect(page.locator('html')).toHaveAttribute('data-deployment-asset-version', 'one')
+      await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
+    } finally {
+      await context.setOffline(false)
       await fixture.close()
     }
   },

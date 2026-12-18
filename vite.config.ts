@@ -57,9 +57,20 @@ const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
 const index = new URL('index.html', scope).href
 const appNavigationKeys = new Set(${JSON.stringify(appViewQueryKeys)})
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName)
-    .then((cache) => cache.addAll(urls.map((url) => new Request(url, { priority: 'low' }))))
-    .then(() => self.skipWaiting()))
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName)
+    const populate = () => cache.addAll(urls.map((url) => new Request(url, { priority: 'low' })))
+    try {
+      await populate()
+    } catch (error) {
+      // One interrupted asset rejects the entire atomic batch. Allow one
+      // retry during rollout, keeping the previous worker on repeated failure.
+      if (!self.navigator.onLine) throw error
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      await populate()
+    }
+    await self.skipWaiting()
+  })())
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(
