@@ -1552,11 +1552,35 @@ button.student-calendar-day {
   .workspace-rail nav[data-student='true'] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .workspace-rail nav[data-student='false'][data-points='false'] {
-    grid-template-columns: none;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
+}
+@media (width < 360px) {
+  .workspace-rail nav[data-courses='true'] {
+    column-gap: 0;
+    padding-inline: max(4px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right));
   }
+  .workspace-rail nav[data-courses='true'] :is(button, a) {
+    padding-inline: 0;
+    font-size: 10.5px;
+  }
+}
+/* Keep staff destinations at the same height with or without a course picker. */
+@media (width > 700px) and (height >= 480px) {
+  .workspace-rail:has(nav[data-student='false']) .workspace-brand {
+    min-height: calc(4rem + 52px);
+    align-content: start;
+  }
+  .workspace-course-switcher[data-numbered='false'] summary span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 18px;
+    line-height: 22px;
+    overflow: hidden;
+  }
+}
+.workspace-rail nav button:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
 }
 @media (max-width: 1020px) {
   .workspace-page-title:has(.workspace-page-context > button) {

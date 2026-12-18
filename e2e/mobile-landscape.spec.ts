@@ -120,6 +120,39 @@ for (const language of ['en', 'ar'] as const) {
     },
   )
   test(
+    `dashboard keeps a single follow-up beside three missed dates in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      const { students, enrollments, events, teacher } = await mockSyntheticNotebook(page, {
+        role: 'teacher',
+        names: ['Ahmad', 'Fixture learner 0025'],
+        sessionDate: '2026-10-29',
+      })
+      for (const date of ['2026-10-30', '2026-12-18'])
+        events.push(
+          makeEvent(teacher.name, {
+            kind: 'attendance',
+            studentId: students[0].studentId,
+            enrollmentId: enrollments[0].id,
+            date,
+            status: 'present',
+          }),
+        )
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.goto('/?page=app&date=2026-12-18')
+      const dates = page.locator('.dashboard-strip time')
+      await expect(dates).toHaveCount(3)
+      const name = await touchTarget(page.locator('.dashboard-student'))
+      const last = await dates.last().boundingBox()
+      expect(last?.y).toBeGreaterThanOrEqual(name.y)
+      expect(last?.y).toBeLessThan(name.y + name.height)
+      await capture(page, testInfo, `dashboard-single-followup-${language}`)
+    },
+  )
+  test(
     `dashboard groups shared absence dates in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {

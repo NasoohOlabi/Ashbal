@@ -4,6 +4,8 @@ import type { CachedAccess } from './offlineAccess'
 import type { NotebookFocus } from './neon'
 import { useLanguage } from './useLanguage'
 import { useLedger } from './useLedger'
+import { useQueryState } from './queryState'
+import { useRosterPhotoIndex } from './rosterPhotos'
 import { useStudentSearchSync } from './useStudentSearchLearning'
 import { useWorkspaceToastManager } from './useWorkspaceToast'
 
@@ -31,6 +33,20 @@ export function StaffReplicaProvider({
   const requested = !notebookView || (catalogOnly && started) ? lastFocus : focus
   if (JSON.stringify(lastFocus) !== JSON.stringify(requested)) setLastFocus(requested)
   const ledger = useLedger(neon, cached?.offline ?? false, started || notebookView, requested)
+  // Keep the roster index through inbox visits. Individual portraits still
+  // require a visible row and an authorized request.
+  const query = useQueryState()
+  const [showPhotos, setShowPhotos] = useState(false)
+  const [photoRevision, setPhotoRevision] = useState(0)
+  const roster = query.view === 'notebook' && query.tab === 'roster'
+  if (query.view !== 'messages' && showPhotos !== roster) setShowPhotos(roster)
+  const photoIds = useRosterPhotoIndex(
+    'student',
+    showPhotos && !cached && !ledger.offline && (ledger.snapshotTeacher ?? neon.teacher).canRead
+      ? neon.userId
+      : undefined,
+    photoRevision,
+  )
   useStudentSearchSync(neon.teacher.canRead ? neon.userId : '')
   const { language } = useLanguage()
   const { show, dismiss } = useWorkspaceToastManager()
@@ -74,5 +90,11 @@ export function StaffReplicaProvider({
   useEffect(() => {
     if (cached?.offline && ledger.loaded && !ledger.offline) cached.reconnect()
   }, [cached, ledger.loaded, ledger.offline])
-  return <StaffLedgerContext.Provider value={ledger}>{children}</StaffLedgerContext.Provider>
+  return (
+    <StaffLedgerContext.Provider
+      value={{ ...ledger, photoIds, refreshPhotos: () => setPhotoRevision((value) => value + 1) }}
+    >
+      {children}
+    </StaffLedgerContext.Provider>
+  )
 }

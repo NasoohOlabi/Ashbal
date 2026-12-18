@@ -989,7 +989,6 @@ export function useLedger(
     pending,
     storageBlocked,
     loaded: loaded && (!focused || focused.key === focusKey),
-    changingFocus: loaded && !!focused && focused.key !== focusKey,
     serverLoaded,
     focus: focused?.key === focusKey ? focused?.value : undefined,
     busy,

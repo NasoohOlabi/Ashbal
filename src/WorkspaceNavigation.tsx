@@ -62,6 +62,11 @@ export function WorkspaceNavigation({
   const { t, language } = useLanguage()
   const query = useQueryState()
   const ar = language === 'ar'
+  const pointsUnavailable = pointsEnabled
+    ? undefined
+    : ar
+      ? 'النقاط غير مفعّلة لهذه الدورة'
+      : 'Points are off for this course'
   const messages = query.view === 'messages'
   const ledger = useContext(StaffLedgerContext)
   // Only top-level, restorable screens may cross a document boundary. The
@@ -321,12 +326,7 @@ export function WorkspaceNavigation({
           </div>
         )}
       </div>
-      <nav
-        aria-label={t('Main navigation')}
-        data-courses={administrator}
-        data-student={student}
-        data-points={pointsEnabled}
-      >
+      <nav aria-label={t('Main navigation')} data-courses={administrator} data-student={student}>
         {student ? (
           <>
             <button
@@ -377,28 +377,33 @@ export function WorkspaceNavigation({
                 {language === 'ar' ? 'الرئيسية' : 'Home'}
               </span>
             </button>
-            {pointsEnabled && (
-              <button
-                className={points ? 'active' : ''}
-                aria-current={points ? 'page' : undefined}
-                onClick={() =>
-                  switchSection(
-                    {
-                      view: 'points',
-                      pointsView: '',
-                      courseView: '',
-                      course: points ? query.courseScope : query.course,
-                      student: '',
-                      account: '',
-                    },
-                    points,
-                  )
-                }
-              >
-                <Star size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-                <span>{language === 'ar' ? 'نقاط' : 'Points'}</span>
-              </button>
-            )}
+            <button
+              disabled={!pointsEnabled}
+              title={pointsUnavailable}
+              aria-description={pointsUnavailable}
+              className={points ? 'active' : ''}
+              aria-current={points ? 'page' : undefined}
+              onClick={() =>
+                switchSection(
+                  {
+                    view: 'points',
+                    pointsView: '',
+                    courseView: '',
+                    course: points
+                      ? query.courseScope
+                      : messages
+                        ? (defaultCourse ?? '')
+                        : query.course,
+                    student: '',
+                    account: '',
+                  },
+                  points,
+                )
+              }
+            >
+              <Star size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+              <span>{language === 'ar' ? 'نقاط' : 'Points'}</span>
+            </button>
             {tabs.map((tab) => {
               const active =
                 notebookActive &&

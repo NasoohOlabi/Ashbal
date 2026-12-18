@@ -4,6 +4,124 @@ import { mockSiteMessages } from './siteMessagesFixture'
 
 test.use({ trace: 'off' })
 
+test(
+  'Students and Messages keep their content on every return',
+  { tag: '@offline' },
+  async ({ page, context }) => {
+    const fixture = await mockSiteMessages(page, 'ar', 'administrator')
+    const calls: string[] = []
+    page.on('request', (req) => {
+      const url = new URL(req.url())
+      if (
+        [
+          '/api/notebook',
+          '/api/assistant/chats',
+          '/api/messages/direct/rooms',
+          '/api/roster-photos',
+        ].includes(url.pathname)
+      )
+        calls.push(url.pathname + url.search)
+    })
+    await page.goto('/?page=app&view=messages')
+    const students = page.getByRole('button', { name: 'الطلاب', exact: true })
+    const messages = page.getByRole('link', { name: 'الرسائل', exact: true })
+    const latest = page.getByRole('button', { name: 'فتح مساعد الموقع' })
+    await expect(latest).toContainText(fixture.recent)
+    await expect(page.getByText(fixture.learner.peerName, { exact: true })).toBeVisible()
+    const targets = () =>
+      page.locator('.workspace-rail nav > :is(button,a)').evaluateAll((items) =>
+        items.map((item) => {
+          const { x, y, width, height } = item.getBoundingClientRect()
+          return [x, y, width, height]
+        }),
+      )
+    const initial = await targets()
+    await page.evaluate((title) => {
+      const seen = new Set<string>()
+      new MutationObserver(() => {
+        if (document.querySelector('.workspace-loading')) seen.add('skeleton')
+        const inbox = document.querySelector('.inbox-assistant')
+        if (inbox && !inbox.textContent.includes(title)) seen.add('missing title')
+        if (inbox && document.querySelector('.messages-main > [role=status]'))
+          seen.add('loading messages')
+        document.documentElement.dataset.flashes = [...seen].join(',')
+      }).observe(document.body, { childList: true, subtree: true })
+    }, fixture.recent)
+    const photos = page.waitForResponse('**/api/roster-photos?kind=student')
+    await students.click()
+    await expect(page.locator('.roster-count')).toBeVisible()
+    await (await photos).finished()
+    expect.soft(await targets()).toEqual(initial)
+    calls.length = 0
+    for (let i = 0; i < 3; i++) {
+      await messages.click()
+      await expect(latest).toContainText(fixture.recent)
+      await students.click()
+      await expect(page.locator('.roster-count')).toBeVisible()
+    }
+    expect.soft(calls).toEqual([])
+    expect(await page.locator('html').getAttribute('data-flashes')).toBe('')
+    await context.setOffline(true)
+    await messages.click()
+    await expect(latest).toHaveCount(0)
+    await expect(page.getByText(fixture.learner.peerName, { exact: true })).toHaveCount(0)
+    await context.setOffline(false)
+    await expect(latest).toContainText(fixture.recent)
+    await expect(page.getByText(fixture.learner.peerName, { exact: true })).toBeVisible()
+    expect(fixture.calls).toEqual(['list', 'list'])
+    expect(fixture.directCalls).toEqual(['rooms', 'rooms'])
+  },
+)
+
+test('Students and Messages refresh stale previews in place and discard expired ones', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const fixture = await mockSiteMessages(page, 'en', 'administrator')
+  await page.goto('/?page=app&view=messages')
+  const students = page.getByRole('button', { name: 'Students', exact: true })
+  const messages = page.getByRole('link', { name: 'Messages', exact: true })
+  const title = page.getByRole('button', { name: 'Open site assistant' })
+  const learner = page.getByText(fixture.learner.peerName, { exact: true })
+  await expect(title).toContainText(fixture.recent)
+  await expect(learner).toBeVisible()
+  for (const expired of [false, true]) {
+    await students.click()
+    await expect(page.locator('.roster-count')).toBeVisible()
+    await page.clock.fastForward(expired ? 61_000 : 16_000)
+    const pending = page.waitForRequest('**/api/messages/direct/rooms')
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(
+      '**/api/messages/direct/rooms',
+      async (route) => {
+        await hold
+        await route.fulfill({ json: { rooms: [expired ? fixture.learner : fixture.teacher] } })
+      },
+      { times: 1 },
+    )
+    try {
+      await messages.click()
+      await pending
+      if (expired) {
+        await expect(page.getByText(fixture.teacher.peerName, { exact: true })).toHaveCount(0)
+        await expect(page.getByText('Loading messages…')).toBeVisible()
+      } else {
+        await expect(learner).toBeVisible()
+        await expect(page.getByText('Loading messages…')).toHaveCount(0)
+      }
+    } finally {
+      release()
+    }
+    await expect(
+      expired ? learner : page.getByText(fixture.teacher.peerName, { exact: true }),
+    ).toBeVisible()
+  }
+  expect(fixture.calls).toEqual(['list', 'list', 'list'])
+})
+
 for (const compact of [false, true])
   test(
     `warm staff tabs never show a skeleton or restart the ${compact ? 'focused' : 'full'} snapshot`,
@@ -23,7 +141,19 @@ for (const compact of [false, true])
           }),
         )
       }
+      // Exercise a fast tap before the catalog can validate the saved default.
+      // Hold both full and focused reads, including requests triggered by the tap.
+      let releaseCatalog!: () => void
+      const catalog = new Promise<void>((resolve) => {
+        releaseCatalog = resolve
+      })
+      await page.route('**/api/notebook*', async (route) => {
+        await catalog
+        await route.fallback()
+      })
+      const firstRead = page.waitForRequest('**/api/notebook*')
       await page.goto('/?page=app')
+      await firstRead
       const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true })
       const attendance = page.getByRole('button', { name: 'Attendance', exact: true })
       const messages = page.getByRole('link', { name: 'Messages', exact: true })
@@ -31,7 +161,23 @@ for (const compact of [false, true])
         page
           .getByRole('navigation', { name: 'Main navigation' })
           .getByRole('button', { name, exact: true })
-      await attendance.click()
+      try {
+        await attendance.click()
+        await expect(attendance).toHaveAttribute('aria-current', 'page')
+        await expect(page.getByRole('main')).toContainText('Loading records')
+        expect.soft(new URL(page.url()).searchParams.get('course')).toBeNull()
+        if (compact) {
+          await section('Settings').click()
+          await expect(section('Settings')).toHaveAttribute('aria-current', 'page')
+          await attendance.click()
+          await expect(attendance).toHaveAttribute('aria-current', 'page')
+          expect(new URL(page.url()).searchParams.get('course')).toBeNull()
+        }
+      } finally {
+        releaseCatalog()
+      }
+      await expect(page).toHaveURL(new RegExp(`course=${notebook.courses[0].id}`))
+      await expect(page.getByLabel('Session date')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
       const snapshots: string[] = []
       page.on('request', (request) => {

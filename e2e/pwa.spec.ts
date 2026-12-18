@@ -1,17 +1,17 @@
 import { offlineCheckpoint } from './offlineCheckpoint'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
-import { createServer, type Server } from 'node:http'
+import { createServer } from 'node:http'
 import { readFile, readdir, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { Server as SocketServer } from 'socket.io'
 import { z } from 'zod'
 
-let server: Server
+let sync: SocketServer
 let origin = ''
 const prefix = '/notebook/'
 const workerActivationTimeout = 40_000
 const assets = new Map<string, Buffer>()
-let workerRevision = 0
 let delayNavigation = false
 let navigationFailure = 0
 let legacyWorker = false
@@ -35,7 +35,16 @@ test.beforeAll(async () => {
     }
   }
   await readAssets('dist')
-  server = createServer((request, response) => {
+  // Real releases change the same build ID in the HTML and worker cache key.
+  // Changing only a worker comment let the next install overwrite the active cache.
+  const buildId = assets
+    .get('index.html')
+    ?.toString()
+    .match(/name="ashbal-pwa-build" content="([^"]+)"/)?.[1]
+  if (!buildId || !assets.get('sw.js')?.includes(buildId))
+    throw new Error('Expected matching PWA build IDs in the page and worker')
+  const revision = (body: Buffer) => body.toString().replace(buildId, buildId + '-' + htmlVersion)
+  const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
     if (request.method === 'GET' && url.pathname === '/api/public/dawn-attendance-journey') {
       response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
@@ -79,15 +88,19 @@ test.beforeAll(async () => {
       file === 'sw.js'
         ? legacyWorker
           ? legacyWorkerSource
-          : body.toString() + `\n// synthetic update ${workerRevision}`
+          : revision(body)
         : file === 'index.html'
-          ? body
-              .toString()
-              .replace('</head>', `<meta name="test-version" content="${htmlVersion}"></head>`)
+          ? revision(body).replace(
+              '</head>',
+              `<meta name="test-version" content="${htmlVersion}"></head>`,
+            )
           : body
     if (delayNavigation && file === 'index.html') setTimeout(() => response.end(content), 5000)
     else response.end(content)
   })
+  // Keep the draft tab connected. A missing socket endpoint makes it retry
+  // polling through the outgoing worker throughout the activation check.
+  sync = new SocketServer(server)
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Missing PWA test listener')
@@ -95,9 +108,7 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
-  await new Promise<void>((resolve, reject) =>
-    server.close((error) => (error ? reject(error) : resolve())),
-  )
+  await sync.close()
 })
 
 async function openInEnglish(page: Page) {
@@ -389,6 +400,7 @@ test('replacement workers preserve the open homepage and notebook draft', async 
     await secondPage.getByRole('button', { name: 'Add note', exact: true }).click()
     const draft = secondPage.getByRole('textbox', { name: 'Note', exact: true })
     await draft.fill('Unsaved synthetic note')
+    await expect.poll(() => sync.sockets.sockets.size).toBe(1)
     await page.evaluate(async () => {
       await caches.open('other-project-sentinel')
       const legacy = await caches.open('ashbal-' + encodeURIComponent('/notebook/') + '-legacy')
@@ -413,10 +425,26 @@ test('replacement workers preserve the open homepage and notebook draft', async 
 
     await page.reload()
     await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
+    // Let the reloaded homepage render through the outgoing worker before
+    // starting another deployment from the tab with the unsaved draft.
+    await expect(page.locator('[data-journey-dot]')).toHaveCount(3)
+    await page.evaluate(async () => {
+      await document.fonts.ready
+    })
     await activateWorkerUpdate(secondPage, () => {
       htmlVersion = 'three'
-      workerRevision++
     })
+    const cachedVersions = await page.evaluate(async () => {
+      const versions = []
+      for (const cacheName of await caches.keys()) {
+        const index = await caches.match('./index.html', { cacheName })
+        if (!index) continue
+        const html = new DOMParser().parseFromString(await index.text(), 'text/html')
+        versions.push(html.querySelector('meta[name=test-version]')?.getAttribute('content'))
+      }
+      return versions
+    })
+    expect(cachedVersions).toEqual(['two', 'three'])
     await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
     await expect(draft).toHaveValue('Unsaved synthetic note')
     await page.bringToFront()
@@ -449,7 +477,6 @@ test('a scheduled worker update keeps the homepage open until the next navigatio
 
   try {
     htmlVersion = 'two'
-    workerRevision++
     await page.clock.fastForward(60 * 60 * 1000)
     await expect
       .poll(() => previous.evaluate((worker) => worker?.state), {

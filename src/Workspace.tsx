@@ -55,6 +55,7 @@ import { History } from './WorkspaceHistory'
 import { useWorkspaceAttendance } from './useWorkspaceAttendance'
 
 import MessagesPage from './messaging/MessagesPage'
+import { useInboxPreview } from './messaging/inboxPreview'
 
 function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
   return (
@@ -113,6 +114,9 @@ export default function Workspace({
   const { language, t } = useLanguage()
   const administrator = account.role === 'administrator'
   const messages = query.view === 'messages'
+  const preview = useInboxPreview(!cached, !!query.messagePeer)
+  const [returnCourse, setReturnCourse] = useState('')
+  if (!messages && query.courseScope !== returnCourse) setReturnCourse(query.courseScope)
   const liveOnly =
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
@@ -158,6 +162,8 @@ export default function Workspace({
       : newStudent?.kind
   const content = messages ? (
     <MessagesPage
+      preview={preview}
+      returnCourse={returnCourse}
       key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
       userId={userId}
       role={account.role}
@@ -289,7 +295,7 @@ function AdministratorSettingsHub({
       <WorkspaceNavigation
         administrator
         courseName={selectedCourse?.name}
-        defaultCourse={preference.defaultCourse}
+        defaultCourse={ledger.loaded ? preference.defaultCourse : undefined}
         pointsEnabled={selectedCourse?.pointsEnabled !== false}
         offline={offline}
         profile={
@@ -409,7 +415,6 @@ function Notebook({
   const userId = neon.userId
   const access = ledger.snapshotTeacher ?? neon.teacher
   const photoUserId = access.canRead && !cached && !ledger.offline ? userId : undefined
-  const [rosterPhotoRefresh, setRosterPhotoRefresh] = useState(0)
   const canCacheOffline = Boolean(access?.canRead && access.canWrite)
   const reviewChanges = query.view === 'changes' && canCacheOffline
   const { refresh } = ledger
@@ -703,7 +708,10 @@ function Notebook({
     })
   const studentPendingMark = pendingMarks?.[query.student]
   const switchingSection =
-    ledger.changingFocus && query.view === 'notebook' && !ledger.offlineExpired && !ledger.error
+    query.view === 'notebook' &&
+    (!ledger.loaded || !preference.ready) &&
+    !ledger.offlineExpired &&
+    !ledger.error
   if (!switchingSection && (!ledger.loaded || !preference.ready))
     return ledger.offlineExpired || ledger.error ? (
       <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
@@ -810,10 +818,12 @@ function Notebook({
           : settingsHistory || (administrator && query.view === 'courses')
             ? settingsBack
             : pointsBack
+  // An empty default writes course=none, an explicit opt-out. Leave the URL
+  // implicit while the notebook is still resolving the user's course.
   const navigation = (
     <WorkspaceNavigation
       back={back}
-      defaultCourse={preference.defaultCourse}
+      defaultCourse={switchingSection ? undefined : preference.defaultCourse}
       personalDefault={preference.personalDefault}
       courses={
         showCourseSwitcher
@@ -1037,7 +1047,7 @@ function Notebook({
               title={t('Refresh')}
               disabled={ledger.busy}
               onClick={() => {
-                setRosterPhotoRefresh((current) => current + 1)
+                ledger.refreshPhotos()
                 void ledger.refresh()
               }}
             >
@@ -1394,7 +1404,7 @@ function Notebook({
                 onOpenStudent={openStudent}
                 userId={userId}
                 photoUserId={query.view === 'notebook' ? photoUserId : undefined}
-                photoRefresh={rosterPhotoRefresh}
+                photoIds={ledger.photoIds}
                 administrator={administrator}
                 disabled={disabled || ledger.offline}
                 refresh={ledger.refreshAfterWrite}

@@ -107,7 +107,7 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await expect(page.getByRole('button', { name: 'Save course' })).toBeDisabled()
     await page.goto(`${app}&view=points&course=${courseId}`)
     await expect(page.getByRole('region', { name: 'Attendance list' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Points', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Points', exact: true })).toBeDisabled()
     await page.goto(members)
     await expect(enrolled).toBeChecked()
     await expect(enrolled).toBeDisabled()

@@ -21,14 +21,13 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Attendance } from '../shared/ledger'
 import { queryHref, setQuery, useQueryState } from './queryState'
 import type { Course, Enrollment, NeonRosterStudent } from '../shared/neon'
 import { attendancePrior, countAttendance, studentGroup } from './workspaceStudentSearch'
 import { Empty } from './WorkspaceEmpty'
 import { RosterPhotoThumbnail } from './RosterPhoto'
-import { useRosterPhotoIndex } from './rosterPhotos'
 
 function RosterStudentStatus({
   active,
@@ -67,7 +66,7 @@ export function RosterView({
   onOpenStudent,
   userId,
   photoUserId,
-  photoRefresh,
+  photoIds,
   administrator,
   disabled,
   refresh,
@@ -76,7 +75,7 @@ export function RosterView({
   searchReady: boolean
   userId: string
   photoUserId?: string
-  photoRefresh: number
+  photoIds?: Set<string>
   administrator: boolean
   disabled: boolean
   refresh: () => Promise<boolean>
@@ -93,7 +92,6 @@ export function RosterView({
   const { t, language } = useLanguage()
   const ar = language === 'ar'
   const query = useQueryState()
-  const photoIds = useRosterPhotoIndex('student', photoUserId, photoRefresh)
   const showStatus = courseSelected || query.rosterStudentStatus === 'all'
   const candidates = useMemo(
     () =>
@@ -114,6 +112,18 @@ export function RosterView({
   const exportTrigger = useRef<HTMLButtonElement>(null)
   const [exportErrorCourse, setExportErrorCourse] = useState<string | null>(null)
   const attendanceCounts = useMemo(() => countAttendance(attendance), [attendance])
+  const coursesByStudent = useMemo(() => {
+    const memberships = new Map<string, Set<string>>()
+    for (const { active, studentId, courseId } of allEnrollments) {
+      if (!active) continue
+      const ids = memberships.get(studentId) ?? new Set<string>()
+      ids.add(courseId)
+      memberships.set(studentId, ids)
+    }
+    return new Map(
+      Array.from(memberships, ([id, ids]) => [id, courses.filter((course) => ids.has(course.id))]),
+    )
+  }, [allEnrollments, courses])
   const movableStudents = useMemo(
     () =>
       new Set(
@@ -192,14 +202,9 @@ export function RosterView({
       id: 'courses',
       label: ar ? 'الدورات' : 'Courses',
       value: (s) =>
-        courses
-          .filter((course) =>
-            allEnrollments.some(
-              (entry) =>
-                entry.studentId === s.studentId && entry.courseId === course.id && entry.active,
-            ),
-          )
-          .map((course) => course.name)
+        coursesByStudent
+          .get(s.studentId)
+          ?.map((course) => course.name)
           .join(', ') || (ar ? 'لا يوجد' : 'None'),
     },
     ...(showStatus
@@ -214,6 +219,9 @@ export function RosterView({
         ]
       : []),
   ])
+  // Paint the first screen before mounting hundreds of offscreen rows. Only
+  // defer the initial mount, never filtering, exports or an in-place return.
+  const showAllRows = useDeferredValue(true, rosterTable.rows.length <= 64)
   useLayoutEffect(() => {
     if (searchReady && query.q.trim() && query.rosterView !== 'groups')
       learning.observe(rosterTable.rows.map((student) => student.studentId))
@@ -472,15 +480,8 @@ export function RosterView({
                         aria-label={ar ? 'الدورات' : 'Courses'}
                       />
                       {(() => {
-                        const names = courses.filter((course) =>
-                          allEnrollments.some(
-                            (entry) =>
-                              entry.studentId === student.studentId &&
-                              entry.courseId === course.id &&
-                              entry.active,
-                          ),
-                        )
-                        return names.length ? (
+                        const names = coursesByStudent.get(student.studentId)
+                        return names?.length ? (
                           <>
                             <div className="roster-courses-desktop">
                               {names.map((course) => (
@@ -556,7 +557,7 @@ export function RosterView({
             ar={ar}
           />
         ) : (
-          table(rosterTable.rows)
+          table(showAllRows ? rosterTable.rows : rosterTable.rows.slice(0, 32))
         )
       })()}
       {!visibleStudents.length && <Empty text={t('No assigned students match this view.')} />}
