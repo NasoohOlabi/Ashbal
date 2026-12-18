@@ -1,6 +1,7 @@
 ﻿import { expect, test } from 'vitest-runner'
 import { z } from 'zod'
 import { createWorker } from '../telegram/runtime'
+import { toolTurn } from './telegram-agent-model-fixture'
 
 const env = {
   TELEGRAM_BOT_TOKEN: 'test',
@@ -10,9 +11,6 @@ const env = {
   TELEGRAM_STORAGE_KEY: Buffer.alloc(32).toString('base64'),
   TELEGRAM_WORKER_SECRET: 's'.repeat(32),
   TELEGRAM_LANGGRAPH_ENABLED: '1',
-  LM_STUDIO_BASE_URL: 'https://model.example/v1',
-  LM_STUDIO_MODEL: 'test',
-  LM_STUDIO_API_KEY: 'synthetic',
 }
 
 const tool = {
@@ -51,30 +49,6 @@ test('worker approves an exact write once and binds it to the originating messag
       }
       return Response.json({ ok: true, result: true })
     }
-    if (url.origin === 'https://model.example') {
-      modelStarted?.()
-      await holdModel
-      return Response.json({
-        choices: [
-          {
-            message: {
-              role: 'assistant',
-              content: null,
-              tool_calls: [
-                {
-                  id: 'call',
-                  type: 'function',
-                  function: {
-                    name: 'update_profile',
-                    arguments: JSON.stringify({ name: 'Synthetic' }),
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      })
-    }
     if (url.origin === 'https://ashbal.example') {
       if (body.method === 'tools/list') return Response.json({ result: { tools: [tool] } })
       if (body.method === 'tools/call') {
@@ -85,7 +59,11 @@ test('worker approves an exact write once and binds it to the originating messag
     }
     throw new Error('Unexpected request')
   }
-  const worker = createWorker(env)
+  const worker = createWorker(env, async () => {
+    modelStarted?.()
+    await holdModel
+    return toolTurn('update_profile', { name: 'Synthetic' })
+  })
   worker.store.set('teacher:1', 'synthetic-grant')
   const message = (id: number, text: string) =>
     worker.process({
@@ -207,7 +185,7 @@ test('attendance conflict is never reported as saved', async () => {
     })
   }
   try {
-    const delivery = createAgentDelivery(env.ASHBAL_ORIGIN, auth, null, store, telegramApi('test'))
+    const delivery = createAgentDelivery(env.ASHBAL_ORIGIN, auth, store, telegramApi('test'))
     await delivery.callback('1', 1, 7, 'agent:c:handle', 'en', async (_chat, text) => {
       replies.push(text)
     })
@@ -232,29 +210,6 @@ test('worker sends a model-selected read through the teacher MCP and returns the
       sent.push(z.string().parse(body.text))
       return Response.json({ ok: true, result: { message_id: 1 } })
     }
-    if (url.origin === 'https://model.example') {
-      modelCalls++
-      return Response.json({
-        choices: [
-          {
-            message:
-              modelCalls === 1
-                ? {
-                    role: 'assistant',
-                    content: null,
-                    tool_calls: [
-                      {
-                        id: 'read',
-                        type: 'function',
-                        function: { name: 'list_courses', arguments: '{}' },
-                      },
-                    ],
-                  }
-                : { role: 'assistant', content: 'Demo course is open.' },
-          },
-        ],
-      })
-    }
     if (url.pathname === '/api/telegram/teacher-mcp') {
       if (body.method === 'tools/list')
         return Response.json({
@@ -275,7 +230,13 @@ test('worker sends a model-selected read through the teacher MCP and returns the
     }
     throw new Error('Unexpected request')
   }
-  const worker = createWorker(env)
+  const worker = createWorker(env, async (_messages, tools) => {
+    expect(tools.map(({ name }) => name)).toEqual(['list_courses'])
+    modelCalls++
+    return modelCalls === 1
+      ? toolTurn('list_courses', {})
+      : { role: 'assistant', content: 'Demo course is open.' }
+  })
   worker.store.set('teacher:1', 'synthetic-grant')
   try {
     await worker.process({

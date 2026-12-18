@@ -28,6 +28,14 @@ Apply [migration 052](../neon/052-shared-qr-stations.sql) after 051 through priv
 
 Apply [migration 051](../neon/051-roster-photos.sql) after 050 through private Railway SSH with `psql -X --single-transaction --set ON_ERROR_STOP=1` before the web rollout. Check that `roster_photo` is nullable on both students and teachers. The migration keeps photo and QR changes independent of student edit revisions. Keep the columns and trigger function on image rollback. Selective backup version 28 preserves roster photos. Earlier backups restore without photos and cannot compare against records with saved photos. Keep backups private.
 
+### Site assistant and direct messages
+
+After 052, apply [053 chats](../neon/053-assistant-chats.sql), [054 quality](../neon/054-assistant-quality.sql), [055 models](../neon/055-assistant-model.sql) and [056 direct messages](../neon/056-direct-messaging.sql) in order on Ashbal Postgres through private Railway SSH, using `psql -X -1 -v ON_ERROR_STOP=1`. Rehearse twice on an isolated database. The web service checks these tables at startup and on health checks. Keep one web replica for pending approvals.
+
+Follow [provider controls](assistant.md#configuration-and-recovery) for each service. Configure OpenAI on both services for planning with fixed cues and temporary references only. Use `ASHBAL_AGENT_PROVIDER=none` to turn inference off on either service. Keep the existing Telegram bot, login, volume, worker secret and separate provider configuration. Both services must deploy the same verified main revision with Wait for CI. Verify health, deny anonymous assistant, chat, feedback, settings, direct and worker requests and check the [review preflight](assistant-quality.md) with `--check-live`. Do not send Telegram messages. Only enable the two-day review after both sources pass.
+
+On rollback keep all four migrations and the Telegram volume. Older images ignore the assistant and messaging tables. Pause scheduled collection during extended rollback and ensure seven-day metadata expiry continues if the web cleanup task is offline. Full infrastructure backups are private. Selective notebook transfers omit chats, direct messages, feedback, model settings and usage. Never restore private conversations into tests.
+
 ### Changing the public origin
 
 The canonical web origin is `https://youth.masjid-albouti.net` on `ashbal`. During the transition, redirect only `/` on `ashbal.up.railway.app`, `ashbal.masjid-albouti.net` and the duplicate `albouti` service's `albouti.up.railway.app` with a 301 preserving the query string. Leave API and Socket.IO paths available for old notebooks to finish syncing. Before December 20, 2026, check **My changes** on each old installation, wait for edits to sync, then sign in and reinstall from the new address. Offline edits stay on their original origin.

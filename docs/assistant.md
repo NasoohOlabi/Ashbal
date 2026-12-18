@@ -1,0 +1,86 @@
+# Ashbal assistant
+
+Sign in to an active Ashbal account to use the assistant. Open **Messages → Site assistant** on the website or sign in separately in a private Telegram chat. Use English or Arabic. The assistant requires a connection. Keep passwords, sign-in links, phone numbers and private codes out of questions.
+
+Try a question using an exact course or student name. With the synthetic course **Sync Course**, try **Attendance for Sync Course on 2026-11-18**. Students can ask **Show my attendance** or **أرني سجل حضوري**.
+
+On the site, select a suggested question to edit it before sending. Press Enter to send on desktop or Shift+Enter to start a new line. On a phone, use the arrow to send. **Jump to latest** returns to the end of a long reply. **Copy answer** copies the original text, including collapsed rows.
+
+## Saved chats on the website
+
+The site saves conversations to your Ashbal account. Reopen the assistant to continue the most recent active chat. **New chat** opens an empty conversation and leaves earlier chats in history. Unsent drafts are temporary. Telegram has its own separate, short-lived context.
+
+- Use **Chat history** to switch conversations. On phones, use the history button to open the list. Search by title or preview.
+- In **Messages**, select **Site assistant** to continue the most recent active chat. Use the history or compose icon on that row to choose an earlier chat or start a new one. The **+** button in the Messages header opens the contact picker for eligible staff.
+- In **Chat actions**, rename a chat or pin it to the top. **Archive chat** moves it to the archive. Restore it to continue.
+- **Delete chat** asks for confirmation. Deleting the conversation removes its messages and saved context. Attendance, grades and other changes already confirmed in Ashbal remain in effect.
+- If another device changed the chat, reload before continuing. Only the original review can confirm a pending change. Saved previews and workbook notices are read-only. Request a fresh report to download it again.
+
+## Rate a reply
+
+Select **Helpful answer** or **Unhelpful answer** beside a website answer. Select the same thumb again to remove your rating, or the other thumb to change it. One answer has at most one rating. Ratings are optional. Answers from before this feature, expired ratings and confirmation receipts have no rating controls.
+
+Administrators can open **Messages → Site assistant → Quality**. The seven-day website summary shows daily volume, flagged turns, helpful and unhelpful ratings, and common problems. A flag is a reason to investigate. For example, a teacher might repeat a successful question to get updated results. The dashboard counts turns and treats unrated answers separately from negative ratings.
+
+The [quality review](assistant-quality.md) checks fixed diagnostic categories and tool names. It receives no chat text, names, tool arguments, student records or approval secrets. Website feedback and diagnostics expire after seven days. Deleting a chat also removes its ratings and diagnostics. This is separate from saving your own conversation history. The shared Telegram agent emits diagnostic categories to service logs. Its messages and follow-up context stay separate from website history.
+
+## Attendance questions
+
+Ask **Who attended yesterday?** or **مين غاب مبارح؟**. Relative dates use Damascus time. If you have several courses and don’t name one, the assistant checks which had attendance on that date. It answers directly for one match, lists the matches if several qualify, and tells you if none had attendance. Closed courses count on dates with attendance. You can still name any accessible course or ask about unmarked students on a day without records.
+
+If the assistant asks which course, answer with the name or a unique course number, such as **in course 6**. The assistant uses the date and attendance filter from that conversation and reads the current records. Ask **What about 2026-11-19?** to change the date for the selected course.
+
+You can correct a date conversationally, for example **Sorry, I meant Friday** or **عفواً، قصدي الجمعة**. A weekday alone means its most recent occurrence including today. **قبل مبارح** means two days ago. You can mix languages, for example **ورجيني حضور يوم Nov 18**. Month and day without a year use the current Damascus year. Conflicting dates need clarification. These shortcuts apply to lookups. Changes still need an unambiguous date and your separate confirmation.
+
+Ask for a small inline HTML attendance report to see a formatted session on the site. Ashbal builds the table from attendance records. The assistant cannot run scripts or execute arbitrary HTML.
+
+Single-session attendance and simple requests like **List courses** use live Ashbal reads without an external model. If the provider reaches a usage limit, the assistant can still answer these requests. A service-limit notice means the provider declined the request. Rephrasing it will not restore capacity.
+
+Session attendance replies show up to eight rows at first. A full table counts the records returned in the reply. Asking for a specific status such as **Who was present?** counts every matching student in the session, even when the list is shortened. Expand the list to see the rest of the returned rows. If the reply says more records are available, open **Attendance** for the full session. An unmarked student has no recorded status.
+
+To propose a change, try **Mark Sync Student excused in Sync Course on 2026-11-18**. Check the name, course, date and mark. Confirm once or cancel. If the result is uncertain, check the actual record before requesting another change. A follow-up question or a message saying “yes” cannot approve an operation.
+
+## What the model can do
+
+Both Rust services use the same `ashbal-agent` library. The library handles language selection, tool selection and validation, bounded follow-ups, attendance planning, proposal review and outcome checks. Each service supplies a trusted Ashbal dispatcher and stores its own approval records.
+
+- The assistant can request named Ashbal functions only. The server intersects an explicit list with the current account's MCP catalog and validates the arguments. There is no shell, code interpreter, command runner, file browser, URL fetcher, general SQL interface or model-selected MCP server. The model cannot add tools, delegate or supply credentials. Server-side HTTP clients communicate with configured services. Each service enforces this capability boundary inside its own process.
+- On the website, `POST /api/assistant` accepts a question or a decision. The separate `POST /api/assistant/chats` endpoint manages saved chats. A signed HttpOnly session identifies the caller. The origin and expected account must match. The adapter dispatches through the same Rust operations as [Ashbal MCP](mcp.md). Browser cookies do not authorize the public MCP endpoint. A chat ID grants no access by itself.
+- Telegram keeps the existing [sign-in and grant checks](telegram.md). A verified phone login must be tied to a current Ashbal account. A roster match alone cannot authorize an assistant conversation. Before sign-in the bot can explain how to connect an account. It sends no questions to the model. Both channels keep authentication, invitations, access changes and password handling outside the model's tools.
+- Reads use current authorized data. Ashbal resolves temporary references and formats results locally. Treat record text and model replies as untrusted. Workbook bytes go directly to the user. Students receive only their own attendance projection.
+- A proposed write is held by the service. Only a separate confirmation bound to that conversation and identity may dispatch it. The model never receives an approval tool. The service rechecks permissions, consumes the approval once and never automatically retries an uncertain write. Attendance uses the current event identity to detect changes.
+
+## Ashbal permissions
+
+The site and Telegram assistant use the assignment-scoped catalog. Teachers can work with assigned students. Grading requires an administrator. A student can ask for their own projected attendance. An unmarked filter uses saved marks even where course rules count a missing mark as an absence. The assistant cannot create sign-in accounts or change access, personal profiles or sign-in numbers. Student changes use narrow patches for names, location or birth year. Use the regular staff screens for account-linked changes.
+
+## Configuration and recovery
+
+Configure the web and Telegram services independently using private Railway variables. Keep `TELEGRAM_LANGGRAPH_ENABLED=1` for the Telegram agent. The historical flag selects the Rust implementation.
+
+| Provider     | Configuration                                                                                                                                                                                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI       | Set `ASHBAL_AGENT_PROVIDER=openai` and `OPENAI_API_KEY` privately. The default `ASHBAL_OPENAI_MODEL` is `gpt-6-luna`. The client calls the fixed OpenAI Responses endpoint with storage disabled and only application function definitions. |
+| No inference | Set `ASHBAL_AGENT_PROVIDER=none` for built-in help and supported exact attendance and lookup requests.                                                                                                                                      |
+
+Both services use OpenAI for planning. The model editor requires the OpenAI environment selection. The server converts the question to fixed intent cues and random per-turn references. Questions, previous messages, names, actual identifiers, dates and raw tool results stay inside Ashbal. This limits interpretation of unfamiliar phrasing. Built-in routes continue to handle supported direct requests. Never put provider keys in Vite variables, prompts, URLs or browser storage.
+
+Disabling response storage does not establish Zero Data Retention. Project-level controls for children’s data have not been verified. Do not send personal data to the provider. See [API data controls](https://developers.openai.com/api/docs/guides/your-data) and [guidance for minors](https://developers.openai.com/api/docs/guides/safety-checks/under-18-api-guidance).
+
+### Choose the model and review usage
+
+Administrators can open **Assistant settings** in Settings or inside **Assistant quality**. Select the current model to open the picker. Search for **Sol**, choose **GPT-6.2 Sol**, set reasoning to **Low** and mode to **Standard**, then choose **Save settings**. The picker stays in English and reads left to right in either site language. The usage chart follows the site language.
+
+Only a saved change applies to new OpenAI turns on the website and the shared Telegram assistant. An in-progress turn keeps its original model. Resetting removes the override so each service uses its environment configuration. A stale save requires a reload. Only the server can enable an inference provider or supply a key.
+
+The picker lists supported configurations of Luna, Terra, Sol and Astra. Access, available credits and limits depend on the configured project. [Reasoning effort and mode](https://developers.openai.com/api/docs/guides/reasoning) are separate choices. Higher effort and Pro can increase cost and latency, and difficult requests may reach the assistant's time or output limits. Saving a setting does not test the key or change billing. A change of model cannot replenish an exhausted balance.
+
+Usage covers the last seven Damascus calendar dates, starting with deployment of [migration 055](../neon/055-assistant-model.sql) and the corresponding services. Each OpenAI call counts separately, so a tool-assisted turn can involve several requests. A request without provider usage figures contributes to attempts only. Reasoning tokens are already part of output tokens. Built-in answers make no OpenAI requests. The totals are best effort and can miss interrupted calls or unavailable reporting. These daily counts are independent of saved chats and contain no user or conversation identifiers. They exclude other apps using the same key. For organization-wide usage, use the [OpenAI usage dashboard](https://platform.openai.com/usage). The [organization usage API](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions/) requires separate administrative access. Keep administrative credentials out of the app.
+
+### Operation and rollback
+
+Apply migrations [053](../neon/053-assistant-chats.sql) through [056](../neon/056-direct-messaging.sql) as described in [Railway setup](railway-setup.md). The web service stores messages and limited follow-up context in PostgreSQL. History is scoped to the current account, role and permissions. A teacher must still have access to the roster covered by the chat. Each account can have up to 128 accessible chats including archived chats. Each transcript has a 1 MiB limit with space reserved for the next turn. Start a new chat when a transcript fills up. Delete a chat to free a slot when the account reaches its limit.
+
+Web approvals remain in server memory for up to two minutes and expire on restart. Keep one web replica for approval continuity. If a proposal expires or its server is replaced, review the record and ask again. To disable external inference, select `none` on both services. Keep the Telegram storage volume, assistant and direct message tables and existing authentication settings when rolling back.
+
+See the [verification map](../.agents/skills/verify-halaqa/features/assistant.md) for synthetic and deployment checks.

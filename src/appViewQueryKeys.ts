@@ -2,6 +2,8 @@ export const appViewQueryKeys = [
   'page',
   'tab',
   'view',
+  'messagePeer',
+  'messageView',
   'settingsSection',
   'settingsSearch',
   'rosterView',

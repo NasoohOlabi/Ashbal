@@ -27,6 +27,8 @@ enum Input {
     LoginPhone { phone: String },
     #[serde(rename = "attendance")]
     Attendance { token: String },
+    #[serde(rename = "assistant-access")]
+    AssistantAccess { token: String },
     #[serde(rename = "unlink")]
     Unlink { token: String },
 }
@@ -142,9 +144,10 @@ async fn login(
     ))
 }
 
-async fn attendance(
+async fn student_request(
     tx: &Transaction<'_>,
     token: &str,
+    include_attendance: bool,
 ) -> Result<Response, Box<dyn std::error::Error + Send + Sync>> {
     let prefix = token_prefix(token);
     let Some(credential) = tx.query_opt("SELECT identifier FROM neon_auth.verification WHERE starts_with(identifier, $1) AND \"expiresAt\" > now()", &[&prefix]).await? else { return Ok(unavailable()); };
@@ -182,8 +185,11 @@ async fn attendance(
     else {
         return Ok(unavailable());
     };
-    let result =
-        ledger::student_attendance(tx, student.get(0), student.get(1), student.get(2)).await?;
+    let result = if include_attendance {
+        ledger::student_attendance(tx, student.get(0), student.get(1), student.get(2)).await?
+    } else {
+        json!({"ok":true})
+    };
     Ok(reply(StatusCode::OK, result))
 }
 
@@ -224,10 +230,15 @@ pub(crate) async fn handle(
     let result = match input {
         Input::Login { phone } => login(&tx, &phone, false).await,
         Input::LoginPhone { phone } => login(&tx, &phone, true).await,
-        Input::Attendance { token } | Input::Unlink { token } if !valid_token(&token) => {
+        Input::Attendance { token }
+        | Input::AssistantAccess { token }
+        | Input::Unlink { token }
+            if !valid_token(&token) =>
+        {
             return StatusCode::BAD_REQUEST.into_response();
         }
-        Input::Attendance { token } => attendance(&tx, &token).await,
+        Input::Attendance { token } => student_request(&tx, &token, true).await,
+        Input::AssistantAccess { token } => student_request(&tx, &token, false).await,
         Input::Unlink { token } => {
             let prefix = token_prefix(&token);
             tx.execute(
@@ -309,6 +320,8 @@ mod tests {
         let call = |value| handle(&pool, request(value), Some("synthetic-secret"));
         let sign_in = |phone: &str| call(json!({"action":"login-phone", "phone":phone}));
         let attendance = |token: &str| call(json!({"action":"attendance", "token":token}));
+        let assistant_access =
+            |token: &str| call(json!({"action":"assistant-access", "token":token}));
         assert_eq!(sign_in(&phone).await.status(), StatusCode::FORBIDDEN);
 
         let legacy_token = format!("{suffix:09}{}", "R".repeat(34));
@@ -345,6 +358,10 @@ mod tests {
             attendance(&legacy_token).await.status(),
             StatusCode::FORBIDDEN
         );
+        assert_eq!(
+            assistant_access(&legacy_token).await.status(),
+            StatusCode::FORBIDDEN
+        );
         db.execute(
             "DELETE FROM teachers WHERE id = $1::text::uuid",
             &[&teacher],
@@ -365,6 +382,11 @@ mod tests {
             "a live Telegram grant must prevent identity adoption"
         );
         let token = login["token"].as_str().unwrap();
+        let response = assistant_access(token).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let result: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(result, json!({"ok":true}));
         let response = attendance(token).await;
         assert_eq!(response.status(), StatusCode::OK);
         let result: Value =
@@ -385,6 +407,10 @@ mod tests {
         .unwrap();
         assert_eq!(sign_in(&phone).await.status(), StatusCode::FORBIDDEN);
         assert_eq!(attendance(token).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            assistant_access(token).await.status(),
+            StatusCode::FORBIDDEN
+        );
         let response = sign_in(&replacement).await;
         assert_eq!(response.status(), StatusCode::OK);
         let replacement_login: Value =
@@ -399,6 +425,10 @@ mod tests {
         assert_eq!(sign_in(&replacement).await.status(), StatusCode::FORBIDDEN);
         assert_eq!(
             attendance(replacement_token).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            assistant_access(replacement_token).await.status(),
             StatusCode::FORBIDDEN
         );
         for token in [token, replacement_token, &legacy_token] {

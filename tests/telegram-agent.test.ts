@@ -1,9 +1,8 @@
 import { expect, test } from 'vitest-runner'
 import { z } from 'zod'
-import { runLabCase } from '../scripts/agent-lab'
-import { labCases, syntheticAccess } from '../scripts/agent-lab-fixtures'
+import { runLabCase } from '../scripts/agent-fixtures'
+import { labCases, syntheticAccess } from '../scripts/agent-fixture-cases'
 import { createWorker } from '../telegram/runtime'
-import { createAgentModel } from '../telegram/runtime/agent-model'
 
 for (const fixture of labCases) {
   test(`headless Ashbal agent: ${fixture.id}`, async () => {
@@ -17,48 +16,11 @@ for (const fixture of labCases) {
   })
 }
 
-test('LM Studio tool protocol uses the permitted functions and no record data', async () => {
-  const request = async (_input: string | URL | Request, init?: RequestInit) => {
-    const body: unknown = JSON.parse(String(init?.body))
-    expect(body).toMatchObject({
-      model: 'test-model',
-      tools: [{ function: { name: 'find_students' } }],
-      messages: [{ role: 'system' }, { role: 'user', content: 'Find student Demo Lina' }],
-    })
-    expect(JSON.stringify(body)).not.toContain('get_my_attendance')
-    expect(init?.signal).toBeDefined()
-    return Response.json({
-      choices: [
-        {
-          message: {
-            tool_calls: [
-              {
-                type: 'function',
-                function: {
-                  name: 'find_students',
-                  arguments: '{"query":"Demo Lina"}',
-                },
-              },
-            ],
-          },
-        },
-      ],
-    })
-  }
-  const model = createAgentModel(
-    { url: 'https://model.example/v1/chat/completions', model: 'test-model', key: 'synthetic' },
-    request,
-  )
-  expect(await model('Find student Demo Lina', 'en', ['find_students'])).toEqual({
-    tool: 'find_students',
-    args: { query: 'Demo Lina' },
-  })
-})
-
 test('private updates use a fresh phone grant and suppress a result if the grant was removed', async () => {
   const original = globalThis.fetch
   const messages: string[] = []
   const calls: string[] = []
+  const unexpectedRequests: string[] = []
   const worker = createWorker({
     TELEGRAM_BOT_TOKEN: 'test',
     ASHBAL_ORIGIN: 'https://ashbal.example',
@@ -67,6 +29,8 @@ test('private updates use a fresh phone grant and suppress a result if the grant
     TELEGRAM_STORAGE_KEY: Buffer.alloc(32).toString('base64'),
     TELEGRAM_WORKER_SECRET: 's'.repeat(32),
     TELEGRAM_LANGGRAPH_ENABLED: '1',
+    ASHBAL_AGENT_PROVIDER: 'openai',
+    OPENAI_API_KEY: 'synthetic-key',
   })
   const synthetic = syntheticAccess('student', 'normal', calls)
   if (synthetic.kind !== 'student') throw new Error('Expected a student fixture')
@@ -83,7 +47,8 @@ test('private updates use a fresh phone grant and suppress a result if the grant
       if (withdraw) worker.store.delete('student:1')
       return Response.json(await synthetic.call('get_my_attendance', {}))
     }
-    throw new Error(`Unexpected test request to ${url.origin}`)
+    unexpectedRequests.push(url.origin)
+    throw new Error('Unexpected request')
   }
   const send = (id: number, text: string) =>
     worker.process({
@@ -102,6 +67,9 @@ test('private updates use a fresh phone grant and suppress a result if the grant
     expect(messages.at(-1)).not.toContain('Demo Recitation')
     expect(messages.at(-1)).toContain('/menu')
     expect(calls).toEqual(['get_my_attendance', 'get_my_attendance'])
+    await send(4, 'Is there an astronomy club?')
+    expect(messages.at(-1)).toContain('/menu')
+    expect(unexpectedRequests).toEqual([])
   } finally {
     globalThis.fetch = original
     worker.store.close()

@@ -28,8 +28,8 @@ use url::Url;
 #[path = "worker_tests.rs"]
 mod tests;
 
-use crate::agent::Agent;
-use crate::assistant::{ActiveQuestions, HelpModel};
+use crate::agent::{Agent, AssistantAccess, SignInRequired};
+use crate::assistant::ActiveQuestions;
 use crate::screens::{Screen, direct_attendance, render};
 use crate::{
     Telegram,
@@ -120,26 +120,11 @@ pub struct Worker {
     telegram: Telegram,
     bot_username: String,
     auth: Arc<Auth>,
-    assistant: Arc<HelpModel>,
     agent: Option<Arc<Agent>>,
     active_questions: Arc<ActiveQuestions>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Language {
-    En,
-    Ar,
-}
-
-impl Language {
-    pub(crate) fn text<'a>(self, en: &'a str, ar: &'a str) -> &'a str {
-        match self {
-            Self::En => en,
-            Self::Ar => ar,
-        }
-    }
-}
+pub(crate) use ashbal_agent::Language;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Action {
@@ -190,6 +175,7 @@ struct PhonePrompt {
 
 enum AssistantAction {
     Bound(Action),
+    Question { action: Action, message: MessageId },
     Legacy { data: String, message: MessageId },
 }
 
@@ -223,7 +209,6 @@ impl Worker {
             telegram,
             bot_username: config.bot_username,
             auth: Arc::new(auth),
-            assistant: Arc::new(HelpModel::from_env()?),
             agent: config
                 .agent_enabled
                 .then(Agent::from_env)
@@ -234,12 +219,6 @@ impl Worker {
     }
 
     pub async fn run(self, listener: tokio::net::TcpListener) -> Result<()> {
-        if self.assistant.configured() {
-            let model = self.assistant.clone();
-            tokio::spawn(async move {
-                let _ = model.smoke("startup").await;
-            });
-        }
         let mut poller = Poller::new(&self.telegram, &self.auth.store);
         let http = axum::serve(listener, self.router(poller.readiness())).into_future();
         let poll = poller.run(
@@ -442,7 +421,17 @@ impl Worker {
         screen: Screen,
         message: Option<MessageId>,
     ) -> Result<()> {
-        let agent_proposal = screen.rows.iter().flatten().any(|button| {
+        self.deliver_bound(chat, screen, message, false).await
+    }
+
+    async fn deliver_bound(
+        &self,
+        chat: PrivateChat,
+        screen: Screen,
+        message: Option<MessageId>,
+        assistant: bool,
+    ) -> Result<()> {
+        let assistant = assistant || screen.rows.iter().flatten().any(|button| {
             matches!(
                 button, crate::screens::Button::Choice(_, action) if is_agent_action(&action.route)
             )
@@ -486,7 +475,7 @@ impl Worker {
                 .await?
         };
         let expires = now()? + BUTTON_TTL;
-        let generation_key = if agent_proposal {
+        let generation_key = if assistant {
             "agent-generation"
         } else {
             "generation"
@@ -494,7 +483,7 @@ impl Worker {
         let mut values = vec![(
             chat.key(generation_key),
             json!(generation),
-            if agent_proposal { expires } else { 0 },
+            if assistant { expires } else { 0 },
         )];
         for (handle, action) in pending {
             values.push((
@@ -523,7 +512,7 @@ impl Worker {
         let prompt_key = chat.key("prompt");
         let remove = [prompt_key.as_str()];
         self.auth.store.replace(
-            if agent_proposal { &[] } else { &remove },
+            if assistant { &[] } else { &remove },
             &values
                 .iter()
                 .map(|(key, value, ttl)| (key.as_str(), value, *ttl))
@@ -589,9 +578,15 @@ impl Worker {
                         .await;
                 };
                 if agent_action {
-                    return self
-                        .assistant_callback(chat, AssistantAction::Bound(choice.action))
-                        .await;
+                    let action = if choice.action.route == "agent_question" {
+                        AssistantAction::Question {
+                            action: choice.action,
+                            message: message.id(),
+                        }
+                    } else {
+                        AssistantAction::Bound(choice.action)
+                    };
+                    return self.assistant_callback(chat, action).await;
                 }
                 self.invalidate_assistant(chat)?;
                 self.auth
@@ -788,10 +783,7 @@ impl Worker {
                         "جرّب «أرني سجل حضوري». اكتب سؤالك مباشرة وتجنّب المعلومات الشخصية.",
                     )
                 } else {
-                    lang.text(
-                        "Type a question directly for help. Administrators may review assistant questions and replies for three days; leave out personal information.",
-                        "اكتب سؤالك مباشرة للمساعدة. يمكن لمسؤولي الدورة مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك.",
-                    )
+                    lang.text("Open /menu to choose a task.", "افتح /menu واختر المهمة.")
                 };
                 self.say(chat, format!("{commands} {help}")).await
             }
@@ -815,18 +807,15 @@ impl Worker {
                 }
                 if message.forward_origin().is_none()
                     && self.auth.linked(&chat_name)?
-                    && self.auth.store.get(&chat.key("agent-pending"))?.is_none()
                     && !self.auth.pending(&chat_name)?
                     && !self.auth.exchanging(&chat_name)?
+                    && let Ok(Some(access)) = self.auth.current_access(&chat_name)
+                    && Agent::allows_attendance_shortcut(&self.auth, &chat_name, &access, text)?
+                    && let Ok(Some(screen)) =
+                        direct_attendance(&self.auth, &access, &chat_name, lang, text).await
                 {
-                    if let Ok(Some(access)) = self.auth.current_access(&chat_name) {
-                        if let Ok(Some(screen)) =
-                            direct_attendance(&self.auth, &access, &chat_name, lang, text).await
-                        {
-                            self.invalidate_assistant(chat)?;
-                            return self.deliver(chat, screen, None).await;
-                        }
-                    }
+                    self.invalidate_assistant(chat)?;
+                    return self.deliver(chat, screen, None).await;
                 }
                 self.ask(chat, lang, &message, text).await
             }
@@ -843,7 +832,7 @@ impl Worker {
         if message.forward_origin().is_some()
             || text.is_empty()
             || text.encode_utf16().count() > 1000
-            || crate::assistant::sensitive(text)
+            || ashbal_agent::has_private_input(text)
         {
             return self
                 .say(
@@ -855,6 +844,14 @@ impl Worker {
                 )
                 .await;
         }
+        let Some(agent) = self.agent.clone() else {
+            return self
+                .say(
+                    chat,
+                    lang.text("Open /menu to choose a task.", "افتح /menu واختر المهمة."),
+                )
+                .await;
+        };
         if self.auth.pending(&chat.name())? || self.auth.exchanging(&chat.name())? {
             return self
                 .say(
@@ -887,19 +884,31 @@ impl Worker {
         let question = text.to_owned();
         tokio::spawn(async move {
             let _active = active;
-            if let Some(agent) = &worker.agent {
-                let screen = agent
-                    .respond(&worker.auth, &chat.name(), &question, lang, &epoch)
-                    .await;
-                if worker.auth.get::<String>(&key).ok().flatten().as_deref() != Some(epoch.as_str())
-                {
-                    return;
-                }
-                if let Ok(screen) = screen {
+            let chat_name = chat.name();
+            let screen = async {
+                let verified = AssistantAccess::verify(&worker.auth, &chat_name).await?;
+                agent
+                    .respond(&worker.auth, &chat_name, &question, lang, &epoch, verified)
+                    .await
+            }
+            .await;
+            if worker.auth.get::<String>(&key).ok().flatten().as_deref() != Some(epoch.as_str()) {
+                return;
+            }
+            match screen {
+                Ok(screen) => {
                     if worker.deliver(chat, screen, None).await.is_err() {
                         let _ = worker.invalidate_assistant(chat);
                     }
-                } else {
+                }
+                Err(error) if error.is::<SignInRequired>() => {
+                    let _ = worker.invalidate_assistant(chat);
+                    let _ = worker.say(chat, lang.text(
+                        "Sign in to Ashbal to use the assistant. Use /linkaccount or /sharephone. To replace a linked account, use /unlink first.",
+                        "سجّل الدخول إلى أشبال لاستخدام المساعد. استخدم /linkaccount أو /sharephone. لتغيير الحساب المرتبط، استخدم /unlink أولاً.",
+                    )).await;
+                }
+                Err(_) => {
                     let _ = worker
                         .say(
                             chat,
@@ -910,22 +919,6 @@ impl Worker {
                         )
                         .await;
                 }
-                return;
-            }
-            if let Ok(turn) = worker.assistant.request(&question, lang, "telegram").await {
-                if worker.auth.get::<String>(&key).ok().flatten().as_deref() != Some(epoch.as_str())
-                {
-                    return;
-                }
-                let reply = turn.answer.as_deref().unwrap_or_else(|| {
-                    lang.text(
-                        "The assistant is unavailable. Try later or ask your teacher.",
-                        "المساعد غير متاح حالياً. حاول لاحقاً أو اسأل معلّمك.",
-                    )
-                });
-                let sent = worker.say(chat, reply).await.is_ok();
-                turn.delivered(&worker.auth, &chat.name(), &question, reply, sent)
-                    .await;
             }
         });
         Ok(())
@@ -961,6 +954,50 @@ impl Worker {
             let _active = active;
             let chat_name = chat.name();
             let result = match action {
+                AssistantAction::Question { action, message } => {
+                    let epoch_key = chat.key("assistant-epoch");
+                    let Ok(Some(epoch)) = worker.auth.get::<String>(&epoch_key) else {
+                        return;
+                    };
+                    let result = agent
+                        .answer_question(&worker.auth, &chat_name, &action, lang, &epoch)
+                        .await;
+                    if worker
+                        .auth
+                        .get::<String>(&epoch_key)
+                        .ok()
+                        .flatten()
+                        .as_deref()
+                        != Some(epoch.as_str())
+                    {
+                        return;
+                    }
+                    match result {
+                        Ok(screen) => {
+                            if worker
+                                .deliver_bound(chat, screen, Some(message), true)
+                                .await
+                                .is_err()
+                            {
+                                let _ = worker.invalidate_assistant(chat);
+                            }
+                        }
+                        Err(error) if error.is::<SignInRequired>() => {
+                            let _ = worker.invalidate_assistant(chat);
+                            let _ = worker.say(chat, lang.text(
+                                "Sign in to Ashbal again to check attendance. Use /linkaccount or /sharephone.",
+                                "سجّل الدخول إلى أشبال مجدداً للتحقّق من الحضور. استخدم /linkaccount أو /sharephone.",
+                            )).await;
+                        }
+                        Err(_) => {
+                            let _ = worker.say(chat, lang.text(
+                                "Could not check attendance. Type your question to try again.",
+                                "تعذّر التحقّق من الحضور. اكتب سؤالك للمحاولة مجدداً.",
+                            )).await;
+                        }
+                    }
+                    return;
+                }
                 AssistantAction::Bound(action) if action.route == "agent_confirm" => {
                     agent.confirm(&worker.auth, &chat_name, &action, lang).await
                 }
@@ -1134,7 +1171,7 @@ impl Worker {
 }
 
 fn is_agent_action(route: &str) -> bool {
-    matches!(route, "agent_confirm" | "agent_cancel")
+    matches!(route, "agent_confirm" | "agent_cancel" | "agent_question")
 }
 
 pub(crate) fn normalize_digits(text: &str) -> String {

@@ -20,6 +20,12 @@ The frontend CSP permits three exact SHA-256 style hashes for dnd kit 0.5.3's fe
 
 Roster photos are separate from personal account photos. The browser requests them from a session-bound, non-cacheable endpoint. Staff can read photos of nondeleted students. Only administrators can read deleted student photos or teacher directory photos and update roster photos. Photos use the same size and signature checks as account photos. Notebook snapshots, public pages, the student portal and offline storage omit them. Treat database backups and selective exports as private.
 
+## Private messages and the assistant
+
+The [Site assistant](docs/assistant.md) stores account-bound chats in PostgreSQL. History requires a signed session, matching expected identity, origin, role and compatible assignments. A restored preview carries no approval authority. Pending web approvals expire after two minutes or a restart. Assistant tools cannot change account access, credentials or sign-in numbers. Direct messages use separate tables and handlers. Students can reply only in authorized existing conversations. Do not copy conversations into browser storage, logs, tests or reports.
+
+Provider credentials stay on the corresponding service. An OpenAI request disables response storage, but provider abuse monitoring can retain content. Keep student data, raw questions, history and tool payloads out of provider requests. Only fixed cues, static definitions and opaque per-turn references may cross this boundary. Do not infer project-level protections for minors from an API key. Treat prompts, selected records and tool output as private. The [quality collector](docs/assistant-quality.md) accepts fixed metadata from a seven-day view and filtered worker events. It has no reason to read a transcript.
+
 ## MCP access
 
 MCP uses audience-bound OAuth tokens stored as hashes by the Better Auth provider. The resource checks the token, originating session and current application permissions before presenting tools or handling them. Browser API credentials stay in the site session. Client ID metadata uses a DNS-pinned public HTTPS connection and OAuth authorization parameters are signed during browser sign-in and consent. Store client credentials and tokens privately. See [MCP setup and permissions](docs/mcp.md).

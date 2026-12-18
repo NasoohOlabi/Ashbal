@@ -118,7 +118,7 @@ pub(crate) async fn notebook_with_base(
         (_, _, events_sql),
         (_, _, enrollments_sql),
         (_, _, courses_sql),
-    ] = snapshot_queries(grant, true, false);
+    ] = snapshot_queries(grant, true, SnapshotMode::Streaming);
     let students_json = collect_json_items(tx, &students_sql, params, Shape::Student).await?;
     let enrollments_json =
         collect_json_items(tx, &enrollments_sql, params, Shape::Enrollment).await?;
@@ -266,6 +266,15 @@ pub(crate) async fn snapshot(
     grant: &Grant,
     include_inactive: bool,
 ) -> Result<Value, Error> {
+    snapshot_with_locks(tx, grant, include_inactive, true).await
+}
+
+pub(crate) async fn snapshot_with_locks(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    include_inactive: bool,
+    lock: bool,
+) -> Result<Value, Error> {
     let mut snapshot = json!({"teacher":grant.view()});
     let teacher_id = grant.id();
     let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = if grant.all_students() {
@@ -273,7 +282,12 @@ pub(crate) async fn snapshot(
     } else {
         &[&teacher_id]
     };
-    for (name, shape, sql) in snapshot_queries(grant, include_inactive, true) {
+    let mode = if lock {
+        SnapshotMode::Locked
+    } else {
+        SnapshotMode::Repeatable
+    };
+    for (name, shape, sql) in snapshot_queries(grant, include_inactive, mode) {
         let mut values = Vec::new();
         read_rows(tx, &sql, params, |row| {
             values.push(read_value(row, shape)?);
@@ -573,18 +587,26 @@ fn course_projection(columns: &str, flag: &str) -> String {
     )
 }
 
+enum SnapshotMode {
+    Streaming,
+    Locked,
+    Repeatable,
+}
+
 fn snapshot_queries(
     grant: &Grant,
     include_inactive: bool,
-    lock: bool,
+    mode: SnapshotMode,
 ) -> [(&'static str, Shape, String); 4] {
+    let lock = matches!(mode, SnapshotMode::Locked);
+    let streaming = matches!(mode, SnapshotMode::Streaming);
     let admin = grant.is_admin();
     let scope = if grant.all_students() {
         if include_inactive { "true" } else { "s.active" }
     } else {
         "s.teacher_id = $1::text::uuid AND s.active"
     };
-    let (name_fields, name_join) = student_name_projection(grant.all_students() && !lock);
+    let (name_fields, name_join) = student_name_projection(grant.all_students() && streaming);
     let father_name_field = if grant.has_browser_scope() {
         " || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name))"
     } else {
@@ -600,10 +622,10 @@ fn snapshot_queries(
         if lock { " FOR SHARE" } else { "" }
     );
     // The full response serializes the packed event directly from its ledger columns.
-    let payload = if lock {
-        "wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload"
-    } else {
+    let payload = if streaming {
         PACKED_LEDGER_PAYLOAD
+    } else {
+        "wartaq_event_payload(e.payload, e.payload_packed, e.student_id, e.enrollment_id) AS payload"
     };
     let events = format!(
         "SELECT e.id::text AS id, e.actor::text AS actor, to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS client_time, to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS received_at, {payload} FROM events e JOIN students s ON s.id=e.student_id WHERE {scope} AND {VISIBLE_LEDGER_EVENT} ORDER BY e.sequence"

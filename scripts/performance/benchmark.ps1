@@ -127,7 +127,7 @@ try {
                 $null = Stage 'e2e' { Harness 'set +e; bun run verify:ui --trace=off; result=$?; mkdir -p .artifacts/benchmark-e2e; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-e2e/ 2>/dev/null; exit $result' }
                 $null = Stage 'rust-parity' { Harness 'bun run test tests/rust-backend-parity.test.ts tests/sync-transport.test.ts' 'sync' }
                 $null = Stage 'rust-endpoints' { Harness 'bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts' 'web' }
-                $null = Stage 'agent-fixtures' { Harness 'bun run agent:lab --json' }
+                $null = Stage 'agent-fixtures' { Harness 'bun run --no-env-file scripts/agent-fixtures.ts --json' }
                 $pythonBuilt = Stage 'python-image' { Docker-Check build -f (Join-Path $snapshot 'scripts/performance/benchmark-python.Dockerfile') -t $pythonHarness $snapshot }
                 if ($pythonBuilt) { $null = Stage 'python-fixtures' { Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" $pythonHarness sh -ec 'ruff check . && ruff format --check . && python -m unittest discover -s tests -p ''test_*.py''' } }
                 $rustBuilt = Stage 'rust-image' { Docker-Check build -f (Join-Path $snapshot 'scripts/performance/benchmark-rust.Dockerfile') -t $rustHarness $snapshot }

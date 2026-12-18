@@ -1,0 +1,153 @@
+.messages-main {
+  --messages-muted: var(--dark-muted, #66694f);
+  --messages-border: var(--dark-border, #dedbc7);
+  --messages-soft: var(--dark-raised, #f3f0e2);
+  --messages-own: var(--dark-active, #e8ebd9);
+}
+
+.messages-main > .inbox-assistant,
+.messages-main > .messages-list,
+.direct-chat {
+  max-inline-size: 58rem;
+}
+
+.messages-main > .messages-list {
+  margin-block-start: 0.75rem;
+}
+
+.messages-list.panel {
+  padding: 0.25rem 0.5rem;
+}
+
+.messages-list li + li {
+  border-block-start: 1px solid var(--messages-border);
+}
+
+.messages-list a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65rem;
+  min-block-size: 48px;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.messages-list a:hover {
+  background: var(--messages-soft);
+}
+
+.messages-list bdi {
+  overflow-wrap: anywhere;
+}
+
+.messages-list span,
+.direct-chat-message-meta time {
+  color: var(--messages-muted);
+  font-size: 0.8rem;
+}
+
+.messages-search {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  inline-size: min(100%, 28rem);
+}
+
+.messages-search input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 44px;
+}
+
+.messages-load-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.direct-chat {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.direct-chat > .workspace-page-header {
+  margin-block-end: 0;
+}
+
+.direct-chat-log {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.5rem;
+  min-block-size: 9rem;
+  max-block-size: min(60dvh, 38rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+
+.direct-chat-empty {
+  display: grid;
+  align-self: center;
+  justify-items: center;
+  gap: 0.5rem;
+  margin-block: auto;
+  color: var(--messages-muted);
+}
+
+.direct-chat-message {
+  inline-size: fit-content;
+  max-inline-size: min(90%, 32rem);
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.65rem;
+  background: var(--messages-soft);
+  overflow-wrap: anywhere;
+}
+
+.direct-chat-message[data-mine='true'] {
+  align-self: end;
+  background: var(--messages-own);
+}
+
+.direct-chat-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.direct-chat-message p {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}
+
+.direct-chat-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.direct-chat-compose textarea {
+  display: block;
+  min-block-size: 44px;
+  max-block-size: 7rem;
+  field-sizing: content;
+  resize: vertical;
+}
+
+.direct-chat-compose p {
+  grid-column: 1 / -1;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .direct-chat-log {
+    min-block-size: 6rem;
+    max-block-size: max(6rem, calc(100dvh - 11.5rem));
+  }
+}

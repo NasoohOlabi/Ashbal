@@ -112,7 +112,7 @@ async fn a_pending_mark_blocks_its_correction_and_allows_an_unrelated_qr_scan() 
         .unwrap();
     first
         .execute(
-            "INSERT INTO courses (id, name, requires_enrollment) VALUES ($1::text::uuid,$1,false)",
+            "INSERT INTO courses (id, name, requires_enrollment) VALUES ($1::text::uuid,'Attendance lock test',false)",
             &[course],
         )
         .await

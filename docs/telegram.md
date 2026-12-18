@@ -42,20 +42,11 @@ Type a question directly in the private bot chat, such as **How do I take attend
 
 When you ask the assistant to make a change in a question, it shows what it will save with **Confirm** and **Cancel**. Review the target, date and values before tapping. If the outcome is uncertain, check the record in `/menu` before trying again. Account security changes and private invitation messages use the existing menus and browser steps. Use `/cancel` to clear the current request or `/menu` to open the notebook.
 
-The agent sends questions and selected record details to the Ashbal operator's local LM Studio host. It keeps short-lived context encrypted, and uses the current account's permissions each time it reads or writes a record. Leave passwords, link codes and phone numbers out of questions. Existing sign-in, menus and written help remain available during an inference outage. See the [production agent specification](telegram-agent.md) for tool access and testing details.
+When the assistant offers a choice, tap a button under the question or reply in text. Selecting a detail continues the conversation. Only the separate Confirm action can authorize a write. The worker keeps short-lived context encrypted and checks the current account’s permissions for each operation. OpenAI sees the [restricted planning inputs](assistant.md#configuration-and-recovery). Keep passwords, link codes and phone numbers out of questions. Sign-in, menus and built-in help remain available during an outage.
 
-## Headless assistant lab
+## Synthetic assistant checks
 
-The offline lab exercises the original deterministic routes and fallbacks against made-up Ashbal records. It needs no Telegram account, bot token or database. Run the bilingual examples, ask a new question, or test tool selection against LM Studio on this computer.
-
-```powershell
-npm run agent:lab
-npm run agent:lab -- --role student 'Show my attendance'
-npm run agent:lab -- --role staff --ar 'اعرض الدورات'
-npm run agent:lab -- --live
-```
-
-The suite checks the answer, the tools called and the intended fallback. `--json` shows the synthetic question, reply and calls for each example. `--live` uses the model at `127.0.0.1:8081` for the marked cases and reports those results separately. It defaults to `prism-ml/bonsai-27b`. Pass `--model MODEL_ID` to try another model loaded in the local server. Use synthetic names and records when testing.
+Run `bun run --no-env-file scripts/agent-fixtures.ts --json` to exercise the legacy offline fixtures. These use synthetic records without a live provider, Telegram account or database.
 
 | Ask                                                 | What happens                                                     |
 | --------------------------------------------------- | ---------------------------------------------------------------- |
@@ -71,16 +62,7 @@ The native worker tests cover multi-step reads, fresh follow-ups, exact confirma
 cargo test --locked --manifest-path rust-telegram/Cargo.toml
 ```
 
-To compare inference and database writes against the previous TypeScript implementation, start Docker and local LM Studio, then run:
-
-```powershell
-powershell -NoProfile -File scripts/verify-telegram-agent-headless.ps1
-powershell -NoProfile -File scripts/verify-telegram-agent-headless.ps1 -Question 'Who was absent from Demo Recitation on 2026-11-21?'
-```
-
-The comparison uses disposable synthetic data and captures replies to Telegram-shaped updates. It needs no Telegram account, bot token or production database access.
-
-Set `TELEGRAM_LANGGRAPH_ENABLED=1` to turn on the production graph. Browser-linked users with an expired token can open `/menu` to refresh it. Set the flag to `0` to return to the original help-only assistant. In that mode, Ashbal Administrators can review retained help exchanges for three days.
+Set `TELEGRAM_LANGGRAPH_ENABLED=1` to turn on the production graph. Browser-linked users with an expired token can open `/menu` to refresh it. Set the flag to `0` to return to the original help-only assistant. Existing administrators retain access to prior help exchanges until expiry.
 
 ## Editing a conversation
 
@@ -154,24 +136,14 @@ For Mini App sign-in, set `TELEGRAM_MINI_APP_BOT_ID` to the public numeric bot I
 
 The worker saves the next polling offset before handling each update. It also advances the offset past rejected or unsupported updates with a usable ID. Updates below the saved offset are skipped before validation or notification. If an offset write fails, the worker stops the batch and retries from the last saved offset.
 
-After an interruption or uncertain write, reopen the record to check its state. Buttons expire after fifteen minutes and are tied to their user, private chat and message. The bot edits the open message as you navigate. `/unlink` clears local access and requests provider revocation.
+After an interruption or uncertain write, reopen the record to check its state. Menu buttons expire after fifteen minutes and are tied to their user, private chat and message. Assistant clarification choices last five minutes and write approvals last two minutes. The bot edits the open message as you navigate. `/unlink` clears local access and requests provider revocation.
 
 To restore the Telegram command menu and both public descriptions, run `node --import tsx scripts/configure-telegram.ts` with the bot token in the private environment. Use a separate bot identity for local long polling. Run `npm run verify:release` and build the worker with `docker build -f telegram/Dockerfile .`. A migrated disposable `TEST_RAILWAY_DATABASE_URL` enables the actual OAuth, role-switching and roster-write test.
 
 ### Assistant setup and diagnostics
 
-Configure `LM_STUDIO_BASE_URL` with the inference tunnel's HTTPS URL ending in `/v1`, `LM_STUDIO_MODEL` with `prism-ml/bonsai-27b`, and `LM_STUDIO_API_KEY` with the proxy bearer token. Set them on `ashbal-telegram` in `production`. Pass the token through Railway's private variable input. The Windows host must be online with LM Studio and the tunnel running. Removing the three variables disables inference.
+Set `ASHBAL_AGENT_PROVIDER=openai` and the private `OPENAI_API_KEY` on the existing worker. See [model selection and recovery](assistant.md#configuration-and-recovery). Set the provider to `none` to stop external inference. Keep website and Telegram credentials separate.
 
-Administrators open **Settings → Telegram** on the website to browse recent conversations. Select a conversation to read its questions, replies and delivery status. The worker groups exchanges under an opaque identifier that it derives from the private chat. It stores the assistant exchange with backend trace metadata and masks recognizable contact details, URLs and credential values. Commands, forwarded messages, contact sharing, sign-in replies and notebook prompt replies are excluded. Exchange capture is best effort and the Telegram reply is sent first. The web service hides exchanges after three days and removes expired rows hourly. Selective notebook transfers omit them. Full infrastructure backups follow the provider's retention lifecycle.
+Settings → Telegram keeps the existing administrator view of legacy exchanges for their original three-day retention period. The shared agent uses encrypted short-lived worker context. Its conversations are separate from website chat history. An administrator can see aggregate token usage for each channel in Assistant settings.
 
-The worker records inference and delivery metadata in [Railway deployment logs](https://docs.railway.com/observability/logs). Use a trace value from the logs or an authorized backend diagnostic response to correlate events.
-
-```powershell
-railway logs --service ashbal-telegram --environment production --since 24h --filter '@trace:REFERENCE'
-```
-
-Read the inference outcome and delivery outcome together. The events record the prompt version, configured model, timing, provider status and token usage when available. A transcript write failure is logged under the same trace. Railway logs contain metadata only. To reproduce an issue, use a synthetic question that describes the same workflow.
-
-When inference is configured, the worker logs a synthetic probe at startup. Telegram polling health is available independently at `/health`. To run the same probe on a local candidate, start `ashbal-telegram --assistant-smoke` with the local inference configuration. The probe makes no Telegram calls and exits with a failure status if it cannot get a usable answer.
-
-To roll back a bot release, redeploy the previous successful worker image or take only the bot service offline. Keep its volume. Changes users already saved through Ashbal follow the website's normal correction and management workflows.
+The worker emits fixed categories under `ashbal_assistant_quality`. The [review collector](assistant-quality.md) checks those events without accessing conversation text. Test poller health at `/health` and check OpenAI independently using synthetic requests. Service health alone cannot prove inference or delivery.

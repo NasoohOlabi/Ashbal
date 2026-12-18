@@ -38,6 +38,33 @@ pub(crate) async fn peer_session_dates(
     Ok(dates)
 }
 
+/// Dates established outside an assigned roster, with no peer identifiers or marks.
+pub(crate) async fn outside_roster_course_dates(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+) -> Result<BTreeMap<String, Vec<String>>, tokio_postgres::Error> {
+    let ctes = effective_attendance_ctes(
+        "SELECT DISTINCT ce.course_id AS id FROM course_enrollments ce
+         JOIN students s ON s.id=ce.student_id
+         WHERE s.teacher_id=$1::text::uuid AND s.active AND s.deleted_at IS NULL AND ce.active",
+        "(s.teacher_id IS DISTINCT FROM $1::text::uuid OR NOT s.active)",
+    );
+    let sql = format!(
+        "{ctes} SELECT DISTINCT ce.course_id::text, latest.day
+         FROM latest JOIN course_enrollments ce ON ce.id=latest.enrollment_id
+         WHERE latest.status IN ('present','absent','excused','early','late')
+         ORDER BY 1, 2"
+    );
+    let mut dates: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for row in tx.query(&sql, &[&grant.id()]).await? {
+        let day: Option<String> = row.try_get(1)?;
+        if let Some(day) = day.filter(|value| date(value)) {
+            dates.entry(row.try_get(0)?).or_default().push(day);
+        }
+    }
+    Ok(dates)
+}
+
 /// Complete visible ledger for one student; roster and assignments come from the snapshot.
 pub(crate) async fn events(
     tx: &Transaction<'_>,

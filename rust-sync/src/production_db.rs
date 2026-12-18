@@ -70,6 +70,37 @@ pub(crate) async fn health(pool: &Pool) -> Response {
             &[],
         )
         .await?;
+        db.query(
+            "SELECT staff_subject, peer_subject, peer_is_student, author_subject, sequence, sender_name, body
+             FROM public.direct_messages LIMIT 0",
+            &[],
+        )
+        .await?;
+        db.query(
+            "SELECT owner_account_id, access_fingerprint, teacher_scope, revision, turn_serial, messages, context
+             FROM public.assistant_chats LIMIT 0",
+            &[],
+        )
+        .await?;
+        db.query(
+            "SELECT feedback_id, chat_id, observed_at, tools, features, rating
+             FROM public.assistant_quality_events LIMIT 0",
+            &[],
+        )
+        .await?;
+        db.query(
+            "SELECT session_number, turn_number FROM public.assistant_quality_review LIMIT 0",
+            &[],
+        )
+        .await?;
+        db.query(
+            "SELECT settings.revision, settings.model, settings.effort, settings.mode,
+                    usage.date, usage.channel, usage.requests, usage.metered_requests,
+                    usage.input_tokens, usage.output_tokens, usage.reasoning_tokens
+             FROM public.assistant_model_settings settings, public.assistant_model_usage usage LIMIT 0",
+            &[],
+        )
+        .await?;
         db.commit().await?;
         Ok(sync == 6 && versions == 3 && roster_accounts)
     }

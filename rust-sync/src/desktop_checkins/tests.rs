@@ -316,7 +316,7 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     db.execute("INSERT INTO app_accounts (auth_user_id, role, teacher_id) VALUES ($1,'teacher',$1::text::uuid)", &[user]).await.unwrap();
     db.execute("INSERT INTO students (id, name, teacher_id) VALUES ($1::text::uuid, $1, $3::text::uuid),($2::text::uuid,$2,NULL)", &[student, unassigned, user]).await.unwrap();
     db.execute(
-        "INSERT INTO courses (id, name, requires_enrollment) VALUES ($1::text::uuid,$1,false)",
+        "INSERT INTO courses (id, name, requires_enrollment) VALUES ($1::text::uuid,'Desktop check-in course',false)",
         &[course],
     )
     .await
@@ -725,7 +725,7 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     );
 
     db.execute(
-        "INSERT INTO courses (id,name,requires_enrollment) VALUES ($1::text::uuid,$1,true)",
+        "INSERT INTO courses (id,name,requires_enrollment) VALUES ($1::text::uuid,'Hidden desktop course',true)",
         &[hidden_course],
     )
     .await

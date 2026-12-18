@@ -4,6 +4,7 @@ import { createProductionAgent, agentContextSchema } from '../telegram/runtime/a
 import { hasPrivateAgentInput } from '../telegram/runtime/agent-input'
 import type { AgentTool } from '../telegram/runtime/agent-tools'
 import type { ProductionMessage, ProductionModel } from '../telegram/runtime/agent-inference'
+import { toolTurn as callMessage } from './telegram-agent-model-fixture'
 
 const courseId = 'b9fb79f4-2de2-4f72-a2d6-0ec9de6b8c39'
 const studentId = '6a4970ac-f751-4928-b6a1-384166982217'
@@ -38,14 +39,6 @@ const tools: AgentTool[] = [
     },
   },
 ]
-const callMessage = (name: string, args: object) => ({
-  role: 'assistant',
-  content: null,
-  tool_calls: [
-    { id: `call-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } },
-  ],
-})
-
 describe('production agent', () => {
   test('uses multiple discovered tools, minimizes data, and carries follow-up context', async () => {
     const calls: string[] = []

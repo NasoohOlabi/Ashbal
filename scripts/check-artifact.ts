@@ -21,12 +21,15 @@ for (const file of files) {
     process.env.DATABASE_URL_UNPOOLED,
     process.env.NEON_API_KEY,
     process.env.BETTER_AUTH_SECRET,
+    process.env.OPENAI_API_KEY,
     process.env.MIGRATION_TARGET_DATABASE_URL,
   ])
     if (secret && text.includes(secret)) throw new Error(`Server credential found in ${file}`)
   if (/postgres(?:ql)?:\/\/[^\s"']+:[^\s"']+@/.test(text))
     throw new Error(`Database credential found in ${file}`)
   if (/sheetdb\.io/i.test(text)) throw new Error(`Retired provider endpoint found in ${file}`)
+  if (/OPENAI_API_KEY|api\.openai\.com\/v1\/responses/.test(text))
+    throw new Error(`Server-only assistant configuration found in ${file}`)
   if (
     /manager\.json|Management credentials loaded|globalCredentialsSchema|SHEETDB_GLOBAL|sourceMappingURL=/.test(
       text,

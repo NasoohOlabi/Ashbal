@@ -1,15 +1,13 @@
 use std::collections::BTreeMap;
 
 use chrono::{SecondsFormat, Utc};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{
-    auth::{Result, random},
-    mcp::Tool,
-};
+use crate::{Result, Tool};
 
-use super::{Language, bounded, has_private_input, matches, schema};
+use super::{Language, MAX_LABELS, bounded, has_private_input, matches, schema};
 
 pub(super) type Labels = BTreeMap<String, String>;
 
@@ -26,13 +24,9 @@ pub(super) enum Name {
     GetCourseWorkflow,
     GetNotebookHistory,
     ExportCourseReport,
-    UpdateProfile,
-    UpdateStudent,
     SyncAttendance,
     SyncStudent,
     AppendEvents,
-    SaveStudent,
-    CreateStudentInCourse,
     SaveCourse,
     SetCourseStatus,
     SetCourseThresholds,
@@ -55,13 +49,9 @@ impl Name {
             Self::GetCourseWorkflow => "get_course_workflow",
             Self::GetNotebookHistory => "get_notebook_history",
             Self::ExportCourseReport => "export_course_report",
-            Self::UpdateProfile => "update_profile",
-            Self::UpdateStudent => "update_student",
             Self::SyncAttendance => "sync_attendance",
             Self::SyncStudent => "sync_student",
             Self::AppendEvents => "append_events",
-            Self::SaveStudent => "save_student",
-            Self::CreateStudentInCourse => "create_student_in_course",
             Self::SaveCourse => "save_course",
             Self::SetCourseStatus => "set_course_status",
             Self::SetCourseThresholds => "set_course_thresholds",
@@ -84,13 +74,9 @@ impl Name {
             | Self::GetCourseWorkflow
             | Self::GetNotebookHistory
             | Self::ExportCourseReport => false,
-            Self::UpdateProfile
-            | Self::UpdateStudent
-            | Self::SyncAttendance
+            Self::SyncAttendance
             | Self::SyncStudent
             | Self::AppendEvents
-            | Self::SaveStudent
-            | Self::CreateStudentInCourse
             | Self::SaveCourse
             | Self::SetCourseStatus
             | Self::SetCourseThresholds
@@ -103,15 +89,9 @@ impl Name {
 
     fn title(self, lang: Language) -> &'static str {
         match self {
-            Self::UpdateProfile => lang.text("Update profile", "تعديل الملف الشخصي"),
-            Self::UpdateStudent => lang.text("Update student", "تعديل الطالب"),
             Self::SyncAttendance => lang.text("Save attendance", "حفظ الحضور"),
             Self::SyncStudent => lang.text("Save student change", "حفظ تعديل الطالب"),
             Self::AppendEvents => lang.text("Save notebook entry", "حفظ سجل المتابعة"),
-            Self::SaveStudent => lang.text("Save student", "حفظ الطالب"),
-            Self::CreateStudentInCourse => {
-                lang.text("Create student and enrollment", "إضافة طالب وتسجيله")
-            }
             Self::SaveCourse => lang.text("Save course", "حفظ الدورة"),
             Self::SetCourseStatus => lang.text("Change course status", "تغيير حالة الدورة"),
             Self::SetCourseThresholds => lang.text("Change course thresholds", "تغيير حدود الدورة"),
@@ -139,11 +119,13 @@ fn field(key: &str, lang: Language) -> &str {
         "courseName" => lang.text("Course", "الدورة"),
         "teacherName" => lang.text("Teacher", "المعلم"),
         "level" => lang.text("Level", "المستوى"),
-        "group" => lang.text("Level", "المستوى"),
+        "group" => lang.text("Group", "الحلقة"),
         "active" => lang.text("Active", "نشط"),
         "open" => lang.text("Open", "مفتوحة"),
         "date" => lang.text("Date", "التاريخ"),
         "status" => lang.text("Status", "الحالة"),
+        "savedStatus" => lang.text("Saved status", "الحالة المسجّلة"),
+        "effectiveStatus" => lang.text("Attendance status", "حالة الحضور"),
         "present" => lang.text("Present", "حاضر"),
         "absent" => lang.text("Absent", "غائب"),
         "excused" => lang.text("Excused", "معذور"),
@@ -191,7 +173,10 @@ const MODEL_FIELDS: &[&str] = &[
     "level",
     "active",
     "open",
+    "recordedOnDate",
     "status",
+    "savedStatus",
+    "effectiveStatus",
     "date",
     "kind",
     "role",
@@ -251,6 +236,8 @@ const MODEL_FIELDS: &[&str] = &[
     "columns",
 ];
 
+const STUDENT_PROFILE_FIELDS: &[&str] = &["firstName", "lastName", "location", "birthYear"];
+
 pub(super) struct Allowed {
     pub(super) name: Name,
     pub(super) description: String,
@@ -268,14 +255,6 @@ impl Allowed {
             description: bounded(&tool.description, 500),
             schema: tool.input_schema,
         })
-    }
-
-    pub(super) fn student() -> Self {
-        Self {
-            name: Name::GetMyAttendance,
-            description: "View your own attendance".into(),
-            schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
-        }
     }
 
     pub(super) fn validate(&self, args: &Value) -> Result<()> {
@@ -296,15 +275,8 @@ impl Allowed {
                         && record["event"].get("editTime").is_none()
                 })
             }),
-            Name::SyncStudent => {
-                args["operation"].get("editTime").is_none()
-                    && args["operation"]["event"].get("editTime").is_none()
-            }
+            Name::SyncStudent => valid_student_change(&args["operation"]),
             Name::SaveEnrollment => args["input"].get("level").is_none(),
-            Name::CreateStudentInCourse => args["input"]["enrollment"].get("level").is_none(),
-            Name::UpdateStudent => args
-                .get("group")
-                .is_none_or(|group| args["expected"].get("group") == Some(group)),
             Name::AppendEvents => args["events"].as_array().is_some_and(|events| {
                 !events.is_empty()
                     && events.iter().all(|event| {
@@ -356,13 +328,26 @@ impl Allowed {
                     .pointer_mut("/properties/operation/oneOf")
                     .and_then(Value::as_array_mut)
                 {
+                    operations.retain(|operation| {
+                        matches!(
+                            operation["properties"]["kind"]["const"].as_str(),
+                            Some("note" | "profile-v1")
+                        )
+                    });
                     for operation in operations {
-                        if operation["properties"]["kind"]["const"] == "note" {
-                            if let Some(event) = operation.pointer_mut("/properties/event") {
-                                hide_event_version(event);
+                        if let Some(event) = operation.pointer_mut("/properties/event") {
+                            hide_event_version(event);
+                            continue;
+                        }
+                        hide_event_version(operation);
+                        for key in ["expected", "changes"] {
+                            if let Some(fields) =
+                                operation["properties"][key]["properties"].as_object_mut()
+                            {
+                                fields.retain(|field, _| {
+                                    STUDENT_PROFILE_FIELDS.contains(&field.as_str())
+                                });
                             }
-                        } else {
-                            hide_event_version(operation);
                         }
                     }
                 }
@@ -377,7 +362,45 @@ impl Allowed {
             }
             _ => {}
         }
-        json!({"type":"function", "function":{"name":self.name, "description":self.description, "parameters":parameters}})
+        let description = match self.name {
+            Name::ListCourses => {
+                "List accessible courses. Resolve a named course or unique course number before reading a session or exporting a report. For attendance on a specific day with no course specified, supply attendanceDate. Use the course with recordedOnDate true, even if closed. Ask which course only if several match."
+            }
+            Name::GetCourseAttendanceView => {
+                "Read session attendance for an authorized course and date. Use effectiveStatus when present for projected attendance and savedStatus or status for explicit marks. Use session for a specific date, overview for recent sessions and totals, or chart for anonymous summaries."
+            }
+            Name::GetMyAttendance => {
+                "Read the signed-in student's own projected marks, including course names and dates. Use no arguments. Never use these records to answer for another student or an entire course."
+            }
+            Name::SyncStudent => {
+                "Prepare a note or update a student's name, location or birth year. Any changed profile field requires its current value in expected. Use the Ashbal account settings for changes to sign-in information."
+            }
+            _ => &self.description,
+        };
+        json!({"type":"function", "function":{"name":self.name, "description":description, "parameters":parameters}})
+    }
+}
+
+fn valid_student_change(operation: &Value) -> bool {
+    if operation.get("editTime").is_some() {
+        return false;
+    }
+    match operation["kind"].as_str() {
+        Some("note") => operation["event"].get("editTime").is_none(),
+        Some("profile-v1") => {
+            let (Some(expected), Some(changes)) = (
+                operation["expected"].as_object(),
+                operation["changes"].as_object(),
+            ) else {
+                return false;
+            };
+            !changes.is_empty()
+                && expected.len() == changes.len()
+                && changes.keys().all(|field| {
+                    STUDENT_PROFILE_FIELDS.contains(&field.as_str()) && expected.contains_key(field)
+                })
+        }
+        _ => false,
     }
 }
 
@@ -400,17 +423,20 @@ fn safe_write(value: &Value, depth: usize) -> bool {
             }
             Value::Object(items) => items.iter().all(|(key, item)| {
                 !matches(
-                    r"(?i)password|secret|token|credential|authorization|phoneconfirmed",
+                    r"(?i)password|secret|token|credential|authorization|phone|whatsapp",
                     key,
                 ) && safe_write(item, depth + 1)
             }),
-            Value::String(value) => value.chars().count() <= 2000,
+            Value::String(value) => value.chars().count() <= 2000 && single_line(value),
             _ => true,
         }
 }
 
 pub(super) fn uuid() -> Result<String> {
-    let mut bytes = random::<16>()?;
+    let mut bytes = [0; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| "agent random generation failed")?;
     bytes[6] = (bytes[6] & 15) | 64;
     bytes[8] = (bytes[8] & 63) | 128;
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -457,7 +483,7 @@ pub(super) fn prepare(name: Name, mut args: Value) -> Result<Value> {
         }
         Name::SyncStudent => match args["operation"]["kind"].as_str() {
             Some("note") => stamp(&mut args["operation"]["event"])?,
-            Some("contact" | "profile-v1") => stamp(&mut args["operation"])?,
+            Some("profile-v1") => stamp(&mut args["operation"])?,
             _ => return Err("invalid student operation".into()),
         },
         _ => {
@@ -475,27 +501,6 @@ pub(super) fn prepare_proposal(
     args: Value,
     labels: &mut Labels,
 ) -> Result<Value> {
-    fn display_name(input: &Value) -> Result<String> {
-        let display = input["name"]
-            .as_str()
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                [input["firstName"].as_str(), input["lastName"].as_str()]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            });
-        let display = display.trim();
-        if display.is_empty()
-            || display.encode_utf16().count() > 200
-            || display.contains(char::is_control)
-        {
-            return Err("missing name for new agent record".into());
-        }
-        Ok(display.into())
-    }
-
     fn replace_id(
         input: &mut Value,
         field: &str,
@@ -517,39 +522,20 @@ pub(super) fn prepare_proposal(
         question,
     );
     match name {
-        Name::SaveCourse | Name::SaveStudent if create => {
-            let field = if name == Name::SaveCourse {
-                "id"
-            } else {
-                "studentId"
-            };
+        Name::SaveCourse if create => {
             let input = args.get_mut("input").ok_or("missing agent record")?;
-            if !input[field]
+            if !input["id"]
                 .as_str()
                 .is_some_and(|id| labels.contains_key(id))
             {
-                let label = display_name(input)?;
-                replace_id(input, field, label, labels)?;
+                let label = input["name"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|name| safe_label(name))
+                    .ok_or("missing name for new agent record")?
+                    .to_owned();
+                replace_id(input, "id", label, labels)?;
             }
-        }
-        Name::CreateStudentInCourse if create => {
-            let input = args.get_mut("input").ok_or("missing agent records")?;
-            let course = input["enrollment"]["courseId"]
-                .as_str()
-                .and_then(|id| labels.get(id))
-                .cloned()
-                .ok_or("unresolved course")?;
-            let student = input.get_mut("student").ok_or("missing agent record")?;
-            let label = display_name(student)?;
-            replace_id(student, "studentId", label.clone(), labels)?;
-            replace_id(
-                input
-                    .get_mut("enrollment")
-                    .ok_or("missing agent enrollment")?,
-                "id",
-                bounded(&format!("{label} · {course}"), 200),
-                labels,
-            )?;
         }
         Name::SaveEnrollment if matches(r"(?i)\benroll\b|سجّل|سجل|ضم", question) => {
             let input = args.get_mut("input").ok_or("missing agent enrollment")?;
@@ -579,6 +565,26 @@ pub(super) fn prepare_proposal(
         _ => {}
     }
     Ok(args)
+}
+
+// A model-supplied value must not be able to insert or reorder review fields.
+fn single_line(value: &str) -> bool {
+    !value.chars().any(|ch| {
+        ch.is_control()
+            || matches!(ch,
+        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    })
+}
+
+pub(super) fn safe_label(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.encode_utf16().count() <= 200
+        && single_line(value)
+        && !has_private_input(value)
+        && !matches(
+            r"(?i)/(?:menu|cancel|linkaccount|sharephone|unlink|language)\b",
+            value,
+        )
 }
 
 pub(super) fn safe_result(raw: &Value) -> Option<Value> {
@@ -618,7 +624,7 @@ pub(super) fn safe_result(raw: &Value) -> Option<Value> {
                         Value::Null
                     };
                 }
-                if !(has_private_input(value) || matches(r"(?i)https?://|www\.", value)) {
+                if safe_label(value) {
                     return json!(bounded(value, 200));
                 }
                 Value::Null
@@ -635,7 +641,7 @@ pub(super) fn collect_labels(
     depth: usize,
     parent_course: &str,
 ) {
-    if depth > 8 || labels.len() >= 100 {
+    if depth > 8 || labels.len() >= MAX_LABELS {
         return;
     }
     if let Some(items) = value.as_array() {
@@ -665,7 +671,7 @@ pub(super) fn collect_labels(
         .find(|name| !name.trim().is_empty() && !name.contains(char::is_control));
         if let Some(name) = name {
             for key in ["id", "studentId", "enrollmentId", "courseId", "eventId"] {
-                if labels.len() >= 100 {
+                if labels.len() >= MAX_LABELS {
                     break;
                 }
                 if key == "courseId" && course.is_empty()
@@ -684,7 +690,7 @@ pub(super) fn collect_labels(
                     });
                 }
             }
-            if labels.len() < 100
+            if labels.len() < MAX_LABELS
                 && let Some(id) = value["enrollment"]["id"]
                     .as_str()
                     .filter(|id| schema::uuid(id))
@@ -698,7 +704,7 @@ pub(super) fn collect_labels(
                 });
             }
         }
-        if labels.len() < 100
+        if labels.len() < MAX_LABELS
             && let (Some(id), Some(name)) =
                 (value["teacherId"].as_str(), value["teacherName"].as_str())
             && schema::uuid(id)
@@ -710,7 +716,7 @@ pub(super) fn collect_labels(
                 .or_insert_with(|| bounded(name, 200));
         }
         let payload = value.get("payload").unwrap_or(value);
-        if labels.len() < 100
+        if labels.len() < MAX_LABELS
             && value["undone"] != true
             && let (Some(id), Some(kind), Some(date)) = (
                 value["id"].as_str().or_else(|| value["eventId"].as_str()),
@@ -740,12 +746,17 @@ pub(super) fn collect_labels(
     }
 }
 
-fn display(value: &Value, lang: Language) -> String {
+fn display(key: &str, value: &Value, lang: Language) -> String {
     match value {
         Value::Null => lang.text("Blank", "فارغ").into(),
         Value::Bool(true) => lang.text("Yes", "نعم").into(),
         Value::Bool(false) => lang.text("No", "لا").into(),
-        Value::String(value) => field(value, lang).replace(['\r', '\n', '\t'], " "),
+        Value::String(value)
+            if matches!(key, "status" | "savedStatus" | "effectiveStatus" | "kind") =>
+        {
+            field(value, lang).into()
+        }
+        Value::String(value) => value.clone(),
         _ => value.to_string(),
     }
 }
@@ -769,9 +780,11 @@ pub(super) fn render_result(value: &Value, lang: Language) -> String {
                 }
             }
             Value::Null => {}
-            _ if !key.is_empty() => {
-                lines.push(format!("{}: {}", field(key, lang), display(value, lang)))
-            }
+            _ if !key.is_empty() => lines.push(format!(
+                "{}: {}",
+                field(key, lang),
+                display(key, value, lang)
+            )),
             _ => {}
         }
     }
@@ -835,9 +848,11 @@ pub(super) fn preview(name: Name, args: &Value, lang: Language, labels: &Labels)
                 let label = labels.get(id).ok_or("unresolved agent target")?;
                 lines.push(format!("{}: {label}", field(key, lang)));
             }
-            _ if key != "id" => {
-                lines.push(format!("{}: {}", field(key, lang), display(value, lang)))
-            }
+            _ if key != "id" => lines.push(format!(
+                "{}: {}",
+                field(key, lang),
+                display(key, value, lang)
+            )),
             _ => {}
         }
         Ok(())
@@ -848,17 +863,11 @@ pub(super) fn preview(name: Name, args: &Value, lang: Language, labels: &Labels)
     if title.is_empty() || lines.is_empty() {
         return Err("agent write has no preview".into());
     }
-    let mut text = format!(
+    let text = format!(
         "{}: {title}\n{}",
         lang.text("Confirm", "تأكيد"),
         lines.join("\n")
     );
-    if name == Name::SetCourseStatus && args["input"]["open"] != true && args["open"] != true {
-        text.push_str(lang.text(
-            "\nClosing the course may advance eligible students’ levels.",
-            "\nقد يؤدي إغلاق الدورة إلى ترقية مستويات الطلاب المؤهلين.",
-        ));
-    }
     if text.encode_utf16().count() > 3500 {
         return Err("agent preview too large".into());
     }

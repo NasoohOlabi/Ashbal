@@ -1,5 +1,45 @@
 [
   {
+    "reason": "Model settings and usage require an online administrator. The offline case checks unavailable settings and explicit recovery.",
+    "tests": [
+      "assistant-model.spec.ts :: settings handle offline, rejected reads, failed saves, stale revisions and empty usage"
+    ],
+    "cases": [
+      "assistant-model.spec.ts :: admin opens shared assistant settings and saves and resets across entry points in en",
+      "assistant-model.spec.ts :: admin opens shared assistant settings and saves and resets across entry points in ar",
+      "assistant-model.spec.ts :: the editor is unavailable when the server has no environment selection",
+      "assistant-model.spec.ts :: teacher sees neither admin assistant settings entry point",
+      "assistant-model.spec.ts :: student sees neither admin assistant settings entry point"
+    ]
+  },
+  {
+    "reason": "Saved conversations, ratings and approvals require current online access. The disconnected dialog blocks submissions and never retries a decision. Messages drops private content on disconnect.",
+    "tests": [
+      "assistant.spec.ts :: uncertain confirmation is never replayed and an offline dialog cannot send",
+      "messaging.spec.ts :: Messages separates assistant history from staff contacts and direct replies in en",
+      "messaging.spec.ts :: Messages separates assistant history from staff contacts and direct replies in ar"
+    ],
+    "cases": [
+      "assistant.spec.ts :: assistant quality ratings toggle, roll back and reload in en",
+      "assistant.spec.ts :: admin assistant quality shows the website trend and recovers in en",
+      "assistant.spec.ts :: assistant quality ratings toggle, roll back and reload in ar",
+      "assistant.spec.ts :: admin assistant quality shows the website trend and recovers in ar",
+      "assistant.spec.ts :: saved chats can be found, resumed, organized and deleted in en",
+      "assistant.spec.ts :: saved chats can be found, resumed, organized and deleted in ar",
+      "assistant.spec.ts :: a late history response cannot overwrite a new conversation",
+      "assistant.spec.ts :: a stale saved chat requires a fresh read without replaying the question",
+      "assistant.spec.ts :: teacher previews, cancels and confirms once each",
+      "assistant.spec.ts :: composer handles multiline questions, long answers, copying and a fresh chat",
+      "assistant.spec.ts :: session replies keep names, marks and date readable in both directions",
+      "assistant.spec.ts :: administrator gets a manual workbook download and safe bilingual layouts",
+      "assistant.spec.ts :: student signs in, sees only personal starters and clears private answers on sign-out",
+      "assistant.spec.ts :: a late response from a closed conversation cannot populate a new dialog",
+      "assistant.spec.ts :: assistant is unavailable with write-only access",
+      "assistant.spec.ts :: assistant is unavailable with pending setup",
+      "messaging.spec.ts :: switching accounts in another tab clears an open assistant and ignores its late answer"
+    ]
+  },
+  {
     "reason": "The prepared notebook keeps explicit dates offline. It confirms historical edits before queuing them and cancel leaves the queue empty. The Settings and public Homepage transitions use the signed-in online browser journey.",
     "tests": [
       "attendance-date-chooser.spec.ts :: keeps the native chevron clear of the date in Arabic",

@@ -43,7 +43,7 @@ jobs:
           image=true
           tests=true
           if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
-            rust-telegram rust-common telegram/Dockerfile telegram/Dockerfile.dockerignore \
+            rust-telegram rust-common rust-agent telegram/Dockerfile telegram/Dockerfile.dockerignore \
             .dockerignore .github/workflows/ci.yml; then
             image=false
             if git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
@@ -63,6 +63,8 @@ jobs:
       - run: bun run setup:security
       - run: bun run security:history
       - run: bun run security:audit
+      - name: Check metadata-only assistant review and cursor recovery
+        run: node --test scripts/assistant-quality.test.mjs
       - name: Prepare disposable databases
         env:
           DATABASE_URL_UNPOOLED: postgres://postgres@127.0.0.1:5432/notebook_test
@@ -129,11 +131,14 @@ jobs:
       - name: Apply Auth and application migrations
         run: |
           for migration in railway/*.sql neon/*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$migration"; done
+          for migration in neon/05[3-6]-*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -q -f "$migration"; done
           psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE session_outage_test TEMPLATE notebook_test'
       - name: Test the Rust web crate on migrated PostgreSQL
         run: cargo +1.93 test --locked --manifest-path rust-sync/Cargo.toml
       - name: Test the shared Rust crate using the web lockfile
         run: cargo +1.93 test --locked --lib -p ashbal-common --manifest-path rust-sync/Cargo.toml
+      - name: Verify the bilingual assistant with synthetic providers
+        run: cargo +1.93 test --locked --manifest-path rust-agent/Cargo.toml
       - name: Rehearse attendance packing and rollback from legacy storage
         run: |
           psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE compact_attendance_test'
@@ -201,7 +206,7 @@ jobs:
           export ASHBAL_QR_PDF_CHROMIUM="$(node -p "require('playwright').chromium.executablePath()")"
           export TEST_MCP_QR_PDF=1
           bun run test tests/rust-backend-parity.test.ts tests/sync-transport.test.ts
-          TEST_RUST_WEB_BINARY="$RUNNER_TEMP/ashbal-web" bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
+          TEST_RUST_WEB_BINARY="$RUNNER_TEMP/ashbal-web" bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/telegram-agent-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
           bun x --no-install playwright test e2e/workspace-sync.spec.ts e2e/attendance-oauth.spec.ts --project=chromium --trace=off
 
   browser:
