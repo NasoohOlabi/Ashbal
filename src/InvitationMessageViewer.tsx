@@ -5,7 +5,7 @@ import { invitationResponseSchema } from '../shared/invitations'
 import { CopyableInvitation } from './InviteAccounts'
 import { request } from './neon'
 import { useLanguage } from './useLanguage'
-import { setQuery } from './queryState'
+import { returnToParent } from './queryState'
 import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -71,16 +71,13 @@ export function InvitationMessageViewer({
   const back = {
     label: ar ? 'العودة إلى الطلاب' : 'Back to students',
     onClick: () =>
-      setQuery(
-        {
-          view: 'settings',
-          settingsSection: 'students',
-          student: '',
-          account: '',
-          inviteMessage: '',
-        },
-        true,
-      ),
+      returnToParent({
+        view: 'settings',
+        settingsSection: 'students',
+        student: '',
+        account: '',
+        inviteMessage: '',
+      }),
   }
 
   return (

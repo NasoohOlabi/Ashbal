@@ -7,7 +7,12 @@ import type {
 } from '../shared/invitations'
 import { ThemeChoices } from './i18n'
 import { useLanguage } from './useLanguage'
-import { navigatePage, openChildView, setQuery, settingsDestination } from './queryState'
+import {
+  navigatePage,
+  navigateWorkspaceTab,
+  openChildView,
+  settingsDestination,
+} from './queryState'
 import type { InvitationProfile } from './neon'
 import { AccountChoices } from './AccountChoices'
 
@@ -158,7 +163,7 @@ export function ProfileMenu({
               disabled={offline}
               onClick={() => {
                 setOpen(false)
-                setQuery(settingsDestination('hub'), true)
+                navigateWorkspaceTab(settingsDestination('hub'))
               }}
             >
               <Settings size={18} aria-hidden="true" />{' '}

@@ -92,9 +92,7 @@ test(
       expect(new URL(documents[0]).searchParams.get('tab')).toBe('attendance')
       await page.goBack()
       await expect(dashboard).toHaveAttribute('aria-current', 'page')
-      await page.goBack()
-      await expect(attendance).toHaveAttribute('aria-current', 'page')
-      await page.goBack()
+      await page.goForward()
       await expect(messages).toHaveAttribute('aria-current', 'page')
     } finally {
       await fixture.close()

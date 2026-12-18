@@ -7,19 +7,20 @@ export async function verifyAttendanceDateNavigation(page: Page) {
   const date = attendanceToday()
   const priorDay = previousDay(date)
   await mockSyntheticNotebook(page)
-  await page.goto(`/?page=app&tab=attendance&course=${courseId}&date=${priorDay}`)
 
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
   const attendance = nav.getByRole('button', { name: 'Attendance', exact: true })
   const sessionDate = page.getByLabel('Session date', { exact: true })
   for (const destination of ['Settings', 'Dashboard']) {
+    await page.goto(`/?page=app&tab=attendance&course=${courseId}&date=${priorDay}`)
     await expect(sessionDate).toHaveValue(priorDay)
     await nav.getByRole('button', { name: destination, exact: true }).click()
     await attendance.click()
     await expect(sessionDate).toHaveValue(date)
     await page.goBack()
-    await page.goBack()
-    await expect(sessionDate).toHaveValue(priorDay)
+    await expect(page.locator('.dashboard')).toBeVisible()
+    await page.goForward()
+    await expect(sessionDate).toHaveValue(date)
   }
 
   await sessionDate.fill(date)

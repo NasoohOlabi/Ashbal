@@ -6,10 +6,9 @@ import { ArrowLeft, House, MessagesSquare, Settings, Star, UserRound } from 'luc
 import { useLanguage, type TranslationKey } from './useLanguage'
 import {
   messagesInbox,
+  navigateWorkspaceTab,
   notebookDestination,
-  openChildView,
   queryHref,
-  returnToParent,
   setQuery,
   settingsDestination,
   useQueryState,
@@ -98,10 +97,10 @@ export function WorkspaceNavigation({
         (dialog) => dialog.getClientRects().length > 0,
       )
     ) {
-      window.location.assign(queryHref(destination))
+      navigateWorkspaceTab(destination, true)
       return
     }
-    setQuery(destination, true)
+    navigateWorkspaceTab(destination)
   }
   const messagesLink = (
     <a
@@ -269,10 +268,10 @@ export function WorkspaceNavigation({
                         : currentCourse) === course.id
                     }
                     onClick={() => {
-                      setQuery(
-                        { course: course.id, ...(query.view === 'student' ? {} : { student: '' }) },
-                        true,
-                      )
+                      setQuery({
+                        course: course.id,
+                        ...(query.view === 'student' ? {} : { student: '' }),
+                      })
                       closeSwitcher()
                     }}
                     dir="auto"
@@ -333,9 +332,7 @@ export function WorkspaceNavigation({
               className={query.view !== 'profile' && !messages ? 'active' : ''}
               aria-current={query.view !== 'profile' && !messages ? 'page' : undefined}
               onClick={() =>
-                messages
-                  ? setQuery({ view: 'notebook', q: '' }, true)
-                  : returnToParent({ view: 'notebook' })
+                navigateWorkspaceTab(notebookDestination('dashboard', notebookCourse, { q: '' }))
               }
             >
               <AshbalIcon name="attendance" />
@@ -346,7 +343,7 @@ export function WorkspaceNavigation({
               className={query.view === 'profile' ? 'active' : ''}
               aria-current={query.view === 'profile' ? 'page' : undefined}
               disabled={offline}
-              onClick={() => openChildView({ view: 'profile' })}
+              onClick={() => navigateWorkspaceTab({ view: 'profile', tab: '' })}
             >
               <UserRound size={20} aria-hidden="true" />
               <span>{language === 'ar' ? 'إعدادات الملف الشخصي' : 'Profile settings'}</span>
@@ -388,6 +385,7 @@ export function WorkspaceNavigation({
                   {
                     view: 'points',
                     pointsView: '',
+                    pointsAction: '',
                     courseView: '',
                     course: points
                       ? query.courseScope

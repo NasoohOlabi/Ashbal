@@ -1,3 +1,4 @@
+import { verifyWorkspaceBack } from './workspaceBackJourney'
 import { expectQueued, offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook, openNotebookHistory } from './syntheticNotebook'
 import { clickRecordAction } from './recordActions'
@@ -8,6 +9,8 @@ import { expect, test } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
 for (const language of ['en', 'ar'] as const) {
+  test(`workspace Back follows parents in ${language}`, async ({ page }, info) =>
+    verifyWorkspaceBack(page, info, language))
   test(
     `teachers use student quick actions on Home in ${language}`,
     { tag: '@offline' },

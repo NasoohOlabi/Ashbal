@@ -4,6 +4,7 @@ export const appViewQueryKeys = [
   'view',
   'messagePeer',
   'messageView',
+  'telegramConversation',
   'settingsSection',
   'settingsSearch',
   'rosterView',

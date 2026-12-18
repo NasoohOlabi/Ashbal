@@ -20,7 +20,7 @@ import { accountFetch } from './accountRequest'
 import { instructorLabels } from './instructorLabels'
 import { PageSuggestion } from './PageSuggestion'
 import { pointDigits, resolvePointPage, surahChoices } from './pointPages'
-import { openChildView, setQuery, today, useQueryState } from './queryState'
+import { openChildView, replaceWorkspaceView, setQuery, today, useQueryState } from './queryState'
 import { PointsRecords } from './PointsRecords'
 import { SurahPicker } from './SurahPicker'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
@@ -601,7 +601,7 @@ export function Points({
         onValueChange={(value) => {
           const tab = tabs.find((item) => item.value === value)
           if (tab && tab.value !== pointsView)
-            setQuery({ pointsView: tab.value, pointsAction: '' }, true)
+            replaceWorkspaceView({ pointsView: tab.value, pointsAction: '' }, pointsAction ? 1 : 0)
         }}
       >
         <WorkspacePageHeader
@@ -635,7 +635,7 @@ export function Points({
           <div className="mb-4">
             <TeacherStudentScope
               value={studentScope}
-              onChange={(scope) => setQuery({ studentScope: scope }, true)}
+              onChange={(scope) => setQuery({ studentScope: scope })}
             />
           </div>
         )}

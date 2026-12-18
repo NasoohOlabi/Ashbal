@@ -12,8 +12,10 @@ import {
   backToSettings,
   courseListBack,
   navigateNotebook,
+  navigateWorkspaceTab,
   openChildView,
   queryHref,
+  replaceWorkspaceView,
   returnToParent,
   setQuery,
   studentStatusSchema,
@@ -640,16 +642,13 @@ function Notebook({
       value={query.studentScope}
       includeInactive={tab === 'roster'}
       onChange={(studentScope) =>
-        setQuery(
-          {
-            studentScope,
-            q: '',
-            group: '',
-            student: '',
-            ...(studentScope === 'inactive' && { course: 'all' }),
-          },
-          true,
-        )
+        setQuery({
+          studentScope,
+          q: '',
+          group: '',
+          student: '',
+          ...(studentScope === 'inactive' && { course: 'all' }),
+        })
       }
     />
   )
@@ -1076,7 +1075,7 @@ function Notebook({
             </label>
           )}
           {query.student && (
-            <button className="secondary" onClick={() => setQuery({ student: '' }, true)}>
+            <button className="secondary" onClick={() => setQuery({ student: '' })}>
               {t('All my students')}
             </button>
           )}
@@ -1258,7 +1257,10 @@ function Notebook({
                 <button
                   type="button"
                   aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
-                  onClick={() => setQuery({ view: 'notebook', tab: 'attendance' }, true)}
+                  onClick={() => {
+                    if (tab !== 'attendance' || qrAttendance)
+                      returnToParent({ view: 'notebook', tab: 'attendance' })
+                  }}
                 >
                   {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
                 </button>
@@ -1266,7 +1268,10 @@ function Notebook({
                   type="button"
                   aria-label={t('Summary')}
                   aria-current={tab === 'summary' ? 'page' : undefined}
-                  onClick={() => setQuery({ view: 'notebook', tab: 'summary' }, true)}
+                  onClick={() => {
+                    if (qrAttendance) replaceWorkspaceView({ view: 'notebook', tab: 'summary' })
+                    else if (tab !== 'summary') openChildView({ view: 'notebook', tab: 'summary' })
+                  }}
                 >
                   {language === 'ar'
                     ? '\u0645\u0644\u062e\u0635 \u0627\u0644\u062f\u0648\u0631\u0629'
@@ -1279,7 +1284,10 @@ function Notebook({
                     onClick={(event) => {
                       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
                       event.preventDefault()
-                      setQuery({ view: 'qr-scanner', tab: 'attendance' }, true)
+                      if (tab === 'summary')
+                        replaceWorkspaceView({ view: 'qr-scanner', tab: 'attendance' })
+                      else if (!qrAttendance)
+                        openChildView({ view: 'qr-scanner', tab: 'attendance' })
                     }}
                   >
                     QR
@@ -1317,7 +1325,7 @@ function Notebook({
                   className="primary mt-4"
                   onClick={() =>
                     neon.teacher.role === 'administrator' && !ledger.offline
-                      ? setQuery({ view: 'courses', courseView: '', q: '' }, true)
+                      ? navigateWorkspaceTab({ view: 'courses', courseView: '', q: '', tab: '' })
                       : navigateNotebook('dashboard', preference.defaultCourse)
                   }
                 >

@@ -9,14 +9,13 @@ import {
 } from '../shared/telegram-conversations'
 import { request } from './neon'
 import type { Profile } from './ProfileMenu'
-import { backToSettings } from './queryState'
+import { backToSettings, openChildView, returnToParent, useQueryState } from './queryState'
 import { useLanguage } from './useLanguage'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 
 type Conversations = z.infer<typeof telegramConversationsSchema>
 type Turns = z.infer<typeof telegramConversationTurnsSchema>
-type Conversation = Conversations['items'][number]
 
 export function TelegramConversationsPage({
   userId,
@@ -30,8 +29,8 @@ export function TelegramConversationsPage({
   const { language } = useLanguage()
   const ar = language === 'ar'
   const settingsBack = backToSettings(ar)
+  const { telegramConversation: selected } = useQueryState()
   const [conversations, setConversations] = useState<Conversations | null>(null)
-  const [selected, setSelected] = useState<Conversation | null>(null)
   const [turns, setTurns] = useState<Turns | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -60,12 +59,12 @@ export function TelegramConversationsPage({
     }
   }
 
-  async function loadTurns(conversation: Conversation, before?: string) {
+  async function loadTurns(conversation: string, before?: string) {
     const id = ++latest.current
     setLoading(true)
     setError(false)
     try {
-      const params = new URLSearchParams({ conversation: conversation.conversationId })
+      const params = new URLSearchParams({ conversation })
       if (before) params.set('before', before)
       const data = telegramConversationTurnsSchema.parse(
         await request(`${telegramConversationTurnsPath}?${params}`, userId),
@@ -82,18 +81,26 @@ export function TelegramConversationsPage({
     }
   }
 
-  const loadInitial = useEffectEvent(() => void loadList())
+  const loadInitial = useEffectEvent((conversation: string) => {
+    setTurns(null)
+    if (conversation) void loadTurns(conversation)
+    else if (!conversations) void loadList()
+    else {
+      setLoading(false)
+      setError(false)
+    }
+  })
   useEffect(() => {
     let active = true
     const reads = latest
     queueMicrotask(() => {
-      if (active) loadInitial()
+      if (active) loadInitial(selected)
     })
     return () => {
       active = false
       reads.current++
     }
-  }, [])
+  }, [selected])
   useEffect(() => {
     if (selected) {
       detailHeading.current?.focus()
@@ -120,13 +127,7 @@ export function TelegramConversationsPage({
 
   const back = {
     label: ar ? 'العودة إلى القائمة' : 'Back to list',
-    onClick: () => {
-      latest.current++
-      setSelected(null)
-      setTurns(null)
-      setLoading(false)
-      setError(false)
-    },
+    onClick: () => returnToParent({ telegramConversation: '' }),
   }
 
   return (
@@ -210,11 +211,7 @@ export function TelegramConversationsPage({
                   <button
                     type="button"
                     className="secondary"
-                    onClick={() => {
-                      setSelected(item)
-                      setTurns(null)
-                      void loadTurns(item)
-                    }}
+                    onClick={() => openChildView({ telegramConversation: item.conversationId })}
                   >
                     {ar ? 'فتح المحادثة' : 'Open conversation'}
                   </button>
