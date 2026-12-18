@@ -4908,3 +4908,7 @@ Use matching per-release page and worker build IDs. Wait for the second homepage
 The owner reported that switching tabs made leaving Ashbal take too many Back presses. Keep Dashboard at the root, replace sibling branches, restore parents for direct links and preserve entries on reload. Course filters, dates and searches stay in place. Keep the prior URL visible to data subscribers until a branch switch finishes.
 
 All six bilingual regression cases reproduced the old behavior. The implementation passed 22 focused checks across desktop, phone and landscape. Core verification passed 340 tests with 20 skips. The first release run exposed a redundant focused request and a stale course-filter expectation. Both passed after fixes in a separate build. Full release verification restarted. Physical Android gestures and production behavior remain unverified.
+
+## 2026-12-18 20:27 Asia/Damascus - Back navigation release checks
+
+Update the landscape Messages journey to expect Dashboard on Back and reopen Messages explicitly. Map the renamed date test and both new desktop and portrait cases to offline coverage. The release run passed 340 unit tests and 682 browser cases with 20 and 10 skips. Four mobile failures during shared build changes all passed on a fresh verification build with --last-failed. Resuming the remaining gates passed the 309-case coverage audit, 195 offline cases with five skips, history scan and dependency audit. These checks used synthetic data. Device gestures and live deployment remain unverified.

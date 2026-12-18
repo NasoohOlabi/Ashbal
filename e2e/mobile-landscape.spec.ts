@@ -95,6 +95,8 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
       await capture(page, testInfo, `warm-attendance-${language}`)
       await page.goBack()
+      await expect(page.locator('.dashboard')).toBeVisible()
+      await page.getByRole('link', { name: t('Messages', 'الرسائل'), exact: true }).tap()
       await expect(open).toContainText(fixture.recent)
       await open.tap()
       const dialog = page.getByRole('dialog', { name: t('Site assistant', 'مساعد الموقع') })
