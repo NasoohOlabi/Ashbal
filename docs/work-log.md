@@ -4838,3 +4838,15 @@ On the original 8fbce1c base, Bun 1.4.5 verify and verify:release passed. The re
 A scratch adaptation of the earlier hotspot smoke harness used the production Docker image, 48 synthetic students, one administrator and three Chromium stations. It checked channel traffic and local counts in place of retired pairing controls. All three station endpoints reported verified links. Three online scans and three during upstream loss produced six local unique cards before recovery, then exactly six submissions and six Present records after reconnect. The server-disabled run produced the same six records without peer traffic. The ignored autopeer-1218-peers and autopeer-1218-cloud reports are synthetic evidence only. Real phone permissions, hotspot isolation and live delivery remain unverified.
 
 Integrated main at 3bb9644 and preserved both offline coverage additions. The combined checkout passed Bun verify with 337 tests and 20 skips, the 300-title coverage audit, all eight peer cases in autopeer-main-1218 and all 112 Rust web tests on new disposable databases. Hosted checks and exact Railway deployment are tracked on the PR.
+
+## 2026-12-18 10:17 Asia/Damascus — Match the chat colors to the workspace
+
+The owner noticed that chat used a different color scheme. Messages, the Site assistant, history, reports and settings now share Ashbal's cream and olive surfaces, dark theme and gold accents. The welcome mark uses the Ashbal arch. Conversation behavior and data access are unchanged.
+
+The new session reply check reproduced the blue send button on desktop and phone, then passed on both after the fix. Halaqa passed 52 synthetic assistant, model and messaging cases plus two English and Arabic Android landscape cases. Reviewed light and dark screenshots and ran `bun run verify` successfully. These checks used browser emulation and synthetic replies. No live inference, Telegram message or physical device test was involved.
+
+## 2026-12-18 10:27 Asia/Damascus — Keep workspace navigation visible while chatting
+
+The owner wanted the main sidebar to remain available. The assistant now occupies the Messages pane. Chat history adapts to the pane width, Messages returns to the inbox and close restores focus. Phone navigation stays below chat until the keyboard needs the space. The navigation remains inert during a confirmed write.
+
+Before the fix, the modal blocked navigation clicks in both browser projects. A landscape check caught an unnecessary history takeover and a phone check caught lost focus after Escape. After correcting both, all 52 synthetic assistant and messaging cases and both 800 × 360 landscape cases passed in Halaqa. Reviewed English and Arabic screenshots. `bun run verify` passed with 231 tests and 20 skipped. Real keyboards, live accounts and providers were outside these synthetic checks.

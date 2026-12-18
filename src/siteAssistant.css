@@ -2,29 +2,64 @@
   overflow: hidden;
 }
 
+/* Let the workspace lay out its own navigation, including the compact landscape rail. */
+.workspace:has(.site-assistant-dialog[open]) {
+  position: fixed;
+  inset: 0;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.messages-main:has(> .site-assistant-dialog[open]) {
+  position: relative;
+  min-height: 0;
+  padding: 0;
+}
+
+.messages-main:has(> .site-assistant-dialog[open]) > :not(.site-assistant-dialog) {
+  display: none;
+}
+
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .workspace:has(.site-assistant-dialog[open]) .workspace-brand {
+    display: none;
+  }
+}
+
+@media (width <= 700px) and ((orientation: portrait) or (height >= 480px) or (width < 500px)) {
+  .workspace:has(.site-assistant-dialog[open]) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace:has(.site-assistant-dialog[open]) .workspace-rail {
+    display: contents;
+  }
+
+  .workspace:has(.site-assistant-dialog[open]) .workspace-brand {
+    display: none;
+  }
+
+  .workspace:has(.site-assistant-dialog[open]) .workspace-rail nav {
+    position: static;
+    grid-row: 2;
+  }
+}
+
 .site-assistant-dialog {
-  --assistant-surface: #f9fcfc;
-  --assistant-raised: #fff;
-  --assistant-rail: #edf5f5;
-  --assistant-rail-hover: #e2eeee;
-  --assistant-rail-current: #d7edec;
-  --assistant-border: #d3e2e4;
-  --assistant-input-border: #9ebbbf;
-  --assistant-question: #e3f2f3;
-  --assistant-text: #173a40;
-  --assistant-muted: #526c71;
-  --assistant-accent: #006773;
-  --assistant-send-fill: #006773;
-  --assistant-send-hover: #005461;
+  container: assistant / inline-size;
+  --assistant-rail: var(--dark-navigation, #f3f0e2);
+  --assistant-rail-hover: var(--dark-raised, #efeedf);
+  --assistant-rail-current: var(--dark-active, #e9dfbb);
   --assistant-review: #fff5e3;
   --assistant-review-text: #6c460e;
-  --assistant-error: #963020;
   --assistant-gutter: clamp(16px, 4vw, 32px);
   --assistant-bottom-inset: env(safe-area-inset-bottom);
-  position: fixed;
-  inset: var(--assistant-keyboard-top, 0px) 0 auto;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: var(--assistant-keyboard-height, 100dvh);
+  height: 100%;
   max-width: none;
   max-height: none;
   margin: 0;
@@ -34,6 +69,14 @@
   background: var(--assistant-surface);
   color: var(--assistant-text);
   text-align: start;
+}
+
+/* The software keyboard can leave less space than the navigation and composer need. */
+.site-assistant-dialog[data-keyboard] {
+  position: fixed;
+  z-index: 40;
+  inset: var(--assistant-keyboard-top) 0 auto;
+  height: var(--assistant-keyboard-height);
 }
 
 .site-assistant-board {
@@ -395,7 +438,7 @@
   border: 1px solid var(--assistant-border);
   border-radius: 9px;
   background: var(--assistant-raised);
-  box-shadow: 0 3px 12px #091a2412;
+  box-shadow: 0 3px 12px #302e2612;
 }
 
 .site-assistant-chat-menu button {
@@ -434,11 +477,11 @@
   border-radius: 12px;
   background: var(--assistant-raised);
   color: var(--assistant-text);
-  box-shadow: 0 16px 52px #091a2440;
+  box-shadow: 0 16px 52px #302e2640;
 }
 
 .site-assistant-chat-dialog::backdrop {
-  background: #10232b66;
+  background: #211f1a66;
 }
 
 .site-assistant-chat-dialog form,
@@ -556,7 +599,7 @@
   inset: 0;
   background: currentColor;
   content: '';
-  mask: url('/brand/wartaq/arch.svg') center / 100% auto no-repeat;
+  mask: url('/brand/ashbal/arch.svg') center / 100% auto no-repeat;
   opacity: 0.58;
 }
 
@@ -703,7 +746,7 @@
   align-items: center;
   gap: 7px;
   margin-inline: auto;
-  box-shadow: 0 2px 6px #091a241f;
+  box-shadow: 0 2px 6px #302e261f;
 }
 
 .site-assistant-form,
@@ -730,7 +773,7 @@
   border: 1px solid var(--assistant-input-border);
   border-radius: 24px;
   background: var(--assistant-raised);
-  box-shadow: 0 2px 8px #091a240b;
+  box-shadow: 0 2px 8px #302e260b;
 }
 
 .site-assistant-compose:has(textarea:focus) {
@@ -758,12 +801,12 @@
 
 .site-assistant-send {
   border-radius: 50%;
-  background: var(--assistant-send-fill);
+  background: var(--dark-primary, #625d30);
   color: #fff;
 }
 
 .site-assistant-send:hover:enabled {
-  background: var(--assistant-send-hover);
+  background: #484728;
 }
 
 .site-assistant-dialog button:disabled {
@@ -779,25 +822,11 @@
 }
 
 :root[data-theme='dark'] .site-assistant-dialog {
-  --assistant-surface: var(--dark-page);
-  --assistant-raised: var(--dark-card);
-  --assistant-rail: var(--dark-card);
-  --assistant-rail-hover: var(--dark-raised);
-  --assistant-rail-current: #233942;
-  --assistant-border: var(--dark-border);
-  --assistant-input-border: var(--dark-control-border);
-  --assistant-question: #23343e;
-  --assistant-text: var(--dark-text);
-  --assistant-muted: var(--dark-muted);
-  --assistant-accent: var(--dark-accent);
-  --assistant-send-fill: #326f9e;
-  --assistant-send-hover: #386e95;
   --assistant-review: #3a3020;
   --assistant-review-text: var(--dark-excused);
-  --assistant-error: var(--dark-absent);
 }
 
-@media (max-width: 700px) {
+@container assistant (max-width: 700px) {
   .site-assistant-board[data-mobile-history='false'] .site-assistant-history,
   .site-assistant-board[data-mobile-history='true'] .site-assistant-shell,
   .site-assistant-history-collapse,

@@ -22,7 +22,7 @@
 }
 
 .site-assistant-quality {
-  --quality-turns: #597981;
+  --quality-turns: var(--assistant-accent);
   --quality-flagged: #976019;
 
   position: absolute;
@@ -35,7 +35,6 @@
 }
 
 :root[data-theme='dark'] .site-assistant-quality {
-  --quality-turns: var(--dark-accent);
   --quality-flagged: var(--dark-excused);
 }
 

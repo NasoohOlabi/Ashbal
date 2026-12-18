@@ -4,6 +4,8 @@ Sign in to an active Ashbal account to use the assistant. Open **Messages → Si
 
 Try a question using an exact course or student name. With the synthetic course **Sync Course**, try **Attendance for Sync Course on 2026-11-18**. Students can ask **Show my attendance** or **أرني سجل حضوري**.
 
+Chat opens beside the workspace sidebar. On narrow phones the navigation stays below chat until the on-screen keyboard needs the space. Choose **Messages** to return to the inbox. Navigation pauses while a confirmed change is being saved.
+
 On the site, select a suggested question to edit it before sending. Press Enter to send on desktop or Shift+Enter to start a new line. On a phone, use the arrow to send. **Jump to latest** returns to the end of a long reply. **Copy answer** copies the original text, including collapsed rows.
 
 ## Saved chats on the website
