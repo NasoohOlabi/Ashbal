@@ -1,23 +1,11 @@
 .assistant-answer {
-  --answer-muted: #52636d;
-  --answer-rule: var(--assistant-border, #cee3e5);
-  --answer-accent: var(--wartaq-deep, #004d57);
-  --answer-present: #246847;
-  --answer-absent: #a3373f;
-  --answer-excused: #78510e;
+  --answer-present: var(--dark-present, #246847);
+  --answer-absent: var(--assistant-error);
+  --answer-excused: var(--dark-excused, #78510e);
   min-width: 0;
   width: 100%;
   line-height: 1.6;
   overflow-wrap: anywhere;
-}
-
-:root[data-theme='dark'] .assistant-answer {
-  --answer-muted: var(--dark-muted);
-  --answer-rule: var(--dark-border);
-  --answer-accent: var(--dark-accent);
-  --answer-present: var(--dark-present);
-  --answer-absent: var(--dark-absent);
-  --answer-excused: var(--dark-excused);
 }
 
 .assistant-answer > :is(.assistant-answer-prose, .assistant-answer-bullets) {
@@ -73,7 +61,7 @@
 .assistant-answer-heading time,
 .assistant-answer-meta .assistant-answer-row-count,
 .assistant-answer .assistant-answer-notice {
-  color: var(--answer-muted);
+  color: var(--assistant-muted);
   font-size: 0.875rem;
 }
 
@@ -92,7 +80,7 @@
   margin-block-start: 0;
   padding-inline: 0.45rem;
   border-radius: 0.35rem;
-  color: var(--answer-accent);
+  color: var(--assistant-accent);
   font-size: 0.875rem;
   font-weight: 600;
   text-align: start;
@@ -117,7 +105,7 @@
   display: inline-flex;
   align-items: baseline;
   gap: 0.4em;
-  color: var(--answer-muted);
+  color: var(--assistant-muted);
   font-size: 0.875rem;
   font-weight: 600;
 }
@@ -163,13 +151,13 @@
 
 .assistant-answer-table :is(th, td) {
   padding: 0.4rem 0.2rem;
-  border-block-end: 1px solid var(--answer-rule);
+  border-block-end: 1px solid var(--assistant-border);
   text-align: start;
   vertical-align: top;
 }
 
 .assistant-answer-table thead th {
-  color: var(--answer-muted);
+  color: var(--assistant-muted);
   font-size: 0.8125rem;
   font-weight: 600;
 }
@@ -212,7 +200,7 @@
 
   .assistant-answer-table tr {
     padding-block: 0.3rem;
-    border-block-start: 1px solid var(--answer-rule);
+    border-block-start: 1px solid var(--assistant-border);
   }
 
   .assistant-answer-table tbody :is(th, td) {
@@ -226,7 +214,7 @@
 
   .assistant-answer-mobile-label {
     display: inline;
-    color: var(--answer-muted);
+    color: var(--assistant-muted);
     font-size: 0.8125rem;
     font-weight: 400;
   }

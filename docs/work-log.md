@@ -4839,6 +4839,18 @@ A scratch adaptation of the earlier hotspot smoke harness used the production Do
 
 Integrated main at 3bb9644 and preserved both offline coverage additions. The combined checkout passed Bun verify with 337 tests and 20 skips, the 300-title coverage audit, all eight peer cases in autopeer-main-1218 and all 112 Rust web tests on new disposable databases. Hosted checks and exact Railway deployment are tracked on the PR.
 
+## 2026-12-18 10:17 Asia/Damascus — Match the chat colors to the workspace
+
+The owner noticed that chat used a different color scheme. Messages, the Site assistant, history, reports and settings now share Ashbal's cream and olive surfaces, dark theme and gold accents. The welcome mark uses the Ashbal arch. Conversation behavior and data access are unchanged.
+
+The new session reply check reproduced the blue send button on desktop and phone, then passed on both after the fix. Halaqa passed 52 synthetic assistant, model and messaging cases plus two English and Arabic Android landscape cases. Reviewed light and dark screenshots and ran `bun run verify` successfully. These checks used browser emulation and synthetic replies. No live inference, Telegram message or physical device test was involved.
+
+## 2026-12-18 10:27 Asia/Damascus — Keep workspace navigation visible while chatting
+
+The owner wanted the main sidebar to remain available. The assistant now occupies the Messages pane. Chat history adapts to the pane width, Messages returns to the inbox and close restores focus. Phone navigation stays below chat until the keyboard needs the space. The navigation remains inert during a confirmed write.
+
+Before the fix, the modal blocked navigation clicks in both browser projects. A landscape check caught an unnecessary history takeover and a phone check caught lost focus after Escape. After correcting both, all 52 synthetic assistant and messaging cases and both 800 × 360 landscape cases passed in Halaqa. Reviewed English and Arabic screenshots. `bun run verify` passed with 231 tests and 20 skipped. Real keyboards, live accounts and providers were outside these synthetic checks.
+
 ## 2026-12-18 10:39 Asia/Damascus - Share the assistant harness and check facts before asking
 
 The owner asked for better first replies and a single implementation for the website and Telegram. The earlier ratings provided no question text or confirmed cause. A synthetic mixed-topic request reproduced a separate, general fault. Matching the word “students” could hide the authorized grade lookup. A short grade question could also enter Telegram’s attendance menu.
@@ -4846,3 +4858,5 @@ The owner asked for better first replies and a single implementation for the web
 Both adapters now call `Agent::turn`. The harness offers all authorized reads, checks course or student matches before asking for a missing selection, and requires relevant evidence before answering. It handles typed choices and buttons through the same read-only continuation. Writes still require an explicit request and a separate, bound confirmation. Updated the shared planning instructions, tool descriptions, J44 and the quality parser for both prompt versions.
 
 Bun 1.4.5 verify:release passed on the 3bb9644 base with 231 unit, 656 browser and 179 offline tests passing and 20, 10 and 5 skips. On 285b1e8, disposable PostgreSQL and synthetic fixtures passed 50 shared assistant, 26 Telegram and 112 web tests, plus the signed-in Chromium workspace sync flow with the rebuilt Rust server. All 16 collector tests and changed-file rustfmt passed. The full web crate formatting check still reports unrelated existing differences. No live model call or physical Telegram message was used. Hosted checks and exact Railway deployment are tracked with the PR.
+
+2026-12-18 10:46 Asia/Damascus. Integrated main at 02e96a1 after the chat navigation change. Kept both verification checklists and both work histories. The Rust harness is unchanged. Ten desktop and phone browser cases passed for saved chats, fresh reads, approval and bilingual session replies. All 16 collector tests passed. These checks used synthetic data.

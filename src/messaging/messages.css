@@ -1,10 +1,3 @@
-.messages-main {
-  --messages-muted: var(--dark-muted, #66694f);
-  --messages-border: var(--dark-border, #dedbc7);
-  --messages-soft: var(--dark-raised, #f3f0e2);
-  --messages-own: var(--dark-active, #e8ebd9);
-}
-
 .messages-main > .inbox-assistant,
 .messages-main > .messages-list,
 .direct-chat {
@@ -20,7 +13,7 @@
 }
 
 .messages-list li + li {
-  border-block-start: 1px solid var(--messages-border);
+  border-block-start: 1px solid var(--assistant-border);
 }
 
 .messages-list a {
@@ -36,7 +29,7 @@
 }
 
 .messages-list a:hover {
-  background: var(--messages-soft);
+  background: var(--assistant-soft);
 }
 
 .messages-list bdi {
@@ -45,7 +38,7 @@
 
 .messages-list span,
 .direct-chat-message-meta time {
-  color: var(--messages-muted);
+  color: var(--assistant-muted);
   font-size: 0.8rem;
 }
 
@@ -96,7 +89,7 @@
   justify-items: center;
   gap: 0.5rem;
   margin-block: auto;
-  color: var(--messages-muted);
+  color: var(--assistant-muted);
 }
 
 .direct-chat-message {
@@ -104,13 +97,13 @@
   max-inline-size: min(90%, 32rem);
   padding: 0.5rem 0.7rem;
   border-radius: 0.65rem;
-  background: var(--messages-soft);
+  background: var(--assistant-soft);
   overflow-wrap: anywhere;
 }
 
 .direct-chat-message[data-mine='true'] {
   align-self: end;
-  background: var(--messages-own);
+  background: var(--assistant-question);
 }
 
 .direct-chat-message-meta {

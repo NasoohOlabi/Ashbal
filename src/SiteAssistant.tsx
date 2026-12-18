@@ -14,7 +14,15 @@ import {
   ThumbsUp,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { AssistantAnswer } from './AssistantAnswer'
 import { SiteAssistantHistory } from './SiteAssistantHistory'
 import { SiteAssistantQuality } from './SiteAssistantQuality'
@@ -159,8 +167,8 @@ function historyProblem(error: unknown, fallback: AssistantHistoryError): Assist
   return fallback
 }
 
-function phoneLayout() {
-  return window.matchMedia('(max-width: 700px)').matches
+function compactChat(dialog: HTMLDialogElement | null) {
+  return (dialog?.clientWidth ?? window.innerWidth) <= 700
 }
 
 function desktopInput() {
@@ -172,6 +180,7 @@ function atLatest(element: HTMLElement) {
 }
 
 export function AssistantDialog({
+  dialog,
   userId,
   connected,
   canWrite,
@@ -179,6 +188,7 @@ export function AssistantDialog({
   onClose,
   launchMode,
 }: {
+  dialog: RefObject<HTMLDialogElement | null>
   userId: string
   connected: boolean
   canWrite: boolean
@@ -190,7 +200,7 @@ export function AssistantDialog({
   const labels = copy[language]
   const historyLabels = assistantHistoryCopy[language]
   const historyId = useId()
-  const dialog = useRef<HTMLDialogElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const qualityTrigger = useRef<HTMLButtonElement>(null)
   const focusQualityTrigger = useRef(false)
@@ -316,7 +326,10 @@ export function AssistantDialog({
   useLayoutEffect(() => {
     const element = dialog.current
     if (!element) return
-    if (!element.open) element.showModal()
+    if (!element.open) {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      element.show()
+    }
     if (desktopInput() && questionInput.current) questionInput.current.focus()
     else heading.current?.focus()
     const abort = () => {
@@ -328,6 +341,7 @@ export function AssistantDialog({
     const viewportChanged = () => {
       if (!viewport) return
       const keyboard = viewport.scale === 1 && window.innerHeight - viewport.height > 100
+      element.toggleAttribute('data-keyboard', keyboard)
       if (keyboard) {
         element.style.setProperty('--assistant-keyboard-height', `${viewport.height}px`)
         element.style.setProperty('--assistant-keyboard-top', `${viewport.offsetTop}px`)
@@ -348,7 +362,20 @@ export function AssistantDialog({
       viewport?.removeEventListener('scroll', viewportChanged)
       window.removeEventListener('pagehide', abort)
     }
-  }, [])
+  }, [dialog])
+
+  // Keep the existing confirmation guard when the workspace is no longer modal.
+  useLayoutEffect(() => {
+    if (pending !== 'confirm') return
+    const navigation = dialog.current
+      ?.closest('.workspace')
+      ?.querySelector<HTMLElement>('.workspace-rail')
+    if (!navigation || navigation.inert) return
+    navigation.inert = true
+    return () => {
+      navigation.inert = false
+    }
+  }, [dialog, pending])
 
   useLayoutEffect(() => {
     if (connected) return
@@ -411,11 +438,11 @@ export function AssistantDialog({
       canCompose &&
       desktopInput() &&
       document.activeElement === heading.current &&
-      !phoneLayout()
+      !compactChat(dialog.current)
     ) {
       questionInput.current?.focus({ preventScroll: true })
     }
-  }, [canCompose])
+  }, [canCompose, dialog])
 
   useLayoutEffect(() => {
     const element = log.current
@@ -574,7 +601,7 @@ export function AssistantDialog({
 
   function showHistory() {
     focusHistory.current = true
-    if (phoneLayout()) setMobileHistory(true)
+    if (compactChat(dialog.current)) setMobileHistory(true)
     else setDesktopHistory(true)
   }
 
@@ -596,7 +623,7 @@ export function AssistantDialog({
     setReadStage(null)
     prepareTranscript(null)
     if (historyError === 'openError') setHistoryError(null)
-    if (phoneLayout()) {
+    if (compactChat(dialog.current)) {
       if (mobileHistory) backToChat()
       else heading.current?.focus({ preventScroll: true })
     } else if (questionInput.current) questionInput.current.focus({ preventScroll: true })
@@ -608,7 +635,7 @@ export function AssistantDialog({
 
   async function selectChat(summary: AssistantChat) {
     if (!canNavigateChats() || readStage === 'list' || syncRequired) return
-    if (phoneLayout()) backToChat()
+    if (compactChat(dialog.current)) backToChat()
     if (summary.id === chat?.id && transcriptReady && !read.current) return
     read.current?.abort()
     const controller = new AbortController()
@@ -706,16 +733,19 @@ export function AssistantDialog({
   return (
     <dialog
       ref={dialog}
+      closedby="closerequest"
       className="site-assistant-dialog"
       aria-label={labels.title}
       onClose={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target !== event.currentTarget) return
+        opener.current?.focus({ preventScroll: true })
+        onClose()
       }}
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return
         event.preventDefault()
         if (qualityOpen) closeQuality()
-        else if (phoneLayout() && mobileHistory) backToChat()
+        else if (compactChat(dialog.current) && mobileHistory) backToChat()
         else close()
       }}
     >
