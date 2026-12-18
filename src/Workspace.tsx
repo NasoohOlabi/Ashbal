@@ -295,7 +295,7 @@ function AdministratorSettingsHub({
       <WorkspaceNavigation
         administrator
         courseName={selectedCourse?.name}
-        defaultCourse={preference.defaultCourse}
+        defaultCourse={ledger.loaded ? preference.defaultCourse : undefined}
         pointsEnabled={selectedCourse?.pointsEnabled !== false}
         offline={offline}
         profile={
@@ -818,10 +818,12 @@ function Notebook({
           : settingsHistory || (administrator && query.view === 'courses')
             ? settingsBack
             : pointsBack
+  // An empty default writes course=none, an explicit opt-out. Leave the URL
+  // implicit while the notebook is still resolving the user's course.
   const navigation = (
     <WorkspaceNavigation
       back={back}
-      defaultCourse={preference.defaultCourse}
+      defaultCourse={switchingSection ? undefined : preference.defaultCourse}
       personalDefault={preference.personalDefault}
       courses={
         showCourseSwitcher

@@ -141,7 +141,19 @@ for (const compact of [false, true])
           }),
         )
       }
+      // Exercise a fast tap before the catalog can validate the saved default.
+      // Hold both full and focused reads, including requests triggered by the tap.
+      let releaseCatalog!: () => void
+      const catalog = new Promise<void>((resolve) => {
+        releaseCatalog = resolve
+      })
+      await page.route('**/api/notebook*', async (route) => {
+        await catalog
+        await route.fallback()
+      })
+      const firstRead = page.waitForRequest('**/api/notebook*')
       await page.goto('/?page=app')
+      await firstRead
       const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true })
       const attendance = page.getByRole('button', { name: 'Attendance', exact: true })
       const messages = page.getByRole('link', { name: 'Messages', exact: true })
@@ -149,7 +161,23 @@ for (const compact of [false, true])
         page
           .getByRole('navigation', { name: 'Main navigation' })
           .getByRole('button', { name, exact: true })
-      await attendance.click()
+      try {
+        await attendance.click()
+        await expect(attendance).toHaveAttribute('aria-current', 'page')
+        await expect(page.getByRole('main')).toContainText('Loading records')
+        expect.soft(new URL(page.url()).searchParams.get('course')).toBeNull()
+        if (compact) {
+          await section('Settings').click()
+          await expect(section('Settings')).toHaveAttribute('aria-current', 'page')
+          await attendance.click()
+          await expect(attendance).toHaveAttribute('aria-current', 'page')
+          expect(new URL(page.url()).searchParams.get('course')).toBeNull()
+        }
+      } finally {
+        releaseCatalog()
+      }
+      await expect(page).toHaveURL(new RegExp(`course=${notebook.courses[0].id}`))
+      await expect(page.getByLabel('Session date')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
       const snapshots: string[] = []
       page.on('request', (request) => {
