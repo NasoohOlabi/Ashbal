@@ -489,21 +489,26 @@ export function useCoursePreference(
   }
 }
 
-export function navigateNotebook(
+export function notebookDestination(
   tab: Tab,
   defaultCourse: string | undefined,
   values: Record<string, string> = {},
 ) {
-  setQuery(
-    {
-      ...values,
-      view: 'notebook',
-      tab,
-      settingsSection: '',
-      course: defaultCourse === undefined ? '' : defaultCourse || 'none',
-    },
-    true,
-  )
+  return {
+    ...values,
+    view: 'notebook',
+    tab,
+    settingsSection: '',
+    course: defaultCourse === undefined ? '' : defaultCourse || 'none',
+  }
+}
+
+export function navigateNotebook(
+  tab: Tab,
+  defaultCourse: string | undefined,
+  values?: Record<string, string>,
+) {
+  setQuery(notebookDestination(tab, defaultCourse, values), true)
 }
 
 const tableStateSchema = z.object({

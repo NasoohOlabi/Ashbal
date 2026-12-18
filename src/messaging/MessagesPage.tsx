@@ -1,7 +1,8 @@
 import { Button } from '@base-ui/react/button'
 import { Input } from '@base-ui/react/input'
 import { MessageCircle, Plus, Search, X } from 'lucide-react'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { StaffLedgerContext } from '../staffReplicaContext'
 import { matchesText } from '../../shared/studentSearch'
 import type { CachedAccess } from '../offlineAccess'
 import type { Profile } from '../ProfileMenu'
@@ -11,6 +12,7 @@ import {
   queryHref,
   returnToParent,
   setQuery,
+  useCoursePreference,
   useQueryState,
 } from '../queryState'
 import type { AssistantRole } from '../SiteAssistant'
@@ -56,7 +58,18 @@ export default function MessagesPage({
   const { language, t } = useLanguage()
   const assistant = useRef<HTMLDialogElement>(null)
   const labels = messageLabels(language)
-  const { messagePeer, messageView, q } = useQueryState()
+  const query = useQueryState()
+  const { messagePeer, messageView, q } = query
+  const ledger = useContext(StaffLedgerContext)
+  const { defaultCourse } = useCoursePreference(
+    ledger ? userId : undefined,
+    {
+      loaded: !!ledger?.loaded,
+      defaultsReady: !!ledger?.serverLoaded || !!ledger?.offline,
+    },
+    ledger?.courses ?? [],
+    query,
+  )
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
   const connected = online && !cached
   const canStart = canWrite && role !== 'student'
@@ -67,6 +80,7 @@ export default function MessagesPage({
   return (
     <div className="workspace">
       <WorkspaceNavigation
+        defaultCourse={defaultCourse || undefined}
         administrator={role === 'administrator'}
         student={role === 'student'}
         offline={!connected}

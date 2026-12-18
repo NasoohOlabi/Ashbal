@@ -23,7 +23,15 @@ export function StaffReplicaProvider({
   children: ReactNode
 }) {
   const [started, setStarted] = useState(notebookView)
-  const ledger = useLedger(neon, cached?.offline ?? false, started || notebookView, focus)
+  // Screens without notebook data should neither start a read nor change its scope.
+  const [lastFocus, setLastFocus] = useState(focus)
+  if (notebookView && JSON.stringify(lastFocus) !== JSON.stringify(focus)) setLastFocus(focus)
+  const ledger = useLedger(
+    neon,
+    cached?.offline ?? false,
+    started || notebookView,
+    notebookView ? focus : lastFocus,
+  )
   useStudentSearchSync(neon.teacher.canRead ? neon.userId : '')
   const { language } = useLanguage()
   const { show, dismiss } = useWorkspaceToastManager()

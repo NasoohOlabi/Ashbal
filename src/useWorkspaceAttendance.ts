@@ -122,6 +122,9 @@ export function useWorkspaceAttendance({
   }
 
   return {
+    unsettled:
+      enrollmentStatuses.size > 0 ||
+      Object.values(sessionMarks).some((marks) => Object.keys(marks).length > 0),
     pendingMarks: sessionMarks[sessionKey],
     markAttendance,
     enrollPresent,
