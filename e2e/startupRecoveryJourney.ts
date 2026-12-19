@@ -3,6 +3,25 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 export const attendanceUrl = `/?page=app&tab=attendance&course=${courseId}`
 
+export async function collectStartupErrors(page: Page) {
+  const errors: string[] = []
+  if (page.context().browser()?.browserType().name() !== 'webkit') {
+    page.on('pageerror', (error) => errors.push(error.message))
+    return errors
+  }
+  // WebKit also reports cancelled, fully handled fetches as page errors when
+  // navigating away. Observe uncaught exceptions and rejections in each document.
+  await page.exposeFunction('recordStartupError', (message: string) => {
+    errors.push(message)
+  })
+  await page.addInitScript(() => {
+    const report = (message: string) => Reflect.get(window, 'recordStartupError')(message)
+    window.addEventListener('error', (event) => report(event.message))
+    window.addEventListener('unhandledrejection', (event) => report(String(event.reason)))
+  })
+  return errors
+}
+
 export async function verifyEntryDownload(
   page: Page,
   info: TestInfo,
@@ -11,8 +30,7 @@ export async function verifyEntryDownload(
 ) {
   const ar = language === 'ar'
   const home = entry === 'home'
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = await collectStartupErrors(page)
   await page.addInitScript(
     (lang) => localStorage.setItem('halaqa-language-preference', lang),
     language,

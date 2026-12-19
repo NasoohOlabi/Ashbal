@@ -3,6 +3,7 @@ import { makeEvent } from '../shared/ledger'
 import { disconnect, expectQueued, reconnect } from './offlineCheckpoint'
 import {
   attendanceUrl,
+  collectStartupErrors,
   verifyEntryDownload,
   verifyNotebookRecovery,
   verifyWorkspaceDownload,
@@ -84,8 +85,7 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     }) => {
       const { students } = await mockSyntheticNotebook(page, { seedDefaultCourse: false })
       const ar = language === 'ar'
-      const errors: string[] = []
-      page.on('pageerror', (error) => errors.push(error.message))
+      const errors = await collectStartupErrors(page)
       await page.addInitScript((lang) => {
         localStorage.setItem('halaqa-language-preference', lang)
         Object.defineProperty(navigator, 'standalone', { value: true })
@@ -271,8 +271,7 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
 
   test('restarting offline preserves the workspace across staff destinations', async ({ page }) => {
     const { students } = await mockSyntheticNotebook(page)
-    const errors: string[] = []
-    page.on('pageerror', (error) => errors.push(error.message))
+    const errors = await collectStartupErrors(page)
     await page.goto(attendanceUrl)
     await expect(page.getByRole('button', { name: 'Omar' })).toBeVisible()
     await disconnect(page)
@@ -415,15 +414,16 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     await expect
       .poll(() => page.evaluate(() => !!localStorage.getItem('halaqa-offline-access')))
       .toBe(true)
+    const reading = Promise.withResolvers<void>()
     const hold = Promise.withResolvers<void>()
     await page.route('**/api/notebook*', async (route) => {
+      reading.resolve()
       await hold.promise
       await route.fallback()
     })
     try {
-      const reading = page.waitForRequest('**/api/notebook*')
       await page.goto('/?page=app&tab=attendance')
-      await reading
+      await reading.promise
       await expect(page.getByRole('button', { name: 'Omar' })).toBeVisible()
       await expect(page.getByLabel('Change course')).toHaveAccessibleDescription('Synthetic course')
       await expect(page.getByText('Loading records…')).toHaveCount(0)
