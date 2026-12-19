@@ -165,3 +165,7 @@ Course summary and Attendance stations > Station competition: switch Today, Yest
 ### Points student search
 
 Add pages, manual points and Awqaf use the attendance name ranking, recent sessions and learned choices within the eligible student list. The teacher picker is unchanged. The Add pages case in `e2e/adaptive-student-search.spec.ts` checks ambiguous names in English and Arabic. Typing and ranking stay on the form and do not trigger a PWA update or discard drafts.
+
+### Memorization range retries
+
+Points, student records and Telegram save only missing pages. Fully recorded ranges still return a conflict. The teacher workflow test covers cross-course overlap and retry. No PWA navigation or update boundary changes.
