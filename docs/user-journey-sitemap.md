@@ -203,3 +203,5 @@ Points, student records and Telegram save only missing pages. Fully recorded ran
 From Students, refresh a loaded notebook with an invalid response. A localized error toast clears after four seconds. Attendance saving stays disabled. The workspace request toast and malformed snapshot cases in `e2e/neon.spec.ts` cover synthetic desktop, phone and 800 × 360 rotation in English and Arabic. No navigation or PWA update boundary changes.
 
 Storage failures, cross-tab locks and inactive roster retry warnings remain visible in the notebook (`e2e/neon.spec.ts`). Dashboard follow-up opens student actions even while a toast is visible (`e2e/dashboard.spec.ts`).
+
+The strict offline CI job runs every production outage scenario alongside the existing browser shards. The full Docker benchmark repeats database-backed OAuth and workspace sync. Release verification retains the complete browser suite. No application or PWA update behavior changes.

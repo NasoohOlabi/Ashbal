@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+﻿import { execFileSync } from 'node:child_process'
+import { mkdir, writeFile, readFile, rename } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
-import { chromium, devices, expect } from '@playwright/test'
+import { chromium, firefox, webkit, devices, expect } from '@playwright/test'
 import { startMeter } from './meter.mjs'
 import { scenarios } from './offline-scenarios.mjs'
 
@@ -34,11 +34,15 @@ const imageId = execFileSync('docker', ['inspect', '--format', '{{.Image}}', web
   encoding: 'utf8',
 }).trim()
 
+const engine = process.env.ASHBAL_PERF_BROWSER ?? 'chromium'
+const launcher = { chromium, firefox, webkit }[engine]
+const shard = Number(process.env.ASHBAL_PERF_SHARD ?? 0)
+const count = Number(process.env.ASHBAL_PERF_WORKERS ?? 1)
 const modes = ['offline', 'stalled', 'reconnect']
 const selected = scenarios.flatMap((scenario, index) =>
   modes
     .map((mode, offset) => ({ scenario, mode, index: index * modes.length + offset }))
-    .filter(({ mode }) => filter.test(`${scenario.id}/${mode}`)),
+    .filter(({ mode }) => index % count === shard && filter.test(`${scenario.id}/${mode}`)),
 )
 if (!selected.length) throw new Error('The offline filter selected no cases')
 
@@ -78,6 +82,7 @@ async function newContext(storageState) {
     device === 'phone' ? devices['iPhone 13'] : { viewport: { width: 1440, height: 900 } }
   const context = await browser.newContext({
     ...options,
+    ...(engine === 'firefox' ? { isMobile: false } : {}),
     baseURL: origin,
     locale: 'en-US',
     timezoneId: 'Asia/Damascus',
@@ -323,10 +328,61 @@ async function run({ scenario, mode, index }) {
   }
 }
 
+const report = output + label + '-offline.json'
+const identity = JSON.stringify([
+  imageId,
+  engine,
+  device,
+  fixture,
+  filter.source,
+  shard,
+  count,
+  budget,
+  process.env.ASHBAL_PERF_RUN,
+])
+let previousRequests = []
+async function checkpoint() {
+  const passed = results.filter((result) => result.passed).length
+  await writeFile(
+    report + '.tmp',
+    JSON.stringify(
+      {
+        protocol: 'ashbal-offline-v4',
+        label,
+        device,
+        fixture,
+        imageId,
+        engine,
+        identity,
+        browser: browser?.version(),
+        budget,
+        selected: selected.length,
+        passed,
+        results,
+        requests: [...previousRequests, ...meter.samples],
+      },
+      null,
+      2,
+    ) + '\n',
+  )
+  await rename(report + '.tmp', report)
+}
 try {
-  browser = await chromium.launch()
+  await mkdir(output, { recursive: true })
+  browser = await launcher.launch()
+  if (process.env.ASHBAL_PERF_RUN) {
+    const old = await readFile(report, 'utf8')
+      .then(JSON.parse)
+      .catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    if (old?.identity === identity && old.browser === browser.version()) {
+      results.push(...old.results)
+      previousRequests = old.requests
+    }
+  }
   let previous
-  for (const testCase of selected) {
+  for (const testCase of selected.slice(results.length)) {
     // The sign-out cases create three independent sessions. Respect the
     // production server's ten-second sign-in window between fixture groups.
     if (
@@ -345,32 +401,14 @@ try {
       entry.passed = false
       if (!results.includes(entry)) results.push(entry)
     }
+    await checkpoint()
   }
 } finally {
   await browser?.close()
   await meter.close()
   await mkdir(output, { recursive: true })
+  await checkpoint()
   const passed = results.filter((result) => result.passed).length
-  await writeFile(
-    output + label + '-offline.json',
-    JSON.stringify(
-      {
-        protocol: 'ashbal-offline-v4',
-        label,
-        device,
-        fixture,
-        imageId,
-        browser: browser?.version(),
-        budget,
-        selected: selected.length,
-        passed,
-        results,
-        requests: meter.samples,
-      },
-      null,
-      2,
-    ) + '\n',
-  )
   const rows = results.map(({ id, passed, steps, held }) => {
     const measured = steps.filter(
       ({ name }) => name !== 'online preparation' && name !== 'network condition',
@@ -386,7 +424,7 @@ try {
     [
       `# Ashbal offline benchmark · ${label}`,
       '',
-      `${passed}/${selected.length} passed on ${device} Chromium ${browser?.version() ?? 'unavailable'} with the ${fixture} synthetic database.`,
+      `${passed}/${selected.length} passed on ${device} ${engine} ${browser?.version() ?? 'unavailable'} with the ${fixture} synthetic database.`,
       '',
       'A failed online preparation means the offline assertion was never reached. See the JSON for the failed assertion and withheld request paths.',
       '',
@@ -397,5 +435,5 @@ try {
     ].join('\n'),
   )
   console.log(`${passed}/${selected.length} passed. Report ${output}${label}-offline.json`)
-  if (passed !== selected.length) process.exitCode = 1
+  if (!process.env.ASHBAL_PERF_RUN && passed !== selected.length) process.exitCode = 1
 }

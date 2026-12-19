@@ -89,3 +89,5 @@ Map both localized toast tests to the existing malformed-response offline covera
 ## 2026-12-19 14:42 Asia/Damascus - PR #230 recovery warnings
 
 Limit the four-second toast to the generic request failure. Preserve actionable save alerts and identify the follow-up dialog by its profile action. All 14 focused browser cases and both offline follow-up cases passed locally with synthetic data.
+
+2026-12-20 (Asia/Damascus) ? Added parallel offline checks, resumable reports, a scenario regression baseline and focused database browser verification. Local verify passed (361 passed, 20 skipped). Two isolated Chromium offline probes passed on a cached image. Firefox exceeded preparation time and WebKit missed the stalled date assertion. Linux CI and deployment evidence pending.

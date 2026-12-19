@@ -255,21 +255,54 @@ jobs:
             .artifacts/offline-coverage.md
           retention-days: 7
 
+  strict-offline:
+    name: Offline capability audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Install Chromium and its Ubuntu dependencies
+        run: |
+          # Chromium uses Ubuntu packages. Keep the unrelated runner feed out of apt update.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          bun x --no-install playwright install --with-deps chromium
+      - run: docker build -t ashbal-offline .
+      - shell: pwsh
+        run: ./scripts/performance/prepare.ps1
+      - run: node scripts/performance/offline-parallel.mjs ashbal-offline ci 3 ashbal-perf 48617 gate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: strict-offline
+          path: .artifacts/performance/ci-*.json
+          retention-days: 7
+
   verify:
     name: Verify
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    needs: [core, browser, web-image, native-checks]
+    needs: [core, browser, web-image, native-checks, strict-offline]
     if: ${{ always() }}
     steps:
       - name: Require all verification jobs
         env:
+          OFFLINE_RESULT: ${{ needs['strict-offline'].result }}
           CORE_RESULT: ${{ needs.core.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           WEB_IMAGE_RESULT: ${{ needs['web-image'].result }}
           NATIVE_CHECKS_RESULT: ${{ needs['native-checks'].result }}
         run: |
           printf 'Core checks: %s\nBrowser tests: %s\nProduction web image: %s\nNative web and ledger checks: %s\n' "$CORE_RESULT" "$BROWSER_RESULT" "$WEB_IMAGE_RESULT" "$NATIVE_CHECKS_RESULT"
+          test "$OFFLINE_RESULT" = success
           test "$CORE_RESULT" = success
           test "$BROWSER_RESULT" = success
           test "$WEB_IMAGE_RESULT" = success

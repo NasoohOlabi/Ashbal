@@ -6,6 +6,7 @@ param(
     [string[]]$Migrations = @(),
     [switch]$ReclaimEvents,
     [switch]$IsolateDatabase,
+    [ValidatePattern('^[a-z0-9-]+$')][string]$Worker,
     [int]$AppPort = 48617,
     [int]$ProxyPort = 48618,
     [ValidatePattern('^ashbal-perf(?:-[a-z0-9-]+)?$')][string]$ResourcePrefix = 'ashbal-perf',
@@ -19,8 +20,9 @@ if (!$SourceRoot) { $SourceRoot = (Get-Location).Path }
 if ($Mode -in @('audit', 'staff-tabs', 'offline', 'qr-stations')) { $IsolateDatabase = $true }
 if ($Mode -eq 'qr-stations') { $Fixture = 'large' }
 $templateDatabase = "$ResourcePrefix-db"
-$labDatabase = if ($IsolateDatabase) { "$ResourcePrefix-run-db" } else { $templateDatabase }
-$labWeb = "$ResourcePrefix-web"
+$instance = if ($Worker) { "$ResourcePrefix-$Worker" } else { $ResourcePrefix }
+$labDatabase = if ($IsolateDatabase) { "$instance-run-db" } else { $templateDatabase }
+$labWeb = "$instance-web"
 $copy = 'ashbal_run_' + [guid]::NewGuid().ToString('N')
 $template = if ($Fixture -eq 'small') { 'ashbal_perf_small' } else { 'ashbal_perf' }
 
@@ -84,7 +86,8 @@ try {
     )
     Invoke-LabDocker @runArgs
     $ownsWeb = $true
-    curl.exe --retry 10 --retry-delay 1 --retry-all-errors -fsS "http://127.0.0.1:$AppPort/health"
+    $curlCommand = if ($env:OS -eq 'Windows_NT') { 'curl.exe' } else { 'curl' }
+    & $curlCommand --retry 10 --retry-delay 1 --retry-all-errors -fsS "http://127.0.0.1:$AppPort/health"
     if ($LASTEXITCODE) { throw 'The application failed its local Docker health check.' }
     $env:ASHBAL_PERF_PASSWORD = (Get-Content -Raw -LiteralPath $PasswordPath).Trim()
     $env:ASHBAL_PERF_WEB = $labWeb

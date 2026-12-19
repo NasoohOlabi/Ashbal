@@ -32,6 +32,7 @@ Attendance and tagged-note app (`NasoohOlabi/Ashbal`): React/TypeScript + Vite f
 ## Verification and safety
 
 - **Sitemap:** Update `docs/user-journey-sitemap.md` in the same change whenever routes, roles, workflows, recovery paths, or test coverage change.
+- **Feedback:** Run focused tests while iterating. Push a coherent first commit and open a draft PR early for parallel Linux shards. Keep unrelated defects separate. Run the full release gate once per stable candidate, repeating after candidate changes or a failed gate.
 - **Gates:** Run `bun run verify` before finishing any change (plus `.agents/skills/verify-halaqa/SKILL.md` for UI changes) and `bun run verify:release` before promotion. Record any provider checks that cannot run locally.
 - **Windows Rust tests:** Run unattended Rust servers in Docker with host ports bound to `127.0.0.1` so fresh scratch binaries do not trigger Windows Firewall prompts. Use [`scripts/start-dev.ps1`](scripts/start-dev.ps1) for manual browser checks, or a native loopback listener once verified prompt-free; keep firewall settings intact and reserve all-interface native runs for attended sessions.
 - **Scratch artifacts:** Put temporary builds, deps, and disposable DBs in `.artifacts/scratch/<task>-<id>/` (or a unique OS temp dir), check free space before large runs, and scope `TEMP`/`TMP`/`CARGO_TARGET_DIR` to the process. Keep drive roots clear; stop task processes and remove task-owned scratch before handback and again after PR merge, reporting any retained paths.
