@@ -1,0 +1,135 @@
+/* The software keyboard can leave less space than the navigation and composer need. */
+:is(.site-assistant-dialog, .direct-chat)[data-keyboard] {
+  --assistant-bottom-inset: 0px;
+  position: fixed;
+  z-index: 40;
+  inset: var(--chat-keyboard-top) 0 auto;
+  height: var(--chat-keyboard-height);
+}
+
+.chat-bubble {
+  align-self: start;
+  min-width: 0;
+  max-width: 94%;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  border-radius: 18px;
+  border-start-start-radius: 4px;
+  background: var(--assistant-raised);
+}
+
+.chat-bubble[data-outgoing='true'] {
+  align-self: end;
+  border-start-start-radius: 18px;
+  border-end-end-radius: 4px;
+  background: var(--assistant-accent);
+  color: var(--dark-page, #fff);
+  line-height: 1.45;
+}
+
+.chat-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 10px 16px 4px;
+  border-radius: 18px 18px 0 0;
+  background: var(--assistant-raised);
+  color: var(--assistant-accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.chat-tab::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Curve the tab into the top edge of the input. */
+.chat-tab::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 100%;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  background: radial-gradient(circle at top right, transparent 15px, var(--assistant-raised) 16px);
+}
+
+.chat-tab:dir(rtl)::after,
+.chat-send:dir(rtl) svg {
+  transform: scaleX(-1);
+}
+
+.chat-compose {
+  position: relative;
+  padding: 10px;
+  padding-inline-end: 66px;
+  border-block-end: 2px solid var(--assistant-question);
+  border-radius: 24px;
+  border-start-start-radius: 0;
+  background: var(--assistant-raised);
+}
+
+.chat-compose:has(textarea:focus) {
+  border-color: var(--assistant-accent);
+}
+
+.workspace .chat-composer .chat-compose textarea {
+  display: block;
+  min-height: 46px;
+  max-height: min(112px, calc(var(--chat-keyboard-height, 100dvh) * 0.32));
+  padding: 11px 6px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+.chat-compose textarea::placeholder {
+  color: var(--assistant-muted);
+}
+
+.chat-send {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset-inline-end: 3px;
+  bottom: 2px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--assistant-accent);
+  color: var(--dark-page, #fff);
+  box-shadow: 0 0 0 5px var(--assistant-surface);
+}
+
+.chat-send:disabled {
+  background: var(--assistant-question);
+  color: var(--assistant-muted);
+  opacity: 1;
+}
+
+.chat-send:hover:enabled {
+  background: color-mix(in srgb, var(--assistant-accent) 85%, var(--assistant-text));
+}
+
+@container (height < 480px) {
+  .chat-tab {
+    padding-block: 3px 0;
+  }
+
+  .chat-compose {
+    padding-block: 5px;
+  }
+}

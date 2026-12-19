@@ -787,11 +787,18 @@ test('session replies keep names, marks and date readable in both directions', a
     })
     await expect(dialog).toHaveCSS('background-color', workspace.background)
     await expect(dialog).toHaveCSS('color', workspace.text)
-    await expect(dialog.locator('.site-assistant-send')).toHaveCSS(
-      'background-color',
-      'rgb(98, 93, 48)',
-    )
+    const send = dialog.getByRole('button', { name: ar ? 'إرسال السؤال' : 'Send question' })
     const accent = theme === 'dark' ? 'rgb(224, 200, 121)' : 'rgb(98, 93, 48)'
+    const raised = theme === 'dark' ? 'rgb(48, 46, 38)' : 'rgb(255, 255, 255)'
+    const tab = dialog.locator('.chat-tab')
+    await expect(tab).toHaveText(ar ? 'المساعد' : 'Assistant')
+    await expect(tab).toHaveCSS('color', accent)
+    await expect(tab).toHaveCSS('background-color', raised)
+    await expect(send).toBeDisabled()
+    await expect(send).toHaveCSS(
+      'background-color',
+      theme === 'dark' ? 'rgb(72, 70, 56)' : 'rgb(232, 235, 217)',
+    )
     await expect(page.locator('.inbox-assistant-mark')).toHaveCSS('color', accent)
     await expect(dialog.locator('.site-assistant-motif')).toHaveCSS('color', accent)
     await expect(dialog.getByRole('textbox', { name: ar ? 'سؤالك' : 'Your question' })).toHaveCSS(
@@ -802,15 +809,23 @@ test('session replies keep names, marks and date readable in both directions', a
     const question = ar
       ? 'كيف كان حضور دورة التجويد البارحة؟'
       : 'Show attendance for recitation practice yesterday'
-    await ask(page, question, ar)
+    await dialog.getByRole('textbox', { name: ar ? 'سؤالك' : 'Your question' }).fill(question)
+    await expect(send).toHaveCSS('background-color', accent)
+    await send.click()
     const table = dialog.getByRole('table', { name: ar ? 'حضور الجلسة' : 'Session attendance' })
     const date = dialog.locator('time').filter({ hasText: '2026-12-12' })
     await expect(date).toBeInViewport()
     await expect(dialog.getByText(question, { exact: true })).toBeInViewport({ ratio: 1 })
-    await expect(dialog.locator('.site-assistant-message[data-kind="question"]').last()).toHaveCSS(
-      'background-color',
-      theme === 'dark' ? 'rgb(72, 70, 56)' : 'rgb(232, 235, 217)',
+    const outgoing = dialog.locator('.site-assistant-message[data-kind="question"]').last()
+    const reply = dialog.locator('.site-assistant-message[data-kind="answer"]').last()
+    await expect(outgoing).toHaveCSS('background-color', accent)
+    await expect(outgoing).toHaveCSS('color', theme === 'dark' ? workspace.background : raised)
+    await expect(outgoing).toHaveCSS(
+      ar ? 'border-bottom-left-radius' : 'border-bottom-right-radius',
+      '4px',
     )
+    await expect(reply).toHaveCSS('background-color', raised)
+    await expect(reply).toHaveCSS(ar ? 'border-top-right-radius' : 'border-top-left-radius', '4px')
     await expect(date).toHaveCSS('direction', 'ltr')
     const counts = dialog.getByRole('listitem')
     await expect(counts).toHaveText(
@@ -1007,6 +1022,8 @@ test('a late response from a closed conversation cannot populate a new dialog', 
   const dialog = await openAssistant(page)
   try {
     await ask(page, 'First question')
+    await expect(dialog.locator('.chat-tab')).toHaveText('Thinking…')
+    await expect(dialog.getByRole('button', { name: 'Send question' })).toBeDisabled()
     await expect.poll(() => calls.length).toBe(1)
     await dialog.getByRole('button', { name: 'Close assistant' }).click()
     await expect(dialog).toHaveCount(0)

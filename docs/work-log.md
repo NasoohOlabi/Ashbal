@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-19 Asia/Damascus - Assistant and private chats
+
+Adapted the requested Setlist Coach layout to Ashbal’s site assistant and private messages. Outgoing messages use olive in light mode and gold in dark mode. Replies use raised surfaces, with full width for attendance tables. The shared composer tab shows when the assistant is thinking, a private message is sending or delivery needs a retry. The round send arrow and bubble corners mirror in Arabic. Private message retries retain the original draft and identifier. Server behavior is unchanged.
+
+All 50 focused browser checks passed on desktop, phone portrait and Android landscape. Verified Send above a simulated keyboard and inspected bilingual screenshots. The Docker suite passed 113 Rust web tests against disposable PostgreSQL and 50 assistant tests. Chromium reported offline in a container with only loopback. On an isolated internal network, two signed-in browser checks passed with the production build. A synthetic teacher and student exchanged messages and reloaded the conversation. The assistant confirmed a change once and restored the conversation. Physical devices, live inference and production message delivery were not exercised.
+
 ## 2026-12-19 Asia/Damascus - Individual surahs and student memorization
 
 Implemented the three requested views and quick recording with undo. The page ledger preserves earlier whole pages and separate credit for surahs sharing a page. Named surahs in Points and home entry now use the same boundaries. Explicit verse ranges remain separate. All 113 Rust tests passed on disposable PostgreSQL and 14 focused browser cases passed in English and Arabic across desktop, portrait and landscape. The first run exposed an ambiguous history assertion, now scoped to the history table. Unit checks cover all pages and surahs. The core gate passed 349 tests with 20 skips. Release verification passed 702 browser cases with 10 skips before the offline audit flagged the new case names. Mapped both cases to the connection requirement and resumed the remaining gates. Offline Chromium passed 201 cases with five skips. No live student records were modified. Physical devices and signed-in production writes remain unverified.

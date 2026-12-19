@@ -1,5 +1,5 @@
 import { Button } from '@base-ui/react/button'
-import { ArrowUp, MessageCircle } from 'lucide-react'
+import { MessageCircle } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLanguage } from '../useLanguage'
 import { WorkspaceBackButton } from '../WorkspaceBackButton'
@@ -15,6 +15,8 @@ import {
   type DirectRoom,
   type MessageDraft,
 } from './directMessagesApi'
+import { ChatComposer } from './ChatComposer'
+import { useChatViewport } from './useChatViewport'
 import { messageLabels } from './messageLabels'
 
 type Chat = { room: DirectRoom; messages: DirectMessage[]; hasOlder: boolean }
@@ -49,6 +51,8 @@ export function DirectChat({
   const lifecycle = useRef<AbortController | null>(null)
   const pollCursor = useRef(0)
   const sendInProgress = useRef(false)
+  const container = useRef<HTMLDivElement>(null)
+  useChatViewport(container)
   const transcript = useRef<HTMLDivElement>(null)
   const pinToEnd = useRef(true)
   const prependTop = useRef<number | null>(null)
@@ -133,6 +137,17 @@ export function DirectChat({
     } else if (pinToEnd.current) log.scrollTop = log.scrollHeight
   }, [messages])
 
+  // Opening the keyboard or growing a draft resizes the log without adding messages.
+  useLayoutEffect(() => {
+    const log = transcript.current
+    if (!ready || !log) return
+    const resize = new ResizeObserver(() => {
+      if (pinToEnd.current) log.scrollTop = log.scrollHeight
+    })
+    resize.observe(log)
+    return () => resize.disconnect()
+  }, [ready])
+
   async function loadEarlier(chat: Chat) {
     const log = transcript.current
     const request = lifecycle.current
@@ -203,7 +218,7 @@ export function DirectChat({
   }
 
   return (
-    <div className="direct-chat">
+    <div ref={container} className="direct-chat">
       <WorkspacePageHeader
         parent={<WorkspaceBackButton {...back} />}
         title={state.kind === 'ready' ? <bdi>{state.chat.room.peerName}</bdi> : labels.messages}
@@ -228,7 +243,7 @@ export function DirectChat({
       ) : state.kind === 'ready' ? (
         <>
           <div
-            className="panel direct-chat-log"
+            className="direct-chat-log"
             role="log"
             aria-label={labels.messages}
             tabIndex={0}
@@ -255,7 +270,7 @@ export function DirectChat({
               </p>
             )}
             {state.chat.messages.map((message) => (
-              <article className="direct-chat-message" data-mine={message.mine} key={message.id}>
+              <article className="chat-bubble" data-outgoing={message.mine} key={message.id}>
                 <div className="direct-chat-message-meta">
                   <strong>
                     <bdi>{message.senderName}</bdi>
@@ -290,25 +305,22 @@ export function DirectChat({
             >
               {delivery?.kind === 'uncertain' && <p role="alert">{labels.sendError}</p>}
               {tooLong && <p role="status">{labels.tooLong}</p>}
-              <textarea
-                dir="auto"
-                rows={1}
-                aria-label={labels.compose}
-                placeholder={labels.compose}
+              <ChatComposer
+                tab={
+                  delivery?.kind === 'sending'
+                    ? labels.sending
+                    : delivery?.kind === 'uncertain'
+                      ? labels.retrySend
+                      : labels.privateMessage
+                }
+                label={labels.compose}
                 value={input}
                 aria-invalid={tooLong || undefined}
                 readOnly={delivery !== null}
-                onChange={(event) => setInput(event.target.value)}
-              />
-              <Button
-                type="submit"
-                className="icon-button"
-                aria-label={delivery?.kind === 'uncertain' ? labels.retrySend : labels.send}
-                title={delivery?.kind === 'uncertain' ? labels.retrySend : labels.send}
+                onChange={setInput}
+                sendLabel={delivery?.kind === 'uncertain' ? labels.retrySend : labels.send}
                 disabled={!canSend || delivery?.kind === 'sending'}
-              >
-                <ArrowUp size={21} aria-hidden="true" />
-              </Button>
+              />
             </form>
           ) : (
             <p role="status">{labels.readOnly}</p>
