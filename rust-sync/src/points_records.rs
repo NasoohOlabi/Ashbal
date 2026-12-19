@@ -47,7 +47,7 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
           SELECT DISTINCT ON (student_id, payload->>'page') * FROM candidates
           WHERE $3='pages' AND payload ? 'page' ORDER BY student_id, payload->>'page', sequence DESC
         ), selected AS (
-          SELECT * FROM effective WHERE payload->>'removed' IS DISTINCT FROM 'true'
+          SELECT * FROM effective WHERE payload->>'removed' IS DISTINCT FROM 'true' AND payload->>'partial' IS DISTINCT FROM 'true'
           UNION ALL SELECT * FROM candidates WHERE $3 <> 'pages' OR payload->>'kind'='memorization_receipt'
         )
         SELECT e.id::text,e.student_id::text,e.student_name,e.payload,e.sequence,
@@ -164,7 +164,7 @@ pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
           ORDER BY e.student_id, (e.payload->>'page')::int, e.sequence DESC
         ), pages AS (
           SELECT enrollment_id, count(*) AS count FROM effective
-          WHERE payload->>'removed' IS DISTINCT FROM 'true' GROUP BY enrollment_id
+          WHERE payload->>'removed' IS DISTINCT FROM 'true' AND payload->>'partial' IS DISTINCT FROM 'true' GROUP BY enrollment_id
         ), points AS (
           SELECT e.enrollment_id,
             sum(CASE WHEN e.payload->>'kind'='manual_points' AND (e.payload->>'points') ~ '^[0-9]+$'

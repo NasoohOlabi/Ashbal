@@ -56,6 +56,7 @@ import { RosterView } from './WorkspaceRoster'
 import { Summary } from './WorkspaceSummary'
 import { History } from './WorkspaceHistory'
 import { useWorkspaceAttendance } from './useWorkspaceAttendance'
+import { useWorkspaceToast } from './useWorkspaceToast'
 
 import MessagesPage from './messaging/MessagesPage'
 import { useInboxPreview } from './messaging/inboxPreview'
@@ -734,6 +735,17 @@ function Notebook({
       refreshAfterWrite: ledger.refreshAfterWrite,
     })
   const studentPendingMark = pendingMarks?.[query.student]
+  const showToast = useWorkspaceToast()
+  const lastNotifiedError = useRef('')
+  const requestFailed = ledger.error === 'The request failed. Please try again.'
+  const loadedError = ledger.loaded && preference.ready && requestFailed ? ledger.error : ''
+  useEffect(() => {
+    if (loadedError === lastNotifiedError.current) return
+    lastNotifiedError.current = loadedError
+    if (loadedError) {
+      showToast({ kind: 'error', message: errorMessage(loadedError), maxDuration: 4000 })
+    }
+  }, [loadedError, errorMessage, showToast])
   const switchingSection =
     query.view === 'notebook' &&
     (!ledger.loaded || !preference.ready) &&
@@ -1125,7 +1137,7 @@ function Notebook({
             {errorMessage(ledger.storageBlocked)}
           </p>
         )}
-        {ledger.error && (
+        {ledger.error && !requestFailed && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.error)}
           </p>

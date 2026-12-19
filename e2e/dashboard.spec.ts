@@ -281,7 +281,9 @@ test(
     await page.getByLabel('Session date').fill('2026-12-12')
     const name = firstGroup.getByRole('button', { name: 'Omar', exact: true })
     await name.press('Enter')
-    const actions = page.getByRole('dialog')
+    const actions = page.getByRole('dialog').filter({
+      has: page.getByRole('button', { name: 'View full profile' }),
+    })
     await expect(actions).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(name).toBeFocused()
