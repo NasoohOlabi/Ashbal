@@ -291,6 +291,58 @@ for (const language of ['en', 'ar'] as const) {
   )
 
   test(
+    `compact profile menu fits Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockSyntheticNotebook(page)
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      await page.route('**/api/device-accounts', (route) =>
+        route.fulfill({
+          json: {
+            accounts: [
+              {
+                userId: '10000000-0000-4000-8000-000000000001',
+                name: 'Synthetic User',
+                identifier: '+12025550121',
+              },
+              ...Array.from({ length: 4 }, (_, index) => ({
+                userId: crypto.randomUUID(),
+                name: `Synthetic Teacher ${index + 1}`,
+                identifier: `+1202555013${index}`,
+              })),
+            ],
+          },
+        }),
+      )
+      await page.goto('/?page=app')
+      await page.locator('.profile-trigger').tap()
+      const panel = page.locator('.profile-panel')
+      await expect(panel.getByText('+12025550121')).toBeVisible()
+      await expect(
+        panel.getByRole('group', { name: ar ? 'المظهر' : 'Theme' }).getByRole('button'),
+      ).toHaveCount(3)
+      for (const button of await panel.getByRole('button').all()) await touchTarget(button)
+      await capture(page, testInfo, `profile-panel-${language}`)
+      await panel.getByRole('button', { name: ar ? 'تبديل' : 'Switch', exact: true }).tap()
+      await expect(panel.locator('[aria-current=true]')).toBeDisabled()
+      await touchTarget(
+        panel.getByRole('button', {
+          name: ar ? 'تسجيل الدخول إلى حساب آخر' : 'Sign in to another account',
+        }),
+      )
+      await capture(page, testInfo, `profile-accounts-${language}`)
+      const last = panel.getByRole('button', { name: /Synthetic Teacher 4/ })
+      await last.scrollIntoViewIfNeeded()
+      await touchTarget(last)
+      await panel.getByRole('button', { name: ar ? 'رجوع' : 'Back', exact: true }).tap()
+      await expect(panel.getByRole('button', { name: ar ? 'English' : 'العربية' })).toBeVisible()
+    },
+  )
+
+  test(
     `profile photo zoom and touch repositioning fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page, context }, testInfo) => {

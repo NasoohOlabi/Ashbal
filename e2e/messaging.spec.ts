@@ -458,7 +458,9 @@ test('switching accounts in another tab clears an open assistant and ignores its
     await dialog.getByRole('button', { name: 'Send question' }).click()
     await askStarted.promise
     await otherTab.locator('.profile-trigger').click()
-    await otherTab.getByRole('button', { name: /Second Synthetic Account/u }).click()
+    const panel = otherTab.locator('.profile-panel')
+    await panel.getByRole('button', { name: 'Switch', exact: true }).click()
+    await panel.getByRole('button', { name: /Second Synthetic Account/u }).click()
     await expect(page).toHaveURL(/\?page=app$/)
     await expect(dialog).toHaveCount(0)
     await page.getByRole('link', { name: 'Messages', exact: true }).click()

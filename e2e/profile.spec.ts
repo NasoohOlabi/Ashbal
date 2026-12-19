@@ -236,10 +236,8 @@ for (const role of ['administrator', 'teacher', 'student']) {
       await page.getByRole('button', { name: 'Profile', exact: true }).click()
       await page.screenshot({ path: '.artifacts/verification/profile-menu-desktop.png' })
       await page.getByRole('button', { name: 'العربية', exact: true }).click()
-      await expect(page.getByRole('button', { name: 'العربية', exact: true })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      )
+      await expect(page.getByRole('button', { name: 'English', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'العربية', exact: true })).toHaveCount(0)
       await page.getByRole('button', { name: 'داكن', exact: true }).click()
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
       await page.setViewportSize({ width: 320, height: 800 })

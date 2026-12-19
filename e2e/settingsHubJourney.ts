@@ -181,11 +181,13 @@ export async function verifySettingsHub(page: Page, info: TestInfo, language: 'e
 
   await activate(nav.getByRole('button', { name: t('Dashboard', 'الرئيسية') }))
   await openProfile(page)
-  await activate(
+  await expect(
     page
       .locator('.profile-panel')
       .getByRole('button', { name: t('Settings', 'الإعدادات'), exact: true }),
-  )
+  ).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await activate(settings)
   await hub()
   await expect(heading(t('Settings', 'الإعدادات'))).toBeVisible()
 }
