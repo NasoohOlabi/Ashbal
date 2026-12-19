@@ -496,8 +496,12 @@ export const scenarios = [
   }),
   cached('student-profile-history', 'teacher', student(), async (page, verify) => {
     await verify(heading(page, 'Student information')).toBeVisible()
-    await verify(notes(page)).toBeVisible()
-    await verify(exact(page, fixtureDate).first()).toBeVisible()
+    await verify(field(page, 'Session date')).toHaveValue(fixtureDate)
+    // fixture.sql seeds this note on day 14. The October 31 note only exists
+    // when student-note/reconnect happened to run first on the same database.
+    await verify(exact(notes(page), '2026-10-18')).toBeVisible()
+    const history = page.getByRole('region', { name: 'Attendance history' })
+    await verify(history.getByRole('table').getByRole('button').first()).toBeVisible()
   }),
   cached('student-portal', 'student', workspace, async (page, verify) => {
     await verify(heading(page, 'My attendance')).toBeVisible()
@@ -851,7 +855,7 @@ export const scenarios = [
       await verify(
         page.getByText(/Connect to .* to save administration changes/).first(),
       ).toBeVisible()
-      verify(await button(page, 'Create accounts').isEnabled()).toBe(false)
+      await verify(button(page, 'Create accounts')).toBeDisabled()
     },
   ),
   connectionRequired(

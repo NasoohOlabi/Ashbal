@@ -21,6 +21,7 @@
     "vitest.config.ts",
     "playwright.config.ts",
     "playwright.offline.config.ts",
+    "playwright.recovery.config.ts",
     "functions/**/*.ts",
     "server/**/*.ts",
     "telegram/**/*.ts",

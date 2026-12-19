@@ -91,7 +91,7 @@ The default phone is Chromium with iPhone 13 viewport and touch emulation. Use `
 
 Every entry in [the executable catalogue](offline-scenarios.mjs) has three cases. Each case warms the browser through the real sign-in and service worker. Fresh browser contexts share only fixture sessions, and sign-out gets a separate session.
 
-Offline protocol 4 retries sign-in on the same form with the same account. The test respects the server's ten-second sign-in window after the independent sign-out cases, outside measured actions. Protocol 3 added checks for the visible course link, an enabled Excel export before disconnect and the PNG signature for both single-page and paginated charts. The prepared homepage and fresh navigation checks from protocol 2 remain. Compare results within a protocol and fixture size.
+Offline protocol 5 checks the profile's seeded note, session date and attendance calendar independently of the note-writing scenario. Account settings must display the connection warning and disable account creation within one second. Protocol 4 retries sign-in on the same form with the same account. The test respects the server's ten-second sign-in window after the independent sign-out cases, outside measured actions. Protocol 3 added checks for the visible course link, an enabled Excel export before disconnect and the PNG signature for both single-page and paginated charts. The prepared homepage and fresh navigation checks from protocol 2 remain. Compare timings within a protocol, worker count and fixture size.
 
 | Case        | What the browser must show                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -108,9 +108,26 @@ Offline protocol 4 retries sign-in on the same form with the same account. The t
 
 Credential and provider-backed controls have explicit connection and privacy expectations. Normal data saves are checked for a visible local result, survival across restart, and confirmed server delivery. Physical Safari installation, native camera capture, operating-system sharing, external OAuth clients and Telegram delivery require their dedicated checks.
 
-Open `<label>-offline.md` for the timings and `<label>-offline.json` for assertions, API routes held, retry evidence and metered requests. A failed online preparation means the offline assertion was never reached. Any failed assertion exits nonzero after writing the reports, leaving verified behavior and gaps visible in the same run. CI runs the complete large phone Chromium matrix in parallel. The gate compares every first failed step with offline-baseline.json (57 known gaps from 0f9167a). Remove entries when fixed. Never add regressions to make CI green.
+Open `<label>-offline.md` for the timings and `<label>-offline.json` for assertions, API routes held, retry evidence and metered requests. A failed online preparation means the offline assertion was never reached. Local strict runs exit nonzero on any failure.
 
-After prepare.ps1, run `node scripts/performance/offline-parallel.mjs ashbal-perf:offline audit 3`. Each worker clones the template and uses its own app, proxy and port pair starting at 48617. Use separate labels and nonoverlapping ports for concurrent runs. Rerun the same command after interruption to resume matching checkpoints on the same template. A finished run starts fresh next time. Local strict mode fails on any gap. Set ASHBAL_PERF_BROWSER to chromium, firefox or webkit after installing that engine with Playwright. Each uses the same loopback HTTP proxy, which destroys disconnected responses and holds stalled API requests. Use ASHBAL_PERF_OFFLINE_FILTER for focused checks. CI gate mode rejects filters.
+### Parallel outage checks
+
+After preparing the template and image, use the first command for strict results or the second to reproduce CI.
+
+```powershell
+node scripts/performance/offline-parallel.mjs ashbal-perf:offline audit 3
+node scripts/performance/offline-parallel.mjs ashbal-perf:offline ci 3 ashbal-perf 48617 gate
+```
+
+The arguments are image, label, worker count, resource prefix, first port and policy. Each worker clones the large template and uses a separate app, database, proxy and consecutive port pair. For concurrent labs use different resource prefixes, labels, port ranges and fixture password files. Set `ASHBAL_PERF_PASSWORD_PATH` to the path passed to `prepare.ps1 -PasswordPath`.
+
+The runner checkpoints after each case. Rerun an interrupted command with the same template, image, browser, settings and scripts to resume. A completed run starts fresh next time. Find per-worker reports and the combined `<label>-summary.json` in `.artifacts/performance/`.
+
+When a loaded machine misses a timing budget, rerun the affected IDs with a single worker and retain both reports. A focused result does not override the complete run.
+
+CI checks every phone Chromium case against [the baseline](offline-baseline.json) of 57 gaps recorded on `0f9167a`. New or changed failures, incomplete shards and stale entries fail verification. Remove fixed entries with the corresponding product change. Never add regressions to make CI green.
+
+For focused runs use `ASHBAL_PERF_OFFLINE_FILTER` and set `ASHBAL_PERF_BROWSER` to `chromium`, `firefox` or `webkit` after installing the engine with Playwright. Firefox uses the phone viewport and touch settings without mobile layout emulation. All three use the loopback HTTP proxy, which drops disconnected responses and holds stalled API requests. Gate mode rejects filters and other browser or device profiles.
 
 Run `bun run verify:offline` for the browser regression gate covering supported local behavior and connection requirements. The [coverage audit](../../docs/sync-verification.md) maps regular browser cases to these checks and the corresponding production benchmark scenarios.
 

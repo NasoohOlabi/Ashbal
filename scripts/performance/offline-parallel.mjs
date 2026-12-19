@@ -2,6 +2,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, writeFile, rm } from 'node:fs/promises'
 import { scenarios } from './offline-scenarios.mjs'
+import { compareFailures, partitionCases, readShard } from './offline-matrix.ts'
 import baseline from './offline-baseline.json' with { type: 'json' }
 
 const [image, label, workers = '3', prefix = 'ashbal-perf', port = '48617', policy = 'strict'] =
@@ -12,9 +13,10 @@ const gate = policy === 'gate'
 if (
   !image ||
   !/^[a-z0-9-]+$/.test(label ?? '') ||
-  !Number.isInteger(count) ||
-  count < 1 ||
-  count > 12 ||
+  !/^ashbal-perf(?:-[a-z0-9-]+)?$/.test(prefix) ||
+  !Number.isInteger(Number(port)) ||
+  Number(port) < 1024 ||
+  Number(port) + count * 2 > 65536 ||
   !['strict', 'gate'].includes(policy)
 )
   throw Error('Expected IMAGE LABEL [WORKERS PREFIX PORT strict|gate]')
@@ -25,6 +27,7 @@ if (
     (process.env.ASHBAL_PERF_OFFLINE_DEVICE ?? 'phone') !== 'phone')
 )
   throw Error('Gate requires the complete phone Chromium matrix')
+const groups = partitionCases(scenarios, count, filter)
 const root = '.artifacts/performance/' + label
 const marker = root + '.pending'
 const hash = createHash('sha256')
@@ -32,6 +35,7 @@ for (const file of [
   'offline.mjs',
   'offline-scenarios.mjs',
   'offline-parallel.mjs',
+  'offline-matrix.ts',
   'meter.mjs',
   'fixture.sql',
   'run.ps1',
@@ -47,16 +51,10 @@ try {
   await writeFile(marker, token, { flag: 'wx' })
 }
 const run = hash.update(token).digest('hex')
-const groups = Array.from({ length: count }, () => [])
-for (const [i, scenario] of scenarios.entries())
-  for (const mode of ['offline', 'stalled', 'reconnect']) {
-    const id = scenario.id + '/' + mode
-    if (filter.test(id)) groups[i % count].push(id)
-  }
-if (!groups.flat().length) throw Error('Empty selection')
-const shards = await Promise.all(
-  groups.map(async (ids, index) => {
-    if (!ids.length) return []
+// Let every PowerShell finally block finish before reporting a worker failure.
+const shards = await Promise.allSettled(
+  groups.map(async (cases, index) => {
+    if (!cases.length) return []
     const worker = label + '-' + index
     const base = Number(port) + 2 * index
     await new Promise((resolve, reject) => {
@@ -78,6 +76,9 @@ const shards = await Promise.all(
           worker,
           '-ResourcePrefix',
           prefix,
+          ...(process.env.ASHBAL_PERF_PASSWORD_PATH
+            ? ['-PasswordPath', process.env.ASHBAL_PERF_PASSWORD_PATH]
+            : []),
           '-AppPort',
           String(base),
           '-ProxyPort',
@@ -100,21 +101,17 @@ const shards = await Promise.all(
     const report = JSON.parse(
       await readFile('.artifacts/performance/' + worker + '-offline.json', 'utf8'),
     )
-    if (JSON.stringify(report.results.map((r) => r.id)) !== JSON.stringify(ids))
-      throw Error('Incomplete shard ' + worker)
-    return report.results
+    return readShard(report, cases).results
   }),
 )
-const results = shards.flat()
-const failures = Object.fromEntries(
-  results
-    .filter((r) => !r.passed)
-    .map((r) => [r.id, r.steps.find((s) => !s.passed)?.name ?? 'runner']),
-)
-const expected = gate ? baseline : {}
-const changes = [...new Set([...Object.keys(expected), ...Object.keys(failures)])].filter(
-  (id) => expected[id] !== failures[id],
-)
+const errors = shards.filter((shard) => shard.status === 'rejected')
+if (errors.length)
+  throw new AggregateError(
+    errors.map((error) => error.reason),
+    'Offline workers failed',
+  )
+const results = shards.flatMap((shard) => shard.value)
+const { failures, changes } = compareFailures(results, gate ? baseline : {})
 await writeFile(root + '-summary.json', JSON.stringify({ failures, changes, results }, null, 2))
 await rm(marker)
 console.log(results.length + ' checked, ' + Object.keys(failures).length + ' failed')

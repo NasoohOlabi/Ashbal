@@ -5,6 +5,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { chromium, firefox, webkit, devices, expect } from '@playwright/test'
 import { startMeter } from './meter.mjs'
 import { scenarios } from './offline-scenarios.mjs'
+import { partitionCases, readShard } from './offline-matrix.ts'
 
 const [label, proxyArg, appArg, fixture] = process.argv.slice(2)
 const proxyPort = Number(proxyArg)
@@ -35,16 +36,13 @@ const imageId = execFileSync('docker', ['inspect', '--format', '{{.Image}}', web
 }).trim()
 
 const engine = process.env.ASHBAL_PERF_BROWSER ?? 'chromium'
+if (!['chromium', 'firefox', 'webkit'].includes(engine))
+  throw new Error('Unsupported offline browser')
 const launcher = { chromium, firefox, webkit }[engine]
 const shard = Number(process.env.ASHBAL_PERF_SHARD ?? 0)
 const count = Number(process.env.ASHBAL_PERF_WORKERS ?? 1)
-const modes = ['offline', 'stalled', 'reconnect']
-const selected = scenarios.flatMap((scenario, index) =>
-  modes
-    .map((mode, offset) => ({ scenario, mode, index: index * modes.length + offset }))
-    .filter(({ mode }) => index % count === shard && filter.test(`${scenario.id}/${mode}`)),
-)
-if (!selected.length) throw new Error('The offline filter selected no cases')
+const selected = partitionCases(scenarios, count, filter)[shard]
+if (!selected?.length) throw new Error('The offline worker selected no cases')
 
 const actionMs = 1000
 const restartMs = 6000
@@ -147,8 +145,7 @@ async function prepare(page, role) {
   }
 }
 
-async function run({ scenario, mode, index }) {
-  const id = `${scenario.id}/${mode}`
+async function run({ scenario, mode, index, id }) {
   const result = { id, role: scenario.role, requirement: scenario.requirement, steps: [], held: [] }
   meter.phase(id)
   const context = await newContext(
@@ -338,6 +335,7 @@ const identity = JSON.stringify([
   shard,
   count,
   budget,
+  process.env.ASHBAL_PERF_BLACKHOLE_WS === '1',
   process.env.ASHBAL_PERF_RUN,
 ])
 let previousRequests = []
@@ -347,7 +345,7 @@ async function checkpoint() {
     report + '.tmp',
     JSON.stringify(
       {
-        protocol: 'ashbal-offline-v4',
+        protocol: 'ashbal-offline-v5',
         label,
         device,
         fixture,
@@ -376,9 +374,13 @@ try {
       .catch((error) => {
         if (error.code !== 'ENOENT') throw error
       })
-    if (old?.identity === identity && old.browser === browser.version()) {
-      results.push(...old.results)
-      previousRequests = old.requests
+    if (old?.identity === identity) {
+      const saved = readShard(old, selected, { identity, browser: browser.version() })
+      if (saved) {
+        results.push(...saved.results)
+        previousRequests = saved.requests
+        console.log(`Resuming ${label} with ${results.length}/${selected.length} completed cases`)
+      }
     }
   }
   let previous
@@ -395,7 +397,7 @@ try {
     try {
       await run(testCase)
     } catch (error) {
-      const id = `${testCase.scenario.id}/${testCase.mode}`
+      const { id } = testCase
       const entry = results.find((result) => result.id === id) ?? { id, steps: [] }
       entry.steps.push({ name: 'runner', passed: false, error: errorText(error) })
       entry.passed = false
@@ -406,8 +408,9 @@ try {
 } finally {
   await browser?.close()
   await meter.close()
-  await mkdir(output, { recursive: true })
-  await checkpoint()
+}
+
+async function writeSummary() {
   const passed = results.filter((result) => result.passed).length
   const rows = results.map(({ id, passed, steps, held }) => {
     const measured = steps.filter(
@@ -437,3 +440,5 @@ try {
   console.log(`${passed}/${selected.length} passed. Report ${output}${label}-offline.json`)
   if (!process.env.ASHBAL_PERF_RUN && passed !== selected.length) process.exitCode = 1
 }
+
+await writeSummary()

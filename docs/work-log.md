@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-20 Asia/Damascus - Parallel offline verification
+
+Split the production offline catalogue across isolated databases with resumable reports. CI compares every failed step against 57 known gaps confirmed in two complete historical reports. The full Docker profile keeps database-backed OAuth and workspace sync. The existing browser shards and release suite retain the general cases.
+
+The first Linux audit exposed a profile check that depended on an earlier note write and an immediate account-button state read. The profile now checks the seeded note, session date and attendance history. The provisioning assertion waits for the disabled state within the original action budget. All six affected Chromium cases passed in isolation and six additional reconnection checks passed. The baseline and timing limits are unchanged.
+
+The local three-worker run checked 147 cases and flagged three timing misses beyond the 57 known gaps. Roster search and chart download took 1,075–1,168 ms under load and 452–512 ms on one worker. After interrupting that focused run, the runner preserved the first result and all 156 recorded requests and completed the two remaining cases. The initial Firefox and WebKit probes missed their budgets on an older image. Both passed on the current build. All six desktop and touch checks passed with the synthetic HTTP server dropping sockets. The new matrix tests cover partitioning, stale or incomplete checkpoints and failure changes.
+
 ## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
 
 The full Docker run caught an extra notebook read on the first trip from Messages to Students. The tap already starts the read, so the subscription now skips its scheduled first check when that read is underway. With the browser clock paused through the tap, all four original attempts repeated the request. Twelve repeats across Chromium, WebKit and Firefox passed with the fix.
@@ -89,5 +97,3 @@ Map both localized toast tests to the existing malformed-response offline covera
 ## 2026-12-19 14:42 Asia/Damascus - PR #230 recovery warnings
 
 Limit the four-second toast to the generic request failure. Preserve actionable save alerts and identify the follow-up dialog by its profile action. All 14 focused browser cases and both offline follow-up cases passed locally with synthetic data.
-
-2026-12-20 (Asia/Damascus) ? Added parallel offline checks, resumable reports, a scenario regression baseline and focused database browser verification. Local verify passed (361 passed, 20 skipped). Two isolated Chromium offline probes passed on a cached image. Firefox exceeded preparation time and WebKit missed the stalled date assertion. Linux CI and deployment evidence pending.

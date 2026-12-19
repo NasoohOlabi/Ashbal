@@ -217,6 +217,11 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+        include:
+          - shard: 2
+            recovery: firefox
+          - shard: 3
+            recovery: webkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,11 +233,13 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - name: Install Chromium and its Ubuntu dependencies
+      - name: Install the browsers for this shard
+        env:
+          RECOVERY_ENGINE: ${{ matrix.recovery }}
         run: |
-          # Chromium uses Ubuntu packages. Keep the unrelated runner feed out of apt update.
+          # Keep the unrelated runner feed out of apt update.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          bun x --no-install playwright install --with-deps chromium
+          bun x --no-install playwright install --with-deps chromium ${RECOVERY_ENGINE:+"$RECOVERY_ENGINE"}
       - run: bun run verify:offline:coverage
         if: matrix.shard == 1
       - name: Run Playwright shard
@@ -244,6 +251,11 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: bun x --no-install playwright test --config playwright.offline.config.ts --shard="$SHARD"
+      - name: Check socket loss and recovery on ${{ matrix.recovery }}
+        if: ${{ !cancelled() && matrix.recovery }}
+        env:
+          RECOVERY_ENGINE: ${{ matrix.recovery }}
+        run: bun x --no-install playwright test --config playwright.recovery.config.ts --project="${RECOVERY_ENGINE}*"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -253,6 +265,7 @@ jobs:
             .artifacts/offline-playwright-report/
             .artifacts/offline-playwright.json
             .artifacts/offline-coverage.md
+            .artifacts/recovery-test-results/
           retention-days: 7
 
   strict-offline:
@@ -301,6 +314,7 @@ jobs:
           WEB_IMAGE_RESULT: ${{ needs['web-image'].result }}
           NATIVE_CHECKS_RESULT: ${{ needs['native-checks'].result }}
         run: |
+          printf 'Offline capability audit: %s\n' "$OFFLINE_RESULT"
           printf 'Core checks: %s\nBrowser tests: %s\nProduction web image: %s\nNative web and ledger checks: %s\n' "$CORE_RESULT" "$BROWSER_RESULT" "$WEB_IMAGE_RESULT" "$NATIVE_CHECKS_RESULT"
           test "$OFFLINE_RESULT" = success
           test "$CORE_RESULT" = success
