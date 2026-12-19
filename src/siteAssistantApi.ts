@@ -24,6 +24,7 @@ const assistantChatSchema = z.object({
 const assistantChatMessageSchema = z.object({
   kind: z.enum(['question', 'answer', 'proposal', 'report']),
   text: z.string(),
+  html: z.string().optional(),
   at: assistantTimestamp,
   ...answerFeedback,
 })
@@ -46,6 +47,7 @@ const assistantSavedTurnSchema = z.object({ chat: assistantChatSchema.optional()
 const assistantAnswerSchema = assistantSavedTurnSchema.extend({
   kind: z.literal('answer'),
   text: z.string().min(1),
+  html: z.string().optional(),
   ...answerFeedback,
 })
 const assistantApprovalSchema = assistantSavedTurnSchema.extend({

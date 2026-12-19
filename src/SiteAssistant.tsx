@@ -140,7 +140,7 @@ const copy = {
   },
 }
 
-type AnswerMessage = { kind: 'answer'; text: string; receivedAt: Date } & Pick<
+type AnswerMessage = { kind: 'answer'; text: string; html?: string; receivedAt: Date } & Pick<
   AssistantChatMessage,
   'feedbackId' | 'rating'
 >
@@ -154,8 +154,8 @@ export type AssistantRole = 'administrator' | 'teacher' | 'student'
 export type AssistantLaunchMode = 'resume' | 'new' | 'history'
 
 function fromHistory(message: AssistantChatMessage): Message {
-  const { kind, text, at, feedbackId, rating } = message
-  if (kind === 'answer') return { kind, text, receivedAt: new Date(at), feedbackId, rating }
+  const { kind, text, html, at, feedbackId, rating } = message
+  if (kind === 'answer') return { kind, text, html, receivedAt: new Date(at), feedbackId, rating }
   if (kind === 'report') return { kind: 'past-report', text }
   return { kind, text }
 }
@@ -532,6 +532,7 @@ export function AssistantDialog({
             ? {
                 kind: 'answer',
                 text: result.text,
+                html: result.html,
                 receivedAt: new Date(),
                 feedbackId: result.feedbackId,
                 rating: result.rating,
@@ -878,7 +879,7 @@ export function AssistantDialog({
                     {message.kind === 'answer' && (
                       <>
                         <span className="sr-only">{labels.shortTitle}</span>
-                        <AssistantAnswer text={message.text} />
+                        <AssistantAnswer text={message.text} html={message.html} />
                         <AnswerMeta language={language} message={message} userId={userId} />
                       </>
                     )}

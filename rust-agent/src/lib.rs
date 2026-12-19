@@ -7,6 +7,7 @@ use unicode_normalization::UnicodeNormalization;
 
 mod attendance;
 mod copy;
+mod html;
 mod intent;
 mod model;
 mod observation;
@@ -25,8 +26,10 @@ pub use openai::{OpenAiSelection, openai_options};
 use observation::{Recorder, Signal};
 use tools::{Allowed, Labels, Name};
 
-const TURN_LIMIT: Duration = Duration::from_secs(30);
-const MAX_TURNS: usize = 4;
+const TURN_LIMIT: Duration = Duration::from_secs(45);
+const MAX_TURNS: usize = 6;
+const MAX_HISTORY: usize = 12;
+const MAX_HISTORY_TEXT: usize = 1200;
 const MAX_LABELS: usize = 100;
 const MAX_QUESTION: usize = 1000;
 const WRITE_INTENT: &str = r"(?i)\b(mark|record|add|create|save|change|edit|update|remove|delete|enroll|correct|set)\b|سجّل|سجل|حط|أضف|اضف|أنشئ|انشئ|عدل|عدّل|صحح|غيّر|غير|احذف";
@@ -85,10 +88,25 @@ impl Language {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ChatRole {
+    User,
+    Assistant,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+struct ChatMessage {
+    role: ChatRole,
+    content: String,
+}
+
 #[derive(Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Context {
     #[serde(deserialize_with = "deserialize_turns")]
     turns: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    history: Vec<ChatMessage>,
     labels: Labels,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attendance: Option<intent::Attendance>,
@@ -245,6 +263,13 @@ impl Context {
         });
         self.turns
             .drain(..self.turns.len().saturating_sub(MAX_TURNS));
+        self.history.retain(|entry| {
+            !entry.content.trim().is_empty()
+                && entry.content.encode_utf16().count() <= MAX_HISTORY_TEXT
+                && !has_private_input(&entry.content)
+        });
+        self.history
+            .drain(..self.history.len().saturating_sub(MAX_HISTORY));
         let mut count = 0;
         self.labels.retain(|id, label| {
             let valid = count < MAX_LABELS && schema::uuid(id) && tools::safe_label(label);
@@ -320,6 +345,7 @@ pub enum TurnInput<'a> {
 
 pub struct TurnOutcome {
     pub reply: Reply,
+    pub html: Option<String>,
     pub observation: Observation,
     pub choices: Vec<AttendanceChoice>,
     pub language: Language,
@@ -337,6 +363,7 @@ struct Turn<'a, B> {
     deadline: Instant,
     observation: Recorder,
     choices: Vec<AttendanceChoice>,
+    html: Option<String>,
     help: Option<copy::Help>,
     remember_choices: bool,
 }
@@ -349,6 +376,7 @@ impl<'a, B: Backend> Turn<'a, B> {
             deadline: Instant::now() + TURN_LIMIT,
             observation: Recorder::new(),
             choices: Vec::new(),
+            html: None,
             help: None,
             remember_choices: false,
         }
@@ -522,26 +550,14 @@ impl Agent {
             TurnInput::Question(question) => {
                 let question = question.trim();
                 let lang = context.response_language(question, fallback);
-                let choice = (question.encode_utf16().count() <= MAX_QUESTION)
+                let choice = (self.model.is_none()
+                    && question.encode_utf16().count() <= MAX_QUESTION)
                     .then(|| context.typed_choice(question))
                     .flatten();
                 let lang = choice.as_ref().and(context.choice_language).unwrap_or(lang);
                 turn.observation.language(lang);
                 let reply = if let Some(choice) = choice {
                     self.choose(choice, lang, context, &mut turn).await
-                } else if let Some(prior) = context.model_question.as_deref()
-                    && self.model.is_some()
-                    && brief_model_answer(question)
-                {
-                    let clarified = format!("{prior}\n{question}");
-                    if clarified.encode_utf16().count() <= MAX_QUESTION
-                        && !requests_write(&clarified)
-                    {
-                        self.resume_model(None, Some(clarified), lang, context, &mut turn)
-                            .await
-                    } else {
-                        self.respond_turn(question, lang, context, &mut turn).await
-                    }
                 } else {
                     self.respond_turn(question, lang, context, &mut turn).await
                 };
@@ -572,6 +588,7 @@ impl Agent {
         Ok(TurnOutcome {
             observation: turn.observation.finish(&reply),
             reply,
+            html: turn.html,
             choices: turn.choices,
             language: lang,
             help: turn.help,
@@ -709,6 +726,54 @@ impl Agent {
         next.model_question = None;
         next.model_selection = SelectedModelOptions::default();
         turn.observation.request(question, today, &next);
+
+        // When an AI model is configured, let the agent handle every question directly
+        // without deterministic regex hijacking or canned-question restrictions.
+        if let Some(model) = &self.model {
+            let deadline = turn.deadline;
+            turn.deadline = deadline - Duration::from_secs(2);
+            let available: Vec<_> = catalog.iter().collect();
+            let reply = match model
+                .answer(question, today, lang, &mut next, &available, turn)
+                .await
+            {
+                Some(reply) => reply,
+                None => attendance::fallback(question, lang, &catalog, turn).await,
+            };
+            turn.deadline = deadline;
+            let draft = match &reply {
+                Reply::Approval { draft, .. } => Some(draft),
+                _ => None,
+            };
+            if turn.recheck(draft).await.is_err() {
+                turn.choices.clear();
+                turn.html = None;
+                turn.observation.mark(Signal::Denied);
+                return Ok(Reply::Answer(denied(lang).into()));
+            }
+            next.attendance = None;
+            next.clarifying = turn.observation.clarifying();
+            next.turns.push(question.into());
+            if let Reply::Answer(answer) = &reply
+                && turn.observation.provider_issue().is_none()
+            {
+                next.history.push(ChatMessage {
+                    role: ChatRole::User,
+                    content: question.into(),
+                });
+                next.history.push(ChatMessage {
+                    role: ChatRole::Assistant,
+                    content: bounded(answer, MAX_HISTORY_TEXT),
+                });
+            }
+            next.sanitize();
+            *context = next;
+            turn.remember_choices = true;
+            return Ok(reply);
+        }
+
+        // Offline / no-inference mode (`ASHBAL_AGENT_PROVIDER=none`): serve built-in
+        // help and direct lookups without an external model.
         let subject = intent::words(question);
         if intent::asks_about_html(&subject) && !requests_write(question) {
             let Ok(catalog) = turn.catalog().await else {
@@ -758,7 +823,6 @@ impl Agent {
             context.clarifying = false;
             return Ok(turn.help(copy::account(lang)));
         }
-        // Reserve time to recheck the current tool scope after inference.
         let deadline = turn.deadline;
         turn.deadline = deadline - Duration::from_secs(2);
         let reply = if let Some(reply) = attendance::plan(question, lang, &catalog, turn).await {
@@ -774,18 +838,8 @@ impl Agent {
         {
             reply
         } else {
-            let available = planning_tools(question, &catalog);
-            let reply = if let Some(model) = &self.model
-                && let Some(reply) = model
-                    .answer(question, today, lang, &mut next, &available, turn)
-                    .await
-            {
-                reply
-            } else {
-                attendance::fallback(question, lang, &catalog, turn).await
-            };
             next.attendance = None;
-            reply
+            attendance::fallback(question, lang, &catalog, turn).await
         };
         turn.deadline = deadline;
         let draft = match &reply {
@@ -851,20 +905,6 @@ impl Agent {
             None => Confirmation::Uncertain,
         })
     }
-}
-
-fn brief_model_answer(question: &str) -> bool {
-    let subject = intent::words(question);
-    !subject.is_empty()
-        && subject.split_whitespace().count() <= 10
-        && !question.contains(['?', '؟', '\n'])
-        && !has_private_input(question)
-        && !requests_write(question)
-        && !intent::is_attendance(&subject)
-        && !matches(
-            r"^(?:show|list|what|who|how|where|why|find|search|open|download|export|compare|help|hello|hi|cancel|اعرض|ارني|ورجيني|شو|مين|وين|كيف|ابحث|قارن|مرحبا)\b",
-            &subject,
-        )
 }
 
 fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
@@ -956,52 +996,6 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
         | Name::SetHandbookReceived => result["saved"].as_bool(),
         _ => None,
     }
-}
-
-fn planning_tools<'a>(question: &str, tools: &'a [Allowed]) -> Vec<&'a Allowed> {
-    use Name::*;
-    // Any authorized read can supply evidence. Only a current, explicit
-    // change request can expose proposal tools, never a previous turn.
-    if !requests_write(question) {
-        return tools.iter().filter(|tool| !tool.name.write()).collect();
-    }
-    let mut names = HashSet::new();
-    let mut matched = false;
-    let mut include = |pattern, tools: &[Name]| {
-        if matches(pattern, question) {
-            matched = true;
-            names.extend(tools.iter().copied());
-        }
-    };
-    include(
-        r"(?i)attend|atend|absen|present|excused|unmarked|mark|حضور|حضر|غياب|غاب|غايب|غائب|حاضر|معذور",
-        &[SyncAttendance],
-    );
-    include(
-        r"(?i)note|history|correct|ملاحظ|تصحيح",
-        &[AppendEvents, SyncStudent],
-    );
-    include(
-        r"(?i)course|class|enroll|member|grade|result|handbook|report|export|xlsx|workbook|spreadsheet|excel|download|attachment|دور|تسجيل|علام|درج|تقرير|ملف|تحميل|اكسل|إكسل",
-        &[
-            SaveCourse,
-            SetCourseStatus,
-            SetCourseThresholds,
-            SaveEnrollment,
-            SaveGrades,
-            SaveGradeDecision,
-            SetHandbookReceived,
-        ],
-    );
-    include(
-        r"(?i)student|roster|contact|phone|whatsapp|طالب|طلاب|رقم|هاتف",
-        &[SyncStudent],
-    );
-    include(r"(?i)profile|account|ملف|حساب", &[]);
-    tools
-        .iter()
-        .filter(|tool| !tool.name.write() || !matched || names.contains(&tool.name))
-        .collect()
 }
 
 /// Detects private input that must be excluded from assistant processing and chat storage.

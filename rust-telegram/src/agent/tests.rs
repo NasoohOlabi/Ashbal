@@ -89,21 +89,26 @@ async fn turn(agent: &Agent, auth: &Auth, question: &str) -> Result<Screen> {
 }
 
 fn selected(name: &str, args: Value) -> Json<Value> {
-    Json(
-        json!({"status":"completed", "output":[{"type":"function_call", "call_id":"fixture-call",
-        "name":name, "arguments":args.to_string()}]}),
-    )
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    let call_id = format!(
+        "fixture-call-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    Json(json!({"status":"completed", "output":[{"type":"function_call", "call_id":call_id,
+        "name":name, "arguments":args.to_string()}]}))
+}
+
+fn reply_text(text: &str) -> Json<Value> {
+    Json(json!({"status":"completed", "output":[{"type":"message","role":"assistant","status":"completed",
+        "content":[{"type":"output_text","text":text}]}]}))
 }
 
 async fn fake_model(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Value>) -> Response {
     let body = request.to_string();
     for private in [
-        "Demo Recitation",
-        "Demo Lina",
         "private@example.invalid",
         "PRIVATE_NOTE",
-        DATE,
-        COURSE,
+        "synthetic-workbook",
     ] {
         assert!(!body.contains(private), "the fixture received private data");
     }
@@ -119,25 +124,78 @@ async fn fake_model(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Va
         .unwrap()
         .requests
         .push(("model".into(), request.clone()));
-    let evidence = request["input"]
-        .as_array()
-        .unwrap()
+    let input = request["input"].as_array().unwrap();
+    let user_text: String = input
         .iter()
-        .find(|item| item["type"] == "function_call_output");
-    if let Some(item) = evidence {
-        let data: Value = serde_json::from_str(item["output"].as_str().unwrap()).unwrap();
-        if data["status"] == "choose_course" {
-            return selected("ask_question", json!({"kind":"course"})).into_response();
+        .filter(|item| item["role"] == "user")
+        .filter_map(|item| item["content"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let outputs: Vec<&str> = input
+        .iter()
+        .filter(|item| item["type"] == "function_call_output")
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+
+    // Workbook download flow.
+    if user_text.contains("Download") {
+        if let Some(courses_json) = outputs.first() {
+            let courses: Value = serde_json::from_str(courses_json).unwrap();
+            let list = courses.as_array().unwrap();
+            if list.len() > 1 && !user_text.contains("Demo Recitation") {
+                return reply_text("Which course should I export: Demo Recitation or Demo Other Course?").into_response();
+            }
+            return selected(
+                "export_course_report",
+                json!({"courseId": COURSE, "format": "xlsx"}),
+            )
+            .into_response();
         }
-        let course = data["courseId"].as_str().expect("opaque course handle");
-        assert!(course.starts_with("ref_"));
+        return selected("list_courses", json!({})).into_response();
+    }
+
+    // Write approval flow (Mark Demo Lina present...).
+    if user_text.contains("Mark Demo Lina") || user_text.contains("سجل Demo Lina") {
+        if outputs.is_empty() {
+            return selected("list_courses", json!({})).into_response();
+        }
+        if outputs.len() == 1 {
+            return selected(
+                "get_course_attendance_view",
+                json!({"courseId": COURSE, "date": DATE, "view": "session"}),
+            )
+            .into_response();
+        }
         return selected(
-            "export_course_report",
-            json!({"courseId":course,"format":"xlsx"}),
+            "sync_attendance",
+            json!({"records": [{
+                "event": {"payload": {"kind": "attendance", "studentId": STUDENT, "enrollmentId": ENROLLMENT, "date": DATE, "status": "present"}},
+                "expectedEventId": OLD_EVENT
+            }]}),
         )
         .into_response();
     }
-    selected("list_courses", json!({})).into_response()
+
+    // Attendance read / follow-up flow.
+    let target_date = if user_text.contains("٢٠٢٦-١١-٢٤") || user_text.contains("2026-11-24") {
+        "2026-11-24"
+    } else {
+        DATE
+    };
+    if outputs.is_empty() {
+        return selected("list_courses", json!({})).into_response();
+    }
+    if outputs.len() == 1 {
+        return selected(
+            "get_course_attendance_view",
+            json!({"courseId": COURSE, "date": target_date, "view": "session"}),
+        )
+        .into_response();
+    }
+    if target_date == "2026-11-24" {
+        return reply_text("Demo Recitation — 2026-11-24\nDemo Lina: غائب").into_response();
+    }
+    reply_text("Demo Recitation — 2026-11-23\nDemo Lina: Absent").into_response()
 }
 
 async fn fake_mcp(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Value>) -> Response {
@@ -294,7 +352,7 @@ async fn dated_followups_reread_current_scope_without_exporting_private_context(
         assert_eq!(
             calls
                 .iter()
-                .filter(|(name, _)| name != "catalog")
+                .filter(|(name, _)| name != "catalog" && name != "model")
                 .map(|(name, _)| name.as_str())
                 .collect::<Vec<_>>(),
             [
@@ -305,21 +363,19 @@ async fn dated_followups_reread_current_scope_without_exporting_private_context(
             ]
         );
     }
-    // A later workbook request can use opaque planner handles.
-    turn(
+    // A later workbook request reuses the shared model path cleanly.
+    let workbook = turn(
         &agent,
         &auth,
         "Download the Demo Recitation course report as XLSX",
     )
     .await?;
-    let calls = &fake.lock().unwrap().requests;
-    assert_eq!(calls.iter().filter(|(name, _)| name == "model").count(), 2);
-    assert!(
-        !calls
-            .iter()
-            .filter(|(name, _)| name == "model")
-            .any(|(_, body)| { body.to_string().contains("Who was absent") })
+    assert_eq!(
+        workbook.document.unwrap().1,
+        b"PK\x03\x04synthetic-workbook"
     );
+    let calls = &fake.lock().unwrap().requests;
+    assert!(calls.iter().filter(|(name, _)| name == "model").count() >= 4);
     server.abort();
     Ok(())
 }
@@ -434,32 +490,16 @@ async fn student_tool_scope_and_report_delivery_keep_documents_and_grants_privat
 }
 
 #[tokio::test]
-async fn model_question_choice_resumes_the_original_workbook_and_cannot_replay() -> Result<()> {
+async fn model_followup_resumes_the_original_workbook_and_offline_buttons_cannot_replay()
+-> Result<()> {
     let (auth, agent, fake, server) = server().await?;
     fake.lock().unwrap().extra_course = true;
     let question = "Download an attendance workbook";
     let prompt = turn(&agent, &auth, question).await?;
     assert!(prompt.text.contains("Which course"), "{}", prompt.text);
-    let action = prompt
-        .rows
-        .iter()
-        .flatten()
-        .find_map(|button| match button {
-            Button::Choice(label, action) if label.contains("Demo Recitation") => Some(action),
-            _ => None,
-        })
-        .expect("authorized course choice");
-    let workbook = agent
-        .answer_question(&auth, CHAT, action, Language::En, WORKER_EPOCH)
-        .await?;
-    assert_eq!(
-        workbook.document.unwrap().1,
-        b"PK\x03\x04synthetic-workbook"
-    );
-    let repeat = agent
-        .answer_question(&auth, CHAT, action, Language::En, WORKER_EPOCH)
-        .await?;
-    assert!(repeat.text.contains("expired"));
+    // Conversational follow-up preserves context and delivers the workbook.
+    let typed = turn(&agent, &auth, "Demo Recitation").await?;
+    assert_eq!(typed.document.unwrap().1, b"PK\x03\x04synthetic-workbook");
     {
         let fake = fake.lock().unwrap();
         assert!(fake.writes.is_empty());
@@ -471,7 +511,29 @@ async fn model_question_choice_resumes_the_original_workbook_and_cannot_replay()
             1
         );
     }
-    let prompt = turn(&agent, &auth, question).await?;
+
+    // Without an inference provider, Telegram inline choice buttons still enforce
+    // single-use replay rejection and cancellation.
+    let offline = Agent::without_model();
+    let prompt = turn(&offline, &auth, "Who was absent on 2026-11-23?").await?;
+    let action = prompt
+        .rows
+        .iter()
+        .flatten()
+        .find_map(|button| match button {
+            Button::Choice(label, action) if label.contains("Demo Recitation") => Some(action),
+            _ => None,
+        })
+        .expect("authorized course choice");
+    let answer = offline
+        .answer_question(&auth, CHAT, action, Language::En, WORKER_EPOCH)
+        .await?;
+    assert!(answer.text.contains("Demo Lina"));
+    let repeat = offline
+        .answer_question(&auth, CHAT, action, Language::En, WORKER_EPOCH)
+        .await?;
+    assert!(repeat.text.contains("expired"));
+    let prompt = turn(&offline, &auth, "Who was absent on 2026-11-23?").await?;
     let cancel = prompt
         .rows
         .iter()
@@ -481,14 +543,10 @@ async fn model_question_choice_resumes_the_original_workbook_and_cannot_replay()
             _ => None,
         })
         .expect("cancel button");
-    let cancelled = agent
+    let cancelled = offline
         .answer_question(&auth, CHAT, cancel, Language::En, WORKER_EPOCH)
         .await?;
     assert_eq!(cancelled.text, "Cancelled.");
-    let prompt = turn(&agent, &auth, question).await?;
-    assert!(prompt.text.contains("type your reply"));
-    let typed = turn(&agent, &auth, "Demo Recitation").await?;
-    assert_eq!(typed.document.unwrap().1, b"PK\x03\x04synthetic-workbook");
     server.abort();
     Ok(())
 }
