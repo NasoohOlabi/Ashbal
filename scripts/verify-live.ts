@@ -40,7 +40,7 @@ export interface HttpVerificationSummary {
   entryAsset: string
   swStatus: number
   anonymousSessionNull: boolean
-  oauthResource: string
+  mcpResourceVerified: boolean
 }
 
 export function parseArgs(argv: string[]): VerifyLiveOptions {
@@ -193,15 +193,14 @@ export async function verifyHttpEndpoints(origin: string): Promise<HttpVerificat
     throw new Error('/api/auth/get-session did not return null for an anonymous probe')
   }
 
-  const oauth = await fetchChecked(`${origin}/.well-known/oauth-protected-resource/mcp`)
-  if (!oauth.ok) {
-    throw new Error(`/.well-known/oauth-protected-resource/mcp returned HTTP ${oauth.status}`)
+  const mcpMetadata = await fetchChecked(`${origin}/.well-known/oauth-protected-resource/mcp`)
+  if (!mcpMetadata.ok) {
+    throw new Error(`/.well-known/oauth-protected-resource/mcp returned HTTP ${mcpMetadata.status}`)
   }
-  const oauthBody = JSON.parse(oauth.text) as { resource?: unknown }
-  if (oauthBody?.resource !== `${origin}/mcp`) {
-    throw new Error(
-      `OAuth resource mismatch: expected ${origin}/mcp, got ${String(oauthBody?.resource)}`,
-    )
+  const mcpBody = JSON.parse(mcpMetadata.text) as { resource?: unknown }
+  const expectedResource = `${origin}/mcp`
+  if (mcpBody?.resource !== expectedResource) {
+    throw new Error(`Protected resource metadata did not match ${expectedResource}`)
   }
 
   return {
@@ -210,7 +209,7 @@ export async function verifyHttpEndpoints(origin: string): Promise<HttpVerificat
     entryAsset,
     swStatus: sw.status,
     anonymousSessionNull: true,
-    oauthResource: oauthBody.resource,
+    mcpResourceVerified: true,
   }
 }
 

@@ -86,7 +86,7 @@ describe('verify-live helpers', () => {
         entryAsset: 'assets/index-123.js',
         swStatus: 200,
         anonymousSessionNull: true,
-        oauthResource: `${origin}/mcp`,
+        mcpResourceVerified: true,
       })
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
