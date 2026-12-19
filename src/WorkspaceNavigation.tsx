@@ -225,13 +225,7 @@ export function WorkspaceNavigation({
           )}
           <AshbalLogo markOnly />
         </div>
-        <ProfileMenu
-          profile={profile}
-          administrator={administrator}
-          offline={offline}
-          leave={leave}
-          disabled={disabled}
-        />
+        <ProfileMenu profile={profile} offline={offline} leave={leave} disabled={disabled} />
         {courses && chooseDefault && (
           <div className="workspace-course-controls" data-numbered={courseNumber !== undefined}>
             <details

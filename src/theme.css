@@ -61,7 +61,6 @@
   border-color: var(--dark-border);
 }
 :root[data-theme='dark'] .grade-dialog,
-:root[data-theme='dark'] .profile-panel,
 :root[data-theme='dark'] .table-control-popup,
 :root[data-theme='dark'] .sort-help-popover,
 :root[data-theme='dark'] .dashboard-actions,
@@ -127,7 +126,6 @@
 }
 :root[data-theme='dark'] .home-tool-actions button,
 :root[data-theme='dark'] .icon-button,
-:root[data-theme='dark'] .profile-panel button,
 :root[data-theme='dark'] .table-control-popup button,
 :root[data-theme='dark'] .sort-toolbar button,
 :root[data-theme='dark'] .sort-add,
@@ -136,8 +134,6 @@
 }
 :root[data-theme='dark'] .icon-button:hover:not(:disabled),
 :root[data-theme='dark'] .secondary:hover,
-:root[data-theme='dark'] .profile-panel button:hover,
-:root[data-theme='dark'] .profile-panel button:focus-visible,
 :root[data-theme='dark'] .table-control-popup button:hover,
 :root[data-theme='dark'] .sort-add:hover,
 :root[data-theme='dark'] .sort-toolbar button:hover {
@@ -154,8 +150,7 @@
 :root[data-theme='dark'] .role-account,
 :root[data-theme='dark'] .role-row,
 :root[data-theme='dark'] .table-popup-header,
-:root[data-theme='dark'] .sort-pill,
-:root[data-theme='dark'] .profile-panel .preference-group {
+:root[data-theme='dark'] .sort-pill {
   border-color: var(--dark-border);
 }
 :root[data-theme='dark'] .dashboard-mark {
@@ -227,13 +222,6 @@
   min-height: 44px;
   padding: 0.4rem 1.6rem 0.4rem 0.5rem;
   padding-inline-start: 2rem;
-}
-.profile-panel .theme-select {
-  display: block;
-  padding: 4px 8px;
-}
-.profile-panel .theme-select select {
-  width: 100%;
 }
 .home-footer .theme-select select {
   background: #393d28;
