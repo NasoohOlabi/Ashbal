@@ -123,7 +123,7 @@ export function subscribeWorkspaceReconnect(userId: string, onReconnect: () => v
 export function subscribeWorkspaceChanges(
   userId: string,
   refresh: () => Promise<void> | void,
-  options?: { skipLedger?: boolean },
+  options?: { skipLedger?: boolean; skipInitial?: boolean },
 ): () => void {
   const stream = acquireStream(userId)
   const { schedule, stop } = createWorkspaceRefresh(refresh)
@@ -135,7 +135,7 @@ export function subscribeWorkspaceChanges(
     stop,
   }
   stream.listeners.add(listener)
-  schedule()
+  if (!options?.skipInitial) schedule()
   return () => {
     stream.listeners.delete(listener)
     stop()

@@ -47,12 +47,20 @@ test(
         document.documentElement.dataset.flashes = [...seen].join(',')
       }).observe(document.body, { childList: true, subtree: true })
     }, fixture.recent)
+    // A fast local read can finish before the first scheduled sync. Hold the
+    // clock through the tap so that timing is covered on slower machines too.
+    const now = Date.now()
+    await page.clock.install({ time: new Date(now) })
+    await page.clock.pauseAt(new Date(now + 1000))
     const photos = page.waitForResponse('**/api/roster-photos?kind=student')
     await students.click()
     await expect(page.locator('.roster-count')).toBeVisible()
     await (await photos).finished()
     expect.soft(await targets()).toEqual(initial)
+    expect(calls.filter((url) => url.startsWith('/api/notebook'))).toHaveLength(1)
     calls.length = 0
+    await page.clock.runFor(250)
+    await page.clock.resume()
     for (let i = 0; i < 3; i++) {
       await messages.click()
       await expect(latest).toContainText(fixture.recent)
@@ -490,11 +498,28 @@ test('switching accounts in another tab clears an open assistant and ignores its
     await otherTab.locator('.profile-trigger').click()
     const panel = otherTab.locator('.profile-panel')
     await panel.getByRole('button', { name: 'Switch', exact: true }).click()
+    // Record only whether the previous workspace has been retired. The next
+    // document can take time to open after the browser starts navigating.
+    for (const tab of [page, otherTab])
+      await tab.evaluate(() => {
+        window.addEventListener(
+          'beforeunload',
+          () => {
+            const hidden =
+              !!document.querySelector('.workspace-loading') &&
+              !document.querySelector('.workspace-rail, dialog')
+            sessionStorage.setItem('test-session-hidden', String(hidden))
+          },
+          { once: true },
+        )
+      })
     await panel.getByRole('button', { name: /Second Synthetic Account/u }).click()
     await expect(page).toHaveURL(/\?page=app$/)
     await expect(dialog).toHaveCount(0)
     await page.getByRole('link', { name: 'Messages', exact: true }).click()
     await expect(launch).toContainText('Second private chat')
+    for (const tab of [page, otherTab])
+      expect(await tab.evaluate(() => sessionStorage.getItem('test-session-hidden'))).toBe('true')
     await launch.click()
     await expect(dialog.getByRole('log')).toContainText('Second private chat answer')
     oldAnswer.resolve()

@@ -1,6 +1,7 @@
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { NeonAccount } from '../shared/neon'
 import { z } from 'zod'
 import {
@@ -68,11 +69,7 @@ function cachedAccount(): { userId: string; value: NeonAccount } | null {
   }
 }
 
-export function NeonAuth({
-  children,
-  onSignOut,
-  prepareWorkspace,
-}: {
+type NeonAuthProps = {
   onSignOut: () => void
   prepareWorkspace: () => void
   children: (
@@ -82,7 +79,56 @@ export function NeonAuth({
     profile: Profile,
     cached?: CachedAccess,
   ) => React.ReactNode
-}) {
+}
+
+// A replacement document can take time to open. Retire the old session and
+// its subscriptions immediately, in the switching tab and in every other tab.
+export function NeonAuth(props: NeonAuthProps) {
+  const { t } = useLanguage()
+  const [replacing, setReplacing] = useState(false)
+  useEffect(() => {
+    let leaving = false
+    const hideWorkspace = () => {
+      leaving = true
+      flushSync(() => setReplacing(true))
+    }
+    const refreshWorkspace = () => {
+      if (leaving) return
+      hideWorkspace()
+      window.location.replace(window.location.pathname + '?page=app')
+    }
+    const changed = (event: StorageEvent) => {
+      if (event.key === sessionChangeEvent) refreshWorkspace()
+    }
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      hideWorkspace()
+      window.location.reload()
+    }
+    window.addEventListener(sessionChangeEvent, hideWorkspace)
+    window.addEventListener('pageshow', restored)
+    window.addEventListener('storage', changed)
+    let channel: BroadcastChannel | undefined
+    try {
+      channel = new BroadcastChannel(sessionChangeEvent)
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        if (event.data !== sessionChangeSource) refreshWorkspace()
+      }
+    } catch {
+      /* BroadcastChannel can be unavailable. */
+    }
+    return () => {
+      window.removeEventListener(sessionChangeEvent, hideWorkspace)
+      window.removeEventListener('storage', changed)
+      window.removeEventListener('pageshow', restored)
+      channel?.close()
+    }
+  }, [])
+  if (replacing) return <WorkspaceLoading message={t('Loading your session…')} />
+  return <ActiveSession {...props} />
+}
+
+function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps) {
   const { t, errorMessage, language } = useLanguage()
   const session = authClient.useSession()
   const userId = session.data?.user.id
@@ -128,14 +174,7 @@ export function NeonAuth({
     setChoosingAccount(false)
   }
   useEffect(() => {
-    let leaving = false
-    const refreshWorkspace = () => {
-      if (leaving) return
-      leaving = true
-      window.location.replace(window.location.pathname + '?page=app')
-    }
     const changed = (event: StorageEvent) => {
-      if (event.key === sessionChangeEvent) refreshWorkspace()
       if (event.key === grantStorageKey && event.oldValue && !event.newValue) {
         validation.current += 1
         setOfflineSession(null)
@@ -143,25 +182,8 @@ export function NeonAuth({
         setAccountAttempt((value) => value + 1)
       }
     }
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) window.location.reload()
-    }
-    window.addEventListener('pageshow', restored)
     window.addEventListener('storage', changed)
-    let channel: BroadcastChannel | undefined
-    try {
-      channel = new BroadcastChannel(sessionChangeEvent)
-      channel.onmessage = (event: MessageEvent<unknown>) => {
-        if (event.data !== sessionChangeSource) refreshWorkspace()
-      }
-    } catch {
-      /* BroadcastChannel can be unavailable. */
-    }
-    return () => {
-      window.removeEventListener('storage', changed)
-      window.removeEventListener('pageshow', restored)
-      channel?.close()
-    }
+    return () => window.removeEventListener('storage', changed)
   }, [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

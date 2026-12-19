@@ -777,7 +777,12 @@ export function useLedger(
   }, [neonUserId])
   useEffect(() => {
     if (!enabled) return
-    const unsubscribe = subscribeWorkspaceChanges(neonUserId, onProbe)
+    // Entering from Messages can start the focused read in the navigation
+    // effect above. Scheduling another probe here would fetch the notebook
+    // again if that first read completes inside the coalescing window.
+    const unsubscribe = subscribeWorkspaceChanges(neonUserId, onProbe, {
+      skipInitial: Boolean(readInFlight.current),
+    })
     const retryTimer = window.setInterval(probeOfflineConnection, 5000)
     return () => {
       unsubscribe()

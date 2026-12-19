@@ -48,6 +48,8 @@ export function announceSessionChange() {
 }
 
 export function resetWorkspace() {
+  // Storage events and the broadcast only reach other documents.
+  window.dispatchEvent(new Event(sessionChangeEvent))
   announceSessionChange()
   window.location.replace(window.location.pathname + '?page=app')
 }

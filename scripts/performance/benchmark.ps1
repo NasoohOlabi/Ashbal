@@ -81,7 +81,16 @@ function Stage([string]$Name, [scriptblock]$Action, [string]$Report = '') {
 }
 function Docker-Check { $ErrorActionPreference = 'Continue'; & docker @args 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { Write-Host $_.Exception.Message } else { Write-Host $_ } }; if ($LASTEXITCODE) { throw "Docker failed: $($args[0])" } }
 function Harness([string]$Command, [string]$Kind = 'standard') {
-    $args = @('run', '--rm', '--network', $network, '--mount', "type=volume,source=$volume,target=/workspace", '-e', "TEST_RAILWAY_DATABASE_URL=postgres://postgres@${db}:5432/notebook_test", '-e', "TEST_STUDENT_NAMES_DATABASE_URL=postgres://postgres@${db}:5432/student_names_test", '-e', "TEST_STUDENT_TRANSFER_DATABASE_URL=postgres://postgres@${db}:5432/postgres", '-e', "TEST_RUST_BROWSER_BINARY=/workspace/.artifacts/performance/ashbal-web")
+    # Share only the disposable database's network namespace. The integration
+    # suite requires loopback and no database ports are published to the host.
+    $args = @(
+        'run', '--rm', '--network', "container:$db",
+        '--mount', "type=volume,source=$volume,target=/workspace",
+        '-e', "TEST_RAILWAY_DATABASE_URL=postgres://postgres@127.0.0.1:5432/notebook_test",
+        '-e', "TEST_STUDENT_NAMES_DATABASE_URL=postgres://postgres@127.0.0.1:5432/student_names_test",
+        '-e', "TEST_STUDENT_TRANSFER_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres",
+        '-e', "TEST_RUST_BROWSER_BINARY=/workspace/.artifacts/performance/ashbal-web"
+    )
     if ($Kind -eq 'sync') { $args += @('-e', 'TEST_RUST_SYNC_BINARY=/workspace/.artifacts/performance/ashbal-web') }
     if ($Kind -eq 'web') { $args += @('-e', 'TEST_RUST_WEB_BINARY=/workspace/.artifacts/performance/ashbal-web') }
     $args += @($harness, 'sh', '-ec', $Command)

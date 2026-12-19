@@ -1,5 +1,15 @@
 # Work log
 
+## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
+
+The full Docker run caught an extra notebook read on the first trip from Messages to Students. The tap already starts the read, so the subscription now skips its scheduled first check when that read is underway. With the browser clock paused through the tap, all four original attempts repeated the request. Twelve repeats across Chromium, WebKit and Firefox passed with the fix.
+
+Delaying the next page during a two-tab account change also caught a request with the previous account’s ID. The server still enforces the expected account. Both tabs now unmount the previous session before navigation begins. Twelve checks verified that boundary, and all 88 additional recovery, Points and messaging cases passed on WebKit and Firefox using a loopback fixture. These checks used synthetic accounts and emulated phones.
+
+Two test setup issues affected three other Docker stages. The test runner now uses the disposable database’s loopback interface, preserving the Telegram test’s local-only guard. The summary check matches both the student and their assigned group before comparing all four totals. The affected integration test and the large notebook’s throttled and offline summary checks passed independently. The same workloads and timing limits apply.
+
+The targeted browser run passed all 194 cases with zero skips or flaky results across desktop, phone portrait and Android landscape. `bun run verify` passed.
+
 ## 2026-12-19 Asia/Damascus - Keep the workspace usable during an outage
 
 Reproduced the installed Arabic app's full-page retry prompt with a failed first notebook response. Kept navigation available and restored saved records before the network responds. Large notebooks retain the last four views of each kind per access grant. A missing view offers saved sessions and pending work without showing invented attendance totals. Protected actions still check current access. Points now keeps pending entries through a stalled save and tab close.

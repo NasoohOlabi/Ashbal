@@ -117,7 +117,8 @@ const classRow = (teacher) => teacher.getByLabel('Attendance for ' + name)
 const summaryCells = (page) =>
   page
     .getByRole('row')
-    .filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+    .filter({ has: page.getByRole('rowheader').getByText(name, { exact: true }) })
+    .filter({ has: page.getByText('Fixture teacher 1', { exact: true }) })
     .getByRole('cell')
 const learnerMark = (learner, status) =>
   learner
