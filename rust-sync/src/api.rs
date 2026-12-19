@@ -133,6 +133,7 @@ impl Api {
             .route("/api/me", any(handle))
             .route("/api/groups", any(handle))
             .route("/api/points/options", any(handle))
+            .route("/api/points/usage", any(handle))
             .route("/api/points/records", any(handle))
             .route("/api/admin/courses/points", any(handle))
             .route("/api/memorization", any(handle))
@@ -277,6 +278,7 @@ enum Route {
     Me,
     Memorization,
     PointsOptions,
+    PageUsage,
     PointsRecords,
     CoursePoints,
     Groups,
@@ -351,6 +353,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/me" => Route::Me,
             "/api/groups" => Route::Groups,
             "/api/memorization" => Route::Memorization,
+            "/api/points/usage" => Route::PageUsage,
             "/api/points/options" => Route::PointsOptions,
             "/api/points/records" => Route::PointsRecords,
             "/api/admin/courses/points" => Route::CoursePoints,
@@ -371,7 +374,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             _ => return error(StatusCode::NOT_FOUND, "Not found"),
         };
         let allowed_method = match route {
-            Route::Write | Route::AdminRosterPhotos => *method == Method::POST,
+            Route::Write | Route::AdminRosterPhotos | Route::PageUsage => *method == Method::POST,
             Route::StudentSearch | Route::StudentTrash => {
                 matches!(*method, Method::GET | Method::POST)
             }
@@ -848,6 +851,24 @@ async fn authorized(
                 _ => return Err(Error::Invalid),
             };
             memorization::groups(&tx, &grant, course.as_deref()).await?
+        }
+        Route::PageUsage if !grant.is_student() && grant.can_read() && grant.can_write() => {
+            let bytes = bounded_body(body, 512).await?;
+            let counters: std::collections::BTreeMap<String, u16> =
+                serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
+            let fields = [
+                "student", "teacher", "from", "to", "save", "other", "repeats", "deletes", "errors",
+                "seconds", "selected", "saved",
+            ];
+            if counters.len() != fields.len()
+                || fields.iter().any(|key| !counters.contains_key(*key))
+                || counters["saved"] > 1
+                || counters["selected"] > 1
+            {
+                return Err(Error::Invalid);
+            }
+            println!("{}", json!({"event":"page_usage_v1","counts":counters}));
+            json!({"ok":true})
         }
         Route::PointsOptions if !grant.is_student() && grant.can_read() => {
             memorization::points_options(&tx, &grant).await?
