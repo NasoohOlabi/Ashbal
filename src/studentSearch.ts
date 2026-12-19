@@ -10,7 +10,10 @@ export {
 
 const legacyFatherSuffix = /\s+\(([^()]+)\)$/
 
-export function attendanceStudentName(student: NeonRosterStudent) {
+export function attendanceStudentName(
+  student: Pick<NeonRosterStudent, 'name' | 'nameQualifier'> &
+    Partial<Pick<NeonRosterStudent, 'firstName' | 'lastName'>>,
+) {
   const legacy = legacyFatherSuffix.exec(student.name)
   const qualifier = student.nameQualifier?.trim()
   if (!legacy && !qualifier) return student.name

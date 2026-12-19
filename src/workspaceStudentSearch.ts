@@ -1,3 +1,5 @@
+import { createStudentSearch } from './rankedStudentSearch'
+import { attendanceStudentName, studentDisplayName } from './studentSearch'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
 
@@ -20,4 +22,18 @@ export function countAttendance(records: { value: Attendance }[], dates?: Set<st
 export function attendancePrior(counts: ReturnType<typeof countAttendance>, studentId: string) {
   const count = counts.get(studentId)
   return count ? (count.present + 1) / (count.total + 2) : 0.5
+}
+
+export function createAttendanceSearch<
+  T extends Parameters<typeof attendanceStudentName>[0] & ({ id: string } | { studentId: string }),
+>(students: T[], language: string, records: { value: Attendance }[], date: string) {
+  const collator = new Intl.Collator(language)
+  const ordered = [...students].sort((a, b) =>
+    collator.compare(studentDisplayName(a), studentDisplayName(b)),
+  )
+  const rank = createStudentSearch<T>(ordered, { displayName: attendanceStudentName })
+  const days = new Set(records.map(({ value }) => value.date).filter((day) => day < date))
+  const counts = countAttendance(records, new Set([...days].sort().slice(-5)))
+  return (query: string, preference: (id: string) => number | undefined) =>
+    rank(query, { preference, attendance: (id) => attendancePrior(counts, id) })
 }
