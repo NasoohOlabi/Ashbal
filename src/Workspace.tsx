@@ -737,7 +737,8 @@ function Notebook({
   const studentPendingMark = pendingMarks?.[query.student]
   const showToast = useWorkspaceToast()
   const lastNotifiedError = useRef('')
-  const loadedError = ledger.loaded && preference.ready ? ledger.error : ''
+  const requestFailed = ledger.error === 'The request failed. Please try again.'
+  const loadedError = ledger.loaded && preference.ready && requestFailed ? ledger.error : ''
   useEffect(() => {
     if (loadedError === lastNotifiedError.current) return
     lastNotifiedError.current = loadedError
@@ -1134,6 +1135,11 @@ function Notebook({
         {ledger.storageBlocked && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.storageBlocked)}
+          </p>
+        )}
+        {ledger.error && !requestFailed && (
+          <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
+            {errorMessage(ledger.error)}
           </p>
         )}
         {projected.conflicts > 0 && (

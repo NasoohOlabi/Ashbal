@@ -23,3 +23,7 @@ Replace the persistent loaded notebook alert with a four-second toast on request
 ## 2026-12-19 14:29 Asia/Damascus - PR #230 browser checks
 
 Map both localized toast tests to the existing malformed-response offline coverage. The audit now passes for 315 cases. Its earlier failure skipped the preview build before the offline shard. CI must confirm the full shard.
+
+## 2026-12-19 14:42 Asia/Damascus - PR #230 recovery warnings
+
+Limit the four-second toast to the generic request failure. Preserve actionable save alerts and identify the follow-up dialog by its profile action. All 14 focused browser cases and both offline follow-up cases passed locally with synthetic data.
