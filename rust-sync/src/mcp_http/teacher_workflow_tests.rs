@@ -201,7 +201,7 @@ async fn teacher_memorization_uses_course_scope_and_exact_ledger_retries() {
             json!({"kind":"saved"})
         );
     }
-    let pages: Vec<i32> = db
+    let saved_pages: Vec<i32> = db
         .query_one(
             "SELECT array_agg((payload->>'page')::int ORDER BY sequence) FROM events
              WHERE student_id::text=$1 AND payload->>'kind'='memorization'",
@@ -210,7 +210,7 @@ async fn teacher_memorization_uses_course_scope_and_exact_ledger_retries() {
         .await
         .unwrap()
         .get(0);
-    assert_eq!(pages, [596, 597, 598]);
+    assert_eq!(saved_pages, [596, 597, 598]);
     let denied = json!({"id":other_id,"studentId":outside,"enrollmentId":outside_enrollment,"fromPage":1,"toPage":1,"memorizedOn":DAY});
     assert_eq!(
         text_result(&result(phone_call(save(denied)).await).await),
