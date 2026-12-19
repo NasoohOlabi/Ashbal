@@ -173,12 +173,55 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
   test('uncached points and memorization show a connection requirement beside cached attendance', async ({
     page,
   }) => {
-    const { students } = await mockSyntheticNotebook(page, { role: 'teacher' })
+    const secondCourse = crypto.randomUUID()
+    const { students, teacher } = await mockSyntheticNotebook(page, {
+      role: 'teacher',
+      courses: [
+        { id: courseId, name: 'Synthetic course', open: true },
+        { id: secondCourse, name: 'Second course', open: true },
+      ],
+    })
+    await page.route('**/api/points/records?*', (route) =>
+      route.fulfill({
+        json: {
+          records: [
+            {
+              id: crypto.randomUUID(),
+              studentId: students[0].studentId,
+              studentName: students[0].name,
+              teacherName: teacher.name,
+              date: '2026-11-29',
+              pageNumber: 23,
+            },
+          ],
+          nextBefore: '20',
+        },
+      }),
+    )
     await page.goto(session)
+    await expect(page.getByRole('region', { name: 'Attendance list' })).toBeVisible()
+    await page.getByRole('button', { name: 'Points', exact: true }).click()
+    const knownRecord = page.getByRole('cell', { name: '23', exact: true })
+    await expect(knownRecord).toBeVisible()
     await disconnect(page)
-    for (const view of ['points', 'record-pages', 'memorization']) {
-      await page.goto(`${app}&view=${view}&student=${students[0].studentId}`)
-      await expect(page.getByText(/Connect to .* to open this page/)).toBeVisible()
+    const points = `${app}&view=points&course=${courseId}`
+    const needsConnection = page.getByText(/Connect to .* to open this page/)
+    await page.reload()
+    await expect(knownRecord).toBeVisible()
+    await expect(needsConnection).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Load more' })).toBeHidden()
+    for (const query of [
+      `${points}&pointsView=manual`,
+      `${app}&view=points&course=${secondCourse}`,
+      `${points}&studentScope=all`,
+      `${points}&pointsAction=add`,
+      ...['record-pages', 'memorization'].map(
+        (view) => `${app}&view=${view}&student=${students[0].studentId}`,
+      ),
+    ]) {
+      await page.goto(query)
+      await expect(needsConnection).toBeVisible()
+      await expect(knownRecord).toHaveCount(0)
       await expect(page.getByRole('button', { name: /^(Save|Save pages)$/ })).toHaveCount(0)
     }
     await page.goto(session)

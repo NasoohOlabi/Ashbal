@@ -11,6 +11,7 @@ const key = 'halaqa-offline-access'
 export type CachedAccess = { offline: boolean; reconnect: () => void }
 
 export const grantStorageKey = 'ashbal-local-grant'
+export const pointsStoragePrefix = 'ashbal-points-v1:'
 export const peerGrantKey = 'ashbal-attendance-peer-grant'
 export const grantChangeEvent = 'ashbal-local-grant-change'
 const peerGrantPrefix = `${peerGrantKey}:`
@@ -160,6 +161,14 @@ async function retryPeerPurges() {
 
 export function clearOfflineAccess() {
   clearLegacyOfflineAccess()
+  try {
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const item = localStorage.key(index)
+      if (item?.startsWith(pointsStoragePrefix)) localStorage.removeItem(item)
+    }
+  } catch {
+    /* A revoked grant generation cannot read the old entries. */
+  }
   try {
     const previous = readGrant()
     if (previous && localStorage.getItem(peerGrantKey) === previous.generation) {

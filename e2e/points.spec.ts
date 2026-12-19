@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { verifyOfflinePoints } from './offlinePointsJourney'
 import { verifyPageEntry, verifySurahEntry } from './pageEntryJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -90,6 +91,12 @@ async function pointsFixtures(
 }
 
 for (const ar of [false, true]) {
+  test(
+    `opens cached Points lists and saves all three kinds offline in ${ar ? 'Arabic' : 'English'}`,
+    { tag: '@offline' },
+    async ({ page }, info) => verifyOfflinePoints(page, info, ar ? 'ar' : 'en'),
+  )
+
   test(`records whole surahs by number and name in ${ar ? 'Arabic' : 'English'}`, async ({
     page,
   }, testInfo) => {

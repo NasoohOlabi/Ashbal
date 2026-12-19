@@ -16,6 +16,7 @@ import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyStudentContacts } from './studentContactJourney'
 import { verifyCourseGroups } from './courseGroupJourney'
 import { verifyCoursePointsVisibility } from './coursePointsVisibilityJourney'
+import { verifyOfflinePoints } from './offlinePointsJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 import { mockDashboardAbsences, sharedAbsenceNames } from './dashboardAbsencesFixture'
 import { verifySettingsHub } from './settingsHubJourney'
@@ -43,6 +44,12 @@ async function touchTarget(control: Locator, minimum = 44) {
 }
 
 for (const language of ['en', 'ar'] as const) {
+  test(
+    `offline Points lists and forms fit Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, info) => verifyOfflinePoints(page, info, language),
+  )
+
   test(
     `workspace Back follows parents in ${language}`,
     { tag: '@landscape' },

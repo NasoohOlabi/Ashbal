@@ -213,7 +213,7 @@ function pointsMutation(view) {
         await verify(button(page, 'Save')).toBeEnabled()
       },
       submit: save,
-      local: (page, verify) => verify(exact(page, 'Saved.')).toBeVisible(),
+      local: (page, verify) => verify(page.getByText(/^Saved( on this device)?\.$/)).toBeVisible(),
       async read(page, verify) {
         await open(page, points(view))
         await verify(exact(page, recorded)).toHaveCount(1)

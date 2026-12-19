@@ -200,8 +200,9 @@
     ]
   },
   {
-    "reason": "The tally and export depend on server Points records. The cached notebook shows the connection requirement and keeps attendance usable.",
+    "reason": "The course tally uses the last loaded course snapshot offline. Courses without a snapshot require a connection.",
     "tests": [
+      "course-points.spec.ts :: cached course Points tally still calculates offline",
       "offline-contracts.spec.ts :: uncached points and memorization show a connection requirement beside cached attendance"
     ],
     "benchmark": ["points-tally-export"],
@@ -467,8 +468,10 @@
     "cases": ["phone-number.spec.ts :: staff phone links remain usable in both languages"]
   },
   {
-    "reason": "Uncached Points and memorization queries need a connection. Local attendance remains available. The benchmark reports the offline-save expectations for the separate Points write paths.",
+    "reason": "Previously loaded Points lists and add options survive offline reloads. All three entry types queue for replay. Missing queries and separate memorization pages require a connection.",
     "tests": [
+      "points.spec.ts :: opens cached Points lists and saves all three kinds offline in English",
+      "points.spec.ts :: opens cached Points lists and saves all three kinds offline in Arabic",
       "offline-contracts.spec.ts :: uncached points and memorization show a connection requirement beside cached attendance",
       "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
     ],

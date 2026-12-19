@@ -44,6 +44,7 @@ import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { Profile } from './ProfileMenu'
 import { ProfileSettings } from './ProfileSettings'
 import { Points } from './Points'
+import { readPointsQueue, replayPointWrites } from './pointsQueue'
 import type { NeonAccount, NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
@@ -119,6 +120,27 @@ export default function Workspace({
   const { language, t } = useLanguage()
   const administrator = account.role === 'administrator'
   const messages = query.view === 'messages'
+  const backgroundPoints =
+    !cached && account.role !== 'student' && account.canWrite && query.view !== 'points'
+  useEffect(() => {
+    if (!backgroundPoints) return
+    const controller = new AbortController()
+    async function sync() {
+      try {
+        if (!navigator.onLine || sessionStorage.getItem(`ashbal-points-pending:${userId}`)) return
+        if (!readPointsQueue(userId).some((entry) => !entry.rejected)) return
+        await replayPointWrites(userId, false, controller.signal, () => {})
+      } catch {
+        // Points shows storage failures and offers explicit retry.
+      }
+    }
+    void sync()
+    window.addEventListener('online', sync)
+    return () => {
+      controller.abort()
+      window.removeEventListener('online', sync)
+    }
+  }, [backgroundPoints, userId])
   const preview = useInboxPreview(!cached, !!query.messagePeer)
   const [returnCourse, setReturnCourse] = useState('')
   if (!messages && query.courseScope !== returnCourse) setReturnCourse(query.courseScope)
@@ -860,7 +882,7 @@ function Notebook({
     />
   )
   const needsConnection =
-    memorizationView || ['points', 'profile', 'invitation-message', 'telegram'].includes(query.view)
+    memorizationView || ['profile', 'invitation-message', 'telegram'].includes(query.view)
   if (switchingSection)
     return (
       <div className="workspace">
@@ -925,7 +947,9 @@ function Notebook({
       <div className="workspace">
         {navigation}
         <main id="main-content" tabIndex={-1} className="workspace-main">
+          {offlineNotice}
           <Points
+            offline={ledger.offline || !!cached}
             attendance={attendance}
             roster={ledger.roster}
             searchScope={JSON.stringify([

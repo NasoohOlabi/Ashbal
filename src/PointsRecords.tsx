@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@base-ui/react/button'
 import { ChevronsDown, RotateCw } from 'lucide-react'
 import { z } from 'zod'
@@ -6,6 +6,8 @@ import { adjacentPageGroups, pageRange } from './pageRanges'
 import { accountFetch } from './accountRequest'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import { withNameQualifier } from './studentSearch'
+import { courseNameAr, courseNameEn } from './brand/names'
+import { readPointsCache, writePointsCache } from './pointsCache'
 
 const base = {
   id: z.string(),
@@ -23,6 +25,21 @@ const schemas = {
 type Kind = keyof typeof schemas
 type RecordRow = z.infer<(typeof schemas)[Kind]>
 type Scope = 'mine' | 'active'
+type RecordPage = { records: RecordRow[]; nextBefore: string | null }
+
+function parsePage(kind: Kind, value: unknown) {
+  return z
+    .object({ records: z.array(schemas[kind]), nextBefore: z.string().nullable() })
+    .parse(value)
+}
+
+function cachedPage(kind: Kind, userId: string, path: string): RecordPage | null {
+  try {
+    return parsePage(kind, readPointsCache(userId, path))
+  } catch {
+    return null
+  }
+}
 
 function recordsPath(kind: Kind, course: string, scope?: Scope, before?: string) {
   const query = new URLSearchParams({ kind })
@@ -38,76 +55,101 @@ export function PointsRecords({
   userId,
   ar,
   scope,
+  offline,
+  refresh,
 }: {
   kind: Kind
   course: string
   userId: string
   ar: boolean
   scope?: Scope
+  offline: boolean
+  refresh?: number
 }) {
-  const [records, setRecords] = useState<RecordRow[]>([])
-  const [next, setNext] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [failed, setFailed] = useState(false)
+  const firstPath = recordsPath(kind, course, scope)
+  const [page, setPage] = useState<RecordPage | null>(() =>
+    offline ? cachedPage(kind, userId, firstPath) : null,
+  )
+  const [loading, setLoading] = useState(!offline)
+  const [failed, setFailed] = useState<'initial' | 'more' | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const request = useRef<AbortController | null>(null)
+  const records = page?.records ?? []
+  const next = page?.nextBefore
   const tr = (en: string, arabic: string) => (ar ? arabic : en)
   const notify = useWorkspaceToast()
   const failureMessage = tr('Could not load records.', 'تعذر تحميل السجلات.')
   useEffect(() => {
-    const abort = new AbortController()
-    // Reset the request state when retrying or changing the list.
     // oxlint-disable-next-line react/set-state-in-effect
+    setFailed(null)
+    if (offline) {
+      setLoading(false)
+      setPage((current) => current ?? cachedPage(kind, userId, firstPath))
+      return
+    }
+    const abort = new AbortController()
+    request.current = abort
     setLoading(true)
-    setFailed(false)
-    const schema = z.object({ records: z.array(schemas[kind]), nextBefore: z.string().nullable() })
-    void accountFetch(
-      recordsPath(kind, course, scope),
-      userId,
-      undefined,
-      undefined,
-      undefined,
-      abort.signal,
-    )
+    void accountFetch(firstPath, userId, undefined, undefined, undefined, abort.signal)
       .then(async (response) => {
         if (!response.ok) throw new Error('Records request failed')
-        return schema.parse(await response.json())
+        return parsePage(kind, await response.json())
       })
       .then((result) => {
         if (!abort.signal.aborted) {
-          setRecords(result.records)
-          setNext(result.nextBefore)
+          writePointsCache(userId, firstPath, result)
+          setPage(result)
         }
       })
       .catch(() => {
         if (!abort.signal.aborted) {
-          setFailed(true)
+          setFailed('initial')
           notify({ id: 'points-load-records', kind: 'error', message: failureMessage })
         }
       })
       .finally(() => {
         if (!abort.signal.aborted) setLoading(false)
       })
-    return () => abort.abort()
-  }, [kind, course, scope, userId, attempt, notify, failureMessage])
+    return () => {
+      abort.abort()
+      request.current = null
+    }
+  }, [kind, firstPath, offline, userId, attempt, refresh, notify, failureMessage])
+  const nextPath = next ? recordsPath(kind, course, scope, next) : null
+  const cachedNext = offline && nextPath ? cachedPage(kind, userId, nextPath) : null
+  const connectionRequired = offline && (!page || (nextPath && !cachedNext))
+
+  function appendPage(result: RecordPage) {
+    setPage((current) => ({
+      records: [...(current?.records ?? []), ...result.records],
+      nextBefore: result.nextBefore,
+    }))
+  }
+
   async function loadMore() {
-    if (!next || loading) return
+    if (!nextPath || loading) return
+    if (offline) {
+      if (cachedNext) appendPage(cachedNext)
+      return
+    }
+    const signal = request.current?.signal
+    if (!signal || signal.aborted) return
     setLoading(true)
-    setFailed(false)
+    setFailed(null)
     try {
-      const schema = z.object({
-        records: z.array(schemas[kind]),
-        nextBefore: z.string().nullable(),
-      })
-      const response = await accountFetch(recordsPath(kind, course, scope, next), userId)
+      const response = await accountFetch(nextPath, userId, undefined, undefined, undefined, signal)
       if (!response.ok) throw new Error('Records request failed')
-      const result = schema.parse(await response.json())
-      setRecords((current) => [...current, ...result.records])
-      setNext(result.nextBefore)
+      const result = parsePage(kind, await response.json())
+      if (signal.aborted) return
+      writePointsCache(userId, nextPath, result)
+      appendPage(result)
     } catch {
-      setFailed(true)
-      notify({ id: 'points-load-records', kind: 'error', message: failureMessage })
+      if (!signal.aborted) {
+        setFailed('more')
+        notify({ id: 'points-load-records', kind: 'error', message: failureMessage })
+      }
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
   }
   const groups = adjacentPageGroups(
@@ -123,21 +165,27 @@ export function PointsRecords({
   )
   return (
     <div className="panel points-records">
-      {loading && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
-      {failed && (
+      {!offline && loading && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
+      {connectionRequired && (
+        <p role="status">
+          {tr(
+            `Connect to the ${courseNameEn} to open this page.`,
+            `اتصل ب${courseNameAr} لفتح هذه الصفحة.`,
+          )}
+        </p>
+      )}
+      {!offline && failed && (
         <Button
           type="button"
           className="icon-button"
           aria-label={tr('Retry', 'إعادة المحاولة')}
           title={tr('Retry', 'إعادة المحاولة')}
-          onClick={() =>
-            next && records.length ? void loadMore() : setAttempt((value) => value + 1)
-          }
+          onClick={() => (failed === 'more' ? void loadMore() : setAttempt((value) => value + 1))}
         >
           <RotateCw aria-hidden="true" />
         </Button>
       )}
-      {!loading && !failed && groups.length === 0 && (
+      {!loading && !failed && page && groups.length === 0 && (
         <p>{tr('No records yet.', 'لا توجد سجلات بعد.')}</p>
       )}
       {groups.length > 0 && (
@@ -210,7 +258,7 @@ export function PointsRecords({
           </tbody>
         </table>
       )}
-      {next && !failed && (
+      {next && (offline ? cachedNext : !failed) && (
         <Button
           type="button"
           className="icon-button"
