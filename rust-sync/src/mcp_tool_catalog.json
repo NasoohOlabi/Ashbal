@@ -177,7 +177,7 @@
   },
   "list_courses": {
     "name": "list_courses",
-    "description": "List accessible courses and whether they are open. Supply attendanceDate to include whether each course has recorded attendance on that date.",
+    "description": "List accessible courses, open status, enrollment mode and available edit revisions. Supply attendanceDate to include whether each course has recorded attendance on that date.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1404,7 +1404,7 @@
   },
   "save_course": {
     "name": "save_course",
-    "description": "Create or rename a course using a stable ID.",
+    "description": "Create, rename or change enrollment for a course. For updates, use the ID, current name and revision (edit.base) from list_courses. Omit requiresEnrollment to preserve the existing mode.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1416,7 +1416,11 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
-            "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+            "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "requiresEnrollment": {
+              "type": "boolean",
+              "description": "True requires manual enrollment. False enrolls eligible students on their first attendance, points, page credit or materials record. Withdrawn students still require manual re-enrollment."
+            }
           },
           "required": ["id", "name"]
         },
