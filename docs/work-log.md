@@ -19,3 +19,7 @@ Resolve the PR #227 sitemap conflict with #223 while preserving offline recovery
 ## 2026-12-19 14:23 Asia/Damascus - Workspace request errors
 
 Replace the persistent loaded notebook alert with a four-second toast on request. Keep blocking screens, drafts and saving safeguards. Local verify and typecheck passed. Synthetic desktop and mobile checks cover dismissal, bilingual rotation and invalid snapshot protection. Live incident cause and physical devices remain unverified.
+
+## 2026-12-19 14:29 Asia/Damascus - PR #230 browser checks
+
+Map both localized toast tests to the existing malformed-response offline coverage. The audit now passes for 315 cases. Its earlier failure skipped the preview build before the offline shard. CI must confirm the full shard.
