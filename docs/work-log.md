@@ -15,3 +15,7 @@ Resolve the PR #227 conflict with #224 by passing attendance ranking data and of
 ## 2026-12-19 13:32 Asia/Damascus - Points keyboard integration
 
 Resolve the PR #227 sitemap conflict with #223 while preserving offline recovery and keyboard coverage. Six bilingual offline checks and two instructor picker checks passed in synthetic Chromium. Physical keyboards and live delivery remain unverified.
+
+## 2026-12-19 14:23 Asia/Damascus - Workspace request errors
+
+Replace the persistent loaded notebook alert with a four-second toast on request. Keep blocking screens, drafts and saving safeguards. Local verify and typecheck passed. Synthetic desktop and mobile checks cover dismissal, bilingual rotation and invalid snapshot protection. Live incident cause and physical devices remain unverified.
