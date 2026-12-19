@@ -278,7 +278,7 @@ export async function verifySurahEntry(page: Page, testInfo: TestInfo, language:
   await activate(save)
   await expect(student).toBeFocused()
   expect(writes).toHaveLength(2)
-  expect(writes[1]).toMatchObject({ fromPage: 604, toPage: 604 })
+  expect(writes[1]).toMatchObject({ surah: 114, fromPage: 604, toPage: 604 })
   await activate(studentOption)
   await picker.fill('114')
   await activate(page.getByRole('option', { name: /الناس/ }))

@@ -1,3 +1,4 @@
+import { verifyMemorization } from './memorizationJourney'
 import { expect, test } from '@playwright/test'
 import { z } from 'zod'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
@@ -86,8 +87,9 @@ for (const ar of [false, true]) {
     await expect(cell.locator('bdi')).toHaveAttribute('dir', 'ltr')
     await expect(cell.locator('xpath=..').getByText('10', { exact: true })).toBeVisible()
     await studentLink.click()
+    await page.locator('.memo-history summary').click()
     await expect(page.getByText('596 → 598', { exact: true })).toBeVisible()
-    await expect(page.getByText('599', { exact: true })).toBeVisible()
+    await expect(page.locator('.memo-history').getByText('599', { exact: true })).toBeVisible()
     const expand = page.getByRole('button', {
       name: ar ? 'عرض الصفحات 596 → 598' : 'Expand pages 596 → 598',
     })
@@ -110,6 +112,7 @@ for (const ar of [false, true]) {
     await expect(collapse).toHaveCount(0)
     await expect(select).toHaveValue(anotherCredit)
     await page.reload()
+    await page.locator('.memo-history summary').click()
     await expect(select).toHaveValue(anotherCredit)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
@@ -122,6 +125,7 @@ for (const ar of [false, true]) {
     await expect(reportRow.getByRole('cell').nth(1)).toHaveText('597')
     await expect(reportRow.getByRole('cell').nth(2)).toHaveText('1')
     await studentLink.click()
+    await page.locator('.memo-history summary').click()
     const remove = page.getByRole('button', {
       name: ar ? 'إزالة الصفحة 597' : 'Remove page 597',
     })
@@ -131,10 +135,15 @@ for (const ar of [false, true]) {
     expect(corrections[1]).toMatchObject({ eventId: corrections[0].id, kind: 'remove' })
     await expect(select).toHaveCount(0)
     await page.reload()
-    await expect(page.getByText('599', { exact: true })).toBeVisible()
+    await page.locator('.memo-history summary').click()
+    await expect(page.locator('.memo-history').getByText('599', { exact: true })).toBeVisible()
     await expect(select).toHaveCount(0)
     await page.goto(courseReport(anotherCourseId))
     await expect(reportRow.getByRole('cell').nth(1)).toHaveText('—')
     await expect(reportRow.getByRole('cell').nth(2)).toHaveText('0')
   })
 }
+
+for (const ar of [false, true])
+  test(`individual surah recording ${ar ? 'Arabic' : 'English'}`, async ({ page }, info) =>
+    verifyMemorization(page, info, ar))

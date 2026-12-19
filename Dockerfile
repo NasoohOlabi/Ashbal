@@ -28,6 +28,7 @@ RUN mkdir -p src /app/rust-common/src /app/rust-agent/src \
 COPY rust-common /app/rust-common
 COPY rust-agent/src /app/rust-agent/src
 COPY shared/verseCounts.json /app/shared/verseCounts.json
+COPY shared/mushaf.json /app/shared/mushaf.json
 COPY rust-sync/src ./src
 RUN cargo build --release --locked
 

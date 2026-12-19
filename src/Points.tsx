@@ -21,7 +21,7 @@ import { accountFetch } from './accountRequest'
 import { instructorLabels } from './instructorLabels'
 import { PageSuggestion } from './PageSuggestion'
 import verseCounts from '../shared/verseCounts.json'
-import { pointDigits, resolvePointPage, surahChoices } from './pointPages'
+import { namedSurahNumber, pointDigits, resolvePointPage, surahChoices } from './pointPages'
 import { readPointsCache, writePointsCache } from './pointsCache'
 import {
   enqueuePointWrite,
@@ -625,6 +625,13 @@ export function Points({
           // Omitting the override lets the server attribute the entry to the signed-in admin.
           ...(teacher === administrator?.id ? {} : { teacherId: teacher }),
           ...(verses ? { verses } : {}),
+          surah: verses
+            ? undefined
+            : isSurah
+              ? (surahNumber ?? undefined)
+              : to?.trim()
+                ? undefined
+                : namedSurahNumber(from),
           fromPage: rangeFrom.firstPage,
           toPage: rangeTo.lastPage,
           memorizedOn: date,

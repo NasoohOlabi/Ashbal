@@ -479,6 +479,8 @@
     ],
     "benchmark": ["points-pages", "points-manual", "points-cst", "student-memorization"],
     "cases": [
+      "page-ranges.spec.ts :: individual surah recording English",
+      "page-ranges.spec.ts :: individual surah recording Arabic",
       "page-ranges.spec.ts :: course and student page ranges in English",
       "page-ranges.spec.ts :: course and student page ranges in Arabic",
       "points.spec.ts :: previews and saves pages by pointer in English",
