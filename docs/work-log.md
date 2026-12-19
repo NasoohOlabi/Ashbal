@@ -7,3 +7,7 @@ The owner requested offline access and testing for Points. Cache opened lists, f
 ## 2026-12-19 13:14 Asia/Damascus - Points search integration
 
 Resolve the PR #227 conflict with #224 by passing attendance ranking data and offline state together. Six bilingual offline checks and two ambiguous-name ranking checks passed in synthetic Chromium. The coverage audit mapped 313 cases. Live accounts remain unverified.
+
+## 2026-12-19 13:32 Asia/Damascus - Points keyboard integration
+
+Resolve the PR #227 sitemap conflict with #223 while preserving offline recovery and keyboard coverage. Six bilingual offline checks and two instructor picker checks passed in synthetic Chromium. Physical keyboards and live delivery remain unverified.
