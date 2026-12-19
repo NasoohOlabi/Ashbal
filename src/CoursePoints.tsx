@@ -7,6 +7,8 @@ import { useDataTable } from './useDataTable'
 import { accountFetch } from './accountRequest'
 import { pointDigits } from './pointPages'
 import { withNameQualifier } from './studentSearch'
+import { courseNameAr, courseNameEn } from './brand/names'
+import { readPointsCache, writePointsCache } from './pointsCache'
 
 const tallySchema = z.object({
   students: z.array(
@@ -27,46 +29,53 @@ type Tally = z.infer<typeof tallySchema>['students']
 export function CoursePoints({
   courseId,
   userId,
+  offline,
   onStudent,
 }: {
   courseId: string
   userId: string
+  offline: boolean
   onStudent: (studentId: string) => void
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
-  const [students, setStudents] = useState<Tally | null>(null)
+  const path = `/api/admin/courses/points?${new URLSearchParams({ courseId })}`
+  const [students, setStudents] = useState<Tally | null>(() =>
+    offline ? (tallySchema.safeParse(readPointsCache(userId, path)).data?.students ?? null) : null,
+  )
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
   const [exportError, setExportError] = useState(false)
   const [pageFactor, setPageFactor] = useState('10')
   const [assessmentFactor, setAssessmentFactor] = useState('300')
   useEffect(() => {
-    const controller = new AbortController()
-    // Reset the request state when changing course or retrying.
     // oxlint-disable-next-line react/set-state-in-effect
-    setStudents(null)
     setError(false)
-    accountFetch(
-      `/api/admin/courses/points?${new URLSearchParams({ courseId })}`,
-      userId,
-      undefined,
-      undefined,
-      undefined,
-      controller.signal,
-    )
+    if (offline) {
+      setStudents(
+        (current) =>
+          current ?? tallySchema.safeParse(readPointsCache(userId, path)).data?.students ?? null,
+      )
+      return
+    }
+    const controller = new AbortController()
+    accountFetch(path, userId, undefined, undefined, undefined, controller.signal)
       .then((response) => {
         if (!response.ok) throw new Error('Request failed')
         return response.json()
       })
       .then((value: unknown) => {
-        if (!controller.signal.aborted) setStudents(tallySchema.parse(value).students)
+        if (!controller.signal.aborted) {
+          const tally = tallySchema.parse(value)
+          writePointsCache(userId, path, tally)
+          setStudents(tally.students)
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setError(true)
       })
     return () => controller.abort()
-  }, [courseId, userId, retry])
+  }, [path, userId, offline, retry])
   const validFactor = (value: string) =>
     /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value))
   const total = (student: Tally[number]) =>
@@ -179,7 +188,13 @@ export function CoursePoints({
       </div>
       {!valid && <p role="alert">{ar ? 'أدخل أرقاماً غير سالبة.' : 'Enter nonnegative numbers.'}</p>}
       {exportError && <p role="alert">{ar ? 'تعذر تصدير النقاط.' : 'Could not export points.'}</p>}
-      {error ? (
+      {offline && !students ? (
+        <p role="status">
+          {ar
+            ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
+            : `Connect to the ${courseNameEn} to open this page.`}
+        </p>
+      ) : !offline && error ? (
         <div role="alert">
           {ar ? 'تعذر تحميل النقاط.' : 'Could not load points.'}{' '}
           <button type="button" className="secondary" onClick={() => setRetry((n) => n + 1)}>

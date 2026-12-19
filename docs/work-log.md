@@ -4912,3 +4912,9 @@ All six bilingual regression cases reproduced the old behavior. The implementati
 ## 2026-12-18 20:27 Asia/Damascus - Back navigation release checks
 
 Update the landscape Messages journey to expect Dashboard on Back and reopen Messages explicitly. Map the renamed date test and both new desktop and portrait cases to offline coverage. The release run passed 340 unit tests and 682 browser cases with 20 and 10 skips. Four mobile failures during shared build changes all passed on a fresh verification build with --last-failed. Resuming the remaining gates passed the 309-case coverage audit, 195 offline cases with five skips, history scan and dependency audit. These checks used synthetic data. Device gestures and live deployment remain unverified.
+
+## 2026-12-19 11:32 Asia/Damascus - Offline Points
+
+The owner requested another pass on offline support across Points tabs and pages. Replace the blanket connection gate with staff grant-scoped snapshots of opened lists, pagination, form options and course tallies. Queue page, surah, manual and Awqaf saves with the original IDs, replay on reconnect, preserve failures and defer updates while pending. Changing grants clears local work. Previously unseen selections need a connection.
+
+Core verification passed with 341 tests and 20 skips. Five additional queue tests passed, including lost responses, rejected writes and revoked access. Twelve focused synthetic browser checks passed across desktop, portrait and landscape, including English and Arabic reload, course isolation, replay and uncached recovery. The offline coverage audit mapped 312 cases. Full release verification is running. Live account delivery and physical devices remain unverified.

@@ -1,6 +1,8 @@
 import { useContext, useEffect, useRef } from 'react'
 import { StaffLedgerContext } from './staffReplicaContext'
 import { hasReadyPwaUpdate } from './pwa'
+import { localGrant } from './offlineAccess'
+import { readPointsQueue } from './pointsQueue'
 import { ProfileMenu, type Profile } from './ProfileMenu'
 import { ArrowLeft, House, MessagesSquare, Settings, Star, UserRound } from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
@@ -97,7 +99,17 @@ export function WorkspaceNavigation({
         (dialog) => dialog.getClientRects().length > 0,
       )
     ) {
-      navigateWorkspaceTab(destination, true)
+      const grant = localGrant()
+      let safeToUpdate = false
+      try {
+        safeToUpdate =
+          !grant ||
+          (!readPointsQueue(grant.userId).length &&
+            !sessionStorage.getItem(`ashbal-points-pending:${grant.userId}`))
+      } catch {
+        // Stay on the current build if pending work cannot be checked.
+      }
+      navigateWorkspaceTab(destination, safeToUpdate)
       return
     }
     navigateWorkspaceTab(destination)

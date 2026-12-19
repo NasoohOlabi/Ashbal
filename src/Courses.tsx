@@ -985,11 +985,11 @@ export function Courses({
           </div>
         </TableToolbar>
       )}
-      {cached?.offline && (
+      {cached?.offline && query.courseView !== 'points' && (
         <p role="status">
           {ar
-            ? `اتصل ب${courseNameAr} لعرض نقاط الدورة وحفظ التغييرات.`
-            : `Connect to the ${courseNameEn} to view course points and save changes.`}
+            ? `اتصل ب${courseNameAr} لحفظ تغييرات الدورة.`
+            : `Connect to the ${courseNameEn} to save course changes.`}
         </p>
       )}
       {(error || boardError) && <p role="alert">{error || boardError}</p>}
@@ -1312,18 +1312,15 @@ export function Courses({
       {course && (query.courseView === 'students' || query.courseView === 'points') && (
         <>
           {query.courseView === 'points' ? (
-            <>
-              {!offline && (
-                <CoursePoints
-                  key={course.id}
-                  courseId={course.id}
-                  userId={userId}
-                  onStudent={(student) =>
-                    openChildView({ view: 'student', student, courseView: 'points' })
-                  }
-                />
-              )}
-            </>
+            <CoursePoints
+              key={`${userId}:${course.id}`}
+              courseId={course.id}
+              userId={userId}
+              offline={offline}
+              onStudent={(student) =>
+                openChildView({ view: 'student', student, courseView: 'points' })
+              }
+            />
           ) : (
             <>
               {board && exportData?.courseId === course.id && (

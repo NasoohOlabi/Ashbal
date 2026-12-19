@@ -1,5 +1,9 @@
 # Points · نقاط
 
+Before going offline, open each list you need and use **Load more** for older records. Open any Add form once to load the student, instructor and enrollment choices shared by the three forms. Each course tally also needs an online visit. Offline lists and tallies show the last loaded records for that selection.
+
+Offline saves stay on this device until Ashbal can send them. Check the pending count in Points and reconnect before signing out, switching accounts or clearing site data. These actions can remove unsent entries. Reconnecting retries the original requests. Review any remaining failures in Points before entering the same work again.
+
 Staff open **Points** to browse saved pages, manual points, and **سبر أوقاف**. The records are listed newest first by save order. Each row shows its recorded date. Administrators can see the complete history. Teachers can see records for the active students assigned to them. Use the plus icon to open the section's Add page. Clicking elsewhere leaves the entry open. After saving, the form resets and returns focus to the student field for another entry. Back reloads the selected list.
 
 Use the course selector below the logo to see records credited to that course on all three tabs. With no course selected, Points opens the first open course. Choose **All points** to include earlier records without course credit. If no course is open and the link names no available course, Points opens **All points**.

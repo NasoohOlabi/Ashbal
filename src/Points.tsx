@@ -1,4 +1,4 @@
-﻿import { BookOpen, Plus, Save, Search, TriangleAlert } from 'lucide-react'
+﻿import { BookOpen, Plus, RotateCw, Save, Search, TriangleAlert } from 'lucide-react'
 import { Button } from '@base-ui/react/button'
 import {
   useEffect,
@@ -20,6 +20,16 @@ import { accountFetch } from './accountRequest'
 import { instructorLabels } from './instructorLabels'
 import { PageSuggestion } from './PageSuggestion'
 import { pointDigits, resolvePointPage, surahChoices } from './pointPages'
+import { readPointsCache, writePointsCache } from './pointsCache'
+import {
+  enqueuePointWrite,
+  pointsQueueChange,
+  pointWriteSchema,
+  positivePoints,
+  readPointsQueue,
+  replayPointWrites,
+  type PointWrite,
+} from './pointsQueue'
 import { openChildView, replaceWorkspaceView, setQuery, today, useQueryState } from './queryState'
 import { PointsRecords } from './PointsRecords'
 import { SurahPicker } from './SurahPicker'
@@ -54,9 +64,7 @@ const optionsSchema = z.object({
 type Options = z.infer<typeof optionsSchema>
 type Person = { id: string; name: string; nameQualifier?: string | null }
 const emptyPeople: Person[] = []
-const entryId = { id: z.uuid(), studentId: z.uuid() }
-const positivePoints = z.number().int().min(1).max(2147483647)
-const pageNumber = z.number().int().min(1).max(604)
+const optionsPath = '/api/points/options'
 const formErrors = {
   validation: [
     'Check the required fields and page range.',
@@ -78,41 +86,15 @@ const formErrors = {
     'قد يكون الحفظ وصل إلى الخادم. أعد المحاولة بالطلب نفسه.',
   ],
 } satisfies Record<string, [string, string]>
-const pendingSchema = z.discriminatedUnion('path', [
-  z.object({
-    path: z.literal('/api/memorization/record'),
-    body: z.strictObject({
-      ...entryId,
-      teacherId: z.uuid().optional(),
-      fromPage: pageNumber,
-      toPage: pageNumber,
-      memorizedOn: z.iso.date(),
-      enrollmentId: z.uuid().nullable(),
-    }),
-  }),
-  z.object({
-    path: z.literal('/api/points/manual'),
-    body: z.strictObject({
-      ...entryId,
-      teacherId: z.uuid(),
-      date: z.iso.date(),
-      points: positivePoints,
-      reason: z.string().min(1).max(1000),
-      enrollmentId: z.uuid().optional(),
-    }),
-  }),
-  z.object({
-    path: z.literal('/api/points/cst'),
-    body: z.strictObject({
-      ...entryId,
-      date: z.iso.date(),
-      sabr: z.string().min(1).max(1000),
-      mark: z.string().max(1000),
-      enrollmentId: z.uuid().optional(),
-    }),
-  }),
-])
-type Pending = z.infer<typeof pendingSchema>
+
+function pointsQueueSummary(userId: string) {
+  try {
+    const queue = readPointsQueue(userId)
+    return { count: queue.length, rejected: queue.filter((entry) => entry.rejected).length }
+  } catch {
+    return null
+  }
+}
 
 function Choice({
   id,
@@ -254,6 +236,7 @@ function Choice({
 export function Points({
   userId,
   canWrite,
+  offline,
   course,
   pointsDisabledCourses,
   back,
@@ -262,6 +245,7 @@ export function Points({
 }: {
   userId: string
   canWrite: boolean
+  offline: boolean
   course: string
   pointsDisabledCourses: ReadonlySet<string>
   back?: WorkspaceBack
@@ -273,7 +257,15 @@ export function Points({
   const notify = useWorkspaceToast()
   const { pointsView, pointsAction, studentScope } = useQueryState()
   const mine = Boolean(teacherId && studentScope !== 'all')
-  const [options, setOptions] = useState<Options | null>(null)
+  const [liveOptions, setOptions] = useState<{ userId: string; data: Options } | null>(null)
+  const cachedOptions = useMemo(
+    () =>
+      offline && canWrite && pointsAction === 'add'
+        ? optionsSchema.safeParse(readPointsCache(userId, optionsPath)).data
+        : undefined,
+    [offline, canWrite, pointsAction, userId],
+  )
+  const options = (liveOptions?.userId === userId ? liveOptions.data : null) ?? cachedOptions
   const [student, setStudent] = useState('')
   const [manualTeacher, setManualTeacher] = useState('')
   const [pageTeacher, setPageTeacher] = useState<string | null>(null)
@@ -295,14 +287,21 @@ export function Points({
   )
   const selectedStudent = availableStudents?.find((item) => item.id === student)
   const key = `ashbal-points-pending:${userId}`
-  const [pending, setPending] = useState<Pending | null>(() => {
+  const [pending, setPending] = useState<PointWrite | null>(() => {
     try {
       const value = sessionStorage.getItem(key)
-      return value ? pendingSchema.parse(JSON.parse(value)) : null
+      return value ? pointWriteSchema.parse(JSON.parse(value)) : null
     } catch {
       return null
     }
   })
+  const [queue, setQueue] = useState(() => pointsQueueSummary(userId))
+  const [refresh, setRefresh] = useState(0)
+  const [syncAttempt, setSyncAttempt] = useState(0)
+  const [syncing, setSyncing] = useState(false)
+  const [syncError, setSyncError] = useState<'uncertain' | 'access' | 'storage'>()
+  const requestedRetry = useRef(0)
+  const retryOnline = offline ? null : pending
   const studentRef = useRef<HTMLInputElement>(null)
   const teacherRef = useRef<HTMLInputElement>(null)
   const firstRef = useRef<HTMLInputElement>(null)
@@ -356,13 +355,16 @@ export function Points({
     isPages || courseCredit === null ? entry.courseId === course : entry.id === courseCredit,
   )?.id
   useEffect(() => {
-    if (pointsAction !== 'add' || !canWrite) return
+    if (pointsAction !== 'add' || !canWrite || offline) return
     const abort = new AbortController()
-    void accountFetch('/api/points/options', userId, undefined, undefined, undefined, abort.signal)
+    void accountFetch(optionsPath, userId, undefined, undefined, undefined, abort.signal)
       .then(async (response) => {
         if (!response.ok) throw new Error('Options request failed')
         const result = optionsSchema.parse(await response.json())
-        if (!abort.signal.aborted) setOptions(result)
+        if (!abort.signal.aborted) {
+          writePointsCache(userId, optionsPath, result)
+          setOptions({ userId, data: result })
+        }
       })
       .catch(() => {
         if (!abort.signal.aborted) {
@@ -374,7 +376,41 @@ export function Points({
         }
       })
     return () => abort.abort()
-  }, [userId, canWrite, pointsAction, notify, language])
+  }, [userId, canWrite, offline, pointsAction, notify, language])
+  useEffect(() => {
+    const updateQueue = () => setQueue(pointsQueueSummary(userId))
+    window.addEventListener(pointsQueueChange, updateQueue)
+    window.addEventListener('storage', updateQueue)
+    return () => {
+      window.removeEventListener(pointsQueueChange, updateQueue)
+      window.removeEventListener('storage', updateQueue)
+    }
+  }, [userId])
+  useEffect(() => {
+    if (offline || !canWrite || pending) return
+    const abort = new AbortController()
+    const signal = abort.signal
+    const retry = syncAttempt !== requestedRetry.current
+    requestedRetry.current = syncAttempt
+    void Promise.resolve().then(async () => {
+      if (signal.aborted) return
+      try {
+        const entries = readPointsQueue(userId)
+        if (entries.some((entry) => retry || !entry.rejected)) {
+          setSyncing(true)
+          const error = await replayPointWrites(userId, retry, signal, () => {
+            if (!signal.aborted) setRefresh((value) => value + 1)
+          })
+          if (!signal.aborted) setSyncError(error)
+        }
+      } catch {
+        if (!signal.aborted) setSyncError('storage')
+      } finally {
+        if (!signal.aborted) setSyncing(false)
+      }
+    })
+    return () => abort.abort()
+  }, [userId, canWrite, offline, syncAttempt, pending])
   function showError(error: keyof typeof formErrors) {
     notify({
       id: `points-${error}`,
@@ -402,9 +438,46 @@ export function Points({
       if (document.activeElement === end) end.select()
     })
   }
-  async function send(item: Pending, retry = false) {
-    if (busy || !canWrite || !navigator.onLine) {
-      showError('offline')
+  function resetForm() {
+    setStudent('')
+    setPageTeacher(null)
+    setManualTeacher('')
+    setCourseCredit(null)
+    setFrom('')
+    setTo('')
+    setSurahNumber(null)
+    setPoints('')
+    setReason('')
+    setSabr('')
+    setMark('')
+    focusAfterSave.current = true
+  }
+  async function send(item: PointWrite, retry = false) {
+    if (busy || !canWrite) return
+    const parsed = pointWriteSchema.safeParse(item)
+    if (!parsed.success) {
+      showError('validation')
+      return
+    }
+    item = parsed.data
+    if (offline || !navigator.onLine) {
+      if (retry) {
+        showError('offline')
+        return
+      }
+      setBusy(true)
+      try {
+        await enqueuePointWrite(userId, item)
+        resetForm()
+        notify({
+          kind: 'success',
+          message: tr('Saved on this device.', 'تم الحفظ على هذا الجهاز.'),
+        })
+      } catch {
+        showError('storage')
+      } finally {
+        setBusy(false)
+      }
       return
     }
     if (!retry) {
@@ -434,19 +507,9 @@ export function Points({
       }
       sessionStorage.removeItem(key)
       setPending(null)
-      setStudent('')
-      setPageTeacher(null)
-      setManualTeacher('')
-      setCourseCredit(null)
-      setFrom('')
-      setTo('')
-      setSurahNumber(null)
-      setPoints('')
-      setReason('')
-      setSabr('')
-      setMark('')
+      resetForm()
+      setRefresh((value) => value + 1)
       notify({ kind: 'success', message: tr('Saved.', 'تم الحفظ.') })
-      focusAfterSave.current = true
     } catch {
       showError('save')
     } finally {
@@ -455,8 +518,8 @@ export function Points({
   }
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (pending) {
-      void send(pending, true)
+    if (retryOnline) {
+      void send(retryOnline, true)
       return
     }
     const id = crypto.randomUUID()
@@ -530,7 +593,7 @@ export function Points({
     const assigned = options?.students.find((item) => item.id === studentId)?.teacherId
     return options?.teachers.find((item) => item.id === assigned)?.id
   }
-  const fieldsDisabled = !canWrite || busy || !options || !!pending
+  const fieldsDisabled = !canWrite || busy || !options || !!retryOnline
   const dateField = (
     <label className={isPages ? 'points-pages-date' : undefined}>
       {tr('Date', 'التاريخ')}
@@ -557,13 +620,13 @@ export function Points({
       </select>
     </label>
   )
-  const saveLabel = pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')
+  const saveLabel = retryOnline ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')
   const save = (
     <button
       ref={submitRef}
       className="primary icon-button"
       type="submit"
-      disabled={!canWrite || busy || !options}
+      disabled={!canWrite || busy || !options || (!offline && syncing)}
       aria-label={saveLabel}
       title={saveLabel}
     >
@@ -639,19 +702,62 @@ export function Points({
             />
           </div>
         )}
+        {canWrite && ((queue?.count ?? 0) > 0 || !queue) && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <p role="status">
+              {queue
+                ? tr('Pending point entries', 'إدخالات النقاط المعلّقة') +
+                  ': ' +
+                  new Intl.NumberFormat(language).format(queue.count)
+                : tr(
+                    'Could not read pending point entries.',
+                    'تعذرت قراءة إدخالات النقاط المعلّقة.',
+                  )}
+              {queue?.rejected
+                ? ' ' + tr('Some entries were rejected.', 'رُفضت بعض الإدخالات.')
+                : null}
+              {syncError === 'uncertain'
+                ? ' ' + tr('Sync was interrupted.', 'توقفت المزامنة.')
+                : syncError === 'access'
+                  ? ' ' + tr('Check your access and retry.', 'تحقق من صلاحيتك وأعد المحاولة.')
+                  : syncError === 'storage' && queue
+                    ? ' ' + tr('Could not update pending entries.', 'تعذر تحديث الإدخالات المعلّقة.')
+                    : null}
+            </p>
+            {!offline && !pending && (
+              <Button
+                type="button"
+                className="icon-button"
+                aria-label={tr('Retry sync', 'إعادة المزامنة')}
+                title={tr('Retry sync', 'إعادة المزامنة')}
+                disabled={syncing}
+                onClick={() => setSyncAttempt((value) => value + 1)}
+              >
+                <RotateCw aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        )}
         <Tabs.Panel value={pointsView}>
           {pointsAction !== 'add' ? (
             <PointsRecords
-              key={`${pointsView}:${course}:${mine}`}
+              key={`${userId}:${pointsView}:${course}:${mine}`}
               kind={pointsView}
               course={course}
               userId={userId}
               ar={language === 'ar'}
               scope={teacherId ? (mine ? 'mine' : 'active') : undefined}
+              offline={offline}
+              refresh={refresh}
             />
+          ) : !canWrite ? (
+            <p>{tr('Read-only access.', 'صلاحية للعرض فقط.')}</p>
+          ) : offline && !options ? (
+            <p role="status">
+              {tr('Connect to the internet to open this page.', 'اتصل بالإنترنت لفتح هذه الصفحة.')}
+            </p>
           ) : (
             <>
-              {!canWrite && <p>{tr('Read-only access.', 'صلاحية للعرض فقط.')}</p>}
               <form
                 id={isPages ? 'points-page-entry' : undefined}
                 className={isPages ? 'panel points-form points-pages' : 'panel points-form'}
@@ -816,7 +922,7 @@ export function Points({
                             </>
                           ) : (
                             <span className="points-range-guidance">
-                              {selectedStudent && rangeIsEmpty && !pending ? (
+                              {selectedStudent && rangeIsEmpty && !retryOnline && !offline ? (
                                 <PageSuggestion
                                   key={selectedStudent.id}
                                   userId={userId}
