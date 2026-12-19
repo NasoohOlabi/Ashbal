@@ -33,6 +33,43 @@ const continuation = z.object({ url: z.string() })
 const studentFlagTools = ['list_student_flags', 'set_student_flag', 'clear_student_flag']
 const qrCardTools = ['list_qr_card_status', 'lookup_student_by_qr', 'export_qr_cards']
 
+async function checkEnrollmentMode(client: Client) {
+  const tool = (await client.listTools()).tools.find(({ name }) => name === 'save_course')
+  expect(tool?.inputSchema.properties).toMatchObject({
+    input: { properties: { requiresEnrollment: { type: 'boolean' } } },
+  })
+  const read = async () => {
+    const result = await client.callTool({ name: 'list_courses', arguments: {} })
+    const [{ text }] = z.tuple([z.object({ text: z.string() })]).parse(result.content)
+    const course = z.object({
+      id: z.uuid(),
+      name: z.string(),
+      revision: z.string(),
+      requiresEnrollment: z.boolean(),
+    })
+    const current = z
+      .array(course)
+      .parse(JSON.parse(text))
+      .find(({ id }) => id === courseId)
+    if (!current) throw new Error('Missing test course')
+    return current
+  }
+  let current = await read()
+  expect(current.requiresEnrollment).toBe(true)
+  for (const requiresEnrollment of [false, true]) {
+    const result = await client.callTool({
+      name: 'save_course',
+      arguments: {
+        input: { id: courseId, name: current.name, requiresEnrollment },
+        edit: { base: current.revision, time: new Date().toISOString(), id: crypto.randomUUID() },
+      },
+    })
+    expect(result.isError).not.toBe(true)
+    current = await read()
+    expect(current).toMatchObject({ name: 'MCP course', requiresEnrollment })
+  }
+}
+
 async function checkQrCards(client: Client, pool: Pool, origin: string, cookie: string) {
   const call = (name: string, args: Record<string, unknown>) =>
     client.callTool({ name, arguments: args })
@@ -435,6 +472,7 @@ integration(
       expect(client.getInstructions()).toContain('list_courses')
       expect(tools).toContain('get_course_attendance_view')
       expect(tools).not.toContain('get_course_workflow')
+      expect(tools).not.toContain('save_course')
       expect(tools).not.toContain('get_notebook_history')
       expect(tools).not.toContain('verify_account_phone')
       for (const tool of [...studentFlagTools, ...qrCardTools]) expect(tools).not.toContain(tool)
@@ -568,6 +606,7 @@ integration(
       ])
       if (process.env.TEST_RUST_WEB_BINARY) {
         await pool.query('UPDATE students SET active = false WHERE id = $1', [peerId])
+        await checkEnrollmentMode(client)
         await checkStudentFlags(client)
         const downloadSignin = await browserPost('/api/auth/sign-in/phone', {
           phone,

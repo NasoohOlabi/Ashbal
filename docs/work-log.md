@@ -4,6 +4,10 @@
 
 Added single verses and inclusive ranges to Points entry, offline delivery and saved records. Explicit verses earn no page credit. Six synthetic English and Arabic browser cases passed across desktop, portrait and landscape. Live persistence remains unverified.
 
+## 2026-12-19 13:57 Asia/Damascus - MCP course enrollment
+
+The owner requested changing automatic enrollment through MCP. Advertise the existing optional enrollment field in the Rust tool catalog and include the mode and available revision in course lists. Keep the existing administrator write permissions. Added a synthetic MCP round trip for automatic and manual modes. Production readback via the existing course workflow confirmed the selected mode. Local verification passed 347 tests, lint, build and the artifact boundary check. An in-memory MCP client confirmed both modes, omission, invalid types and teacher restrictions. CI covers the Rust and PostgreSQL integration test.
+
 ## 2026-12-19 13:04 Asia/Damascus - Offline Points (PR #227)
 
 The owner requested offline access and testing for Points. Cache opened lists, form options and course tallies per staff grant. Queue entries locally and replay the original requests on reconnect. Keep the work log reset from #226. After integrating page entry tracking, 347 unit tests and 18 focused bilingual browser checks passed. Live delivery remains unverified.

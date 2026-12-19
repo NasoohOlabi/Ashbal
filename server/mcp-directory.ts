@@ -23,13 +23,22 @@ export function registerDirectoryTools(
   server.registerTool(
     'list_courses',
     {
-      description: 'List accessible courses and whether they are open.',
+      description:
+        'List accessible courses, open status, enrollment mode and available edit revisions.',
       annotations: { readOnlyHint: true },
     },
     async () => {
       const data = await snapshot()
       if (!data) return text('Unable to load courses', true)
-      return text(data.courses.map(({ id, name, open }) => ({ id, name, open })))
+      return text(
+        data.courses.map(({ id, name, open, requiresEnrollment, revision }) => ({
+          id,
+          name,
+          open,
+          requiresEnrollment,
+          revision,
+        })),
+      )
     },
   )
   server.registerTool(

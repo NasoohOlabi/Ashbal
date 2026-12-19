@@ -16,6 +16,13 @@ The client lists tools for the current role and scopes. If a tool is missing, ch
 
 Teachers can read and edit attendance, notebook notes and profile fields for active assigned students. Students see their own effective attendance and can manage their own profile. Administrators manage accounts, the full student register, courses, enrollment, scores, thresholds, handbook receipt and final grade decisions. Only grant write access to a client you trust. Use Ashbal's Accounts screen to generate a password reset message privately.
 
+## Course enrollment
+
+Administrators can use `list_courses` to see the current `requiresEnrollment` setting and revision. To change only the mode, call `save_course` with the same `input.id` and `input.name`, the desired `input.requiresEnrollment`, and the edit metadata below. Read the course again to confirm the saved mode.
+
+- `false` enrolls eligible students on their first attendance (including a scanner check-in), points, page credit or materials record. Withdrawn students still need explicit re-enrollment.
+- `true` requires manual enrollment. Omitting the field preserves the mode when renaming a course. New courses default to manual enrollment.
+
 ## Website workflows
 
 For a course, enrollment or student update, include the record's `revision` as `edit.base` alongside the original UTC `time` and operation UUID `id`. Bulk assignments use comma-separated revisions in ID order. Keep the same edit on retry. For `sync_attendance`, supply the observed event ID. Profile and grade edits carry the original field values. See [stale edits](stale-writes.md) for conflict recovery and compatibility.
