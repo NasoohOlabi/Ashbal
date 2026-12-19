@@ -27,6 +27,7 @@ RUN mkdir -p src /app/rust-common/src /app/rust-agent/src \
     && cargo clean --release --locked -p ashbal-workspace-relay -p ashbal-common -p ashbal-agent
 COPY rust-common /app/rust-common
 COPY rust-agent/src /app/rust-agent/src
+COPY shared/verseCounts.json /app/shared/verseCounts.json
 COPY rust-sync/src ./src
 RUN cargo build --release --locked
 

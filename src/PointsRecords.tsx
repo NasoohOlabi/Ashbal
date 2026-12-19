@@ -9,6 +9,8 @@ import { withNameQualifier } from './studentSearch'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { readPointsCache, writePointsCache } from './pointsCache'
 
+import { verseRangeSchema } from './pointsQueue'
+import { surahChoices } from './pointPages'
 const base = {
   id: z.string(),
   studentId: z.string(),
@@ -18,7 +20,10 @@ const base = {
   teacherName: z.string().nullable(),
 }
 const schemas = {
-  pages: z.object({ ...base, pageNumber: z.number() }),
+  pages: z.union([
+    z.object({ ...base, pageNumber: z.number() }),
+    z.object({ ...base, verses: verseRangeSchema }),
+  ]),
   manual: z.object({ ...base, points: z.number(), reason: z.string() }),
   cst: z.object({ ...base, sabr: z.string(), mark: z.string().nullable() }),
 }
@@ -224,7 +229,13 @@ export function PointsRecords({
                       {record.teacherName ?? '—'}
                     </td>
                   )}
-                  {'pageNumber' in record ? (
+                  {'verses' in record ? (
+                    <td className="points-record-value">
+                      <bdi>{surahChoices[record.verses.surah - 1].name}</bdi> ·{' '}
+                      {tr('Verses', 'الآيات')}{' '}
+                      <bdi dir="ltr">{pageRange(record.verses.from, record.verses.to)}</bdi>
+                    </td>
+                  ) : 'pageNumber' in record ? (
                     <td className="points-record-value" data-label={tr('Page', 'الصفحة')}>
                       <bdi dir="ltr">
                         {pageRange(

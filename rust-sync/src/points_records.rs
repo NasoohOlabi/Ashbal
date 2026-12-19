@@ -40,15 +40,15 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
           LEFT JOIN groups g ON g.id=s.group_id
           WHERE ($1::boolean OR (s.active AND COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid))
             AND (NOT $6::boolean OR s.active)
-            AND (($3='pages' AND e.payload->>'kind' IN ('memorization','memorization_correction'))
+            AND (($3='pages' AND (e.payload->>'kind' IN ('memorization','memorization_correction') OR (e.payload->>'kind'='memorization_receipt' AND e.payload ? 'verses')))
               OR ($3='manual' AND e.payload->>'kind'='manual_points')
               OR ($3='cst' AND e.payload->>'kind'='cst'))
         ), effective AS (
           SELECT DISTINCT ON (student_id, payload->>'page') * FROM candidates
-          WHERE $3='pages' ORDER BY student_id, payload->>'page', sequence DESC
+          WHERE $3='pages' AND payload ? 'page' ORDER BY student_id, payload->>'page', sequence DESC
         ), selected AS (
           SELECT * FROM effective WHERE payload->>'removed' IS DISTINCT FROM 'true'
-          UNION ALL SELECT * FROM candidates WHERE $3 <> 'pages'
+          UNION ALL SELECT * FROM candidates WHERE $3 <> 'pages' OR payload->>'kind'='memorization_receipt'
         )
         SELECT e.id::text,e.student_id::text,e.student_name,e.payload,e.sequence,
           (SELECT t.name FROM teachers t WHERE t.id=COALESCE(
@@ -96,7 +96,9 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         let object = record.as_object_mut().unwrap();
         match kind.as_str() {
             "pages" => {
-                if let Some(page) = payload
+                if let Some(verses) = payload.get("verses") {
+                    object.insert("verses".into(), verses.clone());
+                } else if let Some(page) = payload
                     .get("page")
                     .and_then(Value::as_i64)
                     .filter(|n| (1..=604).contains(n))

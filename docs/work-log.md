@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-19 Asia/Damascus - Optional verses in Surah mode
+
+Added single verses and inclusive ranges to Points entry, offline delivery and saved records. Explicit verses earn no page credit. Six synthetic English and Arabic browser cases passed across desktop, portrait and landscape. Live persistence remains unverified.
+
 ## 2026-12-19 13:04 Asia/Damascus - Offline Points (PR #227)
 
 The owner requested offline access and testing for Points. Cache opened lists, form options and course tallies per staff grant. Queue entries locally and replay the original requests on reconnect. Keep the work log reset from #226. After integrating page entry tracking, 347 unit tests and 18 focused bilingual browser checks passed. Live delivery remains unverified.
