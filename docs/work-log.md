@@ -2,7 +2,7 @@
 
 ## 2026-12-19 Asia/Damascus - Individual surahs and student memorization
 
-Implemented the three requested views and quick recording with undo. The page ledger preserves earlier whole pages and separate credit for surahs sharing a page. Named surahs in Points and home entry now use the same boundaries. Explicit verse ranges remain separate. Four Rust memorization checks passed on disposable PostgreSQL and 14 synthetic browser cases passed in English and Arabic across desktop, portrait and landscape. The first run exposed an ambiguous history assertion, now scoped to the history table. Unit checks cover all pages and surahs. No live student records were modified. Physical devices and signed-in production writes remain unverified.
+Implemented the three requested views and quick recording with undo. The page ledger preserves earlier whole pages and separate credit for surahs sharing a page. Named surahs in Points and home entry now use the same boundaries. Explicit verse ranges remain separate. All 113 Rust tests passed on disposable PostgreSQL and 14 focused browser cases passed in English and Arabic across desktop, portrait and landscape. The first run exposed an ambiguous history assertion, now scoped to the history table. Unit checks cover all pages and surahs. The core gate passed 349 tests with 20 skips. Release verification passed 702 browser cases with 10 skips before the offline audit flagged the new case names. Mapped both cases to the connection requirement and resumed the remaining gates. Offline Chromium passed 201 cases with five skips. No live student records were modified. Physical devices and signed-in production writes remain unverified.
 
 ## 2026-12-19 Asia/Damascus - Optional verses in Surah mode
 
@@ -23,3 +23,15 @@ Resolve the PR #227 conflict with #224 by passing attendance ranking data and of
 ## 2026-12-19 13:32 Asia/Damascus - Points keyboard integration
 
 Resolve the PR #227 sitemap conflict with #223 while preserving offline recovery and keyboard coverage. Six bilingual offline checks and two instructor picker checks passed in synthetic Chromium. Physical keyboards and live delivery remain unverified.
+
+## 2026-12-19 14:23 Asia/Damascus - Workspace request errors
+
+Replace the persistent loaded notebook alert with a four-second toast on request. Keep blocking screens, drafts and saving safeguards. Local verify and typecheck passed. Synthetic desktop and mobile checks cover dismissal, bilingual rotation and invalid snapshot protection. Live incident cause and physical devices remain unverified.
+
+## 2026-12-19 14:29 Asia/Damascus - PR #230 browser checks
+
+Map both localized toast tests to the existing malformed-response offline coverage. The audit now passes for 315 cases. Its earlier failure skipped the preview build before the offline shard. CI must confirm the full shard.
+
+## 2026-12-19 14:42 Asia/Damascus - PR #230 recovery warnings
+
+Limit the four-second toast to the generic request failure. Preserve actionable save alerts and identify the follow-up dialog by its profile action. All 14 focused browser cases and both offline follow-up cases passed locally with synthetic data.

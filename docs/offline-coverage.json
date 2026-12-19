@@ -454,6 +454,8 @@
       "neon.spec.ts :: corrupted pending storage blocks authenticated writes",
       "neon.spec.ts :: a legacy account lock prevents a new client from sending",
       "neon.spec.ts :: a stale retry cannot recreate a batch cleared in another tab",
+      "neon.spec.ts :: workspace request toast fits portrait and landscape @landscape en",
+      "neon.spec.ts :: workspace request toast fits portrait and landscape @landscape ar",
       "neon.spec.ts :: malformed notebook snapshots block saving",
       "neon.spec.ts :: pending retry rejects a student who became inactive"
     ]
@@ -477,6 +479,8 @@
     ],
     "benchmark": ["points-pages", "points-manual", "points-cst", "student-memorization"],
     "cases": [
+      "page-ranges.spec.ts :: individual surah recording English",
+      "page-ranges.spec.ts :: individual surah recording Arabic",
       "page-ranges.spec.ts :: course and student page ranges in English",
       "page-ranges.spec.ts :: course and student page ranges in Arabic",
       "points.spec.ts :: previews and saves pages by pointer in English",
