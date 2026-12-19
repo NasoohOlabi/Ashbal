@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { makeEvent } from '../shared/ledger'
 import { disconnect, expectQueued, reconnect } from './offlineCheckpoint'
 import {
   attendanceUrl,
@@ -24,7 +25,18 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
   })
 
   test('a prepared workspace can open before timers or session checks finish', async ({ page }) => {
-    await mockSyntheticNotebook(page, { role: 'teacher' })
+    const { events, teacher, enrollments } = await mockSyntheticNotebook(page, { role: 'teacher' })
+    // The last mark must survive a multi-batch restore with timers paused.
+    for (let i = 0; i < 5000; i++) events.push({ ...events[0], id: crypto.randomUUID() })
+    events.push(
+      makeEvent(teacher.name, {
+        kind: 'attendance',
+        studentId: enrollments[1].studentId,
+        enrollmentId: enrollments[1].id,
+        date: attendanceToday(),
+        status: 'excused',
+      }),
+    )
     await page.goto(attendanceUrl)
     const omar = page.getByRole('button', { name: 'Omar', exact: true })
     await expect(omar).toBeVisible()
@@ -38,6 +50,8 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     await page.reload()
     await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
     await expect(omar).toBeVisible()
+    const row = page.getByRole('row').filter({ has: omar })
+    await expect(row.getByText('excused', { exact: true })).toBeVisible()
     await page.clock.resume()
   })
 

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest-runner'
 import { makeEvent, projectEvents } from '../shared/ledger'
 import { summaryAttendance } from '../src/notebookSummary'
 import { notebookViewSchema, type NotebookFocus, type NotebookView } from '../src/notebookDelta'
+import { parseStoredNotebook } from '../src/offlineAttendanceStore'
 import {
   recordViewEvent,
   rememberView,
@@ -57,6 +58,50 @@ function reopen(
     events: page.events,
   })
 }
+
+test('a large restore yields to other tasks and validates every event in storage order', async () => {
+  const mark = makeEvent('Teacher', {
+    kind: 'attendance',
+    studentId: student,
+    enrollmentId,
+    date,
+    status: 'excused',
+  })
+  const events = Array.from({ length: 10_000 }, (_, i) => ({
+    ...mark,
+    id: crypto.randomUUID(),
+    actor: ` Teacher ${i} `,
+  }))
+  const channel = new MessageChannel()
+  try {
+    const restored = parseStoredNotebook({ notebook: { ...view, events } })
+    const interaction = new Promise<string>((resolve) => {
+      channel.port1.onmessage = () => resolve('interactive')
+      channel.port2.postMessage(null)
+    })
+    expect(await Promise.race([restored, interaction])).toBe('interactive')
+    const parsed = (await restored)?.notebook?.events
+    expect(parsed?.map(({ id }) => id)).toEqual(events.map(({ id }) => id))
+    expect(parsed?.every(({ actor }, i) => actor === `Teacher ${i}`)).toBe(true)
+  } finally {
+    channel.port1.close()
+    channel.port2.close()
+  }
+})
+
+test('a malformed last event rejects the entire notebook even with a usable legacy roster', async () => {
+  const legacy = { students: [], courses: [], attendance: [], notes: [] }
+  expect(await parseStoredNotebook(legacy)).toEqual(legacy)
+  const note = makeEvent('Teacher', {
+    kind: 'note',
+    studentId: student,
+    date,
+    tags: ['reading'],
+    text: 'Practice',
+  })
+  const events = [...Array(10_000).fill(note), { ...note, payload: { kind: 'invalid' } }]
+  expect(await parseStoredNotebook({ ...legacy, notebook: { ...view, events } })).toBeNull()
+})
 
 test('partial snapshots are scoped to the exact course and date and omit invitation data', () => {
   const saved = rememberView(null, session, view)

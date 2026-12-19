@@ -493,26 +493,56 @@ const offlineSnapshotSchema = z.object({
 })
 export type OfflineSnapshot = z.infer<typeof offlineSnapshotSchema>
 
-function readSnapshot<T>(key: string, schema: z.ZodType<T>) {
-  return transaction<T | null>('snapshots', 'readonly', (store, done) => {
+function readSnapshot(key: string) {
+  return transaction<unknown>('snapshots', 'readonly', (store, done) => {
     const request = store.get(key)
-    request.onsuccess = () => done(schema.safeParse(request.result).data ?? null)
+    request.onsuccess = () => done(request.result)
   })
 }
 
-export function getOfflineSnapshot(userId: string, key = snapshotKey(userId)) {
-  return readSnapshot(key, offlineSnapshotSchema)
+export async function getOfflineSnapshot(userId: string, key = snapshotKey(userId)) {
+  return offlineSnapshotSchema.safeParse(await readSnapshot(key)).data ?? null
 }
 
 // Modern snapshots include a complete notebook alongside its derived roster
 // and attendance. Validate only the representation the workspace will render.
-const storedNotebookSchema = z.union([
-  z.object({ notebook: neonSnapshotSchema }),
-  offlineSnapshotSchema,
-])
-export type StoredNotebook = z.infer<typeof storedNotebookSchema>
-export function getStoredNotebook(key: string) {
-  return readSnapshot(key, storedNotebookSchema)
+const storedNotebookHeader = z.object({
+  notebook: neonSnapshotSchema.extend({ events: z.array(z.unknown()) }),
+})
+export type StoredNotebook = { notebook: NeonSnapshot } | OfflineSnapshot
+
+// A large notebook can contain over 100,000 events. Let input and navigation
+// run between batches, even when timers are suspended. Only publish a complete,
+// valid notebook in stored order, after the IndexedDB transaction has closed.
+const eventBatchSize = 2048
+function yieldToBrowser() {
+  return new Promise<void>((resume) => {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      channel.port1.close()
+      channel.port2.close()
+      resume()
+    }
+    channel.port2.postMessage(null)
+  })
+}
+
+export async function parseStoredNotebook(raw: unknown): Promise<StoredNotebook | null> {
+  const stored = storedNotebookHeader.safeParse(raw).data
+  if (!stored) return offlineSnapshotSchema.safeParse(raw).data ?? null
+  const { events, ...header } = stored.notebook
+  const validated: NeonSnapshot['events'] = []
+  for (let i = 0; i < events.length; i += eventBatchSize) {
+    if (events.length > eventBatchSize) await yieldToBrowser()
+    const batch = neonSnapshotSchema.shape.events.safeParse(events.slice(i, i + eventBatchSize))
+    if (!batch.success) return null
+    validated.push(...batch.data)
+  }
+  return { notebook: { ...header, events: validated } }
+}
+
+export async function getStoredNotebook(key: string) {
+  return parseStoredNotebook(await readSnapshot(key))
 }
 
 export const rosterCachedEvent = 'ashbal-roster-cached'
