@@ -10,6 +10,7 @@ export function createNotebookOrigin() {
   const device = {
     snapshot,
     unavailable: true,
+    resumeRead: Promise.resolve(),
     disconnected: false,
     dropped: 0,
     uploads: 0,
@@ -27,7 +28,9 @@ export function createNotebookOrigin() {
         case '/api/me':
           return send({ account: teacher })
         case '/api/notebook':
-          return device.unavailable ? send({}, 503) : send(snapshot)
+          if (device.unavailable) return send({}, 503)
+          await device.resumeRead
+          return send(snapshot)
         case '/api/device-accounts':
           return send({ accounts: [] })
         case '/api/roster-photos':

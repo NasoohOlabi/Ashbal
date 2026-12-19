@@ -196,8 +196,16 @@ test(
       const main = page.getByRole('main')
       await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
       await expect(main.getByRole('status')).toContainText('this device')
+      // An automatic probe can finish between finding Retry and tapping it.
+      // Let the probe and the user share the read, then release its response.
+      const resume = Promise.withResolvers<void>()
+      device.resumeRead = resume.promise
       device.unavailable = false
-      await main.getByRole('button', { name: 'Try again' }).click()
+      try {
+        await main.getByRole('button', { name: 'Try again' }).click()
+      } finally {
+        resume.resolve()
+      }
       // Close at the first editable frame, without waiting for any storage
       // flag. A user can lock the phone as soon as the list appears.
       await expect(present(page)).toBeEnabled()

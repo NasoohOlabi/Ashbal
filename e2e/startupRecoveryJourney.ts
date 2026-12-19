@@ -125,9 +125,12 @@ export async function verifyNotebookRecovery(page: Page, info: TestInfo, languag
   }, language)
   await mockSyntheticNotebook(page, { role: 'teacher' })
   let unavailable = true
-  await page.route('**/api/notebook*', (route) =>
-    unavailable ? route.fulfill({ status: 503, json: {} }) : route.fallback(),
-  )
+  const resume = Promise.withResolvers<void>()
+  await page.route('**/api/notebook*', async (route) => {
+    if (unavailable) return route.fulfill({ status: 503, json: {} })
+    await resume.promise
+    return route.fallback()
+  })
   const failed = page.waitForResponse('**/api/notebook*')
   await page.goto(attendanceUrl)
   await (await failed).finished()
@@ -162,9 +165,14 @@ export async function verifyNotebookRecovery(page: Page, info: TestInfo, languag
   await expect(main.getByText('Omar')).toHaveCount(0)
   await navigation.getByRole('button', { name: ar ? 'الحضور' : 'Attendance' }).click()
   await expect(page).toHaveURL(new RegExp(`course=${courseId}`))
+  await expect(retry).toBeVisible()
   unavailable = false
-  if (ar) await retry.click()
-  else await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  try {
+    if (ar) await retry.click()
+    else await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  } finally {
+    resume.resolve()
+  }
   await expect(main.getByRole('button', { name: 'Omar', exact: true })).toBeVisible()
   await expect(retry).toHaveCount(0)
 }
