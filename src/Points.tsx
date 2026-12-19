@@ -1,4 +1,4 @@
-﻿import { BookOpen, Plus, Save, Search, TriangleAlert } from 'lucide-react'
+import { BookOpen, Plus, Save, Search, TriangleAlert } from 'lucide-react'
 import { Button } from '@base-ui/react/button'
 import {
   useEffect,
@@ -166,6 +166,45 @@ function Choice({
       matches.findIndex((person) => person.id === value),
     )
   const activeId = open ? matches[active]?.id : undefined
+  const hasOptions = open && matches.length > 0
+  const listRef = useRef<HTMLUListElement>(null)
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const input = inputRef.current
+    const viewport = window.visualViewport
+    if (!hasOptions || !list || !input || !viewport) return
+    const rail = input.closest('.workspace')?.querySelector('.workspace-rail')
+    const place = () => {
+      const field = input.getBoundingClientRect()
+      const header = rail?.getBoundingClientRect()
+      const top = Math.max(
+        viewport.offsetTop,
+        header && header.right > field.left && header.left < field.right ? header.bottom : 0,
+      )
+      const above = field.top - top - 8
+      const below = viewport.offsetTop + viewport.height - field.bottom - 8
+      const flip =
+        below <
+          Math.min(
+            list.lastElementChild!.getBoundingClientRect().bottom -
+              list.firstElementChild!.getBoundingClientRect().top +
+              2,
+            240,
+          ) && above > below
+      list.style.top = flip ? 'auto' : '100%'
+      list.style.bottom = flip ? `${input.offsetHeight}px` : 'auto'
+      list.style.maxBlockSize = `${Math.max(44, Math.min(240, flip ? above : below))}px`
+    }
+    place()
+    viewport.addEventListener('resize', place)
+    viewport.addEventListener('scroll', place)
+    window.addEventListener('scroll', place)
+    return () => {
+      viewport.removeEventListener('resize', place)
+      viewport.removeEventListener('scroll', place)
+      window.removeEventListener('scroll', place)
+    }
+  }, [hasOptions, inputRef, matches.length])
   useLayoutEffect(() => {
     if (!activeId) return
     const option = activeOption.current
@@ -228,7 +267,7 @@ function Choice({
       />
       {placeholder && <Search className="points-choice-search" aria-hidden="true" />}
       {open && matches.length > 0 && (
-        <ul id={`${id}-list`} role="listbox">
+        <ul ref={listRef} id={`${id}-list`} role="listbox">
           {matches.map((person, index) => (
             <li
               id={`${id}-${person.id}`}

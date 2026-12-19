@@ -292,7 +292,16 @@ test('prefills the signed-in teacher and allows another instructor when history 
   await learner.click()
   await page.getByRole('option', { name: student.name }).click()
   await expect(instructor).toHaveValue(signedIn.name)
+  await page.setViewportSize({ width: 390, height: 844 })
   await instructor.click()
+  await instructor.evaluate((field) => {
+    const viewport = window.visualViewport!
+    Object.defineProperty(viewport, 'height', { value: field.getBoundingClientRect().bottom + 30 })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  const list = page.getByRole('listbox')
+  await expect(list).toBeVisible()
+  expect((await list.boundingBox())!.y).toBeLessThan((await instructor.boundingBox())!.y)
   await page.getByRole('option', { name: other.name }).click()
   await page.getByLabel('From page or surah').fill('42')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
