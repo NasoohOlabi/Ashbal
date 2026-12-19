@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
 const modes = ['offline', 'stalled', 'reconnect'] as const
+// Rendering the whole register and encoding a PNG compete for CPU. Give
+// their one-second actions an otherwise idle host before starting the pool.
+const runAlone = new Set(['roster-search', 'attendance-chart-download'])
 
 // Keep the catalogue index stable. It determines the fixture value and date
 // used by a write, even on a filtered run or after a restart.
@@ -26,9 +29,13 @@ export function partitionCases<T extends { id: string }>(
     )
     .filter((cases) => cases.length)
   if (!selected.length) throw new Error('The offline filter selected no cases')
-  return Array.from({ length: workers }, (_, shard) =>
-    selected.filter((_, i) => i % workers === shard).flat(),
+  const { isolated = [], shared = [] } = Object.groupBy(selected, ([{ scenario }]) =>
+    workers > 1 && runAlone.has(scenario.id) ? 'isolated' : 'shared',
   )
+  const parallel = Array.from({ length: workers }, (_, shard) =>
+    shared.filter((_, i) => i % workers === shard).flat(),
+  )
+  return { isolated: isolated.flat(), parallel }
 }
 
 const resultSchema = z.looseObject({
@@ -77,4 +84,30 @@ export function compareFailures(results: Result[], baseline: Record<string, stri
     (id) => baseline[id] !== failures[id],
   )
   return { failures, changes }
+}
+
+export function gateSummary(
+  total: number,
+  baseline: Record<string, string>,
+  { failures, changes }: ReturnType<typeof compareFailures>,
+) {
+  const failed = Object.keys(failures).length
+  const known = Object.keys(baseline).length
+  return [
+    '### Offline capability audit',
+    '',
+    `**${total - failed} of ${total} cases passed.** ${failed} failed. The baseline lists ${known} known failures.`,
+    '',
+    ...(changes.length
+      ? [
+          '| Case | Expected | Observed |',
+          '| --- | --- | --- |',
+          ...changes.map(
+            (id) =>
+              `| \`${id}\` | ${baseline[id] ?? 'Pass'} | ${failures[id] ?? 'No failure recorded'} |`,
+          ),
+        ]
+      : ['All outcomes match the baseline.']),
+    '',
+  ].join('\n')
 }

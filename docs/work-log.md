@@ -8,6 +8,10 @@ The first Linux audit exposed a profile check that depended on an earlier note w
 
 The local three-worker run checked 147 cases and flagged three timing misses beyond the 57 known gaps. Roster search and chart download took 1,075–1,168 ms under load and 452–512 ms on one worker. After interrupting that focused run, the runner preserved the first result and all 156 recorded requests and completed the two remaining cases. The initial Firefox and WebKit probes missed their budgets on an older image. Both passed on the current build. All six desktop and touch checks passed with the synthetic HTTP server dropping sockets. The new matrix tests cover partitioning, stale or incomplete checkpoints and failure changes.
 
+The second Linux audit cleared the four setup and account failures. Roster search missed the one-second limit twice while chart downloads ran in another browser. The runner now checks those six cases alone and shares the other 141 across the pool. Tests compare the serial and parallel case lists, indices and filtered selections. The local three-worker run finished in under seven minutes with 90 passes and the same 57 failed steps. No budget or baseline entry changed. The GitHub Actions summary shows the pass count and lists any changes, including fixes.
+
+On `5e8e75b` the local release gate passed 364 unit, 786 regular browser and 269 offline browser tests. The Docker smoke and full profiles passed all 12 and 27 stages respectively. The full profile ran the database-backed OAuth and workspace sync cases once each in 2.9 and 21.5 seconds of Playwright time. The production catalogue and browser checks use disposable data and emulated devices.
+
 ## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
 
 The full Docker run caught an extra notebook read on the first trip from Messages to Students. The tap already starts the read, so the subscription now skips its scheduled first check when that read is underway. With the browser clock paused through the tap, all four original attempts repeated the request. Twelve repeats across Chromium, WebKit and Firefox passed with the fix.

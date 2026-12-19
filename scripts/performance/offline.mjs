@@ -39,9 +39,10 @@ const engine = process.env.ASHBAL_PERF_BROWSER ?? 'chromium'
 if (!['chromium', 'firefox', 'webkit'].includes(engine))
   throw new Error('Unsupported offline browser')
 const launcher = { chromium, firefox, webkit }[engine]
-const shard = Number(process.env.ASHBAL_PERF_SHARD ?? 0)
+const shard = process.env.ASHBAL_PERF_SHARD ?? '0'
 const count = Number(process.env.ASHBAL_PERF_WORKERS ?? 1)
-const selected = partitionCases(scenarios, count, filter)[shard]
+const { isolated, parallel } = partitionCases(scenarios, count, filter)
+const selected = shard === 'isolated' ? isolated : parallel[Number(shard)]
 if (!selected?.length) throw new Error('The offline worker selected no cases')
 
 const actionMs = 1000

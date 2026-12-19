@@ -1,8 +1,8 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFile, writeFile, rm } from 'node:fs/promises'
+import { appendFile, readFile, writeFile, rm } from 'node:fs/promises'
 import { scenarios } from './offline-scenarios.mjs'
-import { compareFailures, partitionCases, readShard } from './offline-matrix.ts'
+import { compareFailures, gateSummary, partitionCases, readShard } from './offline-matrix.ts'
 import baseline from './offline-baseline.json' with { type: 'json' }
 
 const [image, label, workers = '3', prefix = 'ashbal-perf', port = '48617', policy = 'strict'] =
@@ -27,7 +27,7 @@ if (
     (process.env.ASHBAL_PERF_OFFLINE_DEVICE ?? 'phone') !== 'phone')
 )
   throw Error('Gate requires the complete phone Chromium matrix')
-const groups = partitionCases(scenarios, count, filter)
+const { isolated, parallel } = partitionCases(scenarios, count, filter)
 const root = '.artifacts/performance/' + label
 const marker = root + '.pending'
 const hash = createHash('sha256')
@@ -51,68 +51,76 @@ try {
   await writeFile(marker, token, { flag: 'wx' })
 }
 const run = hash.update(token).digest('hex')
-// Let every PowerShell finally block finish before reporting a worker failure.
-const shards = await Promise.allSettled(
-  groups.map(async (cases, index) => {
-    if (!cases.length) return []
-    const worker = label + '-' + index
-    const base = Number(port) + 2 * index
-    await new Promise((resolve, reject) => {
-      const child = spawn(
-        process.platform === 'win32' ? 'powershell.exe' : 'pwsh',
-        [
-          '-NoProfile',
-          '-File',
-          'scripts/performance/run.ps1',
-          '-Mode',
-          'offline',
-          '-Fixture',
-          'large',
-          '-Image',
-          image,
-          '-Label',
-          worker,
-          '-Worker',
-          worker,
-          '-ResourcePrefix',
-          prefix,
-          ...(process.env.ASHBAL_PERF_PASSWORD_PATH
-            ? ['-PasswordPath', process.env.ASHBAL_PERF_PASSWORD_PATH]
-            : []),
-          '-AppPort',
-          String(base),
-          '-ProxyPort',
-          String(base + 1),
-        ],
-        {
-          stdio: 'inherit',
-          windowsHide: true,
-          env: {
-            ...process.env,
-            ASHBAL_PERF_RUN: run,
-            ASHBAL_PERF_SHARD: String(index),
-            ASHBAL_PERF_WORKERS: workers,
-          },
+async function runWorker(cases, index) {
+  if (!cases.length) return []
+  const worker = label + '-' + index
+  const base = Number(port) + 2 * (index === 'isolated' ? 0 : index)
+  await new Promise((resolve, reject) => {
+    const child = spawn(
+      process.platform === 'win32' ? 'powershell.exe' : 'pwsh',
+      [
+        '-NoProfile',
+        '-File',
+        'scripts/performance/run.ps1',
+        '-Mode',
+        'offline',
+        '-Fixture',
+        'large',
+        '-Image',
+        image,
+        '-Label',
+        worker,
+        '-Worker',
+        worker,
+        '-ResourcePrefix',
+        prefix,
+        ...(process.env.ASHBAL_PERF_PASSWORD_PATH
+          ? ['-PasswordPath', process.env.ASHBAL_PERF_PASSWORD_PATH]
+          : []),
+        '-AppPort',
+        String(base),
+        '-ProxyPort',
+        String(base + 1),
+      ],
+      {
+        stdio: 'inherit',
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ASHBAL_PERF_RUN: run,
+          ASHBAL_PERF_SHARD: String(index),
+          ASHBAL_PERF_WORKERS: workers,
         },
-      )
-      child.on('error', reject)
-      child.on('exit', (code) => (code === 0 ? resolve() : reject(Error(worker + ' failed'))))
-    })
-    const report = JSON.parse(
-      await readFile('.artifacts/performance/' + worker + '-offline.json', 'utf8'),
+      },
     )
-    return readShard(report, cases).results
-  }),
-)
+    child.on('error', reject)
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(Error(worker + ' failed'))))
+  })
+  const report = JSON.parse(
+    await readFile('.artifacts/performance/' + worker + '-offline.json', 'utf8'),
+  )
+  return readShard(report, cases).results
+}
+
+// Keep all cases and the original budgets. Reuse the first port pair only
+// after PowerShell has removed the isolated worker's app and database.
+const first = await runWorker(isolated, 'isolated')
+const shards = await Promise.allSettled(parallel.map(runWorker))
 const errors = shards.filter((shard) => shard.status === 'rejected')
 if (errors.length)
   throw new AggregateError(
     errors.map((error) => error.reason),
     'Offline workers failed',
   )
-const results = shards.flatMap((shard) => shard.value)
-const { failures, changes } = compareFailures(results, gate ? baseline : {})
-await writeFile(root + '-summary.json', JSON.stringify({ failures, changes, results }, null, 2))
+const results = first.concat(shards.flatMap((shard) => shard.value))
+const comparison = compareFailures(results, gate ? baseline : {})
+const { failures, changes } = comparison
+await writeFile(root + '-summary.json', JSON.stringify({ ...comparison, results }, null, 2))
+if (gate && process.env.GITHUB_STEP_SUMMARY)
+  await appendFile(
+    process.env.GITHUB_STEP_SUMMARY,
+    gateSummary(results.length, baseline, comparison),
+  )
 await rm(marker)
 console.log(results.length + ' checked, ' + Object.keys(failures).length + ' failed')
 for (const id of changes) console.error(id, failures[id] ?? 'passed, remove from baseline')

@@ -119,13 +119,13 @@ node scripts/performance/offline-parallel.mjs ashbal-perf:offline audit 3
 node scripts/performance/offline-parallel.mjs ashbal-perf:offline ci 3 ashbal-perf 48617 gate
 ```
 
-The arguments are image, label, worker count, resource prefix, first port and policy. Each worker clones the large template and uses a separate app, database, proxy and consecutive port pair. For concurrent labs use different resource prefixes, labels, port ranges and fixture password files. Set `ASHBAL_PERF_PASSWORD_PATH` to the path passed to `prepare.ps1 -PasswordPath`.
+The arguments are image, label, worker count, resource prefix, first port and policy. Each worker clones the large template and uses a separate app, database, proxy and consecutive port pair. With more than one worker, the runner measures chart export and roster search alone first. Their one-second actions competed with the other browsers during parallel checks. The remaining cases then run in parallel. For concurrent labs use different resource prefixes, labels, port ranges and fixture password files. Set `ASHBAL_PERF_PASSWORD_PATH` to the path passed to `prepare.ps1 -PasswordPath`.
 
 The runner checkpoints after each case. Rerun an interrupted command with the same template, image, browser, settings and scripts to resume. A completed run starts fresh next time. Find per-worker reports and the combined `<label>-summary.json` in `.artifacts/performance/`.
 
 When a loaded machine misses a timing budget, rerun the affected IDs with a single worker and retain both reports. A focused result does not override the complete run.
 
-CI checks every phone Chromium case against [the baseline](offline-baseline.json) of 57 gaps recorded on `0f9167a`. New or changed failures, incomplete shards and stale entries fail verification. Remove fixed entries with the corresponding product change. Never add regressions to make CI green.
+CI checks every phone Chromium case against [the baseline](offline-baseline.json) of 57 gaps recorded on `0f9167a`. The GitHub Actions summary shows the actual pass count and compares changed outcomes with their expected steps. New or changed failures, incomplete shards and stale entries fail verification. Remove fixed entries with the corresponding product change. Never add regressions to make CI green.
 
 For focused runs use `ASHBAL_PERF_OFFLINE_FILTER` and set `ASHBAL_PERF_BROWSER` to `chromium`, `firefox` or `webkit` after installing the engine with Playwright. Firefox uses the phone viewport and touch settings without mobile layout emulation. All three use the loopback HTTP proxy, which drops disconnected responses and holds stalled API requests. Gate mode rejects filters and other browser or device profiles.
 

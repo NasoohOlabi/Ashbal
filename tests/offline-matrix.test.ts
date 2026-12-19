@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest-runner'
-import { compareFailures, partitionCases, readShard } from '../scripts/performance/offline-matrix'
+import {
+  compareFailures,
+  gateSummary,
+  partitionCases,
+  readShard,
+} from '../scripts/performance/offline-matrix'
 
 const scenarios = ['dashboard', 'note', 'profile', 'settings'].map((id) => ({ id }))
-const cases = partitionCases(scenarios, 1, /./)[0]
+const cases = partitionCases(scenarios, 1, /./).parallel[0]
 
 test('parallel and focused audits keep every selected mode and the original write index', () => {
-  const parallel = partitionCases(scenarios, 3, /./)
+  const { parallel } = partitionCases(scenarios, 3, /./)
   assert.deepEqual(
     parallel.flat().sort((a, b) => a.index - b.index),
     cases,
@@ -14,11 +19,32 @@ test('parallel and focused audits keep every selected mode and the original writ
   assert.equal(new Set(cases.map(({ id }) => id)).size, 12)
   const focused = partitionCases(scenarios, 3, /^(dashboard|settings)\/(offline|reconnect)$/)
   assert.deepEqual(
-    focused.map((group) => group.map(({ index }) => index)),
+    focused.parallel.map((group) => group.map(({ index }) => index)),
     [[0, 2], [9, 11], []],
   )
   assert.throws(() => partitionCases(scenarios, 3, /unknown/), /no cases/)
   assert.throws(() => partitionCases([...scenarios, scenarios[0]], 3, /./), /Duplicate/)
+})
+
+test('timed chart and roster checks run apart from other workers without changing the matrix', () => {
+  const catalogue = [...scenarios, { id: 'attendance-chart-download' }, { id: 'roster-search' }]
+  const serial = partitionCases(catalogue, 1, /./)
+  const { isolated, parallel } = partitionCases(catalogue, 3, /./)
+  assert.deepEqual(serial.isolated, [])
+  assert.deepEqual(
+    isolated.map(({ index }) => index),
+    [12, 13, 14, 15, 16, 17],
+  )
+  assert.deepEqual(
+    [...isolated, ...parallel.flat()].sort((a, b) => a.index - b.index),
+    serial.parallel[0],
+  )
+  const focused = partitionCases(catalogue, 3, /^roster-search\/stalled$/)
+  assert.deepEqual(focused.parallel.flat(), [])
+  assert.deepEqual(
+    focused.isolated.map(({ index }) => index),
+    [16],
+  )
 })
 
 test('only an ordered checkpoint for the same run and browser can resume', () => {
@@ -57,4 +83,18 @@ test('the gate detects regressions, extra failures and fixes even at an unchange
     ).changes,
     Object.keys(known),
   )
+})
+
+test('CI shows real pass counts and names changed outcomes even when totals match', () => {
+  const known = { 'profile/offline': 'open', 'settings/stalled': 'save' }
+  const stable = gateSummary(3, known, { failures: known, changes: [] })
+  assert.match(stable, /1 of 3 cases passed.*2 failed.*2 known failures/)
+  assert.match(stable, /All outcomes match the baseline/)
+  const changed = gateSummary(3, known, {
+    failures: { 'profile/offline': 'setup', 'notes/offline': 'save' },
+    changes: ['profile/offline', 'settings/stalled', 'notes/offline'],
+  })
+  assert.match(changed, /profile\/offline.*open.*setup/)
+  assert.match(changed, /settings\/stalled.*save.*No failure recorded/)
+  assert.match(changed, /notes\/offline.*Pass.*save/)
 })
