@@ -2,7 +2,7 @@
 
 Run the collector from the repository root with Node.js 24 and the installed dependencies. Use the same host and OS account for each scheduled T3 run. Live modes use that account’s authenticated Railway CLI and SSH access.
 
-Both services identify the shared planning instructions as `ashbal_agent_v2`. The collector also accepts `ashbal_agent_v1` for earlier observations and rolling deployments. Unknown versions fail validation. A change in the version alone says nothing about answer quality.
+Both services identify the shared agent instructions as `ashbal_agent_v3`. The collector also accepts `ashbal_agent_v2` and `ashbal_agent_v1` for earlier observations and rolling deployments. Unknown versions fail validation. A change in the version alone says nothing about answer quality.
 
 ```powershell
 node scripts/assistant-quality.mjs --dry-run

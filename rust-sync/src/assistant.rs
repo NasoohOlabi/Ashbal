@@ -2,6 +2,7 @@ mod backend;
 mod chats;
 mod quality;
 mod settings;
+mod widget;
 
 pub(crate) use settings::telegram as telegram_settings;
 
@@ -18,7 +19,7 @@ use axum::{
     extract::{Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::any,
+    routing::{any, get},
 };
 use base64::{Engine as _, engine::general_purpose};
 use deadpool_postgres::Pool;
@@ -50,8 +51,10 @@ const MAX_APPROVALS: usize = 256;
 const APPROVAL_LIFETIME: Duration = Duration::from_secs(120);
 const STATE_LIMIT: usize = 48 * 1024;
 const TEXT_LIMIT: usize = 16 * 1024;
+const HTML_LIMIT: usize = 32 * 1024;
 const REPORT_LIMIT: usize = 4 * 1024 * 1024;
 const SETTINGS_PATH: &str = "/api/assistant/settings";
+const WIDGET_PATH: &str = "/api/assistant/widget";
 
 #[derive(Clone)]
 struct App {
@@ -80,6 +83,7 @@ pub(crate) fn router(
         .route("/api/assistant/chats", any(handle))
         .route("/api/assistant/quality", any(handle))
         .route(SETTINGS_PATH, any(handle))
+        .route(WIDGET_PATH, get(widget::host))
         .with_state(App {
             pool,
             origin: origin.into(),
@@ -185,7 +189,11 @@ impl Input {
     rename_all_fields = "camelCase"
 )]
 enum Output {
-    Answer { text: String },
+    Answer {
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        html: Option<String>,
+    },
     Approval { text: String, approval_id: String },
     Report { base64: String },
 }
@@ -532,6 +540,7 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             outcome.apply_website_choices();
             let TurnOutcome {
                 reply,
+                html,
                 observation,
                 language,
                 ..
@@ -539,7 +548,8 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             // Usage belongs to the provider attempt, even if the chat cannot be saved.
             settings::record_site(&app.pool, &observation).await;
             backend.revalidate().await?;
-            let (output, message, pending) = prepare_reply(&app.approval_slots, language, reply)?;
+            let (output, message, pending) =
+                prepare_reply(&app.approval_slots, language, reply, html)?;
             let saved = (!private).then(|| {
                 (
                     [
@@ -627,7 +637,7 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             let summary = chat.finish_decision(&tx, position, message).await?;
             tx.commit().await.map_err(unavailable)?;
             Ok(TurnOutput {
-                output: Output::Answer { text },
+                output: Output::Answer { text, html: None },
                 chat: Some(summary),
                 feedback_id: None,
             })
@@ -659,13 +669,15 @@ fn prepare_reply(
     approval_slots: &Arc<Semaphore>,
     language: Language,
     reply: Reply,
+    html: Option<String>,
 ) -> HttpResult<(Output, chats::Message, Option<Pending>)> {
     use chats::{Kind, Message};
 
     match reply {
         Reply::Answer(text) if text.len() <= TEXT_LIMIT => {
-            let message = Message::display(Kind::Answer, &text, language);
-            Ok((Output::Answer { text }, message, None))
+            let html = html.filter(|fragment| !fragment.is_empty() && fragment.len() <= HTML_LIMIT);
+            let message = Message::answer(&text, html.as_deref(), language);
+            Ok((Output::Answer { text, html }, message, None))
         }
         Reply::Approval { text, draft }
             if text.len() <= TEXT_LIMIT

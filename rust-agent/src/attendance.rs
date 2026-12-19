@@ -305,15 +305,18 @@ const ANSWER_LIMIT: usize = 3500;
 
 pub(super) fn name_matches(name: &str, query: &str) -> bool {
     let name = intent::words(name);
-    name == query
-        || name.split_once(' ').is_some_and(|(prefix, rest)| {
-            matches!(
-                prefix,
-                "course" | "class" | "دورة" | "الدورة" | "حلقة" | "الحلقة"
-            ) && rest == query
-        })
-        || query.bytes().all(|byte| byte.is_ascii_digit())
-            && name.split_whitespace().next_back() == Some(query)
+    let query = intent::words(query);
+    !query.is_empty()
+        && (name == query
+            || name.split_once(' ').is_some_and(|(prefix, rest)| {
+                matches!(
+                    prefix,
+                    "course" | "class" | "دورة" | "الدورة" | "حلقة" | "الحلقة"
+                ) && rest == query
+            })
+            || name.split_whitespace().any(|word| word == query)
+            || query.bytes().all(|byte| byte.is_ascii_digit())
+                && name.split_whitespace().next_back() == Some(query.as_str()))
 }
 
 fn choices(
@@ -689,7 +692,8 @@ pub(super) fn verify_read(args: &Value, raw: &Value) -> Result<()> {
         }
     } else {
         let session = Session::parse(raw)?;
-        if args["date"] != session.date
+        let requested_date = args.get("date").and_then(Value::as_str);
+        if requested_date.is_some_and(|date| date != session.date)
             || (if let Some(course) = session.course {
                 args["courseId"] != course.id
             } else {
@@ -702,6 +706,7 @@ pub(super) fn verify_read(args: &Value, raw: &Value) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn render(raw: &Value, lang: Language) -> Option<String> {
     let data = Session::parse(raw).ok()?;
     Some(render_session(&data, lang))

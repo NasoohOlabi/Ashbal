@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useId, useState } from 'react'
+import { AssistantHtmlWidget } from './AssistantHtmlWidget'
 import {
   attendanceStatuses,
   attendanceStatusLabels,
@@ -185,13 +186,15 @@ function SessionAttendance({ answer, language }: { answer: SessionAnswer; langua
   )
 }
 
-export function AssistantAnswer({ text }: { text: string }) {
+export function AssistantAnswer({ text, html }: { text: string; html?: string }) {
   const { language } = useLanguage()
-  const session = parseSessionAnswer(text)
+  const session = html ? undefined : parseSessionAnswer(text)
 
   return (
     <div className="assistant-answer">
-      {session ? (
+      {html ? (
+        <AssistantHtmlWidget html={html} language={language} />
+      ) : session ? (
         <SessionAttendance key={text} answer={session} language={language} />
       ) : (
         <ProseAnswer text={text} />

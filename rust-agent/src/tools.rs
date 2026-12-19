@@ -170,13 +170,20 @@ const MODEL_FIELDS: &[&str] = &[
     "teacherName",
     "firstName",
     "lastName",
+    "group",
     "level",
+    "rosterLevel",
     "active",
+    "studentActive",
+    "membershipActive",
+    "provisional",
     "open",
+    "requiresEnrollment",
     "recordedOnDate",
     "status",
     "savedStatus",
     "effectiveStatus",
+    "inferred",
     "date",
     "kind",
     "role",
@@ -192,12 +199,15 @@ const MODEL_FIELDS: &[&str] = &[
     "unmarked",
     "marked",
     "rate",
+    "ratio",
+    "enrolled",
     "result",
     "calculatedResult",
     "effectiveResult",
     "theory",
     "practical",
     "handbookReceived",
+    "handbook",
     "missingTheory",
     "missingPractical",
     "missingAttendance",
@@ -210,11 +220,18 @@ const MODEL_FIELDS: &[&str] = &[
     "students",
     "courses",
     "teachers",
+    "teacher",
     "enrollment",
     "notes",
+    "tags",
+    "text",
+    "reason",
+    "location",
+    "birthYear",
     "session",
     "sessionCounts",
     "attendance",
+    "attendanceSummary",
     "rows",
     "records",
     "event",
@@ -229,6 +246,7 @@ const MODEL_FIELDS: &[&str] = &[
     "breakdown",
     "recentDates",
     "marks",
+    "mark",
     "absences",
     "chart",
     "label",
@@ -240,6 +258,7 @@ const STUDENT_PROFILE_FIELDS: &[&str] = &["firstName", "lastName", "location", "
 
 pub(super) struct Allowed {
     pub(super) name: Name,
+    pub(super) description: String,
     pub(super) schema: Value,
 }
 
@@ -260,6 +279,7 @@ impl Allowed {
         }
         Some(Self {
             name,
+            description: bounded(tool.description.trim(), 600),
             schema: tool.input_schema,
         })
     }
@@ -588,11 +608,11 @@ pub(super) fn safe_result(raw: &Value) -> Option<Value> {
             Value::Array(items) => Value::Array(
                 items
                     .iter()
-                    .take(30)
+                    .take(120)
                     .map(|item| {
                         if item.is_object()
                             || item.is_array()
-                            || matches!(key, "marks" | "recentDates" | "columns")
+                            || matches!(key, "marks" | "recentDates" | "columns" | "tags")
                         {
                             visit(item, depth + 1, key)
                         } else {
@@ -616,6 +636,13 @@ pub(super) fn safe_result(raw: &Value) -> Option<Value> {
                         Value::Null
                     };
                 }
+                if key == "text" || key == "reason" {
+                    let cleaned = bounded(value, 500);
+                    if !cleaned.trim().is_empty() && !has_private_input(&cleaned) {
+                        return json!(cleaned);
+                    }
+                    return Value::Null;
+                }
                 if safe_label(value) {
                     return json!(bounded(value, 200));
                 }
@@ -625,6 +652,35 @@ pub(super) fn safe_result(raw: &Value) -> Option<Value> {
         }
     }
     (raw.is_object() || raw.is_array()).then(|| visit(raw, 0, ""))
+}
+
+pub(super) fn serialize_for_model(value: &Value) -> String {
+    const LIMIT: usize = 24 * 1024;
+    let raw = value.to_string();
+    if raw.len() <= LIMIT {
+        return raw;
+    }
+    // Trim large top-level arrays gracefully so the model still receives valid JSON.
+    let mut trimmed = value.clone();
+    for cap in [60usize, 30, 15, 8] {
+        if let Some(array) = trimmed.as_array_mut() {
+            array.truncate(cap);
+        } else if let Some(object) = trimmed.as_object_mut() {
+            for field in ["attendance", "session", "rows", "records", "students", "totals", "breakdown", "notes"] {
+                if let Some(array) = object.get_mut(field).and_then(Value::as_array_mut)
+                    && array.len() > cap
+                {
+                    array.truncate(cap);
+                    object.insert("truncated".into(), json!(true));
+                }
+            }
+        }
+        let candidate = trimmed.to_string();
+        if candidate.len() <= LIMIT {
+            return candidate;
+        }
+    }
+    json!({"truncated": true, "note": "Result exceeded size limit; narrow the query with filters."}).to_string()
 }
 
 pub(super) fn collect_labels(

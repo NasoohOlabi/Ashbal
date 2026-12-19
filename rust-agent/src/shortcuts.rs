@@ -8,7 +8,6 @@ impl Context {
             || self.model_question.is_some()
             || text.trim().chars().count() > 80
             || has_private_input(text)
-            || crate::model::has_request_cue(text)
         {
             return false;
         }
@@ -19,7 +18,7 @@ impl Context {
             || intent::file_requested(&subject)
             || intent::range(&subject)
             || matches(
-                r"\b(?:help|hello|hi|show|list|find|please|what|how|who|when|where|why|can|is|my|مرحبا|اعرض|ارني|ورجيني|كيف|ماذا|من|هل|اريد|مين|كم|شو|قديش)\b",
+                r"\b(?:help|hello|hi|show|list|find|please|what|how|who|when|where|why|can|is|my|course|courses|grade|grades|score|scores|note|notes|details|detail|profile|account|report|export|enroll|enrollment|membership|widget|html|chart|table|summary|مرحبا|اعرض|ارني|ورجيني|فرجيني|كيف|ماذا|من|هل|اريد|بدي|مين|كم|شو|قديش|دورة|دورات|علامة|علامات|درجة|درجات|ملاحظة|ملاحظات|تفاصيل|معلومات|تقرير|حساب)\b",
                 &subject,
             )
         {

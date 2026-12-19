@@ -9,8 +9,8 @@ use crate::{ledger, mcp_operations::BrowserSession};
 
 const SAVED_CHATS_LIMIT: i64 = 128;
 const TRANSCRIPT_LIMIT: i32 = 1024 * 1024;
-// Includes JSON escaping, one maximum-sized reply, and its possible decision.
-const TURN_STORAGE_RESERVE: i32 = 40 * 1024;
+// Includes JSON escaping, one maximum-sized reply with optional HTML widget, and its possible decision.
+const TURN_STORAGE_RESERVE: i32 = 76 * 1024;
 const TITLE_LIMIT: usize = 80;
 const PREVIEW_LIMIT: usize = 160;
 const SUMMARY: &str = r#"id::text, title, preview, pinned, archived, revision,
@@ -154,6 +154,7 @@ pub(super) enum Kind {
 pub(super) struct Message {
     kind: Kind,
     text: String,
+    html: Option<String>,
 }
 
 impl Message {
@@ -167,11 +168,27 @@ impl Message {
                 .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
                 .collect()
         };
-        Self { kind, text }
+        Self {
+            kind,
+            text,
+            html: None,
+        }
+    }
+
+    pub(super) fn answer(text: &str, html: Option<&str>, language: Language) -> Self {
+        let mut message = Self::display(Kind::Answer, text, language);
+        message.html = html
+            .filter(|fragment| !fragment.trim().is_empty() && !has_private_input(fragment))
+            .map(str::to_owned);
+        message
     }
 
     fn json(&self, at: &str) -> Value {
-        json!({"kind": self.kind, "text": self.text, "at": at})
+        let mut object = json!({"kind": self.kind, "text": self.text, "at": at});
+        if let Some(html) = &self.html {
+            object["html"] = json!(html);
+        }
+        object
     }
 }
 

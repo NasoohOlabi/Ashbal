@@ -31,7 +31,7 @@ pub struct Observation {
 }
 
 // Keep this version in sync with changes to the agent's prompt.
-const VERSION: &str = "ashbal_agent_v2";
+const VERSION: &str = "ashbal_agent_v3";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Signal {
@@ -151,10 +151,13 @@ impl Recorder {
             );
         let previous = context.turns.last().map(|question| intent::words(question));
         let followup = previous.is_some()
-            && (matches(
-                r"^(?:and|also|what about|how about|same|طيب|وماذا|ماذا عن|ونفس|كمان)\b",
-                &subject,
-            ) || correction
+            && (context.clarifying
+                || !context.history.is_empty()
+                || matches(
+                    r"^(?:and|also|what about|how about|same|طيب|وماذا|ماذا عن|ونفس|كمان)\b",
+                    &subject,
+                )
+                || correction
                 || intent::date_followup(question, today));
         let report = matches(r"\b(?:reports?|exports?)\b|تقارير|تقرير|تصدير", &subject);
         self.intent = if guidance {
@@ -340,14 +343,6 @@ impl Recorder {
         }
     }
 
-    pub(super) fn intent(&self) -> &'static str {
-        self.intent
-    }
-
-    pub(super) fn is_followup(&self) -> bool {
-        self.features.contains(&"followup")
-    }
-
     pub(super) fn finish(mut self, reply: &Reply) -> Observation {
         match reply {
             Reply::Approval { .. } => self.features.push("approval"),
@@ -457,25 +452,12 @@ mod tests {
             "/v1/responses",
             post(move |Json(request): Json<Value>| {
                 let count = requests.fetch_add(1, Ordering::Relaxed);
-                let (status, mut body) = responses[count.min(responses.len() - 1)].clone();
+                let (status, body) = responses[count.min(responses.len() - 1)].clone();
                 async move {
                     if let Some(raw) = body.as_str() {
                         (status, raw.to_owned()).into_response()
                     } else {
-                        if let Some(call) = body["output"].get_mut(0)
-                            && call["name"] == "find_students"
-                            && let Some(facts) = request["input"][1]["content"].as_str()
-                            && let Ok(facts) = serde_json::from_str::<Value>(facts)
-                            && let Some(reference) =
-                                facts["references"].as_array().and_then(|values| {
-                                    values
-                                        .iter()
-                                        .find(|value| value["purpose"] == "request_phrase")
-                                })
-                        {
-                            call["arguments"] =
-                                json!(json!({"query":reference["handle"]}).to_string());
-                        }
+                        let _ = request;
                         (status, Json(body)).into_response()
                     }
                 }
@@ -534,15 +516,15 @@ mod tests {
             )
             .await?;
         server.abort();
-        assert!(matches!(reply, Reply::Answer(text) if text.contains("Private Course Marker")));
-        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert!(matches!(reply, Reply::Answer(text) if text == "Private Answer Marker"));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
         assert_eq!(observed.route, "inference");
         assert_eq!(observed.provider, "openai");
         assert_eq!(observed.model, "gpt-6-luna");
         assert_eq!(observed.version, VERSION);
         assert_eq!(observed.tools, ["list_courses"]);
         assert_eq!(observed.signal, "ok");
-        assert_eq!(observed.tokens, Some(17));
+        assert_eq!(observed.tokens, Some(48));
         let event = serde_json::to_string(&observed)?;
         for value in [
             question,
@@ -682,7 +664,7 @@ mod tests {
 
         let (agent, calls, server) = model(vec![
             call("find_students", json!({"query":"Demo Student"}), 12),
-            rate_limit,
+            answer("Found Demo Student.", 10),
         ])
         .await?;
         let (reply, observed) = agent
@@ -696,19 +678,14 @@ mod tests {
         server.abort();
         assert!(matches!(reply, Reply::Answer(answer) if answer.contains("Demo Student")));
         assert_eq!(observed.signal, "ok");
-        assert_eq!(observed.tokens, Some(12));
+        assert_eq!(observed.tokens, Some(22));
         assert_eq!(observed.tools, ["find_students"]);
-        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
         Ok(())
     }
 
     #[tokio::test]
-    async fn course_list_is_local_but_course_details_still_reach_inference() -> Result<()> {
-        let (agent, calls, server) = model(vec![
-            call("list_courses", json!({}), 12),
-            (StatusCode::TOO_MANY_REQUESTS, json!({})),
-        ])
-        .await?;
+    async fn course_list_is_local_without_model_and_reaches_inference_with_model() -> Result<()> {
         let backend = Fixture {
             names: &["list_courses", "get_course_attendance_view"],
         };
@@ -722,7 +699,7 @@ mod tests {
             ("اعرض دوراتي؟", "Private Course Marker — مفتوحة"),
             ("اعرض الدورات", "Private Course Marker — مفتوحة"),
         ] {
-            let (reply, observed) = agent
+            let (reply, observed) = Agent::without_model()
                 .respond_observed(&backend, question, Language::En, &mut Context::default())
                 .await?;
             assert!(matches!(reply, Reply::Answer(answer) if answer == expected));
@@ -730,8 +707,12 @@ mod tests {
             assert_eq!(observed.route, "deterministic");
             assert_eq!(observed.tools, ["list_courses"]);
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 0);
 
+        let (agent, calls, server) = model(vec![
+            call("list_courses", json!({}), 12),
+            (StatusCode::TOO_MANY_REQUESTS, json!({})),
+        ])
+        .await?;
         let (reply, observed) = agent
             .respond_observed(
                 &backend,
@@ -752,8 +733,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn clarifications_are_localized_scoped_and_exclude_untrusted_prose() -> Result<()> {
-        let (agent, calls, server) = model(vec![answer("ASK_COURSE", 9)]).await?;
+    async fn agent_can_ask_freeform_followups_and_track_repeated_questions() -> Result<()> {
+        let (agent, calls, server) =
+            model(vec![answer("أي دورة تريد فحص درجاتها؟", 9)]).await?;
         let mut context = Context::default();
         let question = "اعرض أعلى درجات الطلاب";
         let authorized = Fixture {
@@ -762,42 +744,20 @@ mod tests {
         let (reply, observed) = agent
             .respond_observed(&authorized, question, Language::En, &mut context)
             .await?;
-        assert!(matches!(reply, Reply::Answer(text) if text == "أي دورة بدك شيّك عليها؟"));
-        assert_eq!(observed.signal, "clarification");
+        assert!(matches!(reply, Reply::Answer(text) if text == "أي دورة تريد فحص درجاتها؟"));
+        assert_eq!(observed.signal, "ok");
         assert_eq!(calls.load(Ordering::Relaxed), 1);
         let (_, observed) = agent
             .respond_observed(&authorized, question, Language::En, &mut context)
             .await?;
-        assert_eq!(observed.signal, "clarification_loop");
+        assert_eq!(observed.signal, "repeat");
         assert!(
             observed
                 .features
                 .iter()
                 .any(|label| label == "repeated_question")
         );
-        let (reply, _) = agent
-            .respond_observed(
-                &Fixture {
-                    names: &["get_my_attendance"],
-                },
-                question,
-                Language::Ar,
-                &mut Context::default(),
-            )
-            .await?;
-        assert!(
-            matches!(reply, Reply::Answer(text) if text != "أي دورة بدك شيّك عليها؟" && !text.contains("ASK_COURSE"))
-        );
-        assert_eq!(calls.load(Ordering::Relaxed), 4);
         server.abort();
-
-        let (agent, calls, server) = model(vec![answer("ASK_COURSE Private Prose", 12)]).await?;
-        let (reply, _) = agent
-            .respond_observed(&authorized, question, Language::Ar, &mut Context::default())
-            .await?;
-        server.abort();
-        assert!(matches!(reply, Reply::Answer(text) if !text.contains("Private Prose")));
-        assert_eq!(calls.load(Ordering::Relaxed), 2);
         Ok(())
     }
 
