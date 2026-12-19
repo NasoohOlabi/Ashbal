@@ -1,3 +1,4 @@
+﻿import { usePageUsage } from './pageUsage'
 import { BookOpen, Plus, Save, Search, TriangleAlert } from 'lucide-react'
 import { Button } from '@base-ui/react/button'
 import {
@@ -26,7 +27,9 @@ import { SurahPicker } from './SurahPicker'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import type { WorkspaceBack } from './WorkspaceNavigation'
 import { rankStudents, studentDisplayName } from './studentSearch'
-import { createStudentSearch } from './rankedStudentSearch'
+import { createAttendanceSearch } from './workspaceStudentSearch'
+import type { AttendanceRecord } from '../shared/effectiveAttendance'
+import type { NeonRosterStudent } from '../shared/neon'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
@@ -124,6 +127,7 @@ function Choice({
   next,
   placeholder,
   studentSearchScope,
+  studentRank,
 }: {
   id: string
   label: string
@@ -134,25 +138,20 @@ function Choice({
   next: (pointerSelection?: string) => void
   placeholder?: string
   studentSearchScope?: string
+  studentRank?: ReturnType<typeof createAttendanceSearch<Person>>
 }) {
   const selected = people.find((person) => person.id === value)
   const [text, setText] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState<number | null>(null)
   const activeOption = useRef<HTMLLIElement>(null)
-  const searchStudents = useMemo(
-    () => (studentSearchScope ? createStudentSearch(people) : undefined),
-    [people, studentSearchScope],
-  )
   const query = text ?? ''
   const learning = useStudentSearchLearning(
     studentSearchScope ?? '',
     studentSearchScope && open ? query : '',
   )
   const matches = (
-    searchStudents
-      ? searchStudents(query, { preference: learning.preference })
-      : rankStudents(people, query)
+    studentRank ? studentRank(query, learning.preference) : rankStudents(people, query)
   ).slice(0, 30)
   if (selected && text === null && !matches.some((person) => person.id === value))
     matches.unshift(selected)
@@ -291,6 +290,9 @@ function Choice({
 }
 
 export function Points({
+  attendance,
+  roster,
+  searchScope,
   userId,
   canWrite,
   course,
@@ -299,6 +301,9 @@ export function Points({
   teacherId,
   administrator,
 }: {
+  attendance: AttendanceRecord[]
+  roster: NeonRosterStudent[]
+  searchScope: string
   userId: string
   canWrite: boolean
   course: string
@@ -310,7 +315,7 @@ export function Points({
   const { language } = useLanguage()
   const tr = (en: string, ar: string) => (language === 'ar' ? ar : en)
   const notify = useWorkspaceToast()
-  const { pointsView, pointsAction, studentScope } = useQueryState()
+  const { pointsView, pointsAction, studentScope, date: searchDate } = useQueryState()
   const mine = Boolean(teacherId && studentScope !== 'all')
   const [options, setOptions] = useState<Options | null>(null)
   const [student, setStudent] = useState('')
@@ -332,6 +337,14 @@ export function Points({
     () => (mine ? students?.filter((item) => item.teacherId === teacherId) : students),
     [mine, students, teacherId],
   )
+  const studentRank = useMemo(() => {
+    const byId = new Map(roster.map((student) => [student.studentId, student]))
+    const people = (availableStudents ?? []).map((person) => {
+      const student = byId.get(person.id)
+      return { ...person, firstName: student?.firstName, lastName: student?.lastName }
+    })
+    return createAttendanceSearch(people, language, attendance, searchDate)
+  }, [availableStudents, roster, language, attendance, searchDate])
   const selectedStudent = availableStudents?.find((item) => item.id === student)
   const key = `ashbal-points-pending:${userId}`
   const [pending, setPending] = useState<Pending | null>(() => {
@@ -355,6 +368,7 @@ export function Points({
     studentRef.current?.focus()
   })
   const isPages = pointsView === 'pages'
+  const usage = usePageUsage(isPages && pointsAction === 'add' && canWrite, userId)
   const isSurah = isPages && entryMode === 'surah'
   const signedInTeacher = isPages
     ? options?.teachers.find((item) => item.id === teacherId)?.id
@@ -415,6 +429,7 @@ export function Points({
     return () => abort.abort()
   }, [userId, canWrite, pointsAction, notify, language])
   function showError(error: keyof typeof formErrors) {
+    if (error !== 'load') usage.current?.error()
     notify({
       id: `points-${error}`,
       kind: ['validation', 'offline', 'duplicate'].includes(error) ? 'warning' : 'error',
@@ -473,6 +488,7 @@ export function Points({
       }
       sessionStorage.removeItem(key)
       setPending(null)
+      if (item.path === '/api/memorization/record') usage.current?.finish(true)
       setStudent('')
       setPageTeacher(null)
       setManualTeacher('')
@@ -695,6 +711,22 @@ export function Points({
                 id={isPages ? 'points-page-entry' : undefined}
                 className={isPages ? 'panel points-form points-pages' : 'panel points-form'}
                 onSubmit={submit}
+                onPointerDownCapture={(e) => {
+                  if (e.target instanceof Element) usage.current?.tap(e.target)
+                }}
+                onClickCapture={(e) => {
+                  if (
+                    e.detail &&
+                    e.target instanceof HTMLInputElement &&
+                    e.target.id === 'points-to' &&
+                    to === null
+                  )
+                    usage.current?.selectEnd(e.target)
+                }}
+                onInputCapture={() => usage.current?.input()}
+                onKeyDownCapture={(e) => {
+                  if (e.target instanceof Element) usage.current?.key(e.target.id, e.key)
+                }}
               >
                 <fieldset disabled={fieldsDisabled}>
                   <Choice
@@ -702,12 +734,8 @@ export function Points({
                     label={tr('Student', 'الطالب')}
                     placeholder={isPages ? tr('Find student', 'ابحث عن طالب') : undefined}
                     people={availableStudents ?? emptyPeople}
-                    studentSearchScope={JSON.stringify([
-                      userId,
-                      teacherId ?? 'administrator',
-                      'points-student',
-                      course,
-                    ])}
+                    studentSearchScope={searchScope}
+                    studentRank={studentRank}
                     value={selectedStudent?.id ?? ''}
                     onChoose={(id) => {
                       setStudent(id)

@@ -14,7 +14,7 @@ import { setQuery, useQueryState } from './queryState'
 import { dawnCourseName } from './Courses'
 import dawnLantern from './assets/dawn-lantern.png'
 import type { Enrollment, NeonRosterStudent } from '../shared/neon'
-import { attendancePrior, countAttendance, studentGroup } from './workspaceStudentSearch'
+import { createAttendanceSearch, countAttendance, studentGroup } from './workspaceStudentSearch'
 import { Empty } from './WorkspaceEmpty'
 import type { AttendanceMarks, EnrollmentStatus } from './useWorkspaceAttendance'
 export function AttendanceView({
@@ -173,8 +173,8 @@ export function AttendanceView({
   const showGroupName = columnCandidates.some(studentGroup)
   const showTeacher = columnCandidates.some(teacherName)
   const rank = useMemo(
-    () => createStudentSearch(candidates, { displayName: attendanceStudentName }),
-    [candidates],
+    () => createAttendanceSearch(students, language, projected.effectiveAttendance, date),
+    [students, language, projected.effectiveAttendance, date],
   )
   const unenrolled = enrollmentSearch?.students
   const canSearch = candidates.length > 0 || !!unenrolled?.length
@@ -187,25 +187,11 @@ export function AttendanceView({
     )
     return createStudentSearch(ordered, { displayName: attendanceStudentName })
   }, [unenrolled, language])
-  const counts = useMemo(() => {
-    const days = new Set<string>()
-    for (const { value } of projected.effectiveAttendance)
-      if (value.date < date) days.add(value.date)
-    // Focused online reads have at most six session dates, including the selected date.
-    const recent = new Set([...days].sort().slice(-5))
-    return countAttendance(projected.effectiveAttendance, recent)
-  }, [projected.effectiveAttendance, date])
   const learning = useStudentSearchLearning(searchScope, searchReady ? query.q : '')
   const { preference } = learning
   const matches = useMemo(
-    () =>
-      searching
-        ? rank(query.q, {
-            preference,
-            attendance: (studentId) => attendancePrior(counts, studentId),
-          })
-        : regulars,
-    [searching, rank, query.q, preference, counts, regulars],
+    () => (searching ? rank(query.q, preference) : regulars),
+    [searching, rank, query.q, preference, regulars],
   )
   const unenrolledMatches =
     searchReady && searching ? (rankUnenrolled?.(query.q, { preference }) ?? []) : []

@@ -34,7 +34,7 @@ Open **Take attendance** from `/menu` or send a student's name. For teachers, bo
 
 Open **Record memorization** for today's Damascus date in your selected course. When the course has recorded attendance in your roster, the list starts with present students who are waiting, followed by present students with a check beside their name if they already have a saved page today. Before attendance is recorded, all eligible students appear. Tap **Show all** or type a name to find any eligible student, including absent, excused or unmarked students.
 
-Choose a name and enter a Madani mushaf page from 1 to 604 or an inclusive range such as `596–597` or `٥٩٦-٥٩٧`. The review shows the course, student, date, pages and estimated points using the Course Points default of 10 per page. **Confirm** saves the range and credits the course. An overlapping range saves no pages. If the response is uncertain, **Retry** resends the same operation. After a successful save, **Next student** refreshes the list.
+Choose a name and enter a Madani mushaf page from 1 to 604 or an inclusive range such as `596–597` or `٥٩٦-٥٩٧`. The review shows the course, student, date, pages and estimated points using the Course Points default of 10 per page. **Confirm** saves the range and credits the course. Overlapping ranges add only missing pages and preserve existing credit. If the response is uncertain, **Retry** resends the same operation. After a successful save, **Next student** refreshes the list.
 
 ## Ask about Ashbal
 

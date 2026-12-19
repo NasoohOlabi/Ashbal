@@ -9,3 +9,9 @@ After the new web deployment is healthy, apply [migration 022](../neon/022-retir
 A rollback to a build that still requires the diagnostics table needs the empty schema from migrations 015–017 before that build can pass health checks. A forward fix preserves the retired state.
 
 [Automatic attendance sharing](local-network.md) reports only allow-listed numeric counters on authorized discovery polls. The Rust service writes bounded `peer_metrics_v1` records with staff or station role, network grouping and coordinator status. Reports exclude identifiers, addresses, signaling bodies, cards, exception text and attendance content. The server accepts at most 1 KiB of counters per request and limits logging to 60 reports per minute with a nonblocking 16-item queue.
+
+## Page entry measurements
+
+Authenticated staff with write access can post up to 512 bytes to `/api/points/usage`. Rust logs only twelve bounded counters under `page_usage_v1`. No field values, account identifiers or replay are included. Railway log retention applies. Use a single non-overlapping JSONL export and pipe it through `bun scripts/page-usage.ts`. Keep raw logs out of the repository.
+
+Compare mean taps by control, repeat taps on the same target within 600 ms, end-field deletion keys, errors and active seconds for saved and unfinished entries. A five-second local heartbeat caps inactivity at 15 seconds and excludes hidden time. Selection groups are observational and may differ in task difficulty. Reports can be lost on exit or offline. Unfinished reports include page hides and do not establish abandonment.
