@@ -163,3 +163,11 @@ For J41 and the staff main navigation, switching between Dashboard, Attendance, 
 - Operator paths include [deployment, backup, transfer and restore](railway-setup.md), [workbook imports](workbook-seed.md), [QR restoration](qr-attendance.md#storage-and-rollout), and [incident rollback](releases.md). Post-merge CI, health, deployment identity and affected provider behavior need independent confirmation.
 
 Course summary and Attendance stations > Station competition: switch Today, Yesterday and All to compare approved station check-ins. `e2e/summary.spec.ts` and `e2e/qr-camera.spec.ts` exercise English and Arabic views; the chart requires the live endpoint. Synthetic browser checks do not prove provider behavior.
+
+### Page entry measurements
+
+Staff adding pages send a best-effort counter report on save or exit. After three saved entries with end-page taps and deletion, the first tap selects a suggested end page for replacement. Learning resets on leaving the form. No navigation, save, or PWA update boundary changes. See [measurements](website-diagnostics.md) and [coverage](../tests/page-usage.test.ts).
+
+### Memorization range retries
+
+Points, student records and Telegram save only missing pages. Fully recorded ranges still return a conflict. The teacher workflow test covers cross-course overlap and retry. No PWA navigation or update boundary changes.

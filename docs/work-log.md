@@ -4922,3 +4922,7 @@ Core verification passed with 341 tests and 20 skips. Five additional queue test
 ## 2026-12-19 12:31 Asia/Damascus - Points release verification
 
 Record the final offline checks for the Points request. The commit hook passed 346 unit tests with 20 skips. The main browser suite passed 694 cases with 10 skips. The offline suite passed 198 with five skips and three timeouts in attendance search, deployment sync and diagnostics. All three passed on a single-worker retry. History scanning and the dependency audit passed. These checks cover synthetic accounts and emulated devices. Production rollout remains subject to CI.
+
+## 2026-12-19 12:50 Asia/Damascus - Resolve the Points merge conflict
+
+Merge main into PR #227 after page usage tracking changed the same form. Keep the shared reset and list refresh, record successful online page entry, and retain offline queue replay. All 18 focused synthetic browser checks passed in English and Arabic across desktop, portrait and landscape. Live delivery remains unverified.

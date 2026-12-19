@@ -1,4 +1,5 @@
-﻿import { BookOpen, Plus, RotateCw, Save, Search, TriangleAlert } from 'lucide-react'
+﻿import { usePageUsage } from './pageUsage'
+import { BookOpen, Plus, RotateCw, Save, Search, TriangleAlert } from 'lucide-react'
 import { Button } from '@base-ui/react/button'
 import {
   useEffect,
@@ -315,6 +316,7 @@ export function Points({
     studentRef.current?.focus()
   })
   const isPages = pointsView === 'pages'
+  const usage = usePageUsage(isPages && pointsAction === 'add' && canWrite, userId)
   const isSurah = isPages && entryMode === 'surah'
   const signedInTeacher = isPages
     ? options?.teachers.find((item) => item.id === teacherId)?.id
@@ -412,6 +414,7 @@ export function Points({
     return () => abort.abort()
   }, [userId, canWrite, offline, syncAttempt, pending])
   function showError(error: keyof typeof formErrors) {
+    if (error !== 'load') usage.current?.error()
     notify({
       id: `points-${error}`,
       kind: ['validation', 'offline', 'duplicate'].includes(error) ? 'warning' : 'error',
@@ -507,6 +510,7 @@ export function Points({
       }
       sessionStorage.removeItem(key)
       setPending(null)
+      if (item.path === '/api/memorization/record') usage.current?.finish(true)
       resetForm()
       setRefresh((value) => value + 1)
       notify({ kind: 'success', message: tr('Saved.', 'تم الحفظ.') })
@@ -762,6 +766,22 @@ export function Points({
                 id={isPages ? 'points-page-entry' : undefined}
                 className={isPages ? 'panel points-form points-pages' : 'panel points-form'}
                 onSubmit={submit}
+                onPointerDownCapture={(e) => {
+                  if (e.target instanceof Element) usage.current?.tap(e.target)
+                }}
+                onClickCapture={(e) => {
+                  if (
+                    e.detail &&
+                    e.target instanceof HTMLInputElement &&
+                    e.target.id === 'points-to' &&
+                    to === null
+                  )
+                    usage.current?.selectEnd(e.target)
+                }}
+                onInputCapture={() => usage.current?.input()}
+                onKeyDownCapture={(e) => {
+                  if (e.target instanceof Element) usage.current?.key(e.target.id, e.key)
+                }}
               >
                 <fieldset disabled={fieldsDisabled}>
                   <Choice
