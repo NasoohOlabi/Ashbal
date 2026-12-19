@@ -20,6 +20,7 @@ import { Tabs } from '@base-ui/react/tabs'
 import { accountFetch } from './accountRequest'
 import { instructorLabels } from './instructorLabels'
 import { PageSuggestion } from './PageSuggestion'
+import verseCounts from '../shared/verseCounts.json'
 import { pointDigits, resolvePointPage, surahChoices } from './pointPages'
 import { readPointsCache, writePointsCache } from './pointsCache'
 import {
@@ -317,7 +318,14 @@ export function Points({
   const [from, setFrom] = useState('')
   const [to, setTo] = useState<string | null>('')
   const [entryMode, setEntryMode] = useState<'pages' | 'surah'>('pages')
-  const [surahNumber, setSurahNumber] = useState<number | null>(null)
+  const [verseStart, setVerseStart] = useState('')
+  const [verseEnd, setVerseEnd] = useState('')
+  function setSurahNumber(value: number | null) {
+    setVerseStart('')
+    setVerseEnd('')
+    selectSurah(value)
+  }
+  const [surahNumber, selectSurah] = useState<number | null>(null)
   const [points, setPoints] = useState('')
   const [reason, setReason] = useState('')
   const [sabr, setSabr] = useState('')
@@ -391,8 +399,23 @@ export function Points({
   const invalidOrder = !!rangeFrom && !!rangeTo && rangeFrom.firstPage > rangeTo.lastPage
   const invalidFrom = !isSurah && !!from.trim() && !rangeFrom
   const invalidTo = !isSurah && !!to?.trim() && !rangeTo
-  const rangeError =
-    invalidFrom || invalidTo
+  const firstVerse = pointDigits(verseStart.trim())
+  const lastVerse = pointDigits(verseEnd.trim()) || firstVerse
+  const limit = surahNumber ? verseCounts[surahNumber - 1] : 0
+  const verses =
+    isSurah && surahNumber && (firstVerse || lastVerse)
+      ? { surah: surahNumber, from: Number(firstVerse), to: Number(lastVerse) }
+      : undefined
+  const invalidVerse =
+    verses &&
+    (!/^\d+$/.test(firstVerse) ||
+      !/^\d+$/.test(lastVerse) ||
+      verses.from < 1 ||
+      verses.to < verses.from ||
+      verses.to > limit)
+  const rangeError = invalidVerse
+    ? tr(`Enter verses in order from 1 to ${limit}.`, `أدخل الآيات بالترتيب من 1 إلى ${limit}.`)
+    : invalidFrom || invalidTo
       ? tr('Use page 1–604 or an Arabic surah name.', 'أدخل صفحة من ١ إلى ٦٠٤ أو اسم سورة.')
       : invalidOrder
         ? tr('The end page comes before the start.', 'صفحة النهاية تسبق صفحة البداية.')
@@ -583,7 +606,7 @@ export function Points({
       !selectedStudent ||
       !z.iso.date().safeParse(date).success ||
       (pointsView !== 'cst' && !teacher) ||
-      (isPages && (!rangeFrom || !rangeTo || invalidOrder)) ||
+      (isPages && (!rangeFrom || !rangeTo || invalidVerse || invalidOrder)) ||
       (pointsView === 'manual' &&
         (!/^[1-9]\d*$/.test(digits) ||
           !positivePoints.safeParse(Number(digits)).success ||
@@ -601,6 +624,7 @@ export function Points({
           studentId: student,
           // Omitting the override lets the server attribute the entry to the signed-in admin.
           ...(teacher === administrator?.id ? {} : { teacherId: teacher }),
+          ...(verses ? { verses } : {}),
           fromPage: rangeFrom.firstPage,
           toPage: rangeTo.lastPage,
           memorizedOn: date,
@@ -887,6 +911,28 @@ export function Points({
                         inputRef={firstRef}
                         onAdvance={() => dateRef.current?.focus()}
                       />
+                      {selectedSurah && (
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <label>
+                            {tr('From verse', 'من آية')}
+                            <input
+                              inputMode="numeric"
+                              placeholder={`1–${limit}`}
+                              value={verseStart}
+                              onChange={(e) => setVerseStart(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            {tr('To verse', 'إلى آية')}
+                            <input
+                              inputMode="numeric"
+                              placeholder={verseStart || tr('Optional', 'اختياري')}
+                              value={verseEnd}
+                              onChange={(e) => setVerseEnd(e.target.value)}
+                            />
+                          </label>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <>
@@ -972,7 +1018,14 @@ export function Points({
                       ) : (
                         <>
                           <BookOpen aria-hidden="true" />
-                          {rangeFrom && rangeTo ? (
+                          {verses ? (
+                            <span>
+                              {tr(
+                                `Verses ${verses.from}–${verses.to} · No page points`,
+                                `الآيات ${verses.from}–${verses.to} · دون نقاط صفحات`,
+                              )}
+                            </span>
+                          ) : rangeFrom && rangeTo ? (
                             <>
                               <span className="points-range-metric">
                                 <span>{tr('Page range', 'نطاق الصفحات')}</span>

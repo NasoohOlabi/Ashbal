@@ -451,6 +451,9 @@ pub(crate) async fn write(
         if has_teacher {
             keys.push("teacherId");
         }
+        if v.get("verses").is_some() {
+            keys.push("verses");
+        }
         strict(v, &keys)?;
         let teacher = if has_teacher {
             let teacher = uuid(v, "teacherId")?;
@@ -473,13 +476,34 @@ pub(crate) async fn write(
             .ok_or(Error::Invalid)?;
         let en = optional_uuid(v, "enrollmentId")?;
         enrollment(tx, student, en).await?;
+        if let Some(verses) = v.get("verses") {
+            strict(verses, &["surah", "from", "to"])?;
+            let counts: Vec<u64> =
+                serde_json::from_str(include_str!("../../shared/verseCounts.json"))
+                    .expect("verse counts");
+            let surah = verses["surah"]
+                .as_u64()
+                .filter(|n| (1..=114).contains(n))
+                .ok_or(Error::Invalid)?;
+            let start = verses["from"].as_u64().ok_or(Error::Invalid)?;
+            let end = verses["to"].as_u64().ok_or(Error::Invalid)?;
+            if start == 0 || start > end || end > counts[surah as usize - 1] {
+                return Err(Error::Invalid);
+            }
+            let receipt = json!({"kind":"memorization_receipt","request":v,"verses":verses,"memorizedOn":day});
+            let instructor = teacher.unwrap_or(grant.id());
+            tx.execute("INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,now(),$6)", &[&id,&instructor,&student,&en,&actor,&receipt]).await?;
+            return Ok(json!({"ok":true}));
+        }
         let existing = tx.query(EFFECTIVE, &[&student]).await?;
         let recorded: std::collections::HashSet<_> = existing
             .iter()
             .filter(|r| !r.get::<_, bool>(4))
             .map(|r| i64::from(r.get::<_, i32>(1)))
             .collect();
-        let missing: Vec<_> = (from..=to).filter(|page| !recorded.contains(page)).collect();
+        let missing: Vec<_> = (from..=to)
+            .filter(|page| !recorded.contains(page))
+            .collect();
         if missing.is_empty() {
             return Err(Error::Conflict);
         }

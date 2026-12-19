@@ -2,6 +2,14 @@ import { z } from 'zod'
 import { accountFetch } from './accountRequest'
 import { readPointsCache, writePointsCache } from './pointsCache'
 
+import verseCounts from '../shared/verseCounts.json'
+export const verseRangeSchema = z
+  .strictObject({
+    surah: z.int().min(1).max(114),
+    from: z.int().positive(),
+    to: z.int().positive(),
+  })
+  .refine(({ surah, from, to }) => from <= to && to <= verseCounts[surah - 1])
 const entryId = { id: z.uuid(), studentId: z.uuid() }
 export const positivePoints = z.number().int().min(1).max(2147483647)
 const pageNumber = z.number().int().min(1).max(604)
@@ -12,6 +20,7 @@ export const pointWriteSchema = z.discriminatedUnion('path', [
       .strictObject({
         ...entryId,
         teacherId: z.uuid().optional(),
+        verses: verseRangeSchema.optional(),
         fromPage: pageNumber,
         toPage: pageNumber,
         memorizedOn: z.iso.date(),
