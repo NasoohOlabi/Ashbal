@@ -25,11 +25,13 @@ Core checks build the Telegram image and run its Rust tests when the worker, sha
 
 The web Dockerfile builds locked third-party Cargo dependencies in a layer keyed by the manifests and lockfile. It removes the temporary local crate outputs before compiling the application sources. Source-only edits can reuse the dependency layer on Railway and local Docker builds.
 
-## Atomic Git work
+CI checks all three Rust lockfiles with `cargo audit`. The shared crate uses the web lockfile. To reproduce a finding, run `cargo audit --file rust-sync/Cargo.lock` with the affected lockfile path. Advisory warnings remain visible and vulnerabilities fail the job.
 
 The release audit is `bun run security:audit`. See [Security](SECURITY.md) for the pinned picomatch backport and its checked, advisory-specific exception.
 
-1. Inspect `git status --short` and the existing diff. Identify unrelated/user work and preserve it. Obtain permission before making a worktree.
+## Atomic Git work
+
+1. Inspect `git status --short` and the existing diff. Preserve unrelated work. Prefer harness-managed worktrees for parallel threads. Ask before running `git worktree add` inside an active user checkout.
 2. Create a descriptive `feat/`, `fix/`, `docs/` or `chore/` branch from the intended base. Give each worker disjoint file ownership. The orchestrator is the sole committer in a shared checkout.
 3. Make one coherent user outcome or setup change. Keep behavior documentation and meaningful tests with the implementation. Add dated Asia/Damascus notes to `docs/work-log.md` with request, changes, verification and limitations; label recovered work and unknown provenance.
 4. Run `bun run verify`; use the verification skill for affected UI paths, and run local Rust/Postgres suites when touching `rust-*`, `neon/`, `railway/`, or `server/`. Reserve `bun run verify:release` for release promotion rather than repeating it on every routine PR. Stage named paths or hunks, inspect `git diff --cached`, then `git diff --cached --check`. Never stage everything indiscriminately.

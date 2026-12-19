@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { chromium } from '@playwright/test'
 
 const DEFAULT_ORIGIN = 'https://youth.masjid-albouti.net'
 const DEFAULT_PROJECT = '4976415b-44bb-4fe4-a0c3-2c20d8046c01'
@@ -39,6 +40,7 @@ export interface HttpVerificationSummary {
   healthStatus: number
   entryAsset: string
   swStatus: number
+  build: string
   anonymousSessionNull: boolean
   mcpResourceVerified: boolean
 }
@@ -48,7 +50,7 @@ export function parseArgs(argv: string[]): VerifyLiveOptions {
     origin: DEFAULT_ORIGIN,
     project: DEFAULT_PROJECT,
     sha: null,
-    services: [],
+    services: [...DEFAULT_SERVICES],
     environment: 'production',
     skipRailway: false,
     waitSeconds: 0,
@@ -58,10 +60,11 @@ export function parseArgs(argv: string[]): VerifyLiveOptions {
     const arg = argv[i]
     if (arg === '--origin') options.origin = argv[++i] ?? DEFAULT_ORIGIN
     else if (arg === '--project') options.project = argv[++i] ?? DEFAULT_PROJECT
-    else if (arg === '--sha') options.sha = argv[++i] ?? null
+    else if (arg === '--sha') options.sha = argv[++i] ?? ''
     else if (arg === '--service') {
       const value = argv[++i]
-      if (value) options.services.push(value)
+      if (!value || value.startsWith('--')) throw new Error('Expected a service name')
+      if (!options.services.includes(value)) options.services.push(value)
     } else if (arg === '--environment') options.environment = argv[++i] ?? 'production'
     else if (arg === '--skip-railway') options.skipRailway = true
     else if (arg === '--wait') options.waitSeconds = Number(argv[++i] ?? 0)
@@ -75,13 +78,30 @@ export function parseArgs(argv: string[]): VerifyLiveOptions {
       throw new Error(`Unknown option: ${arg}`)
     }
   }
-  if (!options.services.length) options.services = [...DEFAULT_SERVICES]
-  options.origin = options.origin.replace(/\/+$/, '')
+  if (options.sha !== null && !/^[a-f0-9]{7,40}$/i.test(options.sha)) throw new Error('Invalid SHA')
+  if (
+    !Number.isFinite(options.waitSeconds) ||
+    options.waitSeconds < 0 ||
+    !Number.isFinite(options.pollSeconds) ||
+    options.pollSeconds <= 0
+  )
+    throw new Error('Invalid wait or poll interval')
+  const origin = new URL(options.origin)
+  if (
+    !['https:', 'http:'].includes(origin.protocol) ||
+    origin.username ||
+    origin.password ||
+    origin.search ||
+    origin.hash ||
+    origin.pathname !== '/'
+  )
+    throw new Error('Expected a plain HTTP(S) origin')
+  options.origin = origin.origin
   return options
 }
 
 export function extractEntryAsset(html: string): string | null {
-  const match = html.match(/src="\.?\/?(assets\/[^"]+\.js)"/)
+  const match = html.match(/src="\.?\/?(assets\/[\w.-]+\.js)"/)
   return match?.[1] ?? null
 }
 
@@ -134,13 +154,12 @@ export function matchDeployment(
   const matching =
     deployments.find((item) => {
       const hash = String(item?.meta?.commitHash ?? item?.commitHash ?? '').toLowerCase()
-      return Boolean(hash) && (hash.startsWith(normalized) || normalized.startsWith(hash))
+      return hash.startsWith(normalized)
     }) ?? null
   const activeHash = String(
     activeSuccess?.meta?.commitHash ?? activeSuccess?.commitHash ?? '',
   ).toLowerCase()
-  const matches =
-    Boolean(activeHash) && (activeHash.startsWith(normalized) || normalized.startsWith(activeHash))
+  const matches = Boolean(normalized) && activeHash.startsWith(normalized)
   return {
     matches,
     activeId: activeSuccess?.id ?? null,
@@ -152,7 +171,11 @@ export function matchDeployment(
 }
 
 async function fetchChecked(url: string, init?: RequestInit) {
-  const response = await fetch(url, { redirect: 'follow', ...init })
+  const response = await fetch(url, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(20000),
+    ...init,
+  })
   const text = await response.text()
   return {
     ok: response.ok,
@@ -186,6 +209,14 @@ export async function verifyHttpEndpoints(origin: string): Promise<HttpVerificat
 
   const sw = await fetchChecked(`${origin}/sw.js`)
   if (!sw.ok) throw new Error(`/sw.js returned HTTP ${sw.status}`)
+  const build = home.text.match(/<meta name="ashbal-pwa-build" content="([a-f0-9]{16})"/)?.[1]
+  if (
+    !build ||
+    !sw.text.includes(`const cacheName = prefix + "${build}"`) ||
+    !sw.text.includes(JSON.stringify(entryAsset))
+  ) {
+    throw new Error('Service worker does not match the page build and entry asset')
+  }
 
   const session = await fetchChecked(`${origin}/api/auth/get-session`)
   if (!session.ok) throw new Error(`/api/auth/get-session returned HTTP ${session.status}`)
@@ -208,6 +239,7 @@ export async function verifyHttpEndpoints(origin: string): Promise<HttpVerificat
     healthStatus: health.status,
     entryAsset,
     swStatus: sw.status,
+    build,
     anonymousSessionNull: true,
     mcpResourceVerified: true,
   }
@@ -262,7 +294,17 @@ export async function run(argv = process.argv.slice(2)) {
     }
   }
   report.http = await verifyHttpEndpoints(options.origin)
-  console.log(JSON.stringify(report, null, 2))
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage()
+    await page.goto(`${options.origin}/?page=app`, { waitUntil: 'domcontentloaded' })
+    await page.locator('#sign-in-phone').waitFor({ state: 'visible' })
+    const build = await page.locator('meta[name="ashbal-pwa-build"]').getAttribute('content')
+    if (build !== report.http.build) throw new Error('Sign-in loaded a different build')
+  } finally {
+    await browser.close()
+  }
+  console.log(JSON.stringify({ ...report, signInVisible: true }, null, 2))
   return report
 }
 

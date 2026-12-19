@@ -10,7 +10,9 @@ Applied the coding-session retrospective across CI, local tooling, steering docs
 - Split review-time judgement standards into `CODING_STANDARDS.md`, refreshed `AGENTS.md` with complete subsystem pointers and accurate schema/Windows-Docker-Cargo rules, removed the retired Neon MCP entry from `.codex/config.toml`, fixed `.github/copilot-instructions.md`, and split the 77 KB `docs/user-journey-sitemap.md` into an index plus five domain files under `docs/journeys/`.
 - Added `scripts/verify-live.ts` (`bun run verify:live`), unit coverage in `tests/verify-live.test.ts`, and `bun run assistant:telemetry` in `package.json`.
 
-Verified `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, Rust unit tests (`rust-agent`, `rust-common`, `rust-telegram`), `bun run verify`, and `bun run verify:live -- --sha f88a29f`. Host `C:\ProgramData\chocolatey\bin\bun.exe` (1.3.0) requires elevated privileges to remove; user `~/.bun/bin/bun.exe` was upgraded to 1.4.5.
+The follow-up review added RustSec checks on all three lockfiles, explicit shared-crate Clippy coverage and dependency updates for five advisories. The audit still warns that `chrono` is unmaintained. A local Oxlint rule covers Lucide-only buttons and standalone fields. The 44-entry journey index now links to domain-specific proof tables.
+
+The 26 focused browser cases passed across desktop, portrait and landscape in English and Arabic. Verified the telemetry preflight and the new live check against the previous production revision `f88a29f`, including service-worker build agreement and anonymous Chromium sign-in. A new PowerShell session selects the user installation of Bun 1.4.5 ahead of the system Chocolatey shim.
 
 ## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
 
