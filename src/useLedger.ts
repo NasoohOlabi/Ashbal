@@ -397,49 +397,42 @@ export function useLedger(
     setOffline(false)
     setOfflineExpired(false)
     setReadError('')
-    // Start the focused write with the queue reads. Finish it before showing
-    // a new page so immediately closing the tab cannot interrupt its save.
-    // Storage failure must still leave the authorized online response usable.
+    // Both complete and focused reads must finish saving before the first
+    // editable frame. Closing a tab can abort an unfinished IndexedDB write.
     const scope = snapshot.focus && grant && requestedFocus.current.value
-    const savingPage = scope
-      ? cacheNotebookView(cacheKey, scope, snapshot).then(
-          () => true,
-          () => false,
-        )
-      : false
+    const saving = !snapshot.focus
+      ? cacheOfflineRoster(neonUserId, snapshot, cacheKey)
+      : scope
+        ? cacheNotebookView(cacheKey, scope, snapshot)
+        : undefined
     const epoch = pendingEpoch.current
-    try {
-      const [attendance, students] = await Promise.all([
-        listPendingAttendance(neonUserId),
-        listPendingStudent(neonUserId),
-        savingPage,
-      ])
-      if (!isCurrent()) return false
-      if (epoch === pendingEpoch.current) {
-        applySnapshot(overlayNotebook(snapshot, attendance, students), {
-          confirmation: snapshot,
-          viewKey,
-        })
-        if (snapshot.focus) lastAppliedPendingEpoch.current = epoch
-      }
-    } catch {
-      if (isCurrent()) applySnapshot(snapshot, { viewKey })
-    }
+    // Failed storage must still leave the validated online response usable.
+    const [saved, pending] = await Promise.all([
+      saving?.then(
+        () => true,
+        () => false,
+      ),
+      Promise.all([listPendingAttendance(neonUserId), listPendingStudent(neonUserId)]).catch(
+        () => null,
+      ),
+    ])
     if (!isCurrent()) return false
-    setServerLoaded(true)
-    if (snapshot.focus) {
-      if (await savingPage) {
-        if (!isCurrent()) return false
-        persisted.current = snapshot
-        setOfflinePrepared(true)
-      }
-      return true
+    if (!pending) {
+      applySnapshot(snapshot, { viewKey })
+    } else if (epoch === pendingEpoch.current) {
+      applySnapshot(overlayNotebook(snapshot, ...pending), {
+        confirmation: snapshot,
+        viewKey,
+      })
+      if (snapshot.focus || saved) lastAppliedPendingEpoch.current = epoch
     }
+    setServerLoaded(true)
+    if (!saved) return true
+    persisted.current = snapshot
+    setOfflinePrepared(true)
+    if (snapshot.focus) return true
+    setSavedSessions([])
     try {
-      await cacheOfflineRoster(neonUserId, snapshot, cacheKey)
-      if (!isCurrent()) return false
-      persisted.current = snapshot
-      setSavedSessions([])
       if (snapshot.teacher.canWrite) {
         allowOfflineAccess(
           neonUserId,
@@ -448,11 +441,8 @@ export function useLedger(
           snapshot.teacher,
         )
       } else clearLegacyOfflineAccess()
-      setOfflinePrepared(true)
-      if (confirmed.current === snapshot && pendingEpoch.current === epoch)
-        lastAppliedPendingEpoch.current = epoch
     } catch {
-      // Storage failure cannot hide a validated online response.
+      // The current grant can still open the saved notebook without a legacy lease.
     }
     return isCurrent()
   }

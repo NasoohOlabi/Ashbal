@@ -23,7 +23,7 @@ For rollback preserve existing receipt and ledger filters, IndexedDB pending IDs
 
 ## Reproducing the checks
 
-The [installed notebook regression](../e2e/pwa.spec.ts) serves synthetic records from the same loopback origin as the built app. It fails the first read, recovers in place, then drops sockets while the browser still reports online. Closing and reopening the tab twice must preserve a pending attendance mark. Reconnect must result in one upload, one event and the same selected mark after reload. This path also runs on WebKit and Firefox without intercepting service worker requests.
+The [installed notebook regression](../e2e/pwa.spec.ts) serves synthetic records from the same loopback origin as the built app. It fails the first read, recovers in place and closes the tab as soon as attendance becomes editable. It then drops sockets while the browser still reports online. The first restart must restore the list and the second must preserve a pending attendance mark. Reconnect must result in one upload, one event and the same selected mark after reload. This path also runs on WebKit and Firefox without intercepting service worker requests.
 
 The [startup regressions](../e2e/startup-recovery.spec.ts) also exercise individual pages of a large notebook. With Data Saver on, move directly from the register to a summary and then through five attendance dates. Check the four recent sessions, independent summary and register, recovery for the evicted date, and atomic replacement by the full notebook. Accept a pending mark, fail the next read and check the saved session and summary again after a restart.
 

@@ -293,6 +293,50 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     expect(errors).toEqual([])
   })
 
+  test('the first editable attendance list waits for a complete notebook commit', async ({
+    page,
+  }) => {
+    await mockSyntheticNotebook(page)
+    await page.addInitScript(() => {
+      const transaction = IDBDatabase.prototype.transaction
+      IDBDatabase.prototype.transaction = function (stores, mode, options) {
+        const tx = transaction.call(this, stores, mode, options)
+        if (
+          mode === 'readwrite' &&
+          tx.objectStoreNames.contains('snapshots') &&
+          tx.objectStoreNames.contains('rosters')
+        ) {
+          IDBDatabase.prototype.transaction = transaction
+          // Keep the write transaction open until the test releases it.
+          const store = tx.objectStore('rosters')
+          let held = true
+          const hold = () => {
+            if (held) store.count().onsuccess = hold
+          }
+          window.addEventListener(
+            'release-notebook',
+            () => {
+              held = false
+            },
+            { once: true },
+          )
+          performance.mark('saving-notebook')
+          hold()
+        }
+        return tx
+      }
+    })
+    await page.goto(attendanceUrl)
+    const present = page
+      .getByLabel('Attendance for Omar')
+      .getByRole('button', { name: 'present', disabled: false })
+    await page.waitForFunction(() => performance.getEntriesByName('saving-notebook').length > 0)
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    await expect(present).toHaveCount(0)
+    await page.evaluate(() => window.dispatchEvent(new Event('release-notebook')))
+    await expect(present).toBeEnabled()
+  })
+
   test('a failed refresh shares a slow full notebook restore', async ({ page }) => {
     await mockSyntheticNotebook(page)
     await page.goto(attendanceUrl)

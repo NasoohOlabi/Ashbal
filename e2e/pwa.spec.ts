@@ -186,16 +186,14 @@ test(
         Object.defineProperty(navigator, 'standalone', { value: true })
       })
       await page.goto(url)
+      await prepareOfflineShell(page)
       const main = page.getByRole('main')
       await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
       await expect(main.getByRole('status')).toContainText('this device')
       device.unavailable = false
       await main.getByRole('button', { name: 'Try again' }).click()
-      await expect(present(page)).toBeEnabled()
-      await expect
-        .poll(() => page.evaluate(() => !!localStorage.getItem('halaqa-offline-access')))
-        .toBe(true)
-      await prepareOfflineShell(page)
+      // Close at the first editable frame, without waiting for any storage
+      // flag. A user can lock the phone as soon as the list appears.
       await expect(present(page)).toBeEnabled()
       await page.close()
 
