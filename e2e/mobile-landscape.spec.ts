@@ -44,6 +44,31 @@ async function touchTarget(control: Locator, minimum = 44) {
   return box
 }
 
+async function checkChatKeyboard(page: Page, field: Locator, submit: Locator, ar: boolean) {
+  await expect(field).toBeInViewport({ ratio: 1 })
+  await touchTarget(submit)
+  await expect(page.locator('.chat-tab')).toBeInViewport({ ratio: 1 })
+  await field.fill(ar ? 'نص تجريبي' : 'Sample text')
+  await expect(submit).toBeEnabled()
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!
+    Object.defineProperty(viewport, 'height', { value: 172, configurable: true })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  const button = await touchTarget(submit, 48)
+  expect(button.y + button.height).toBeLessThanOrEqual(172)
+  const input = await touchTarget(field)
+  if (ar) expect(button.x + button.width).toBeLessThanOrEqual(input.x)
+  else expect(input.x + input.width).toBeLessThanOrEqual(button.x)
+  await submit.tap({ trial: true })
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!
+    Reflect.deleteProperty(viewport, 'height')
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await field.clear()
+}
+
 for (const language of ['en', 'ar'] as const) {
   test(
     `offline Points lists and forms fit Android landscape in ${language}`,
@@ -110,7 +135,8 @@ for (const language of ['en', 'ar'] as const) {
       const dialog = page.getByRole('dialog', { name: t('Site assistant', 'مساعد الموقع') })
       await expect(dialog.getByRole('log')).toContainText(fixture.recent)
       const question = dialog.getByRole('textbox', { name: t('Your question', 'سؤالك') })
-      await expect(question).toBeInViewport()
+      const submit = dialog.getByRole('button', { name: t('Send question', 'إرسال السؤال') })
+      await checkChatKeyboard(page, question, submit, ar)
       const navigation = page.locator('.workspace-rail nav')
       await expect(navigation).toBeInViewport()
       await navigation.locator('a[aria-current="page"]').click({ trial: true })
@@ -131,7 +157,8 @@ for (const language of ['en', 'ar'] as const) {
       await peer.tap()
       await expect(page.getByRole('log')).toContainText(fixture.message.body)
       const send = page.getByRole('button', { name: t('Send message', 'إرسال الرسالة') })
-      await touchTarget(send)
+      const message = page.getByRole('textbox', { name: t('Your message', 'رسالتك') })
+      await checkChatKeyboard(page, message, send, ar)
       await capture(page, testInfo, `direct-message-${language}`)
     },
   )

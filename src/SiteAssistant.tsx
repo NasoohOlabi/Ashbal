@@ -1,6 +1,5 @@
 import {
   ArrowDown,
-  ArrowUp,
   ChartNoAxesColumnIncreasing,
   Check,
   Copy,
@@ -23,6 +22,8 @@ import {
   useRef,
   useState,
 } from 'react'
+import { ChatComposer } from './messaging/ChatComposer'
+import { useChatViewport } from './messaging/useChatViewport'
 import { AssistantAnswer } from './AssistantAnswer'
 import { SiteAssistantHistory } from './SiteAssistantHistory'
 import { SiteAssistantQuality } from './SiteAssistantQuality'
@@ -66,7 +67,7 @@ const copy = {
     intro:
       'AI may process your question and relevant records. Leave out passwords, phone numbers and sign-in codes.',
     offline: 'Connect to Ashbal to use the assistant.',
-    asking: 'Waiting for the assistant…',
+    asking: 'Thinking…',
     confirming: 'Saving the confirmed change…',
     cancelling: 'Cancelling the proposed change…',
     preview: 'Proposed change',
@@ -110,7 +111,7 @@ const copy = {
     intro:
       'قد يعالج الذكاء الاصطناعي سؤالك والسجلات المرتبطة به. لا ترسل كلمات المرور أو أرقام الهاتف أو رموز تسجيل الدخول.',
     offline: 'اتصل بأشبال لاستخدام المساعد.',
-    asking: 'بانتظار رد المساعد…',
+    asking: 'يفكّر…',
     confirming: 'جارٍ حفظ التغيير المؤكّد…',
     cancelling: 'جارٍ إلغاء التغيير المقترح…',
     preview: 'تغيير مقترح',
@@ -337,32 +338,14 @@ export function AssistantDialog({
       read.current?.abort()
       edit.current?.abort()
     }
-    const viewport = window.visualViewport
-    const viewportChanged = () => {
-      if (!viewport) return
-      const keyboard = viewport.scale === 1 && window.innerHeight - viewport.height > 100
-      element.toggleAttribute('data-keyboard', keyboard)
-      if (keyboard) {
-        element.style.setProperty('--assistant-keyboard-height', `${viewport.height}px`)
-        element.style.setProperty('--assistant-keyboard-top', `${viewport.offsetTop}px`)
-        element.style.setProperty('--assistant-bottom-inset', '0px')
-      } else {
-        element.style.removeProperty('--assistant-keyboard-height')
-        element.style.removeProperty('--assistant-keyboard-top')
-        element.style.removeProperty('--assistant-bottom-inset')
-      }
-    }
-    viewport?.addEventListener('resize', viewportChanged)
-    viewport?.addEventListener('scroll', viewportChanged)
-    viewportChanged()
     window.addEventListener('pagehide', abort)
     return () => {
       abort()
-      viewport?.removeEventListener('resize', viewportChanged)
-      viewport?.removeEventListener('scroll', viewportChanged)
       window.removeEventListener('pagehide', abort)
     }
   }, [dialog])
+
+  useChatViewport(dialog)
 
   // Keep the existing confirmation guard when the workspace is no longer modal.
   useLayoutEffect(() => {
@@ -487,15 +470,7 @@ export function AssistantDialog({
       input.focus({ preventScroll: true })
       returnToComposer.current = false
     }
-    if (CSS.supports('field-sizing', 'content')) return
-    const fit = () => {
-      input.style.height = '0px'
-      input.style.height = `${input.scrollHeight}px`
-    }
-    fit()
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [canCompose, draft, pending])
+  }, [canCompose, pending])
 
   async function send(action: AssistantAction) {
     if (
@@ -894,7 +869,8 @@ export function AssistantDialog({
                 {messages.map((message, index) => (
                   <div
                     key={`${chat?.id ?? 'draft'}:${index}`}
-                    className="site-assistant-message"
+                    className={`site-assistant-message${['question', 'answer', 'report'].includes(message.kind) ? ' chat-bubble' : ''}`}
+                    data-outgoing={message.kind === 'question' || undefined}
                     data-kind={message.kind}
                     ref={index === messages.length - 1 ? latestMessage : undefined}
                     tabIndex={reviewing && index === messages.length - 1 ? -1 : undefined}
@@ -972,13 +948,9 @@ export function AssistantDialog({
                     </button>
                   </div>
                 )}
-                {pending && (
+                {pending && pending !== 'ask' && (
                   <p className="site-assistant-status" role="status">
-                    {pending === 'ask'
-                      ? labels.asking
-                      : pending === 'confirm'
-                        ? labels.confirming
-                        : labels.cancelling}
+                    {pending === 'confirm' ? labels.confirming : labels.cancelling}
                   </p>
                 )}
                 {issue && (
@@ -1053,44 +1025,33 @@ export function AssistantDialog({
                   void send({ action: 'ask', question })
               }}
             >
-              <div className="site-assistant-compose">
-                <textarea
-                  ref={questionInput}
-                  aria-label={labels.question}
-                  placeholder={labels.placeholder}
-                  rows={1}
-                  dir={draft.trim() ? 'auto' : language === 'ar' ? 'rtl' : 'ltr'}
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key !== 'Enter' ||
-                      event.shiftKey ||
-                      event.ctrlKey ||
-                      event.altKey ||
-                      event.metaKey ||
-                      event.nativeEvent.isComposing ||
-                      event.nativeEvent.keyCode === 229 ||
-                      !desktopInput()
-                    )
-                      return
-                    event.preventDefault()
-                    if (pending === null) event.currentTarget.form?.requestSubmit()
-                  }}
-                  maxLength={ASSISTANT_QUESTION_LIMIT}
-                  readOnly={pending !== null}
-                  autoComplete="off"
-                />
-                <button
-                  type="submit"
-                  className="site-assistant-send"
-                  aria-label={labels.send}
-                  title={labels.send}
-                  disabled={pending !== null || !draft.trim()}
-                >
-                  <ArrowUp size={21} aria-hidden="true" />
-                </button>
-              </div>
+              <ChatComposer
+                tab={pending === 'ask' ? labels.asking : labels.shortTitle}
+                inputRef={questionInput}
+                label={labels.question}
+                placeholder={labels.placeholder}
+                value={draft}
+                onChange={setDraft}
+                sendLabel={labels.send}
+                disabled={pending !== null || !draft.trim()}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== 'Enter' ||
+                    event.shiftKey ||
+                    event.ctrlKey ||
+                    event.altKey ||
+                    event.metaKey ||
+                    event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229 ||
+                    !desktopInput()
+                  )
+                    return
+                  event.preventDefault()
+                  if (pending === null) event.currentTarget.form?.requestSubmit()
+                }}
+                maxLength={ASSISTANT_QUESTION_LIMIT}
+                readOnly={pending !== null}
+              />
               <p className="site-assistant-compose-privacy">{historyLabels.privacy}</p>
             </form>
           )}

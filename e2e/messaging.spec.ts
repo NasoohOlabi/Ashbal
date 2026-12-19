@@ -267,9 +267,15 @@ for (const language of ['en', 'ar'] as const) {
   test(
     `Messages separates assistant history from staff contacts and direct replies in ${language}`,
     { tag: '@offline' },
-    async ({ page, isMobile, context }) => {
+    async ({ page, isMobile, context }, testInfo) => {
       const t = (en: string, ar: string) => (language === 'ar' ? ar : en)
       if (isMobile) await page.setViewportSize({ width: 320, height: 640 })
+      // Exercise each language in both themes across the two projects.
+      const dark = isMobile ? language === 'ar' : language === 'en'
+      await page.addInitScript(
+        (theme) => localStorage.setItem('halaqa-theme', theme),
+        dark ? 'dark' : 'light',
+      )
       const fixture = await mockSiteMessages(page, language)
       await page.goto('/?page=app')
       await page.getByRole('link', { name: t('Messages', 'الرسائل'), exact: true }).click()
@@ -316,14 +322,38 @@ for (const language of ['en', 'ar'] as const) {
         .click()
       await expect(transcript).toContainText(fixture.older.body)
       const input = page.getByRole('textbox', { name: t('Your message', 'رسالتك') })
+      const tab = page.locator('.chat-tab')
+      await expect(tab).toHaveText(t('Private message', 'رسالة خاصة'))
+      const send = page.getByRole('button', { name: t('Send message', 'إرسال الرسالة') })
+      await expect(send).toBeDisabled()
+      await expect(send).toBeInViewport({ ratio: 1 })
+      const received = transcript.getByRole('article').last()
+      await expect(received).toHaveCSS(
+        'background-color',
+        dark ? 'rgb(48, 46, 38)' : 'rgb(255, 255, 255)',
+      )
+      await input.fill('a'.repeat(2001))
+      await expect(input).toHaveAttribute('aria-invalid', 'true')
+      await expect(send).toBeDisabled()
+      await expect(send).toBeInViewport({ ratio: 1 })
+      await expect(received).toBeInViewport({ ratio: 1 })
       const reply = t('Synthetic reply <b>safe text</b>', 'رد تجريبي <b>نص آمن</b>')
       await input.fill(reply)
-      await page.getByRole('button', { name: t('Send message', 'إرسال الرسالة') }).click()
+      const accent = dark ? 'rgb(224, 200, 121)' : 'rgb(98, 93, 48)'
+      await expect(send).toHaveCSS('background-color', accent)
+      await send.click()
+      await expect(tab).toHaveText(t('Retry sending', 'إعادة الإرسال'))
       await expect(page.getByRole('alert')).toBeVisible()
       await expect(input).not.toBeEditable()
       await page.getByRole('button', { name: t('Retry sending', 'إعادة الإرسال') }).click()
       await expect(transcript.getByText(reply, { exact: true })).toHaveCount(1)
       await expect(transcript.locator('b')).toHaveCount(0)
+      const sent = transcript.getByRole('article').last()
+      await expect(sent).toHaveCSS('background-color', accent)
+      await expect(sent).toBeInViewport({ ratio: 1 })
+      await expect(input).toHaveValue('')
+      await expect(send).toBeDisabled()
+      await page.screenshot({ path: testInfo.outputPath(`private-${language}.png`), scale: 'css' })
       expect(fixture.draftRequests).toHaveLength(2)
       expect(fixture.draftRequests[0]).toEqual(fixture.draftRequests[1])
       await page.reload()
