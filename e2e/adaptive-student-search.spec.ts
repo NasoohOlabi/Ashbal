@@ -24,6 +24,38 @@ function rowOrder(rows: Locator) {
   return rows.evaluateAll((elements) => elements.map((row) => row.getAttribute('data-student-id')))
 }
 
+test('Add pages uses attendance ranking for ambiguous student names', async ({
+  page,
+}, testInfo) => {
+  const label = await useSearchLanguage(page, testInfo.project.name === 'mobile')
+  const names = [label('Nora Amine', 'نور أمينة'), label('Nora Amin', 'نور أمين')]
+  const { students, enrollments, events, teacher } = await mockSyntheticNotebook(page, { names })
+  const previous = new Date(`${attendanceToday()}T12:00:00Z`)
+  previous.setUTCDate(previous.getUTCDate() - 1)
+  events.push(
+    makeEvent(teacher.name, {
+      kind: 'attendance',
+      studentId: students[0].studentId,
+      enrollmentId: enrollments[0].id,
+      date: previous.toISOString().slice(0, 10),
+      status: 'present',
+    }),
+  )
+  await page.route('**/api/points/options', (route) =>
+    route.fulfill({
+      json: {
+        students: students
+          .map(({ studentId, name }) => ({ id: studentId, name, teacherId: null }))
+          .reverse(),
+        teachers: [],
+      },
+    }),
+  )
+  await page.goto(`/?page=app&view=points&pointsAction=add&studentScope=all&course=${courseId}`)
+  await page.locator('#points-student').fill(label('Nora', 'نور'))
+  await expect(page.getByRole('option')).toHaveText(names)
+})
+
 test(
   'attendance uses prior presence in similar-name results and keeps rows still during marking',
   { tag: '@offline' },

@@ -80,6 +80,16 @@
     ]
   },
   {
+    "reason": "Add pages needs a connection to load uncached student options. The offline attendance search exercises the same ranking with cached marks.",
+    "tests": [
+      "offline-contracts.spec.ts :: uncached points and memorization show a connection requirement beside cached attendance",
+      "adaptive-student-search.spec.ts :: attendance uses prior presence in similar-name results and keeps rows still during marking"
+    ],
+    "cases": [
+      "adaptive-student-search.spec.ts :: Add pages uses attendance ranking for ambiguous student names"
+    ]
+  },
+  {
     "reason": "A focused Session response needs a connection. The cached notebook orders the roster using its stored course attendance, which the shared search case checks after disconnecting.",
     "tests": [
       "adaptive-student-search.spec.ts :: attendance uses prior presence in similar-name results and keeps rows still during marking"
