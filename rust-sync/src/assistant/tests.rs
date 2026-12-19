@@ -877,6 +877,7 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
         &Arc::new(Semaphore::new(1)),
         Language::En,
         Reply::Report(workbook),
+        None,
     )
     .unwrap();
     assert!(pending.is_none());

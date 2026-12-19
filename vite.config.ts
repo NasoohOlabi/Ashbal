@@ -145,6 +145,25 @@ export default defineConfig(({ mode }) => ({
             configurePreviewServer(server) {
               server.middlewares.use('/api', (request, response) => {
                 const path = request.url?.split('?')[0]
+                if (request.method === 'GET' && path === '/assistant/widget') {
+                  const host = request.headers.host ?? '127.0.0.1:4173'
+                  const origin = JSON.stringify(`http://${host}`)
+                  const nonce = 'verification-widget-nonce'
+                  const source = readFileSync('rust-sync/src/assistant/widget.rs', 'utf8')
+                  const match = /r##"([\s\S]*?)"##/.exec(source)
+                  const html = (match?.[1] ?? '')
+                    .replaceAll('__NONCE__', nonce)
+                    .replaceAll('__ORIGIN__', origin)
+                  response.statusCode = 200
+                  response.setHeader('Content-Type', 'text/html; charset=utf-8')
+                  response.setHeader('Cache-Control', 'no-store')
+                  response.setHeader(
+                    'Content-Security-Policy',
+                    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'`,
+                  )
+                  response.end(html)
+                  return
+                }
                 const chooser = request.method === 'GET' && path === '/device-accounts'
                 const publicAttendance =
                   request.method === 'GET' &&

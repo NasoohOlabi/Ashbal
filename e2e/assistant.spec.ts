@@ -73,6 +73,7 @@ async function mockSite(
   await page.context().route('**/api/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
+    if (url.pathname === '/api/assistant/widget') return route.fallback()
     if (url.pathname === '/api/auth/get-session')
       return route.fulfill({ json: signedIn ? session : null })
     if (url.pathname === '/api/auth/sign-in/phone') {
@@ -1055,5 +1056,56 @@ for (const [label, credentials, gate] of [
     await expect(page.getByText(gate)).toBeVisible()
     await expect(page.getByRole('button', { name: launcher, exact: true })).toHaveCount(0)
     expect(calls).toEqual([])
+  })
+}
+
+for (const language of ['en', 'ar'] as const) {
+  const ar = language === 'ar'
+  test(`renders agent-generated HTML widgets in a sandboxed iframe in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const summary = ar
+      ? 'حضور طالب تجريبي في دورة رجال الفجر: 3 حاضر، 1 غائب (75%).'
+      : 'Synthetic Student attendance in Dawn Course: 3 present, 1 absent (75%).'
+    const widgetHtml = ar
+      ? `<style>.card{padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.stat{color:var(--present);font-weight:700}</style><div class="card" onclick="window.__xss=1"><script>window.__xss=1</script><h3>طالب تجريبي — رجال الفجر</h3><p class="stat">3 حاضر · 1 غائب (75%)</p></div>`
+      : `<style>.card{padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.stat{color:var(--present);font-weight:700}</style><div class="card" onclick="window.__xss=1"><script>window.__xss=1</script><h3>Synthetic Student — Dawn Course</h3><p class="stat">3 Present · 1 Absent (75%)</p></div>`
+
+    await mockSite(page, 'teacher', (_call, route) =>
+      route.fulfill({ json: { kind: 'answer', text: summary, html: widgetHtml } }),
+    )
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 680 })
+    await page.goto('/?page=app')
+    await signIn(page)
+    if (ar) await clickAccountAction(page, 'العربية')
+    const dialog = await openAssistant(page, ar)
+    await ask(page, ar ? 'بدي حضور طالب تجريبي' : 'Show Synthetic Student attendance', ar)
+
+    const frame = dialog.frameLocator('iframe.assistant-html-frame').first()
+    await expect(
+      frame.getByText(ar ? '3 حاضر · 1 غائب (75%)' : '3 Present · 1 Absent (75%)'),
+    ).toBeVisible()
+    await expect(frame.locator('#root script')).toHaveCount(0)
+    await expect(frame.locator('#root [onclick]')).toHaveCount(0)
+    expect(await page.evaluate(() => Boolean((window as { __xss?: unknown }).__xss))).toBe(false)
+
+    const expand = dialog.getByRole('button', {
+      name: ar ? 'توسيع العرض' : 'Expand view',
+      exact: true,
+    })
+    const box = await expand.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(44)
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+    await expectNoOverflow(page)
+
+    await expand.click()
+    const expandedModal = dialog.getByRole('dialog', {
+      name: ar ? 'عرض تفاعلي من المساعد' : 'Interactive assistant view',
+    })
+    await expect(expandedModal).toBeVisible()
+    await expandedModal
+      .getByRole('button', { name: ar ? 'إغلاق العرض الموسّع' : 'Close expanded view', exact: true })
+      .click()
+    await expect(expandedModal).toHaveCount(0)
   })
 }

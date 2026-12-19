@@ -52,8 +52,8 @@ function localState(t) {
   return { root, directory, file: join(directory, 'state.json') }
 }
 
-test('reads both deployed harness versions during rollout and rejects unknown metadata', () => {
-  for (const version of ['ashbal_agent_v1', 'ashbal_agent_v2']) {
+test('reads all deployed harness versions during rollout and rejects unknown metadata', () => {
+  for (const version of ['ashbal_agent_v1', 'ashbal_agent_v2', 'ashbal_agent_v3']) {
     assert.equal(parseWebsite(webOutput({ ...website, version }))[0].version, version)
     assert.equal(parseTelegram(wrapped({ ...telegram, version })).version, version)
   }

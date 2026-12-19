@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::{
     Result,
-    model::{ASK_QUESTION, WrongTool, check_provider_status, usage_tokens},
+    model::{RENDER_HTML, WrongTool, check_provider_status, usage_tokens},
     observation::Recorder,
     tools::Name,
 };
@@ -46,8 +46,9 @@ const SELECTABLE_MODELS: &[ModelOptions] = &[
         supports_pro: false,
     },
 ];
-const MAX_RESPONSE_BYTES: usize = 256 * 1024;
-const MAX_ARGUMENT_BYTES: usize = 16_000;
+const MAX_RESPONSE_BYTES: usize = 512 * 1024;
+const MAX_ARGUMENT_BYTES: usize = 48_000;
+const MAX_CALLS_PER_STEP: usize = 8;
 
 /// OpenAI settings accepted for a single assistant turn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +114,7 @@ enum Configuration {
 
 // Validated provider items indexed by the assistant message they replace.
 // This history is created inside a turn and used only for OpenAI follow-ups.
-type Replay = HashMap<usize, Vec<Value>>;
+pub(crate) type Replay = HashMap<usize, Vec<Value>>;
 
 pub(crate) struct OpenAi {
     http: Client,
@@ -153,7 +154,7 @@ impl OpenAi {
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(4))
-            .timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(25))
             .build()
             .map_err(|_| "OpenAI HTTP client unavailable")?;
         Ok(Self {
@@ -231,20 +232,15 @@ impl OpenAi {
         &self,
         messages: &[Value],
         definitions: &[Value],
+        replay: &mut Replay,
         observation: &mut Recorder,
     ) -> Result<Value> {
         #[cfg(any(test, feature = "test-fixtures"))]
         let endpoint = self.fixture_endpoint.as_deref().unwrap_or(ENDPOINT);
         #[cfg(not(any(test, feature = "test-fixtures")))]
         let endpoint = ENDPOINT;
-        self.propose_at(
-            endpoint,
-            messages,
-            definitions,
-            &mut Replay::new(),
-            observation,
-        )
-        .await
+        self.propose_at(endpoint, messages, definitions, replay, observation)
+            .await
     }
 
     async fn propose_at(
@@ -342,7 +338,7 @@ fn response_request(
             .ok_or("invalid agent tool description")?;
         let parameters = &function["parameters"];
         if definition["type"] != "function"
-            || (name != ASK_QUESTION && Name::deserialize(&function["name"]).is_err())
+            || (name != RENDER_HTML && Name::deserialize(&function["name"]).is_err())
             || parameters["type"] != "object"
             || !names.insert(name)
         {
@@ -353,27 +349,28 @@ fn response_request(
             "name": name,
             "description": description,
             "parameters": parameters,
-            "strict": name == ASK_QUESTION,
+            "strict": name == RENDER_HTML,
         }));
     }
 
     let mut input = Vec::new();
-    let mut pending = None;
+    let mut pending: Vec<&str> = Vec::new();
     let mut seen_calls = HashSet::new();
     for (index, message) in messages.iter().enumerate() {
         let role = message["role"].as_str().ok_or("invalid agent message")?;
         if role == "tool" {
             let id = call_id(&message["tool_call_id"])?;
-            if pending.take() != Some(id) {
+            let Some(pos) = pending.iter().position(|expected| *expected == id) else {
                 return Err("unmatched agent tool result".into());
-            }
+            };
+            pending.remove(pos);
             let output = message["content"]
                 .as_str()
                 .ok_or("invalid agent tool result")?;
             input.push(json!({"type": "function_call_output", "call_id": id, "output": output}));
             continue;
         }
-        if pending.is_some() || !matches!(role, "system" | "developer" | "user" | "assistant") {
+        if !pending.is_empty() || !matches!(role, "system" | "developer" | "user" | "assistant") {
             return Err("invalid agent message history".into());
         }
         let content = &message["content"];
@@ -391,31 +388,41 @@ fn response_request(
         }
         match message.get("tool_calls") {
             Some(Value::Array(calls)) if role == "assistant" && calls.is_empty() => {}
-            Some(Value::Array(calls)) if role == "assistant" && calls.len() == 1 => {
-                let call = &calls[0];
-                let id = call_id(&call["id"])?;
-                let function = &call["function"];
-                let name = function["name"]
-                    .as_str()
-                    .ok_or("invalid agent function call")?;
-                let arguments = arguments(&function["arguments"])?;
-                if call["type"] != "function" || !names.contains(name) || !seen_calls.insert(id) {
-                    return Err("invalid agent tool call history".into());
+            Some(Value::Array(calls))
+                if role == "assistant" && calls.len() <= MAX_CALLS_PER_STEP =>
+            {
+                let mut replayed = false;
+                for call in calls {
+                    let id = call_id(&call["id"])?;
+                    let function = &call["function"];
+                    let name = function["name"]
+                        .as_str()
+                        .ok_or("invalid agent function call")?;
+                    let arguments = arguments(&function["arguments"])?;
+                    if call["type"] != "function"
+                        || !names.contains(name)
+                        || !seen_calls.insert(id)
+                    {
+                        return Err("invalid agent tool call history".into());
+                    }
+                    if let Some(items) = previous_items {
+                        if !replayed {
+                            input.extend(items.iter().cloned());
+                            replayed = true;
+                        }
+                    } else {
+                        input.push(json!({
+                            "type": "function_call", "call_id": id, "name": name, "arguments": arguments,
+                        }));
+                    }
+                    pending.push(id);
                 }
-                if let Some(items) = previous_items {
-                    input.extend(items.iter().cloned());
-                } else {
-                    input.push(json!({
-                        "type": "function_call", "call_id": id, "name": name, "arguments": arguments,
-                    }));
-                }
-                pending = Some(id);
             }
             None => {}
             _ => return Err("invalid agent tool call history".into()),
         }
     }
-    if pending.is_some() {
+    if !pending.is_empty() {
         return Err("missing agent tool result".into());
     }
 
@@ -424,8 +431,8 @@ fn response_request(
         "input": input,
         "tools": tools,
         "tool_choice": "auto",
-        "parallel_tool_calls": false,
-        "max_output_tokens": 700,
+        "parallel_tool_calls": true,
+        "max_output_tokens": 4096,
         "store": false,
         "background": false,
     });
@@ -475,7 +482,7 @@ fn assistant_message(response: &Value, tools: &[Value]) -> Result<(Value, Vec<Va
         .as_array()
         .ok_or("invalid OpenAI output")?;
     let mut text = String::new();
-    let mut call = None;
+    let mut calls = Vec::new();
     let mut replay = Vec::new();
     for item in output {
         match item["type"].as_str() {
@@ -503,7 +510,7 @@ fn assistant_message(response: &Value, tools: &[Value]) -> Result<(Value, Vec<Va
                 replay.push(message);
             }
             Some("function_call")
-                if call.is_none()
+                if calls.len() < MAX_CALLS_PER_STEP
                     && (item["status"].is_null() || item["status"] == "completed")
                     && (item["caller"].is_null() || item["caller"]["type"] == "direct")
                     && (item["async"].is_null() || item["async"] == false)
@@ -517,7 +524,7 @@ fn assistant_message(response: &Value, tools: &[Value]) -> Result<(Value, Vec<Va
                     return Err(WrongTool.into());
                 }
                 let arguments = arguments(&item["arguments"])?;
-                call = Some(json!({
+                calls.push(json!({
                     "id": id, "type": "function",
                     "function": {"name": name, "arguments": arguments},
                 }));
@@ -540,16 +547,16 @@ fn assistant_message(response: &Value, tools: &[Value]) -> Result<(Value, Vec<Va
             _ => return Err("unsupported OpenAI output item".into()),
         }
     }
-    if text.encode_utf16().count() > 4000 || (text.trim().is_empty() && call.is_none()) {
+    if text.encode_utf16().count() > 32_000 || (text.trim().is_empty() && calls.is_empty()) {
         return Err("invalid OpenAI assistant message".into());
     }
-    if call.is_none() {
+    if calls.is_empty() {
         replay.clear();
     }
     let message = json!({
         "role": "assistant",
         "content": (!text.is_empty()).then_some(text),
-        "tool_calls": call.into_iter().collect::<Vec<_>>(),
+        "tool_calls": calls,
     });
     Ok((message, replay))
 }
@@ -858,14 +865,15 @@ mod tests {
                 "strict": false,
             }])
         );
-        for field in ["store", "background", "parallel_tool_calls"] {
+        for field in ["store", "background"] {
             assert_eq!(request[field], false);
         }
+        assert_eq!(request["parallel_tool_calls"], true);
         for field in ["previous_response_id", "conversation"] {
             assert!(request.get(field).is_none());
         }
         assert_eq!(request["reasoning"]["effort"], "none");
-        assert_eq!(request["max_output_tokens"], 700);
+        assert_eq!(request["max_output_tokens"], 4096);
         assert_eq!(request["include"], json!(["reasoning.encrypted_content"]));
         let legacy = environment_request("gpt-4.1", &[], &[]).unwrap();
         assert!(legacy.get("reasoning").is_none());
@@ -973,7 +981,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unexpected_response_items_and_parallel_calls() {
+    fn rejects_unexpected_response_items_and_accepts_bounded_parallel_calls() {
         let request = environment_request(DEFAULT_MODEL, &[], &[definition()]).unwrap();
         let tools = request["tools"].as_array().unwrap();
         let valid = json!({
@@ -986,7 +994,19 @@ mod tests {
         let mut second = valid.clone();
         second["call_id"] = json!("call_two");
         let parallel = json!({"status": "completed", "output": [valid, second]});
-        assert!(assistant_message(&parallel, tools).is_err());
+        let (msg, _) = assistant_message(&parallel, tools).unwrap();
+        assert_eq!(msg["tool_calls"].as_array().unwrap().len(), 2);
+        let too_many: Vec<_> = (0..=MAX_CALLS_PER_STEP)
+            .map(|i| {
+                json!({
+                    "type": "function_call",
+                    "call_id": format!("call_{i}"),
+                    "name": "list_courses",
+                    "arguments": "{}",
+                })
+            })
+            .collect();
+        assert!(assistant_message(&json!({"status": "completed", "output": too_many}), tools).is_err());
         let incomplete = json!({"status": "incomplete", "output": [valid]});
         assert!(assistant_message(&incomplete, tools).is_err());
         for (field, invalid) in [

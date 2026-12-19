@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-19 19:50 Asia/Damascus - Conversational AI agent harness, tool contracts, and inline HTML widgets
+
+Replaced the deterministic regex/cue planner (`ashbal_agent_v2`) with a direct conversational OpenAI Responses agent loop (`ashbal_agent_v3`) when inference is configured, retaining built-in lookups only for `ASHBAL_AGENT_PROVIDER=none` and outage fallback. Enabled multi-turn conversation history, parallel read tool calls, self-correcting tool validation, and on-the-fly inline HTML/CSS/SVG widgets via `render_html` (and fenced HTML extraction). Upgraded `find_students` (optional query + enrolled courses per student), `get_student_details` (effective attendance including inferred absences, per-course and overall summaries, newest-first sorting, optional `from`/`to` filters), and `get_course_attendance_view` (optional `date` defaulting to Damascus today). Added a sandboxed iframe host (`GET /api/assistant/widget`, opaque `sandbox="allow-scripts"`, per-request nonced CSP, DOM sanitizer, theme variable sync, auto-height, and expand modal) with `frame-src 'self'` on the parent page. Updated telemetry collector (`ashbal_agent_v3`), sitemap, offline coverage map, and docs. Verified `bun run verify`, quality CLI tests, security scans, desktop/mobile/landscape assistant Playwright checks, and Docker Rust suites; live OpenAI inference and Telegram delivery remain unverified locally.
+
 ## 2026-12-19 Asia/Damascus - Assistant and private chats
 
 Adapted the requested Setlist Coach layout to Ashbal’s site assistant and private messages. Outgoing messages use olive in light mode and gold in dark mode. Replies use raised surfaces, with full width for attendance tables. The shared composer tab shows when the assistant is thinking, a private message is sending or delivery needs a retry. The round send arrow and bubble corners mirror in Arabic. Private message retries retain the original draft and identifier. Server behavior is unchanged.
