@@ -1,6 +1,6 @@
 # Memorization and roster groups
 
-Open a student’s **Student information → Open memorization** to see their saved pages. **Record pages** accepts one page or an inclusive range from the 604-page Madani mushaf. An overlapping range is rejected in full. The student keeps each page after a group transfer, teacher change, or course closure.
+Open a student’s **Student information → Open memorization** to see their saved pages. **Record pages** accepts one page or an inclusive range from the 604-page Madani mushaf. Overlapping ranges add only missing pages and preserve existing credit. The student keeps each page after a group transfer, teacher change, or course closure.
 
 Choose **Without a course** or one of the student’s active enrollments in an open course. The page list lets staff change or clear course credit and remove an incorrectly recorded page. **Courses → Memorization** shows administrators each student’s distinct credited pages, including historical credit from withdrawn enrollments and closed courses. Opening a student from this report preselects the course for new entries when credit is available. This report supplies counts for reward decisions.
 
