@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-20 Asia/Damascus - Download animated Dawn lanterns
+
+The administrator download still drew the old tower and doors. Each poster now uses its own lantern SVG and colors to create a six-second looping GIF with the selected score, arrival-ordered names, message and dates. The browser encodes the poster locally. The page can stay paused throughout.
+
+The first visual check caught a double-sized arc covering names. After correcting the scale, all 12 focused desktop, phone and Android landscape checks passed. The browser decoded the downloads, counted lit lanterns on one and two arches, checked the loop and compared the names and footer across frames. Inspection of synthetic Arabic and English downloads confirmed the dim lanterns flash independently. The repository checks passed with 361 unit tests and 20 integration skips. Physical phone and production checks remain separate.
+
 ## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
 
 The full Docker run caught an extra notebook read on the first trip from Messages to Students. The tap already starts the read, so the subscription now skips its scheduled first check when that read is underway. With the browser clock paused through the tap, all four original attempts repeated the request. Twelve repeats across Chromium, WebKit and Firefox passed with the fix.

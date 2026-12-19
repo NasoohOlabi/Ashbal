@@ -799,6 +799,12 @@ for (const language of ['en', 'ar'] as const) {
         true,
       )
       await capture(page, testInfo, `dawn-milestones-${language}`)
+      const [gif] = await Promise.all([page.waitForEvent('download'), button.click()])
+      expect(gif.suggestedFilename()).toBe('dawn-milestone-10.gif')
+      await testInfo.attach(`lanterns-${language}`, {
+        path: await gif.path(),
+        contentType: 'image/gif',
+      })
       await verifyDawnArches(page, testInfo, language)
     },
   )

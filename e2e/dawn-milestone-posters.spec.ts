@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Download, type Page, type TestInfo } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { disconnect, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 import { verifyDawnArches } from './dawnArchJourney'
@@ -46,6 +47,60 @@ const downloadButtons = (page: Page) => posters(page).getByRole('button', { name
 const poster = (page: Page, days: number) =>
   posters(page).locator(`[data-dawn-milestone="${days}"]`)
 
+async function checkGif(page: Page, download: Download, days: number, info: TestInfo) {
+  expect(download.suggestedFilename()).toBe(`dawn-milestone-${days}.gif`)
+  const gif = await readFile(await download.path())
+  expect(gif.subarray(0, 6).toString()).toBe('GIF89a')
+  await info.attach(`download-${days}`, { body: gif, contentType: 'image/gif' })
+  const result = await page.evaluate(
+    async ({ base64, days }) => {
+      const data = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+      const decoder = new ImageDecoder({ type: 'image/gif', data })
+      await decoder.tracks.ready
+      const track = decoder.tracks.selectedTrack!
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')!
+      async function frame(frameIndex: number) {
+        const { image } = await decoder.decode({ frameIndex })
+        canvas.width = image.displayWidth
+        canvas.height = image.displayHeight
+        ctx.drawImage(image, 0, 0)
+        image.close()
+        return new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer)
+      }
+      const first = await frame(0)
+      // Count distinct bright lanterns inside each arch, excluding the text and name tiles.
+      const arches =
+        days === 17
+          ? [
+              [90, 158],
+              [158, 241],
+            ]
+          : [[90, 238]]
+      const lights = arches.map(([top, bottom]) => {
+        const { width, data } = ctx.getImageData(0, top * 2, canvas.width, (bottom - top) * 2)
+        const bright = new Uint8Array(width)
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] > 220 && data[i + 1] > 210 && data[i + 2] > 155) bright[(i / 4) % width] = 1
+        }
+        return bright.reduce((n, lit, i) => n + Number(lit && !bright[i - 1]), 0)
+      })
+      const later = await frame(Math.floor(track.frameCount / 2))
+      const changes = first.reduce((sum, pixel, i) => sum + Number(pixel !== later[i]), 0)
+      const body = arches.at(-1)![1] * 2 * canvas.width
+      const namesUnchanged = first.subarray(body).every((p, i) => p === later[body + i])
+      const loops = track.repetitionCount === Infinity
+      decoder.close()
+      return { changes, namesUnchanged, loops, lights }
+    },
+    { base64: gif.toString('base64'), days },
+  )
+  expect(result.lights).toEqual(days === 17 ? [9, 8] : [days])
+  expect(result.loops).toBe(true)
+  expect(result.changes).toBeGreaterThan(500)
+  expect(result.namesUnchanged).toBe(true)
+}
+
 test('Dawn honor roll switches periods, remembers a selection and exports the selected totals', async ({
   page,
 }, testInfo) => {
@@ -88,13 +143,14 @@ test('Dawn honor roll switches periods, remembers a selection and exports the se
   expect(requests()).toBe(1)
   await page.reload()
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
+  await section.getByRole('button', { name: 'إيقاف حركة الفوانيس' }).click()
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     poster(page, 17)
       .getByRole('button', { name: /تنزيل.*١٧.*١٧/ })
       .click(),
   ])
-  expect(download.suggestedFilename()).toContain('17')
+  await checkGif(page, download, 17, testInfo)
   await tabs.nth(1).click()
   await expect(scores).toHaveText(['10/10', '9/10', '8/10'])
   await expect(page).not.toHaveURL(/dawnPeriod/)
@@ -102,7 +158,7 @@ test('Dawn honor roll switches periods, remembers a selection and exports the se
   for (const language of ['en', 'ar']) await verifyDawnArches(page, testInfo, language)
 })
 
-test('admin downloads the combined milestone PNGs and sign out keeps the names visible', async ({
+test('admin downloads animated milestone GIFs and sign out keeps the names visible', async ({
   page,
 }, testInfo) => {
   await mockSyntheticNotebook(page)
@@ -123,13 +179,7 @@ test('admin downloads the combined milestone PNGs and sign out keeps the names v
       page.waitForEvent('download'),
       card.getByRole('button', { name: `Download ${days} of 10 mornings` }).click(),
     ])
-    expect(download.suggestedFilename()).toBe(`dawn-milestone-${days}.png`)
-    const stream = await download.createReadStream()
-    const chunks: Buffer[] = []
-    for await (const chunk of stream) chunks.push(Buffer.from(chunk))
-    const png = Buffer.concat(chunks)
-    expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-    await testInfo.attach(`download-${days}`, { body: png, contentType: 'image/png' })
+    await checkGif(page, download, days, testInfo)
   }
   await page.evaluate(async () => {
     await fetch('/api/auth/sign-out', { method: 'POST' })
