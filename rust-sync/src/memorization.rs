@@ -474,10 +474,13 @@ pub(crate) async fn write(
         let en = optional_uuid(v, "enrollmentId")?;
         enrollment(tx, student, en).await?;
         let existing = tx.query(EFFECTIVE, &[&student]).await?;
-        if existing
+        let recorded: std::collections::HashSet<_> = existing
             .iter()
-            .any(|r| !r.get::<_, bool>(4) && (from..=to).contains(&i64::from(r.get::<_, i32>(1))))
-        {
+            .filter(|r| !r.get::<_, bool>(4))
+            .map(|r| i64::from(r.get::<_, i32>(1)))
+            .collect();
+        let missing: Vec<_> = (from..=to).filter(|page| !recorded.contains(page)).collect();
+        if missing.is_empty() {
             return Err(Error::Conflict);
         }
         let receipt = json!({"kind":"memorization_receipt","request":v});
@@ -487,8 +490,8 @@ pub(crate) async fn write(
             "INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
              SELECT gen_random_uuid(),$1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),
                     jsonb_build_object('kind','memorization','page',page,'memorizedOn',$5::text)
-             FROM generate_series($6::bigint,$7::bigint) AS pages(page)",
-            &[&instructor, &student, &en, &actor, &day, &from, &to],
+             FROM unnest($6::bigint[]) AS pages(page)",
+            &[&instructor, &student, &en, &actor, &day, &missing],
         )
         .await?;
     } else {
