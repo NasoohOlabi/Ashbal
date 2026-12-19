@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { accountFetch } from './accountRequest'
+import { localGrant } from './offlineAccess'
 import { readPointsCache, writePointsCache } from './pointsCache'
 
 import verseCounts from '../shared/verseCounts.json'
@@ -72,9 +73,94 @@ function queueLock<T>(userId: string, action: () => T) {
 
 export function enqueuePointWrite(userId: string, request: PointWrite) {
   const parsed = pointWriteSchema.parse(request)
+  const generation = localGrant(userId)?.generation
   return queueLock(userId, () => {
+    if (generation !== localGrant(userId)?.generation) throw new Error('Changed account')
     const queue = readPointsQueue(userId)
+    if (queue.some((entry) => entry.request.body.id === parsed.body.id)) return
     writeQueue(userId, [...queue, { request: parsed, rejected: false }])
+  })
+}
+
+const deliveryLock = (userId: string) => `ashbal-points-delivery:${userId}`
+
+async function postPoints(userId: string, request: PointWrite, signal?: AbortSignal) {
+  const response = await accountFetch(
+    request.path,
+    userId,
+    request.body,
+    undefined,
+    undefined,
+    signal,
+  )
+  if (response.ok) receiptSchema.parse(await response.json())
+  return response
+}
+
+async function settlePointWrite(userId: string, id: string, response: Response, inForm = false) {
+  const denied = [401, 403].includes(response.status)
+  if (denied && !inForm) return 'access'
+  if (!response.ok && !denied && ![400, 404, 409, 422].includes(response.status)) return 'uncertain'
+  // Re-read under the short storage lock so another tab's writes survive.
+  await queueLock(userId, () => {
+    const current = readPointsQueue(userId)
+    if (!current.some((entry) => entry.request.body.id === id)) return
+    const updated =
+      response.ok || inForm
+        ? current.filter((entry) => entry.request.body.id !== id)
+        : current.map((entry) =>
+            entry.request.body.id === id ? { ...entry, rejected: true } : entry,
+          )
+    writeQueue(userId, updated)
+  })
+}
+
+// Persist before sending so even closing a stalled tab preserves the operation.
+// Briefly keep the form open for immediate validation errors. The delivery
+// lock lets a late receipt settle before another tab can replay the entry.
+export async function sendOrQueuePointWrite(
+  userId: string,
+  item: PointWrite,
+  onQueued: () => void,
+) {
+  const post = () => postPoints(userId, item)
+  const generation = localGrant(userId)?.generation
+  if (!navigator.locks || !generation) return post()
+  return navigator.locks.request(deliveryLock(userId), { ifAvailable: true }, async (lock) => {
+    if (generation !== localGrant(userId)?.generation) throw new Error('Changed account')
+    try {
+      await enqueuePointWrite(userId, item)
+    } catch (error) {
+      if (!lock || generation !== localGrant(userId)?.generation) throw error
+      // Storage is unavailable. The form still holds a session retry record.
+      return post()
+    }
+    if (!lock) {
+      onQueued()
+      return
+    }
+    let inForm = true
+    const savedOnDevice = () => {
+      if (!inForm || generation !== localGrant(userId)?.generation) return
+      inForm = false
+      onQueued()
+    }
+    const timer = setTimeout(savedOnDevice, 350)
+    let response: Response
+    try {
+      response = await post()
+    } catch (error) {
+      // Fetch can report a lost connection before the browser goes offline.
+      // The queue already owns this write, even if the server saw the POST.
+      if (!(error instanceof TypeError)) throw error
+      savedOnDevice()
+      return
+    } finally {
+      clearTimeout(timer)
+    }
+    if (generation === localGrant(userId)?.generation)
+      await settlePointWrite(userId, item.body.id, response, inForm)
+    return response
   })
 }
 
@@ -84,7 +170,7 @@ export async function replayPointWrites(
   signal: AbortSignal,
   onSaved: () => void,
 ): Promise<'uncertain' | 'access' | undefined> {
-  return navigator.locks.request(`ashbal-points-delivery:${userId}`, { signal }, async () => {
+  return navigator.locks.request(deliveryLock(userId), { signal }, async () => {
     const queue = readPointsQueue(userId)
     for (const { request, rejected } of queue) {
       if (signal.aborted) return
@@ -93,31 +179,12 @@ export async function replayPointWrites(
       if (!readPointsQueue(userId).some((entry) => entry.request.body.id === id)) return
       let response: Response
       try {
-        response = await accountFetch(
-          request.path,
-          userId,
-          request.body,
-          undefined,
-          undefined,
-          signal,
-        )
-        if (response.ok) receiptSchema.parse(await response.json())
+        response = await postPoints(userId, request, signal)
       } catch {
         return 'uncertain'
       }
-      if ([401, 403].includes(response.status)) return 'access'
-      if (!response.ok && ![400, 404, 409, 422].includes(response.status)) return 'uncertain'
-      // Re-read under the short storage lock so an offline save in another tab survives.
-      await queueLock(userId, () => {
-        const current = readPointsQueue(userId)
-        if (!current.some((entry) => entry.request.body.id === id)) return
-        const updated = response.ok
-          ? current.filter((entry) => entry.request.body.id !== id)
-          : current.map((entry) =>
-              entry.request.body.id === id ? { ...entry, rejected: true } : entry,
-            )
-        writeQueue(userId, updated)
-      })
+      const result = await settlePointWrite(userId, id, response)
+      if (result) return result
       if (response.ok) onSaved()
     }
   })

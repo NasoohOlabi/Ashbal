@@ -16,6 +16,16 @@ import {
 } from '../shared/offlineAttendance'
 import { localGrant } from './offlineAccess'
 import { applyStudentProfile } from './offlineNotebookData'
+import { notebookScopeSchema, type NotebookFocus, type NotebookView } from './notebookDelta'
+import {
+  recordViewEvent,
+  rememberView,
+  savedView,
+  savedViewsSchema,
+  scopeKey,
+  selectView,
+  type SavedViews,
+} from './offlineNotebookViews'
 
 export function snapshotKey(userId: string) {
   const grant = localGrant(userId)
@@ -129,6 +139,86 @@ export async function listPendingAttendance(userId: string): Promise<PendingAtte
     request.onsuccess = () => done(z.array(pendingSchema).parse(request.result ?? []))
   })
 }
+
+// Use a distinct IndexedDB key so an older client cannot open a partial
+// response as if it were the complete offline notebook.
+const viewsKey = (key: string) => ['views', key]
+const pageKey = (key: string, scope: NotebookFocus) => [...viewsKey(key), scopeKey(scope)]
+
+export async function getSavedViews(
+  userId: string,
+  key: string,
+  scope?: NotebookFocus,
+  preference?: string,
+) {
+  const grant = localGrant(userId)
+  if (!grant || grant.account.role === 'student' || snapshotKey(userId) !== key) return null
+  type Selection = SavedViews & { view?: NotebookView }
+  return transaction<Selection | null>('snapshots', 'readonly', (store, done) => {
+    const request = store.get(viewsKey(key))
+    request.onsuccess = () => {
+      const saved = savedViewsSchema.safeParse(request.result).data
+      const teacher = saved?.catalog.teacher
+      if (
+        !saved ||
+        !teacher?.canRead ||
+        teacher.id !== grant.account.id ||
+        teacher.role !== grant.account.role ||
+        teacher.canWrite !== grant.account.canWrite ||
+        teacher.expiresAt !== grant.account.expiresAt ||
+        snapshotKey(userId) !== key
+      )
+        return done(null)
+      const selected = scope && selectView(saved, scope, preference)
+      if (!selected) return done(saved)
+      if (selected.scope.kind === 'catalog')
+        return done({ ...saved, view: savedView(saved, selected) })
+      const page = store.get(pageKey(key, selected.scope))
+      page.onsuccess = () => {
+        if (snapshotKey(userId) !== key) return done(null)
+        done({ ...saved, view: savedView(saved, selected, page.result) })
+      }
+    }
+  })
+}
+
+export async function cacheNotebookView(key: string, scope: NotebookFocus, view: NotebookView) {
+  // Validate URL-derived scope before entering an IndexedDB callback.
+  notebookScopeSchema.parse(scope)
+  if (scope.kind !== view.focus?.kind) throw new Error('Unmatched notebook view')
+  return transaction<void>('snapshots', 'readwrite', (store, done) => {
+    const request = store.get(viewsKey(key))
+    if (scope.kind !== 'catalog')
+      store.put({ scope, focus: view.focus, events: view.events }, pageKey(key, scope))
+    request.onsuccess = () => {
+      const previous = savedViewsSchema.safeParse(request.result).data ?? null
+      const saved = rememberView(previous, scope, view)
+      if (previous) {
+        const kept = new Set(saved.slices.map((entry) => scopeKey(entry.scope)))
+        for (const entry of previous.slices)
+          if (!kept.has(scopeKey(entry.scope))) store.delete(pageKey(key, entry.scope))
+      }
+      store.put(saved, viewsKey(key))
+      done()
+    }
+  })
+}
+
+function updateSavedViews(store: IDBObjectStore, key: string, update: (saved: SavedViews) => void) {
+  const request = store.get(viewsKey(key))
+  request.onsuccess = () => {
+    const saved = savedViewsSchema.safeParse(request.result).data
+    if (!saved) return
+    update(saved)
+    store.put(saved, viewsKey(key))
+  }
+}
+
+function updateViewProfile(saved: SavedViews, studentId: string, patch: Partial<EditableProfile>) {
+  saved.catalog.students = saved.catalog.students.map((student) =>
+    student.studentId === studentId ? applyStudentProfile(student, patch) : student,
+  )
+}
 export function attendanceKey(item: PendingAttendance) {
   const payload = item.event.payload
   return JSON.stringify([payload.studentId, payload.enrollmentId, payload.date])
@@ -149,6 +239,10 @@ export async function recordAttendanceOutcome(
         const item = queue.find((entry) => entry.event.id === outcome.id)
         if (!item) return
         if (outcome.kind === 'saved' || outcome.kind === 'unchanged') {
+          if (outcome.current?.eventId === item.event.id)
+            updateSavedViews(tx.objectStore('snapshots'), cacheKey, (saved) =>
+              recordViewEvent(saved, item.event),
+            )
           const snapshotRequest = tx.objectStore('snapshots').get(cacheKey)
           snapshotRequest.onsuccess = () => {
             if (snapshotRequest.result === undefined) return
@@ -399,14 +493,26 @@ const offlineSnapshotSchema = z.object({
 })
 export type OfflineSnapshot = z.infer<typeof offlineSnapshotSchema>
 
-export async function getOfflineSnapshot(
-  userId: string,
-  key = snapshotKey(userId),
-): Promise<OfflineSnapshot | null> {
-  return transaction('snapshots', 'readonly', (store, done) => {
+function readSnapshot<T>(key: string, schema: z.ZodType<T>) {
+  return transaction<T | null>('snapshots', 'readonly', (store, done) => {
     const request = store.get(key)
-    request.onsuccess = () => done(offlineSnapshotSchema.safeParse(request.result).data ?? null)
+    request.onsuccess = () => done(schema.safeParse(request.result).data ?? null)
   })
+}
+
+export function getOfflineSnapshot(userId: string, key = snapshotKey(userId)) {
+  return readSnapshot(key, offlineSnapshotSchema)
+}
+
+// Modern snapshots include a complete notebook alongside its derived roster
+// and attendance. Validate only the representation the workspace will render.
+const storedNotebookSchema = z.union([
+  z.object({ notebook: neonSnapshotSchema }),
+  offlineSnapshotSchema,
+])
+export type StoredNotebook = z.infer<typeof storedNotebookSchema>
+export function getStoredNotebook(key: string) {
+  return readSnapshot(key, storedNotebookSchema)
 }
 
 export const rosterCachedEvent = 'ashbal-roster-cached'
@@ -457,6 +563,8 @@ export async function cacheOfflineRoster(
       const tx = db.transaction(['snapshots', 'rosters'], 'readwrite')
       const snapshots = tx.objectStore('snapshots')
       snapshots.put(snapshot, key)
+      // Remove this grant's index and every page with the same key prefix.
+      snapshots.delete(IDBKeyRange.bound(viewsKey(key), [...viewsKey(key), []]))
       if (key !== userId) snapshots.delete(userId)
       const cursorRequest = tx.objectStore('rosters').openCursor()
       cursorRequest.onsuccess = () => {
@@ -565,6 +673,13 @@ export async function recordStudentOutcome(
           userId,
         )
         if (outcome.kind !== 'saved') return
+        updateSavedViews(tx.objectStore('snapshots'), cacheKey, (saved) => {
+          const operation = item.operation
+          if (operation.kind === 'note') recordViewEvent(saved, operation.event)
+          else if (operation.kind === 'contact')
+            updateViewProfile(saved, operation.studentId, { whatsapp: outcome.currentWhatsapp })
+          else if (outcome.profile) updateViewProfile(saved, operation.studentId, outcome.profile)
+        })
         const snapshotRequest = tx.objectStore('snapshots').get(cacheKey)
         snapshotRequest.onsuccess = () => {
           if (snapshotRequest.result === undefined) return
@@ -627,6 +742,9 @@ export async function resolveStudentConflict(
           const studentId = item.operation.studentId
           const saveCurrent = (patch: Partial<EditableProfile>) => {
             const snapshots = tx.objectStore('snapshots')
+            updateSavedViews(snapshots, cacheKey, (saved) =>
+              updateViewProfile(saved, studentId, patch),
+            )
             const request = snapshots.get(cacheKey)
             request.onsuccess = () => {
               if (request.result === undefined) return

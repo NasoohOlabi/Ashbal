@@ -124,53 +124,56 @@ test(
   },
 )
 
-test('Session sorts by course Present count when recent marks are loaded separately', async ({
-  page,
-}, testInfo) => {
-  const label = await useSearchLanguage(page, testInfo.project.name === 'mobile')
-  const names = [
-    label('Amal Said', 'أمل سعيد'),
-    label('Basma Said', 'بسمة سعيد'),
-    label('Dina Said', 'دينا سعيد'),
-    label('Hana Said', 'هناء سعيد'),
-  ]
-  const courses = [{ id: courseId, name: 'Synthetic course', open: true }]
-  const { students, enrollments, events, teacher } = await mockSyntheticNotebook(page, {
-    names,
-    courses,
-  })
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
-  })
-  await page.route('**/api/notebook?focusView=session&**', (route) =>
-    route.fulfill({
-      json: {
-        students,
-        enrollments,
-        events,
-        teacher,
-        courses,
-        focus: {
-          kind: 'session',
-          recordedEnrollmentIds: enrollments.slice(0, 3).map(({ id }) => id),
-          presentCountsByStudentId: {
-            [students[0].studentId]: 2,
-            [students[1].studentId]: 2,
-            [students[2].studentId]: 10,
+test(
+  'Session sorts by course Present count when recent marks are loaded separately',
+  { tag: '@offline' },
+  async ({ page }, testInfo) => {
+    const label = await useSearchLanguage(page, testInfo.project.name === 'mobile')
+    const names = [
+      label('Amal Said', 'أمل سعيد'),
+      label('Basma Said', 'بسمة سعيد'),
+      label('Dina Said', 'دينا سعيد'),
+      label('Hana Said', 'هناء سعيد'),
+    ]
+    const courses = [{ id: courseId, name: 'Synthetic course', open: true }]
+    const { students, enrollments, events, teacher } = await mockSyntheticNotebook(page, {
+      names,
+      courses,
+    })
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
+    })
+    await page.route('**/api/notebook?focusView=session&**', (route) =>
+      route.fulfill({
+        json: {
+          students,
+          enrollments,
+          events,
+          teacher,
+          courses,
+          focus: {
+            kind: 'session',
+            recordedEnrollmentIds: enrollments.slice(0, 3).map(({ id }) => id),
+            presentCountsByStudentId: {
+              [students[0].studentId]: 2,
+              [students[1].studentId]: 2,
+              [students[2].studentId]: 10,
+            },
           },
         },
-      },
-    }),
-  )
-  await page.goto(attendanceUrl)
-  const rows = studentRows(page, label('Attendance list', 'قائمة الحضور'))
-  await expect(rows.locator('.student-name-link')).toHaveText([
-    names[2],
-    names[0],
-    names[1],
-    names[3],
-  ])
-})
+      }),
+    )
+    await page.goto(attendanceUrl)
+    const rows = studentRows(page, label('Attendance list', 'قائمة الحضور'))
+    const order = [names[2], names[0], names[1], names[3]]
+    await expect(rows.locator('.student-name-link')).toHaveText(order)
+    if (await offlineCheckpoint(page, 'signed-in')) {
+      await page.reload()
+      await expect(page.getByText(label('Offline', 'غير متصل'), { exact: true })).toBeVisible()
+      await expect(rows.locator('.student-name-link')).toHaveText(order)
+    }
+  },
+)
 
 test(
   'opening the fourth attendance search result promotes it for the same query after returning and reloading',

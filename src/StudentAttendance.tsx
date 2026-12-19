@@ -22,7 +22,7 @@ export function StudentAttendance({
   signOut: () => void
   profile: Profile
 }) {
-  const { language, t, errorMessage } = useLanguage()
+  const { language, t } = useLanguage()
   const ar = language === 'ar'
   const query = useQueryState()
   const { data, error, loading, refresh } = useRoleReplica(
@@ -114,10 +114,18 @@ export function StudentAttendance({
         {loading && !data && !cached?.offline && (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
         )}
-        {cached?.offline && !data && (
-          <p>{ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}</p>
+        {(cached?.offline || error) && !data && (
+          <p role="status">
+            {ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}
+          </p>
         )}
-        {error && <p role="alert">{errorMessage(error)}</p>}
+        {error && data && !cached?.offline && (
+          <p role="status">
+            {ar
+              ? 'نعرض سجل الحضور المحفوظ على هذا الجهاز.'
+              : 'Showing attendance saved on this device.'}
+          </p>
+        )}
         {data && (
           <section className="panel">
             {!attendance.some((item) => item.date === attendanceToday()) && (

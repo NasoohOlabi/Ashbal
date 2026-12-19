@@ -5,7 +5,12 @@ import {
   type NeonTeacher,
 } from '../shared/neon'
 import type { EditableProfile } from '../shared/offlineStudent'
-import type { OfflineSnapshot, PendingAttendance, PendingStudent } from './offlineAttendanceStore'
+import type {
+  OfflineSnapshot,
+  PendingAttendance,
+  PendingStudent,
+  StoredNotebook,
+} from './offlineAttendanceStore'
 
 export function applyStudentProfile(student: NeonRosterStudent, patch: Partial<EditableProfile>) {
   const updated = { ...student, ...patch }
@@ -15,12 +20,15 @@ export function applyStudentProfile(student: NeonRosterStudent, patch: Partial<E
 }
 
 export function offlineNotebook(
-  snapshot: OfflineSnapshot,
+  snapshot: StoredNotebook,
   teacher: NeonTeacher,
   attendance: PendingAttendance[],
   students: PendingStudent[],
 ) {
-  const confirmed = snapshot.notebook ?? legacyNotebook(snapshot, teacher)
+  const confirmed =
+    'students' in snapshot
+      ? (snapshot.notebook ?? legacyNotebook(snapshot, teacher))
+      : snapshot.notebook
   return overlayNotebook(confirmed, attendance, students)
 }
 

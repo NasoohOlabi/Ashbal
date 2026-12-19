@@ -91,7 +91,7 @@ The default phone is Chromium with iPhone 13 viewport and touch emulation. Use `
 
 Every entry in [the executable catalogue](offline-scenarios.mjs) has three cases. Each case warms the browser through the real sign-in and service worker. Fresh browser contexts share only fixture sessions, and sign-out gets a separate session.
 
-Offline protocol 2 checks that a prepared homepage stays readable during an outage and a fresh navigation needs a connection.
+Offline protocol 4 retries sign-in on the same form with the same account. The test respects the server's ten-second sign-in window after the independent sign-out cases, outside measured actions. Protocol 3 added checks for the visible course link, an enabled Excel export before disconnect and the PNG signature for both single-page and paginated charts. The prepared homepage and fresh navigation checks from protocol 2 remain. Compare results within a protocol and fixture size.
 
 | Case        | What the browser must show                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

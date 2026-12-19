@@ -7,12 +7,12 @@ import { studentDisplayName } from './studentSearch'
 import { X } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import { useState } from 'react'
-import { attendanceScopeKey, statuses, type projectEvents, type Status } from '../shared/ledger'
+import { statuses, type projectEvents, type Status } from '../shared/ledger'
 import { AttendanceChartExport } from './AttendanceChartExport'
 import { SummaryInsights } from './SummaryInsights'
 import { SummaryKpiStrip } from './SummaryKpiStrip'
 import { attendanceHistogram } from '../shared/attendanceHistogram'
-import type { NotebookSummary } from './notebookSummary'
+import { summaryAttendance, type NotebookSummary } from './notebookSummary'
 import type { Course, Enrollment, NeonRosterStudent } from '../shared/neon'
 
 export function Summary({
@@ -43,22 +43,9 @@ export function Summary({
   const totals = new Map(
     students.map((student) => [student.studentId, { present: 0, absent: 0, excused: 0, notes: 0 }]),
   )
-  const attendance = new Map(
-    summary?.attendance.map((record) => [attendanceScopeKey(record.value), record]),
-  )
-  for (const [key, { value, event }] of projected.attendanceVersions) {
-    if (value) {
-      const receivedTime = Date.parse(event.receivedAt)
-      attendance.set(key, {
-        value,
-        receivedAtMinute: Number.isFinite(receivedTime)
-          ? Math.floor(receivedTime / 60_000)
-          : undefined,
-      })
-    } else attendance.delete(key)
-  }
-  const records = effectiveAttendance([...attendance.values()], enrollments, students).filter(
-    ({ value }) => totals.has(value.studentId),
+  const attendance = summaryAttendance(summary, projected.attendanceVersions)
+  const records = effectiveAttendance(attendance, enrollments, students).filter(({ value }) =>
+    totals.has(value.studentId),
   )
   for (const { value } of records) {
     const counts = totals.get(value.studentId)

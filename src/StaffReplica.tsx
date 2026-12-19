@@ -29,13 +29,14 @@ export function StaffReplicaProvider({
   const [started, setStarted] = useState(notebookView)
   // Every notebook response includes the course catalog. Keep the current
   // attendance or roster scope while visiting sections that only need courses.
-  const [lastFocus, setLastFocus] = useState(focus)
-  const requested = !notebookView || (catalogOnly && started) ? lastFocus : focus
+  const query = useQueryState()
+  const current = { focus, implicitCourse: query.view === 'notebook' && query.courseParam === null }
+  const [lastFocus, setLastFocus] = useState(current)
+  const requested = !notebookView || (catalogOnly && started) ? lastFocus : current
   if (JSON.stringify(lastFocus) !== JSON.stringify(requested)) setLastFocus(requested)
   const ledger = useLedger(neon, cached?.offline ?? false, started || notebookView, requested)
   // Keep the roster index through inbox visits. Individual portraits still
   // require a visible row and an authorized request.
-  const query = useQueryState()
   const [showPhotos, setShowPhotos] = useState(false)
   const [photoRevision, setPhotoRevision] = useState(0)
   const roster = query.view === 'notebook' && query.tab === 'roster'
@@ -92,7 +93,12 @@ export function StaffReplicaProvider({
   }, [cached, ledger.loaded, ledger.offline])
   return (
     <StaffLedgerContext.Provider
-      value={{ ...ledger, photoIds, refreshPhotos: () => setPhotoRevision((value) => value + 1) }}
+      value={{
+        ...ledger,
+        loaded: catalogOnly ? ledger.catalogReady : ledger.loaded,
+        photoIds,
+        refreshPhotos: () => setPhotoRevision((value) => value + 1),
+      }}
     >
       {children}
     </StaffLedgerContext.Provider>

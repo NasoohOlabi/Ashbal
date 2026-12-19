@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium, devices, expect } from '@playwright/test'
 import { startMeter } from './meter.mjs'
@@ -152,7 +153,6 @@ async function run({ scenario, mode, index }) {
   const data = {
     index,
     value: `Offline ${label} ${index}`,
-    signIn,
     open,
     fixturePassword: password,
   }
@@ -325,7 +325,17 @@ async function run({ scenario, mode, index }) {
 
 try {
   browser = await chromium.launch()
+  let previous
   for (const testCase of selected) {
+    // The sign-out cases create three independent sessions. Respect the
+    // production server's ten-second sign-in window between fixture groups.
+    if (
+      previous &&
+      previous !== testCase.scenario &&
+      (previous.freshSession || testCase.scenario.freshSession)
+    )
+      await delay(10_000)
+    previous = testCase.scenario
     try {
       await run(testCase)
     } catch (error) {
@@ -345,7 +355,7 @@ try {
     output + label + '-offline.json',
     JSON.stringify(
       {
-        protocol: 'ashbal-offline-v2',
+        protocol: 'ashbal-offline-v4',
         label,
         device,
         fixture,

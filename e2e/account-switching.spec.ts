@@ -123,6 +123,10 @@ test('account chooser preserves the current session on failed login and cancel',
   await expect(panel.getByRole('button', { name: /Current account/ })).toHaveCSS('opacity', '1')
   await back.press('Enter')
   await expect(changeAccount).toBeFocused()
+  // WebKit can blur a focused button without a new focus target on mouse-down.
+  await changeAccount.evaluate((button) => {
+    button.addEventListener('mousedown', () => button.blur(), { once: true })
+  })
   await changeAccount.click()
   await expect(page.locator('.account-choices')).not.toContainText('secret-session-token')
   await page.getByRole('button', { name: 'Sign in to another account' }).click()

@@ -43,6 +43,22 @@ test(
     await page.goto(tally(courseId))
     const total = page.getByRole('cell', { name: '395', exact: true })
     await expect(total).toBeVisible()
+    const hold = Promise.withResolvers<void>()
+    const path = `**/api/admin/courses/points?courseId=${courseId}`
+    await page.route(path, async (route) => {
+      await hold.promise
+      await route.fulfill({ status: 503 })
+    })
+    try {
+      const request = page.waitForRequest(path)
+      await page.reload()
+      await request
+      await expect(total).toBeVisible()
+    } finally {
+      hold.resolve()
+    }
+    await expect(page.getByRole('alert')).toContainText('Could not load points')
+    await expect(total).toBeVisible()
     await disconnect(page)
     await page.reload()
     await expect(total).toBeVisible()

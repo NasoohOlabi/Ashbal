@@ -5,6 +5,8 @@ import { mkdir } from 'node:fs/promises'
 import { makeEvent, type LedgerEvent } from '../shared/ledger'
 import { offlineAttendanceSyncSchema } from '../shared/offlineAttendance'
 import { acceptSyntheticSync } from './syntheticSync'
+import { mockSyntheticNotebook } from './syntheticNotebook'
+import { prepareOfflineShell } from './offlineCheckpoint'
 
 test.use({ trace: 'off' })
 
@@ -105,12 +107,74 @@ test('Arabic authentication keeps mobile input semantics and localized feedback'
   await clickAccountAction(page, 'English')
   await expect(page.getByLabel('Phone number', { exact: true })).toHaveValue('0912345678')
   await expect(page.getByRole('alert')).toContainText('Invalid phone number or password')
+  const held = Promise.withResolvers<void>()
+  await page.route('**/api/auth/sign-in/phone', async (route) => {
+    await held.promise
+    await route.fulfill({ status: 503 })
+  })
+  try {
+    await page.getByLabel('Password', { exact: true }).press('Enter')
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Waiting for a connection' }),
+    ).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0)
+  } finally {
+    held.resolve()
+  }
+  await expect(page.getByRole('alert')).toContainText('authentication service is unavailable')
+  await expect(page.getByLabel('Phone number', { exact: true })).toHaveValue('0912345678')
   await expect(page.getByText('Syrian numbers can start with 09 or +9639.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Create account', exact: true })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )
 })
+
+test(
+  'a disconnected sign-in retains the form for an explicit retry',
+  { tag: '@offline' },
+  async ({ page, context }) => {
+    await mockSyntheticNotebook(page, { role: 'teacher' })
+    let signedIn = false
+    let canCheck = true
+    let attempts = 0
+    await page.route('**/api/auth/get-session*', (route) => {
+      if (!canCheck) return route.fulfill({ status: 503, json: { message: 'Unavailable' } })
+      return signedIn ? route.fallback() : route.fulfill({ json: null })
+    })
+    await page.route('**/api/auth/sign-in/phone', (route) => {
+      if (++attempts === 1) return route.abort('internetdisconnected')
+      signedIn = true
+      return route.fulfill({ json: { success: true } })
+    })
+    await page.goto('/?page=app')
+    await prepareOfflineShell(page)
+    const phone = page.getByLabel('Phone number', { exact: true })
+    const password = page.getByLabel('Password', { exact: true })
+    const submit = page.getByRole('button', { name: 'Sign in', exact: true })
+    await phone.fill('+12025551002')
+    await password.fill('synthetic-password')
+    await context.setOffline(true)
+    await submit.click()
+    await expect(page.getByRole('alert')).toContainText('authentication service is unavailable')
+    await expect(phone).toHaveValue('+12025551002')
+    canCheck = false
+    await context.setOffline(false)
+    await expect(page.getByRole('alert')).toContainText('Could not check your session')
+    await expect(submit).toBeDisabled()
+    await expect(password).toHaveValue('synthetic-password')
+    canCheck = true
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(submit).toBeEnabled()
+    await expect(phone).toHaveValue('+12025551002')
+    await expect(password).toHaveValue('synthetic-password')
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0)
+    expect(attempts).toBe(1)
+    await submit.click()
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    expect(attempts).toBe(2)
+  },
+)
 
 test('sign in, reload and switch teacher without mixing notebook data', async ({
   context,
@@ -525,7 +589,9 @@ test('account retry ignores stale denial and notebook waits for its snapshot', a
   await page.goto(`${origin}/?page=app&tab=attendance&course=${courseId}`)
   await expect(page.getByText('Checking your access\u2026')).toBeVisible()
   await expect(page.getByRole('button', { name: /Sign out|Explore|Grow/ })).toHaveCount(0)
-  await expect(page.getByRole('alert')).toContainText('request failed', { timeout: 20000 })
+  await expect(page.getByRole('alert')).toContainText('verify your account on this device', {
+    timeout: 20000,
+  })
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByText('Loading records\u2026')).toBeVisible()
   releaseAccount()

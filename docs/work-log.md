@@ -1,5 +1,19 @@
 # Work log
 
+## 2026-12-19 Asia/Damascus - Keep the workspace usable during an outage
+
+Reproduced the installed Arabic app's full-page retry prompt with a failed first notebook response. Kept navigation available and restored saved records before the network responds. Large notebooks retain the last four views of each kind per access grant. A missing view offers saved sessions and pending work without showing invented attendance totals. Protected actions still check current access. Points now keeps pending entries through a stalled save and tab close.
+
+The first broad browser run exposed two regressions in handling late replies after disconnect and account switching. Limited cancellation to superseded page requests and passed all 22 rechecks across desktop, portrait and landscape. The large synthetic notebook also exposed a redundant local read on network failure. Added a regression test for sharing that read.
+
+WebKit exposed a tap that closed the profile menu before switching accounts after keyboard navigation. The menu now handles outside taps separately from loss of focus. All 28 extra WebKit and Firefox cases passed with the worker disabled. The new installed-app check passed 15 times with the worker enabled across five browser and viewport combinations. It closes the tab twice while the server drops connections and verifies one attendance upload and one stored event after reconnect.
+
+The large production-image fixture exposed a lost summary when the user navigated immediately after opening the 112,391-mark register. Split the saved pages into individual IndexedDB entries and committed each focused page before displaying it. Repeated the test with Data Saver, a failed first read and real socket drops on desktop and emulated phones. Six teacher, administrator and student runs passed across Chromium, Firefox and WebKit. Each staff run confirmed one upload in an independent browser.
+
+Added recovery for interrupted homepage and station downloads, kept an edited sign-in form mounted during session checks, and tested a connection reset during Points delivery. The offline benchmark now checks real course links, PNG file contents, tally readiness and retrying the original sign-in. Its first complete v4 run after the sign-in fix passed 90 of 147 checks. The remaining 57 checks attempt 20 server-dependent workflows, including administration, corrections, separate memorization pages, workbook generation and account updates. These remain gaps in offline operation.
+
+After integrating the chat update, all 114 focused cases, 44 WebKit and Firefox comparisons, 15 installed-app repeats and six production-image outage runs passed. `bun run verify:release` passed with 358 unit tests, 780 regular and 267 offline browser checks, 349 audited scenarios and clean security checks. The default local runs skipped 20 unit and 15 browser cases for separate integration environments or other viewports. Browser runs used synthetic data and emulated phones. Physical installation, cameras and live provider sign-in were outside these checks.
+
 ## 2026-12-19 Asia/Damascus - Assistant and private chats
 
 Adapted the requested Setlist Coach layout to Ashbal’s site assistant and private messages. Outgoing messages use olive in light mode and gold in dark mode. Replies use raised surfaces, with full width for attendance tables. The shared composer tab shows when the assistant is thinking, a private message is sending or delivery needs a retry. The round send arrow and bubble corners mirror in Arabic. Private message retries retain the original draft and identifier. Server behavior is unchanged.

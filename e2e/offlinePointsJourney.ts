@@ -106,6 +106,9 @@ export async function verifyOfflinePoints(page: Page, info: TestInfo, language: 
   const more = button(t('Load more', 'تحميل المزيد'))
   const save = button(t('Save', 'حفظ'))
   const pointStatusLabel = t('Pending point entries:', 'إدخالات النقاط المعلّقة:')
+  const pending = page.getByRole('list', {
+    name: t('Pending point entries', 'إدخالات النقاط المعلّقة'),
+  })
   const queued = (count: number) =>
     page.getByRole('status').filter({
       hasText: `${pointStatusLabel} ${new Intl.NumberFormat(language).format(count)}`,
@@ -175,16 +178,29 @@ export async function verifyOfflinePoints(page: Page, info: TestInfo, language: 
     await checkLayout(entry.kind)
     await activate(save)
     await expect(queued(index + 1)).toBeVisible()
+    if (info.project.name === 'mobile-landscape') {
+      const notice = page.locator('[data-workspace-toast][data-kind="success"]:visible')
+      await expect(notice).toHaveText(t('Saved on this device.', 'تم الحفظ على هذا الجهاز.'))
+      await activate(notice.getByTitle(t('Close notification', 'إغلاق الإشعار')))
+      await expect(notice).toHaveCount(0)
+    }
     await activate(back)
+    await expect(pending).toContainText(entry.saved)
+    await expect(pending.getByRole('listitem')).toHaveCount(1)
+    await pending.scrollIntoViewIfNeeded()
+    await expect(pending).toBeInViewport({ ratio: 0.99 })
+    await checkLayout(`pending-${entry.kind}`)
   }
   expect(writes).toHaveLength(0)
   await page.reload()
   await expect(queued(3)).toBeVisible()
+  await expect(pending).toContainText(kinds[2].saved)
   await expect(text(kinds[2].cached)).toBeVisible()
   const pointsUrl = page.url()
   await reconnect(page)
   await expect(text(kinds[2].saved)).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: pointStatusLabel })).toBeHidden()
+  await expect(pending).toHaveCount(0)
   await expect(page).toHaveURL(pointsUrl)
   expect(writes).toEqual(
     kinds.map(({ path, payload }) => ({

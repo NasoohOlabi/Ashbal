@@ -20,10 +20,11 @@ import {
   notebookViewSchema,
   parseNotebookBaseToken,
   type NotebookDelta,
+  type NotebookFocus,
   type NotebookView,
 } from './notebookDelta'
 
-export type { NotebookView }
+export type { NotebookFocus, NotebookView }
 
 export const apiUrl = window.location.origin
 export const authClient = createAuthClient({ sessionOptions: { refetchInterval: 60 * 60 } })
@@ -79,14 +80,6 @@ export class AccessDeniedEvent extends Event {
 
 const privateReadPaths = new Set(['/api/notebook', '/api/admin', '/api/student/attendance'])
 const parsedNotebookViews = new WeakMap<object, NotebookView>()
-export type NotebookFocus =
-  | { kind: 'session'; date: string; course: string }
-  | { kind: 'summary'; course: string }
-  | { kind: 'student'; student: string }
-  | { kind: 'register' }
-  | { kind: 'catalog' }
-  | { kind: 'history'; course: string; student: string; before: string }
-
 export function savesNetworkData() {
   return Boolean(
     (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData,

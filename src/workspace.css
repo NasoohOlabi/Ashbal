@@ -317,6 +317,7 @@
   }
   .workspace-auth-header .theme-select select {
     max-inline-size: 7rem;
+    padding-inline-end: 0.375rem;
   }
   .ashbal-site .workspace-auth-header .ashbal-logo {
     flex-direction: column;

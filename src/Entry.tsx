@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { z } from 'zod'
 import { invitationCodeSchema } from '../shared/invitations'
 import { App } from './App'
+import { DownloadRecovery, PageLoading } from './WorkspaceLoading'
 import { LanguageProvider } from './i18n'
 import './qr-scanner.css'
 import {
@@ -18,8 +19,14 @@ const DraftGallery =
     : lazy(() =>
         import('./design-drafts/Gallery').then(({ DraftGallery }) => ({ default: DraftGallery })),
       )
+function StationDownload({ connection }: { connection?: StationConnection }) {
+  return <DownloadRecovery page={connection ? 'station-link' : 'station'} />
+}
 const QrStation = lazy(() =>
-  import('./QrScanner').then(({ QrStation }) => ({ default: QrStation })),
+  import('./QrScanner').then(
+    ({ QrStation }) => ({ default: QrStation }),
+    () => ({ default: StationDownload }),
+  ),
 )
 
 const entryQuery = new URLSearchParams(window.location.search)
@@ -78,7 +85,7 @@ export function ApplicationEntry() {
   if (stationPage)
     return (
       <LanguageProvider>
-        <Suspense fallback={null}>
+        <Suspense fallback={<PageLoading />}>
           <QrStation connection={connection} />
         </Suspense>
       </LanguageProvider>

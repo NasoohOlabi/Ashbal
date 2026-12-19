@@ -8,8 +8,7 @@ export function runningOffline() {
   return test.info().config.metadata.offline === true
 }
 
-// Register after the synthetic routes so no mock can answer an offline API request.
-export async function disconnect(page: Page, preparation: Preparation = 'staff') {
+export async function prepareOfflineShell(page: Page) {
   await expect
     .poll(() =>
       page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state),
@@ -21,6 +20,11 @@ export async function disconnect(page: Page, preparation: Preparation = 'staff')
       .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
       .toBe(true)
   }
+}
+
+// Register after the synthetic routes so no mock can answer an offline API request.
+export async function disconnect(page: Page, preparation: Preparation = 'staff') {
+  await prepareOfflineShell(page)
   if (preparation !== 'public') {
     const key = preparation === 'staff' ? 'halaqa-offline-access' : 'ashbal-local-grant'
     await expect.poll(() => page.evaluate((key) => !!localStorage.getItem(key), key)).toBe(true)
