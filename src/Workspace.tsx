@@ -88,7 +88,10 @@ function notebookFocus(
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
     return { kind: 'catalog' }
   if (query.view === 'courses') return { kind: 'catalog' }
-  if (query.view === 'add-attendance-student')
+  if (
+    query.view === 'add-attendance-student' ||
+    (query.view === 'points' && query.pointsAction === 'add')
+  )
     return { kind: 'session', date: query.date, course: query.course }
   if (query.view !== 'notebook' && query.view !== 'qr-scanner') return
   if (query.tab === 'summary' || (query.tab === 'roster' && query.course))
@@ -239,7 +242,7 @@ export default function Workspace({
       key={`${userId}:${account.role}:${account.id}`}
       neon={{ userId, teacher: account }}
       cached={cached}
-      catalogOnly={settingsHub || query.view === 'points'}
+      catalogOnly={settingsHub || (query.view === 'points' && query.pointsAction !== 'add')}
       notebookView={
         !messages &&
         (!administratorSettings ||
@@ -588,8 +591,9 @@ function Notebook({
         ledger.focus?.kind === 'student' ? ledger.focus.sessionDates : undefined,
       )
     }
-    if (query.view !== 'notebook') return []
-    if (tab === 'roster') {
+    const addingPoints = query.view === 'points' && query.pointsAction === 'add'
+    if (query.view !== 'notebook' && !addingPoints) return []
+    if (!addingPoints && tab === 'roster') {
       const records =
         ledger.focus?.kind === 'summary' || ledger.focus?.kind === 'register'
           ? ledger.focus.summary.attendance
@@ -600,7 +604,7 @@ function Notebook({
         projectedStudents,
       )
     }
-    if (tab !== 'dashboard' && tab !== 'attendance') return []
+    if (!addingPoints && tab !== 'dashboard' && tab !== 'attendance') return []
     const records = scopedProjection.attendance
     const recent = new Set(
       [...new Set(records.map(({ value }) => value.date).filter((day) => day <= query.date))]
@@ -610,9 +614,11 @@ function Notebook({
     return effectiveAttendance(
       records.filter(({ value }) => recent.has(value.date)),
       selectedEnrollments,
-      projectedStudents,
+      addingPoints ? courseStudents : projectedStudents,
     )
   }, [
+    courseStudents,
+    query.pointsAction,
     query.view,
     query.student,
     query.course,
@@ -920,6 +926,15 @@ function Notebook({
         {navigation}
         <main id="main-content" tabIndex={-1} className="workspace-main">
           <Points
+            attendance={attendance}
+            roster={ledger.roster}
+            searchScope={JSON.stringify([
+              userId,
+              access.id,
+              access.role,
+              'attendance',
+              preference.pointsCourse,
+            ])}
             userId={userId}
             canWrite={access.canWrite}
             course={preference.pointsCourse}

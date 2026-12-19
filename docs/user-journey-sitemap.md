@@ -162,6 +162,10 @@ For J41 and the staff main navigation, switching between Dashboard, Attendance, 
 
 Course summary and Attendance stations > Station competition: switch Today, Yesterday and All to compare approved station check-ins. `e2e/summary.spec.ts` and `e2e/qr-camera.spec.ts` exercise English and Arabic views; the chart requires the live endpoint. Synthetic browser checks do not prove provider behavior.
 
+### Points student search
+
+Add pages, manual points and Awqaf use the attendance name ranking, recent sessions and learned choices within the eligible student list. The teacher picker is unchanged. The Add pages case in `e2e/adaptive-student-search.spec.ts` checks ambiguous names in English and Arabic. Typing and ranking stay on the form and do not trigger a PWA update or discard drafts.
+
 ### Page entry measurements
 
 Staff adding pages send a best-effort counter report on save or exit. After three saved entries with end-page taps and deletion, the first tap selects a suggested end page for replacement. Learning resets on leaving the form. No navigation, save, or PWA update boundary changes. See [measurements](website-diagnostics.md) and [coverage](../tests/page-usage.test.ts).
