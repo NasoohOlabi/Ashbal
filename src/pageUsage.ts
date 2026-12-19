@@ -16,7 +16,7 @@ function blank() {
     saved: 0,
   }
 }
-export function pageUsage() {
+export function pageUsage(userId: string) {
   let row = blank(),
     last: EventTarget | null = null,
     lastTap = -Infinity,
@@ -45,10 +45,11 @@ export function pageUsage() {
     row = blank()
     lastActivity = -Infinity
     last = null
+    if (navigator.onLine === false) return
     void fetch('/api/points/usage', {
       method: 'POST',
       keepalive: true,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
       body,
     }).catch(() => {})
   }
@@ -96,7 +97,7 @@ export function usePageUsage(enabled: boolean, user: string) {
   const ref = useRef<ReturnType<typeof pageUsage> | null>(null)
   useEffect(() => {
     if (!enabled) return
-    const usage = pageUsage()
+    const usage = pageUsage(user)
     ref.current = usage
     const timer = setInterval(() => usage.beat(performance.now()), 5000)
     const visibility = () => {

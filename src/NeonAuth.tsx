@@ -1,6 +1,7 @@
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { NeonAccount } from '../shared/neon'
 import { z } from 'zod'
 import {
@@ -68,11 +69,7 @@ function cachedAccount(): { userId: string; value: NeonAccount } | null {
   }
 }
 
-export function NeonAuth({
-  children,
-  onSignOut,
-  prepareWorkspace,
-}: {
+type NeonAuthProps = {
   onSignOut: () => void
   prepareWorkspace: () => void
   children: (
@@ -82,7 +79,56 @@ export function NeonAuth({
     profile: Profile,
     cached?: CachedAccess,
   ) => React.ReactNode
-}) {
+}
+
+// A replacement document can take time to open. Retire the old session and
+// its subscriptions immediately, in the switching tab and in every other tab.
+export function NeonAuth(props: NeonAuthProps) {
+  const { t } = useLanguage()
+  const [replacing, setReplacing] = useState(false)
+  useEffect(() => {
+    let leaving = false
+    const hideWorkspace = () => {
+      leaving = true
+      flushSync(() => setReplacing(true))
+    }
+    const refreshWorkspace = () => {
+      if (leaving) return
+      hideWorkspace()
+      window.location.replace(window.location.pathname + '?page=app')
+    }
+    const changed = (event: StorageEvent) => {
+      if (event.key === sessionChangeEvent) refreshWorkspace()
+    }
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      hideWorkspace()
+      window.location.reload()
+    }
+    window.addEventListener(sessionChangeEvent, hideWorkspace)
+    window.addEventListener('pageshow', restored)
+    window.addEventListener('storage', changed)
+    let channel: BroadcastChannel | undefined
+    try {
+      channel = new BroadcastChannel(sessionChangeEvent)
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        if (event.data !== sessionChangeSource) refreshWorkspace()
+      }
+    } catch {
+      /* BroadcastChannel can be unavailable. */
+    }
+    return () => {
+      window.removeEventListener(sessionChangeEvent, hideWorkspace)
+      window.removeEventListener('storage', changed)
+      window.removeEventListener('pageshow', restored)
+      channel?.close()
+    }
+  }, [])
+  if (replacing) return <WorkspaceLoading message={t('Loading your session…')} />
+  return <ActiveSession {...props} />
+}
+
+function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps) {
   const { t, errorMessage, language } = useLanguage()
   const session = authClient.useSession()
   const userId = session.data?.user.id
@@ -128,14 +174,7 @@ export function NeonAuth({
     setChoosingAccount(false)
   }
   useEffect(() => {
-    let leaving = false
-    const refreshWorkspace = () => {
-      if (leaving) return
-      leaving = true
-      window.location.replace(window.location.pathname + '?page=app')
-    }
     const changed = (event: StorageEvent) => {
-      if (event.key === sessionChangeEvent) refreshWorkspace()
       if (event.key === grantStorageKey && event.oldValue && !event.newValue) {
         validation.current += 1
         setOfflineSession(null)
@@ -143,28 +182,13 @@ export function NeonAuth({
         setAccountAttempt((value) => value + 1)
       }
     }
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) window.location.reload()
-    }
-    window.addEventListener('pageshow', restored)
     window.addEventListener('storage', changed)
-    let channel: BroadcastChannel | undefined
-    try {
-      channel = new BroadcastChannel(sessionChangeEvent)
-      channel.onmessage = (event: MessageEvent<unknown>) => {
-        if (event.data !== sessionChangeSource) refreshWorkspace()
-      }
-    } catch {
-      /* BroadcastChannel can be unavailable. */
-    }
-    return () => {
-      window.removeEventListener('storage', changed)
-      window.removeEventListener('pageshow', restored)
-      channel?.close()
-    }
+    return () => window.removeEventListener('storage', changed)
   }, [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [editingSignIn, setEditingSignIn] = useState(false)
+  const [waitingForSignIn, setWaitingForSignIn] = useState(false)
   const [telegramBusy, setTelegramBusy] = useState(false)
   const [stalled, setStalled] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -356,30 +380,39 @@ export function NeonAuth({
         </button>
       </main>
     )
-  if ((session.isPending || retrying) && !stalled)
-    return <WorkspaceLoading message={t('Loading your session…')} />
-  if (session.error || stalled)
+  // Better Auth rechecks a guest session on reconnect. Keep the uncontrolled
+  // fields mounted through that check without copying credentials into state.
+  const keepForm = editingSignIn && !userId && !offlineSession && !addingAccount
+  const checkingSession = (session.isPending || retrying) && !stalled
+  if (checkingSession && !keepForm) return <WorkspaceLoading message={t('Loading your session…')} />
+  const sessionRecovery = !checkingSession && (session.error || stalled) && (
+    <>
+      <p role="alert">{t('Could not check your session. Please try again.')}</p>
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => {
+          const generation = ++retryGeneration.current
+          setStalled(false)
+          setRetrying(true)
+          setAttempt((value) => value + 1)
+          void session
+            .refetch()
+            .catch(() => {})
+            .finally(() => {
+              if (retryGeneration.current === generation) setRetrying(false)
+            })
+        }}
+      >
+        {t('Try again')}
+      </button>
+    </>
+  )
+  if (sessionRecovery && !keepForm)
     return (
       <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
         <AuthHeader />
-        <p role="alert">{t('Could not check your session. Please try again.')}</p>
-        <button
-          className="secondary"
-          onClick={() => {
-            const generation = ++retryGeneration.current
-            setStalled(false)
-            setRetrying(true)
-            setAttempt((value) => value + 1)
-            void session
-              .refetch()
-              .catch(() => {})
-              .finally(() => {
-                if (retryGeneration.current === generation) setRetrying(false)
-              })
-          }}
-        >
-          {t('Try again')}
-        </button>
+        {sessionRecovery}
       </main>
     )
   if (userId && !addingAccount) {
@@ -397,7 +430,13 @@ export function NeonAuth({
       return (
         <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
           <AuthHeader />
-          <p role="alert">{errorMessage(account.message)}</p>
+          <p role="alert">
+            {account.kind === 'error'
+              ? language === 'ar'
+                ? 'اتصل بالإنترنت للتحقق من صلاحية حسابك على هذا الجهاز.'
+                : 'Connect to verify your account on this device.'
+              : errorMessage(account.message)}
+          </p>
           {account.kind === 'error' && (
             <button
               className="secondary"
@@ -473,8 +512,9 @@ export function NeonAuth({
       },
     })
   }
-  const signInBusy = busy || telegramBusy
+  const signInBusy = busy || telegramBusy || checkingSession || Boolean(sessionRecovery)
   const signedIn = async () => {
+    setEditingSignIn(false)
     if (addingAccount) {
       resetWorkspace()
     } else {
@@ -506,27 +546,35 @@ export function NeonAuth({
         aria-labelledby="sign-in-title"
         aria-busy={busy}
         className="panel space-y-3 auth-form"
+        onInput={() => setEditingSignIn(!addingAccount)}
         onSubmit={async (event) => {
           event.preventDefault()
-          if (session.isPending || session.error || signInBusy) return
+          if (signInBusy) return
           const form = event.currentTarget
           const credentials = new FormData(form)
           const phone = credentials.get('username')
           const password = credentials.get('password')
           if (typeof phone !== 'string' || typeof password !== 'string') return
+          setEditingSignIn(!addingAccount)
           setBusy(true)
           setError('')
+          const waiting = window.setTimeout(() => setWaitingForSignIn(true), 600)
           try {
             const signingIn = fetch('/api/auth/sign-in/phone', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ phone, password }),
+              signal: AbortSignal.timeout(15000),
             })
             if (!addingAccount) prepareWorkspace()
             const response = await signingIn
             if (!response.ok) {
               setError(
-                response.status === 409 ? deviceLimitMessage : 'Invalid phone number or password.',
+                response.status === 409
+                  ? deviceLimitMessage
+                  : response.status >= 500 || response.status === 429
+                    ? 'The authentication service is unavailable. Please try again.'
+                    : 'Invalid phone number or password.',
               )
               return
             }
@@ -540,6 +588,8 @@ export function NeonAuth({
                 : 'The authentication service is unavailable. Please try again.',
             )
           } finally {
+            window.clearTimeout(waiting)
+            setWaitingForSignIn(false)
             setBusy(false)
           }
         }}
@@ -549,7 +599,7 @@ export function NeonAuth({
         </h1>
         <TelegramSignIn
           busy={telegramBusy}
-          disabled={busy || offline}
+          disabled={signInBusy || offline}
           setBusy={setTelegramBusy}
           onSignIn={signedIn}
           deviceLimitMessage={deviceLimitMessage}
@@ -585,20 +635,24 @@ export function NeonAuth({
             autoComplete="current-password"
           />
         </label>
-        {error && (
-          <p role="alert">
-            {error === 'Invalid phone number or password.'
-              ? language === 'ar'
-                ? 'رقم الهاتف أو كلمة المرور غير صحيحة.'
-                : error
-              : errorMessage(error)}
+        {waitingForSignIn && (
+          <p role="status">
+            {language === 'ar'
+              ? 'بانتظار الاتصال للتحقق من تسجيل الدخول.'
+              : 'Waiting for a connection to verify your sign-in.'}
           </p>
         )}
-        <button
-          type="submit"
-          className="primary auth-sign-in"
-          disabled={signInBusy || session.isPending || Boolean(session.error)}
-        >
+        {sessionRecovery ||
+          (error && (
+            <p role="alert">
+              {error === 'Invalid phone number or password.'
+                ? language === 'ar'
+                  ? 'رقم الهاتف أو كلمة المرور غير صحيحة.'
+                  : error
+                : errorMessage(error)}
+            </p>
+          ))}
+        <button type="submit" className="primary auth-sign-in" disabled={signInBusy}>
           {busy ? t('Please wait…') : t('Sign in')}
         </button>
         <p className="muted">

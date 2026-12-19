@@ -1,13 +1,17 @@
-import { offlineCheckpoint } from './offlineCheckpoint'
+import { expectQueued, offlineCheckpoint, prepareOfflineShell } from './offlineCheckpoint'
+import { createNotebookOrigin } from './notebookOrigin'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
+import type { Socket } from 'node:net'
 import { readFile, readdir, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Server as SocketServer } from 'socket.io'
 import { z } from 'zod'
 
 let sync: SocketServer
+const connections = new Set<Socket>()
+let notebook: ReturnType<typeof createNotebookOrigin> | undefined
 let origin = ''
 const prefix = '/notebook/'
 const workerActivationTimeout = 40_000
@@ -46,6 +50,15 @@ test.beforeAll(async () => {
   const revision = (body: Buffer) => body.toString().replace(buildId, buildId + '-' + htmlVersion)
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
+    if (notebook?.disconnected) {
+      notebook.dropped++
+      request.socket.destroy()
+      return
+    }
+    if (notebook && url.pathname.startsWith('/api/')) {
+      void notebook.serve(request, response, url.pathname).catch(() => response.destroy())
+      return
+    }
     if (request.method === 'GET' && url.pathname === '/api/public/dawn-attendance-journey') {
       response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       response.end(JSON.stringify({ dates: ['2026-11-01'], patterns: { '1': 3 } }))
@@ -101,6 +114,14 @@ test.beforeAll(async () => {
   // Keep the draft tab connected. A missing socket endpoint makes it retry
   // polling through the outgoing worker throughout the activation check.
   sync = new SocketServer(server)
+  server.on('connection', (socket) => {
+    connections.add(socket)
+    socket.once('close', () => connections.delete(socket))
+    if (notebook?.disconnected) {
+      notebook.dropped++
+      socket.destroy()
+    }
+  })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Missing PWA test listener')
@@ -108,6 +129,8 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
+  // A browser can leave a worker fetch or a socket upgrade in flight on exit.
+  for (const socket of connections) socket.destroy()
   await sync.close()
 })
 
@@ -153,6 +176,70 @@ async function activateWorkerUpdate(page: Page, serveUpdate: () => void) {
     await previous.dispose()
   }
 }
+
+test(
+  'an installed notebook survives two closed tabs and uploads one mark after socket loss',
+  { tag: '@offline' },
+  async ({ context, page }) => {
+    const device = createNotebookOrigin()
+    notebook = device
+    const url = origin + prefix + '?page=app&tab=attendance&course=' + courseId
+    const present = (tab: Page) =>
+      tab.getByLabel('Attendance for Omar').getByRole('button', { name: 'present', exact: true })
+    try {
+      await context.addInitScript(() => {
+        localStorage.setItem('halaqa-language-preference', 'en')
+        Object.defineProperty(navigator, 'standalone', { value: true })
+      })
+      await page.goto(url)
+      await prepareOfflineShell(page)
+      const main = page.getByRole('main')
+      await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+      await expect(main.getByRole('status')).toContainText('this device')
+      // An automatic probe can finish between finding Retry and tapping it.
+      // Let the probe and the user share the read, then release its response.
+      const resume = Promise.withResolvers<void>()
+      device.resumeRead = resume.promise
+      device.unavailable = false
+      try {
+        await main.getByRole('button', { name: 'Try again' }).click()
+      } finally {
+        resume.resolve()
+      }
+      // Close at the first editable frame, without waiting for any storage
+      // flag. A user can lock the phone as soon as the list appears.
+      await expect(present(page)).toBeEnabled()
+      await page.close()
+
+      // The radio still claims to be online, but even HTML and API connections fail.
+      device.disconnected = true
+      const active = await context.newPage()
+      await active.goto(url)
+      await expect(present(active)).toBeEnabled()
+      expect(await active.evaluate(() => navigator.onLine)).toBe(true)
+      const before = device.snapshot.events.length
+      await present(active).click()
+      await expectQueued(active, 1)
+      await active.close()
+
+      const reopened = await context.newPage()
+      await reopened.goto(url)
+      await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
+      await expectQueued(reopened, 1)
+      expect(device.dropped).toBeGreaterThan(0)
+      expect(device.uploads).toBe(0)
+      device.disconnected = false
+      await reopened.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect.poll(() => device.snapshot.events.length, { timeout: 15_000 }).toBe(before + 1)
+      await expect(reopened.getByText('Offline', { exact: true })).toHaveCount(0)
+      await reopened.reload()
+      await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
+      expect(device.uploads).toBe(1)
+    } finally {
+      notebook = undefined
+    }
+  },
+)
 
 test(
   'repository-scoped PWA installs its real manifest and opens the notebook offline',

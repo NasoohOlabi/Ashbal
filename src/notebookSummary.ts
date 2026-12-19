@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { statuses, type Attendance } from '../shared/ledger'
+import { attendanceScopeKey, statuses, type Attendance, type projectEvents } from '../shared/ledger'
 
 const index = z.int().nonnegative()
 
@@ -52,3 +52,27 @@ export const notebookSummarySchema = z
   })
 
 export type NotebookSummary = z.infer<typeof notebookSummarySchema>
+
+// Focused summaries contain totals from the server. Apply subsequent local
+// marks and clears once, in the same order used for a complete notebook.
+export function summaryAttendance(
+  summary: NotebookSummary | undefined,
+  versions: ReturnType<typeof projectEvents>['attendanceVersions'],
+) {
+  if (!versions.size) return summary?.attendance ?? []
+  const attendance = new Map(
+    summary?.attendance.map((record) => [attendanceScopeKey(record.value), record]),
+  )
+  for (const [key, { value, event }] of versions) {
+    if (value) {
+      const receivedTime = Date.parse(event.receivedAt)
+      attendance.set(key, {
+        value,
+        receivedAtMinute: Number.isFinite(receivedTime)
+          ? Math.floor(receivedTime / 60_000)
+          : undefined,
+      })
+    } else attendance.delete(key)
+  }
+  return [...attendance.values()]
+}

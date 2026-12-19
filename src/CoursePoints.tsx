@@ -40,8 +40,8 @@ export function CoursePoints({
   const { language } = useLanguage()
   const ar = language === 'ar'
   const path = `/api/admin/courses/points?${new URLSearchParams({ courseId })}`
-  const [students, setStudents] = useState<Tally | null>(() =>
-    offline ? (tallySchema.safeParse(readPointsCache(userId, path)).data?.students ?? null) : null,
+  const [students, setStudents] = useState<Tally | null>(
+    () => tallySchema.safeParse(readPointsCache(userId, path)).data?.students ?? null,
   )
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -188,20 +188,21 @@ export function CoursePoints({
       </div>
       {!valid && <p role="alert">{ar ? 'أدخل أرقاماً غير سالبة.' : 'Enter nonnegative numbers.'}</p>}
       {exportError && <p role="alert">{ar ? 'تعذر تصدير النقاط.' : 'Could not export points.'}</p>}
-      {offline && !students ? (
-        <p role="status">
-          {ar
-            ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
-            : `Connect to the ${courseNameEn} to open this page.`}
-        </p>
-      ) : !offline && error ? (
+      {!offline && error && (
         <div role="alert">
           {ar ? 'تعذر تحميل النقاط.' : 'Could not load points.'}{' '}
           <button type="button" className="secondary" onClick={() => setRetry((n) => n + 1)}>
             {ar ? 'إعادة المحاولة' : 'Retry'}
           </button>
         </div>
-      ) : !students ? (
+      )}
+      {offline && !students ? (
+        <p role="status">
+          {ar
+            ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
+            : `Connect to the ${courseNameEn} to open this page.`}
+        </p>
+      ) : !students && error ? null : !students ? (
         <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
       ) : students.length === 0 ? (
         <p>{ar ? 'لا يوجد طلاب في هذه الدورة.' : 'No students in this course.'}</p>

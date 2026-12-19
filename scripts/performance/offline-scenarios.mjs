@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 
 // Keep these IDs aligned with fixture.sql. The synthetic rows are shared by the audit.
@@ -366,6 +367,7 @@ async function download(page, action, extension, verify) {
   const [file] = await Promise.all([page.waitForEvent('download'), action()])
   verify(file.suggestedFilename()).toMatch(extension)
   verify(await file.failure()).toBeNull()
+  return file
 }
 
 export const scenarios = [
@@ -476,12 +478,14 @@ export const scenarios = [
     async (page, verify) => {
       await button(page, 'Export attendance chart').click()
       await verify(heading(page, 'Attendance chart preview')).toBeVisible()
-      await download(
+      const png = await download(
         page,
-        () => page.getByRole('link', { name: 'Download PNG' }).click(),
+        () => page.getByRole('link', { name: /^Download (this page as )?PNG$/ }).click(),
         /\.png$/,
         verify,
       )
+      const bytes = await readFile(await png.path())
+      verify(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
     },
     (page, verify) => verify(button(page, 'Export attendance chart')).toBeVisible(),
   ),
@@ -513,10 +517,13 @@ export const scenarios = [
       await tally.getByLabel('Points per page').fill('5')
       await download(page, () => button(tally, 'Export Excel').click(), /\.xlsx$/, verify)
     },
-    (page, verify) => verify(page.getByLabel('Points per page')).toBeEnabled(),
+    (page, verify) =>
+      verify(
+        button(page.getByRole('region', { name: 'Course points tally' }), 'Export Excel'),
+      ).toBeEnabled(),
   ),
   cached('course-list', 'administrator', course(), async (page, verify) => {
-    await verify(exact(page, courseName).first()).toBeVisible()
+    await verify(page.getByRole('link', { name: courseName, exact: true })).toBeVisible()
   }),
   courseEditor(true),
   courseEditor(false),
@@ -782,11 +789,14 @@ export const scenarios = [
     id: 'fresh-sign-in',
     role: 'visitor',
     requirement: 'connection required with no misleading success',
-    flow({ open, signIn, fixturePassword }) {
+    flow({ open, fixturePassword }) {
       const noPrivateContent = (page, verify) => verify(nav(page)).toHaveCount(0)
       async function attempt(page, verify) {
         await button(page, 'Sign in').click()
-        await verify(page.getByRole('alert')).toContainText(/unavailable|connect|try again/i)
+        const status = page.getByRole('status').filter({ hasText: 'Waiting for a connection' })
+        await verify(page.getByRole('alert').or(status)).toContainText(
+          /unavailable|connect|try again/i,
+        )
         await verify(field(page, 'Phone number')).toHaveValue('+12025551002')
         await noPrivateContent(page, verify)
       }
@@ -802,8 +812,10 @@ export const scenarios = [
           await noPrivateContent(page, verify)
         },
         offline: attempt,
-        async reconnect(page) {
-          await signIn(page, 'teacher')
+        async reconnect(page, verify) {
+          await verify(field(page, 'Phone number')).toHaveValue('+12025551002')
+          await button(page, 'Sign in').click()
+          await verify(nav(page)).toBeVisible()
         },
       }
     },
@@ -815,16 +827,19 @@ export const scenarios = [
     (page, verify) => verify(exact(page, 'No conversations.')).toBeVisible(),
     async (page, verify) => {
       await verify(heading(page, 'Telegram conversations')).toBeVisible()
-      await verify(page.getByRole('alert')).toContainText(
-        'Could not load conversations. Try again.',
-      )
+      await verify(
+        page
+          .getByRole('status')
+          .filter({ hasText: /Connect to .* to open this page|Checking your access/ }),
+      ).toBeVisible()
+      await verify(exact(page, 'No conversations.')).toHaveCount(0)
     },
   ),
   connectionRequired(
     'qr-scanner',
     'teacher',
     `${attendance()}&view=qr-scanner`,
-    (page, verify) => verify(heading(page, 'Attendance scanner')).toBeVisible(),
+    (page, verify) => verify(heading(page, 'QR attendance')).toBeVisible(),
     (page, verify) => verify(exact(page, 'The QR scanner is unavailable.')).toBeVisible(),
   ),
   connectionRequired(

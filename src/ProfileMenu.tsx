@@ -79,7 +79,13 @@ export function ProfileMenu({
       className="profile-menu"
       ref={root}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+        // A tap on an already focused button can blur it before the click in
+        // WebKit. Outside taps are handled by the document's pointer listener.
+        if (
+          event.relatedTarget instanceof Node &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setOpen(false)
       }}
     >
       <button

@@ -62,6 +62,7 @@ export function PointsRecords({
   scope,
   offline,
   refresh,
+  pendingIds,
 }: {
   kind: Kind
   course: string
@@ -70,16 +71,16 @@ export function PointsRecords({
   scope?: Scope
   offline: boolean
   refresh?: number
+  pendingIds?: Set<string>
 }) {
   const firstPath = recordsPath(kind, course, scope)
-  const [page, setPage] = useState<RecordPage | null>(() =>
-    offline ? cachedPage(kind, userId, firstPath) : null,
-  )
+  const [page, setPage] = useState<RecordPage | null>(() => cachedPage(kind, userId, firstPath))
   const [loading, setLoading] = useState(!offline)
   const [failed, setFailed] = useState<'initial' | 'more' | null>(null)
   const [attempt, setAttempt] = useState(0)
   const request = useRef<AbortController | null>(null)
-  const records = page?.records ?? []
+  // A read can see an accepted operation before its original receipt arrives.
+  const records = page?.records.filter((row) => !pendingIds?.has(row.id)) ?? []
   const next = page?.nextBefore
   const tr = (en: string, arabic: string) => (ar ? arabic : en)
   const notify = useWorkspaceToast()
@@ -170,7 +171,7 @@ export function PointsRecords({
   )
   return (
     <div className="panel points-records">
-      {!offline && loading && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
+      {!offline && loading && !page && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
       {connectionRequired && (
         <p role="status">
           {tr(
@@ -190,7 +191,7 @@ export function PointsRecords({
           <RotateCw aria-hidden="true" />
         </Button>
       )}
-      {!loading && !failed && page && groups.length === 0 && (
+      {!loading && !failed && page && page.records.length === 0 && (
         <p>{tr('No records yet.', 'لا توجد سجلات بعد.')}</p>
       )}
       {groups.length > 0 && (

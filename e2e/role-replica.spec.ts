@@ -70,6 +70,7 @@ test(
     let assigned = studentId
     let active = true
     let connected = true
+    let attendanceUnavailable = false
     let hold = Promise.resolve()
     let release = () => {}
     let finishingAttendance = Promise.resolve()
@@ -98,6 +99,7 @@ test(
     })
     await page.route('**/api/student/attendance', async (route) => {
       if (!connected) return route.abort('internetdisconnected')
+      if (attendanceUnavailable) return route.fulfill({ status: 503 })
       const id = assigned
       await finishingAttendance
       await route.fulfill({
@@ -131,6 +133,14 @@ test(
     await page.evaluate(() => navigator.serviceWorker.ready)
     await page.reload()
     await expect(page.getByRole('cell', { name: date })).toBeVisible()
+    attendanceUnavailable = true
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Showing attendance saved' }),
+    ).toBeVisible()
+    await expect(page.getByRole('cell', { name: date })).toBeVisible()
+    await expect(page.getByRole('main')).not.toContainText('synthetic-private-note')
+    attendanceUnavailable = false
     connected = false
     await context.setOffline(true)
     await page.reload()
@@ -204,6 +214,16 @@ test(
       })
     })
 
+    let unavailable = true
+    await page.route('**/api/admin', (route) =>
+      unavailable ? route.fulfill({ status: 503 }) : route.fallback(),
+    )
+    await page.goto('/?page=app&view=settings&settingsSection=teachers')
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Connect to load administration records' }),
+    ).toBeVisible()
+    unavailable = false
     const prewarm = page.waitForResponse((response) => response.url().endsWith('/api/admin'))
     await page.goto('/?page=app')
     await prewarm

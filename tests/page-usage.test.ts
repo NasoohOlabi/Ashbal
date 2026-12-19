@@ -9,7 +9,7 @@ test('caps idle time, skips untouched entries and learns only from saved edits',
   vi.useFakeTimers()
   const send = vi.fn().mockResolvedValue({})
   vi.stubGlobal('fetch', send)
-  const usage = pageUsage()
+  const usage = pageUsage('active-staff')
   const end = {
     id: 'points-to',
     value: 'private',
@@ -30,6 +30,14 @@ test('caps idle time, skips untouched entries and learns only from saved edits',
   usage.tap(end)
   usage.selectEnd(end)
   expect(end.select).toHaveBeenCalledOnce()
+  expect(send).toHaveBeenCalledWith(
+    '/api/points/usage',
+    expect.objectContaining({
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'active-staff' },
+    }),
+  )
   expect(JSON.parse(send.mock.calls[0][1].body)).toEqual({
     student: 0,
     teacher: 0,
@@ -44,4 +52,19 @@ test('caps idle time, skips untouched entries and learns only from saved edits',
     selected: 0,
     saved: 0,
   })
+})
+
+test('discards offline counters without carrying them into the next saved entry', () => {
+  const send = vi.fn().mockResolvedValue({})
+  vi.stubGlobal('fetch', send)
+  vi.stubGlobal('navigator', { onLine: false })
+  const usage = pageUsage('active-staff')
+  usage.error()
+  usage.finish(true)
+  expect(send).not.toHaveBeenCalled()
+  vi.stubGlobal('navigator', { onLine: true })
+  usage.input()
+  usage.finish(true)
+  expect(send).toHaveBeenCalledOnce()
+  expect(JSON.parse(send.mock.calls[0][1].body)).toMatchObject({ errors: 0, saved: 1 })
 })

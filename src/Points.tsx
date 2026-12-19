@@ -30,17 +30,19 @@ import {
   positivePoints,
   readPointsQueue,
   replayPointWrites,
+  sendOrQueuePointWrite,
   type PointWrite,
 } from './pointsQueue'
 import { openChildView, replaceWorkspaceView, setQuery, today, useQueryState } from './queryState'
 import { PointsRecords } from './PointsRecords'
+import { PendingPointEntries } from './PendingPointEntries'
 import { SurahPicker } from './SurahPicker'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import type { WorkspaceBack } from './WorkspaceNavigation'
 import { rankStudents, studentDisplayName } from './studentSearch'
 import { createAttendanceSearch } from './workspaceStudentSearch'
 import type { AttendanceRecord } from '../shared/effectiveAttendance'
-import type { NeonRosterStudent } from '../shared/neon'
+import type { Enrollment, NeonRosterStudent } from '../shared/neon'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
@@ -91,10 +93,9 @@ const formErrors = {
   ],
 } satisfies Record<string, [string, string]>
 
-function pointsQueueSummary(userId: string) {
+function savedPointEntries(userId: string) {
   try {
-    const queue = readPointsQueue(userId)
-    return { count: queue.length, rejected: queue.filter((entry) => entry.rejected).length }
+    return readPointsQueue(userId)
   } catch {
     return null
   }
@@ -273,6 +274,7 @@ function Choice({
 }
 
 export function Points({
+  enrollments,
   attendance,
   roster,
   searchScope,
@@ -285,6 +287,7 @@ export function Points({
   teacherId,
   administrator,
 }: {
+  enrollments: Enrollment[]
   attendance: AttendanceRecord[]
   roster: NeonRosterStudent[]
   searchScope: string
@@ -305,10 +308,10 @@ export function Points({
   const [liveOptions, setOptions] = useState<{ userId: string; data: Options } | null>(null)
   const cachedOptions = useMemo(
     () =>
-      offline && canWrite && pointsAction === 'add'
+      canWrite && pointsAction === 'add'
         ? optionsSchema.safeParse(readPointsCache(userId, optionsPath)).data
         : undefined,
-    [offline, canWrite, pointsAction, userId],
+    [canWrite, pointsAction, userId],
   )
   const options = (liveOptions?.userId === userId ? liveOptions.data : null) ?? cachedOptions
   const [student, setStudent] = useState('')
@@ -355,7 +358,11 @@ export function Points({
       return null
     }
   })
-  const [queue, setQueue] = useState(() => pointsQueueSummary(userId))
+  const [savedEntries, setSavedEntries] = useState(() => savedPointEntries(userId))
+  const queue =
+    busy && pending
+      ? savedEntries?.filter(({ request }) => request.body.id !== pending.body.id)
+      : savedEntries
   const [refresh, setRefresh] = useState(0)
   const [syncAttempt, setSyncAttempt] = useState(0)
   const [syncing, setSyncing] = useState(false)
@@ -454,7 +461,7 @@ export function Points({
     return () => abort.abort()
   }, [userId, canWrite, offline, pointsAction, notify, language])
   useEffect(() => {
-    const updateQueue = () => setQueue(pointsQueueSummary(userId))
+    const updateQueue = () => setSavedEntries(savedPointEntries(userId))
     window.addEventListener(pointsQueueChange, updateQueue)
     window.addEventListener('storage', updateQueue)
     return () => {
@@ -537,6 +544,16 @@ export function Points({
       return
     }
     item = parsed.data
+    let queued = false
+    function savedLocally() {
+      queued = true
+      resetForm()
+      notify({
+        kind: 'success',
+        message: tr('Saved on this device.', 'تم الحفظ على هذا الجهاز.'),
+      })
+      setBusy(false)
+    }
     if (offline || !navigator.onLine) {
       if (retry) {
         showError('offline')
@@ -545,14 +562,9 @@ export function Points({
       setBusy(true)
       try {
         await enqueuePointWrite(userId, item)
-        resetForm()
-        notify({
-          kind: 'success',
-          message: tr('Saved on this device.', 'تم الحفظ على هذا الجهاز.'),
-        })
+        savedLocally()
       } catch {
         showError('storage')
-      } finally {
         setBusy(false)
       }
       return
@@ -568,7 +580,16 @@ export function Points({
     }
     setBusy(true)
     try {
-      const response = await accountFetch(item.path, userId, item.body)
+      const response = await sendOrQueuePointWrite(userId, item, () => {
+        sessionStorage.removeItem(key)
+        setPending(null)
+        savedLocally()
+      })
+      if (queued) {
+        if (response?.ok) setRefresh((value) => value + 1)
+        return
+      }
+      if (!response) throw new Error('Missing receipt')
       if (!response.ok) {
         if ([400, 401, 403, 404, 409, 422].includes(response.status)) {
           sessionStorage.removeItem(key)
@@ -589,9 +610,9 @@ export function Points({
       setRefresh((value) => value + 1)
       notify({ kind: 'success', message: tr('Saved.', 'تم الحفظ.') })
     } catch {
-      showError('save')
+      if (!queued) showError('save')
     } finally {
-      setBusy(false)
+      if (!queued) setBusy(false)
     }
   }
   function submit(event: FormEvent) {
@@ -788,18 +809,18 @@ export function Points({
             />
           </div>
         )}
-        {canWrite && ((queue?.count ?? 0) > 0 || !queue) && (
+        {canWrite && (!queue || queue.length > 0) && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <p role="status">
               {queue
                 ? tr('Pending point entries', 'إدخالات النقاط المعلّقة') +
                   ': ' +
-                  new Intl.NumberFormat(language).format(queue.count)
+                  new Intl.NumberFormat(language).format(queue.length)
                 : tr(
                     'Could not read pending point entries.',
                     'تعذرت قراءة إدخالات النقاط المعلّقة.',
                   )}
-              {queue?.rejected
+              {queue?.some((entry) => entry.rejected)
                 ? ' ' + tr('Some entries were rejected.', 'رُفضت بعض الإدخالات.')
                 : null}
               {syncError === 'uncertain'
@@ -824,6 +845,16 @@ export function Points({
             )}
           </div>
         )}
+        {canWrite && pointsAction !== 'add' && queue && queue.length > 0 && (
+          <PendingPointEntries
+            entries={queue}
+            kind={pointsView}
+            course={course}
+            teacherId={mine ? teacherId : undefined}
+            roster={roster}
+            enrollments={enrollments}
+          />
+        )}
         <Tabs.Panel value={pointsView}>
           {pointsAction !== 'add' ? (
             <PointsRecords
@@ -835,6 +866,11 @@ export function Points({
               scope={teacherId ? (mine ? 'mine' : 'active') : undefined}
               offline={offline}
               refresh={refresh}
+              pendingIds={
+                canWrite && queue?.length
+                  ? new Set(queue.map(({ request }) => request.body.id))
+                  : undefined
+              }
             />
           ) : !canWrite ? (
             <p>{tr('Read-only access.', 'صلاحية للعرض فقط.')}</p>

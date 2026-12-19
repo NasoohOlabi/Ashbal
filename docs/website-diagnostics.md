@@ -12,6 +12,6 @@ A rollback to a build that still requires the diagnostics table needs the empty 
 
 ## Page entry measurements
 
-Authenticated staff with write access can post up to 512 bytes to `/api/points/usage`. Rust logs only twelve bounded counters under `page_usage_v1`. No field values, account identifiers or replay are included. Railway log retention applies. Use a single non-overlapping JSONL export and pipe it through `bun scripts/page-usage.ts`. Keep raw logs out of the repository.
+Authenticated staff with write access can post up to 512 bytes to `/api/points/usage`. The request uses the session cookie and the same `X-User-Id` header as the associated page entry. The body and the `page_usage_v1` log contain only twelve bounded counters. They exclude field values, account identifiers and replay. The app drops counters while offline and never queues them with saved work. Railway log retention applies. Use a single non-overlapping JSONL export and pipe it through `bun scripts/page-usage.ts`. Keep raw logs out of the repository.
 
 Compare mean taps by control, repeat taps on the same target within 600 ms, end-field deletion keys, errors and active seconds for saved and unfinished entries. A five-second local heartbeat caps inactivity at 15 seconds and excludes hidden time. Selection groups are observational and may differ in task difficulty. Reports can be lost on exit or offline. Unfinished reports include page hides and do not establish abandonment.

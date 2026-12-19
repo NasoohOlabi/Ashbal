@@ -24,7 +24,7 @@ const attendanceSchema = z.object({
   date,
   status: persistedStatusSchema.nullable(),
 })
-const projectedAttendanceSchema = attendanceSchema.extend({ status: statusSchema })
+export const projectedAttendanceSchema = attendanceSchema.extend({ status: statusSchema })
 const noteSchema = z.object({
   kind: z.literal('note'),
   studentId: z.union([id, z.literal('')]),

@@ -36,6 +36,8 @@ import { AdminReplicaProvider } from './useRoleReplica'
 import { GradeSyncNotice } from './gradeSyncNotice'
 import type { NotebookFocus } from './neon'
 import { WorkspaceLoading } from './WorkspaceLoading'
+import { NotebookRecovery, RecoveryHeader } from './NotebookRecovery'
+import { summaryAttendance } from './notebookSummary'
 import { AdminConsole, OfflineAdministrationWarning, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
 import { StudentAttendance } from './StudentAttendance'
@@ -89,7 +91,8 @@ function notebookFocus(
     return { kind: 'student', student: query.student }
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
     return { kind: 'catalog' }
-  if (query.view === 'courses') return { kind: 'catalog' }
+  if (query.view === 'courses' || (query.view === 'points' && query.pointsAction !== 'add'))
+    return { kind: 'catalog' }
   if (
     query.view === 'add-attendance-student' ||
     (query.view === 'points' && query.pointsAction === 'add')
@@ -149,7 +152,19 @@ export default function Workspace({
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
   if (cached && liveOnly) {
-    if (!cached.offline) return <WorkspaceLoading message={t('Checking your access…')} />
+    const ar = language === 'ar'
+    const title =
+      query.view === 'profile'
+        ? ar
+          ? 'إعدادات الملف الشخصي'
+          : 'Profile settings'
+        : query.view === 'telegram'
+          ? ar
+            ? 'محادثات تيليغرام'
+            : 'Telegram conversations'
+          : ar
+            ? 'رسالة الدعوة الخاصة'
+            : 'Private invitation message'
     return (
       <div className="workspace">
         <WorkspaceNavigation
@@ -160,14 +175,14 @@ export default function Workspace({
           leave={signOut}
         />
         <main id="main-content" tabIndex={-1} className="workspace-main">
+          <RecoveryHeader title={title} retry={cached.offline ? cached.reconnect : undefined} />
           <p role="status">
-            {language === 'ar'
-              ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
-              : `Connect to the ${courseNameEn} to open this page.`}
+            {cached.offline
+              ? ar
+                ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
+                : `Connect to the ${courseNameEn} to open this page.`
+              : t('Checking your access…')}
           </p>
-          <button className="secondary" onClick={cached.reconnect}>
-            {t('Try again')}
-          </button>
         </main>
       </div>
     )
@@ -302,7 +317,7 @@ function AdministratorSettingsHub({
   profile: Profile
   cached?: CachedAccess
 }) {
-  const { errorMessage } = useLanguage()
+  const { language } = useLanguage()
   const query = useQueryState()
   const ledger = useStaffReplica()
   const offline = Boolean(cached) || ledger.offline
@@ -341,7 +356,13 @@ function AdministratorSettingsHub({
           coursesLoaded={ledger.loaded}
           canWrite={canWrite && !offline}
         />
-        {ledger.error && <p role="alert">{errorMessage(ledger.error)}</p>}
+        {ledger.error && !ledger.loaded && (
+          <p role="status">
+            {language === 'ar'
+              ? 'أعد الاتصال لعرض قائمة الدورات.'
+              : 'Connect to load the course list.'}
+          </p>
+        )}
       </main>
     </div>
   )
@@ -361,7 +382,34 @@ function Notebook({
   profile: Profile
 }) {
   const { t, language, errorMessage } = useLanguage()
-  const query = useQueryState()
+  const route = useQueryState()
+  const ledger = useStaffReplica()
+  const userId = neon.userId
+  const access = ledger.snapshotTeacher ?? neon.teacher
+  const { refresh } = ledger
+  const preference = useCoursePreference(
+    userId,
+    { loaded: ledger.catalogReady, defaultsReady: ledger.serverLoaded || ledger.offline },
+    ledger.courses,
+    route,
+    invitedCourse && {
+      ...invitedCourse,
+      confirmed: !cached && !ledger.offline && ledger.serverLoaded && access.role === 'teacher',
+    },
+  )
+  // Show the saved global choice immediately, leaving an implicit URL free
+  // to follow a newer default when the server responds.
+  const previewDefault =
+    ledger.loaded &&
+    !ledger.serverLoaded &&
+    !ledger.offline &&
+    !invitedCourse &&
+    route.view === 'notebook' &&
+    route.courseParam === null &&
+    !preference.personalDefault
+  const query = previewDefault
+    ? { ...route, course: preference.entryCourse, courseScope: preference.entryCourse }
+    : route
   const administrator = neon.teacher.role === 'administrator'
   const settingsHistory = query.view === 'history' && administrator
   const courseHistory = query.view === 'courses' && query.courseView === 'history' && administrator
@@ -439,23 +487,9 @@ function Notebook({
       student: '',
     })
   }
-  const ledger = useStaffReplica()
-  const userId = neon.userId
-  const access = ledger.snapshotTeacher ?? neon.teacher
   const photoUserId = access.canRead && !cached && !ledger.offline ? userId : undefined
   const canCacheOffline = Boolean(access?.canRead && access.canWrite)
   const reviewChanges = query.view === 'changes' && canCacheOffline
-  const { refresh } = ledger
-  const preference = useCoursePreference(
-    neon.userId,
-    { loaded: ledger.loaded, defaultsReady: ledger.serverLoaded || ledger.offline },
-    ledger.courses,
-    query,
-    invitedCourse && {
-      ...invitedCourse,
-      confirmed: !cached && !ledger.offline && ledger.serverLoaded && access.role === 'teacher',
-    },
-  )
   const fullRegister =
     administrator &&
     (query.view === 'notebook' || query.view === 'student') &&
@@ -617,10 +651,11 @@ function Notebook({
     const addingPoints = query.view === 'points' && query.pointsAction === 'add'
     if (query.view !== 'notebook' && !addingPoints) return []
     if (!addingPoints && tab === 'roster') {
+      const projection = query.course ? scopedProjection : baseProjection
       const records =
         ledger.focus?.kind === 'summary' || ledger.focus?.kind === 'register'
-          ? ledger.focus.summary.attendance
-          : (query.course ? scopedProjection : baseProjection).attendance
+          ? summaryAttendance(ledger.focus.summary, projection.attendanceVersions)
+          : projection.attendance
       return effectiveAttendance(
         records,
         query.course ? selectedEnrollments : ledger.enrollments,
@@ -746,31 +781,23 @@ function Notebook({
       showToast({ kind: 'error', message: errorMessage(loadedError), maxDuration: 4000 })
     }
   }, [loadedError, errorMessage, showToast])
-  const switchingSection =
-    query.view === 'notebook' &&
-    (!ledger.loaded || !preference.ready) &&
-    !ledger.offlineExpired &&
-    !ledger.error
-  if (!switchingSection && (!ledger.loaded || !preference.ready))
-    return ledger.offlineExpired || ledger.error ? (
-      <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
-        <p role="alert">
-          {ledger.offlineExpired
-            ? t('Offline access expired. Connect and sign in again.')
-            : errorMessage(ledger.error)}
-        </p>
-        <button className="secondary" disabled={ledger.busy} onClick={() => void ledger.refresh()}>
-          {t('Try again')}
+  if (ledger.offlineExpired)
+    return (
+      <main id="main-content" tabIndex={-1} className="workspace-auth space-y-3">
+        <p role="alert">{t('Offline access expired. Connect and sign in again.')}</p>
+        <button className="secondary" onClick={leave}>
+          {t('Sign out')}
         </button>
       </main>
-    ) : (
-      <WorkspaceLoading message={t('Loading records…')} />
     )
+  const switchingSection =
+    !reviewChanges && (!ledger.loaded || (!preference.ready && !previewDefault))
   if (
-    disabledNotebookPoints ||
-    disabledCourseSection ||
-    disabledPointsProfile ||
-    disabledCourseMemorization
+    !switchingSection &&
+    (disabledNotebookPoints ||
+      disabledCourseSection ||
+      disabledPointsProfile ||
+      disabledCourseMemorization)
   )
     return <WorkspaceLoading message={t('Loading records…')} />
   const showCourseSwitcher =
@@ -862,10 +889,16 @@ function Notebook({
   const navigation = (
     <WorkspaceNavigation
       back={back}
-      defaultCourse={switchingSection ? undefined : preference.defaultCourse}
+      defaultCourse={
+        switchingSection
+          ? undefined
+          : previewDefault
+            ? preference.entryCourse
+            : preference.defaultCourse
+      }
       personalDefault={preference.personalDefault}
       courses={
-        showCourseSwitcher
+        showCourseSwitcher && (!switchingSection || ledger.courses.length > 0)
           ? ledger.courses
               .filter((course) => query.view !== 'points' || course.pointsEnabled !== false)
               .map((course) => ({ id: course.id, name: course.name, closed: !course.open }))
@@ -890,7 +923,7 @@ function Notebook({
       }
       leave={leave}
       disabled={ledger.busy}
-      deferUpdate={unsettled || !!cached}
+      deferUpdate={unsettled || !!cached || switchingSection}
     />
   )
   const needsConnection =
@@ -900,7 +933,16 @@ function Notebook({
       <div className="workspace">
         {navigation}
         <main id="main-content" tabIndex={-1} className="workspace-main">
-          <p role="status">{t('Loading records…')}</p>
+          {ledger.error || ledger.savedSessions.length || ledger.offlinePendingCount ? (
+            <NotebookRecovery
+              back={back}
+              retry={ledger.error ? () => void refresh() : undefined}
+              pending={canCacheOffline && ledger.offlinePendingCount > 0}
+              invalid={ledger.invalidSnapshot}
+            />
+          ) : (
+            <p role="status">{t('Loading records…')}</p>
+          )}
         </main>
       </div>
     )
@@ -963,6 +1005,7 @@ function Notebook({
           <Points
             offline={ledger.offline || !!cached}
             attendance={attendance}
+            enrollments={ledger.enrollments}
             roster={ledger.roster}
             searchScope={JSON.stringify([
               userId,
@@ -1346,7 +1389,7 @@ function Notebook({
                 )}
               </WorkspaceSections>
             )}
-            {qrAttendance && selectedCourse?.open && !disabled && !ledger.offline && (
+            {qrAttendance && selectedCourse?.open && !disabled && !ledger.offline && !cached && (
               <QrScanner
                 key={`${userId}:${selectedCourse.id}:${query.date}:${administrator}`}
                 userId={userId}
@@ -1357,7 +1400,7 @@ function Notebook({
                 confirmDate={confirmDate}
               />
             )}
-            {qrAttendance && selectedCourse?.open && (disabled || ledger.offline) && (
+            {qrAttendance && selectedCourse?.open && (disabled || ledger.offline || cached) && (
               <p role="status" className="panel">
                 {language === 'ar'
                   ? 'ماسح الحضور غير متاح حاليًا.'

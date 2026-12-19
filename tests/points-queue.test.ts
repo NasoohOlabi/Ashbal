@@ -2,11 +2,14 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest-runner'
 import type { PointWrite } from '../src/pointsQueue'
 
 vi.doMock('../src/accountRequest', () => ({ accountFetch: vi.fn() }))
+let generation = 'initial'
+vi.doMock('../src/offlineAccess', () => ({ localGrant: () => ({ generation }) }))
 vi.doMock('../src/pointsCache', () => ({ readPointsCache: vi.fn(), writePointsCache: vi.fn() }))
 
 const { accountFetch } = await import('../src/accountRequest')
 const { readPointsCache, writePointsCache } = await import('../src/pointsCache')
-const { enqueuePointWrite, readPointsQueue, replayPointWrites } = await import('../src/pointsQueue')
+const { enqueuePointWrite, readPointsQueue, replayPointWrites, sendOrQueuePointWrite } =
+  await import('../src/pointsQueue')
 
 const userId = 'synthetic-user'
 const store = new Map<string, unknown>()
@@ -35,12 +38,15 @@ const assessment = (): PointWrite => ({
 
 beforeEach(() => {
   vi.resetAllMocks()
+  generation = 'initial'
   store.clear()
   vi.stubGlobal('window', new EventTarget())
   vi.stubGlobal('navigator', {
     locks: {
-      request: async (_key: string, ...args: [() => unknown] | [unknown, () => unknown]) =>
-        (args.length === 2 ? args[1] : args[0])(),
+      request: async (
+        name: string,
+        ...args: [() => unknown] | [unknown, (lock: unknown) => unknown]
+      ) => (args.length === 2 ? args[1]({ name }) : args[0]()),
     },
   })
   vi.mocked(readPointsCache).mockImplementation((account, path) => store.get(account + path))
@@ -51,7 +57,10 @@ beforeEach(() => {
   vi.mocked(accountFetch).mockImplementation(async () => Response.json({ ok: true }))
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 function replay(retryRejected = false) {
   return replayPointWrites(userId, retryRejected, new AbortController().signal, () => {})
@@ -64,6 +73,88 @@ function posts() {
     body,
   }))
 }
+
+test('stores an online submission before sending and settles its late receipt only once', async () => {
+  vi.useFakeTimers()
+  const entry = manual()
+  const delivery = Promise.withResolvers<Response>()
+  const saved = vi.fn()
+  vi.mocked(accountFetch).mockImplementationOnce(() => {
+    expect(readPointsQueue(userId)).toEqual([{ request: entry, rejected: false }])
+    return delivery.promise
+  })
+  const sent = sendOrQueuePointWrite(userId, entry, saved)
+  await vi.advanceTimersByTimeAsync(500)
+  expect(saved).toHaveBeenCalledOnce()
+  await enqueuePointWrite(userId, entry)
+  expect(readPointsQueue(userId)).toHaveLength(1)
+  delivery.resolve(Response.json({ ok: true }))
+  await sent
+  await replay()
+  expect(posts()).toHaveLength(1)
+  expect(readPointsQueue(userId)).toEqual([])
+})
+
+test('a connection reset can confirm device storage only after the queue commit', async () => {
+  const saved = vi.fn()
+  const entry = manual()
+  const interrupted = new TypeError('Failed to fetch')
+  vi.mocked(accountFetch).mockRejectedValueOnce(interrupted).mockRejectedValueOnce(interrupted)
+  vi.mocked(writePointsCache).mockReturnValueOnce(false)
+  await expect(sendOrQueuePointWrite(userId, entry, saved)).rejects.toThrow(interrupted)
+  expect(saved).not.toHaveBeenCalled()
+  await sendOrQueuePointWrite(userId, entry, saved)
+  expect(saved).toHaveBeenCalledOnce()
+  expect(readPointsQueue(userId)).toEqual([{ request: entry, rejected: false }])
+  await replay()
+  expect(posts()).toEqual(Array(3).fill({ ...entry, account: userId }))
+  expect(readPointsQueue(userId)).toEqual([])
+})
+
+test('only removes a pending write for an immediate rejection or a valid receipt', async () => {
+  const saved = vi.fn()
+  const entry = manual()
+  vi.mocked(accountFetch)
+    .mockResolvedValueOnce(Response.json({ ok: false }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 422 }))
+  await expect(sendOrQueuePointWrite(userId, entry, saved)).rejects.toThrow()
+  await sendOrQueuePointWrite(userId, entry, saved)
+  expect(readPointsQueue(userId)).toEqual([{ request: entry, rejected: false }])
+  await sendOrQueuePointWrite(userId, entry, saved)
+  expect(readPointsQueue(userId)).toEqual([])
+  expect(saved).not.toHaveBeenCalled()
+})
+
+test('a late rejection stays visible after local confirmation', async () => {
+  vi.useFakeTimers()
+  const delivery = Promise.withResolvers<Response>()
+  vi.mocked(accountFetch).mockReturnValueOnce(delivery.promise)
+  const entry = memorization()
+  const saved = vi.fn()
+  const sent = sendOrQueuePointWrite(userId, entry, saved)
+  await vi.advanceTimersByTimeAsync(500)
+  delivery.resolve(new Response(null, { status: 409 }))
+  await sent
+  expect(saved).toHaveBeenCalledOnce()
+  expect(readPointsQueue(userId)).toEqual([{ request: entry, rejected: true }])
+})
+
+test('a retired grant cannot confirm or settle an entry in the new grant', async () => {
+  vi.useFakeTimers()
+  const delivery = Promise.withResolvers<Response>()
+  vi.mocked(accountFetch).mockReturnValueOnce(delivery.promise)
+  const entry = manual()
+  const saved = vi.fn()
+  const sent = sendOrQueuePointWrite(userId, entry, saved)
+  await vi.advanceTimersByTimeAsync(10)
+  generation = 'replacement'
+  await vi.advanceTimersByTimeAsync(500)
+  delivery.resolve(Response.json({ ok: true }))
+  await sent
+  expect(saved).not.toHaveBeenCalled()
+  expect(writePointsCache).toHaveBeenCalledOnce()
+})
 
 test('stores writes by account and retries the original payload after uncertain delivery', async () => {
   const entries = [memorization(), manual(), assessment()]

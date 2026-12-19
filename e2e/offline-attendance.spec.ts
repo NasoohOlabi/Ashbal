@@ -99,7 +99,7 @@ test(
     let lostNoteReply = false
     let rejectFirstStudent = true
     let networkAvailable = true
-    let notebookGate: Promise<void> | undefined
+    let notebookGate: (() => Promise<void>) | undefined
     await context.route('**/api/**', async (route) => {
       if (!networkAvailable) return route.abort('internetdisconnected')
       const { pathname: path, searchParams } = new URL(route.request().url())
@@ -116,7 +116,7 @@ test(
           json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
         })
       if (path === '/api/notebook') {
-        await notebookGate
+        await notebookGate?.()
         return route.fulfill({
           json: {
             ...snapshot,
@@ -440,11 +440,14 @@ test(
     rejectFirstStudent = false
     await test.step('a foreground read cannot swallow an explicit retry of blocked marks', async () => {
       const release = Promise.withResolvers<void>()
-      notebookGate = release.promise
+      const read = Promise.withResolvers<void>()
+      notebookGate = () => {
+        read.resolve()
+        return release.promise
+      }
       try {
-        const read = offlinePage.waitForRequest('**/api/notebook*')
         await offlinePage.evaluate(() => window.dispatchEvent(new Event('focus')))
-        await read
+        await read.promise
         await offlinePage.getByRole('button', { name: 'Sync now' }).click()
       } finally {
         notebookGate = undefined

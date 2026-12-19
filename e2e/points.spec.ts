@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { verifyOfflinePoints } from './offlinePointsJourney'
+import { disconnect, prepareOfflineShell, reconnect } from './offlineCheckpoint'
 import { verifyPageEntry, verifySurahEntry } from './pageEntryJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -32,6 +33,7 @@ async function pointsFixtures(
   }: { retryManual?: boolean; courses?: (typeof secondCourse)[] } = {},
 ) {
   await mockSyntheticNotebook(page, { courses })
+  await page.route('**/api/points/usage', (route) => route.fulfill({ json: { ok: true } }))
   await page.route('**/api/memorization?*', (route) => route.fulfill({ json: { pages: [] } }))
   const writes: unknown[] = []
   const pages = [12, 11].map((pageNumber) => ({ ...sheet, id: crypto.randomUUID(), pageNumber }))
@@ -88,6 +90,95 @@ async function pointsFixtures(
     return route.fulfill({ status, json: { ok: status === 200 } })
   })
   return writes
+}
+
+for (const interruption of ['late receipt', 'closed tab', 'connection reset'] as const) {
+  const restart = interruption === 'closed tab'
+  const reset = interruption === 'connection reset'
+  test(
+    reset
+      ? 'a Points save survives an immediate connection reset while the browser is online'
+      : `a stalled Points save survives ${restart ? 'closing the tab and restarting offline' : 'a late receipt without replay'}`,
+    { tag: '@offline' },
+    async ({ page, context }) => {
+      const roster = await mockSyntheticNotebook(page)
+      const [learner] = roster.students
+      const [credit] = roster.enrollments
+      const reason = 'Stalled connection bonus'
+      const delivery = Promise.withResolvers<void>()
+      const writes: unknown[] = []
+      const records = new Map<string, unknown>()
+      let dropping = reset
+      async function intercept(current: Page) {
+        await current.route('**/api/points/records?*', (route) =>
+          route.fulfill({ json: { records: [...records.values()], nextBefore: null } }),
+        )
+        await current.route('**/api/points/manual', async (route) => {
+          const entry = route.request().postDataJSON()
+          writes.push(entry)
+          records.set(entry.id, { ...entry, studentName: learner.name, teacherName: teacher.name })
+          if (dropping) return route.abort('connectionreset')
+          if (writes.length === 1) await delivery.promise
+          if (!current.isClosed()) await route.fulfill({ json: { ok: true } })
+        })
+      }
+      await intercept(page)
+      await page.route('**/api/points/options', (route) =>
+        route.fulfill({
+          json: {
+            students: [{ id: learner.studentId, name: learner.name, teacherId: teacher.id }],
+            teachers: [teacher],
+            enrollments: [{ ...credit, courseName: 'Synthetic course' }],
+          },
+        }),
+      )
+      await page.goto(`/?page=app&view=points&pointsView=manual&course=${courseId}`)
+      // Take control before starting the POST so disconnect never reloads
+      // the page in the middle of the delivery under test.
+      if (restart) await prepareOfflineShell(page)
+      await page.getByRole('button', { name: 'Add manual points' }).click()
+      await page.getByRole('combobox', { name: 'Student' }).click()
+      await page.getByRole('option', { name: learner.name, exact: true }).click()
+      await page.getByLabel('Points', { exact: true }).fill('7')
+      await page.getByLabel('Reason').fill(reason)
+      await page.getByLabel('Course credit').selectOption(credit.id)
+      const pending = (tab: Page) => tab.getByRole('list', { name: 'Pending point entries' })
+      let current = page
+      try {
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(page.getByText('Saved on this device.')).toBeVisible()
+        await page.getByRole('button', { name: 'Back to points records' }).click()
+        await expect(pending(page)).toContainText(reason)
+        await expect(page.getByText(reason, { exact: true })).toHaveCount(1)
+        if (reset) {
+          expect(await page.evaluate(() => navigator.onLine)).toBe(true)
+          const retry = page.getByRole('button', { name: 'Retry sync' })
+          await expect(retry).toBeEnabled()
+          dropping = false
+          await retry.click()
+        } else expect(writes).toHaveLength(1)
+        if (restart) {
+          await disconnect(page, 'signed-in')
+          current = await context.newPage()
+          const url = page.url()
+          await page.close()
+          await current.goto(url)
+          await expect(pending(current)).toContainText(reason)
+          await mockSyntheticNotebook(current, { sharedRoster: roster })
+          await intercept(current)
+          await reconnect(current)
+        }
+      } finally {
+        delivery.resolve()
+      }
+      await expect(pending(current)).toHaveCount(0)
+      await expect(current.getByText(reason, { exact: true })).toHaveCount(1)
+      expect(records.size).toBe(1)
+      if (reset) expect(writes.length).toBeGreaterThan(1)
+      else expect(writes).toHaveLength(restart ? 2 : 1)
+      for (const retry of writes.slice(1)) expect(retry).toEqual(writes[0])
+    },
+  )
 }
 
 for (const ar of [false, true]) {
@@ -169,8 +260,15 @@ for (const ar of [false, true]) {
     await date.press('Tab')
     await expect(save).toBeFocused()
     expect(writes).toHaveLength(0)
+    const recording = page.waitForRequest('**/api/memorization/record')
+    const counters = page.waitForRequest('**/api/points/usage')
     await save.press('Enter')
     await expect(page.getByText(t('Saved.', 'تم الحفظ.'))).toBeVisible()
+    const account = (await recording).headers()['x-user-id']
+    expect(account).toBeTruthy()
+    const usage = await counters
+    expect(usage.headers()['x-user-id']).toBe(account)
+    expect(usage.postDataJSON()).toMatchObject({ saved: 1 })
     expect(writes).toEqual([
       expect.objectContaining({
         studentId: student.id,

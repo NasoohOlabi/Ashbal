@@ -24,6 +24,11 @@ import { verifySettingsHub } from './settingsHubJourney'
 import { verifyRosterPhotos } from './rosterPhotoJourney'
 import { verifyAttendanceConsent } from './mcpConsentJourney'
 import { mockSiteMessages } from './siteMessagesFixture'
+import {
+  verifyEntryDownload,
+  verifyNotebookRecovery,
+  verifyWorkspaceDownload,
+} from './startupRecoveryJourney'
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -70,6 +75,25 @@ async function checkChatKeyboard(page: Page, field: Locator, submit: Locator, ar
 }
 
 for (const language of ['en', 'ar'] as const) {
+  for (const entry of ['home', 'station'] as const) {
+    test(
+      `an interrupted ${entry} download fits Android landscape in ${language}`,
+      { tag: '@landscape' },
+      async ({ page }, info) => verifyEntryDownload(page, info, language, entry),
+    )
+  }
+  test(
+    `an interrupted workspace download fits Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, info) => verifyWorkspaceDownload(page, info, language),
+  )
+
+  test(
+    `notebook recovery keeps Android navigation available in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, info) => verifyNotebookRecovery(page, info, language),
+  )
+
   test(
     `offline Points lists and forms fit Android landscape in ${language}`,
     { tag: '@landscape' },

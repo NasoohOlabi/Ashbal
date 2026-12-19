@@ -15,7 +15,7 @@ bun x --no-install playwright install chromium
 ./scripts/performance/benchmark.ps1 -Label after-roster-change -Baseline before-roster-change
 ```
 
-The benchmark is opt-in. It builds the production image from the current checkout, including working tree edits, and uses separate Docker containers and databases. The full profile runs the unit, browser, runtime parity and fixture suites before measuring the real application. `-Profile smoke` runs a smaller correctness set, the browser audit, and an emulated mobile workload. Each measured workload starts from a fresh synthetic database and writes only to that database. The runner cleans up its Docker resources and keeps the evidence in `.artifacts/performance/`.
+The benchmark is opt-in. It builds the production image from the current checkout, including working tree edits, and uses separate Docker containers and databases. The test runner shares the disposable PostgreSQL container’s network namespace so integration tests use loopback without publishing a database port. The full profile runs the unit, browser, runtime parity and fixture suites before measuring the real application. `-Profile smoke` runs a smaller correctness set, the browser audit, and an emulated mobile workload. Each measured workload starts from a fresh synthetic database and writes only to that database. The runner cleans up its Docker resources and keeps the evidence in `.artifacts/performance/`.
 
 The first run downloads the Linux browser and build dependencies. On a slow connection, `-HarnessBase <trusted-local-image>` can reuse an existing Node 24 image with matching Playwright Chromium and system libraries. The runner still installs Ashbal's locked dependencies in a separate directory. Use the same base for both runs in a comparison.
 
@@ -91,7 +91,7 @@ The default phone is Chromium with iPhone 13 viewport and touch emulation. Use `
 
 Every entry in [the executable catalogue](offline-scenarios.mjs) has three cases. Each case warms the browser through the real sign-in and service worker. Fresh browser contexts share only fixture sessions, and sign-out gets a separate session.
 
-Offline protocol 2 checks that a prepared homepage stays readable during an outage and a fresh navigation needs a connection.
+Offline protocol 4 retries sign-in on the same form with the same account. The test respects the server's ten-second sign-in window after the independent sign-out cases, outside measured actions. Protocol 3 added checks for the visible course link, an enabled Excel export before disconnect and the PNG signature for both single-page and paginated charts. The prepared homepage and fresh navigation checks from protocol 2 remain. Compare results within a protocol and fixture size.
 
 | Case        | What the browser must show                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

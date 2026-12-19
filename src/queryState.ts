@@ -604,7 +604,7 @@ export function navigatePage(page: 'home' | 'app') {
 
 const coursePreferenceKey = (accountId: string) => `halaqa-course:${accountId}`
 
-function readCoursePreference(accountId: string) {
+export function readCoursePreference(accountId: string) {
   try {
     const stored = localStorage.getItem(coursePreferenceKey(accountId))
     return stored === null ? '' : (z.uuid().safeParse(JSON.parse(stored)).data ?? '')

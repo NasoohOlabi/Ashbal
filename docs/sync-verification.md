@@ -23,6 +23,10 @@ For rollback preserve existing receipt and ledger filters, IndexedDB pending IDs
 
 ## Reproducing the checks
 
+The [installed notebook regression](../e2e/pwa.spec.ts) serves synthetic records from the same loopback origin as the built app. It fails the first read, recovers in place and closes the tab as soon as attendance becomes editable. It then drops sockets while the browser still reports online. The first restart must restore the list and the second must preserve a pending attendance mark. Reconnect must result in one upload, one event and the same selected mark after reload. This path also runs on WebKit and Firefox without intercepting service worker requests.
+
+The [startup regressions](../e2e/startup-recovery.spec.ts) also exercise individual pages of a large notebook. With Data Saver on, move directly from the register to a summary and then through five attendance dates. Check the four recent sessions, independent summary and register, recovery for the evicted date, and atomic replacement by the full notebook. Accept a pending mark, fail the next read and check the saved session and summary again after a restart.
+
 The [offline browser benchmark](../scripts/performance/README.md#offline-user-journeys) runs against the production Rust image and a disposable database. It checks cold offline entry, a connected but stalled API, and local saves through offline restart and independent server readback. Its per-case timings and failures show where the UI still depends on a response.
 
 Run `bun run verify:offline` for the desktop and phone Playwright regression suite. It uses the built service worker and disconnects Chromium after preparing the appropriate signed-in or public session. Shared cases exercise the same workflow in both configurations. The offline-only cases assert recovery and the visible behavior of features that need a connection. Local writes check the pending UI and saved data, with restart or delivery checks where the workflow calls for them.

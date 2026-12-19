@@ -14,37 +14,34 @@ const defaultUserId = '10000000-0000-4000-8000-000000000001'
 export const courseId = '40000000-0000-4000-8000-000000000001'
 const course = { id: courseId, name: 'Synthetic course', open: true }
 
-export async function mockSyntheticNotebook(
-  page: Page,
-  {
-    phone = null,
-    names = ['أحمد', 'Omar'],
-    role = 'administrator',
-    includeGroupNames = true,
-    courses = [course],
-    seedDefaultCourse = true,
-    studentDetails = [],
-    userId = defaultUserId,
-    sharedRoster,
-    supportsPeers = false,
-    sessionDate = attendanceToday(),
-  }: {
-    phone?: string | null
-    names?: string[]
-    role?: 'administrator' | 'teacher'
-    includeGroupNames?: boolean
-    courses?: (typeof course & { pointsEnabled?: boolean })[]
-    seedDefaultCourse?: boolean
-    userId?: string
-    supportsPeers?: boolean
-    sessionDate?: string
-    sharedRoster?: Pick<NeonSnapshot, 'students' | 'enrollments'>
-    studentDetails?: Pick<
-      NeonRosterStudent,
-      'firstName' | 'lastName' | 'nameQualifier' | 'birthYear'
-    >[]
-  } = {},
-) {
+export function createSyntheticNotebook({
+  phone = null,
+  names = ['أحمد', 'Omar'],
+  role = 'administrator',
+  includeGroupNames = true,
+  courses = [course],
+  seedDefaultCourse = true,
+  studentDetails = [],
+  userId = defaultUserId,
+  sharedRoster,
+  supportsPeers = false,
+  sessionDate = attendanceToday(),
+}: {
+  phone?: string | null
+  names?: string[]
+  role?: 'administrator' | 'teacher'
+  includeGroupNames?: boolean
+  courses?: (typeof course & { pointsEnabled?: boolean })[]
+  seedDefaultCourse?: boolean
+  userId?: string
+  supportsPeers?: boolean
+  sessionDate?: string
+  sharedRoster?: Pick<NeonSnapshot, 'students' | 'enrollments'>
+  studentDetails?: Pick<
+    NeonRosterStudent,
+    'firstName' | 'lastName' | 'nameQualifier' | 'birthYear'
+  >[]
+} = {}) {
   const teacher = {
     id: userId,
     role,
@@ -116,6 +113,15 @@ export async function mockSyntheticNotebook(
       updatedAt: now,
     },
   }
+  return { snapshot, teacher, session, userId, role, supportsPeers, seedDefaultCourse }
+}
+
+export async function mockSyntheticNotebook(
+  page: Page,
+  options?: Parameters<typeof createSyntheticNotebook>[0],
+) {
+  const { snapshot, teacher, session, userId, role, supportsPeers, seedDefaultCourse } =
+    createSyntheticNotebook(options)
   let signedIn = true
   if (seedDefaultCourse)
     await page.addInitScript(

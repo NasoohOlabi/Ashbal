@@ -1,19 +1,33 @@
 import { z } from 'zod'
-import { eventSchema } from '../shared/ledger'
+import { eventSchema, projectedAttendanceSchema } from '../shared/ledger'
 import { neonSnapshotSchema } from '../shared/neon'
 import { notebookSummarySchema } from './notebookSummary'
 
 export const notebookBaseHeader = 'X-Notebook-Base'
 export const notebookDeltaHeader = 'X-Notebook-Delta'
 
-export const notebookFocusSchema = z.discriminatedUnion('kind', [
+const optionalId = z.union([z.uuid(), z.literal('')])
+export const notebookScopeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('session'), date: z.iso.date(), course: optionalId }),
+  z.object({ kind: z.literal('summary'), course: optionalId }),
+  z.object({ kind: z.literal('student'), student: z.uuid() }),
+  z.object({ kind: z.literal('register') }),
+  z.object({ kind: z.literal('catalog') }),
+  z.object({
+    kind: z.literal('history'),
+    course: optionalId,
+    student: optionalId,
+    before: z.string().regex(/^(?:[1-9]\d{0,18})?$/),
+  }),
+])
+export type NotebookFocus = z.infer<typeof notebookScopeSchema>
+
+const commonFocus = [
   z.object({
     kind: z.literal('session'),
     recordedEnrollmentIds: z.array(z.uuid()),
     presentCountsByStudentId: z.record(z.uuid(), z.number().int().positive()).optional(),
   }),
-  z.object({ kind: z.literal('summary'), summary: notebookSummarySchema }),
-  z.object({ kind: z.literal('register'), summary: notebookSummarySchema }),
   z.object({
     kind: z.literal('student'),
     sessionDates: z.record(z.uuid(), z.array(z.iso.date())).optional(),
@@ -27,6 +41,28 @@ export const notebookFocusSchema = z.discriminatedUnion('kind', [
       .nullable(),
     reversedIds: z.array(z.uuid()),
   }),
+] as const
+
+export const notebookFocusSchema = z.discriminatedUnion('kind', [
+  ...commonFocus,
+  z.object({ kind: z.literal('summary'), summary: notebookSummarySchema }),
+  z.object({ kind: z.literal('register'), summary: notebookSummarySchema }),
+])
+
+// IndexedDB stores the decoded summary (including the Map), not the wire indices.
+const savedSummary = z.object({
+  attendance: z.array(
+    z.object({
+      value: projectedAttendanceSchema,
+      receivedAtMinute: z.int().optional(),
+    }),
+  ),
+  noteCounts: z.map(z.uuid(), z.int().nonnegative()),
+})
+export const savedNotebookFocusSchema = z.discriminatedUnion('kind', [
+  ...commonFocus,
+  z.object({ kind: z.literal('summary'), summary: savedSummary }),
+  z.object({ kind: z.literal('register'), summary: savedSummary }),
 ])
 
 export const notebookViewSchema = neonSnapshotSchema.extend({

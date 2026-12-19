@@ -98,10 +98,17 @@ export function OfflineAdministrationWarning({ cached }: { cached?: CachedAccess
   const { language } = useLanguage()
   const notify = useWorkspaceToast()
   const connectionRequired = administrationConnectionMessage(language === 'ar')
-  const disconnected = cached?.offline === true
+  const disconnected = cached?.offline
   useEffect(() => {
-    if (disconnected)
+    if (disconnected === undefined) return
+    const warn = () =>
       notify({ id: 'settings-offline', kind: 'warning', message: connectionRequired })
+    if (disconnected) {
+      warn()
+      return
+    }
+    const timer = setTimeout(warn, 400)
+    return () => clearTimeout(timer)
   }, [disconnected, connectionRequired, notify])
   return null
 }
@@ -152,7 +159,7 @@ export function AdminConsole({
       ledger.invalidSnapshot ||
       !ledger.snapshotTeacher?.canWrite)
   const courseError = courseId && !courseName ? ledger.error : ''
-  const loadError = boardError || courseError
+  const loadError = board && !cached?.offline ? boardError || courseError : ''
   const loadMessage = loadError ? errorMessage(loadError) : ''
   useEffect(() => {
     if (loadMessage) notify({ kind: 'error', message: loadMessage })
@@ -539,8 +546,16 @@ export function AdminConsole({
             }
           />
         )}
-        {!trashSettings && !board && !boardError && !cached?.offline && (
-          <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
+        {!trashSettings && !board && (
+          <p role="status">
+            {boardError || cached?.offline
+              ? ar
+                ? 'أعد الاتصال لعرض سجلات الإدارة.'
+                : 'Connect to load administration records.'
+              : ar
+                ? 'جارٍ التحميل…'
+                : 'Loading…'}
+          </p>
         )}
         {board && (
           <>
