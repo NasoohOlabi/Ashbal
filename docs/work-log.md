@@ -19,3 +19,15 @@ Resolve the PR #227 conflict with #224 by passing attendance ranking data and of
 ## 2026-12-19 13:32 Asia/Damascus - Points keyboard integration
 
 Resolve the PR #227 sitemap conflict with #223 while preserving offline recovery and keyboard coverage. Six bilingual offline checks and two instructor picker checks passed in synthetic Chromium. Physical keyboards and live delivery remain unverified.
+
+## 2026-12-19 14:23 Asia/Damascus - Workspace request errors
+
+Replace the persistent loaded notebook alert with a four-second toast on request. Keep blocking screens, drafts and saving safeguards. Local verify and typecheck passed. Synthetic desktop and mobile checks cover dismissal, bilingual rotation and invalid snapshot protection. Live incident cause and physical devices remain unverified.
+
+## 2026-12-19 14:29 Asia/Damascus - PR #230 browser checks
+
+Map both localized toast tests to the existing malformed-response offline coverage. The audit now passes for 315 cases. Its earlier failure skipped the preview build before the offline shard. CI must confirm the full shard.
+
+## 2026-12-19 14:42 Asia/Damascus - PR #230 recovery warnings
+
+Limit the four-second toast to the generic request failure. Preserve actionable save alerts and identify the follow-up dialog by its profile action. All 14 focused browser cases and both offline follow-up cases passed locally with synthetic data.

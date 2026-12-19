@@ -176,3 +176,9 @@ Staff adding pages send a best-effort counter report on save or exit. After thre
 ### Memorization range retries
 
 Points, student records and Telegram save only missing pages. Fully recorded ranges still return a conflict. The teacher workflow test covers cross-course overlap and retry. No PWA navigation or update boundary changes.
+
+### Loaded workspace request errors
+
+From Students, refresh a loaded notebook with an invalid response. A localized error toast clears after four seconds. Attendance saving stays disabled. The workspace request toast and malformed snapshot cases in `e2e/neon.spec.ts` cover synthetic desktop, phone and 800 × 360 rotation in English and Arabic. No navigation or PWA update boundary changes.
+
+Storage failures, cross-tab locks and inactive roster retry warnings remain visible in the notebook (`e2e/neon.spec.ts`). Dashboard follow-up opens student actions even while a toast is visible (`e2e/dashboard.spec.ts`).

@@ -454,6 +454,8 @@
       "neon.spec.ts :: corrupted pending storage blocks authenticated writes",
       "neon.spec.ts :: a legacy account lock prevents a new client from sending",
       "neon.spec.ts :: a stale retry cannot recreate a batch cleared in another tab",
+      "neon.spec.ts :: workspace request toast fits portrait and landscape @landscape en",
+      "neon.spec.ts :: workspace request toast fits portrait and landscape @landscape ar",
       "neon.spec.ts :: malformed notebook snapshots block saving",
       "neon.spec.ts :: pending retry rejects a student who became inactive"
     ]

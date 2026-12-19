@@ -902,6 +902,41 @@ test('a stale retry cannot recreate a batch cleared in another tab', async ({ pa
   ).toBeNull()
 })
 
+for (const language of ['en', 'ar']) {
+  test(`workspace request toast fits portrait and landscape @landscape ${language}`, async ({
+    page,
+  }, testInfo) => {
+    await mockTeacher(page, async () => {})
+    await page.evaluate(
+      (lang) => localStorage.setItem('halaqa-language-preference', lang),
+      language,
+    )
+    await page.reload()
+    const ar = language === 'ar'
+    await page
+      .getByRole('navigation', { name: ar ? 'التنقل الرئيسي' : 'Main navigation' })
+      .getByRole('button', { name: ar ? 'الطلاب' : 'Students' })
+      .click()
+    await page.route(`${api}/notebook`, (route) =>
+      route.fulfill({ json: { students: 'invalid', events: [] } }),
+    )
+    const sizes = [page.viewportSize()!]
+    if (testInfo.project.name === 'mobile') sizes.push({ width: 800, height: 360 })
+    await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+    const toast = page.locator('[data-workspace-toast][data-kind="error"]')
+    await expect(toast).toContainText(ar ? 'تعذّر إكمال الطلب' : 'The request failed')
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await expect(toast).toBeInViewport({ ratio: 1 })
+      await testInfo.attach(`toast-${size.width}`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+    }
+    await expect(toast).toBeHidden({ timeout: 5000 })
+  })
+}
+
 test('malformed notebook snapshots block saving', async ({ page }) => {
   let posts = 0
   await mockTeacher(page, async () => {
@@ -915,7 +950,9 @@ test('malformed notebook snapshots block saving', async ({ page }) => {
     .getByRole('button', { name: 'Students' })
     .click()
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('The request failed')
+  const toast = page.locator('[data-workspace-toast][data-kind="error"]')
+  await expect(toast).toContainText('The request failed')
+  await expect(toast).toBeHidden({ timeout: 5000 })
   await page
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('button', { name: 'Attendance' })
@@ -925,7 +962,7 @@ test('malformed notebook snapshots block saving', async ({ page }) => {
       .getByLabel('Attendance for Alpha Student')
       .getByRole('button', { name: 'present', exact: true }),
   ).toBeDisabled()
-  await expect(page.getByRole('alert')).toContainText('The request failed')
+  await expect(toast).toHaveCount(0)
   expect(posts).toBe(0)
 })
 
