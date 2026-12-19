@@ -499,7 +499,7 @@ export function registerMcpTools(
   )
   post(
     'save_course',
-    'Create or rename a course using a stable ID.',
+    'Create, rename or change enrollment for a course. Use the current name and revision (edit.base) from list_courses. Set requiresEnrollment to false for automatic enrollment on the first eligible record, true for manual, or omit to preserve the mode. Withdrawn students still require manual re-enrollment.',
     '/api/admin/courses',
     courseInputSchema.omit({ pointsEnabled: true }),
   )

@@ -103,6 +103,11 @@ pub(crate) fn list_courses(snapshot: &Value, date: Option<&str>) -> Result<Value
         let name = course.get("name").ok_or("Invalid response")?;
         let open = course.get("open").ok_or("Invalid response")?;
         let mut item = json!({"id":id,"name":name,"open":open});
+        for field in ["requiresEnrollment", "revision"] {
+            if let Some(value) = course.get(field) {
+                item[field] = value.clone();
+            }
+        }
         if let Some(recorded) = &recorded {
             item["recordedOnDate"] = json!(id.as_str().is_some_and(|id| recorded.contains(id)));
         }
@@ -640,7 +645,7 @@ mod tests {
                 {"studentId":"peer","active":true,"name":"D"}
             ],
             "courses":[
-                {"id":"course","name":"Local records","open":true},
+                {"id":"course","name":"Local records","open":true,"requiresEnrollment":false,"revision":"42"},
                 {"id":"peer-course","name":"Peer records","open":false},
                 {"id":"empty","name":"No records","open":true}
             ],
@@ -658,6 +663,9 @@ mod tests {
             "peerCourseDates":{"peer-course":[day]}
         });
         let courses = list_courses(&snapshot, Some(day)).unwrap();
+        assert_eq!(courses[0]["requiresEnrollment"], false);
+        assert_eq!(courses[0]["revision"], "42");
+        assert!(courses[1].get("revision").is_none());
         assert_eq!(courses[0]["recordedOnDate"], true);
         assert_eq!(courses[1]["recordedOnDate"], true);
         assert_eq!(courses[2]["recordedOnDate"], false);
