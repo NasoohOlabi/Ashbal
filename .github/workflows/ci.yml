@@ -127,7 +127,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the web image's Rust toolchain
-        run: rustup toolchain install 1.93 --profile minimal --component rustfmt clippy
+        run: rustup toolchain install 1.93 --profile minimal --component rustfmt --component clippy
       - name: Check Rust formatting and Clippy lints across all crates
         run: |
           for manifest in rust-common/Cargo.toml rust-agent/Cargo.toml rust-sync/Cargo.toml rust-telegram/Cargo.toml; do
