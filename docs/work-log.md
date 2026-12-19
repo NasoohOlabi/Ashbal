@@ -4918,3 +4918,7 @@ Update the landscape Messages journey to expect Dashboard on Back and reopen Mes
 The owner requested another pass on offline support across Points tabs and pages. Replace the blanket connection gate with staff grant-scoped snapshots of opened lists, pagination, form options and course tallies. Queue page, surah, manual and Awqaf saves with the original IDs, replay on reconnect, preserve failures and defer updates while pending. Changing grants clears local work. Previously unseen selections need a connection.
 
 Core verification passed with 341 tests and 20 skips. Five additional queue tests passed, including lost responses, rejected writes and revoked access. Twelve focused synthetic browser checks passed across desktop, portrait and landscape, including English and Arabic reload, course isolation, replay and uncached recovery. The offline coverage audit mapped 312 cases. Full release verification is running. Live account delivery and physical devices remain unverified.
+
+## 2026-12-19 12:31 Asia/Damascus - Points release verification
+
+Record the final offline checks for the Points request. The commit hook passed 346 unit tests with 20 skips. The main browser suite passed 694 cases with 10 skips. The offline suite passed 198 with five skips and three timeouts in attendance search, deployment sync and diagnostics. All three passed on a single-worker retry. History scanning and the dependency audit passed. These checks cover synthetic accounts and emulated devices. Production rollout remains subject to CI.
