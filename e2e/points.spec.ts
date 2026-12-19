@@ -33,6 +33,7 @@ async function pointsFixtures(
   }: { retryManual?: boolean; courses?: (typeof secondCourse)[] } = {},
 ) {
   await mockSyntheticNotebook(page, { courses })
+  await page.route('**/api/points/usage', (route) => route.fulfill({ json: { ok: true } }))
   await page.route('**/api/memorization?*', (route) => route.fulfill({ json: { pages: [] } }))
   const writes: unknown[] = []
   const pages = [12, 11].map((pageNumber) => ({ ...sheet, id: crypto.randomUUID(), pageNumber }))
@@ -259,8 +260,15 @@ for (const ar of [false, true]) {
     await date.press('Tab')
     await expect(save).toBeFocused()
     expect(writes).toHaveLength(0)
+    const recording = page.waitForRequest('**/api/memorization/record')
+    const counters = page.waitForRequest('**/api/points/usage')
     await save.press('Enter')
     await expect(page.getByText(t('Saved.', 'تم الحفظ.'))).toBeVisible()
+    const account = (await recording).headers()['x-user-id']
+    expect(account).toBeTruthy()
+    const usage = await counters
+    expect(usage.headers()['x-user-id']).toBe(account)
+    expect(usage.postDataJSON()).toMatchObject({ saved: 1 })
     expect(writes).toEqual([
       expect.objectContaining({
         studentId: student.id,

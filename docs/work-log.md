@@ -14,6 +14,8 @@ Added recovery for interrupted homepage and station downloads, kept an edited si
 
 After integrating the chat update, all 114 focused cases, 44 WebKit and Firefox comparisons, 15 installed-app repeats and six production-image outage runs passed. `bun run verify:release` passed with 358 unit tests, 780 regular and 267 offline browser checks, 349 audited scenarios and clean security checks. The default local runs skipped 20 unit and 15 browser cases for separate integration environments or other viewports. Browser runs used synthetic data and emulated phones. Physical installation, cameras and live provider sign-in were outside these checks.
 
+The Docker smoke audit caught a 401 from the optional usage counters after saving course pages. The counters now use the same account header as the save and are discarded when offline. Both counter regressions failed before the fix and passed afterward. All 23 authenticated audit steps passed on rerun, including the counter request returning 200 and the saved pages reopening. The large fixture also passed all three page entry checks with the browser offline, the network stalled and the device reconnecting.
+
 ## 2026-12-19 Asia/Damascus - Assistant and private chats
 
 Adapted the requested Setlist Coach layout to Ashbal’s site assistant and private messages. Outgoing messages use olive in light mode and gold in dark mode. Replies use raised surfaces, with full width for attendance tables. The shared composer tab shows when the assistant is thinking, a private message is sending or delivery needs a retry. The round send arrow and bubble corners mirror in Arabic. Private message retries retain the original draft and identifier. Server behavior is unchanged.
