@@ -710,76 +710,202 @@
   object-fit: cover;
 }
 .profile-panel {
+  --profile-line: 1px solid #ffffff1a;
+  --profile-accent: #e8d48b;
   position: absolute;
   z-index: 50;
   inset-block-start: calc(100% + 8px);
   inset-inline-end: 0;
-  width: min(280px, calc(100vw - 24px));
-  padding: 8px;
-  border: 1px solid #d9d5c0;
-  border-radius: 8px;
-  background: white;
-  color: #343a28;
-  box-shadow: 0 8px 24px #393d2833;
+  width: min(292px, calc(100vw - 24px));
   max-height: calc(100dvh - 5rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 7px;
+  border: 1px solid #484d35;
+  border-radius: 14px;
+  background: #2e3121;
+  color: #f4f1e6;
+  color-scheme: dark;
+  box-shadow:
+    0 18px 42px #181a1057,
+    0 2px 6px #00000029;
+  font-size: 0.875rem;
+  line-height: 1.35;
 }
-.profile-panel strong {
-  display: block;
-  padding: 8px;
-  overflow-wrap: anywhere;
+:root[data-theme='dark'] .profile-panel {
+  background: #27251d;
+  border-color: #464336;
+}
+.profile-panel button,
+.profile-heading,
+.profile-preferences {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .profile-panel button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: #343a28;
+  padding: 7px 9px;
+  border-radius: 9px;
   text-align: start;
+  font: inherit;
 }
-.profile-panel .preference-group {
-  padding: 8px 4px;
-  border-block-start: 1px solid #d9d5c0;
+.profile-panel > button,
+.profile-panel .account-choices button {
+  width: 100%;
+  justify-content: flex-start;
 }
-.preference-group > span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 4px 6px;
-  font-size: 0.875rem;
+.profile-panel button:enabled:hover {
+  background: #ffffff14;
+}
+.profile-panel button:focus-visible {
+  outline: 2px solid var(--profile-accent);
+  outline-offset: -2px;
+}
+.profile-panel svg {
+  flex: none;
+}
+.profile-panel > button:not(.profile-signout) svg {
+  color: #c7bf9b;
+}
+.profile-heading {
+  padding: 5px 7px 8px;
+  border-block-end: var(--profile-line);
+  margin-block-end: 4px;
+}
+.profile-panel .account-avatar,
+.profile-heading img {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 50%;
+  font-weight: 700;
+  background: #484d35;
+}
+.profile-heading :is(.account-avatar, img) {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #e0c879;
+  background: linear-gradient(135deg, #756e3f, #4c4f31);
+}
+.profile-panel .account-identity {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
-.profile-panel .preference-choices {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+.profile-panel .account-identity small {
+  display: block;
+  margin-block-start: 2px;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: #c3bfa9;
 }
-.profile-panel .preference-choices.languages {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.profile-panel .profile-switch,
+.profile-preferences > button {
+  padding: 0 8px;
+  gap: 4px;
+  border: var(--profile-line);
+  background: #0003;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.profile-panel .profile-back {
+  width: 44px;
+  justify-content: center;
+  background: #ffffff12;
+}
+.profile-panel .profile-switch,
+.profile-panel .account-list [aria-current] {
+  border: 1px solid #e0c8794d;
+  background: #e0c8791c;
+}
+.profile-panel .account-list [aria-current] {
+  cursor: default;
+  opacity: 1;
+}
+.profile-panel .profile-switch {
+  flex: none;
+}
+.profile-panel .profile-switch,
+.profile-panel .account-list [aria-current] svg,
+.profile-panel .account-choices > button {
+  color: var(--profile-accent);
+}
+.profile-panel .account-choices > button {
+  background: #e0c87914;
+}
+.profile-panel:has(.account-choices),
+.profile-panel .account-choices {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.profile-panel .account-list {
+  max-height: none;
+  overscroll-behavior: contain;
+}
+.profile-preferences {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 4px 6px;
+  padding-block: 7px;
+  border-block: var(--profile-line);
+}
+.profile-panel .preference-choices {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid #ffffff0f;
+  border-radius: 9px;
+  background: #0004;
 }
 .profile-panel .preference-choices button {
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 6px 2px;
-  font-size: 0.8125rem;
-  text-align: center;
+  width: 44px;
+  padding: 0;
   border: 1px solid transparent;
+  border-radius: 6px;
+  color: #bbb69e;
 }
 .profile-panel .preference-choices button[aria-pressed='true'] {
-  background: #ece9d2;
-  border-color: #9d925d;
-  color: #343a28;
+  background: #e0c87929;
+  border-color: #e0c87961;
+  color: var(--profile-accent);
 }
-:root[data-theme='dark'] .profile-panel .preference-choices button[aria-pressed='true'] {
-  background: var(--dark-active);
-  color: var(--dark-text);
-  border-color: var(--dark-accent);
+.profile-panel .profile-signout {
+  color: #f2948c;
+}
+.profile-panel .profile-signout:enabled:hover {
+  background: #f2948c1f;
+}
+@media (pointer: fine) {
+  .profile-panel button {
+    min-height: 38px;
+  }
+  .profile-panel .profile-switch,
+  .profile-preferences > button {
+    min-height: 32px;
+  }
+  .profile-panel .preference-choices button {
+    width: 32px;
+    min-height: 28px;
+  }
+}
+@media (max-height: 400px) {
+  .profile-panel {
+    padding-block: 3px;
+  }
+  .profile-panel .account-list button {
+    padding-block: 5px;
+  }
+  .profile-heading,
+  .profile-preferences {
+    margin-block: 0;
+    padding-block: 2px;
+  }
 }
 .profile-settings {
   max-width: 36rem;
@@ -936,10 +1062,6 @@
     grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
     align-items: center;
   }
-}
-.profile-panel button:hover,
-.profile-panel button:focus-visible {
-  background: #f0eedf;
 }
 .profile-trigger:focus-visible {
   outline: 3px solid #d5b85f;
@@ -1719,6 +1841,9 @@ button.student-calendar-day {
   .workspace-rail .profile-panel {
     inset-inline: auto 0;
     max-height: calc(100dvh - 4.5rem - env(safe-area-inset-bottom));
+  }
+  .install-strip ~ .workspace .profile-panel {
+    max-height: calc(100dvh - 7rem - env(safe-area-inset-bottom));
   }
   .workspace-rail > nav {
     grid-area: 1 / 1 / span 2;

@@ -4,9 +4,9 @@ Open your invitation link to sign in on this browser. Once you create a password
 
 ### Switch between signed-in accounts
 
-Open **Profile → Sign in to another account** and enter that account's phone number and password. Cancel returns to the current workspace. Opening a new invitation in the same browser also adds that account and opens its workspace.
+Open **Profile → Switch → Sign in to another account** and enter that account's phone number and password. Cancel returns to the current workspace. Opening a new invitation in the same browser also adds that account and opens its workspace.
 
-Open **Profile** again and select a saved name to switch back. Each name includes the sign-in phone number. **Current account** marks the identity in use. This browser can keep up to five signed-in accounts. Switching opens the selected account's default workspace and updates other open app tabs. **Sign out** removes the current account. Other valid accounts remain available on the sign-in screen.
+Open **Profile → Switch** again and select a saved name to switch back. Each name includes the sign-in phone number. A checkmark indicates the current account. This browser can keep up to five signed-in accounts. Switching opens the selected account's default workspace and updates other open app tabs. **Sign out** removes the current account. Other valid accounts remain available on the sign-in screen.
 
 ### Manage roster accounts
 
@@ -34,9 +34,9 @@ To reset another account's password, verify its sign-in phone and select **Reset
 
 Access changes trigger revalidation on connected clients. Disconnected devices enforce the last known expiry and reconcile access when they reconnect. See [Railway setup](railway-setup.md) for provisioning and [architecture](architecture.md) for event semantics.
 
-Open **Settings** from the main navigation or profile menu to search the administration directory, use creation shortcuts or manage the selected course. Choose **Manage groups** to open that course’s groups directly. Changing the course here does not change the saved default. The directory uses `view=settings&settingsSection=hub`. Bookmarks with just `view=settings`, older `view=administration` links and `settingsSection=accounts` still open **Students**.
+Open **Settings** from the main navigation to search the administration directory, use creation shortcuts or manage the selected course. Choose **Manage groups** to open that course’s groups directly. Changing the course here does not change the saved default. The directory uses `view=settings&settingsSection=hub`. Bookmarks with just `view=settings`, older `view=administration` links and `settingsSection=accounts` still open **Students**.
 
-Administrators open **History & corrections** from **Profile → Settings**. The course picker includes closed courses and **Previous / no course** for unscoped records. Search can find inactive students' historical records. Opening a course name and choosing **History** opens the same screen scoped to that course. Saved `tab=history` URLs open the new screen for Administrators. Teachers keep the attendance history on student profiles, and Students keep their own attendance portal.
+Administrators open **History & corrections** from **Settings**. The course picker includes closed courses and **Previous / no course** for unscoped records. Search can find inactive students' historical records. Opening a course name and choosing **History** opens the same screen scoped to that course. Saved `tab=history` URLs open the new screen for Administrators. Teachers keep the attendance history on student profiles, and Students keep their own attendance portal.
 
 Decision-author links open Settings with the selected `account` query value. They open the account's management controls or a read-only view for the acting administrator. Direct reload retains the selected destination, and an unknown account shows an unavailable message.
 

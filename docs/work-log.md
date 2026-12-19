@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-19 Asia/Damascus - Compact profile menu
+
+The owner selected the third profile menu design. Show the identity once, open saved accounts through Switch, keep theme and language on one row and leave administrator Settings in the main navigation. Repository verification passed with 347 tests and 20 skipped. Verified 32 synthetic English and Arabic browser cases across desktop, portrait and landscape, plus six offline cases. Physical devices and live account switching remain unverified.
+
+PR #231 exposed an outdated cross-tab messaging test on desktop and mobile. Reproduced its timeout, opened Switch before choosing the second account and verified that the previous account’s delayed answer stays private. All six focused browser checks passed.
+
 ## 2026-12-19 Asia/Damascus - Optional verses in Surah mode
 
 Added single verses and inclusive ranges to Points entry, offline delivery and saved records. Explicit verses earn no page credit. Six synthetic English and Arabic browser cases passed across desktop, portrait and landscape. Live persistence remains unverified.

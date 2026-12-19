@@ -5,7 +5,7 @@ test.use({ trace: 'off' })
 test('account chooser preserves the current session on failed login and cancel', async ({
   isMobile,
   page,
-}) => {
+}, testInfo) => {
   const admin = {
     userId: '10000000-0000-4000-8000-000000000001',
     name: 'Synthetic Admin',
@@ -101,9 +101,29 @@ test('account chooser preserves the current session on failed login and cancel',
       },
     }),
   )
+  const panel = page.locator('.profile-panel')
+  const changeAccount = panel.getByRole('button', { name: 'Switch', exact: true })
+  const back = panel.getByRole('button', { name: 'Back', exact: true })
+  const capture = async (label: string) => {
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await testInfo.attach(label, {
+      body: await panel.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+  }
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/?page=app&view=profile')
   await page.locator('.profile-trigger').click()
-  await expect(page.getByText('Current account')).toBeVisible()
+  await expect(panel.getByText(admin.identifier)).toBeVisible()
+  await expect(panel.getByText(admin.name)).toHaveCount(1)
+  await expect(panel.locator('.account-choices')).toHaveCount(0)
+  await capture('profile-panel-en')
+  await changeAccount.press('Enter')
+  await expect(back).toBeFocused()
+  await expect(panel.getByRole('button', { name: /Current account/ })).toHaveCSS('opacity', '1')
+  await back.press('Enter')
+  await expect(changeAccount).toBeFocused()
+  await changeAccount.click()
   await expect(page.locator('.account-choices')).not.toContainText('secret-session-token')
   await page.getByRole('button', { name: 'Sign in to another account' }).click()
   await page.getByRole('textbox', { name: 'Phone number', exact: true }).fill(teacher.identifier)
@@ -114,12 +134,14 @@ test('account chooser preserves the current session on failed login and cancel',
   await expect(page.locator('.profile-trigger')).toBeVisible()
   expect(current.userId).toBe(admin.userId)
   await page.locator('.profile-trigger').click()
+  await changeAccount.click()
   await page.getByRole('button', { name: 'Sign in to another account' }).click()
   await page.getByRole('textbox', { name: 'Phone number', exact: true }).fill(teacher.identifier)
   await page.getByLabel('Password', { exact: true }).fill('synthetic-password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.locator('.profile-trigger')).toBeVisible()
   await page.locator('.profile-trigger').click()
+  await changeAccount.click()
   await expect(
     page.getByRole('button', { name: /Synthetic Teacher.*Current account/ }),
   ).toBeDisabled()
@@ -129,15 +151,23 @@ test('account chooser preserves the current session on failed login and cancel',
   ])
   const activeAdmin = page.getByRole('button', { name: /Synthetic Admin.*Current account/ })
   await page.locator('.profile-trigger').click()
+  await changeAccount.click()
   await expect(activeAdmin).toBeDisabled()
   await page.reload()
   await page.locator('.profile-trigger').click()
+  await changeAccount.click()
   await expect(activeAdmin).toBeDisabled()
+  await capture('profile-accounts-en')
+  await back.click()
   await page.getByRole('button', { name: 'العربية', exact: true }).click()
+  await capture('profile-panel-ar')
+  await panel.getByRole('button', { name: 'تبديل', exact: true }).click()
   await expect(page.getByRole('button', { name: 'تسجيل الدخول إلى حساب آخر' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Synthetic Admin.*الحساب الحالي/ })).toBeDisabled()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
+  await capture('profile-accounts-ar')
+  await panel.getByRole('button', { name: 'رجوع', exact: true }).click()
   await page.getByRole('button', { name: 'تسجيل الخروج', exact: true }).click()
   await expect(page).toHaveURL('/')
   if (isMobile) await page.setViewportSize({ width: 320, height: 640 })

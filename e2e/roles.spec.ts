@@ -606,9 +606,8 @@ test('administrator assigns roles and manages student profiles', async ({ page }
     })
   })
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-  for (const locale of ['English', 'العربية']) {
-    await clickAccountAction(page, locale)
-    const arabic = locale === 'العربية'
+  for (const arabic of [false, true]) {
+    if (arabic) await clickAccountAction(page, 'العربية')
     await clickAccountAction(page, arabic ? 'داكن' : 'Light')
     const saveTeacher = teacher.getByRole('button', {
       name: arabic ? 'حفظ بيانات المعلم' : 'Save teacher',
@@ -950,7 +949,8 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await openProfile(page)
   await expect(
     page.locator('.profile-panel').getByRole('button', { name: 'Settings', exact: true }),
-  ).toBeVisible()
+  ).toHaveCount(0)
+  await expect(navigation.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await utilityIcon(page, 'Sign out')
   await utilityIcon(page, 'العربية')
@@ -966,7 +966,9 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await utilityIcon(page, 'Open student')
   await clickAccountAction(page, 'العربية')
   await openProfile(page)
-  await expect(page.locator('.profile-panel button').nth(1)).toBeVisible()
+  await expect(
+    page.locator('.profile-panel').getByRole('button', { name: 'إعدادات الملف الشخصي' }),
+  ).toBeVisible()
   await page.keyboard.press('Escape')
   await utilityIcon(page, 'تسجيل الخروج')
   await utilityIcon(page, 'تحديث')
