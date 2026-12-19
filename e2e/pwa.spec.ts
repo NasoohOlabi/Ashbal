@@ -3,12 +3,14 @@ import { createNotebookOrigin } from './notebookOrigin'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
+import type { Socket } from 'node:net'
 import { readFile, readdir, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Server as SocketServer } from 'socket.io'
 import { z } from 'zod'
 
 let sync: SocketServer
+const connections = new Set<Socket>()
 let notebook: ReturnType<typeof createNotebookOrigin> | undefined
 let origin = ''
 const prefix = '/notebook/'
@@ -113,6 +115,8 @@ test.beforeAll(async () => {
   // polling through the outgoing worker throughout the activation check.
   sync = new SocketServer(server)
   server.on('connection', (socket) => {
+    connections.add(socket)
+    socket.once('close', () => connections.delete(socket))
     if (notebook?.disconnected) {
       notebook.dropped++
       socket.destroy()
@@ -125,6 +129,8 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
+  // A browser can leave a worker fetch or a socket upgrade in flight on exit.
+  for (const socket of connections) socket.destroy()
   await sync.close()
 })
 
