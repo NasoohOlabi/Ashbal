@@ -666,7 +666,16 @@ pub(super) fn serialize_for_model(value: &Value) -> String {
         if let Some(array) = trimmed.as_array_mut() {
             array.truncate(cap);
         } else if let Some(object) = trimmed.as_object_mut() {
-            for field in ["attendance", "session", "rows", "records", "students", "totals", "breakdown", "notes"] {
+            for field in [
+                "attendance",
+                "session",
+                "rows",
+                "records",
+                "students",
+                "totals",
+                "breakdown",
+                "notes",
+            ] {
                 if let Some(array) = object.get_mut(field).and_then(Value::as_array_mut)
                     && array.len() > cap
                 {
@@ -680,7 +689,8 @@ pub(super) fn serialize_for_model(value: &Value) -> String {
             return candidate;
         }
     }
-    json!({"truncated": true, "note": "Result exceeded size limit; narrow the query with filters."}).to_string()
+    json!({"truncated": true, "note": "Result exceeded size limit; narrow the query with filters."})
+        .to_string()
 }
 
 pub(super) fn collect_labels(

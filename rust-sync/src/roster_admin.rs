@@ -517,7 +517,7 @@ pub(crate) async fn enroll_present(
     let course = uuid(&body, "courseId")?.to_ascii_lowercase();
     let student_id = uuid(&body, "studentId")?.to_ascii_lowercase();
     let attendance = present_attendance(&body["attendance"])?;
-    crate::ledger_writes::lock_event_ids(tx, &[&attendance.id]).await?;
+    crate::ledger_writes::lock_event_ids(tx, &[attendance.id]).await?;
     crate::ledger_writes::lock_students(tx, &[&student_id]).await?;
     lock_course(tx, &course).await?;
     lock_student_id(tx, &student_id).await?;
@@ -601,7 +601,7 @@ pub(crate) async fn apply_attendance(
         Some(teacher) => assigned_teacher(tx, teacher).await?,
         None => true,
     };
-    crate::ledger_writes::lock_event_ids(tx, &[&attendance.id]).await?;
+    crate::ledger_writes::lock_event_ids(tx, &[attendance.id]).await?;
     crate::ledger_writes::lock_students(tx, &[student.id]).await?;
     lock_course(tx, course).await?;
     lock_student_id(tx, student.id).await?;

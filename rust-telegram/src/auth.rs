@@ -511,10 +511,10 @@ impl Auth {
                     .phone::<Value>(json!({ "action": "unlink", "token": token }))
                     .await;
             }
-            if let Some(grant) = grant {
-                if let Ok(provider) = self.provider().await {
-                    self.revoke(grant, provider.revocation_endpoint).await;
-                }
+            if let Some(grant) = grant
+                && let Ok(provider) = self.provider().await
+            {
+                self.revoke(grant, provider.revocation_endpoint).await;
             }
         })
         .await;

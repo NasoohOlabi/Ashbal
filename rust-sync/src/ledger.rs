@@ -164,7 +164,10 @@ fn payload<'a>(v: &'a Value, packed: Option<PackedIds<'a>>) -> Result<Payload<'a
     };
     match kind {
         "student" => Ok(Payload::Student {
-            active: v.get("active").and_then(Value::as_bool).ok_or(InvalidData)?,
+            active: v
+                .get("active")
+                .and_then(Value::as_bool)
+                .ok_or(InvalidData)?,
             group: clean(v, "group", 0, 100)?,
             kind,
             name: clean(v, "name", 1, 200)?,
@@ -178,7 +181,10 @@ fn payload<'a>(v: &'a Value, packed: Option<PackedIds<'a>>) -> Result<Payload<'a
             let status = match v.get("status").ok_or(InvalidData)? {
                 Value::Null => None,
                 Value::String(status)
-                    if matches!(status.as_str(), "present" | "absent" | "excused" | "early" | "late") =>
+                    if matches!(
+                        status.as_str(),
+                        "present" | "absent" | "excused" | "early" | "late"
+                    ) =>
                 {
                     Some(status.as_str())
                 }
@@ -530,7 +536,10 @@ mod tests {
                 expected.to_string()
             );
             let mut legacy = expected;
-            legacy["payload"].as_object_mut().unwrap().remove("enrollmentId");
+            legacy["payload"]
+                .as_object_mut()
+                .unwrap()
+                .remove("enrollmentId");
             legacy["editTime"] = json!(time);
             assert_eq!(decode_input(&legacy).unwrap(), legacy);
         }

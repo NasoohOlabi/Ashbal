@@ -240,10 +240,7 @@ pub(crate) fn find_students(snapshot: &Value, filter: &Value) -> Result<Value, &
             let id = string(student, "studentId");
             let group = string(student, "group");
             let level = membership.get(id).copied().unwrap_or(group);
-            let student_courses = enrollments_by_student
-                .get(id)
-                .cloned()
-                .unwrap_or_default();
+            let student_courses = enrollments_by_student.get(id).cloned().unwrap_or_default();
             json!({
                 "studentId": id,
                 "name": student["name"],
@@ -437,9 +434,8 @@ pub(crate) fn student_details(snapshot: &Value, filter: &Value) -> Result<Value,
         }
     }
 
-    let in_range = |day: &str| {
-        from.is_none_or(|start| day >= start) && to.is_none_or(|end| day <= end)
-    };
+    let in_range =
+        |day: &str| from.is_none_or(|start| day >= start) && to.is_none_or(|end| day <= end);
     let with_id = |event: &Value, payload: &Value| {
         let mut payload = payload.clone();
         payload["eventId"] = event["id"].clone();
@@ -452,8 +448,7 @@ pub(crate) fn student_details(snapshot: &Value, filter: &Value) -> Result<Value,
     let mut total_counts = Counts::default();
 
     for (event, value) in projection.attendance().filter(|(_, value)| {
-        value["studentId"] == id
-            && selected.is_none_or(|item| value["enrollmentId"] == item["id"])
+        value["studentId"] == id && selected.is_none_or(|item| value["enrollmentId"] == item["id"])
     }) {
         let day = string(value, "date");
         let enrollment_id = string(value, "enrollmentId");
@@ -814,7 +809,7 @@ fn format_count(count: usize, ar: bool) -> String {
 fn format_percent(rate: f64, ar: bool) -> String {
     let tenths = (rate * 1000.0).round() as usize;
     let mut text = format_count(tenths / 10, ar);
-    if tenths % 10 != 0 {
+    if !tenths.is_multiple_of(10) {
         text.push(if ar { '٫' } else { '.' });
         text.push_str(&format_count(tenths % 10, ar));
     }

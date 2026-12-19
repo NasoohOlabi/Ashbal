@@ -1,3 +1,2 @@
-[mcp_servers.Neon]
-type = "http"
-url = "https://mcp.neon.tech/mcp"
+# Repository-scoped Codex configuration.
+# Production Postgres runs on Railway (see docs/railway-setup.md); Neon MCP is retired.
