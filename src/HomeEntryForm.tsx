@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { normalizedNoteTags, payloadSchema } from '../shared/ledger'
 import { accountFetch } from './accountRequest'
-import { pointDigits, resolvePointPage } from './pointPages'
+import { namedSurahNumber, pointDigits, resolvePointPage } from './pointPages'
 import type { TeacherHomeContext } from './TeacherHomeActions'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
@@ -35,6 +35,7 @@ const pendingSchema = z.discriminatedUnion('action', [
       .strictObject({
         ...entryIds,
         memorizedOn: day,
+        surah: z.number().int().min(1).max(114).optional(),
         fromPage: page,
         toPage: page,
         enrollmentId: uuid.nullable(),
@@ -230,6 +231,7 @@ export function HomeEntryForm({
               : {
                   ...ids,
                   memorizedOn: date,
+                  surah: detail.trim() ? undefined : namedSurahNumber(value),
                   fromPage: from?.firstPage,
                   toPage: to?.lastPage,
                   enrollmentId: enrollmentId ?? null,

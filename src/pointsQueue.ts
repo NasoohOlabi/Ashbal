@@ -21,6 +21,7 @@ export const pointWriteSchema = z.discriminatedUnion('path', [
         ...entryId,
         teacherId: z.uuid().optional(),
         verses: verseRangeSchema.optional(),
+        surah: z.number().int().min(1).max(114).optional(),
         fromPage: pageNumber,
         toPage: pageNumber,
         memorizedOn: z.iso.date(),

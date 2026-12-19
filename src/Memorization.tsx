@@ -1,34 +1,19 @@
 import { Button } from '@base-ui/react/button'
-import { ChevronDown, ChevronUp, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { adjacentPageGroups, pageRange, pageRanges } from './pageRanges'
 import { NeonRequestError, request } from './neon'
-import { today } from './queryState'
+import { today, setQuery, useQueryState } from './queryState'
 import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
+import { MemorizationBrowser } from './MemorizationBrowser'
+import { studentSchema } from './memorizationModel'
 import './memorization.css'
+import './memorizationBrowser.css'
 
-const enrollmentSchema = z.object({
-  id: z.string(),
-  courseId: z.string(),
-  name: z.string(),
-  active: z.boolean(),
-  open: z.boolean(),
-})
-const studentSchema = z.object({
-  pages: z.array(
-    z.object({
-      id: z.string(),
-      page: z.number().int(),
-      memorizedOn: z.string(),
-      enrollmentId: z.string().nullable(),
-    }),
-  ),
-  enrollments: z.array(enrollmentSchema),
-})
 const courseSchema = z.object({
   students: z.array(
     z.object({
@@ -42,22 +27,26 @@ const courseSchema = z.object({
 const recordSchema = z.object({
   id: z.string(),
   studentId: z.string(),
+  surah: z.number().int().min(1).max(114).optional(),
   fromPage: z.number().int(),
   toPage: z.number().int(),
   memorizedOn: z.string(),
   enrollmentId: z.string().nullable(),
 })
 const correctionSchema = z.discriminatedUnion('kind', [
+  z.object({ id: z.uuid(), studentId: z.uuid(), eventId: z.uuid(), kind: z.literal('undo') }),
   z.object({
     id: z.string(),
     studentId: z.string(),
     eventId: z.string(),
+    surah: z.number().int().min(1).max(114).optional(),
     kind: z.literal('remove'),
   }),
   z.object({
     id: z.string(),
     studentId: z.string(),
     eventId: z.string(),
+    surah: z.number().int().min(1).max(114).optional(),
     kind: z.literal('credit'),
     enrollmentId: z.string().nullable(),
   }),
@@ -66,7 +55,7 @@ const pendingSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('record'), body: recordSchema }),
   z.object({ type: z.literal('correct'), body: correctionSchema }),
 ])
-type Pending = z.infer<typeof pendingSchema>
+export type Pending = z.infer<typeof pendingSchema>
 
 function digits(value: string) {
   return value.replace(/[٠-٩۰-۹]/g, (digit) =>
@@ -106,7 +95,7 @@ export function StudentMemorization({
   const [to, setTo] = useState('')
   const [date, setDate] = useState(today)
   const [credit, setCredit] = useState<string | null>(null)
-  const [scope, setScope] = useState(false)
+  const [undo, setUndo] = useState('')
   const [expanded, setExpanded] = useState<string[]>([])
   const key = `ashbal-memorization-pending:${userId}:${studentId}`
   const [pending, setPending] = useState<Pending | null>(() => {
@@ -147,8 +136,11 @@ export function StudentMemorization({
     void load(abort.signal)
     return () => abort.abort()
   }, [load])
+  const { memoScope } = useQueryState()
   const selected = data?.enrollments.find((item) => item.courseId === courseId)
-  const initialCredit = preselectCourse && selected?.active && selected.open ? selected.id : ''
+  const initialCredit =
+    data?.enrollments.find((e) => e.id === memoScope && e.active && e.open)?.id ??
+    (preselectCourse && selected?.active && selected.open ? selected.id : '')
   const creditValue = credit ?? initialCredit
   async function send(item: Pending, saved = false) {
     if (busy || !canWrite) return
@@ -169,8 +161,16 @@ export function StudentMemorization({
       sessionStorage.removeItem(key)
       setPending(null)
       await load()
+      setUndo(item.type === 'record' ? item.body.id : '')
       setMessage(tr('Saved.', 'تم الحفظ.'))
+      if (mode === 'list' && item.type === 'record') window.scrollTo(0, 0)
       if (item.type === 'record') {
+        if (mode === 'list')
+          setQuery({
+            memoPage: String(item.body.fromPage),
+            memoSearch: '',
+            ...(memoScope && memoScope !== item.body.enrollmentId ? { memoScope: '' } : {}),
+          })
         setFrom('')
         setTo('')
         setCredit(null)
@@ -180,7 +180,10 @@ export function StudentMemorization({
       if (cause instanceof NeonRequestError && [400, 401, 403, 404, 409].includes(cause.status)) {
         sessionStorage.removeItem(key)
         setPending(null)
-        if (cause.status === 409 && item.type === 'correct') await load()
+        if (cause.status === 409) {
+          setUndo('')
+          await load()
+        }
         if (cause.status === 401 || cause.status === 403) setData(null)
         setError(cause.status === 409 && item.type === 'record' ? 'duplicate' : 'rejected')
       } else {
@@ -219,15 +222,10 @@ export function StudentMemorization({
       },
     })
   }
-  const pages = data?.pages ?? []
-  const current = pages.filter((page) => page.enrollmentId === selected?.id)
-  const visible = scope && selected ? current : pages
+  const visible = data?.pages.filter((p) => !memoScope || p.enrollmentId === memoScope) ?? []
   const errorText =
     error === 'duplicate'
-      ? tr(
-          'This range includes pages already memorized. Choose a different range.',
-          'يتضمن النطاق صفحات محفوظة. اختر نطاقاً آخر.',
-        )
+      ? tr('Already recorded.', 'هذا الحفظ مسجّل مسبقاً.')
       : error === 'rejected'
         ? tr(
             'The request was rejected. Check access, enrollment, and the current record.',
@@ -252,27 +250,34 @@ export function StudentMemorization({
   const back = <WorkspaceBackButton label={tr('Back', 'رجوع')} onClick={onBack} />
   return (
     <div className="memorization">
-      <WorkspacePageHeader
-        title={mode === 'record' ? tr('Record pages', 'تسجيل صفحات') : tr('Memorization', 'الحفظ')}
-        parent={back}
-        actions={
-          mode === 'list' &&
-          canWrite && (
+      {mode === 'record' || !data ? (
+        <WorkspacePageHeader
+          title={
+            mode === 'record' ? tr('Record pages', 'تسجيل صفحات') : tr('Memorization', 'سجل الحفظ')
+          }
+          parent={back}
+        >
+          <p>{studentName}</p>
+        </WorkspacePageHeader>
+      ) : null}
+      {message && (
+        <div role="status" className="memo-feedback">
+          {message}
+          {undo && canWrite && (
             <button
-              className="primary icon-button"
-              onClick={onRecord}
-              disabled={!!pending}
-              aria-label={tr('Record pages', 'تسجيل صفحات')}
-              title={tr('Record pages', 'تسجيل صفحات')}
+              disabled={busy || !!pending}
+              onClick={() =>
+                void send({
+                  type: 'correct',
+                  body: { id: crypto.randomUUID(), studentId, eventId: undo, kind: 'undo' },
+                })
+              }
             >
-              <Plus size={18} aria-hidden="true" />
+              {tr('Undo', 'تراجع')}
             </button>
-          )
-        }
-      >
-        <p>{studentName}</p>
-      </WorkspacePageHeader>
-      {message && <p role="status">{message}</p>}
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert">
           {errorText}{' '}
@@ -381,172 +386,156 @@ export function StudentMemorization({
         </form>
       ) : (
         <>
-          <div className="memorization-metrics">
-            <div className="panel">
-              <strong>{new Set(pages.map((page) => page.page)).size}</strong>
-              <span>{tr('Pages memorized', 'الصفحات المحفوظة')}</span>
-            </div>
-            {selected && (
-              <div className="panel">
-                <strong>{new Set(current.map((page) => page.page)).size}</strong>
-                <span>
-                  {tr('Credited to', 'المحتسبة في')} {selected.name}
-                </span>
-              </div>
-            )}
-          </div>
-          {selected && (
-            <nav
-              className="memorization-scope"
-              aria-label={tr('Page history scope', 'نطاق سجل الحفظ')}
-            >
-              <button className="secondary" aria-pressed={!scope} onClick={() => setScope(false)}>
-                {tr('All pages', 'كل الصفحات')}
-              </button>
-              <button className="secondary" aria-pressed={scope} onClick={() => setScope(true)}>
-                {selected.name}
-              </button>
-            </nav>
-          )}
-          <section className="panel">
-            {visible.length === 0 ? (
-              <p>{tr('No pages recorded yet.', 'لا توجد صفحات مسجلة بعد.')}</p>
-            ) : (
-              <table className="memorization-pages-table">
-                <thead>
-                  <tr>
-                    <th>{tr('Page', 'الصفحة')}</th>
-                    <th>{tr('Memorized on', 'تاريخ الحفظ')}</th>
-                    <th>{tr('Course credit', 'احتساب الدورة')}</th>
-                    <th>{tr('Actions', 'الإجراءات')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {adjacentPageGroups(
-                    visible,
-                    (page) => page.page,
-                    (a, b) => a.memorizedOn === b.memorizedOn && a.enrollmentId === b.enrollmentId,
-                  ).map((group) => {
-                    const first = group[0]
-                    const range = pageRange(first.page, group[group.length - 1].page)
-                    const isExpanded = expanded.includes(first.id)
-                    return (
-                      <Fragment key={first.id}>
-                        {group.length > 1 && (
-                          <tr>
-                            <td data-label={tr('Page', 'الصفحة')}>
-                              <bdi dir="ltr">{range}</bdi>
-                            </td>
-                            <td data-label={tr('Memorized on', 'تاريخ الحفظ')}>
-                              <bdi>{first.memorizedOn}</bdi>
-                            </td>
-                            <td data-label={tr('Course credit', 'احتساب الدورة')}>
-                              {data.enrollments.find((item) => item.id === first.enrollmentId)
-                                ?.name ?? tr('Without a course', 'بلا دورة')}
-                            </td>
-                            <td data-label={tr('Actions', 'الإجراءات')}>
-                              <Button
-                                type="button"
-                                className="secondary icon-button"
-                                aria-expanded={isExpanded}
-                                aria-label={`${isExpanded ? tr('Collapse pages', 'طي الصفحات') : tr('Expand pages', 'عرض الصفحات')} ${range}`}
-                                title={`${isExpanded ? tr('Collapse pages', 'طي الصفحات') : tr('Expand pages', 'عرض الصفحات')} ${range}`}
-                                onClick={() =>
-                                  setExpanded((items) =>
-                                    isExpanded
-                                      ? items.filter((id) => id !== first.id)
-                                      : [...items, first.id],
-                                  )
-                                }
-                              >
-                                {isExpanded ? (
-                                  <ChevronUp size={18} aria-hidden="true" />
-                                ) : (
-                                  <ChevronDown size={18} aria-hidden="true" />
-                                )}
-                              </Button>
-                            </td>
-                          </tr>
-                        )}
-                        {(group.length === 1 || isExpanded) &&
-                          group.map((page) => (
-                            <tr key={page.id}>
+          <MemorizationBrowser
+            {...{ data, studentId, studentName, onBack }}
+            initial={initialCredit}
+            onRange={onRecord}
+            write={canWrite && !pending && !busy ? (item) => void send(item) : undefined}
+          />
+          <details className="memo-history">
+            <summary>{tr('Page history and corrections', 'سجل الصفحات والتصحيحات')}</summary>
+            <section className="panel">
+              {visible.length === 0 ? (
+                <p>{tr('No pages recorded yet.', 'لا توجد صفحات مسجلة بعد.')}</p>
+              ) : (
+                <table className="memorization-pages-table">
+                  <thead>
+                    <tr>
+                      <th>{tr('Page', 'الصفحة')}</th>
+                      <th>{tr('Memorized on', 'تاريخ الحفظ')}</th>
+                      <th>{tr('Course credit', 'احتساب الدورة')}</th>
+                      <th>{tr('Actions', 'الإجراءات')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {adjacentPageGroups(
+                      visible,
+                      (page) => page.page,
+                      (a, b) =>
+                        a.memorizedOn === b.memorizedOn && a.enrollmentId === b.enrollmentId,
+                    ).map((group) => {
+                      const first = group[0]
+                      const range = pageRange(first.page, group[group.length - 1].page)
+                      const isExpanded = expanded.includes(first.id)
+                      return (
+                        <Fragment key={first.id}>
+                          {group.length > 1 && (
+                            <tr>
                               <td data-label={tr('Page', 'الصفحة')}>
-                                <bdi>{page.page}</bdi>
+                                <bdi dir="ltr">{range}</bdi>
                               </td>
                               <td data-label={tr('Memorized on', 'تاريخ الحفظ')}>
-                                <bdi>{page.memorizedOn}</bdi>
+                                <bdi>{first.memorizedOn}</bdi>
                               </td>
                               <td data-label={tr('Course credit', 'احتساب الدورة')}>
-                                <select
-                                  aria-label={`${tr('Course credit for page', 'احتساب الصفحة')} ${page.page}`}
-                                  value={page.enrollmentId ?? ''}
-                                  disabled={!canWrite || busy || !!pending}
-                                  onChange={(event) =>
-                                    void send({
-                                      type: 'correct',
-                                      body: {
-                                        id: crypto.randomUUID(),
-                                        studentId,
-                                        eventId: page.id,
-                                        kind: 'credit',
-                                        enrollmentId: event.target.value || null,
-                                      },
-                                    })
-                                  }
-                                >
-                                  <option value="">{tr('Without a course', 'بلا دورة')}</option>
-                                  {data.enrollments
-                                    .filter(
-                                      (item) =>
-                                        (item.active && item.open) || item.id === page.enrollmentId,
-                                    )
-                                    .map((item) => (
-                                      <option key={item.id} value={item.id}>
-                                        {item.name}
-                                      </option>
-                                    ))}
-                                </select>
+                                {data.enrollments.find((item) => item.id === first.enrollmentId)
+                                  ?.name ?? tr('Without a course', 'بلا دورة')}
                               </td>
                               <td data-label={tr('Actions', 'الإجراءات')}>
-                                <button
+                                <Button
+                                  type="button"
                                   className="secondary icon-button"
-                                  disabled={!canWrite || busy || !!pending}
-                                  onClick={() => {
-                                    if (
-                                      !window.confirm(
-                                        tr(
-                                          `Remove page ${page.page}?`,
-                                          `إزالة الصفحة ${page.page}؟`,
-                                        ),
-                                      )
+                                  aria-expanded={isExpanded}
+                                  aria-label={`${isExpanded ? tr('Collapse pages', 'طي الصفحات') : tr('Expand pages', 'عرض الصفحات')} ${range}`}
+                                  title={`${isExpanded ? tr('Collapse pages', 'طي الصفحات') : tr('Expand pages', 'عرض الصفحات')} ${range}`}
+                                  onClick={() =>
+                                    setExpanded((items) =>
+                                      isExpanded
+                                        ? items.filter((id) => id !== first.id)
+                                        : [...items, first.id],
                                     )
-                                      return
-                                    void send({
-                                      type: 'correct',
-                                      body: {
-                                        id: crypto.randomUUID(),
-                                        studentId,
-                                        eventId: page.id,
-                                        kind: 'remove',
-                                      },
-                                    })
-                                  }}
-                                  aria-label={`${tr('Remove page', 'إزالة الصفحة')} ${page.page}`}
-                                  title={`${tr('Remove page', 'إزالة الصفحة')} ${page.page}`}
+                                  }
                                 >
-                                  <Trash2 size={18} aria-hidden="true" />
-                                </button>
+                                  {isExpanded ? (
+                                    <ChevronUp size={18} aria-hidden="true" />
+                                  ) : (
+                                    <ChevronDown size={18} aria-hidden="true" />
+                                  )}
+                                </Button>
                               </td>
                             </tr>
-                          ))}
-                      </Fragment>
-                    )
-                  })}
-                </tbody>
-              </table>
-            )}
-          </section>
+                          )}
+                          {(group.length === 1 || isExpanded) &&
+                            group.map((page) => (
+                              <tr key={page.id}>
+                                <td data-label={tr('Page', 'الصفحة')}>
+                                  <bdi>{page.page}</bdi>
+                                </td>
+                                <td data-label={tr('Memorized on', 'تاريخ الحفظ')}>
+                                  <bdi>{page.memorizedOn}</bdi>
+                                </td>
+                                <td data-label={tr('Course credit', 'احتساب الدورة')}>
+                                  <select
+                                    aria-label={`${tr('Course credit for page', 'احتساب الصفحة')} ${page.page}`}
+                                    value={page.enrollmentId ?? ''}
+                                    disabled={!canWrite || busy || !!pending}
+                                    onChange={(event) =>
+                                      void send({
+                                        type: 'correct',
+                                        body: {
+                                          id: crypto.randomUUID(),
+                                          studentId,
+                                          eventId: page.id,
+                                          kind: 'credit',
+                                          enrollmentId: event.target.value || null,
+                                        },
+                                      })
+                                    }
+                                  >
+                                    <option value="">{tr('Without a course', 'بلا دورة')}</option>
+                                    {data.enrollments
+                                      .filter(
+                                        (item) =>
+                                          (item.active && item.open) ||
+                                          item.id === page.enrollmentId,
+                                      )
+                                      .map((item) => (
+                                        <option key={item.id} value={item.id}>
+                                          {item.name}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </td>
+                                <td data-label={tr('Actions', 'الإجراءات')}>
+                                  <button
+                                    className="secondary icon-button"
+                                    disabled={!canWrite || busy || !!pending}
+                                    onClick={() => {
+                                      if (
+                                        !window.confirm(
+                                          tr(
+                                            `Remove page ${page.page}?`,
+                                            `إزالة الصفحة ${page.page}؟`,
+                                          ),
+                                        )
+                                      )
+                                        return
+                                      void send({
+                                        type: 'correct',
+                                        body: {
+                                          id: crypto.randomUUID(),
+                                          studentId,
+                                          eventId: page.id,
+                                          kind: 'remove',
+                                        },
+                                      })
+                                    }}
+                                    aria-label={`${tr('Remove page', 'إزالة الصفحة')} ${page.page}`}
+                                    title={`${tr('Remove page', 'إزالة الصفحة')} ${page.page}`}
+                                  >
+                                    <Trash2 size={18} aria-hidden="true" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                        </Fragment>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </details>
         </>
       )}
     </div>

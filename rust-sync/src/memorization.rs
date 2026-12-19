@@ -12,6 +12,10 @@ pub(crate) const TELEGRAM_STATUS: &str = "/mcp/teacher-memorization";
 // Course Points starts at 10 per page. Its editable factors apply only to that view and export.
 const DEFAULT_POINTS_PER_PAGE: u32 = 10;
 
+mod coverage;
+
+#[cfg(test)]
+mod coverage_tests;
 #[cfg(test)]
 mod groups_tests;
 
@@ -68,7 +72,8 @@ async fn enrollment(tx: &Transaction<'_>, student: &str, id: Option<&str>) -> Re
 const EFFECTIVE: &str = r#"
     SELECT DISTINCT ON ((payload->>'page')::int)
         id::text, (payload->>'page')::int AS page, payload->>'memorizedOn' AS day,
-        enrollment_id::text AS enrollment, COALESCE((payload->>'removed')::boolean,false) AS removed
+        enrollment_id::text AS enrollment, COALESCE((payload->>'removed')::boolean,false) AS removed,
+        NULLIF(payload->'parts','null'::jsonb), COALESCE((payload->>'partial')::boolean,false), payload->>'operationId'
     FROM events
     WHERE student_id=$1::text::uuid AND payload->>'kind' IN ('memorization','memorization_correction')
     ORDER BY (payload->>'page')::int, sequence DESC"#;
@@ -102,7 +107,7 @@ pub(crate) async fn telegram_status(
          )
          SELECT DISTINCT enrollment_id::text FROM effective
          WHERE enrollment_id=member_enrollment AND payload->>'memorizedOn'=$3
-           AND payload->>'removed' IS DISTINCT FROM 'true'",
+           AND payload->>'removed' IS DISTINCT FROM 'true' AND payload->>'partial' IS DISTINCT FROM 'true'",
             &[&course, &grant.id(), &day],
         )
         .await?;
@@ -365,10 +370,18 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         "studentId" => {
             scope(tx, grant, id, false).await?;
             let rows = tx.query(EFFECTIVE, &[&id]).await?;
-            let pages:Vec<_>=rows.iter().filter(|r| !r.get::<_,bool>(4)).map(|r| json!({"id":r.get::<_,String>(0),"page":r.get::<_,i32>(1),"memorizedOn":r.get::<_,String>(2),"enrollmentId":r.get::<_,Option<String>>(3)})).collect();
+            let (partials, pages): (Vec<_>, Vec<_>) = rows
+                .iter()
+                .filter(|r| !r.get::<_, bool>(4))
+                .map(|r| {
+                    let mut record = coverage::snapshot(r);
+                    record["id"] = json!(r.get::<_, String>(0));
+                    record
+                })
+                .partition(|r| r["partial"] == true);
             let rows=tx.query("SELECT e.id::text,c.id::text,c.name,e.active,c.open FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1::text::uuid UNION ALL SELECT ashbal_provisional_enrollment(c.id,s.id)::text,c.id::text,c.name,true,c.open FROM courses c JOIN students s ON s.id=$1::text::uuid WHERE s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id) ORDER BY 3,2", &[&id]).await?;
             Ok(
-                json!({"pages":pages,"enrollments":rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"courseId":r.get::<_,String>(1),"name":r.get::<_,String>(2),"active":r.get::<_,bool>(3),"open":r.get::<_,bool>(4)})).collect::<Vec<_>>()}),
+                json!({"pages":pages,"partials":partials,"enrollments":rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"courseId":r.get::<_,String>(1),"name":r.get::<_,String>(2),"active":r.get::<_,bool>(3),"open":r.get::<_,bool>(4)})).collect::<Vec<_>>()}),
             )
         }
         "courseId" if grant.is_admin() => {
@@ -396,6 +409,7 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                     .iter()
                     .filter(|r| {
                         !r.get::<_, bool>(4)
+                            && !r.get::<_, bool>(6)
                             && r.get::<_, Option<String>>(3).as_deref() == Some(&eid)
                     })
                     .map(|r| r.get::<_, i32>(1))
@@ -448,10 +462,13 @@ pub(crate) async fn write(
             "memorizedOn",
             "enrollmentId",
         ];
+        if v.get("surah").is_some() {
+            keys.push("surah");
+        }
         if has_teacher {
             keys.push("teacherId");
         }
-        if v.get("verses").is_some() {
+        if v.get("verses").is_some() && v.get("surah").is_none() {
             keys.push("verses");
         }
         strict(v, &keys)?;
@@ -496,37 +513,53 @@ pub(crate) async fn write(
             return Ok(json!({"ok":true}));
         }
         let existing = tx.query(EFFECTIVE, &[&student]).await?;
-        let recorded: std::collections::HashSet<_> = existing
+        let surah = coverage::validate(v, from as i32, to as i32)?;
+        let mut changes = Vec::new();
+        let mut before = Vec::new();
+        let mut records = existing
             .iter()
             .filter(|r| !r.get::<_, bool>(4))
-            .map(|r| i64::from(r.get::<_, i32>(1)))
-            .collect();
-        let missing: Vec<_> = (from..=to)
-            .filter(|page| !recorded.contains(page))
-            .collect();
-        if missing.is_empty() {
+            .map(|r| (r.get::<_, i32>(1), coverage::snapshot(r)))
+            .collect::<std::collections::HashMap<_, _>>();
+        for page in from as i32..=to as i32 {
+            let old = records.remove(&page);
+            if let Some(mut updated) = coverage::add(page, old.as_ref(), surah, day, en) {
+                updated["kind"] = json!("memorization");
+                updated["operationId"] = json!(id);
+                changes.push(updated);
+                before.push(
+                    old.unwrap_or_else(|| json!({"page":page,"removed":true,"memorizedOn":day})),
+                );
+            }
+        }
+        if changes.is_empty() {
             return Err(Error::Conflict);
         }
-        let receipt = json!({"kind":"memorization_receipt","request":v});
+        let receipt = json!({"kind":"memorization_receipt","request":v,"before":before});
         tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5)", &[&id,&grant.id(),&student,&actor,&receipt]).await?;
-        let instructor = teacher.unwrap_or(grant.id());
-        tx.execute(
-            "INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
-             SELECT gen_random_uuid(),$1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),
-                    jsonb_build_object('kind','memorization','page',page,'memorizedOn',$5::text)
-             FROM unnest($6::bigint[]) AS pages(page)",
-            &[&instructor, &student, &en, &actor, &day, &missing],
-        )
-        .await?;
+        coverage::append(tx, teacher.unwrap_or(grant.id()), student, actor, changes).await?;
+    } else if v["kind"] == "undo" {
+        coverage::undo(tx, grant.id(), student, actor, v).await?;
     } else {
         let kind = v["kind"].as_str().ok_or(Error::Invalid)?;
-        if kind == "remove" {
-            strict(v, &["id", "studentId", "eventId", "kind"])?
-        } else if kind == "credit" {
-            strict(v, &["id", "studentId", "eventId", "kind", "enrollmentId"])?
-        } else {
+        let mut keys = vec!["id", "studentId", "eventId", "kind"];
+        if kind == "credit" {
+            keys.push("enrollmentId")
+        } else if kind != "remove" {
             return Err(Error::Invalid);
         }
+        let surah = if let Some(value) = v.get("surah") {
+            keys.push("surah");
+            Some(
+                value
+                    .as_u64()
+                    .filter(|n| (1..=114).contains(n))
+                    .ok_or(Error::Invalid)? as usize,
+            )
+        } else {
+            None
+        };
+        strict(v, &keys)?;
         let target = uuid(v, "eventId")?;
         let rows = tx.query(EFFECTIVE, &[&student]).await?;
         let row = rows
@@ -539,7 +572,11 @@ pub(crate) async fn write(
             None
         };
         enrollment(tx, student, en).await?;
-        let payload = json!({"kind":"memorization_correction","page":row.get::<_,i32>(1),"memorizedOn":row.get::<_,String>(2),"enrollmentId":en,"removed":kind=="remove","targetId":target,"request":v});
+        let mut payload = coverage::correct(row, kind == "remove", en, surah)?;
+        payload["kind"] = json!("memorization_correction");
+        payload["targetId"] = json!(target);
+        payload["request"] = v.clone();
+        let en = payload["enrollmentId"].as_str();
         tx.execute("INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,now(),$6)", &[&id,&grant.id(),&student,&en,&actor,&payload]).await?;
     }
     Ok(json!({"ok":true}))

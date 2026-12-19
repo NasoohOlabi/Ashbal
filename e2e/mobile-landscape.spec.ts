@@ -1,3 +1,4 @@
+import { verifyMemorization } from './memorizationJourney'
 import { verifyWorkspaceBack } from './workspaceBackJourney'
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { z } from 'zod'
@@ -1528,3 +1529,8 @@ for (const language of ['en', 'ar'] as const) {
     },
   )
 }
+
+for (const ar of [false, true])
+  test(`individual surah recording @landscape ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, info) => verifyMemorization(page, info, ar))

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { appViewQueryKeys } from './appViewQueryKeys'
 import { telegramConversationIdSchema } from '../shared/telegram-conversations'
 
+export const memoViewSchema = z.enum(['surahs', 'pages', 'map'])
 const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
 const settingsSectionSchema = z
   .enum(['hub', 'students', 'teachers', 'teacher-invites', 'student-trash', 'qr-cards'])
@@ -105,6 +106,10 @@ export function useQueryState() {
     group: query.get('group') ?? '',
     student: query.get('student') ?? '',
     studentScope: z.enum(['all', 'inactive']).safeParse(query.get('studentScope')).data ?? '',
+    memoView: memoViewSchema.safeParse(query.get('memoView')).data,
+    memoPage: z.coerce.number().int().min(1).max(604).safeParse(query.get('memoPage')).data,
+    memoScope: z.uuid().safeParse(query.get('memoScope')).data ?? '',
+    memoSearch: query.get('memoSearch') ?? '',
     studentStatus: studentStatusSchema.safeParse(query.get('studentStatus')).data ?? 'active',
     inviteMessage: z.uuid().safeParse(query.get('inviteMessage')).data ?? '',
     account: z.string().min(1).max(256).safeParse(query.get('account')).data ?? '',
@@ -184,6 +189,8 @@ export function useDawnPeriod() {
 export function sanitizedSearch(search: string) {
   const query = new URLSearchParams(search)
   for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)
+  if (!['memorization', 'record-pages'].includes(query.get('view') ?? ''))
+    for (const key of ['memoView', 'memoPage', 'memoScope', 'memoSearch']) query.delete(key)
   sanitizeMessageNavigation(query)
   if (
     query.has('dawnPeriod') &&

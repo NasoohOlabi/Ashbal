@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-19 Asia/Damascus - Individual surahs and student memorization
+
+Implemented the three requested views and quick recording with undo. The page ledger preserves earlier whole pages and separate credit for surahs sharing a page. Named surahs in Points and home entry now use the same boundaries. Explicit verse ranges remain separate. Four Rust memorization checks passed on disposable PostgreSQL and 14 synthetic browser cases passed in English and Arabic across desktop, portrait and landscape. The first run exposed an ambiguous history assertion, now scoped to the history table. Unit checks cover all pages and surahs. No live student records were modified. Physical devices and signed-in production writes remain unverified.
+
 ## 2026-12-19 Asia/Damascus - Optional verses in Surah mode
 
 Added single verses and inclusive ranges to Points entry, offline delivery and saved records. Explicit verses earn no page credit. Six synthetic English and Arabic browser cases passed across desktop, portrait and landscape. Live persistence remains unverified.
