@@ -9,7 +9,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
 - [Messages and assistant (J41–J44)](journeys/messages-and-assistant.md)
 - [Verification notes and coverage limits](journeys/verification-limits.md) · [147 required outage checks and worker recovery](../scripts/performance/README.md#offline-user-journeys)
-- [Docker staff navigation checks](../scripts/performance/README.md#staff-tab-switching) · [Roster save checks](../scripts/performance/README.md#browser-audit-and-fixture-maintenance)
+- [Docker staff navigation checks](../scripts/performance/README.md#staff-tab-switching) · [J17–J18 desktop search, separate name columns and saved student fields](../scripts/performance/README.md#browser-audit-and-fixture-maintenance)
 - [Halaqa verification feature map](../.agents/skills/verify-halaqa/features/README.md)
 
 ## Route index

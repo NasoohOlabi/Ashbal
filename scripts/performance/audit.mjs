@@ -143,7 +143,11 @@ try {
   }
   const courses = () => page.goto('/?page=app&view=courses', { waitUntil: 'domcontentloaded' })
   const courseRow = () => page.getByRole('row').filter({ hasText: renamedCourse })
-  const studentRow = () => page.getByRole('row').filter({ hasText: name })
+  const studentRow = () =>
+    page
+      .getByRole('row')
+      .filter({ has: page.getByRole('button', { name: first, exact: true }) })
+      .filter({ has: page.getByRole('cell', { name: 'Learner', exact: true }) })
   const membership = () => page.getByRole('switch', { name: 'Enrolled: ' + name })
   const handbook = () => page.getByRole('checkbox', { name: 'Folder received: ' + name })
   const coursePage = (view) =>
@@ -155,7 +159,7 @@ try {
   async function saveStudent() {
     const submit = page.getByRole('button', { name: 'Save student', exact: true })
     await write(() => submit.click(), '/api/admin/students')
-    // The form refreshes the roster and navigates back after the POST succeeds.
+    // Wait for both the confirmed write and the local return to the roster.
     await check(submit).toHaveCount(0)
   }
   async function editStudent() {

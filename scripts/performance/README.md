@@ -67,7 +67,7 @@ The runner alternates fresh Chromium contexts across both builds, each with a 48
 
 ## Browser audit and fixture maintenance
 
-After each student save, the audit checks the successful response and waits for the editor to close before navigating. This keeps the automatic return to the roster from racing the next course or student lookup.
+After each student save, the audit checks the successful response and waits for the editor to close before navigating. This keeps the automatic return to the roster from racing the next course or student lookup. On desktop it searches by full name, then requires the exact first name button and family name cell on the same row before opening the student. It checks the saved fields again after navigating back and reopening the record.
 
 The audit follows administrator, teacher and student actions through real Rust handlers and PostgreSQL, using synthetic browser accounts. It records individual journeys for roster, assignment, courses, membership, attendance and corrections, notes, memorization, course points and QR card export. Check `audit.mjs` for the exact assertions. Existing Playwright specs still cover controls and edge cases such as simulated native prompts. Physical cameras and sensors, external OAuth providers and Telegram delivery have their own verification paths.
 
