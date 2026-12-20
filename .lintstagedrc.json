@@ -1,3 +1,4 @@
 {
-  "*": "prettier --ignore-unknown --write"
+  "*.rs": "rustfmt --edition 2024",
+  "!(*.rs)": "prettier --ignore-unknown --write"
 }

@@ -931,10 +931,15 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
                 }
                 let version = outcome.get("current")?;
                 if !version.is_null()
-                    && !(version["eventId"].as_str().is_some_and(schema::uuid)
-                        && version.get("status").is_some_and(|status| {
-                            status.is_null()
-                                || matches!(status.as_str(), Some("present" | "absent" | "excused"))
+                    && (version["eventId"]
+                        .as_str()
+                        .is_none_or(|id| !schema::uuid(id))
+                        || version.get("status").is_none_or(|status| {
+                            !status.is_null()
+                                && !matches!(
+                                    status.as_str(),
+                                    Some("present" | "absent" | "excused")
+                                )
                         }))
                 {
                     return None;
@@ -956,9 +961,9 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
             };
             let whatsapp = result.get("currentWhatsapp")?;
             if !whatsapp.is_null()
-                && !whatsapp
+                && whatsapp
                     .as_str()
-                    .is_some_and(|phone| phone.encode_utf16().count() <= 40)
+                    .is_none_or(|phone| phone.encode_utf16().count() > 40)
             {
                 return None;
             }

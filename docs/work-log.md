@@ -1,5 +1,19 @@
 # Work log
 
+## 2026-12-20 Asia/Damascus - Retrospective tooling, linting, and agent-steering improvements
+
+Applied the coding-session retrospective across CI, local tooling, steering docs, and verification scripts:
+
+- Added `cargo +1.93 fmt --check` and `cargo +1.93 clippy --locked --all-targets -- -D warnings` across all four Rust crates in `.github/workflows/ci.yml`, wired `rustfmt --edition 2024` into `.lintstagedrc.json`, added Cargo to `.github/dependabot.yml`, and resolved all existing formatting and Clippy findings.
+- Enabled `jsx-a11y` in `.oxlintrc.json` (tuning out noisy stylistic rules) and fixed the `role="switch"` `aria-checked` and `role="menu"` focusability diagnostics in `src/Courses.tsx` and `src/SiteAssistantHistory.tsx`.
+- Shared the checksum-verified Gitleaks 8.30.1 cache across worktrees via `%LOCALAPPDATA%/ashbal-tools/gitleaks/8.30.1/` (or `$XDG_CACHE_HOME`) in `scripts/security.ts` and `scripts/setup-security.ts`.
+- Split review-time judgement standards into `CODING_STANDARDS.md`, refreshed `AGENTS.md` with complete subsystem pointers and accurate schema/Windows-Docker-Cargo rules, removed the retired Neon MCP entry from `.codex/config.toml`, fixed `.github/copilot-instructions.md`, and split the 77 KB `docs/user-journey-sitemap.md` into an index plus five domain files under `docs/journeys/`.
+- Added `scripts/verify-live.ts` (`bun run verify:live`), unit coverage in `tests/verify-live.test.ts`, and `bun run assistant:telemetry` in `package.json`.
+
+The follow-up review added RustSec checks on all three lockfiles, explicit shared-crate Clippy coverage and dependency updates for five advisories. The audit still warns that `chrono` is unmaintained. A local Oxlint rule covers Lucide-only buttons and standalone fields. The 44-entry journey index now links to domain-specific proof tables.
+
+The 26 focused browser cases passed across desktop, portrait and landscape in English and Arabic. Verified the telemetry preflight and the new live check against the previous production revision `f88a29f`, including service-worker build agreement and anonymous Chromium sign-in. A new PowerShell session selects the user installation of Bun 1.4.5 ahead of the system Chocolatey shim.
+
 ## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
 
 The full Docker run caught an extra notebook read on the first trip from Messages to Students. The tap already starts the read, so the subscription now skips its scheduled first check when that read is underway. With the browser clock paused through the tap, all four original attempts repeated the request. Twelve repeats across Chromium, WebKit and Firefox passed with the fix.

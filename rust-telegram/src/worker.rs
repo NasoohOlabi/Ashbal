@@ -696,18 +696,18 @@ impl Worker {
             self.dismiss_phone(chat, lang, pending.is_some()).await?;
             return self.show(chat, Action::new("home"), None, None).await;
         }
-        if let Some(phone) = &pending {
-            if !text.starts_with('/') && !(is_code && has_code) {
-                self.say(
-                    chat,
-                    lang.text(
-                        "Use the button to share your number.",
-                        "استخدم الزر لمشاركة رقمك.",
-                    ),
-                )
-                .await?;
-                return self.request_phone(chat, lang, phone.expected.clone()).await;
-            }
+        if let Some(phone) = &pending
+            && !(text.starts_with('/') || is_code && has_code)
+        {
+            self.say(
+                chat,
+                lang.text(
+                    "Use the button to share your number.",
+                    "استخدم الزر لمشاركة رقمك.",
+                ),
+            )
+            .await?;
+            return self.request_phone(chat, lang, phone.expected.clone()).await;
         }
         let digits = normalize_digits(text);
         if !digits.is_empty()
@@ -1245,33 +1245,33 @@ async fn callback(
         (header::CACHE_CONTROL, "no-store"),
         (header::REFERRER_POLICY, "no-referrer"),
     ];
-    if let Ok(Query(query)) = query {
-        if let Ok(code) = state.auth.callback(&query.state, &query.code).await {
-            let hash = |start, end| {
-                let (_, contents) = LINK_PAGE
-                    .split_once(start)
-                    .expect("link page template start");
-                let (contents, _) = contents.split_once(end).expect("link page template end");
-                STANDARD.encode(digest::digest(&digest::SHA256, contents.as_bytes()))
-            };
-            let policy = format!(
-                "default-src 'none'; style-src 'sha256-{}'; script-src 'sha256-{}'; frame-ancestors 'none'",
-                hash("<style>", "</style>"),
-                hash("<script>", "</script>")
-            );
-            return (
-                no_store,
-                [
-                    (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-                    (header::CONTENT_SECURITY_POLICY, &policy),
-                ],
-                LINK_PAGE
-                    .replace("ASHBAL_CONFIRMATION_CODE", &code)
-                    .replace("TELEGRAM_LINK_USERNAME", &state.bot_username),
-            )
-                .into_response();
-        }
+    if let Ok(Query(query)) = query
+        && let Ok(code) = state.auth.callback(&query.state, &query.code).await
+    {
+        let hash = |start, end| {
+            let (_, contents) = LINK_PAGE
+                .split_once(start)
+                .expect("link page template start");
+            let (contents, _) = contents.split_once(end).expect("link page template end");
+            STANDARD.encode(digest::digest(&digest::SHA256, contents.as_bytes()))
+        };
+        let policy = format!(
+            "default-src 'none'; style-src 'sha256-{}'; script-src 'sha256-{}'; frame-ancestors 'none'",
+            hash("<style>", "</style>"),
+            hash("<script>", "</script>")
+        );
+        return (
+            no_store,
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                (header::CONTENT_SECURITY_POLICY, &policy),
+            ],
+            LINK_PAGE
+                .replace("ASHBAL_CONFIRMATION_CODE", &code)
+                .replace("TELEGRAM_LINK_USERNAME", &state.bot_username),
+        )
+            .into_response();
     }
     (
         StatusCode::BAD_REQUEST,

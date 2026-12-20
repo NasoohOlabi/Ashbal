@@ -17,8 +17,8 @@ mod credentials;
 mod desktop_checkins;
 mod device_sessions;
 mod direct_messages;
-mod grade_sync;
 mod fingerprints;
+mod grade_sync;
 mod ledger;
 mod ledger_writes;
 mod mcp_consent;
@@ -125,7 +125,12 @@ async fn gate(
         {
             return (StatusCode::FORBIDDEN, "Forbidden").into_response();
         }
-        if !h.contains_key(header::COOKIE) && !h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("Bearer ")) {
+        if !h.contains_key(header::COOKIE)
+            && !h
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.starts_with("Bearer "))
+        {
             return (
                 StatusCode::FORBIDDEN,
                 axum::Json(serde_json::json!({"code": 4, "message": {}})),
@@ -259,14 +264,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 async move {
                     match auth.map_err(|_| "Unauthorized")? {
                         Auth::Browser { user_id } => {
-                            if socket.req_parts().headers.contains_key(header::AUTHORIZATION) || !(1..=128).contains(&user_id.encode_utf16().count()) || !api.authorize_socket(&socket.req_parts().headers, &user_id).await { return Err("Unauthorized"); }
+                            if socket
+                                .req_parts()
+                                .headers
+                                .contains_key(header::AUTHORIZATION)
+                                || !(1..=128).contains(&user_id.encode_utf16().count())
+                                || !api
+                                    .authorize_socket(&socket.req_parts().headers, &user_id)
+                                    .await
+                            {
+                                return Err("Unauthorized");
+                            }
                         }
                         Auth::Desktop { token } => {
                             let headers = &socket.req_parts().headers;
-                            if headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()) != Some(format!("Bearer {token}").as_str()) { return Err("Unauthorized"); }
-                            let Some((_, expires)) = oauth_grant::attendance_courses(&pool, &issuer, headers, false).await.map_err(|_| "Unauthorized")? else { return Err("Unauthorized") };
-                            let delay = expires.saturating_sub(oauth::now_seconds() as i64).max(0) as u64;
-                            tokio::spawn(async move { tokio::time::sleep(Duration::from_secs(delay)).await; let _ = socket.disconnect(); });
+                            if headers
+                                .get(header::AUTHORIZATION)
+                                .and_then(|h| h.to_str().ok())
+                                != Some(format!("Bearer {token}").as_str())
+                            {
+                                return Err("Unauthorized");
+                            }
+                            let Some((_, expires)) =
+                                oauth_grant::attendance_courses(&pool, &issuer, headers, false)
+                                    .await
+                                    .map_err(|_| "Unauthorized")?
+                            else {
+                                return Err("Unauthorized");
+                            };
+                            let delay =
+                                expires.saturating_sub(oauth::now_seconds() as i64).max(0) as u64;
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_secs(delay)).await;
+                                let _ = socket.disconnect();
+                            });
                         }
                     }
                     Ok(())
@@ -291,7 +322,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             secret.clone(),
             origin.starts_with("https://"),
         ))
-        .merge(qr_sessions::router(pool.clone(), origin.clone(), secret.clone()));
+        .merge(qr_sessions::router(
+            pool.clone(),
+            origin.clone(),
+            secret.clone(),
+        ));
     tokio::spawn(qr_card_download::maintain());
     let oauth_routes = oauth::router(
         pool.clone(),
@@ -357,11 +392,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let fingerprint_pool = pool.clone();
     let fingerprint_origin = origin.clone();
-    app = app.route("/api/desktop/fingerprints", any(move |request: Request| {
-        let pool = fingerprint_pool.clone();
-        let origin = fingerprint_origin.clone();
-        async move { fingerprints::handle(&pool, &origin, request).await }
-    }));
+    app = app.route(
+        "/api/desktop/fingerprints",
+        any(move |request: Request| {
+            let pool = fingerprint_pool.clone();
+            let origin = fingerprint_origin.clone();
+            async move { fingerprints::handle(&pool, &origin, request).await }
+        }),
+    );
     if production {
         tokio::spawn(production_db::maintain(pool.clone()));
         app = app.route(
@@ -390,7 +428,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 {
                     return StatusCode::NOT_FOUND.into_response();
                 }
-                let path = if path == "/attendance-station" { "/" } else { path }.to_owned();
+                let path = if path == "/attendance-station" {
+                    "/"
+                } else {
+                    path
+                }
+                .to_owned();
                 let method = request.method().clone();
                 let headers = request.into_parts().0.headers;
                 tokio::task::spawn_blocking(move || assets::serve(&root, &method, &path, &headers))
@@ -448,14 +491,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             gate(req, next, origin.clone(), shutdown.clone())
         }));
     println!("Listening on http://127.0.0.1:{}", address.port());
-    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            task.abort();
-            // Let pending polls consume their Engine.IO close packets before canceling them.
-            let _ = tokio::time::timeout(Duration::from_secs(2), io.close()).await;
-            drop(stop_polls);
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        task.abort();
+        // Let pending polls consume their Engine.IO close packets before canceling them.
+        let _ = tokio::time::timeout(Duration::from_secs(2), io.close()).await;
+        drop(stop_polls);
+    })
+    .await?;
     Ok(())
 }

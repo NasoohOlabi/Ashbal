@@ -194,8 +194,13 @@ enum Output {
         #[serde(skip_serializing_if = "Option::is_none")]
         html: Option<String>,
     },
-    Approval { text: String, approval_id: String },
-    Report { base64: String },
+    Approval {
+        text: String,
+        approval_id: String,
+    },
+    Report {
+        base64: String,
+    },
 }
 
 #[derive(Serialize)]

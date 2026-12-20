@@ -1232,16 +1232,49 @@ mod attendance_scope_tests {
     fn desktop_scope_is_exact_and_preserves_identity_only_clients() {
         let scopes = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert!(attendance_scopes(&scopes(&["identity"])));
-        assert!(attendance_scopes(&scopes(&["identity", "attendance:students"])));
-        assert!(!attendance_scopes(&scopes(&["identity", "attendance:students", "attendance:courses"])));
-        assert!(attendance_scopes(&scopes(&["identity", "attendance:courses"])));
-        assert!(attendance_scopes(&scopes(&["identity", "attendance:courses", "attendance:profiles"])));
-        assert!(attendance_scopes(&scopes(&["identity", "attendance:courses", "attendance:checkins", "attendance:profiles"])));
-        assert!(!attendance_scopes(&scopes(&["identity", "attendance:profiles"])));
-        assert!(attendance_scopes(&scopes(&["identity", "attendance:courses", "attendance:checkins"])));
-        assert!(!attendance_scopes(&scopes(&["identity", "attendance:checkins"])));
+        assert!(attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:students"
+        ])));
+        assert!(!attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:students",
+            "attendance:courses"
+        ])));
+        assert!(attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:courses"
+        ])));
+        assert!(attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:courses",
+            "attendance:profiles"
+        ])));
+        assert!(attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:courses",
+            "attendance:checkins",
+            "attendance:profiles"
+        ])));
+        assert!(!attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:profiles"
+        ])));
+        assert!(attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:courses",
+            "attendance:checkins"
+        ])));
+        assert!(!attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:checkins"
+        ])));
         assert!(!attendance_scopes(&scopes(&["attendance:courses"])));
         assert!(!attendance_scopes(&scopes(&["identity", "mcp:read"])));
-        assert!(!attendance_scopes(&scopes(&["identity", "attendance:courses", "offline_access"])));
+        assert!(!attendance_scopes(&scopes(&[
+            "identity",
+            "attendance:courses",
+            "offline_access"
+        ])));
     }
 }

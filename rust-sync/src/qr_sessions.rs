@@ -1213,10 +1213,10 @@ async fn redeem_pairing(
         if !valid {
             return Err(StatusCode::GONE);
         }
-        if let Some(digest) = existing_cookie {
-            if row.get::<_, Option<&str>>("cookie_hash") == Some(digest) {
-                return Ok((status(&row, Some(digest)), None));
-            }
+        if let Some(digest) = existing_cookie
+            && row.get::<_, Option<&str>>("cookie_hash") == Some(digest)
+        {
+            return Ok((status(&row, Some(digest)), None));
         }
     }
     tx.execute("UPDATE qr_scan_sessions SET cookie_hash=$2,pair_hash=NULL,pair_expires_at=NULL,last_digest=NULL WHERE id=$1::text::uuid", &[&id,&cookie_digest]).await.map_err(unavailable)?;

@@ -734,8 +734,7 @@ mod tests {
 
     #[tokio::test]
     async fn agent_can_ask_freeform_followups_and_track_repeated_questions() -> Result<()> {
-        let (agent, calls, server) =
-            model(vec![answer("أي دورة تريد فحص درجاتها؟", 9)]).await?;
+        let (agent, calls, server) = model(vec![answer("أي دورة تريد فحص درجاتها؟", 9)]).await?;
         let mut context = Context::default();
         let question = "اعرض أعلى درجات الطلاب";
         let authorized = Fixture {

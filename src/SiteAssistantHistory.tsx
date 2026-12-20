@@ -378,6 +378,7 @@ function ChatRow({
           id={menuId}
           ref={menu}
           role="menu"
+          tabIndex={-1}
           aria-label={labels.actions + title}
           className="site-assistant-chat-menu"
           onKeyDown={(event) => {

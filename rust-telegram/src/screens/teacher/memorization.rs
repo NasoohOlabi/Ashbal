@@ -179,6 +179,7 @@ fn list_action(course: &Course, all: bool) -> Action {
         .arg("all", if all { "1" } else { "" })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn list_screen(
     lang: Language,
     action: &Action,

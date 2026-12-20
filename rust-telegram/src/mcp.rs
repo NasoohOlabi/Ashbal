@@ -165,17 +165,16 @@ impl<'a> Mcp<'a> {
                 && item["resource"]["mimeType"]
                     .as_str()
                     .is_some_and(|t| t.contains("spreadsheet"))
+                && let Some(blob) = item["resource"]["blob"].as_str()
             {
-                if let Some(blob) = item["resource"]["blob"].as_str() {
-                    return Ok(json!({ "blob": blob }));
-                }
+                return Ok(json!({ "blob": blob }));
             }
         }
         for item in &content {
-            if item["type"] == "text" {
-                if let Some(text) = item["text"].as_str() {
-                    return Ok(serde_json::from_str(text).unwrap_or_else(|_| json!(text)));
-                }
+            if item["type"] == "text"
+                && let Some(text) = item["text"].as_str()
+            {
+                return Ok(serde_json::from_str(text).unwrap_or_else(|_| json!(text)));
             }
         }
         Err("missing MCP tool content".into())

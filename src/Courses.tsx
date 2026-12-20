@@ -1677,6 +1677,7 @@ export function Courses({
                               type="checkbox"
                               role="switch"
                               aria-label={`${ar ? 'مسجل' : 'Enrolled'}: ${studentDisplayName(student)}`}
+                              aria-checked={pendingMembership[draftKey] ?? entry?.active ?? false}
                               checked={pendingMembership[draftKey] ?? entry?.active ?? false}
                               disabled={busy || offline}
                               onChange={(event) => {

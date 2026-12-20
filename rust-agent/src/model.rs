@@ -188,15 +188,33 @@ fn default_description(name: Name) -> &'static str {
         GetAccount => "Get the signed-in account and its role.",
         GetProfile => "Get the signed-in account profile.",
         GetMyAttendance => "Get the signed-in student's projected attendance.",
-        ListCourses => "List accessible courses and open/closed status. Optional attendanceDate checks which courses recorded attendance on that date.",
-        FindStudents => "Find accessible students by name (optional query) and return their enrolled courses.",
-        GetStudentDetails => "Get a student's profile, enrollments, effective attendance (including inferred absences), attendanceSummary, and notes. Optional courseId, from, and to filters.",
-        GetCourseAttendanceView => "Get course attendance: view='session' for one date's roster and marks (date defaults to today), 'overview' for totals and recent follow-up, or 'chart'.",
-        GetCourseWorkflow => "Get course membership (view='membership'), grades (view='grades'), or readiness (view='readiness').",
-        GetNotebookHistory => "Get saved notebook history for a course (optional studentId, kind, from, to).",
-        ExportCourseReport => "Return saved course report rows or an Excel workbook (format='xlsx' only on explicit download request).",
-        SyncAttendance => "Propose an attendance update using studentId, enrollmentId, date, status, and expectedEventId from a fresh session read.",
-        SyncStudent => "Propose a note or basic profile update (firstName, lastName, location, birthYear) for a student.",
+        ListCourses => {
+            "List accessible courses and open/closed status. Optional attendanceDate checks which courses recorded attendance on that date."
+        }
+        FindStudents => {
+            "Find accessible students by name (optional query) and return their enrolled courses."
+        }
+        GetStudentDetails => {
+            "Get a student's profile, enrollments, effective attendance (including inferred absences), attendanceSummary, and notes. Optional courseId, from, and to filters."
+        }
+        GetCourseAttendanceView => {
+            "Get course attendance: view='session' for one date's roster and marks (date defaults to today), 'overview' for totals and recent follow-up, or 'chart'."
+        }
+        GetCourseWorkflow => {
+            "Get course membership (view='membership'), grades (view='grades'), or readiness (view='readiness')."
+        }
+        GetNotebookHistory => {
+            "Get saved notebook history for a course (optional studentId, kind, from, to)."
+        }
+        ExportCourseReport => {
+            "Return saved course report rows or an Excel workbook (format='xlsx' only on explicit download request)."
+        }
+        SyncAttendance => {
+            "Propose an attendance update using studentId, enrollmentId, date, status, and expectedEventId from a fresh session read."
+        }
+        SyncStudent => {
+            "Propose a note or basic profile update (firstName, lastName, location, birthYear) for a student."
+        }
         AppendEvents => "Propose a notebook note or correction reversal.",
         SaveCourse => "Propose creating or renaming a course.",
         SetCourseStatus => "Propose opening or closing a course.",
@@ -538,8 +556,8 @@ async fn process_call(
                 "Read the current session with get_course_attendance_view(view='session') first so studentId, enrollmentId, date, and expectedEventId match current state.".into(),
             ));
         }
-        let text = tools::preview(tool.name, &prepared, lang, labels)
-            .map_err(|_| CallError::Fatal)?;
+        let text =
+            tools::preview(tool.name, &prepared, lang, labels).map_err(|_| CallError::Fatal)?;
         return Ok(CallResult::Reply(Reply::Approval {
             text,
             draft: Draft {

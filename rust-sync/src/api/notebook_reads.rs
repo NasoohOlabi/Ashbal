@@ -74,7 +74,7 @@ mod tests {
             &reads.active("teacher-1", "snapshot-1", true, Some("v1:full:a:2:c"))
         ));
         {
-            let cancelled = first.get_or_try_init(|| pending::<Result<EncodedNotebook, ()>>());
+            let cancelled = first.get_or_try_init(pending::<Result<EncodedNotebook, ()>>);
             tokio::pin!(cancelled);
             assert!(futures_util::poll!(cancelled).is_pending());
         }

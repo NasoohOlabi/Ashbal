@@ -90,7 +90,8 @@ pub(super) fn correct(
 ) -> Result<Value, Error> {
     let page = row.get::<_, i32>(1);
     let day = row.get::<_, String>(2);
-    let mut parts = row.get::<_, Option<Value>>(5)
+    let mut parts = row
+        .get::<_, Option<Value>>(5)
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_else(|| {
             let enrollment = row.get::<_, Option<String>>(3);

@@ -58,8 +58,11 @@ pub(crate) fn keep(origin: &str, grant: &oauth::Grant, pdf: Bytes) -> Option<Str
     let mut receipts = RECEIPTS.lock().ok()?;
     let now = Instant::now();
     prune(&mut receipts, now);
-    let mut total_bytes =
-        pdf.len() + receipts.iter().map(|receipt| receipt.pdf.len()).sum::<usize>();
+    let mut total_bytes = pdf.len()
+        + receipts
+            .iter()
+            .map(|receipt| receipt.pdf.len())
+            .sum::<usize>();
     while receipts.len() >= MAX_RECEIPTS || total_bytes > MAX_BYTES {
         total_bytes -= receipts.pop_front()?.pdf.len();
     }
@@ -129,7 +132,11 @@ async fn download(
         .into_response()
 }
 
-async fn find(state: &Download, id: &str, headers: &HeaderMap) -> Result<Option<Bytes>, StatusCode> {
+async fn find(
+    state: &Download,
+    id: &str,
+    headers: &HeaderMap,
+) -> Result<Option<Bytes>, StatusCode> {
     const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
     if id.len() != 22
         || !id
