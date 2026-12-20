@@ -51,6 +51,7 @@ async function checkGif(page: Page, download: Download, days: number, info: Test
   expect(download.suggestedFilename()).toBe(`dawn-milestone-${days}.gif`)
   const gif = await readFile(await download.path())
   expect(gif.subarray(0, 6).toString()).toBe('GIF89a')
+  expect(gif.readUInt16LE(6)).toBe(1170)
   await info.attach(`download-${days}`, { body: gif, contentType: 'image/gif' })
   const result = await page.evaluate(
     async ({ base64, days }) => {
@@ -78,7 +79,7 @@ async function checkGif(page: Page, download: Download, days: number, info: Test
             ]
           : [[90, 238]]
       const lights = arches.map(([top, bottom]) => {
-        const { width, data } = ctx.getImageData(0, top * 2, canvas.width, (bottom - top) * 2)
+        const { width, data } = ctx.getImageData(0, top * 3, canvas.width, (bottom - top) * 3)
         const bright = new Uint8Array(width)
         for (let i = 0; i < data.length; i += 4) {
           if (data[i] > 220 && data[i + 1] > 210 && data[i + 2] > 155) bright[(i / 4) % width] = 1
@@ -87,7 +88,7 @@ async function checkGif(page: Page, download: Download, days: number, info: Test
       })
       const later = await frame(Math.floor(track.frameCount / 2))
       const changes = first.reduce((sum, pixel, i) => sum + Number(pixel !== later[i]), 0)
-      const body = arches.at(-1)![1] * 2 * canvas.width
+      const body = arches.at(-1)![1] * 3 * canvas.width
       const namesUnchanged = first.subarray(body).every((p, i) => p === later[body + i])
       const loops = track.repetitionCount === Infinity
       decoder.close()
