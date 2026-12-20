@@ -1,0 +1,118 @@
+import { z } from 'zod'
+
+const modes = ['offline', 'stalled', 'reconnect'] as const
+// These one-second actions missed their budgets under parallel browser load.
+// Measure them before the worker pool starts, with the original fixture size.
+const runAlone = new Set([
+  'roster-search',
+  'attendance-chart-download',
+  'local-language-theme',
+  'account-settings',
+])
+
+// Keep the catalogue index stable. It determines the fixture value and date
+// used by a write, even on a filtered run or after a restart.
+export function partitionCases<T extends { id: string }>(
+  scenarios: T[],
+  workers: number,
+  filter: RegExp,
+) {
+  if (!Number.isInteger(workers) || workers < 1 || workers > 12)
+    throw new Error('Choose between 1 and 12 offline workers')
+  if (new Set(scenarios.map(({ id }) => id)).size !== scenarios.length)
+    throw new Error('Duplicate offline scenario ID')
+  const selected = scenarios
+    .map((scenario, i) =>
+      modes
+        .map((mode, offset) => ({
+          id: `${scenario.id}/${mode}`,
+          scenario,
+          mode,
+          index: i * modes.length + offset,
+        }))
+        .filter(({ id }) => filter.test(id)),
+    )
+    .filter((cases) => cases.length)
+  if (!selected.length) throw new Error('The offline filter selected no cases')
+  const { isolated = [], shared = [] } = Object.groupBy(selected, ([{ scenario }]) =>
+    workers > 1 && runAlone.has(scenario.id) ? 'isolated' : 'shared',
+  )
+  const parallel = Array.from({ length: workers }, (_, shard) =>
+    shared.filter((_, i) => i % workers === shard).flat(),
+  )
+  return { isolated: isolated.flat(), parallel }
+}
+
+const resultSchema = z.looseObject({
+  id: z.string(),
+  passed: z.boolean(),
+  steps: z.array(z.looseObject({ name: z.string(), passed: z.boolean() })).min(1),
+})
+type Result = z.infer<typeof resultSchema>
+
+const reportSchema = z.object({
+  identity: z.string(),
+  browser: z.string(),
+  results: z.array(resultSchema),
+  requests: z.array(z.unknown()),
+})
+
+export function readShard(
+  input: unknown,
+  cases: { id: string }[],
+  resume?: { identity: string; browser: string },
+) {
+  const report = reportSchema.parse(input)
+  if (resume && (report.identity !== resume.identity || report.browser !== resume.browser))
+    return undefined
+  if (!resume && report.results.length !== cases.length) throw new Error('Incomplete offline shard')
+  for (const [i, result] of report.results.entries()) {
+    if (result.id !== cases[i]?.id || result.passed !== result.steps.every((step) => step.passed))
+      throw new Error(`Invalid offline result at position ${i}: ${result.id}`)
+  }
+  return report
+}
+
+export function compareFailures(results: Result[], baseline: Record<string, string>) {
+  const failures = Object.fromEntries(
+    results
+      .filter((result) => !result.passed)
+      .map(({ id, steps }) => [
+        id,
+        steps
+          .filter((step) => !step.passed)
+          .map((step) => step.name)
+          .join(' / '),
+      ]),
+  )
+  const changes = [...new Set([...Object.keys(baseline), ...Object.keys(failures)])].filter(
+    (id) => baseline[id] !== failures[id],
+  )
+  return { failures, changes }
+}
+
+export function gateSummary(
+  total: number,
+  baseline: Record<string, string>,
+  { failures, changes }: ReturnType<typeof compareFailures>,
+) {
+  const failed = Object.keys(failures).length
+  const known = Object.keys(baseline).length
+  return [
+    '### Offline capability audit',
+    '',
+    `**${total - failed} of ${total} cases passed.** ${failed} failed. The baseline lists ${known} known failures.`,
+    '',
+    ...(changes.length
+      ? [
+          '| Case | Expected | Observed |',
+          '| --- | --- | --- |',
+          ...changes.map(
+            (id) =>
+              `| \`${id}\` | ${baseline[id] ?? 'Pass'} | ${failures[id] ?? 'No failure recorded'} |`,
+          ),
+        ]
+      : ['All outcomes match the baseline.']),
+    '',
+  ].join('\n')
+}

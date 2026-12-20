@@ -17,6 +17,7 @@
     "format:check": "prettier --check .",
     "verify": "bun run format:check && bun run test && bun run lint && bun run build && bun run check:artifact",
     "verify:ui": "vite build --mode verification && playwright test",
+    "verify:recovery": "vite build --mode verification && playwright test --config playwright.recovery.config.ts",
     "verify:offline": "bun run verify:offline:coverage && vite build --mode verification && playwright test --config playwright.offline.config.ts",
     "verify:offline:coverage": "node scripts/check-offline-coverage.mjs",
     "verify:release": "bun run verify && bun run security:files && bun run verify:ui && bun run verify:offline:coverage && playwright test --config playwright.offline.config.ts && bun run security:history && bun run security:audit",

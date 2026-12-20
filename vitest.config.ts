@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest-runner/config'
 
 export default defineConfig({
   test: {
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.{ts,mjs}'],
     // Several integration suites share a disposable database and fixed fixture values.
     fileParallelism: false,
   },

@@ -240,7 +240,8 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
           throw new NeonRequestError(403)
         authorizeLocalGrant(userId, value)
         setOfflineSession(cachedAccount())
-        setConnectionLost(false)
+        // A refresh started online can finish after the browser disconnects.
+        setConnectionLost(!navigator.onLine)
         setAccount({ kind: 'ready', userId, value })
       } catch (cause: unknown) {
         if (cancelled || attempt !== validation.current) return

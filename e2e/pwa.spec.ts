@@ -179,7 +179,7 @@ async function activateWorkerUpdate(page: Page, serveUpdate: () => void) {
 
 test(
   'an installed notebook survives two closed tabs and uploads one mark after socket loss',
-  { tag: '@offline' },
+  { tag: ['@offline', '@socket-loss'] },
   async ({ context, page }) => {
     const device = createNotebookOrigin()
     notebook = device

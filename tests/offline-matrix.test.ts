@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { test } from 'vitest-runner'
+import {
+  compareFailures,
+  gateSummary,
+  partitionCases,
+  readShard,
+} from '../scripts/performance/offline-matrix'
+
+const scenarios = ['dashboard', 'note', 'profile', 'settings'].map((id) => ({ id }))
+const cases = partitionCases(scenarios, 1, /./).parallel[0]
+
+test('parallel and focused audits keep every selected mode and the original write index', () => {
+  const { parallel } = partitionCases(scenarios, 3, /./)
+  assert.deepEqual(
+    parallel.flat().sort((a, b) => a.index - b.index),
+    cases,
+  )
+  assert.equal(new Set(cases.map(({ id }) => id)).size, 12)
+  const focused = partitionCases(scenarios, 3, /^(dashboard|settings)\/(offline|reconnect)$/)
+  assert.deepEqual(
+    focused.parallel.map((group) => group.map(({ index }) => index)),
+    [[0, 2], [9, 11], []],
+  )
+  assert.throws(() => partitionCases(scenarios, 3, /unknown/), /no cases/)
+  assert.throws(() => partitionCases([...scenarios, scenarios[0]], 3, /./), /Duplicate/)
+})
+
+test('timing-sensitive checks run apart from other workers without changing the matrix', () => {
+  const catalogue = [
+    ...scenarios,
+    { id: 'attendance-chart-download' },
+    { id: 'roster-search' },
+    { id: 'local-language-theme' },
+    { id: 'account-settings' },
+  ]
+  const serial = partitionCases(catalogue, 1, /./)
+  const { isolated, parallel } = partitionCases(catalogue, 3, /./)
+  assert.deepEqual(serial.isolated, [])
+  assert.deepEqual(
+    isolated.map(({ index }) => index),
+    [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+  )
+  assert.deepEqual(
+    [...isolated, ...parallel.flat()].sort((a, b) => a.index - b.index),
+    serial.parallel[0],
+  )
+  const focused = partitionCases(catalogue, 3, /^roster-search\/stalled$/)
+  assert.deepEqual(focused.parallel.flat(), [])
+  assert.deepEqual(
+    focused.isolated.map(({ index }) => index),
+    [16],
+  )
+})
+
+test('only an ordered checkpoint for the same run and browser can resume', () => {
+  const key = { identity: 'run', browser: 'version' }
+  const result = { id: cases[0].id, passed: true, steps: [{ name: 'open', passed: true }] }
+  const saved = { ...key, results: [result], requests: [{ path: '/api/me' }] }
+  assert.deepEqual(readShard(saved, cases, key), saved)
+  assert.equal(readShard(saved, cases, { ...key, browser: 'new' }), undefined)
+  assert.equal(readShard(saved, cases, { ...key, identity: 'new' }), undefined)
+  assert.throws(() => readShard(saved, cases), /Incomplete/)
+  assert.throws(() => readShard({ ...saved, results: [result, result] }, cases, key), /Invalid/)
+  assert.throws(
+    () => readShard({ ...saved, results: [{ ...result, passed: false }] }, cases, key),
+    /Invalid/,
+  )
+})
+
+test('the gate detects regressions, extra failures and fixes even at an unchanged failure count', () => {
+  const known = { 'profile/offline': 'open', 'settings/stalled': 'save' }
+  const failed = (id: string, ...names: string[]) => ({
+    id,
+    passed: false,
+    steps: names.map((name) => ({ name, passed: false })),
+  })
+  const original = [failed('profile/offline', 'open'), failed('settings/stalled', 'save')]
+  assert.deepEqual(compareFailures(original, known).changes, [])
+  assert.deepEqual(compareFailures(original, {}).changes, Object.keys(known))
+  assert.deepEqual(compareFailures([original[0], failed('note/offline', 'save')], known).changes, [
+    'settings/stalled',
+    'note/offline',
+  ])
+  assert.deepEqual(
+    compareFailures(
+      [failed('profile/offline', 'setup'), failed('settings/stalled', 'save', 'runner')],
+      known,
+    ).changes,
+    Object.keys(known),
+  )
+})
+
+test('CI shows real pass counts and names changed outcomes even when totals match', () => {
+  const known = { 'profile/offline': 'open', 'settings/stalled': 'save' }
+  const stable = gateSummary(3, known, { failures: known, changes: [] })
+  assert.match(stable, /1 of 3 cases passed.*2 failed.*2 known failures/)
+  assert.match(stable, /All outcomes match the baseline/)
+  const changed = gateSummary(3, known, {
+    failures: { 'profile/offline': 'setup', 'notes/offline': 'save' },
+    changes: ['profile/offline', 'settings/stalled', 'notes/offline'],
+  })
+  assert.match(changed, /profile\/offline.*open.*setup/)
+  assert.match(changed, /settings\/stalled.*save.*No failure recorded/)
+  assert.match(changed, /notes\/offline.*Pass.*save/)
+})

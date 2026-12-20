@@ -43,6 +43,7 @@ export default defineConfig({
       name: 'mobile-landscape',
       testMatch: [
         '**/mobile-landscape.spec.ts',
+        '**/staff-settings-sync.spec.ts',
         '**/qr-camera.spec.ts',
         '**/peer-stations.spec.ts',
       ],

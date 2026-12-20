@@ -133,7 +133,9 @@ try {
             $null = Stage 'build' { Harness 'bun run build' }
             if ($Profile -eq 'full') {
                 $null = Stage 'verify' { Harness 'bun run verify' }
-                $null = Stage 'e2e' { Harness 'set +e; bun run verify:ui --trace=off; result=$?; mkdir -p .artifacts/benchmark-e2e; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-e2e/ 2>/dev/null; exit $result' }
+                # The browser shards cover all ordinary specs. These two need the
+                # migrated DB and Rust binary. The workspace-sync stage runs the other one.
+                $null = Stage 'e2e' { Harness 'set +e; bun x --no-install playwright test e2e/attendance-oauth.spec.ts --project=chromium --trace=off; result=$?; mkdir -p .artifacts/benchmark-e2e; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-e2e/ 2>/dev/null; exit $result' }
                 $null = Stage 'rust-parity' { Harness 'bun run test tests/rust-backend-parity.test.ts tests/sync-transport.test.ts' 'sync' }
                 $null = Stage 'rust-endpoints' { Harness 'bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts' 'web' }
                 $null = Stage 'agent-fixtures' { Harness 'bun run --no-env-file scripts/agent-fixtures.ts --json' }
@@ -142,7 +144,7 @@ try {
                 $rustBuilt = Stage 'rust-image' { Docker-Check build -f (Join-Path $snapshot 'scripts/performance/benchmark-rust.Dockerfile') -t $rustHarness $snapshot }
                 if ($rustBuilt) { foreach ($crate in @('rust-sync', 'rust-telegram')) { $null = Stage $crate { Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" -e "TEST_RAILWAY_DATABASE_URL=postgres://postgres@${db}:5432/notebook_test" $rustHarness cargo test --offline --locked --manifest-path "$crate/Cargo.toml" } } }
             } else { $null = Stage 'verify' { Harness 'bun run test tests/sync-transport.test.ts' 'sync' } }
-            $null = Stage 'workspace-sync' { Harness 'bun run build && (set +e; bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off; result=$?; mkdir -p .artifacts/benchmark-workspace-sync; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-workspace-sync/ 2>/dev/null; exit $result)' }
+            $null = Stage 'workspace-sync' { Harness 'set +e; bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off; result=$?; mkdir -p .artifacts/benchmark-workspace-sync; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-workspace-sync/ 2>/dev/null; exit $result' }
         }
     }
     if ($built) {
