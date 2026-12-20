@@ -3,6 +3,7 @@ use crate::ledger::{
     Event, InvalidData, PACKED_LEDGER_PAYLOAD, Payload, date as valid_date, packed_row_event,
     valid_uuid,
 };
+use crate::notebook_summary::AttendanceByDate;
 use futures_util::TryStreamExt;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -71,7 +72,7 @@ pub(crate) async fn events(
 struct Fold<'a> {
     date: &'a str,
     reversed: HashSet<String>,
-    seen: HashSet<(String, String, String)>,
+    seen: AttendanceByDate<()>,
     recent: BTreeMap<String, Vec<(i64, Value)>>,
     selected_clears: Vec<(i64, Value)>,
     recorded: HashSet<String>,
@@ -83,7 +84,7 @@ impl<'a> Fold<'a> {
         Self {
             date,
             reversed: HashSet::new(),
-            seen: HashSet::new(),
+            seen: AttendanceByDate::default(),
             recent: BTreeMap::new(),
             selected_clears: Vec::new(),
             recorded: HashSet::new(),
@@ -110,11 +111,7 @@ impl<'a> Fold<'a> {
         };
         let enrollment = enrollment_id.unwrap_or("");
         if self.reversed.contains(event.id)
-            || !self.seen.insert((
-                student_id.to_owned(),
-                enrollment.to_owned(),
-                date.to_owned(),
-            ))
+            || !self.seen.record_first(student_id, enrollment_id, date, ())
         {
             return Ok(());
         }

@@ -5,7 +5,9 @@ use crate::ledger::{
     valid_uuid, write_notebook_event,
 };
 use futures_util::TryStreamExt;
+use serde::Serialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io::{BufWriter, Write};
 use tokio_postgres::{Row, Transaction};
 
@@ -70,7 +72,34 @@ fn student_name_projection(all_students: bool) -> (String, &'static str) {
 
 pub(crate) struct NotebookSlice {
     pub(crate) events: Vec<Value>,
-    pub(crate) focus: Value,
+    pub(crate) focus: NotebookFocus,
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum NotebookFocus {
+    Session {
+        present_counts_by_student_id: BTreeMap<String, usize>,
+        recorded_enrollment_ids: Vec<String>,
+    },
+    Summary {
+        summary: crate::notebook_summary::Summary,
+    },
+    Register {
+        summary: crate::notebook_summary::Summary,
+    },
+    Student {
+        session_dates: BTreeMap<String, Vec<String>>,
+    },
+    Catalog,
+    History {
+        next_before: Option<String>,
+        reversed_ids: Vec<String>,
+    },
 }
 
 pub(crate) struct NotebookBody {
@@ -1037,7 +1066,7 @@ mod notebook_delta_tests {
         let e3 = json!({"id": "3"});
         let slice1 = NotebookSlice {
             events: vec![e1.clone(), e2.clone()],
-            focus: json!({"kind": "catalog"}),
+            focus: NotebookFocus::Catalog,
         };
         let full = encode_focus_response(
             meta,
@@ -1062,7 +1091,7 @@ mod notebook_delta_tests {
         // Append one event onto matching prefix -> focus_append.
         let slice2 = NotebookSlice {
             events: vec![e1.clone(), e2.clone(), e3.clone()],
-            focus: json!({"kind": "catalog"}),
+            focus: NotebookFocus::Catalog,
         };
         let appended = encode_focus_response(
             meta,
@@ -1088,7 +1117,7 @@ mod notebook_delta_tests {
         // Mutated prefix with unchanged metadata -> focus_replace.
         let slice3 = NotebookSlice {
             events: vec![e1.clone(), e3.clone()],
-            focus: json!({"kind": "catalog"}),
+            focus: NotebookFocus::Catalog,
         };
         let replaced = encode_focus_response(
             meta,

@@ -39,6 +39,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && groupadd --gid 65532 nonroot \
     && useradd --uid 65532 --gid 65532 --no-create-home --no-log-init --shell /usr/sbin/nologin nonroot
 WORKDIR /app
+# Keep large response buffers independently releasable after repeated reads.
+ENV MALLOC_MMAP_THRESHOLD_=131072 MALLOC_ARENA_MAX=4
 ENV NODE_ENV=production ASSET_DIR=/app/dist PORT=3000 \
     ASHBAL_QR_PDF_CHROMIUM=/usr/bin/chromium-headless-shell
 COPY --from=build /app/dist ./dist

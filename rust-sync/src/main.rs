@@ -211,6 +211,25 @@ async fn shutdown_signal() {
     }
 }
 
+async fn reclaim_memory(pool: deadpool_postgres::Pool) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        if pool.status().size == 0 {
+            continue;
+        }
+        production_db::retire_idle(&pool, Duration::from_secs(120));
+
+        // Large reads can leave free pages below live allocations in several
+        // arenas. Return them off the request path, including after cancellations.
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        let _ = tokio::task::spawn_blocking(|| {
+            // SAFETY: glibc's malloc_trim is thread-safe and takes only a padding size.
+            unsafe { libc::malloc_trim(0) };
+        })
+        .await;
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let port: u16 = env::var("PORT").unwrap_or_else(|_| "3001".into()).parse()?;
@@ -401,6 +420,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
     );
     if production {
+        tokio::spawn(reclaim_memory(pool.clone()));
         tokio::spawn(production_db::maintain(pool.clone()));
         app = app.route(
             "/health",
