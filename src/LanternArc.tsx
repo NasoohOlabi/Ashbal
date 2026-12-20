@@ -109,18 +109,22 @@ export function LanternArc({
           <stop offset="1" stopColor="#ffce66" stopOpacity="0" />
         </radialGradient>
         <radialGradient id={`${id}-glass`} cx="50%" cy="46%" r="58%">
-          <stop offset="0" stopColor="#ffe89e" />
-          <stop offset="1" stopColor="#f2a93b" />
+          <stop offset="0" stopColor="#ffda79" />
+          <stop offset="1" stopColor="#cb701b" />
         </radialGradient>
-        <g id={`${id}-frame`} strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round">
+        <g id={`${id}-frame`} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
           <circle cy="2.5" r="2.3" fill="none" />
           <path
             d="M0 5v2m-11 7h22c-2.1-1.6-2.4-3.3-5-4.9C4 8 1.8 7.9 0 6.7c-1.8 1.2-4 1.3-6 2.4-2.6 1.6-2.9 3.3-5 4.9Zm3.2 20.4h15.6l-4.6 4.4H-3.2L-7.8 34.4ZM0 39v3.8l1.7-1.7L0 39l-1.7 2.1Z"
             fill="currentColor"
-            fillOpacity="0.28"
+            fillOpacity="0.4"
           />
+          <path d="M-10 14h20L7 34H-7Z" fill="none" />
           <path
-            d="M-10 14h20L7 34H-7Zm4.8 1.2 1.6 17.5m8.8-17.5L3.6 32.7M-9.2 18h18.4m-16.5 13h14.6"
+            d="M-5.2 15.2l1.6 17.5m8.8-17.5L3.6 32.7M-9.2 18h18.4m-16.5 13h14.6"
+            stroke="#713b0c"
+            strokeOpacity="0.62"
+            strokeWidth="0.9"
             fill="none"
           />
         </g>
@@ -203,14 +207,14 @@ export function LanternArc({
                         fill={`url(#${id}-halo)`}
                       />
                       <g className="lantern-light">
-                        <LanternGlass fill={`url(#${id}-glass)`} core="#fff8cf" />
+                        <LanternGlass fill={`url(#${id}-glass)`} core="#fffef0" />
                       </g>
                     </g>
                   )}
                   <use
                     className="lantern-frame"
                     href={`#${id}-frame`}
-                    color={off ? '#5a676a' : '#e8c56b'}
+                    color={off ? '#5a676a' : '#ffda80'}
                     stroke="currentColor"
                     opacity={off ? 0.45 : 1}
                   />
