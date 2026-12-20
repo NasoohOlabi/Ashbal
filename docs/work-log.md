@@ -22,6 +22,18 @@ The next hosted run passed both exports but missed two disconnected saves. A CPU
 
 Firefox reused an HTTP cache entry on a fresh public homepage visit. WebKit reported a different navigation error. The supplemental checks bypass that HTTP cache for the fresh Firefox visit and verify a failed navigation and an empty tab in both engines. All three public homepage cases passed on each engine. Chromium keeps the same disconnection assertion.
 
+## 2026-12-20 Asia/Damascus - Reduce web memory after notebook reads
+
+The register kept copies of identifiers and dates for each mark in two collections, then copied its output through generic JSON values. Session and summary reads now share a sparse table of row indices by date. The response encoder writes typed summaries directly. The Debian web image limits allocator arenas and returns free pages off the request path. The web pool reuses recently returned connections and retires unused ones after two minutes. Active transactions and workspace notifications keep their connections.
+
+Compared the root Docker images against `afff926` using [paired notebook reads](../scripts/performance/README.md#notebook-memory) on 480 synthetic students and 121,529 events. All 240 response comparisons matched. Median web RSS after 20 seconds idle fell from 124.4 to 14.7 MiB with eight CPUs (88.2%) and 46.6 to 13.4 MiB with one (71.4%) across five fresh pairs per quota. Peak RSS estimates including password verification fell 67% and 35% respectively. In three lighter pairs with 600 synthetic students, eight days and 11,034 events, one concurrent burst and 35 seconds idle, RSS fell from 26.6 to 13.6 MiB (48.9%). These are local measurements. Production traffic, the separate PostgreSQL and Telegram services and QR export affect Railway usage.
+
+With periodic health reads the updated pool settled at one idle backend instead of five. With no requests it drained to zero, kept the separate listener and reopened on the next health check. Formatting, Clippy, 117 Rust web tests, one shared test, `bun run verify` and all 12 smoke benchmark stages passed locally. No migration, password change or PWA update is required.
+
+## 2026-12-20 Asia/Damascus - Restore the paired runtime control
+
+The small-fixture comparison failed even against two copies of the original web image. Newly closed courses have independent PostgreSQL transaction IDs and invitations now return single-use codes. The check validates both fields before comparing the stable course and recipient data. Both the original-image control and the web memory candidate matched all 24 HTTP results and the OAuth/MCP journey. No real invitations were sent.
+
 ## 2026-12-20 Asia/Damascus - Download animated Dawn lanterns
 
 The administrator download still drew the old tower and doors. Each poster now uses its own lantern SVG and colors to create a six-second looping GIF with the selected score, arrival-ordered names, message and dates. The browser encodes the poster locally. The page can stay paused throughout.

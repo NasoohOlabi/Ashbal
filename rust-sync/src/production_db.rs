@@ -120,6 +120,12 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         .into_response()
 }
 
+pub(crate) fn retire_idle(pool: &Pool, max_idle: Duration) {
+    // retain only visits connections returned to the pool. Checked-out
+    // transactions and the separate workspace LISTEN connection are untouched.
+    pool.retain(|_, metrics| metrics.last_used() < max_idle);
+}
+
 pub(crate) async fn maintain(pool: Pool) {
     let mut timer = tokio::time::interval(Duration::from_secs(3600));
     loop {
@@ -152,8 +158,42 @@ pub(crate) async fn maintain(pool: Pool) {
 mod tests {
     use super::*;
     use axum::body::to_bytes;
-    use deadpool_postgres::Manager;
+    use deadpool_postgres::{Manager, Object};
     use tokio_postgres::NoTls;
+
+    #[tokio::test]
+    async fn idle_connections_can_expire_during_a_transaction_and_reopen() {
+        let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
+            return;
+        };
+        let api = crate::api::create(
+            &url,
+            "http://localhost",
+            "synthetic idle pool test signing secret".into(),
+            None,
+        )
+        .unwrap();
+        let pool = api.pool();
+        let mut active = pool.get().await.unwrap();
+        let transaction = active.transaction().await.unwrap();
+        let first = pool.get().await.unwrap();
+        let last = pool.get().await.unwrap();
+        let last_id = Object::id(&last);
+        drop(first);
+        drop(last);
+        retire_idle(pool, Duration::from_secs(120));
+        assert_eq!(pool.status().available, 2);
+        assert_eq!(Object::id(&pool.get().await.unwrap()), last_id);
+
+        retire_idle(pool, Duration::ZERO);
+        assert_eq!(pool.status().size, 1);
+        transaction.query_one("SELECT 1", &[]).await.unwrap();
+        transaction.commit().await.unwrap();
+        drop(active);
+        retire_idle(pool, Duration::ZERO);
+        assert_eq!(pool.status().size, 0);
+        assert_eq!(health(pool).await.status(), StatusCode::OK);
+    }
 
     #[tokio::test]
     async fn health_recovers_after_pool_checkout_times_out() {

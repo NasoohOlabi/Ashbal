@@ -2,6 +2,8 @@
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
+For J06, the [paired runtime check](../../scripts/performance/pair.mjs) validates the one-time code format, compares the invited teacher's details across two synthetic databases and checks that a repeated invitation request returns 409. It excludes the code from the saved evidence. The test sends no messages.
+
 The [Docker benchmark](../../scripts/performance/README.md) checks cold sign-in, warm reload, history paging and cross-session delivery using the production build and synthetic PostgreSQL fixtures. The [private read cache](../../tests/private-read-cache.test.ts) checks authorized reuse and grant isolation. The [public language test](../../e2e/mobile.spec.ts) switches languages after the homepage loads with preference storage blocked. The [attendance journey](../../e2e/home.spec.ts) opens the Arabic timeline and catches up after a phone scroll skips dates. The browser audit covers desktop and 800 × 360 Android landscape in English and Arabic. These checks use emulated devices and local services.
 
 For J01, the [public homepage check](../../scripts/performance/offline-scenarios.mjs) keeps an open page usable and requires a fresh offline navigation to fail. Firefox may reuse an HTTP cache entry, so disable that cache only for the fresh visit. In Firefox and WebKit, verify the navigation request fails, the new tab remains blank and the browser reports its offline navigation error. The Chromium gate still requires its original disconnection error.

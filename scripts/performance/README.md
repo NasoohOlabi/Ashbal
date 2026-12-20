@@ -191,4 +191,17 @@ For a runtime comparison, run `./scripts/performance/pair.ps1 -ControlImage ashb
 
 When Cargo registry downloads are unavailable in Docker, run `cargo fetch --locked --manifest-path rust-sync/Cargo.toml` on the host and use `build.ps1 -UseCachedRuntime`. It builds the frontend with the installed npm packages and builds Rust in an offline Docker container using the host Cargo registry and the same Bookworm compiler as the Dockerfile.
 
+## Notebook memory
+
+Build both revisions with the root Dockerfile and use the same prepared lab for every pair. Use fresh labels and repeat each quota several times.
+
+```powershell
+./scripts/performance/pair.ps1 -NotebookMemory -ControlImage ashbal-perf:before -CandidateImage ashbal-perf:after -WebCpus 1 -Label memory-1cpu-a
+./scripts/performance/pair.ps1 -NotebookMemory -ControlImage ashbal-perf:before -CandidateImage ashbal-perf:after -WebCpus 8 -Label memory-8cpu-a
+```
+
+Each web process runs as PID 1 with 512 MiB and a separate clone of the 480-student, 121,529-event fixture. The client runs the two workloads serially. It signs in three roles, reads the catalog, administrator data, session, summary, summary delta, profile, history, full notebook and register, then sends three rounds of five concurrent reads. It checks response modes and compares byte lengths and SHA-256 digests of the 24 decompressed responses. Only digests, counts and measurements go into `.artifacts/performance/<label>-memory.json`.
+
+Compare PID 1 resident and anonymous KiB from Linux `smaps_rollup` before sign-in, after reads and after 20 seconds idle. The kernel's approximate lifetime `VmHWM` includes password verification and can differ from a point-in-time RSS reading. Cumulative cgroup CPU includes the sampling command. Run the full benchmark for browser behavior and database and container working sets. To check database recovery, keep the pair running, allow at least 135 seconds after the final request, count idle `ashbal-rust-api` connections for each disposable database in `pg_stat_activity`, then confirm both health endpoints return 200. Follow the retained-pair cleanup above.
+
 Reports and the generated fixture password live in the ignored `.artifacts/performance` directory. Stop only the named `ashbal-perf-db` container when finished. The lab has no provider connection.

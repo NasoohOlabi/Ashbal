@@ -28,3 +28,6 @@ unicode-normalization = "0.1"
 url = "2"
 ashbal-agent = { path = "../rust-agent" }
 ashbal-common = { path = "../rust-common" }
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
