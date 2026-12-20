@@ -2,6 +2,8 @@
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
+For J32, the handheld scanner loads when selected. The installed worker still precaches the scanner. On first use, block its script download and verify that the staff member can see the roster, open QR, see the unavailable status, and return to Session. Keep the navigation mounted and the current build active through this transition. The [scanner download test](../../e2e/startup-recovery.spec.ts) covers both languages on desktop, phone and Android landscape. The [camera tests](../../e2e/qr-camera.spec.ts) cover normal operation.
+
 J36 and J38 open a signed browser request. Check the active account and each permission before allowing or declining. For Masjid Attendance, combined check-in and profile access explains that the computer stays signed in and how to disconnect it. Course-only access lasts for the browser session. [Desktop and phone](../../e2e/mcp-consent.spec.ts) and [Android landscape](../../e2e/mobile-landscape.spec.ts) use synthetic sessions in both languages. The [native test](../../rust-sync/src/desktop_checkins/tests.rs) checks browser expiry, interrupted renewal and per-installation sign-out on disposable PostgreSQL.
 
 These OAuth pages load directly from the server. Defer PWA updates during sign-in, account or language changes and the authorization redirect to preserve form input and the original signed request. The separate setup tab can open on a fresh build because the consent tab keeps the request.

@@ -44,6 +44,7 @@ export default defineConfig({
       testMatch: [
         '**/mobile-landscape.spec.ts',
         '**/neon.spec.ts',
+        '**/startup-recovery.spec.ts',
         '**/home.spec.ts',
         '**/course-export.spec.ts',
         '**/roster-search.spec.ts',

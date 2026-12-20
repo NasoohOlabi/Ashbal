@@ -24,6 +24,44 @@ async function countFullReads(page: Page) {
   return () => page.evaluate(() => performance.getEntriesByName('full-log').length)
 }
 
+test.describe('Interrupted scanner download', { tag: ['@offline', '@landscape'] }, () => {
+  // On first use there is no installed worker to supply the missing module.
+  test.use({ serviceWorkers: 'block' })
+  for (const language of ['en', 'ar'] as const) {
+    test(`a missing scanner leaves attendance and navigation usable in ${language}`, async ({
+      page,
+    }) => {
+      const ar = language === 'ar'
+      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      const errors = await collectStartupErrors(page)
+      let attempts = 0
+      await page.route('**/assets/QrScanner-*.js', (route) => {
+        attempts++
+        return route.abort('failed')
+      })
+      await page.goto(attendanceUrl)
+      const student = page.getByRole('button', { name: 'Omar', exact: true })
+      await expect(student).toBeVisible()
+      expect(attempts).toBe(0)
+      await page.getByRole('link', { name: 'QR', exact: true }).click()
+      await expect(
+        page.getByText(ar ? 'ماسح الحضور غير متاح حاليًا.' : 'The QR scanner is unavailable.'),
+      ).toBeVisible()
+      expect(attempts).toBeGreaterThan(0)
+      await expect(
+        page.getByRole('navigation', { name: ar ? 'التنقل الرئيسي' : 'Main navigation' }),
+      ).toBeVisible()
+      await page.getByRole('button', { name: ar ? 'الجلسة' : 'Session', exact: true }).click()
+      await expect(student).toBeVisible()
+      expect(errors).toEqual([])
+    })
+  }
+})
+
 test.describe('Local notebook recovery', { tag: '@offline' }, () => {
   test('teacher and student forms reopen offline without reading the full event log', async ({
     page,

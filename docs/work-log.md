@@ -36,6 +36,8 @@ A restricted browser could block the workspace if it exposed BroadcastChannel bu
 
 The Windows shutdown test failed in the pre-push check when an interrupted origin socket emitted ECONNRESET before close. A standalone loop reproduced that order three times in 400 runs. The test now waits for close even after that expected reset, rejects other errors and requires both sockets to be destroyed. All 1,500 follow-up cycles passed, including four resets.
 
+A supplemental WebKit run passed all 57 original failures but took 1,027 ms for the one-second language and theme interaction. A startup trace showed that the entire workspace waited on the unrelated QR camera decoder. Blocking that file broke ordinary attendance in all six English and Arabic viewport cases. Prepared app entries now start loading workspace code alongside React. The handheld scanner loads on selection with an inline fallback. All six download tests and fourteen related camera and pairing cases passed. The installed worker continues to precache the scanner.
+
 ## 2026-12-20 Asia/Damascus - Sharpen homepage lanterns
 
 - Increased frame and flame contrast on the Dawn honor roll and rendered GIFs from the shared SVG at 1170px wide. Tall posters retain 780px when the larger canvas would exceed six megapixels to limit memory use.

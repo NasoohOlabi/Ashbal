@@ -1,10 +1,18 @@
 import { courseNameAr, courseNameEn } from './brand/names'
-import { QrScanner } from './QrScanner'
 import { WorkspaceSections } from './WorkspaceSections'
 import { matchesText, studentDisplayName } from './studentSearch'
 import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { projectEvents } from '../shared/ledger'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
@@ -64,6 +72,23 @@ import { useWorkspaceToast } from './useWorkspaceToast'
 
 import MessagesPage from './messaging/MessagesPage'
 import { useInboxPreview } from './messaging/inboxPreview'
+
+function ScannerUnavailable() {
+  const { language } = useLanguage()
+  return (
+    <p role="status" className="panel">
+      {language === 'ar' ? 'ماسح الحضور غير متاح حاليًا.' : 'The QR scanner is unavailable.'}
+    </p>
+  )
+}
+
+// Camera support is optional. Losing its download must leave attendance usable.
+const QrScanner = lazy(() =>
+  import('./QrScanner').then(
+    ({ QrScanner }) => ({ default: QrScanner }),
+    () => ({ default: ScannerUnavailable }),
+  ),
+)
 
 function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
   return (
@@ -1451,24 +1476,29 @@ function Notebook({
                 )}
               </WorkspaceSections>
             )}
-            {qrAttendance && selectedCourse?.open && !disabled && !ledger.offline && !cached && (
-              <QrScanner
-                key={`${userId}:${selectedCourse.id}:${query.date}:${administrator}`}
-                userId={userId}
-                administrator={administrator}
-                courseId={selectedCourse.id}
-                courseName={selectedCourse.name}
-                date={query.date}
-                confirmDate={confirmDate}
-              />
-            )}
-            {qrAttendance && selectedCourse?.open && (disabled || ledger.offline || cached) && (
-              <p role="status" className="panel">
-                {language === 'ar'
-                  ? 'ماسح الحضور غير متاح حاليًا.'
-                  : 'The QR scanner is unavailable.'}
-              </p>
-            )}
+            {qrAttendance &&
+              selectedCourse?.open &&
+              (disabled || ledger.offline || cached ? (
+                <ScannerUnavailable />
+              ) : (
+                <Suspense
+                  fallback={
+                    <p role="status" className="panel">
+                      {t('Loading records…')}
+                    </p>
+                  }
+                >
+                  <QrScanner
+                    key={`${userId}:${selectedCourse.id}:${query.date}:${administrator}`}
+                    userId={userId}
+                    administrator={administrator}
+                    courseId={selectedCourse.id}
+                    courseName={selectedCourse.name}
+                    date={query.date}
+                    confirmDate={confirmDate}
+                  />
+                </Suspense>
+              ))}
             {tab === 'attendance' && (!query.course || closedCourse) && (
               <section className="panel">
                 <h1 className="sr-only">{t('Attendance')}</h1>

@@ -9,6 +9,12 @@ import { WorkspaceToastProvider } from './WorkspaceToasts'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { InvitationSignIn } from './InvitationSignIn'
 import { WorkspacePeers } from './peers/PeerAccess'
+import {
+  loadWorkspace,
+  prepareWorkspace,
+  preparedWorkspace,
+  type WorkspaceModule,
+} from './workspaceModule'
 
 function HomeDownload({ onOpenApp }: { onOpenApp: () => void }) {
   return <DownloadRecovery page="home" onOpenApp={onOpenApp} />
@@ -19,30 +25,12 @@ const HomePage = lazy(() =>
     () => ({ default: HomeDownload }),
   ),
 )
-type WorkspaceModule = typeof import('./Workspace')
-let workspaceModule: Promise<WorkspaceModule> | undefined
-let prepared: WorkspaceModule | undefined
-// The prepared module and the first render must wait for the same stylesheets.
-const loadWorkspace = () =>
-  (workspaceModule ??= import('./Workspace')
-    .then((module) => {
-      prepared = module
-      return module
-    })
-    .catch((error: unknown) => {
-      workspaceModule = undefined
-      throw error
-    }))
-
-function prepareWorkspace() {
-  void loadWorkspace().catch(() => {})
-}
 
 // Start the local read as soon as the code is ready. A Suspense retry can
 // otherwise wait for a timer while the device's session check is stalled.
 function Workspace(props: ComponentProps<WorkspaceModule['default']>) {
   const { t } = useLanguage()
-  const [module, setModule] = useState<WorkspaceModule | 'missing' | undefined>(prepared)
+  const [module, setModule] = useState<WorkspaceModule | 'missing' | undefined>(preparedWorkspace)
   useEffect(() => {
     if (module) return
     let active = true
