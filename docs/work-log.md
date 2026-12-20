@@ -1,5 +1,10 @@
 # Work log
 
+## 2026-12-20 Asia/Damascus - Sharpen homepage lanterns
+
+- Increased frame and flame contrast on the Dawn honor roll and rendered GIFs from the shared SVG at 1170px wide. Tall posters retain 780px when the larger canvas would exceed six megapixels to limit memory use.
+- Verified decoded GIF dimensions, lit counts, looping and stationary names with desktop and mobile Chromium, including a 40-student poster. Reviewed English and Arabic Android landscape emulation. Physical phone memory use remains unmeasured.
+
 ## 2026-12-20 Asia/Damascus - Reduce web memory after notebook reads
 
 The register kept copies of identifiers and dates for each mark in two collections, then copied its output through generic JSON values. Session and summary reads now share a sparse table of row indices by date. The response encoder writes typed summaries directly. The Debian web image limits allocator arenas and returns free pages off the request path. The web pool reuses recently returned connections and retires unused ones after two minutes. Active transactions and workspace notifications keep their connections.

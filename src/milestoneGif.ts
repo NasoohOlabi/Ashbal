@@ -2,7 +2,6 @@ import { GIFEncoder, applyPalette, quantize } from 'gifenc'
 import type { Language } from './useLanguage'
 
 const width = 390
-const scale = 2
 const arcTop = 90
 const font = '"Ashbal Plex Arabic", "Ashbal Plex", sans-serif'
 const delay = 100
@@ -56,8 +55,11 @@ function drawPoster(card: HTMLElement, poster: Poster, arcHeight: number) {
     y += height + gap
   }
   const message = wrap(poster.message, inner)
+  const height = y + 68 + message.length * lineHeight
+  // Keep the previous scale for tall rosters to limit full-frame encoding memory on phones.
+  const scale = width * height * 9 <= 6_000_000 ? 3 : 2
   canvas.width = width * scale
-  canvas.height = (y + 68 + message.length * lineHeight) * scale
+  canvas.height = height * scale
   ctx.scale(scale, scale)
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, width, canvas.height / scale)
@@ -123,7 +125,7 @@ function drawPoster(card: HTMLElement, poster: Poster, arcHeight: number) {
   ctx.fillText(rtl ? 'رجال الفجر' : 'Men of Dawn', width / 2, y + 17)
   ctx.font = `500 13px ${font}`
   ctx.fillText(poster.dates, width / 2, y + 39, inner)
-  return ctx
+  return { ctx, scale }
 }
 
 export async function milestoneGif(card: HTMLElement, poster: Poster) {
@@ -132,6 +134,8 @@ export async function milestoneGif(card: HTMLElement, poster: Poster) {
   // Animate a private copy even when the page is paused or prefers reduced motion.
   const svg = source.cloneNode(true) as SVGSVGElement
   const height = source.height.baseVal.value
+  await document.fonts.ready
+  const { ctx, scale } = drawPoster(card, poster, height)
   svg.setAttribute('color', getComputedStyle(source).color)
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
   svg.setAttribute('width', String(width * scale))
@@ -140,8 +144,6 @@ export async function milestoneGif(card: HTMLElement, poster: Poster) {
     light: lamp.querySelector('.lantern-light')!,
     halo: lamp.querySelector<SVGCircleElement>('.lantern-halo'),
   }))
-  await document.fonts.ready
-  const ctx = drawPoster(card, poster, height)
   const w = ctx.canvas.width
   const top = arcTop * scale
   const sky = ctx.getImageData(0, top, w, height * scale)
