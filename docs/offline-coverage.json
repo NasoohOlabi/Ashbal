@@ -393,7 +393,7 @@
     ],
     "cases": [
       "dawn-milestone-posters.spec.ts :: Dawn honor roll switches periods, remembers a selection and exports the selected totals",
-      "dawn-milestone-posters.spec.ts :: admin downloads the combined milestone PNGs and sign out keeps the names visible",
+      "dawn-milestone-posters.spec.ts :: admin downloads animated milestone GIFs and sign out keeps the names visible",
       "dawn-milestone-posters.spec.ts :: guests see all names in the RTL honor roll with the matching lantern streaks",
       "dawn-milestone-posters.spec.ts :: teachers see public names without a download button"
     ]

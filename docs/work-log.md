@@ -1,18 +1,10 @@
 # Work log
 
-## 2026-12-20 Asia/Damascus - Parallel offline verification
+## 2026-12-20 Asia/Damascus - Download animated Dawn lanterns
 
-Split the production offline catalogue across isolated databases with resumable reports. CI compares every failed step against 57 known gaps confirmed in two complete historical reports. The full Docker profile keeps database-backed OAuth and workspace sync. The existing browser shards and release suite retain the general cases.
+The administrator download still drew the old tower and doors. Each poster now uses its own lantern SVG and colors to create a six-second looping GIF with the selected score, arrival-ordered names, message and dates. The browser encodes the poster locally. The page can stay paused throughout.
 
-The first Linux audit exposed a profile check that depended on an earlier note write and an immediate account-button state read. The profile now checks the seeded note, session date and attendance history. The provisioning assertion waits for the disabled state within the original action budget. All six affected Chromium cases passed in isolation and six additional reconnection checks passed. The baseline and timing limits are unchanged.
-
-The local three-worker run checked 147 cases and flagged three timing misses beyond the 57 known gaps. Roster search and chart download took 1,075–1,168 ms under load and 452–512 ms on one worker. After interrupting that focused run, the runner preserved the first result and all 156 recorded requests and completed the two remaining cases. The initial Firefox and WebKit probes missed their budgets on an older image. Both passed on the current build. All six desktop and touch checks passed with the synthetic HTTP server dropping sockets. The new matrix tests cover partitioning, stale or incomplete checkpoints and failure changes.
-
-The second Linux audit cleared the four setup and account failures. Roster search missed the one-second limit twice while chart downloads ran in another browser. The runner now checks those six cases alone and shares the other 141 across the pool. Tests compare the serial and parallel case lists, indices and filtered selections. The local three-worker run finished in under seven minutes with 90 passes and the same 57 failed steps. No budget or baseline entry changed. The GitHub Actions summary shows the pass count and lists any changes, including fixes.
-
-On `5e8e75b` the local release gate passed 364 unit, 786 regular browser and 269 offline browser tests. The Docker smoke and full profiles passed all 12 and 27 stages respectively. The full profile ran the database-backed OAuth and workspace sync cases once each in 2.9 and 21.5 seconds of Playwright time. The production catalogue and browser checks use disposable data and emulated devices.
-
-All 11 checks passed on `1a58143`. Its local release gate passed 366 unit, 786 regular browser and 269 offline browser tests. After image and fixture setup, the Linux audit took 6 minutes 42 seconds and matched the local result on all 147 cases. The updated journey index links to the outage audit alongside the other verification limits. The combined workflow retains Rust advisory, formatting and lint checks.
+The first visual check caught a double-sized arc covering names. After correcting the scale, all 12 focused desktop, phone and Android landscape checks passed. The browser decoded the downloads, counted lit lanterns on one and two arches, checked the loop and compared the names and footer across frames. Inspection of synthetic Arabic and English downloads confirmed the dim lanterns flash independently. Before merging the latest main, `bun run verify:release` passed with 361 unit, 786 browser and 269 offline checks. The local run skipped 20 unit and 15 browser cases that need separate environments. Physical phone and production checks remain separate.
 
 ## 2026-12-20 Asia/Damascus - Retrospective tooling, linting, and agent-steering improvements
 
@@ -27,6 +19,20 @@ Applied the coding-session retrospective across CI, local tooling, steering docs
 The follow-up review added RustSec checks on all three lockfiles, explicit shared-crate Clippy coverage and dependency updates for five advisories. The audit still warns that `chrono` is unmaintained. A local Oxlint rule covers Lucide-only buttons and standalone fields. The 44-entry journey index now links to domain-specific proof tables.
 
 The 26 focused browser cases passed across desktop, portrait and landscape in English and Arabic. Verified the telemetry preflight and the new live check against the previous production revision `f88a29f`, including service-worker build agreement and anonymous Chromium sign-in. A new PowerShell session selects the user installation of Bun 1.4.5 ahead of the system Chocolatey shim.
+
+## 2026-12-20 Asia/Damascus - Parallel offline verification
+
+Split the production offline catalogue across isolated databases with resumable reports. CI compares every failed step against 57 known gaps confirmed in two complete historical reports. The full Docker profile keeps database-backed OAuth and workspace sync. The existing browser shards and release suite retain the general cases.
+
+The first Linux audit exposed a profile check that depended on an earlier note write and an immediate account-button state read. The profile now checks the seeded note, session date and attendance history. The provisioning assertion waits for the disabled state within the original action budget. All six affected Chromium cases passed in isolation and six additional reconnection checks passed. The baseline and timing limits are unchanged.
+
+The local three-worker run checked 147 cases and flagged three timing misses beyond the 57 known gaps. Roster search and chart download took 1,075–1,168 ms under load and 452–512 ms on one worker. After interrupting that focused run, the runner preserved the first result and all 156 recorded requests and completed the two remaining cases. The initial Firefox and WebKit probes missed their budgets on an older image. Both passed on the current build. All six desktop and touch checks passed with the synthetic HTTP server dropping sockets. The new matrix tests cover partitioning, stale or incomplete checkpoints and failure changes.
+
+The second Linux audit cleared the four setup and account failures. Roster search missed the one-second limit twice while chart downloads ran in another browser. The runner now checks those six cases alone and shares the other 141 across the pool. Tests compare the serial and parallel case lists, indices and filtered selections. The local three-worker run finished in under seven minutes with 90 passes and the same 57 failed steps. No budget or baseline entry changed. The GitHub Actions summary shows the pass count and lists any changes, including fixes.
+
+On `5e8e75b` the local release gate passed 364 unit, 786 regular browser and 269 offline browser tests. The Docker smoke and full profiles passed all 12 and 27 stages respectively. The full profile ran the database-backed OAuth and workspace sync cases once each in 2.9 and 21.5 seconds of Playwright time. The production catalogue and browser checks use disposable data and emulated devices.
+
+All 11 checks passed on `1a58143`. Its local release gate passed 366 unit, 786 regular browser and 269 offline browser tests. After image and fixture setup, the Linux audit took 6 minutes 42 seconds and matched the local result on all 147 cases. The updated journey index links to the outage audit alongside the other verification limits. The combined workflow retains Rust advisory, formatting and lint checks.
 
 ## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
 
