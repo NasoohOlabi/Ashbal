@@ -125,6 +125,8 @@ The arguments are image, label, worker count, resource prefix, first port and po
 
 The runner checkpoints after each case. Rerun an interrupted command with the same template, image, browser, settings and scripts to resume. A completed run starts fresh next time. Find per-worker reports and the combined `<label>-summary.json` in `.artifacts/performance/`.
 
+If a worker is still running two seconds after closing the browser and proxy and saving both reports, it logs the remaining resource types and exits with its original status. PowerShell then releases the app and database. The parent still checks each report for missing cases and compares all failed steps.
+
 When a loaded machine misses a timing budget, rerun the affected IDs with a single worker and retain both reports. A focused result does not override the complete run.
 
 CI checks every phone Chromium case against [the baseline](offline-baseline.json) of 57 gaps recorded on `0f9167a`. The GitHub Actions summary shows the actual pass count and compares changed outcomes with their expected steps. New or changed failures, incomplete shards and stale entries fail verification. Remove fixed entries with the corresponding product change. Never add regressions to make CI green.

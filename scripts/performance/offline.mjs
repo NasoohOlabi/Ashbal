@@ -5,7 +5,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { chromium, firefox, webkit, devices, expect } from '@playwright/test'
 import { startMeter } from './meter.mjs'
 import { scenarios } from './offline-scenarios.mjs'
-import { partitionCases, readShard } from './offline-matrix.ts'
+import { finishOfflineWorker, partitionCases, readShard } from './offline-matrix.ts'
 
 const [label, proxyArg, appArg, fixture] = process.argv.slice(2)
 const proxyPort = Number(proxyArg)
@@ -448,3 +448,4 @@ async function writeSummary() {
 }
 
 await writeSummary()
+finishOfflineWorker(label)
