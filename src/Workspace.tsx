@@ -4,7 +4,7 @@ import { WorkspaceSections } from './WorkspaceSections'
 import { matchesText, studentDisplayName } from './studentSearch'
 import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { projectEvents } from '../shared/ledger'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
@@ -31,8 +31,10 @@ import { CopyViewLink } from './CopyViewLink'
 import { SettingsHub } from './SettingsHub'
 import { StaffReplicaProvider } from './StaffReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
-import type { CachedAccess } from './offlineAccess'
+import { localGrant, type CachedAccess } from './offlineAccess'
 import { AdminReplicaProvider } from './useRoleReplica'
+import { WorkspaceEditsProvider, useWorkspaceEdits } from './useWorkspaceEdits'
+import { onNetworkRecovery } from './networkRecovery'
 import { GradeSyncNotice } from './gradeSyncNotice'
 import type { NotebookFocus } from './neon'
 import { WorkspaceLoading } from './WorkspaceLoading'
@@ -105,21 +107,65 @@ function notebookFocus(
   return { kind: 'session', date: query.date, course: query.course }
 }
 
-export default function Workspace({
-  userId,
-  account,
-  signOut,
-  profile,
-  cached,
-  invitedCourse,
-}: {
+type WorkspaceProps = {
   userId: string
   account: NeonAccount
   signOut: () => void
   profile: Profile
   cached?: CachedAccess
   invitedCourse?: InvitedCoursePreference
-}) {
+}
+
+export default function Workspace(props: WorkspaceProps) {
+  return (
+    <WorkspaceEditsProvider userId={props.userId}>
+      <WorkspaceContent {...props} />
+    </WorkspaceEditsProvider>
+  )
+}
+
+function useLocalProfile(profile: Profile, userId: string, cached?: CachedAccess): Profile {
+  const { delivery, entries, changes, journalUnreadable } = useWorkspaceEdits()
+  const latest = entries.findLast(
+    (entry) => entry.change.path === '/api/me/profile' && entry.state !== 'review',
+  )
+  const latestName = latest?.change.path === '/api/me/profile' ? latest.change.body.name : undefined
+  const acceptedId = latest?.state === 'accepted' ? latest.id : undefined
+  const refresh = useEffectEvent(() => profile.refresh?.())
+  useEffect(() => {
+    if (!cached && acceptedId && profile.name !== latestName) void refresh()?.catch(() => {})
+  }, [acceptedId, cached, profile.name, latestName])
+  useEffect(() => {
+    if (!cached && acceptedId && profile.name === latestName) delivery?.beginRead('profile')()
+  }, [acceptedId, cached, delivery, profile.name, latestName])
+  if (!delivery || (cached && localGrant(userId)?.profileName === undefined)) return profile
+  const name = latestName ?? profile.name
+  return {
+    ...profile,
+    name,
+    localName: true,
+    openChanges: journalUnreadable || changes.length ? openStaffChanges : profile.openChanges,
+    pendingName: latest?.state === 'pending',
+    reviewName: changes.some(
+      (entry) => entry.state === 'review' && entry.change.path === '/api/me/profile',
+    ),
+    update: async (value, image, previousName = name) => {
+      if (image !== undefined) return profile.update(value, image)
+      if (name !== value)
+        await delivery.save({ path: '/api/me/profile', body: { previousName, name: value } })
+    },
+  }
+}
+
+function WorkspaceContent({
+  userId,
+  account,
+  signOut,
+  profile: serverProfile,
+  cached,
+  invitedCourse,
+}: WorkspaceProps) {
+  const profile = useLocalProfile(serverProfile, userId, cached)
   const query = useQueryState()
   const { language, t } = useLanguage()
   const administrator = account.role === 'administrator'
@@ -139,10 +185,10 @@ export default function Workspace({
       }
     }
     void sync()
-    window.addEventListener('online', sync)
+    const stopRecovery = onNetworkRecovery(sync)
     return () => {
       controller.abort()
-      window.removeEventListener('online', sync)
+      stopRecovery()
     }
   }, [backgroundPoints, userId])
   const preview = useInboxPreview(!cached, !!query.messagePeer)
@@ -151,7 +197,7 @@ export default function Workspace({
   const liveOnly =
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
-  if (cached && liveOnly) {
+  if (cached && liveOnly && !(query.view === 'profile' && profile.localName)) {
     const ar = language === 'ar'
     const title =
       query.view === 'profile'
@@ -233,8 +279,14 @@ export default function Workspace({
           profile={profile}
           signOut={signOut}
         />
-      ) : !cached && query.view === 'profile' ? (
-        <ProfileSettings key={userId} profile={profile} signOut={signOut} role={account.role} />
+      ) : query.view === 'profile' ? (
+        <ProfileSettings
+          key={userId}
+          profile={profile}
+          signOut={signOut}
+          role={account.role}
+          offline={!!cached}
+        />
       ) : account.role === 'student' ? (
         <StudentAttendance
           key={`${userId}:${account.id}`}
@@ -354,7 +406,7 @@ function AdministratorSettingsHub({
           selectedCourseId={selectedCourse?.id ?? ''}
           onSelectCourse={(id) => setQuery({ course: id || 'none' })}
           coursesLoaded={ledger.loaded}
-          canWrite={canWrite && !offline}
+          canWrite={canWrite}
         />
         {ledger.error && !ledger.loaded && (
           <p role="status">
@@ -926,8 +978,7 @@ function Notebook({
       deferUpdate={unsettled || !!cached || switchingSection}
     />
   )
-  const needsConnection =
-    memorizationView || ['profile', 'invitation-message', 'telegram'].includes(query.view)
+  const needsConnection = ['profile', 'invitation-message', 'telegram'].includes(query.view)
   if (switchingSection)
     return (
       <div className="workspace">
@@ -1229,6 +1280,7 @@ function Notebook({
         )}
         {query.view === 'courses' && administrator && (!courseHistory || !selectedCourse) && (
           <Courses
+            canWrite={access.canWrite}
             cached={
               cached ??
               (ledger.offline ? { offline: true, reconnect: () => void refresh() } : undefined)
@@ -1324,7 +1376,7 @@ function Notebook({
                       }
                     : undefined
                 }
-                canAdd={administrator && !ledger.offline}
+                canAdd={administrator && access.canWrite}
                 canRecord={!disabled && selectedCourse?.open === true}
                 onStudent={openStudent}
                 onAttendance={() =>
@@ -1336,7 +1388,9 @@ function Notebook({
                     unmarked: '',
                   })
                 }
-                onAdd={() => openChildView({ view: 'add-student', courseView: '', student: '' })}
+                onAdd={() =>
+                  openChildView({ view: 'add-student', course: '', courseView: '', student: '' })
+                }
               />
             )}
             {attendancePage && (
@@ -1465,14 +1519,12 @@ function Notebook({
                 }
                 date={query.date}
                 save={ledger.save}
-                canCorrect={administrator && !ledger.offline}
+                canCorrect={administrator && access.canWrite}
                 onOpenStudent={openStudent}
                 onAddStudent={
                   administrator &&
                   query.view === 'notebook' &&
-                  !cached &&
                   !disabled &&
-                  !ledger.offline &&
                   selectedCourse?.open &&
                   query.date === attendanceToday()
                     ? () => {
@@ -1508,7 +1560,7 @@ function Notebook({
                 photoUserId={query.view === 'notebook' ? photoUserId : undefined}
                 photoIds={ledger.photoIds}
                 administrator={administrator}
-                disabled={disabled || ledger.offline}
+                disabled={disabled}
                 refresh={ledger.refreshAfterWrite}
               />
             )}

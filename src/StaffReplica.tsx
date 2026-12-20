@@ -51,7 +51,8 @@ export function StaffReplicaProvider({
   useStudentSearchSync(neon.teacher.canRead ? neon.userId : '')
   const { language } = useLanguage()
   const { show, dismiss } = useWorkspaceToastManager()
-  const hasOnlinePending = !ledger.offline && ledger.offlinePendingCount > 0
+  const hasOnlinePending =
+    query.view !== 'changes' && !ledger.offline && ledger.offlinePendingCount > 0
   const needsReview = ledger.offlineNeedsReview
   useEffect(() => {
     if (!hasOnlinePending) return
@@ -86,7 +87,7 @@ export function StaffReplicaProvider({
       dismiss(id)
     }
   }, [hasOnlinePending, needsReview, language, show, dismiss])
-  if (!started && (notebookView || ledger.offlinePendingCount > 0 || ledger.pending.length > 0))
+  if (!started && (notebookView || ledger.notebookPendingCount > 0 || ledger.pending.length > 0))
     setStarted(true)
   useEffect(() => {
     if (cached?.offline && ledger.loaded && !ledger.offline) cached.reconnect()

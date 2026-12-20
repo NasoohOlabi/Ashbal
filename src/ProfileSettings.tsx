@@ -30,15 +30,19 @@ export function ProfileSettings({
   profile,
   signOut,
   role,
+  offline = false,
 }: {
   profile: Profile
   signOut: () => void
+  offline?: boolean
   role: 'administrator' | 'teacher' | 'student'
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
-  const [name, setName] = useState(profile.name)
-  const [image, setImage] = useState(profile.image)
+  const [nameDraft, setName] = useState<{ value: string; previousName: string }>()
+  const [imageDraft, setImage] = useState<string | null>()
+  const name = nameDraft?.value ?? profile.name
+  const image = imageDraft === undefined ? profile.image : imageDraft
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -117,7 +121,13 @@ export function ProfileSettings({
           setError('')
           setSaved(false)
           try {
-            await profile.update(name.trim(), image === profile.image ? undefined : image)
+            await profile.update(
+              name.trim(),
+              image === profile.image ? undefined : image,
+              nameDraft?.previousName,
+            )
+            setImage(undefined)
+            setName(undefined)
             setSaved(true)
           } catch {
             setError(
@@ -130,71 +140,78 @@ export function ProfileSettings({
           }
         }}
       >
-        <h2 id="profile-appearance-title">{ar ? 'الاسم والصورة' : 'Name and photo'}</h2>
-        <div className="profile-photo-row">
-          <div className="profile-photo">
-            {image && image !== failedImage ? (
-              <img src={image} alt="" onError={() => setFailedImage(image)} />
-            ) : (
-              <UserRound size={36} aria-hidden="true" />
-            )}
-          </div>
-          <div>
-            <label className="secondary profile-upload" title={ar ? 'اختيار صورة' : 'Choose photo'}>
-              <ImagePlus size={20} aria-hidden="true" />
-              <input
-                aria-label={ar ? 'اختيار صورة' : 'Choose photo'}
-                disabled={busy}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={selectImage}
-              />
-            </label>
-            <label className="secondary profile-upload" title={ar ? 'التقاط صورة' : 'Take photo'}>
-              <Camera size={20} aria-hidden="true" />
-              <input
-                aria-label={ar ? 'التقاط صورة' : 'Take photo'}
-                disabled={busy}
-                type="file"
-                accept="image/*"
-                capture="user"
-                onChange={selectImage}
-              />
-            </label>
-            {image && (
-              <button
-                type="button"
-                className="secondary profile-photo-action"
-                aria-label={editLabel}
-                title={editLabel}
-                disabled={busy}
-                onClick={(event) => void openEditor(image, event.currentTarget)}
+        <h2 id="profile-appearance-title">
+          {offline ? (ar ? 'اسم العرض' : 'Display name') : ar ? 'الاسم والصورة' : 'Name and photo'}
+        </h2>
+        {!offline && (
+          <div className="profile-photo-row">
+            <div className="profile-photo">
+              {image && image !== failedImage ? (
+                <img src={image} alt="" onError={() => setFailedImage(image)} />
+              ) : (
+                <UserRound size={36} aria-hidden="true" />
+              )}
+            </div>
+            <div>
+              <label
+                className="secondary profile-upload"
+                title={ar ? 'اختيار صورة' : 'Choose photo'}
               >
-                <Pencil size={20} aria-hidden="true" />
-              </button>
-            )}
-            {(image || preparing) && (
-              <button
-                type="button"
-                className="secondary profile-photo-action"
-                aria-label={ar ? 'إزالة الصورة' : 'Remove photo'}
-                title={ar ? 'إزالة الصورة' : 'Remove photo'}
-                disabled={busy}
-                onClick={() => {
-                  photoRequest.current?.abort()
-                  photoRequest.current = null
-                  closeEditor()
-                  setPreparing(false)
-                  setImage(null)
-                  setError('')
-                  setSaved(false)
-                }}
-              >
-                <Trash2 size={20} aria-hidden="true" />
-              </button>
-            )}
+                <ImagePlus size={20} aria-hidden="true" />
+                <input
+                  aria-label={ar ? 'اختيار صورة' : 'Choose photo'}
+                  disabled={busy}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={selectImage}
+                />
+              </label>
+              <label className="secondary profile-upload" title={ar ? 'التقاط صورة' : 'Take photo'}>
+                <Camera size={20} aria-hidden="true" />
+                <input
+                  aria-label={ar ? 'التقاط صورة' : 'Take photo'}
+                  disabled={busy}
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  onChange={selectImage}
+                />
+              </label>
+              {image && (
+                <button
+                  type="button"
+                  className="secondary profile-photo-action"
+                  aria-label={editLabel}
+                  title={editLabel}
+                  disabled={busy}
+                  onClick={(event) => void openEditor(image, event.currentTarget)}
+                >
+                  <Pencil size={20} aria-hidden="true" />
+                </button>
+              )}
+              {(image || preparing) && (
+                <button
+                  type="button"
+                  className="secondary profile-photo-action"
+                  aria-label={ar ? 'إزالة الصورة' : 'Remove photo'}
+                  title={ar ? 'إزالة الصورة' : 'Remove photo'}
+                  disabled={busy}
+                  onClick={() => {
+                    photoRequest.current?.abort()
+                    photoRequest.current = null
+                    closeEditor()
+                    setPreparing(false)
+                    setImage(null)
+                    setError('')
+                    setSaved(false)
+                  }}
+                >
+                  <Trash2 size={20} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <label>
           {t('Name')}
           <input
@@ -205,13 +222,34 @@ export function ProfileSettings({
             dir="auto"
             value={name}
             onChange={(event) => {
-              setName(event.target.value)
+              setName({
+                value: event.target.value,
+                previousName: nameDraft?.previousName ?? profile.name,
+              })
               setSaved(false)
             }}
           />
         </label>
         {error && <p role="alert">{error}</p>}
-        {saved && <p role="status">{ar ? 'تم حفظ الملف الشخصي.' : 'Profile saved.'}</p>}
+        {profile.reviewName && profile.openChanges && (
+          <div role="alert">
+            <p>{ar ? 'تعذّر مزامنة اسم الملف الشخصي.' : 'The profile name could not be synced.'}</p>
+            <button type="button" className="secondary min-h-11" onClick={profile.openChanges}>
+              {ar ? 'مراجعة التغييرات' : 'Review changes'}
+            </button>
+          </div>
+        )}
+        {saved && !profile.reviewName && (
+          <p role="status">
+            {profile.pendingName
+              ? ar
+                ? 'تم حفظ الملف الشخصي على هذا الجهاز بانتظار المزامنة.'
+                : 'Profile saved on this device. Waiting to sync.'
+              : ar
+                ? 'تم حفظ الملف الشخصي.'
+                : 'Profile saved.'}
+          </p>
+        )}
         <button
           type="submit"
           className="primary"
@@ -242,6 +280,7 @@ export function ProfileSettings({
         administrator={role === 'administrator'}
         student={role === 'student'}
         profile={profile}
+        offline={offline}
         leave={signOut}
         back={back}
       />

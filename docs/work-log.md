@@ -1,5 +1,15 @@
 # Work log
 
+## 2026-12-20 Asia/Damascus - Save staff work on the device and confirm it after reconnect
+
+The large phone benchmark on the previous release passed 90 of 147 checks. The 57 failures covered 20 workflows. Several forms still waited for a live request, some reads had no saved projection, and a workbook waited for attendance data before the user chose that sheet. The original 49 workflows and all three network conditions still use the same test protocol, fixtures and limits.
+
+Prepared staff workspaces now commit typed changes to IndexedDB under the active grant, show them on the affected pages and deliver them in order. The server checks authorization and the observed record versions. An operation receipt commits with the write, so losing a reply and retrying cannot duplicate it. A rejected change stays available for review. Credential changes, photo uploads, account provisioning and access decisions still require a live session.
+
+Restart tests caught a roster editor holding an old value after a fresh read and a saved memorization range hidden among older records. New coverage includes a stalled or aborted storage operation, two tabs, a lost reply, a profile conflict in both languages and revocation of a queue on sign-out. The isolated Rust and Postgres suite passed all 117 tests.
+
+On the same production Docker image, the large `ashbal-offline-v4` suite passed 147/147 on phone and 147/147 on desktop in Chromium. Each run covered the same 147 IDs as the original report, including all 57 failures. The slowest action while disconnected or waiting for the server was 711 ms on phone and 699 ms on desktop against the 1,000 ms budget. Both runs verified 27 saved effects after restart and two lost-response retries. These are local synthetic measurements, with an emulated phone and a loopback connection.
+
 ## 2026-12-20 Asia/Damascus - Download animated Dawn lanterns
 
 The administrator download still drew the old tower and doors. Each poster now uses its own lantern SVG and colors to create a six-second looping GIF with the selected score, arrival-ordered names, message and dates. The browser encodes the poster locally. The page can stay paused throughout.

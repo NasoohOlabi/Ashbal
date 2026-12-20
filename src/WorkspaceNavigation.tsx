@@ -93,6 +93,7 @@ export function WorkspaceNavigation({
       !ledger.pending.length &&
       !ledger.offlinePendingCount &&
       !ledger.storageBlocked &&
+      !ledger.journalUnreadable &&
       hasReadyPwaUpdate() &&
       !document.querySelector('dialog[open], [data-grade-pending]') &&
       !Array.from(document.querySelectorAll('[role="dialog"]')).some(
@@ -348,7 +349,7 @@ export function WorkspaceNavigation({
             <button
               className={query.view === 'profile' ? 'active' : ''}
               aria-current={query.view === 'profile' ? 'page' : undefined}
-              disabled={offline}
+              disabled={offline && !profile?.localName}
               onClick={() => navigateWorkspaceTab({ view: 'profile', tab: '' })}
             >
               <UserRound size={20} aria-hidden="true" />

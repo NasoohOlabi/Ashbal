@@ -25,7 +25,7 @@ import {
   UserRoundPlus,
   UserRoundX,
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { invitationResponseSchema } from '../shared/invitations'
 import {
@@ -53,7 +53,10 @@ import { ConfirmStudentTrash, StudentTrash } from './StudentTrash'
 import { NeonRequestError, request } from './neon'
 import { pointDigits } from './pointPages'
 import { studentNameErrorMessage } from './studentNameErrors'
+import { useRecordDraft } from './useRecordDraft'
 import type { CachedAccess } from './offlineAccess'
+import { workspaceChangeSchema } from '../shared/workspaceEdits'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
 import { useAdminBoardReplica } from './useRoleReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
 import {
@@ -113,6 +116,19 @@ export function OfflineAdministrationWarning({ cached }: { cached?: CachedAccess
   return null
 }
 
+function StudentRows({
+  rows,
+  children,
+}: {
+  rows: Student[]
+  children: (row: Student) => ReactNode
+}) {
+  // On save-and-return, yield after the first screen. Search, sort and
+  // totals still use the full register, including inactive students.
+  const showAll = useDeferredValue(true, rows.length <= 64)
+  return (showAll ? rows : rows.slice(0, 32)).map(children)
+}
+
 export function AdminConsole({
   userId,
   canWrite,
@@ -141,6 +157,8 @@ export function AdminConsole({
   const ledger = useStaffReplica()
   const hasChanges = ledger.offlinePendingCount > 0
   const offline = Boolean(cached)
+  const { delivery } = useWorkspaceEdits()
+  const readOnly = !canWrite || (offline && !delivery)
   const connectionRequired = administrationConnectionMessage(ar)
   const [busy, setBusy] = useState(false)
   const inviting = query.settingsSection === 'teacher-invites'
@@ -155,7 +173,7 @@ export function AdminConsole({
   const attendanceReadOnly =
     attendanceDate !== undefined &&
     (!ledger.loaded ||
-      ledger.offline ||
+      (ledger.offline && !delivery) ||
       ledger.invalidSnapshot ||
       !ledger.snapshotTeacher?.canWrite)
   const courseError = courseId && !courseName ? ledger.error : ''
@@ -297,7 +315,7 @@ export function AdminConsole({
           : settingsBack
   const studentTable = useDataTable(
     'admin-students',
-    (board?.students ?? []).filter(
+    (showStudentTable ? (board?.students ?? []) : []).filter(
       (student) =>
         (query.studentStatus === 'all' || student.active === (query.studentStatus === 'active')) &&
         matchesText(studentDisplayName(student), query.adminStudentSearch),
@@ -344,17 +362,34 @@ export function AdminConsole({
     path: string,
     body: unknown,
     onStudentNameError?: (error: StudentNameError) => void,
+    revision?: string,
   ) {
-    if (offline) return false
+    if (readOnly) return false
     setBusy(true)
     try {
-      await request(
-        path,
-        userId,
-        body,
-        true,
-        newEditVersion(path === '/api/admin/students' ? activeEditing?.revision : undefined),
-      )
+      if (
+        delivery &&
+        (path.startsWith('/api/admin/students') || path === '/api/admin/teachers/save')
+      ) {
+        const change = workspaceChangeSchema.parse({ path, body })
+        const previous = change.path === '/api/admin/teachers/save' ? editingTeacher : activeEditing
+        const pending = await delivery.save(change, { create: !previous, base: revision })
+        notify({
+          kind: 'success',
+          message: pending
+            ? ar
+              ? 'تم الحفظ على هذا الجهاز بانتظار المزامنة.'
+              : 'Saved on this device. Waiting to sync.'
+            : attendanceDate
+              ? t('Student added and marked Present.')
+              : ar
+                ? 'تم الحفظ.'
+                : 'Saved.',
+        })
+        return true
+      }
+      if (offline) return false
+      await request(path, userId, body, true, newEditVersion(revision))
       if (attendanceDate !== undefined) {
         await Promise.all([refresh(), ledger.refreshAfterWrite()])
         notify({ kind: 'success', message: t('Student added and marked Present.') })
@@ -422,7 +457,9 @@ export function AdminConsole({
   const editSource = window.location.search
   return (
     <div className="workspace">
-      <OfflineAdministrationWarning cached={cached} />
+      {(teacherList || directAccountId || inviting || !delivery) && (
+        <OfflineAdministrationWarning cached={cached} />
+      )}
       <WorkspaceNavigation
         administrator
         pointsEnabled={
@@ -512,7 +549,7 @@ export function AdminConsole({
                       className="icon-button"
                       aria-label={addTeacherLabel}
                       title={addTeacherLabel}
-                      disabled={offline || !canWrite}
+                      disabled={readOnly}
                       onClick={() => navigateTeachers('new')}
                     >
                       <UserRoundPlus size={22} aria-hidden="true" />
@@ -566,8 +603,8 @@ export function AdminConsole({
                 mode={teacherView}
                 onNavigate={navigateTeachers}
                 backLabel={teacherBack?.label}
-                save={save}
-                busy={busy}
+                save={(path, body, revision) => save(path, body, undefined, revision)}
+                busy={busy || readOnly}
                 offline={offline}
                 ar={ar}
                 photoUserId={photoUserId}
@@ -656,7 +693,7 @@ export function AdminConsole({
                   <StudentForm
                     key={activeEditing?.studentId ?? 'new'}
                     student={activeEditing ?? null}
-                    busy={busy || offline || (!!courseId && !courseName)}
+                    busy={busy || readOnly || (!!courseId && !courseName)}
                     attendance={
                       attendanceDate === undefined
                         ? undefined
@@ -668,7 +705,7 @@ export function AdminConsole({
                     }
                     ar={ar}
                     courseName={courseId ? courseName : ''}
-                    save={async (value, onStudentNameError) => {
+                    save={async (value, onStudentNameError, revision) => {
                       const source = window.location.search
                       const enrollmentBody = {
                         student: value,
@@ -692,7 +729,7 @@ export function AdminConsole({
                             ? { ...value, updateOnly: true }
                             : value
                       if (
-                        (await save(path, body, onStudentNameError)) &&
+                        (await save(path, body, onStudentNameError, revision)) &&
                         window.location.search === source
                       ) {
                         if (initialCreateStudent) {
@@ -726,7 +763,7 @@ export function AdminConsole({
                         courses={ledger.courses}
                         enrollments={ledger.enrollments}
                         administrator
-                        userId={offline || ledger.offline ? undefined : userId}
+                        userId={(offline || ledger.offline) && !delivery ? undefined : userId}
                         editor={{
                           canWrite: canWrite && ledger.snapshotTeacher?.canWrite === true,
                           busy,
@@ -756,71 +793,76 @@ export function AdminConsole({
                     <table className="mobile-record-table role-table role-students-table">
                       <TableHeader model={studentTable} actions />
                       <tbody>
-                        {studentTable.rows.map((student) => (
-                          <tr key={student.studentId}>
-                            <td dir="auto" data-label={ar ? 'الاسم الأول' : 'First name'}>
-                              <span className="roster-photo-name">
-                                {photoUserId && studentPhotoIds?.has(student.studentId) && (
-                                  <RosterPhotoThumbnail
-                                    userId={photoUserId}
-                                    kind="student"
-                                    id={student.studentId}
-                                    refresh={photoRefresh}
-                                  />
-                                )}
-                                <bdi>{student.firstName}</bdi>
-                              </span>
-                            </td>
-                            <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                              {withNameQualifier(student.lastName || '—', student.nameQualifier)}
-                            </td>
-                            <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
-                              <bdi className={student.groupName ? 'table-pill' : undefined}>
-                                {student.groupName || '—'}
-                              </bdi>
-                            </td>
-                            <td
-                              className="roster-student-phone"
-                              data-label={ar ? 'واتساب' : 'WhatsApp'}
-                            >
-                              {student.whatsapp ? <PhoneNumber value={student.whatsapp} /> : '—'}
-                            </td>
-                            <td dir="auto" data-label={ar ? 'المعلم' : 'Teacher'}>
-                              {board.teachers.find(
-                                (teacher) => teacher.teacherId === student.teacherId,
-                              )?.name ?? (ar ? 'غير معين' : 'Unassigned')}
-                            </td>
-                            {query.studentStatus === 'all' && (
-                              <td data-label={ar ? 'الحالة' : 'Status'}>
-                                <span className="table-pill">
-                                  {student.active
-                                    ? ar
-                                      ? 'نشط'
-                                      : 'Active'
-                                    : ar
-                                      ? 'غير نشط'
-                                      : 'Inactive'}
+                        <StudentRows rows={studentTable.rows}>
+                          {(student) => (
+                            <tr key={student.studentId}>
+                              <td dir="auto" data-label={ar ? 'الاسم الأول' : 'First name'}>
+                                <span className="roster-photo-name">
+                                  {photoUserId && studentPhotoIds?.has(student.studentId) && (
+                                    <RosterPhotoThumbnail
+                                      userId={photoUserId}
+                                      kind="student"
+                                      id={student.studentId}
+                                      refresh={photoRefresh}
+                                    />
+                                  )}
+                                  <bdi>{student.firstName}</bdi>
                                 </span>
                               </td>
-                            )}
-                            <td
-                              className="role-student-edit"
-                              data-label={ar ? 'الإجراءات' : 'Actions'}
-                            >
-                              <button
-                                type="button"
-                                className="icon-button"
-                                aria-label={editLabel}
-                                title={editLabel}
-                                onClick={() =>
-                                  openChildView({ ...studentsSettings, student: student.studentId })
-                                }
+                              <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
+                                {withNameQualifier(student.lastName || '—', student.nameQualifier)}
+                              </td>
+                              <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
+                                <bdi className={student.groupName ? 'table-pill' : undefined}>
+                                  {student.groupName || '—'}
+                                </bdi>
+                              </td>
+                              <td
+                                className="roster-student-phone"
+                                data-label={ar ? 'واتساب' : 'WhatsApp'}
                               >
-                                <Pencil size={18} aria-hidden="true" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                                {student.whatsapp ? <PhoneNumber value={student.whatsapp} /> : '—'}
+                              </td>
+                              <td dir="auto" data-label={ar ? 'المعلم' : 'Teacher'}>
+                                {board.teachers.find(
+                                  (teacher) => teacher.teacherId === student.teacherId,
+                                )?.name ?? (ar ? 'غير معين' : 'Unassigned')}
+                              </td>
+                              {query.studentStatus === 'all' && (
+                                <td data-label={ar ? 'الحالة' : 'Status'}>
+                                  <span className="table-pill">
+                                    {student.active
+                                      ? ar
+                                        ? 'نشط'
+                                        : 'Active'
+                                      : ar
+                                        ? 'غير نشط'
+                                        : 'Inactive'}
+                                  </span>
+                                </td>
+                              )}
+                              <td
+                                className="role-student-edit"
+                                data-label={ar ? 'الإجراءات' : 'Actions'}
+                              >
+                                <button
+                                  type="button"
+                                  className="icon-button"
+                                  aria-label={editLabel}
+                                  title={editLabel}
+                                  onClick={() =>
+                                    openChildView({
+                                      ...studentsSettings,
+                                      student: student.studentId,
+                                    })
+                                  }
+                                >
+                                  <Pencil size={18} aria-hidden="true" />
+                                </button>
+                              </td>
+                            </tr>
+                          )}
+                        </StudentRows>
                       </tbody>
                     </table>
                     {query.adminStudentSearch.trim() && studentTable.rows.length === 0 && (
@@ -1377,7 +1419,7 @@ function PasswordResetMessage({
 }
 
 function StudentForm({
-  student,
+  student: record,
   busy,
   ar,
   save,
@@ -1391,16 +1433,38 @@ function StudentForm({
   save: (
     value: z.infer<typeof neonAdminStudentSchema>,
     onStudentNameError: (error: StudentNameError) => void,
+    revision?: string,
   ) => Promise<void>
   cancel: () => void
   courseName: string
   attendance?: { date: string; unavailable: boolean; readOnly: boolean }
 }) {
   const { t } = useLanguage()
-  const [studentId] = useState(() => student?.studentId ?? crypto.randomUUID())
-  const [firstName, setFirstName] = useState(student?.firstName ?? '')
-  const [lastName, setLastName] = useState(student?.lastName ?? '')
-  const [fatherName, setFatherName] = useState(student?.fatherName ?? '')
+  const [studentId] = useState(() => record?.studentId ?? crypto.randomUUID())
+  const [
+    {
+      student,
+      firstName,
+      lastName,
+      fatherName,
+      whatsapp,
+      location,
+      birthYear,
+      active,
+      contactPhones,
+    },
+    change,
+  ] = useRecordDraft({
+    student: record,
+    firstName: record?.firstName ?? '',
+    lastName: record?.lastName ?? '',
+    fatherName: record?.fatherName ?? '',
+    whatsapp: record?.whatsapp ?? '',
+    location: record?.location ?? '',
+    birthYear: record?.birthYear?.toString() ?? '',
+    active: record?.active ?? true,
+    contactPhones: studentContactPhoneValues(record),
+  })
   const [requirement, setRequirement] = useState<'father' | 'year' | null>(null)
   const [nameError, setNameError] = useState<
     StudentNameError | 'first_name_required' | 'name_length' | 'invalid_birth_year' | null
@@ -1414,12 +1478,7 @@ function StudentForm({
   const needsLastName = !student || nameError === 'student_last_name_required'
   const needsYear = requirement === 'year'
   const group = student?.group ?? ''
-  const [whatsapp, setWhatsapp] = useState(student?.whatsapp ?? '')
-  const [savedContactPhones] = useState(() => studentContactPhoneValues(student))
-  const [contactPhones, setContactPhones] = useState(savedContactPhones)
-  const [location, setLocation] = useState(student?.location ?? '')
-  const [birthYear, setBirthYear] = useState(student?.birthYear?.toString() ?? '')
-  const [active, setActive] = useState(student?.active ?? true)
+  const savedContactPhones = studentContactPhoneValues(student)
   const submitDisabled = busy || attendance?.unavailable || attendance?.readOnly
   const firstNameInvalid = nameError === 'first_name_required' || nameError === 'name_length'
   const lastNameInvalid = nameError === 'student_last_name_required'
@@ -1494,7 +1553,7 @@ function StudentForm({
           teacherId: student?.teacherId ?? null,
           active: attendance ? true : active,
         })
-        if (value.success) void save(value.data, onStudentNameError)
+        if (value.success) void save(value.data, onStudentNameError, student?.revision)
       }}
     >
       {courseName && (
@@ -1526,7 +1585,7 @@ function StudentForm({
             aria-describedby={firstNameInvalid ? errorId : undefined}
             value={firstName}
             onChange={(e) => {
-              setFirstName(e.target.value)
+              change({ firstName: e.target.value })
               changeName()
             }}
           />
@@ -1543,7 +1602,7 @@ function StudentForm({
             aria-describedby={lastNameInvalid ? errorId : undefined}
             value={lastName}
             onChange={(e) => {
-              setLastName(e.target.value)
+              change({ lastName: e.target.value })
               changeName()
             }}
           />
@@ -1561,7 +1620,7 @@ function StudentForm({
               aria-describedby={fatherNameInvalid ? errorId : undefined}
               value={fatherName}
               onChange={(e) => {
-                setFatherName(e.target.value)
+                change({ fatherName: e.target.value })
                 if (needsYear) setRequirement('father')
                 setNameError(null)
               }}
@@ -1580,7 +1639,7 @@ function StudentForm({
             aria-describedby={yearInvalid ? errorId : undefined}
             value={birthYear}
             onChange={(e) => {
-              setBirthYear(e.target.value)
+              change({ birthYear: e.target.value })
               if (yearInvalid) setNameError(null)
             }}
           />
@@ -1592,7 +1651,7 @@ function StudentForm({
             dir="ltr"
             maxLength={40}
             value={whatsapp}
-            onChange={(e) => setWhatsapp(e.target.value)}
+            onChange={(e) => change({ whatsapp: e.target.value })}
           />
         </label>
         <label>
@@ -1601,7 +1660,7 @@ function StudentForm({
             maxLength={200}
             dir="auto"
             value={location}
-            onChange={(e) => setLocation(e.target.value)}
+            onChange={(e) => change({ location: e.target.value })}
           />
         </label>
         <label className="min-h-11 flex-row items-center self-end">
@@ -1609,14 +1668,14 @@ function StudentForm({
             type="checkbox"
             checked={attendance ? true : active}
             disabled={attendance !== undefined}
-            onChange={(e) => setActive(e.target.checked)}
+            onChange={(e) => change({ active: e.target.checked })}
           />{' '}
           {ar ? 'نشط' : 'Active'}
         </label>
       </div>
       <StudentContactPhones
         phones={contactPhones}
-        onChange={setContactPhones}
+        onChange={(contactPhones) => change({ contactPhones })}
         ar={ar}
         readOnly={Boolean(submitDisabled)}
       />

@@ -270,7 +270,7 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
   })
 
   test('restarting offline preserves the workspace across staff destinations', async ({ page }) => {
-    const { students } = await mockSyntheticNotebook(page)
+    const { students, teacher } = await mockSyntheticNotebook(page)
     const errors = await collectStartupErrors(page)
     await page.goto(attendanceUrl)
     await expect(page.getByRole('button', { name: 'Omar' })).toBeVisible()
@@ -287,7 +287,7 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
       ['view=points', 'Points'],
       ['view=settings&settingsSection=hub', 'Settings'],
       ['view=messages', 'Messages'],
-      ['view=profile', 'Connect to'],
+      ['view=profile', 'Profile settings'],
       ['view=telegram', 'Connect to'],
       ['tab=attendance', 'Omar'],
     ] as const
@@ -296,6 +296,11 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
         await page.goto(`/?page=app&course=${courseId}&${view}`)
         await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
         await expect(main).toContainText(content)
+        if (view === 'view=profile') {
+          await expect(main.getByLabel('Name', { exact: true })).toHaveValue(teacher.name)
+          await expect(main.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+          await expect(main.getByLabel('Choose photo')).toHaveCount(0)
+        }
         await expect(page.locator('.workspace-auth')).toHaveCount(0)
         await expect(main).not.toContainText('The request failed')
         expect(

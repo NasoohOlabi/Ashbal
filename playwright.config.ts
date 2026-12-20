@@ -44,6 +44,7 @@ export default defineConfig({
       testMatch: [
         '**/mobile-landscape.spec.ts',
         '**/staff-settings-sync.spec.ts',
+        '**/workspace-edits.spec.ts',
         '**/qr-camera.spec.ts',
         '**/peer-stations.spec.ts',
       ],

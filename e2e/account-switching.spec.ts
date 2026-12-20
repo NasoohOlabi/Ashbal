@@ -117,6 +117,10 @@ test('account chooser preserves the current session on failed login and cancel',
   await expect(panel.getByText(admin.identifier)).toBeVisible()
   await expect(panel.getByText(admin.name)).toHaveCount(1)
   await expect(panel.locator('.account-choices')).toHaveCount(0)
+  const grantGeneration = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('ashbal-local-grant')!).generation)
+  const originalGeneration = await grantGeneration()
+  expect(originalGeneration).toBeTruthy()
   await capture('profile-panel-en')
   await changeAccount.press('Enter')
   await expect(back).toBeFocused()
@@ -137,6 +141,7 @@ test('account chooser preserves the current session on failed login and cancel',
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page.locator('.profile-trigger')).toBeVisible()
   expect(current.userId).toBe(admin.userId)
+  expect(await grantGeneration()).toBe(originalGeneration)
   await page.locator('.profile-trigger').click()
   await changeAccount.click()
   await page.getByRole('button', { name: 'Sign in to another account' }).click()
@@ -149,6 +154,7 @@ test('account chooser preserves the current session on failed login and cancel',
   await expect(
     page.getByRole('button', { name: /Synthetic Teacher.*Current account/ }),
   ).toBeDisabled()
+  expect(await grantGeneration()).not.toBe(originalGeneration)
   await Promise.all([
     page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
     page.getByRole('button', { name: /Synthetic Admin/ }).click(),

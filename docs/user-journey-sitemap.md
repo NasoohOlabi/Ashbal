@@ -40,7 +40,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 ## Teacher and staff notebook
 
-[Outcomes and verification](journeys/notebook-and-courses.md)
+[Outcomes and verification](journeys/notebook-and-courses.md) · [Offline saves and recovery](journeys/notebook-and-courses.md#offline-saves-and-recovery)
 
 - **J11** App → Dashboard → open a date
 - **J12** App → Attendance → date, search, group and filters

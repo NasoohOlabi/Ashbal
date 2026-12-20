@@ -1,11 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Course, Enrollment } from '../shared/neon'
 import { openChildView, queryHref } from './queryState'
-import {
-  readRosterGroupCatalog,
-  saveEnrollmentGroups,
-  type RosterGroup,
-} from './rosterGroupCatalog'
+import { saveEnrollmentGroups, type RosterGroup } from './rosterGroupCatalog'
+import { useCourseGroups, groupEditOptions } from './useCourseGroups'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 
@@ -41,26 +39,8 @@ export function StudentCourseMemberships({
     const entry = byCourse.get(course.id)
     return entry ? [{ course, entry }] : []
   })
-  const [attempt, setAttempt] = useState(0)
-  const requestKey = JSON.stringify([userId, attempt])
-  const [catalog, setCatalog] = useState<{ key: string; groups: RosterGroup[] | null }>()
-  const loadGroups = editor?.canWrite && memberships.length > 0
-  useEffect(() => {
-    if (!userId || !loadGroups) return
-    let active = true
-    void readRosterGroupCatalog(userId)
-      .then(({ groups }) => {
-        if (active) setCatalog({ key: requestKey, groups })
-      })
-      .catch(() => {
-        if (active) setCatalog({ key: requestKey, groups: null })
-      })
-    return () => {
-      active = false
-    }
-  }, [loadGroups, requestKey, userId])
-
-  const groups = catalog?.key === requestKey ? catalog.groups : undefined
+  const source = userId && editor?.canWrite && memberships.length ? 'all' : undefined
+  const { groups, error, refresh } = useCourseGroups(userId ?? '', source)
   const unassigned = ar ? 'بلا مجموعة' : 'Unassigned'
   const groupUnavailable = ar ? 'المجموعة غير متاحة' : 'Group unavailable'
   const loadingGroups = ar ? 'جارٍ تحميل المجموعات…' : 'Loading groups…'
@@ -125,14 +105,10 @@ export function StudentCourseMemberships({
       {editor?.canWrite && userId && memberships.length > 0 && !groups && (
         <div className="flex flex-wrap items-center gap-x-2">
           <p role="status" className="muted">
-            {groups === null
-              ? ar
-                ? 'تعذّر تحميل المجموعات.'
-                : 'Could not load groups.'
-              : loadingGroups}
+            {error ? (ar ? 'تعذّر تحميل المجموعات.' : 'Could not load groups.') : loadingGroups}
           </p>
-          {groups === null && (
-            <button type="button" className="secondary" onClick={() => setAttempt((n) => n + 1)}>
+          {error && (
+            <button type="button" className="secondary" onClick={() => void refresh()}>
               {t('Try again')}
             </button>
           )}
@@ -196,6 +172,7 @@ function EnrollmentGroupSelect({
 }) {
   const { language, t } = useLanguage()
   const notify = useWorkspaceToast()
+  const { delivery } = useWorkspaceEdits()
   const ar = language === 'ar'
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<{ groupId: string | null; saved: boolean }>()
@@ -205,9 +182,30 @@ function EnrollmentGroupSelect({
     setSaving(true)
     setFailure(undefined)
     try {
-      if (!saved) await saveEnrollmentGroups(userId, course.id, [entry.studentId], nextGroupId)
+      if (delivery) {
+        const queued = await delivery.save(
+          {
+            path: '/api/groups/enrollments',
+            body: { courseId: course.id, studentIds: [entry.studentId], groupId: nextGroupId },
+          },
+          groupEditOptions(
+            [entry],
+            groups.find((group) => group.id === nextGroupId),
+          ),
+        )
+        if (queued) {
+          notify({
+            kind: 'success',
+            message: ar
+              ? 'حُفظت على جهازك. المزامنة قيد الانتظار.'
+              : 'Saved on this device. Waiting to sync.',
+          })
+          return
+        }
+      } else if (!saved)
+        await saveEnrollmentGroups(userId, course.id, [entry.studentId], nextGroupId)
       saved = true
-      if (!(await refresh())) throw new Error('Group refresh failed')
+      if (!delivery && !(await refresh())) throw new Error('Group refresh failed')
       notify({ kind: 'success', message: ar ? 'حُفظت مجموعة الدورة.' : 'Course group saved.' })
     } catch {
       setFailure({ groupId: nextGroupId, saved })

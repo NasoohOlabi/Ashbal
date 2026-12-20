@@ -727,7 +727,7 @@ pub(crate) async fn admin_board(
     let teacher_directory = tx
         .query(
             r#"SELECT jsonb_build_object(
-                'teacherId',t.id::text,'name',t.name,'phone',t.phone,'email',t.email,'notes',t.notes,
+                'teacherId',t.id::text,'revision',t.xmin::text,'name',t.name,'phone',t.phone,'email',t.email,'notes',t.notes,
                 'authUserId',u.id::text,'role',a.role,'rosterProvisioned',COALESCE(a.roster_provisioned,false),
                 'groups',COALESCE((SELECT jsonb_agg(g.name ORDER BY g.name,g.id)
                     FROM groups g WHERE g.teacher_id=t.id),'[]'::jsonb),

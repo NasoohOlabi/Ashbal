@@ -156,12 +156,12 @@ pub(crate) async fn groups(
         .query(
             &format!("SELECT g.id::text, g.name, g.teacher_id::text, t.name,
                 COALESCE(array_agg(s.id::text ORDER BY s.name, s.id)
-                    FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[]), g.course_id::text, c.name
+                    FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[]), g.course_id::text, c.name, g.xmin::text
          FROM groups g JOIN courses c ON c.id=g.course_id LEFT JOIN teachers t ON t.id = g.teacher_id
          {members}
            AND ($2::text IS NULL OR (s.active AND s.teacher_id = $2::text::uuid))
          WHERE ($1::text IS NULL OR g.course_id = $1::text::uuid)
-         GROUP BY g.id, t.name, c.name
+         GROUP BY g.id, t.name, c.name, g.xmin::text
          HAVING $2::text IS NULL OR count(s.id) > 0
          ORDER BY c.name, g.name, g.id"),
             &[&course, &teacher],
@@ -178,6 +178,7 @@ pub(crate) async fn groups(
                 "studentIds": row.get::<_, Vec<String>>(4),
                 "courseId": row.get::<_, String>(5),
                 "courseName": row.get::<_, String>(6),
+                "revision": row.get::<_,String>(7),
             })
         })
         .collect();

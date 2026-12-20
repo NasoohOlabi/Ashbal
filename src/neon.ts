@@ -138,7 +138,7 @@ export async function request(
   userId: string,
   body?: unknown,
   reportDenial = true,
-  edit = body !== undefined ? newEditVersion() : undefined,
+  edit: Parameters<typeof accountFetch>[3] = body !== undefined ? newEditVersion() : undefined,
   signal?: AbortSignal,
 ): Promise<unknown> {
   const { generation, scope } = syncPrivateReadScope(userId)

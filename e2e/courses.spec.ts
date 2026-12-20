@@ -26,8 +26,11 @@ import {
 
 test.use({ trace: 'off' })
 for (const language of ['en', 'ar'] as const)
-  test(`course groups on student pages in ${language}`, async ({ page }, info) =>
-    verifyCourseGroups(page, info, language))
+  test(
+    `course groups on student pages in ${language}`,
+    { tag: '@offline' },
+    async ({ page }, info) => verifyCourseGroups(page, info, language),
+  )
 const teacherId = '10000000-0000-4000-8000-000000000001'
 const otherAdminId = '10000000-0000-4000-8000-000000000003'
 const studentId = '20000000-0000-4000-8000-000000000001'
@@ -223,7 +226,7 @@ async function setupCourses(page: Page, initialRevision?: string) {
   const groupChanges: z.infer<typeof groupChange>[] = []
   let assignmentGate: Promise<void> | undefined
   let holdNotebook: (() => Promise<void>) | undefined
-  let failAssignment = false
+  let failAssignment: Promise<void> | undefined
   let dropCourseResponse = true
   let identity: string | null = teacherId
   let administratorId = teacherId
@@ -311,7 +314,8 @@ async function setupCourses(page: Page, initialRevision?: string) {
       assignmentGate = undefined
       if (gate) await gate
       if (failAssignment) {
-        failAssignment = false
+        assignmentGate = failAssignment
+        failAssignment = undefined
         return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
       }
       const members = enrollments.filter(
@@ -330,7 +334,8 @@ async function setupCourses(page: Page, initialRevision?: string) {
       assignmentGate = undefined
       if (gate) await gate
       if (failAssignment) {
-        failAssignment = false
+        assignmentGate = failAssignment
+        failAssignment = undefined
         return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
       }
       const ids = body.kind === 'group' ? body.ids : [body.id]
@@ -456,7 +461,13 @@ async function setupCourses(page: Page, initialRevision?: string) {
         theory: null,
         handbookReceived: false,
       })
-      return route.fulfill({ json: board })
+      return route.fulfill({ json: { workspaceSaved: true, studentId: student.studentId } })
+    }
+    if (path === '/api/events/correct') {
+      const changes = route.request().postDataJSON().events as LedgerEvent[]
+      expect(changes.every((event) => event.payload.kind === 'reversal')).toBe(true)
+      events.push(...changes)
+      return route.fulfill({ json: { workspaceSaved: true, saved: changes.length } })
     }
     if (path === '/api/events') events.push(...route.request().postDataJSON().events)
     if (path === '/api/attendance/sync' || path === '/api/student/sync')
@@ -502,7 +513,9 @@ async function setupCourses(page: Page, initialRevision?: string) {
     assignments,
     groupChanges,
     failNextAssignment: () => {
-      failAssignment = true
+      const retry = Promise.withResolvers<void>()
+      failAssignment = retry.promise
+      return retry.resolve
     },
     signInAs: (userId: string, adminId: string) => {
       identity = userId
@@ -900,6 +913,26 @@ test('course name opts out of autofill in both languages', async ({ page }) => {
   }
 })
 
+function trackCourseWrites(page: Page) {
+  const writes: { body: unknown; id: string; time: string }[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname !== '/api/admin/courses') return
+    const headers = request.headers()
+    writes.push({
+      body: request.postDataJSON(),
+      id: headers['x-edit-id'],
+      time: headers['x-edit-time'],
+    })
+  })
+  return async () => {
+    await expect.poll(() => writes.length).toBe(2)
+    expect(writes[0].id).toBeTruthy()
+    expect(writes[0].time).toBeTruthy()
+    expect(writes[1]).toEqual(writes[0])
+    return writes[0].body
+  }
+}
+
 test('course creation keeps retry and navigation identities separate', async ({ page }) => {
   const { courses, attemptedCourseIds, savedToast } = await setupCourses(page)
   await page.goto('/?page=app&view=courses')
@@ -910,10 +943,11 @@ test('course creation keeps retry and navigation identities separate', async ({ 
     page.getByLabel('Course name').locator('xpath=ancestor::section[1]').getByRole('heading'),
   ).toHaveCount(1)
   await page.getByLabel('Course name').fill('Created course')
+  const retried = trackCourseWrites(page)
   await page.getByRole('button', { name: 'Save course' }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expect(savedToast).toBeHidden()
-  await page.getByRole('button', { name: 'Save course' }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'Created course' })).toBeVisible()
+  await expect(page.getByRole('alert')).toBeHidden()
+  expect(await retried()).toMatchObject({ name: 'Created course' })
   await expect.poll(() => courses.length).toBe(3)
   await expect.poll(() => attemptedCourseIds.length).toBe(2)
   expect(attemptedCourseIds[0]).toBe(attemptedCourseIds[1])
@@ -1602,16 +1636,20 @@ test('course group move modal cancels and retries one enrollment assignment', as
   await expect(move).toBeFocused()
   expect(assignments).toEqual([])
 
-  failNextAssignment()
+  const deliverRetry = failNextAssignment()
   await move.click()
   if (ar) await page.screenshot({ path: '.artifacts/verification/course-group-move-ar-320.png' })
   await chooseTeacher.click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('alert').first()).toBeVisible()
-  await expect(move).toBeVisible()
-  expect(enrollments[0]).toEqual(original)
-  await expect(destination).toHaveCount(0)
-  await page.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry', exact: true }).click()
+  try {
+    await expect(destination.locator('summary')).toBeVisible()
+    await expect(move).toHaveCount(0)
+    await expect.poll(() => assignments.length).toBe(2)
+    expect(enrollments[0]).toEqual(original)
+  } finally {
+    deliverRetry()
+  }
+  await expect.poll(() => enrollments[0].teacherId).toBe(destinationId)
   await destination.locator('summary').click()
   await expect(destination.getByRole('button', { name: moveName })).toBeVisible()
   await expect(move).toHaveCount(0)
@@ -1712,14 +1750,18 @@ test('course groups accept a student drag onto a collapsed group', async ({ page
   await drag('cancel')
   await drag('outside')
   expect(assignments).toEqual([])
-  failNextAssignment()
+  const deliverRetry = failNextAssignment()
   await drag('drop')
   await touch?.detach()
-  await expect(page.getByRole('alert').first()).toBeVisible()
-  await expect(grip).toBeVisible()
-  expect(enrollments[0]).toEqual(original)
-
-  await page.getByRole('button', { name: mobile ? 'إعادة المحاولة' : 'Retry', exact: true }).click()
+  try {
+    await expect(destination).toContainText('(2)')
+    await expect(grip).toBeHidden()
+    await expect.poll(() => assignments.length).toBe(2)
+    expect(enrollments[0]).toEqual(original)
+  } finally {
+    deliverRetry()
+  }
+  await expect.poll(() => enrollments[0].teacherId).toBe(destinationId)
   await expect(destination).toContainText('(2)')
   await expect(source).toHaveCount(0)
   await expect(grip).toBeHidden()
@@ -1804,9 +1846,10 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
   await expect(target).toHaveAttribute('data-drop-target', 'true')
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await expect(target).toContainText('(2)')
-  expect(assignments).toEqual([
-    { kind: 'group', courseId: courseA, ids: [enrollA], teacherId: destinationId },
-  ])
+  await expect
+    .poll(() => assignments)
+    .toEqual([{ kind: 'group', courseId: courseA, ids: [enrollA], teacherId: destinationId }])
+  expect(enrollments[0].teacherId).toBe(destinationId)
   await touch.detach()
 })
 
@@ -1857,11 +1900,17 @@ test('course roster modes focus the table and save a group across searches', asy
   await expect(page.getByText('Selected: 2', { exact: true })).toBeVisible()
   await expect(apply).toBeDisabled()
   await groups.selectOption({ label: 'Meadow' })
-  failNextAssignment()
+  const deliverBulkRetry = failNextAssignment()
   await apply.click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  expect(enrollments.map((entry) => entry.teacherId)).toEqual([null, null, null])
-  await apply.click()
+  try {
+    await expect(page.getByLabel('Course group: New Student')).toHaveValue(groupA)
+    await expect.poll(() => groupChanges.length).toBe(2)
+    expect(groupChanges[0]).toEqual(groupChanges[1])
+    expect(enrollments.map((entry) => entry.teacherId)).toEqual([null, null, null])
+  } finally {
+    deliverBulkRetry()
+  }
+  await expect.poll(() => enrollments[0].groupId).toBe(groupA)
   await expect(savedToast).toHaveText('Saved')
   expect(groupChanges.at(-1)).toMatchObject({
     courseId: courseA,
@@ -1885,11 +1934,16 @@ test('course roster modes focus the table and save a group across searches', asy
   expect(enrollments[1]).toMatchObject({ level: 'Advanced', teacherId: null })
 
   const group = page.getByLabel('Course group: Synthetic Student')
-  failNextAssignment()
+  const deliverSingleRetry = failNextAssignment()
   await group.selectOption('')
-  await expect(page.getByRole('alert')).toBeVisible()
-  expect(enrollments[0].groupId).toBe(groupA)
-  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  try {
+    await expect(group).toHaveValue('')
+    await expect.poll(() => groupChanges.length).toBe(4)
+    expect(groupChanges[2]).toEqual(groupChanges[3])
+    expect(enrollments[0].groupId).toBe(groupA)
+  } finally {
+    deliverSingleRetry()
+  }
   await expect.poll(() => enrollments[0].groupId).toBeNull()
 
   const release = holdNextAssignment()
@@ -2117,9 +2171,11 @@ test('attendance and withdrawal preserve course history through closing and reop
   await page.getByLabel('Reason').fill('Correct historical attendance')
   await page.getByRole('button', { name: 'Append correction' }).click()
   await expect(presentRecord).toContainText('Undone')
-  expect(events.at(-1)).toMatchObject({
-    payload: { kind: 'reversal', targetId: '50000000-0000-4000-8000-000000000001' },
-  })
+  await expect
+    .poll(() => events.at(-1))
+    .toMatchObject({
+      payload: { kind: 'reversal', targetId: '50000000-0000-4000-8000-000000000001' },
+    })
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toHaveCount(0)
   if (testInfo.project.name === 'mobile') {
@@ -2510,7 +2566,7 @@ test('administrator no-course Students includes the complete inactive register',
 })
 
 test('membership switch shows pending changes and retries safely', async ({ page }, testInfo) => {
-  const { assignments, enrollments, holdNextAssignment, failNextAssignment, holdNextNotebook } =
+  const { assignments, enrollments, failNextAssignment, holdNextNotebook } =
     await setupCourses(page)
   const mobile = testInfo.project.name === 'mobile'
   if (mobile)
@@ -2553,7 +2609,7 @@ test('membership switch shows pending changes and retries safely', async ({ page
       release.resolve()
       await refresh.captured
       await expect(membership).toBeChecked()
-      await expect(membership).toBeDisabled()
+      await expect(membership).toBeEnabled()
     } finally {
       refresh.release()
     }
@@ -2568,23 +2624,18 @@ test('membership switch shows pending changes and retries safely', async ({ page
   await activate()
   await expect(membership).not.toBeChecked()
   await expect(membership).toBeEnabled()
-  failNextAssignment()
+  const releaseRetry = failNextAssignment()
   await activate()
-  await expect(
-    page.getByText(
-      mobile ? 'تعذر تأكيد حفظ تغييرات الطلاب.' : 'Could not confirm the student changes.',
-    ),
-  ).toBeVisible()
-  await expect(membership).not.toBeChecked()
-  const releaseRetry = holdNextAssignment()
   try {
-    await page.getByRole('button', { name: mobile ? 'إعادة المحاولة' : 'Retry' }).click()
     await expect(membership).toBeChecked()
-    await expect(membership).toBeDisabled()
+    await expect(membership).toBeEnabled()
+    await expect.poll(() => assignments.length).toBe(3)
+    expect(enrollments.find((entry) => entry.id === id)?.active).toBe(false)
   } finally {
     releaseRetry()
   }
-  await expect(membership).toBeEnabled()
+  await expect.poll(() => enrollments.find((entry) => entry.id === id)?.active).toBe(true)
+  await expect(membership).toBeChecked()
   expect(writes).toBe(1)
   expect(assignments.map((item) => item.kind === 'edit' && [item.id, item.active])).toEqual([
     [id, false],
@@ -2612,14 +2663,9 @@ test('automatic enrollment settings and provisional membership', async ({ page }
   const mode = page.getByLabel('Enrollment mode')
   await expect(mode).toHaveValue('manual')
   await mode.selectOption('automatic')
+  const retried = trackCourseWrites(page)
   await page.getByRole('button', { name: 'Save course' }).click()
-  // The fixture drops the first response to exercise safe retry.
-  await expect(page.getByText(/Save failed|Failed to fetch/i).first()).toBeVisible()
-  const courseWrite = page.waitForRequest(
-    (request) => new URL(request.url()).pathname === '/api/admin/courses',
-  )
-  await page.getByRole('button', { name: 'Save course' }).click()
-  expect((await courseWrite).postDataJSON()).toMatchObject({ requiresEnrollment: false })
+  expect(await retried()).toMatchObject({ requiresEnrollment: false })
   await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
   await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
   const membership = page.getByRole('switch', { name: 'Enrolled: New Student' })

@@ -82,14 +82,15 @@
     ]
   },
   {
-    "reason": "Add pages needs a connection to load uncached student options. The offline attendance search exercises the same ranking with cached marks.",
+    "reason": "The attendance-based search reads prepared students and marks. Recording pages in a prepared student’s memorization record works offline. A student with no saved record needs an initial read.",
     "tests": [
       "offline-contracts.spec.ts :: uncached points and memorization show a connection requirement beside cached attendance",
       "adaptive-student-search.spec.ts :: attendance uses prior presence in similar-name results and keeps rows still during marking"
     ],
     "cases": [
       "adaptive-student-search.spec.ts :: Add pages uses attendance ranking for ambiguous student names"
-    ]
+    ],
+    "benchmark": ["student-memorization"]
   },
   {
     "reason": "Switching or provisioning identities requires a live session. A disconnected device only uses its existing grant, and cold access can resume after reconnect.",
@@ -133,7 +134,7 @@
     ]
   },
   {
-    "reason": "Issuing invitations and writing one’s account details require a live session. The cached workspace protects those controls while keeping existing data available.",
+    "reason": "Staff can change their saved display name in the prepared workspace. Invitations, credentials, account access and personal photo changes require the live session.",
     "tests": [
       "offline-contracts.spec.ts :: identity and account provisioning controls require a live session",
       "offline-contracts.spec.ts :: private messages and Telegram diagnostics show a connection requirement"
@@ -177,7 +178,7 @@
     ]
   },
   {
-    "reason": "A saved workbook is assembled by the server. Cached course controls keep Excel unavailable during a disconnect, while locally generated contact files remain available.",
+    "reason": "The browser builds the course workbook from the local roster and course records. Attendance sections use the prepared attendance data. The contact downloads also work without a connection.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
       "course-contacts.spec.ts :: exports the active course roster as CSV, Excel and contacts"
@@ -204,10 +205,12 @@
     ]
   },
   {
-    "reason": "Cached courses keep list controls available on desktop and phones. Management controls that need server state show their offline restriction.",
+    "reason": "Prepared courses support navigation, editing and saving in either language. Changing server-wide defaults still requires a connection.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
-      "table-pages.spec.ts :: course list controls share the heading row at the opposite edge"
+      "table-pages.spec.ts :: course list controls share the heading row at the opposite edge",
+      "workspace-edits.spec.ts :: lost response replays once and a stale follow-up survives restart for review",
+      "workspace-edits.spec.ts :: aborted IndexedDB commit keeps the form and produces no phantom edit"
     ],
     "benchmark": ["course-list", "course-edit"],
     "cases": [
@@ -221,10 +224,14 @@
     ]
   },
   {
-    "reason": "The cached membership list retains current enrollment and course groups. Its write controls require a connection. The benchmark applies the local-first expectation to each write.",
+    "reason": "The prepared notebook keeps enrollment, withdrawal, course group assignment and material receipts available. Browser checks cover local changes and the production benchmark verifies each server effect after reconnect.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
-      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile",
+      "grouped-roster.spec.ts :: administrator sees scoped roster groups",
+      "grouped-roster.spec.ts :: teacher sees scoped roster groups",
+      "courses.spec.ts :: course groups on student pages in en",
+      "courses.spec.ts :: course groups on student pages in ar"
     ],
     "benchmark": [
       "course-enroll",
@@ -234,8 +241,6 @@
       "juz-receipt"
     ],
     "cases": [
-      "courses.spec.ts :: course groups on student pages in en",
-      "courses.spec.ts :: course groups on student pages in ar",
       "courses.spec.ts :: course group accepts a second edit during slow readback",
       "courses.spec.ts :: course enrollment and same-day attendance stay separate",
       "courses.spec.ts :: course management updates an existing enrollment for an inactive roster student",
@@ -254,7 +259,7 @@
     ]
   },
   {
-    "reason": "Cached course teacher assignments remain visible. Editing those assignments and opening the separate course group manager require a connection.",
+    "reason": "Prepared course group lists and teacher assignments work offline. Group edits and assignment changes persist with their original request identity. Permanent roster transfers require the server.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
       "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar"
@@ -268,33 +273,34 @@
     ]
   },
   {
-    "reason": "Course creation requires a live write. A disconnected administrator can reach the form, with Save disabled.",
+    "reason": "Course creation commits on the device. Two tabs can create courses independently, and delivery retries a lost reply using the same operation ID.",
     "tests": [
-      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
+      "workspace-edits.spec.ts :: simultaneous offline tabs retain both creates and a surviving tab delivers them"
     ],
     "benchmark": ["course-create"],
     "cases": ["courses.spec.ts :: course creation keeps retry and navigation identities separate"]
   },
   {
-    "reason": "Cached course history and recorded attendance remain available. Closing, withdrawal and reopening require server state.",
+    "reason": "The saved notebook supports course closing, reopening, withdrawal and attendance corrections. A correction references the existing event and appends a reversal once delivery succeeds.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
       "summary.spec.ts :: summary counts all dates for the selected course and ignores saved filters",
       "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
     ],
-    "benchmark": ["course-close", "course-reopen", "course-withdraw"],
+    "benchmark": ["course-close", "course-reopen", "course-withdraw", "attendance-correction"],
     "cases": [
       "courses.spec.ts :: attendance and withdrawal preserve course history through closing and reopening"
     ]
   },
   {
-    "reason": "Saved student details and the inactive register can be read from the prepared roster. Access to further live records still requires a connection.",
+    "reason": "Student details and the inactive register use the saved roster. Staff can open prepared records and administrators can edit or deactivate a student on the device.",
     "tests": [
       "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
       "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
       "teacher-student-scope.spec.ts :: teachers start with their students and can reach other groups and former students (en)"
     ],
-    "benchmark": ["roster-search", "student-profile-history"],
+    "benchmark": ["roster-search", "student-profile-history", "roster-edit", "roster-deactivate"],
     "cases": [
       "courses.spec.ts :: student profiles explain missing enrollment and open general information",
       "courses.spec.ts :: administrator no-course Students includes the complete inactive register"
@@ -312,7 +318,7 @@
     ]
   },
   {
-    "reason": "Cached dashboard layout, attendance changes, and follow-up are covered offline. Adding an enrolled student from attendance also has a strict benchmark for the server transaction.",
+    "reason": "An administrator can add a student from attendance while offline. The server commits the student, membership and first mark together on reconnect. Prepared attendance and dashboard views include pending changes.",
     "tests": [
       "dashboard.spec.ts :: follow-up uses recorded absences through the selected date",
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
@@ -330,18 +336,6 @@
     ],
     "benchmark": ["public-home"],
     "cases": ["deployment-sync.spec.ts :: the anonymous homepage skips the authenticated socket"]
-  },
-  {
-    "reason": "The grouped view’s separate server data and move transaction require network access. The prepared roster still provides searchable student profiles and the course list.",
-    "tests": [
-      "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
-      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
-    ],
-    "benchmark": ["course-group-list", "course-group-assignment"],
-    "cases": [
-      "grouped-roster.spec.ts :: administrator sees scoped roster groups",
-      "grouped-roster.spec.ts :: teacher sees scoped roster groups"
-    ]
   },
   {
     "reason": "The live identity form needs a session check. A cold offline visit remains locked and recovers when the connection returns.",
@@ -399,7 +393,7 @@
     ]
   },
   {
-    "reason": "Cached phone surfaces and local appearance have offline journeys. The aggregate layout test also visits Points and administration pages that require server data.",
+    "reason": "The layout checks cover prepared roster and course pages, local appearance, and recovery when the device has no saved data for a requested page.",
     "tests": [
       "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
       "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
@@ -454,7 +448,7 @@
     ]
   },
   {
-    "reason": "Editing staff contact records requires the server. Cached student contact display and generated contact downloads remain usable offline.",
+    "reason": "The staff directory supports local profile saves. The roster displays prepared phone numbers and creates contact downloads on the device.",
     "tests": [
       "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
       "course-contacts.spec.ts :: exports the active course roster as CSV, Excel and contacts"
@@ -559,7 +553,7 @@
     ]
   },
   {
-    "reason": "Administrators add and edit students online. Teachers can save labelled phone numbers offline and sync them after reopening a prepared notebook.",
+    "reason": "Administrators can add and edit students in the prepared roster. Teacher contact edits keep their field-level checks and sync after a cold restart.",
     "tests": [
       "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
     ],
@@ -570,7 +564,7 @@
     ]
   },
   {
-    "reason": "Role approval, roster trash, new accounts, teacher records and course group changes need authoritative server writes. Private roster photos require a live session and stay out of offline snapshots. The offline checks verify the available roster and protected settings controls.",
+    "reason": "Student creation, teacher directory saves and course group changes work offline. Role decisions, roster trash, new accounts and private roster photos require a live session. Roster photos stay out of offline snapshots.",
     "tests": [
       "offline-contracts.spec.ts :: identity and account provisioning controls require a live session",
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes",
@@ -580,7 +574,9 @@
       "account-settings",
       "course-group-list",
       "teacher-directory-save",
-      "roster-add-student"
+      "roster-add-student",
+      "course-add-student",
+      "course-group-create"
     ],
     "cases": [
       "settings-hub.spec.ts :: administrator searches Settings and opens course and roster actions in en",
@@ -634,7 +630,7 @@
     ]
   },
   {
-    "reason": "The table cases include server-only course management panes. The offline checks cover cached roster, course list and portal filtering, layout, and scoped navigation.",
+    "reason": "Prepared course management, roster, attendance and portal tables remain usable. The browser cases check navigation and filters, and the production checks save edits through the cached lists.",
     "tests": [
       "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
       "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",

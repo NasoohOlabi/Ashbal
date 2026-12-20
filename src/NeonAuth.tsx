@@ -24,6 +24,7 @@ import { AccountChoices } from './AccountChoices'
 import { TelegramSignIn } from './TelegramSignIn'
 import {
   authorizeLocalGrant,
+  rememberProfileName,
   clearOfflineAccess,
   grantStorageKey,
   localGrant,
@@ -31,6 +32,7 @@ import {
   type CachedAccess,
 } from './offlineAccess'
 import { subscribeWorkspaceChanges, subscribeWorkspaceReconnect } from './syncStream'
+import { onNetworkRecovery } from './networkRecovery'
 import { checkForPwaUpdate } from './pwa'
 import './auth.css'
 
@@ -137,11 +139,25 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
   const [offlineSession, setOfflineSession] = useState(cachedAccount)
   const [connectionLost, setConnectionLost] = useState(false)
   const validation = useRef(0)
+  const sessionName = useEffectEvent(() => session.data?.user.name)
   const [account, setAccount] = useState<
     | { kind: 'ready'; userId: string; value: NeonAccount }
     | { kind: 'denied' | 'error'; userId: string; message: string }
     | null
   >(null)
+  const confirmedName = session.data?.user.name
+  useEffect(() => {
+    if (
+      userId &&
+      account?.kind === 'ready' &&
+      account.userId === userId &&
+      confirmedName &&
+      !session.error &&
+      !sessionDenied &&
+      localGrant(userId)?.account.id === account.value.id
+    )
+      rememberProfileName(userId, confirmedName)
+  }, [userId, account, confirmedName, session.error, sessionDenied])
   useEffect(() => {
     const cached = cachedAccount()
     if (sessionDenied || sessionMissing || (cached && userId && cached.userId !== userId)) {
@@ -167,8 +183,6 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
   const [addingAccount, setAddingAccount] = useState(false)
   const [choosingAccount, setChoosingAccount] = useState(false)
   const addAccount = () => {
-    clearOfflineAccess()
-    setOfflineSession(null)
     setError('')
     setAddingAccount(true)
     setChoosingAccount(false)
@@ -218,9 +232,11 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
     if (session.error && !session.isRefetching) await refreshSession()
   })
   useEffect(() => {
-    if (!reconnectUser) return
-    return subscribeWorkspaceChanges(reconnectUser, repairSession)
-  }, [reconnectUser])
+    if (reconnectUser) return subscribeWorkspaceChanges(reconnectUser, repairSession)
+    // An unprepared browser has no workspace stream to repair its session.
+    if (!userId && !sessionDenied && !sessionMissing)
+      return onNetworkRecovery(() => void repairSession())
+  }, [reconnectUser, userId, sessionDenied, sessionMissing])
   useEffect(() => {
     if (!session.isPending && !retrying) return
     const timer = window.setTimeout(() => setStalled(true), 10000)
@@ -238,7 +254,7 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
         if (cancelled || attempt !== validation.current) return
         if (value.expiresAt !== null && Date.parse(value.expiresAt) <= Date.now())
           throw new NeonRequestError(403)
-        authorizeLocalGrant(userId, value)
+        authorizeLocalGrant(userId, value, sessionName())
         setOfflineSession(cachedAccount())
         // A refresh started online can finish after the browser disconnects.
         setConnectionLost(!navigator.onLine)
@@ -358,7 +374,7 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
       offlineSession.value,
       signOut,
       {
-        name: offlineSession.value.name,
+        name: localGrant(offlineSession.userId)?.profileName ?? offlineSession.value.name,
         image: null,
         update: async () => {
           throw new Error(
@@ -503,6 +519,9 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
       updateInvitation: invitation ? updateInvitation : undefined,
       name: session.data?.user.name ?? '',
       image: session.data?.user.image ?? null,
+      refresh: async () => {
+        await session.refetch()
+      },
       update: async (name, image) => {
         const result = await authClient.updateUser(
           { name, ...(image === undefined ? {} : { image }) },
@@ -517,6 +536,9 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
   const signedIn = async () => {
     setEditingSignIn(false)
     if (addingAccount) {
+      // A failed or canceled sign-in keeps the current account and its unsent edits.
+      clearOfflineAccess()
+      setOfflineSession(null)
       resetWorkspace()
     } else {
       announceSessionChange()

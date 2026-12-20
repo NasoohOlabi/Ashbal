@@ -15,6 +15,14 @@ A previously prepared device opens the user's last authorized working data and l
 6. Attendance compares the observed event ID, contacts compare the observed number, notes append with stable IDs. For other offline-editable fields, record the original field value and intended value. Server checks current authority, transactionally compares relevant fields, treats an already-achieved effect as success and returns a reviewable conflict on divergence. Never retry a non-idempotent administrative POST blindly. Preserve legacy pending batches, ordering and explicit retry rules. For changes requiring live validation expose the connection requirement before submission.
 7. Keep conflict notices accessible, localized and specific. Let a user inspect saved and local values and decide which to keep. Silent reconciliation is appropriate for identical outcomes. A socket hint alone is insufficient evidence that the user's visible data changed.
 
+### Staff records
+
+The [network recovery listener](../src/networkRecovery.ts) checks the browser’s connection flag during an outage, backing off to once every five seconds. This covers pages reopened offline that never receive an online event. The listener stops checking on recovery or when its last subscriber leaves.
+
+The [workspace journal](../src/workspaceJournal.ts) stores a closed set of [typed edits](../shared/workspaceEdits.ts). It coordinates delivery across tabs, overlays pending records on the relevant local views and retains accepted edits through readback. The server uses the saved base revision for course, enrollment, student, teacher and group edits. The staff display name uses a comparison with the previous name. History corrections retain their original target IDs. See [the retry and conflict rules](stale-writes.md#delivery-from-a-prepared-workspace).
+
+An administrator can inspect pending and declined edits under **My changes**. The device keeps an edit after an uncertain reply, including a server error following a commit. A final rejection shows the current record again and retains the declined change for review. A failed IndexedDB write leaves the draft in its editor.
+
 ## Work packages and integration order
 
 | Package                  | Ownership and acceptance                                                                                                                                                                               |

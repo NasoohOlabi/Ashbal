@@ -109,11 +109,11 @@ pub(crate) async fn apply(
             let (select, update) = match body.get("item").and_then(Value::as_str) {
                 Some("folder") => (
                     "SELECT folder_received_on IS NOT NULL, COALESCE(edit_id::text=current_setting('wartaq.edit_id',true) AND edit_xid<>txid_current(),false) FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
-                    "UPDATE course_enrollments SET folder_received_on = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1::text::uuid",
+                    "UPDATE course_enrollments SET folder_received_on = CASE WHEN $2 THEN COALESCE(NULLIF(current_setting('ashbal.received_on',true),'')::date,(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date) ELSE NULL END WHERE id = $1::text::uuid",
                 ),
                 Some("quranJuz") => (
                     "SELECT quran_juz_received_on IS NOT NULL, COALESCE(edit_id::text=current_setting('wartaq.edit_id',true) AND edit_xid<>txid_current(),false) FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
-                    "UPDATE course_enrollments SET quran_juz_received_on = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1::text::uuid",
+                    "UPDATE course_enrollments SET quran_juz_received_on = CASE WHEN $2 THEN COALESCE(NULLIF(current_setting('ashbal.received_on',true),'')::date,(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date) ELSE NULL END WHERE id = $1::text::uuid",
                 ),
                 _ => return Err(Error::Invalid),
             };

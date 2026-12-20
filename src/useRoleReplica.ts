@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -18,11 +19,20 @@ import {
   writeRoleReplica,
 } from './roleReplica'
 import { subscribeWorkspaceChanges } from './syncStream'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
+import { projectBoard } from './workspaceProjection'
 
-export function useRoleReplica<T>(definition: RoleReplica<T>, userId: string, accountId?: string) {
+export function useRoleReplica<T>(
+  definition: RoleReplica<T>,
+  userId: string,
+  accountId?: string,
+  enabled: boolean | 'saved-only' = true,
+) {
   const generation = replicaScope(definition, userId)?.generation
+  const { delivery } = useWorkspaceEdits()
   const [snapshot, setSnapshot] = useState<{
     userId: string
+    kind: string
     generation: string | undefined
     data: T
   } | null>(null)
@@ -32,6 +42,7 @@ export function useRoleReplica<T>(definition: RoleReplica<T>, userId: string, ac
   const refresh = useCallback(() => activeRefresh.current?.(), [])
 
   useEffect(() => {
+    if (!enabled) return
     let disposed = false
     let confirmed = false
     let flight: Promise<void> | null = null
@@ -41,23 +52,35 @@ export function useRoleReplica<T>(definition: RoleReplica<T>, userId: string, ac
     if (generation)
       void readRoleReplica(definition, userId, generation)
         .then((data) => {
-          if (data && !confirmed && stillCurrent()) setSnapshot({ userId, generation, data })
+          if (data && !confirmed && stillCurrent())
+            setSnapshot({ userId, kind: definition.kind, generation, data })
         })
         .catch(() => {})
+    // Check an offline destination without fetching it on every student profile.
+    if (enabled === 'saved-only')
+      return () => {
+        disposed = true
+      }
     async function pull() {
       do {
         trailing = false
         try {
+          const committed = delivery?.beginRead(
+            definition.kind === adminBoardReplica.kind ? 'board' : definition.kind,
+          )
           const value = await request(definition.path, userId)
           if (!stillCurrent()) return
           const id = replicaScope(definition, userId)?.account.id ?? accountId
           if (definition.matches && !id) throw new NeonRequestError(403)
           const data = parseRoleProjection(definition, value, id ?? '')
           confirmed = true
-          setSnapshot({ userId, generation, data })
-          setError('')
           if (generation)
-            void writeRoleReplica(definition, userId, generation, data).catch(() => {})
+            await writeRoleReplica(definition, userId, generation, data)
+              .then(committed)
+              .catch(() => {})
+          if (!stillCurrent()) return
+          setSnapshot({ userId, kind: definition.kind, generation, data })
+          setError('')
         } catch (cause) {
           if (!stillCurrent()) return
           if (cause instanceof NeonRequestError && (cause.status === 401 || cause.status === 403)) {
@@ -81,6 +104,7 @@ export function useRoleReplica<T>(definition: RoleReplica<T>, userId: string, ac
       return flight
     }
     activeRefresh.current = schedule
+    const unsubscribeWrites = delivery?.onDelivered(schedule)
     const unsubscribe = subscribeWorkspaceChanges(userId, schedule, {
       skipLedger: definition.path === adminBoardReplica.path,
     })
@@ -88,12 +112,18 @@ export function useRoleReplica<T>(definition: RoleReplica<T>, userId: string, ac
       disposed = true
       activeRefresh.current = null
       unsubscribe()
+      unsubscribeWrites?.()
     }
-  }, [accountId, definition, generation, userId])
+  }, [accountId, definition, delivery, enabled, generation, userId])
 
   const data =
-    snapshot?.userId === userId && snapshot.generation === generation ? snapshot.data : null
-  return { data, error, loading, refresh }
+    enabled &&
+    snapshot?.userId === userId &&
+    snapshot.kind === definition.kind &&
+    snapshot.generation === generation
+      ? snapshot.data
+      : null
+  return { data, error, loading: enabled === true && !data && loading, refresh }
 }
 
 type AdminBoardReplica = ReturnType<
@@ -109,7 +139,9 @@ export function AdminReplicaProvider({
   children: ReactNode
 }) {
   const board = useRoleReplica(adminBoardReplica, userId)
-  return createElement(AdminReplicaContext.Provider, { value: board }, children)
+  const { entries } = useWorkspaceEdits()
+  const data = useMemo(() => projectBoard(board.data, entries), [board.data, entries])
+  return createElement(AdminReplicaContext.Provider, { value: { ...board, data } }, children)
 }
 
 export function useAdminBoardReplica() {

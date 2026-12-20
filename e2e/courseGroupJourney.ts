@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
+import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 export async function verifyCourseGroups(page: Page, info: TestInfo, language: 'en' | 'ar') {
@@ -84,7 +85,15 @@ export async function verifyCourseGroups(page: Page, info: TestInfo, language: '
   await expect(choice.locator('option')).toHaveCount(2)
   await choice.scrollIntoViewIfNeeded()
   await capture('edit-course')
+  const disconnected = await offlineCheckpoint(page)
   await choice.selectOption('')
+  await expect(choice).toHaveValue('')
+  if (disconnected) {
+    await page.reload()
+    await expect(choice).toHaveValue('')
+    expect(enrollments[0].groupId).toBe(groups[0].id)
+    await reconnect(page)
+  }
   await expect.poll(() => enrollments[0].groupId).toBeNull()
   await page.reload()
   await expect(choice).toHaveValue('')

@@ -16,7 +16,9 @@ import {
   StickyNote,
 } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { studentMemorizationReplica } from './memorizationModel'
+import { useRoleReplica } from './useRoleReplica'
 import {
   normalizedNoteTags,
   type Attendance,
@@ -99,6 +101,16 @@ export function StudentDetails({
   const [addingNote, setAddingNote] = useState(false)
   const [saving, setSaving] = useState(false)
   const [profileRefresh, setProfileRefresh] = useState(0)
+  const memo = useMemo(
+    () => studentMemorizationReplica(student?.studentId ?? ''),
+    [student?.studentId],
+  )
+  const { data: savedMemorization } = useRoleReplica(
+    memo,
+    userId ?? '',
+    undefined,
+    offline && !!userId && !!student && 'saved-only',
+  )
   const photo = useRosterPhoto(
     'student',
     student?.studentId,
@@ -292,7 +304,7 @@ export function StudentDetails({
             ar={ar}
           />
         )}
-        {userId && !offline && (
+        {userId && (!offline || savedMemorization) && (
           <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
             <button

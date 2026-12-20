@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export function newEditVersion(base?: string) {
+export function newEditVersion(base?: string): { id: string; time: string; base?: string } {
   return { ...(base ? { base } : {}), time: new Date().toISOString(), id: crypto.randomUUID() }
 }
 
@@ -8,7 +8,7 @@ export function accountFetch(
   path: string,
   userId: string,
   body?: unknown,
-  edit?: ReturnType<typeof newEditVersion>,
+  edit?: ReturnType<typeof newEditVersion> & { workspace?: object },
   validator?: string,
   signal?: AbortSignal,
   notebookBase?: string,
@@ -18,6 +18,7 @@ export function accountFetch(
     method: body !== undefined ? 'POST' : 'GET',
     headers: {
       'X-User-Id': userId,
+      ...(edit?.workspace ? { 'X-Workspace-Scope': JSON.stringify(edit.workspace) } : {}),
       ...(edit?.base ? { 'X-Edit-Base': edit.base } : {}),
       ...(validator ? { 'If-None-Match': validator } : {}),
       ...(notebookBase ? { 'X-Notebook-Base': notebookBase } : {}),
@@ -29,6 +30,15 @@ export function accountFetch(
   })
 }
 
+// A bulk move can mix existing and newly added memberships. Keep every
+// observed revision while waiting for the creates to receive theirs.
+export function observedRevisions(values: (string | undefined)[]) {
+  if (!values.some(Boolean)) return {}
+  return values.every(Boolean)
+    ? { base: values.join(',') }
+    : { partialBase: values.map((value) => value ?? null) }
+}
+
 // Keep the revisions in the same order as the submitted IDs, including bulk moves.
 export function catalogEdit(body: unknown, rows: { id: string; revision?: string }[]) {
   const values = z
@@ -36,11 +46,8 @@ export function catalogEdit(body: unknown, rows: { id: string; revision?: string
     .parse(body)
   const ids = values.ids ?? (values.id ? [values.id] : [])
   const byId = new Map(rows.map((row) => [row.id, row.revision]))
-  const bases = ids.map((id) => byId.get(id))
-  return {
-    ...newEditVersion(bases.length && bases.every(Boolean) ? bases.join(',') : undefined),
-    ids,
-  }
+  const observed = observedRevisions(ids.map((id) => byId.get(id)))
+  return { ...newEditVersion(observed.base), partialBase: observed.partialBase, ids }
 }
 
 // A second edit can leave before the readback from our first edit arrives.

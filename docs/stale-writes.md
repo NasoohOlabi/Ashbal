@@ -19,3 +19,13 @@ The administrator notebook returns a string `revision` on saved courses and enro
 Creating a record, a provisional enrollment and older callers may have no revision. Without a base, direct writes retain their endpoint-specific checks and can apply in commit order. The server validates the original edit ID and time format without using client time as priority. Migration 045 retains explicit timestamp checks for legacy SQL writers. Server writes record a transaction revision even if the previous clock was ahead. QR-only updates preserve the student revision.
 
 The database suites exercise both delivery orders, a fast clock, a stale administrative base and receipt replay. The synthetic browser suite exercises pending edits and recovery. Local tests do not establish live provider behavior.
+
+## Delivery from a prepared workspace
+
+A queued staff edit carries `X-Workspace-Scope` alongside the ordinary edit headers. The server compares the account, role and expiry with the authenticated grant before accepting a write or replay. It checks creation against an absent ID and compares revisions on existing records. Course group assignments supply revisions in student order. Teacher and course group records expose a row revision. Display name edits compare the previous name on the signed-in user. A material receipt carries its original Damascus date through reconnection.
+
+The transaction reuses the existing `grade_sync_receipts` key and fingerprint columns. The fingerprint includes a workspace-specific prefix, subject, scope, path, body, base and time. A repeated ID with different content conflicts. Identical delivery returns the original acknowledgement even when another edit has changed the underlying row. Validation failures roll back the receipt. The client advances a dependent edit only from its own preceding acknowledgement. A rejected edit and its dependent changes require review. Transient errors and lost acknowledgements keep their original ID for retry.
+
+For a bulk move, preserve the observed revision for each existing membership while earlier local enrollments are still pending. Fill in the missing revisions in student order as those enrollments are confirmed. If any are still missing when a partially versioned move reaches the front, show it for review. A course and enrollment with the same ID never advance each other’s revisions.
+
+[Database cases](../rust-sync/src/api/workspace_edits/tests.rs) and [browser cases](../e2e/workspace-edits.spec.ts) exercise this path.

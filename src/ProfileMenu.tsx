@@ -22,9 +22,13 @@ import { useDeviceAccounts } from './useDeviceAccounts'
 
 export type Profile = {
   name: string
+  localName?: boolean
+  pendingName?: boolean
+  reviewName?: boolean
+  refresh?: () => Promise<void>
   accounts?: { currentUserId: string; add: () => void }
   image: string | null
-  update: (name: string, image?: string | null) => Promise<void>
+  update: (name: string, image?: string | null, previousName?: string) => Promise<void>
   invitation?: InvitationProfile
   openChanges?: () => void
   updateInvitation?: (
@@ -115,7 +119,7 @@ export function ProfileMenu({
             {profile && (
               <button
                 type="button"
-                disabled={offline}
+                disabled={offline && !profile.localName}
                 onClick={() => {
                   setOpen(false)
                   openChildView({ view: 'profile' })

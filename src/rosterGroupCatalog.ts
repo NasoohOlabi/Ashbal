@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import { accountFetch } from './accountRequest'
 
-const rosterGroupCatalogSchema = z.object({
+export const rosterGroupCatalogSchema = z.object({
   courses: z.array(z.object({ id: z.uuid(), name: z.string() })).default([]),
   groups: z.array(
     z.object({
       id: z.uuid(),
       name: z.string(),
+      revision: z.string().regex(/^\d+$/).optional(),
       teacherId: z.uuid().nullable(),
       teacherName: z.string().nullable(),
       studentIds: z.array(z.uuid()),

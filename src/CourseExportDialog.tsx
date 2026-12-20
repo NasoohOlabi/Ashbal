@@ -20,8 +20,16 @@ const reports: { value: CourseExportReport; en: string; ar: string }[] = [
 
 export function CourseExportDialog({
   onClose,
+  attendanceReady,
+  unavailable,
+  loadAttendance,
   ...input
-}: CourseExportInput & { onClose: () => void }) {
+}: CourseExportInput & {
+  onClose: () => void
+  attendanceReady: boolean
+  unavailable?: boolean
+  loadAttendance: () => void
+}) {
   const { ar, entries, students, course, attendance } = input
   const dialog = useRef<HTMLDialogElement>(null)
   const [options, setOptions] = useState<CourseExportOptions>({ report: 'students' })
@@ -39,7 +47,8 @@ export function CourseExportDialog({
     () => courseExportRows({ course, entries, students, attendance, ar, options }).length,
     [course, entries, students, attendance, ar, options],
   )
-  const canDownload = rows > 0
+  const missingAttendance = options.report === 'attendance' && !attendanceReady
+  const canDownload = !missingAttendance && rows > 0
   const invalidDates = !!options.from && !!options.to && options.from > options.to
   const courseEntries = entries.filter((entry) => entry.courseId === course.id)
   const enrolledIds = new Set(courseEntries.map((entry) => entry.studentId))
@@ -82,6 +91,7 @@ export function CourseExportDialog({
               const report = reports.find((item) => item.value === event.target.value)?.value
               if (report) {
                 setOptions({ report })
+                if (report === 'attendance' && !attendanceReady) loadAttendance()
                 setColumns(courseExportDefaultColumns(report))
               }
             }}
@@ -240,8 +250,20 @@ export function CourseExportDialog({
             </button>
           </div>
         </details>
-        <p aria-live="polite">{ar ? `الصفوف المطابقة: ${rows}` : `Matching rows: ${rows}`}</p>
-        {!rows && (
+        {missingAttendance ? (
+          <p role="status">
+            {unavailable
+              ? ar
+                ? 'سجلات الحضور غير محفوظة على هذا الجهاز. افتح ملخص الدورة عند الاتصال.'
+                : 'Attendance is not saved on this device. Open the course summary when connected.'
+              : ar
+                ? 'جارٍ تحميل الحضور…'
+                : 'Loading attendance…'}
+          </p>
+        ) : (
+          <p aria-live="polite">{ar ? `الصفوف المطابقة: ${rows}` : `Matching rows: ${rows}`}</p>
+        )}
+        {!missingAttendance && !rows && (
           <p>
             {ar
               ? 'لا توجد صفوف مطابقة. غيّر المرشحات أو أعد ضبط الخيارات.'

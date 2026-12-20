@@ -25,6 +25,25 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
   })
 
+  test('a guest reopening offline can sign in once the connection returns without an online event', async ({
+    page,
+  }) => {
+    await page.route('**/api/auth/**', (route) => route.fulfill({ json: null }))
+    await page.goto(app)
+    const signIn = page.getByRole('button', { name: 'Sign in', exact: true })
+    await expect(signIn).toBeEnabled()
+    await disconnect(page, 'public')
+    await page.addInitScript(() => {
+      window.addEventListener('online', (event) => event.stopImmediatePropagation(), true)
+    })
+    await page.reload()
+    await expect(page.getByRole('alert')).toContainText('Could not check your session')
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0)
+    await reconnect(page)
+    await expect(signIn).toBeEnabled()
+    await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
+  })
+
   test('offline sign-out hides private records before the server confirms', async ({ page }) => {
     await mockSyntheticNotebook(page, { role: 'teacher' })
     await page.goto(session)
@@ -51,7 +70,7 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
     await disconnect(page)
     await page.getByRole('button', { name: 'Profile', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Profile settings' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Profile settings' })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Switch', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Sign in to another account' })).toHaveCount(0)
     await page.goto(`${app}&view=settings&settingsSection=teachers`)
@@ -88,10 +107,29 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
         },
       }),
     )
+    await page.route('**/api/groups?*', (route) =>
+      route.fulfill({
+        json: {
+          groups: [
+            {
+              id: enrollments[1].groupId,
+              name: 'Cached course group',
+              studentIds: [students[1].studentId],
+              courseId,
+              teacherId: teacher.id,
+              teacherName: teacher.name,
+              courseName: 'Synthetic course',
+            },
+          ],
+        },
+      }),
+    )
     const members = `${app}&view=courses&courseView=students&course=${courseId}`
     const enrolled = page.getByRole('switch', { name: 'Enrolled: Omar' })
     await page.goto(members)
     await expect(enrolled).toBeEnabled()
+    const group = page.getByLabel('Course group: Omar', { exact: true })
+    await expect(group).toHaveValue(enrollments[1].groupId!)
     await disconnect(page)
     await page.goto(`${app}&view=courses`)
     const course = page.getByRole('row').filter({ hasText: 'Synthetic course' })
@@ -99,29 +137,48 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     const close = course.getByRole('button', { name: 'Close course', exact: true })
     if (!(await close.isVisible()))
       await course.getByRole('button', { name: 'Actions for Synthetic course' }).click()
-    await expect(close).toBeDisabled()
+    await expect(close).toBeEnabled()
+    await expect(page.getByLabel('Global default', { exact: true })).toBeDisabled()
     await page.goto(`${app}&view=courses&courseView=create`)
-    await page.getByLabel('Course name').fill('Offline draft')
-    await expect(page.getByRole('button', { name: 'Save course' })).toBeDisabled()
+    await page.getByLabel('Course name').fill('Offline course')
+    await page.getByRole('button', { name: 'Save course' }).click()
+    await expect(page.getByRole('link', { name: 'Offline course', exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('link', { name: 'Offline course', exact: true })).toBeVisible()
     await page.goto(`${app}&view=courses&courseView=edit&course=${courseId}`)
     await expect(page.getByRole('switch', { name: 'Show points' })).not.toBeChecked()
-    await expect(page.getByRole('button', { name: 'Save course' })).toBeDisabled()
+    await page.getByLabel('Course name').fill('Edited offline')
+    await page.getByRole('button', { name: 'Save course' }).click()
+    await expect(page.getByRole('link', { name: 'Edited offline', exact: true })).toBeVisible()
     await page.goto(`${app}&view=points&course=${courseId}`)
     await expect(page.getByRole('region', { name: 'Attendance list' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Points', exact: true })).toBeDisabled()
     await page.goto(members)
     await expect(enrolled).toBeChecked()
-    await expect(enrolled).toBeDisabled()
-    await expect(page.getByLabel('Course group: Omar', { exact: true })).toHaveCount(0)
-    await expect(page.getByText('Cached course group', { exact: true })).toBeVisible()
-    await expect(page.getByLabel('Folder received: Omar', { exact: true })).toBeDisabled()
-    await expect(page.getByRole('button', { name: 'Export Excel' })).toBeDisabled()
+    await expect(enrolled).toBeEnabled()
+    await expect(group).toHaveValue(enrollments[1].groupId!)
+    const folder = page.getByLabel('Folder received: Omar', { exact: true })
+    await folder.check()
+    await expect(
+      page.getByText('Saved on this device. Waiting to sync.', { exact: true }),
+    ).toBeVisible()
+    await page.reload()
+    await expect(folder).toBeChecked()
+    await page.getByRole('button', { name: 'Export Excel' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download Excel' }).click()
+    expect((await download).suggestedFilename()).toMatch(/Edited offline.*\.xlsx$/)
     await page.goto(`${app}&view=courses&courseView=groups&course=${courseId}`)
-    await expect(page.getByText(/to view course groups/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cached course group' })).toBeVisible()
     await page.getByRole('link', { name: 'Course teacher assignments' }).click()
     await page.locator('summary').filter({ hasText: teacher.name }).click()
     await expect(page.getByText('Omar', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Move Omar to group' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Move Omar to group' })).toBeEnabled()
+    await page.goto(`${app}&view=changes`)
+    await expect(page.getByText('No changes waiting to sync.')).toHaveCount(0)
+    await expect(
+      page.getByRole('region', { name: 'Workspace changes' }).locator('time'),
+    ).toHaveCount(3)
   })
 
   test('QR attendance degrades to a cached session with manual marking', async ({ page }) => {
@@ -163,7 +220,7 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await mockSyntheticNotebook(page)
     await page.goto(session)
     await disconnect(page)
-    for (const view of ['telegram', 'invitation-message', 'profile']) {
+    for (const view of ['telegram', 'invitation-message']) {
       await page.goto(`${app}&view=${view}`)
       await expect(page.getByRole('status').filter({ hasText: /to open this page/ })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeEnabled()
@@ -216,14 +273,17 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
       `${app}&view=points&course=${secondCourse}`,
       `${points}&studentScope=all`,
       `${points}&pointsAction=add`,
-      ...['record-pages', 'memorization'].map(
-        (view) => `${app}&view=${view}&student=${students[0].studentId}`,
-      ),
     ]) {
       await page.goto(query)
       await expect(needsConnection).toBeVisible()
       await expect(knownRecord).toHaveCount(0)
       await expect(page.getByRole('button', { name: /^(Save|Save pages)$/ })).toHaveCount(0)
+    }
+    for (const view of ['record-pages', 'memorization']) {
+      await page.goto(`${app}&view=${view}&student=${students[0].studentId}`)
+      await expect(page.getByRole('alert').filter({ hasText: /memorization/ })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Save pages' })).toHaveCount(0)
+      await expect(knownRecord).toHaveCount(0)
     }
     await page.goto(session)
     await expect(page.getByRole('region', { name: 'Attendance list' })).toBeVisible()

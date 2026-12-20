@@ -1,4 +1,4 @@
-import { expectQueued, offlineCheckpoint } from './offlineCheckpoint'
+import { expectQueued, offlineCheckpoint, runningOffline } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -24,6 +24,12 @@ for (const locale of ['en', 'ar']) {
         route.fulfill({ json: { pages: [], enrollments: [] } }),
       )
 
+      // Only this student's memorization history has been prepared.
+      const history = page.locator('.memo-history summary')
+      if (runningOffline()) {
+        await page.goto(`/?page=app&view=memorization&student=${students[3].studentId}`)
+        await expect(history).toBeVisible()
+      }
       await page.goto(`/?page=app&tab=roster&course=${courseId}`)
       const offline = await offlineCheckpoint(page)
       const scope = page.getByRole('combobox', { name: ar ? 'نطاق الطلاب' : 'Student scope' })
@@ -87,8 +93,12 @@ for (const locale of ['en', 'ar']) {
       await expect(
         page.getByRole('button', { name: ar ? 'تسجيل الحضور' : 'Take attendance', exact: true }),
       ).toHaveCount(0)
-      if (offline) await expect(memorization).toHaveCount(0)
-      else await memorization.click()
+      await memorization.click()
+      await expect(history).toBeVisible()
+      if (offline) {
+        await page.reload()
+        await expect(history).toBeVisible()
+      }
       await expect(
         page.getByRole('button', { name: ar ? 'تسجيل صفحات' : 'Record pages', exact: true }),
       ).toHaveCount(0)

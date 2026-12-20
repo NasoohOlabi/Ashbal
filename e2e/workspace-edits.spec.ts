@@ -1,0 +1,462 @@
+import { expect, test, type Page } from '@playwright/test'
+import { courseSchema } from '../shared/neon'
+import { memorizationRecordSchema } from '../shared/workspaceEdits'
+import { disconnect, reconnect } from './offlineCheckpoint'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+
+const list = '/?page=app&view=courses'
+const edit = list + '&courseView=edit&course=' + courseId
+const create = list + '&courseView=create'
+const changes = '/?page=app&view=changes'
+const name = (page: Page) => page.getByLabel('Course name', { exact: true })
+const save = (page: Page) => page.getByRole('button', { name: 'Save course', exact: true })
+const link = (page: Page, title: string) => page.getByRole('link', { name: title, exact: true })
+const queue = (page: Page) => page.getByRole('region', { name: 'Workspace changes' })
+
+async function prepare(page: Page) {
+  const notebook = await mockSyntheticNotebook(page)
+  notebook.courses[0].revision = '4'
+  await page.goto(edit)
+  await expect(name(page)).toHaveValue('Synthetic course')
+  await disconnect(page)
+  await page.reload()
+  await expect(name(page)).toHaveValue('Synthetic course')
+  return notebook
+}
+
+async function rename(page: Page, title: string) {
+  await name(page).fill(title)
+  await save(page).click()
+  await expect(link(page, title)).toBeVisible()
+}
+
+test.describe('Local workspace delivery', { tag: '@offline' }, () => {
+  test('lost response replays once and a stale follow-up survives restart for review', async ({
+    page,
+  }) => {
+    const writes: { id: string; time: string; base: string; body: string | null }[] = []
+    const { courses } = await prepare(page)
+    await rename(page, 'First rename')
+    await page.goto(edit)
+    await expect(name(page)).toHaveValue('First rename')
+    await rename(page, 'Second rename')
+    await page.reload()
+    await expect(link(page, 'Second rename')).toBeVisible()
+    await page.goto(changes)
+    await expect(queue(page).locator('time')).toHaveCount(2)
+    await page.route('**/api/admin/courses', async (route) => {
+      const request = route.request()
+      const headers = request.headers()
+      writes.push({
+        id: headers['x-edit-id'],
+        time: headers['x-edit-time'],
+        base: headers['x-edit-base'],
+        body: request.postData(),
+      })
+      const change = courseSchema.parse(request.postDataJSON())
+      if (writes.length === 1) {
+        courses[0] = { ...courses[0], name: change.name, revision: '5' }
+        return route.abort('failed')
+      }
+      if (writes.length === 2) {
+        courses[0] = { ...courses[0], name: 'Another administrator', revision: '6' }
+        return route.fulfill({
+          json: { workspaceSaved: true, saved: true, replayed: true, revision: '5' },
+        })
+      }
+      return route.fulfill({ status: 409, json: { error: 'Conflict' } })
+    })
+    await reconnect(page)
+    await expect(queue(page)).toContainText('Conflict — review required')
+    expect(writes).toHaveLength(3)
+    expect(writes[0]).toMatchObject({ base: '4', id: expect.any(String), time: expect.any(String) })
+    expect(writes[1]).toEqual(writes[0])
+    expect(writes[2].base).toBe('5')
+    expect(writes[2].id).not.toBe(writes[0].id)
+    await page.reload()
+    await expect(queue(page)).toContainText('Second rename')
+    await expect(queue(page).locator('time')).toHaveCount(1)
+    await page.goto(list)
+    await expect(link(page, 'Another administrator')).toBeVisible()
+    await page.goto(changes)
+    page.once('dialog', (dialog) => dialog.accept())
+    await queue(page).getByRole('button', { name: 'Discard local change' }).click()
+    await expect(page.getByText('No changes waiting to sync.')).toBeVisible()
+    await page.reload()
+    await expect(queue(page)).toHaveCount(0)
+    expect(writes).toHaveLength(3)
+  })
+
+  test('simultaneous offline tabs retain both creates and a surviving tab delivers them', async ({
+    page,
+    context,
+  }) => {
+    const { courses } = await prepare(page)
+    const other = await context.newPage()
+    await Promise.all([page.goto(create), other.goto(create)])
+    await name(page).fill('Morning group')
+    await name(other).fill('Evening group')
+    await Promise.all([save(page).click(), save(other).click()])
+    for (const tab of [page, other]) {
+      await expect(link(tab, 'Morning group')).toBeVisible()
+      await expect(link(tab, 'Evening group')).toBeVisible()
+    }
+    await other.close()
+    await page.reload()
+    await expect(link(page, 'Morning group')).toBeVisible()
+    await expect(link(page, 'Evening group')).toBeVisible()
+    const ids: string[] = []
+    await page.route('**/api/admin/courses', (route) => {
+      const course = courseSchema.parse(route.request().postDataJSON())
+      ids.push(route.request().headers()['x-edit-id'])
+      courses.push(course)
+      return route.fulfill({ json: { workspaceSaved: true, revision: String(4 + ids.length) } })
+    })
+    await reconnect(page)
+    await expect.poll(() => courses.length).toBe(3)
+    await page.goto(changes)
+    await expect(page.getByText('No changes waiting to sync.')).toBeVisible()
+    expect(new Set(ids).size).toBe(2)
+    expect(ids).toHaveLength(2)
+    expect(courses.map((c) => c.name).sort()).toEqual([
+      'Evening group',
+      'Morning group',
+      'Synthetic course',
+    ])
+  })
+
+  test('roster form follows a fresh read until typing, then keeps its draft and observed revision', async ({
+    page,
+  }) => {
+    const { students } = await mockSyntheticNotebook(page)
+    const student = {
+      ...students[0],
+      name: 'Old Student',
+      firstName: 'Old',
+      lastName: 'Student',
+      teacherId: null,
+      revision: '4',
+    }
+    await page.route('**/api/admin', (route) =>
+      route.fulfill({ json: { accounts: [], teachers: [], students: [student] } }),
+    )
+    let sentBase: string | undefined
+    await page.route('**/api/admin/students', (route) => {
+      sentBase = route.request().headers()['x-edit-base']
+      return route.fulfill({ status: 409, json: { error: 'Conflict' } })
+    })
+    await page.goto('/?page=app&view=edit-student&course=all&student=' + student.studentId)
+    const first = page.getByLabel('First name', { exact: true })
+    await expect(first).toHaveValue('Old')
+    await disconnect(page, 'signed-in')
+    await page.reload()
+    await expect(first).toHaveValue('Old')
+    Object.assign(student, { firstName: 'New', name: 'New Student', revision: '5' })
+    await reconnect(page)
+    await expect(first).toHaveValue('New')
+    await first.fill('Unsaved')
+    Object.assign(student, { firstName: 'Someone', name: 'Someone Student', revision: '6' })
+    const response = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/admin' && r.status() === 200,
+    )
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await response
+    await expect(first).toHaveValue('Unsaved')
+    await page.getByRole('button', { name: 'Save student', exact: true }).click()
+    await expect.poll(() => sentBase).toBe('5')
+    await expect(page.getByRole('button', { name: 'Save student', exact: true })).toBeEnabled()
+    await expect(first).toHaveValue('Unsaved')
+  })
+
+  test('offline sign-out isolates queued edits even after the same account signs back in', async ({
+    page,
+    context,
+  }) => {
+    const writes: string[] = []
+    await context.route('**/api/admin/courses', (route) => {
+      writes.push(route.request().headers()['x-edit-id'])
+      return route.fulfill({ json: { workspaceSaved: true, revision: '5' } })
+    })
+    await prepare(page)
+    await rename(page, 'Private draft')
+    await page.goto(changes)
+    await expect(queue(page)).toContainText('Private draft')
+    const previous = await page.evaluate(
+      () => JSON.parse(localStorage.getItem('ashbal-local-grant')!).generation,
+    )
+    await page.getByRole('button', { name: 'Profile', exact: true }).click()
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Could not confirm sign-out')
+    await expect(queue(page)).toHaveCount(0)
+    expect(await page.evaluate(() => localStorage.getItem('ashbal-local-grant'))).toBeNull()
+    await reconnect(page)
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    const fresh = await context.newPage()
+    await mockSyntheticNotebook(fresh)
+    await fresh.goto(list)
+    await expect(link(fresh, 'Synthetic course')).toBeVisible()
+    await expect(link(fresh, 'Private draft')).toHaveCount(0)
+    expect(
+      await fresh.evaluate(
+        () => JSON.parse(localStorage.getItem('ashbal-local-grant')!).generation,
+      ),
+    ).not.toBe(previous)
+    await fresh.goto(changes)
+    await expect(fresh.getByText('No changes waiting to sync.')).toBeVisible()
+    expect(writes).toEqual([])
+    await fresh.close()
+  })
+
+  test('a page opened offline delivers pending edits even when no online event arrives', async ({
+    page,
+  }) => {
+    await prepare(page)
+    await rename(page, 'Recovered without a signal')
+    const sent: string[] = []
+    await page.route('**/api/admin/courses', (route) => {
+      sent.push(courseSchema.parse(route.request().postDataJSON()).name)
+      return route.fulfill({ json: { workspaceSaved: true, revision: '5' } })
+    })
+    await page.addInitScript(() => {
+      window.addEventListener('online', (event) => event.stopImmediatePropagation(), true)
+    })
+    await page.goto(changes)
+    await expect(queue(page)).toContainText('Recovered without a signal')
+    expect(sent).toEqual([])
+    await reconnect(page)
+    await expect.poll(() => sent).toEqual(['Recovered without a signal'])
+    await expect(page.getByText('No changes waiting to sync.')).toBeVisible()
+    await page.reload()
+    await expect(page.getByText('No changes waiting to sync.')).toBeVisible()
+    expect(sent).toHaveLength(1)
+  })
+
+  test('saved pages remain visible alongside older history on offline and connected restarts', async ({
+    page,
+  }) => {
+    const { students, enrollments } = await mockSyntheticNotebook(page, { role: 'teacher' })
+    const student = students[0].studentId
+    const membership = enrollments[0].id
+    const url = (view: string) =>
+      '/?page=app&view=' + view + '&course=' + courseId + '&student=' + student
+    const pages = [7, 8, 41, 42].map((page) => ({
+      id: crypto.randomUUID(),
+      page,
+      memorizedOn: '2025-03-12',
+      enrollmentId: membership,
+    }))
+    await page.route('**/api/memorization?*', (route) =>
+      route.fulfill({
+        json: {
+          pages,
+          enrollments: [
+            { id: membership, courseId, name: 'Synthetic course', active: true, open: true },
+          ],
+        },
+      }),
+    )
+    await page.route('**/api/memorization/record', (route) => {
+      const record = memorizationRecordSchema.parse(route.request().postDataJSON())
+      expect(record).toMatchObject({ studentId: student, fromPage: 56, toPage: 57 })
+      for (const page of [56, 57])
+        pages.push({
+          id: crypto.randomUUID(),
+          page,
+          memorizedOn: record.memorizedOn,
+          enrollmentId: membership,
+        })
+      return route.fulfill({ json: { workspaceSaved: true } })
+    })
+    await page.goto(url('record-pages'))
+    const from = page.getByLabel('From page', { exact: true })
+    await expect(from).toBeVisible()
+    await disconnect(page)
+    await page.reload()
+    await from.fill('56')
+    await page.getByLabel('To page', { exact: true }).fill('57')
+    await page.getByRole('button', { name: 'Save pages' }).click()
+    await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+    await page.goto(url('student'))
+    await page.getByRole('button', { name: 'Open memorization', exact: true }).click()
+    const range = page.getByText('56 → 57', { exact: true })
+    await expect(range).toBeVisible()
+    await page.reload()
+    await expect(range).toBeVisible()
+    expect(pages).toHaveLength(4)
+    await reconnect(page)
+    await expect.poll(() => pages.length).toBe(6)
+    await page.reload()
+    await expect(range).toBeVisible()
+    await expect(page.getByText('7 → 8', { exact: true })).toBeVisible()
+    await page.locator('.memo-history summary').click()
+    await expect(range).toBeHidden()
+    expect(pages).toHaveLength(6)
+  })
+
+  test('a stalled journal cannot hide navigation or report that saved work is empty', async ({
+    page,
+  }) => {
+    await prepare(page)
+    await rename(page, 'Held locally')
+    await page.addInitScript(() => {
+      const open = IDBFactory.prototype.open
+      Object.defineProperty(IDBFactory.prototype, 'open', {
+        configurable: true,
+        value(this: IDBFactory, name: string, version?: number) {
+          if (name === 'ashbal-workspace-edits' && !document.documentElement.dataset.storageReady) {
+            // No success or error event, as with a blocked browser storage process.
+            return new EventTarget()
+          }
+          return open.call(this, name, version)
+        },
+      })
+    })
+    await page.goto(changes)
+    const main = page.getByRole('main')
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    await expect(main.getByRole('alert')).toContainText('read saved changes')
+    await expect(main).not.toContainText('No changes waiting to sync')
+    await page.evaluate(() => {
+      document.documentElement.dataset.storageReady = '1'
+    })
+    await main.getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(queue(page)).toContainText('Held locally')
+    await expect(queue(page).locator('time')).toHaveCount(1)
+    await expect(main.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('a failed local read immediately after commit preserves the original operation', async ({
+    page,
+  }) => {
+    const { courses } = await prepare(page)
+    await name(page).fill('Already committed')
+    await page.evaluate(() => {
+      const original = IDBIndex.prototype.getAll
+      IDBIndex.prototype.getAll = function (...args: Parameters<typeof original>) {
+        const request = original.apply(this, args)
+        if (this.name === 'by-grant') {
+          IDBIndex.prototype.getAll = original
+          this.objectStore.transaction.abort()
+        }
+        return request
+      }
+    })
+    await save(page).click()
+    await expect(link(page, 'Already committed')).toBeVisible()
+    await page.goto(changes)
+    await expect(queue(page).locator('time')).toHaveCount(1)
+    let attempts = 0
+    await page.route('**/api/admin/courses', (route) => {
+      attempts++
+      const change = courseSchema.parse(route.request().postDataJSON())
+      courses[0] = { ...courses[0], name: change.name, revision: '5' }
+      return route.fulfill({ json: { workspaceSaved: true, revision: '5' } })
+    })
+    await reconnect(page)
+    await expect(page.getByText('No changes waiting to sync.')).toBeVisible()
+    expect(attempts).toBe(1)
+    expect(courses[0].name).toBe('Already committed')
+  })
+
+  test('aborted IndexedDB commit keeps the form and produces no phantom edit', async ({ page }) => {
+    await prepare(page)
+    await name(page).fill('Still a draft')
+    await page.evaluate(() => {
+      const original = IDBObjectStore.prototype.add
+      IDBObjectStore.prototype.add = function (value: unknown, key?: IDBValidKey) {
+        if (this.name === 'edits') {
+          IDBObjectStore.prototype.add = original
+          const request = original.call(this, value, key)
+          this.transaction.abort()
+          return request
+        }
+        return original.call(this, value, key)
+      }
+    })
+    await save(page).click()
+    await expect(page.getByRole('alert')).toContainText(
+      'Could not save these changes on this device.',
+    )
+    await expect(name(page)).toHaveValue('Still a draft')
+    await expect(save(page)).toBeEnabled()
+    await save(page).click()
+    await expect(link(page, 'Still a draft')).toBeVisible()
+    await page.goto(changes)
+    await expect(queue(page).locator('time')).toHaveCount(1)
+    await expect(queue(page)).toContainText('Still a draft')
+  })
+})
+
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `an offline profile rename stays reviewable after a conflict in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page }, info) => {
+      const ar = language === 'ar'
+      await page.addInitScript(
+        (locale) => localStorage.setItem('halaqa-language-preference', locale),
+        language,
+      )
+      await mockSyntheticNotebook(page, { role: 'teacher' })
+      const field = page.getByLabel(ar ? 'الاسم' : 'Name', { exact: true })
+      const proposed = ar ? 'المعلّم التجريبي' : 'Offline teacher'
+      await page.goto('/?page=app&view=profile')
+      await expect(field).toHaveValue('Synthetic User')
+      await disconnect(page, 'signed-in')
+      await page.reload()
+      await expect(field).toHaveValue('Synthetic User')
+      await field.fill(proposed)
+      await page.getByRole('button', { name: ar ? 'حفظ التغييرات' : 'Save changes' }).click()
+      await expect(
+        page.getByText(ar ? /على هذا الجهاز بانتظار المزامنة/ : /Profile saved on this device/),
+      ).toBeVisible()
+      await page.reload()
+      await expect(field).toHaveValue(proposed)
+      let attempts = 0
+      await page.route('**/api/me/profile', (route) => {
+        attempts++
+        expect(route.request().postDataJSON()).toEqual({
+          name: proposed,
+          previousName: 'Synthetic User',
+        })
+        return route.fulfill({ status: 409, json: { error: 'Conflict' } })
+      })
+      await reconnect(page)
+      const review = page
+        .getByRole('alert')
+        .getByRole('button', { name: ar ? 'مراجعة التغييرات' : 'Review changes' })
+      await expect(review).toBeVisible()
+      await expect(field).toHaveValue('Synthetic User')
+      await review.click()
+      const local = page.getByRole('region', {
+        name: ar ? 'تغييرات مساحة العمل' : 'Workspace changes',
+      })
+      await expect(local).toContainText(proposed)
+      await expect(review).toHaveCount(0)
+      await expect(
+        page.getByText(ar ? '1 بحاجة إلى مراجعة' : '1 for review', { exact: true }),
+      ).toBeVisible()
+      await expect(page.getByRole('button', { name: ar ? 'مزامنة الآن' : 'Sync now' })).toHaveCount(
+        0,
+      )
+      await expect(local).toContainText(ar ? 'تعارض — يلزم المراجعة' : 'Conflict — review required')
+      const discard = local.getByRole('button', {
+        name: ar ? 'تجاهل التغيير المحلي' : 'Discard local change',
+      })
+      await expect(discard).toBeVisible()
+      expect((await discard.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true)
+      await info.attach('profile-review-' + language, {
+        body: await page.screenshot({ fullPage: true, animations: 'disabled', scale: 'css' }),
+        contentType: 'image/png',
+      })
+      page.once('dialog', (dialog) => dialog.accept())
+      await discard.click()
+      await expect(local).toHaveCount(0)
+      expect(attempts).toBe(1)
+    },
+  )
+}
