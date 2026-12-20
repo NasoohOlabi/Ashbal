@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import { makeEvent } from '../shared/ledger'
 import { courseSchema } from '../shared/neon'
 import { memorizationRecordSchema } from '../shared/workspaceEdits'
 import { disconnect, expectQueued, reconnect } from './offlineCheckpoint'
+import { clickRecordAction } from './recordActions'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const list = '/?page=app&view=courses'
@@ -481,6 +483,100 @@ test.describe('Local workspace delivery', { tag: '@offline' }, () => {
 })
 
 for (const language of ['en', 'ar'] as const) {
+  test(
+    `a local correction stays on its history page and student across restart in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page }, info) => {
+      const ar = language === 'ar'
+      await page.addInitScript((locale) => {
+        localStorage.setItem('halaqa-language-preference', locale)
+        Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
+      }, language)
+      const notebook = await mockSyntheticNotebook(page, { names: ['Rana', 'Lina'] })
+      const { students, events } = notebook
+      const other = makeEvent(notebook.teacher.name, {
+        kind: 'note',
+        date: '2025-11-18',
+        studentId: students[1].studentId,
+        tags: ['reading'],
+        text: 'Follow up with Lina',
+      })
+      const first = events[1]
+      const history = list + '&courseView=history&course=' + courseId
+      const filtered = history + '&student=' + students[1].studentId
+      await page.route('**/api/notebook*', async (route) => {
+        const params = new URL(route.request().url()).searchParams
+        if (params.get('focusView') !== 'history') return route.abort()
+        const older = params.get('focusBefore') === '101'
+        const student = params.get('focusStudent') === students[1].studentId
+        await route.fulfill({
+          json: {
+            ...notebook,
+            events: older || student ? [other] : events.slice(1),
+            focus: {
+              kind: 'history',
+              nextBefore: older || student ? null : '101',
+              reversedIds: older || student ? [other.id] : events.length > 2 ? [first.id] : [],
+            },
+          },
+        })
+      })
+      const row = (text: string) => page.getByRole('listitem').filter({ hasText: text })
+      const original = row('Review the last two pages')
+      const previous = row('Follow up with Lina')
+      const undone = ar ? 'تم التراجع' : 'Undone'
+      const reason = ar ? 'تصحيح ملاحظة رنا' : 'Correct the note for Rana'
+      const correction = page.getByText((ar ? 'تصحيح: ' : 'Correction: ') + reason, { exact: true })
+      const older = page.getByRole('button', { name: ar ? 'سجلات أقدم' : 'Older records' })
+      const newest = page.getByRole('button', { name: ar ? 'أحدث السجلات' : 'Newest records' })
+      await page.goto(filtered)
+      await expect(previous).toBeVisible()
+      await page.goto(history)
+      await older.click()
+      await expect(previous).toContainText(undone)
+      await newest.click()
+      await expect(original).toBeVisible()
+      await disconnect(page, 'signed-in')
+      await clickRecordAction(original, ar ? 'تراجع' : 'Undo')
+      await page.getByLabel(ar ? 'السبب' : 'Reason', { exact: true }).fill(reason)
+      await page.getByRole('button', { name: ar ? 'إضافة تصحيح' : 'Append correction' }).click()
+      await expect(correction).toBeVisible()
+      await expectQueued(page, 1)
+      await page.reload()
+      await expect(correction).toBeVisible()
+      await expect(original).toContainText(undone)
+      await original.evaluate((row) => row.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      await expect(correction).toBeInViewport()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await info.attach('offline-history-' + language, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await older.click()
+      await expect(previous).toContainText(undone)
+      await expect(correction).toHaveCount(0)
+      await page.goto(filtered)
+      await expect(previous).toBeVisible()
+      await expect(correction).toHaveCount(0)
+      await page.goto(history)
+      await expect(correction).toBeVisible()
+      expect(events).toHaveLength(2)
+      await reconnect(page)
+      await expect.poll(() => events.length).toBe(3)
+      await page.reload()
+      await expect(correction).toBeVisible()
+      await older.click()
+      await expect(previous).toContainText(undone)
+      await expect(correction).toHaveCount(0)
+      await newest.click()
+      await expect(correction).toBeVisible()
+      await expect(original).toContainText(undone)
+      expect(events).toHaveLength(3)
+    },
+  )
+
   test(
     `an offline profile rename stays reviewable after a conflict in ${language}`,
     { tag: ['@offline', '@landscape'] },

@@ -764,6 +764,44 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     })
   }
 
+  test('a pending mark appears only in the matching newest history on this device', async ({
+    page,
+  }) => {
+    const { students, events } = await focusedNotebook(page)
+    const newest = `/?page=app&view=courses&courseView=history&course=${courseId}`
+    const otherStudent = newest + '&student=' + students[0].studentId
+    const older = newest + '&before=101'
+    const note = page.getByRole('listitem').filter({ hasText: 'Review the last two pages' })
+    const pending = page.getByRole('listitem').filter({ hasText: 'Omar · ' })
+    for (const url of [newest, otherStudent, older]) {
+      await page.goto(url)
+      await expect(note).toBeVisible()
+      await expect(pending).toHaveCount(0)
+    }
+    await page.goto(attendanceUrl)
+    const present = page
+      .getByLabel('Attendance for Omar')
+      .getByRole('button', { name: 'present', exact: true })
+    await expect(present).toBeEnabled()
+    await disconnect(page, 'signed-in')
+    await present.click()
+    await expectQueued(page, 1)
+    await page.goto(newest)
+    await expect(pending).toContainText('present')
+    for (const url of [otherStudent, older]) {
+      await page.goto(url)
+      await expect(note).toBeVisible()
+      await expect(pending).toHaveCount(0)
+    }
+    await page.goto(newest)
+    await expect(pending).toContainText('present')
+    expect(events).toHaveLength(2)
+    await reconnect(page)
+    await expect.poll(() => events.length).toBe(3)
+    await page.reload()
+    await expect(pending).toHaveCount(1)
+  })
+
   test('focused roster, student, history and catalog reopen only at their saved scopes', async ({
     page,
   }) => {

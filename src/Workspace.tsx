@@ -576,6 +576,7 @@ function Notebook({
   const includeInactive = fullRegister || (history && administrator) || inactiveStudents
   const baseProjection = useMemo(() => projectEvents(ledger.events), [ledger.events])
   const historyPage = ledger.focus?.kind === 'history' ? ledger.focus : undefined
+  const { isConfirmedEvent } = ledger
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
   const pointsEnabled = selectedCourse?.pointsEnabled !== false
   const pointsDisabledCourses = useMemo(
@@ -658,11 +659,17 @@ function Notebook({
     [canEnrollFromAttendance, ledger.roster, savedEnrollmentIds],
   )
   const scopedProjection = useMemo(() => {
-    if (historyPage)
-      return { ...baseProjection, reversed: new Set(historyPage.reversedIds), invalidReversals: 0 }
     const selectedIds = new Set(selectedEnrollments.map((entry) => entry.id))
     const byId = new Map(baseProjection.events.map((event) => [event.id, event]))
     const events = baseProjection.events.filter((event) => {
+      if (historyPage) {
+        // The server already scoped these rows, including corrections for
+        // earlier pages. Local additions have no sequence below a cursor.
+        if (isConfirmedEvent(event.id)) return true
+        if (query.before) return false
+        if (event.payload.kind === 'reversal') return isConfirmedEvent(event.payload.targetId)
+        if (query.student && event.payload.studentId !== query.student) return false
+      }
       const target = event.payload.kind === 'reversal' ? byId.get(event.payload.targetId) : event
       return (
         !target ||
@@ -672,8 +679,24 @@ function Notebook({
           : !target.payload.enrollmentId)
       )
     })
-    return projectEvents(events)
-  }, [baseProjection, historyPage, selectedEnrollments, query.course])
+    if (!historyPage) return projectEvents(events)
+    // An older page may contain a target without the newer correction.
+    // Keep its Undo action disabled even on a saved page from before the edit.
+    return {
+      ...baseProjection,
+      events,
+      reversed: new Set([...historyPage.reversedIds, ...baseProjection.reversed]),
+      invalidReversals: 0,
+    }
+  }, [
+    baseProjection,
+    historyPage,
+    isConfirmedEvent,
+    selectedEnrollments,
+    query.before,
+    query.course,
+    query.student,
+  ])
   const courseStudents = useMemo(() => {
     const activeStudents = new Set(activeEnrollments.map((entry) => entry.studentId))
     const enrolledStudents = new Set(selectedEnrollments.map((entry) => entry.studentId))
@@ -773,7 +796,7 @@ function Notebook({
   ])
   const projected = {
     ...scopedProjection,
-    isConfirmedEvent: ledger.isConfirmedEvent,
+    isConfirmedEvent,
     students: projectedStudents,
     effectiveAttendance: attendance,
   }
