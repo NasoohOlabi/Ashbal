@@ -32,7 +32,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J03** `/` → Dawn honor roll, animated GIF downloads and administrator journey tools
 - **J04** `/?page=app` → phone sign-in, session restore and sign-out
 - **J05** Profile → Switch → saved accounts
-- **J06** Settings → Students or Teachers → Account access
+- **J06** Settings → Students or Teachers → Account access and [offline safeguards](journeys/verification-limits.md)
 - **J07** Recipient invite link → first sign-in and profile completion
 - **J08** Profile menu → Profile settings
 - **J09** Profile menu/public controls → language, theme, install and update

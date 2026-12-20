@@ -1,5 +1,66 @@
 import { expect, test } from '@playwright/test'
+import { disconnect, prepareOfflineShell, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
+
+for (const language of ['en', 'ar']) {
+  test(
+    `a late account refresh keeps account creation locked offline in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page }, testInfo) => {
+      const { teacher } = await mockSyntheticNotebook(page)
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      await page.goto('/?page=app&view=settings&settingsSection=teachers')
+      await prepareOfflineShell(page)
+      const create = page.getByRole('button', {
+        name: language === 'ar' ? 'إنشاء حسابات' : 'Create accounts',
+        exact: true,
+      })
+      await expect(create).toBeEnabled()
+      const started = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const name = 'Rechecked administrator'
+      await page.route(
+        '**/api/me',
+        async (route) => {
+          started.resolve()
+          await release.promise
+          await route.fulfill({ json: { account: { ...teacher, name } } })
+        },
+        { times: 1 },
+      )
+      try {
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await started.promise
+        await disconnect(page, 'signed-in')
+        await expect(create).toBeDisabled()
+      } finally {
+        release.resolve()
+      }
+      // Wait until the app has applied the reply, not just received its bytes.
+      await expect
+        .poll(() => page.evaluate(() => localStorage.getItem('ashbal-local-grant')))
+        .toContain(name)
+      await expect(create).toBeDisabled()
+      await expect(
+        page
+          .getByText(language === 'ar' ? /لحفظ تغييرات الإدارة/ : /save administration changes/)
+          .first(),
+      ).toBeVisible()
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true)
+      await testInfo.attach('Account access while offline', {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+      await reconnect(page)
+      await expect(create).toBeEnabled()
+    },
+  )
+}
 
 test(
   'attendance sync sends another edit while a post-save read is slow',

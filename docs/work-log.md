@@ -34,6 +34,10 @@ On `5e8e75b` the local release gate passed 364 unit, 786 regular browser and 269
 
 All 11 checks passed on `1a58143`. Its local release gate passed 366 unit, 786 regular browser and 269 offline browser tests. After image and fixture setup, the Linux audit took 6 minutes 42 seconds and matched the local result on all 147 cases. The updated journey index links to the outage audit alongside the other verification limits. The combined workflow retains Rust advisory, formatting and lint checks.
 
+The next Linux run exposed a language and theme timing miss and an account refresh that could re-enable account creation after disconnect. Deliberately releasing a successful account reply after disconnect reproduced the latter in five of six Docker trials and all six synthetic browser cases. A refresh now checks the current browser connection before restoring live controls. The six Docker trials passed with the late response delivered, and another six passed with the socket cut. English and Arabic checks passed on desktop, phone portrait and Android landscape, including re-enabling creation after reconnect.
+
+Offline protocol 6 closes existing HTTP and WebSocket connections at disconnect. A separate regression test keeps the late-reply path covered. All 12 isolated cases passed, then three workers checked 45 cases each. The 147 results matched the same 57 known failures. Browser coverage now maps 354 cases, including both new late-reply checks. No production account or physical phone was used.
+
 ## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
 
 The full Docker run caught an extra notebook read on the first trip from Messages to Students. The tap already starts the read, so the subscription now skips its scheduled first check when that read is underway. With the browser clock paused through the tap, all four original attempts repeated the request. Twelve repeats across Chromium, WebKit and Firefox passed with the fix.

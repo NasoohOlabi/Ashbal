@@ -195,7 +195,12 @@ async function run({ scenario, mode, index, id }) {
 
     const requestsBeforeCut = meter.samples.length
     network = mode === 'stalled' ? 'stalled' : 'offline'
-    if (mode !== 'stalled') await context.setOffline(true)
+    if (mode !== 'stalled') {
+      // Blocking new requests alone still lets an outstanding account refresh
+      // or a connected socket deliver data during the measured outage.
+      meter.disconnect()
+      await context.setOffline(true)
+    }
     const startedNetwork = await step('network condition', actionMs, async (verify) => {
       await verify.poll(() => page.evaluate(() => navigator.onLine)).toBe(mode === 'stalled')
       if (mode === 'reconnect') await flow.disconnected?.(page, verify)
@@ -346,7 +351,7 @@ async function checkpoint() {
     report + '.tmp',
     JSON.stringify(
       {
-        protocol: 'ashbal-offline-v5',
+        protocol: 'ashbal-offline-v6',
         label,
         device,
         fixture,

@@ -26,14 +26,20 @@ test('parallel and focused audits keep every selected mode and the original writ
   assert.throws(() => partitionCases([...scenarios, scenarios[0]], 3, /./), /Duplicate/)
 })
 
-test('timed chart and roster checks run apart from other workers without changing the matrix', () => {
-  const catalogue = [...scenarios, { id: 'attendance-chart-download' }, { id: 'roster-search' }]
+test('timing-sensitive checks run apart from other workers without changing the matrix', () => {
+  const catalogue = [
+    ...scenarios,
+    { id: 'attendance-chart-download' },
+    { id: 'roster-search' },
+    { id: 'local-language-theme' },
+    { id: 'account-settings' },
+  ]
   const serial = partitionCases(catalogue, 1, /./)
   const { isolated, parallel } = partitionCases(catalogue, 3, /./)
   assert.deepEqual(serial.isolated, [])
   assert.deepEqual(
     isolated.map(({ index }) => index),
-    [12, 13, 14, 15, 16, 17],
+    [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
   )
   assert.deepEqual(
     [...isolated, ...parallel.flat()].sort((a, b) => a.index - b.index),

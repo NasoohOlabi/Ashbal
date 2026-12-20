@@ -108,13 +108,19 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
 
   server.listen(listenPort, '127.0.0.1')
   await once(server, 'listening')
+  // Stop in-flight reads and upgraded connections without stopping the listener.
+  function disconnect() {
+    for (const socket of sockets) socket.destroy()
+  }
   return {
     samples,
+    port: server.address().port,
+    disconnect,
     phase(name) {
       phase = name
     },
     async close() {
-      for (const socket of sockets) socket.destroy()
+      disconnect()
       await new Promise((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       )

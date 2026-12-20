@@ -1,9 +1,14 @@
 import { z } from 'zod'
 
 const modes = ['offline', 'stalled', 'reconnect'] as const
-// Rendering the whole register and encoding a PNG compete for CPU. Give
-// their one-second actions an otherwise idle host before starting the pool.
-const runAlone = new Set(['roster-search', 'attendance-chart-download'])
+// These one-second actions missed their budgets under parallel browser load.
+// Measure them before the worker pool starts, with the original fixture size.
+const runAlone = new Set([
+  'roster-search',
+  'attendance-chart-download',
+  'local-language-theme',
+  'account-settings',
+])
 
 // Keep the catalogue index stable. It determines the fixture value and date
 // used by a write, even on a filtered run or after a restart.
