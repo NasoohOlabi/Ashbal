@@ -1,4 +1,4 @@
-import { createServer, request as httpRequest } from 'node:http'
+import { Agent, createServer, globalAgent, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 
@@ -12,6 +12,9 @@ function headerBlock(start, rawHeaders) {
 export async function startMeter(listenPort, upstreamPort, networkFault, dropResponse) {
   const samples = []
   const sockets = new Set()
+  // Keep the normal HTTP pooling behavior, but own both ends of this proxy.
+  // Closing the listener alone can leave a paused origin download open.
+  const agent = new Agent({ ...globalAgent.options })
   let phase = 'setup'
 
   function sample(request) {
@@ -42,6 +45,7 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
     }
     const upstream = httpRequest(
       {
+        agent,
         hostname: '127.0.0.1',
         port: upstreamPort,
         method: request.method,
@@ -81,15 +85,18 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
     request.pipe(upstream)
   })
 
-  server.on('connection', (socket) => {
+  function track(socket) {
     sockets.add(socket)
-    socket.on('close', () => sockets.delete(socket))
-  })
+    socket.once('close', () => sockets.delete(socket))
+  }
+
+  server.on('connection', track)
   server.on('upgrade', (request, browser, head) => {
     const record = sample(request)
     if (networkFault?.(record, browser)) return
     if (process.env.ASHBAL_PERF_BLACKHOLE_WS === '1') return
     const upstream = connect(upstreamPort, '127.0.0.1')
+    track(upstream)
     upstream.on('error', () => browser.destroy())
     browser.on('error', () => upstream.destroy())
     browser.on('close', () => upstream.destroy())
@@ -111,6 +118,7 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
   // Stop in-flight reads and upgraded connections without stopping the listener.
   function disconnect() {
     for (const socket of sockets) socket.destroy()
+    agent.destroy()
   }
   return {
     samples,

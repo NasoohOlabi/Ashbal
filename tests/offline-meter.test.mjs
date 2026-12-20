@@ -6,7 +6,7 @@ import { startMeter } from '../scripts/performance/meter.mjs'
 
 test('disconnect interrupts an in-flight response and a socket upgrade, then allows recovery', async () => {
   const origin = createServer((req, res) => {
-    if (req.url === '/pending') res.write('partial response')
+    if (req.url === '/pending') res.write(Buffer.alloc(256 * 1024))
     else res.end('online')
   })
   origin.on('upgrade', (_req, socket) => {
@@ -19,18 +19,45 @@ test('disconnect interrupts an in-flight response and a socket upgrade, then all
   const meter = await startMeter(0, origin.address().port)
   const url = 'http://127.0.0.1:' + meter.port
   try {
+    const connection = once(origin, 'connection')
     const pending = await fetch(url + '/pending')
+    const [download] = await connection
     const client = request(url, { headers: { Connection: 'Upgrade', Upgrade: 'websocket' } })
     client.end()
     const [, socket] = await once(client, 'upgrade')
     const closed = once(socket, 'close')
     const interrupted = assert.rejects(pending.text())
+    const released = once(download, 'close', { signal: AbortSignal.timeout(1500) })
     meter.disconnect()
-    await Promise.all([interrupted, closed])
+    await Promise.all([interrupted, closed, released])
     assert.equal(meter.samples[0].finished, false)
     assert.equal(await (await fetch(url + '/again')).text(), 'online')
   } finally {
     await meter.close()
     origin.close()
+  }
+})
+
+test('shutdown closes the origin connection even after the browser finished its response', async () => {
+  const origin = createServer((_req, reply) => reply.end('confirmed'))
+  origin.listen(0, '127.0.0.1')
+  await once(origin, 'listening')
+  const meter = await startMeter(0, origin.address().port)
+  try {
+    const connection = once(origin, 'connection')
+    let closed
+    try {
+      const response = await fetch('http://127.0.0.1:' + meter.port + '/notebook')
+      assert.equal(await response.text(), 'confirmed')
+      const [socket] = await connection
+      closed = once(socket, 'close', { signal: AbortSignal.timeout(1500) })
+    } finally {
+      await meter.close()
+    }
+    await closed
+    assert.equal(meter.samples[0].finished, true)
+  } finally {
+    origin.close()
+    origin.closeAllConnections()
   }
 })

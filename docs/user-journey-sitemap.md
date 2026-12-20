@@ -8,7 +8,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
 - [Messages and assistant (J41–J44)](journeys/messages-and-assistant.md)
-- [Verification notes, production outage audit and coverage limits](journeys/verification-limits.md)
+- [Verification notes, 147 required production outage checks and coverage limits](journeys/verification-limits.md)
 - [Halaqa verification feature map](../.agents/skills/verify-halaqa/features/README.md)
 
 ## Route index

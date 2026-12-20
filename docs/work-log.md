@@ -12,6 +12,10 @@ The sitewide suite caught a canceled account switch losing its prepared grant an
 
 On the same production Docker image, the large `ashbal-offline-v4` suite passed 147/147 on phone and 147/147 on desktop in Chromium. Each run covered the same 147 IDs as the original report, including all 57 failures. The slowest action while disconnected or waiting for the server was 711 ms on phone and 699 ms on desktop against the 1,000 ms budget. Both runs verified 27 saved effects after restart and two lost-response retries. These are local synthetic measurements, with an emulated phone and a loopback connection.
 
+The stricter `ashbal-offline-v6` production audit cuts active HTTP and WebSocket connections. All 147 cases passed again on both phone and desktop with the large fixture and three workers, using the same action, restart and delivery budgets. The phone CI run passed with an empty exception list. Both profiles exercised the same IDs as the original failures. The six Playwright socket-loss cases also passed on Chromium, Firefox and WebKit.
+
+One worker printed a complete report but held an upstream notebook connection open. The meter now closes its own HTTP pool and both WebSocket endpoints on disconnect. The shutdown regression failed before that change. The subsequent CI run finished without intervention. These checks use loopback networking, synthetic accounts and device emulation. They do not test physical installation, live account changes or delivery through external providers.
+
 ## 2026-12-20 Asia/Damascus - Download animated Dawn lanterns
 
 The administrator download still drew the old tower and doors. Each poster now uses its own lantern SVG and colors to create a six-second looping GIF with the selected score, arrival-ordered names, message and dates. The browser encodes the poster locally. The page can stay paused throughout.
