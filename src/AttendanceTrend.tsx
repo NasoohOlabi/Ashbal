@@ -1,5 +1,5 @@
 import { Button } from '@base-ui/react/button'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { DailyRetentionPoint } from '../shared/summaryAnalytics'
 import { SummaryChartDownload } from './SummaryChartPng'
 import { useLanguage } from './useLanguage'
@@ -192,22 +192,29 @@ function TrendRow({
 } & TrendSelection) {
   const arrowId = useId()
   const plot = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
+  const [width, setWidth] = useState<number>()
   useLayoutEffect(() => {
     const element = plot.current
     if (!element) return
-    const measure = () => setWidth(element.clientWidth)
-    measure()
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
 
-  const slotWidth = width / days.length
+  // Reserve the bar height, axis and labels until the first size observation.
+  // Mount the whole series once, without forcing a layout of the page.
+  if (width === undefined)
+    return <div ref={plot} className="h-[calc(5.5rem+1px)] sm:h-[calc(7.5rem+1px)]" />
+
+  // A dense series has narrower bars than its visible date labels. Leave
+  // room at both ends for the part of each label outside the first/last bar.
+  const inset = width / days.length < shortDateWidth ? shortDateWidth / 2 : 0
+  const chartWidth = Math.max(0, width - 2 * inset)
+  const slotWidth = chartWidth / days.length
   const compact = slotWidth < fullDateWidth
   const labelStep = Math.ceil(shortDateWidth / Math.max(1, slotWidth))
   const lastIndex = days.length - 1
-  const Control = onSelectDate ? Button : 'div'
+  const Control = onSelectDate ? 'button' : 'div'
   const points = days.map((day, index) => {
     const height = (day.present / maxPresent) * 100
     const x = ((index + 0.5) / days.length) * 100
@@ -229,7 +236,7 @@ function TrendRow({
           />
         </div>
       )}
-      <ol className="flex" role="list">
+      <ol className="flex" role="list" style={{ marginInline: inset }}>
         {points.map((day) => {
           const point = retention.get(day.date)
           const detail = point
@@ -263,16 +270,18 @@ function TrendRow({
                           style={{ height: `${(point[kind] / point.total) * 100}%` }}
                         />
                       ))}
-                    <span
-                      className={
-                        day.showLabel
-                          ? 'summary-trend-count whitespace-nowrap absolute inset-x-0 bottom-full z-10 flex justify-center pb-1 text-sm leading-5 font-semibold tabular-nums'
-                          : 'sr-only'
-                      }
-                    >
-                      <span className="sr-only">{presentLabel} </span>
-                      <span>{day.present}</span>
-                    </span>
+                    {(day.showLabel || !onSelectDate) && (
+                      <span
+                        className={
+                          day.showLabel
+                            ? 'summary-trend-count whitespace-nowrap absolute inset-x-0 bottom-full z-10 flex justify-center pb-1 text-sm leading-5 font-semibold tabular-nums'
+                            : 'sr-only'
+                        }
+                      >
+                        <span className="sr-only">{presentLabel} </span>
+                        <span>{day.present}</span>
+                      </span>
+                    )}
                   </span>
                 </span>
                 <time
@@ -301,8 +310,9 @@ function TrendRow({
       {points.length > 1 && (
         <svg
           aria-hidden="true"
-          className="summary-trend-line pointer-events-none absolute top-0 left-0 h-16 sm:h-24"
-          width="100%"
+          className="summary-trend-line pointer-events-none absolute top-0 h-16 sm:h-24"
+          style={{ left: inset }}
+          width={chartWidth}
         >
           <defs>
             <marker
@@ -324,7 +334,7 @@ function TrendRow({
             const arrowX = (current.x + next.x) / 2
             const arrowY = (current.y + next.y) / 2
             return (
-              <g key={next.date}>
+              <Fragment key={next.date}>
                 <line
                   x1={`${current.x}%`}
                   y1={`${current.y}%`}
@@ -335,7 +345,7 @@ function TrendRow({
                 {hasArrow && (
                   <line x1={`${arrowX}%`} y1={`${arrowY}%`} x2={`${next.x}%`} y2={`${next.y}%`} />
                 )}
-              </g>
+              </Fragment>
             )
           })}
         </svg>

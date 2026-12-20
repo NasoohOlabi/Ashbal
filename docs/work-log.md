@@ -44,6 +44,10 @@ The Docker smoke audit found a test depending on the hidden phone copy of a desk
 
 The full benchmark caught a correction reappearing on older history pages after the server saved it. The same slow-network journey failed again on an isolated large database. Paged history now keeps every server row and adds local records only to the matching newest page. A saved target shows as undone even before a fresh server read. The new restart test failed on all six English and Arabic desktop, phone and landscape profiles before the fix. All six passed after it, as did the slow-network administrator journey.
 
+Firefox exposed occasional delays reopening the student portal, searching the register and downloading an attendance chart on a large notebook. Student history now mounts its first rows while the rest render. Filtering always uses the entire history. The register skips controls hidden at the current screen width. The compact attendance reader validates every mark and receipt minute, including the integer bounds. The projection skips complete sessions only when the student's dates came from the same course-wide set.
+
+Course summaries keep their counts and charts through connection status updates. The chart measures its plot before mounting the date bars. A 120-day fixture exposed clipped dates and a download action below the preview on all six language and screen combinations. The download now appears above the image, and a blocked share sheet leaves it available. The tests select a middle date by keyboard, reopen it offline and verify the PNG. The student test filters 240 saved days down to the oldest, reloads and restores the list.
+
 ## 2026-12-20 Asia/Damascus - Sharpen homepage lanterns
 
 - Increased frame and flame contrast on the Dawn honor roll and rendered GIFs from the shared SVG at 1170px wide. Tall posters retain 780px when the larger canvas would exceed six megapixels to limit memory use.

@@ -8,7 +8,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
 - [Messages and assistant (J41–J44)](journeys/messages-and-assistant.md)
-- [Verification notes and coverage limits](journeys/verification-limits.md) · [147 required outage checks and worker recovery](../scripts/performance/README.md#offline-user-journeys)
+- [Verification notes and coverage limits](journeys/verification-limits.md) · [147 required outage checks and worker recovery](../scripts/performance/README.md#offline-user-journeys) · [Offline permissions and updates](pwa.md#offline-and-updates)
 - [Docker staff navigation checks](../scripts/performance/README.md#staff-tab-switching) · [J17–J18 desktop search, separate name columns and saved student fields](../scripts/performance/README.md#browser-audit-and-fixture-maintenance)
 - [Halaqa verification feature map](../.agents/skills/verify-halaqa/features/README.md)
 
@@ -37,7 +37,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J07** Recipient invite link → first sign-in and profile completion
 - **J08** Profile menu → Profile settings
 - **J09** Profile menu/public controls → language, theme, install and update
-- **J10** Student app → My attendance
+- **J10** Student app → My attendance, including [filtering a saved history after a restart](journeys/public-and-access.md)
 
 ## Teacher and staff notebook
 
@@ -46,7 +46,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J11** App → Dashboard → open a date
 - **J12** App → Attendance → date, search, group and filters
 - **J13** Attendance or student quick actions → mark/clear
-- **J14** Attendance → Course summary, charts and ranking
+- **J14** Attendance → Course summary, ranking and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile and history
 - **J16** Student → Student notes → Add note
 - **J17** Assigned Students → My, All, inactive and grouped roster

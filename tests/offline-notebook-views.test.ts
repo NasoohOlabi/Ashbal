@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest-runner'
 import { makeEvent, projectEvents } from '../shared/ledger'
-import { summaryAttendance } from '../src/notebookSummary'
+import { compactSummary, notebookSummarySchema, summaryAttendance } from '../src/notebookSummary'
 import {
   applyNotebookDelta,
   storedFocus,
@@ -206,6 +206,35 @@ test('focused register updates survive a validated round trip without expanding 
   expect(() =>
     applyNotebookDelta(view, { delta: 'focus_replace', events: [], focus: corrupt }),
   ).toThrow()
+})
+
+test('packed marks and minutes validate every number and isolate the saved copy', () => {
+  const values = [0, 2]
+  const minutes = [-144_000_000_000, 144_000_000_000]
+  const summary = {
+    dates: [date],
+    students: [student],
+    enrollments: [enrollmentId],
+    marks: [[0, 0, values]],
+    receivedMinutes: [minutes],
+    notes: [],
+  }
+  const parsed = notebookSummarySchema.parse(summary)
+  const expected = structuredClone(summary)
+  values[0] = 1
+  minutes[0] = 0
+  expect(compactSummary(parsed)).toEqual(expected)
+  const invalid = [[0, '1'], [0, null], [0, 0.5], [0, Infinity], [0, NaN], new Array(2), '01']
+  for (const entries of [...invalid, [0, -1], [0, 3]]) {
+    expect(notebookSummarySchema.safeParse({ ...summary, marks: [[0, 0, entries]] }).success).toBe(
+      false,
+    )
+  }
+  for (const entries of [...invalid, [0, -144_000_000_001], [0, 144_000_000_001], [0]]) {
+    expect(
+      notebookSummarySchema.safeParse({ ...summary, receivedMinutes: [entries] }).success,
+    ).toBe(false)
+  }
 })
 
 test('recent views replace duplicates and evict only within their own kind', () => {

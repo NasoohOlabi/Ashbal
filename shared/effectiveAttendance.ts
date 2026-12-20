@@ -3,6 +3,12 @@ import type { Enrollment, NeonRosterStudent } from './neon'
 
 export type AttendanceRecord = { value: Attendance; receivedAtMinute?: number; inferred?: true }
 
+function addDate(index: Map<string, Set<string>>, id: string, date: string) {
+  const dates = index.get(id)
+  if (dates) dates.add(date)
+  else index.set(id, new Set([date]))
+}
+
 // Use the complete course's surviving marks to establish dates, even if a
 // teacher is looking at just one group. Only expand the requested students.
 export function effectiveAttendance(
@@ -26,12 +32,8 @@ export function effectiveAttendance(
     if (!enrollmentId) continue
     const entry = byId.get(enrollmentId)
     if (!entry || entry.studentId !== studentId) continue
-    const dates = sessions.get(entry.courseId) ?? new Set<string>()
-    dates.add(date)
-    sessions.set(entry.courseId, dates)
-    const own = marked.get(enrollmentId) ?? new Set<string>()
-    own.add(date)
-    marked.set(enrollmentId, own)
+    if (!peerDates) addDate(sessions, entry.courseId, date)
+    addDate(marked, enrollmentId, date)
   }
   for (const { id, courseId, studentId, active: enrolled, provisional } of enrollments) {
     if (!enrolled || provisional || !active.has(studentId)) continue
@@ -40,6 +42,9 @@ export function effectiveAttendance(
     const dates = peerDates ? peerDates[id] : sessions.get(courseId)
     if (!dates) continue
     const own = marked.get(id)
+    // Each enrollment's marks are a subset of its course dates. Focused
+    // reads supply peer dates independently, so equal counts there can differ.
+    if (dates instanceof Set && own?.size === dates.size) continue
     for (const date of dates) {
       if (own?.has(date)) continue
       result.push({

@@ -1,4 +1,6 @@
-import { offlineCheckpoint } from './offlineCheckpoint'
+import { disconnect, offlineCheckpoint } from './offlineCheckpoint'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+import { makeEvent } from '../shared/ledger'
 import { clickAccountAction } from './profileActions'
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -1087,4 +1089,112 @@ for (const language of ['en', 'ar']) {
     await page.goto(`/?page=app&view=notebook&tab=summary&course=${courseB}`)
     await expect(chart).toHaveCount(0)
   })
+}
+
+for (const language of ['en', 'ar']) {
+  test(
+    `a 120-day chart keeps every date and exports a PNG after offline reload in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page }, info) => {
+      const ar = language === 'ar'
+      await page.addInitScript((locale) => {
+        localStorage.setItem('halaqa-language-preference', locale)
+        Object.defineProperty(navigator, 'share', { value: async () => {} })
+        Object.defineProperty(navigator, 'canShare', {
+          value: () => {
+            throw new DOMException('Unavailable', 'NotAllowedError')
+          },
+        })
+      }, language)
+      const { teacher, events, enrollments } = await mockSyntheticNotebook(page, {
+        role: 'teacher',
+      })
+      const dates = Array.from({ length: 120 }, (_, index) =>
+        new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+      )
+      const enrollment = enrollments[0]
+      events.length = 0
+      for (const date of dates) {
+        events.push({
+          ...makeEvent(teacher.name, {
+            kind: 'attendance',
+            enrollmentId: enrollment.id,
+            studentId: enrollment.studentId,
+            date,
+            status: 'present',
+          }),
+          receivedAt: date + 'T09:00:00Z',
+        })
+      }
+      await page.goto('/?page=app&tab=summary&course=' + courseId)
+      const trend = page.getByRole('region', {
+        name: ar ? 'الحضور حسب التاريخ' : 'Attendance by date',
+      })
+      const days = trend.getByRole('listitem')
+      await expect(days).toHaveCount(dates.length)
+      await disconnect(page)
+      await page.reload()
+      const trigger = page.getByRole('button', {
+        name: ar ? 'تصدير مخطط الحضور' : 'Export attendance chart',
+      })
+      await trigger.click()
+      const png = page.getByRole('link', { name: ar ? 'تنزيل PNG' : 'Download PNG' })
+      const preview = page.getByRole('img', { name: ar ? /مخطط الحضور/ : /Attendance chart,/ })
+      await expect(preview).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: ar ? 'مشاركة الصورة' : 'Share image' }),
+      ).toHaveCount(0)
+      expect
+        .soft(await png.evaluate((link) => link.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(await preview.evaluate((img) => img.getBoundingClientRect().top))
+      await downloadSummaryPng(
+        page,
+        info,
+        png,
+        'attendance-1-of-1.png',
+        'saved-attendance-' + language + '.png',
+      )
+      await page.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click()
+      await expect(days).toHaveCount(dates.length)
+      const controls = days.getByRole('button')
+      expect(
+        await controls.evaluateAll((items) =>
+          items.map((button) => button.getAttribute('aria-label')?.slice(0, 10)),
+        ),
+      ).toEqual(dates)
+      const middle = controls.nth(59)
+      await middle.focus()
+      await middle.press('Enter')
+      await expect(middle).toHaveAttribute('aria-pressed', 'true')
+      const picker = page.getByRole('combobox', { name: ar ? 'يوم الجلسة' : 'Session day' })
+      await expect(picker).toHaveValue(dates[59])
+      await page.reload()
+      await expect(middle).toHaveAttribute('aria-pressed', 'true')
+      await expect(picker).toHaveValue(dates[59])
+      await expect(trend.locator('time.summary-trend-label').last()).toHaveAttribute(
+        'datetime',
+        dates[119],
+      )
+      await expectChartLabelsToFit(trend)
+      expect(
+        await trend.evaluate((element) => {
+          const { left, right } = element.getBoundingClientRect()
+          return [...element.querySelectorAll('time.summary-trend-label')].every((label) => {
+            const range = document.createRange()
+            range.selectNodeContents(label.querySelector('[aria-hidden]') ?? label)
+            const box = range.getBoundingClientRect()
+            return box.left >= left - 1 && box.right <= right + 1
+          })
+        }),
+      ).toBe(true)
+      await trend.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await info.attach('offline-trend-' + language, {
+        body: await trend.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+    },
+  )
 }

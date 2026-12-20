@@ -6,6 +6,7 @@ import { useLanguage } from './useLanguage'
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -524,10 +525,13 @@ function Notebook({
     }
     previousView.current = query.view
   }, [query.view])
-  const openStudent = (studentId: string, trigger: HTMLElement) => {
-    listOrigin.current = { trigger, top: window.scrollY, search: window.location.search }
-    openChildView({ view: 'student', student: studentId, courseView: '', tab: query.tab })
-  }
+  const openStudent = useCallback(
+    (studentId: string, trigger: HTMLElement) => {
+      listOrigin.current = { trigger, top: window.scrollY, search: window.location.search }
+      openChildView({ view: 'student', student: studentId, courseView: '', tab: query.tab })
+    },
+    [query.tab],
+  )
   const fromCourse = query.courseView === 'students' || query.courseView === 'points'
   const studentParentTab = query.explicitTab ?? 'roster'
   const studentBackLabel = fromCourse
@@ -1629,7 +1633,7 @@ function Notebook({
               <Summary
                 key={query.course}
                 students={projected.students}
-                projected={projected}
+                projected={scopedProjection}
                 summary={ledger.focus?.kind === 'summary' ? ledger.focus.summary : undefined}
                 course={selectedCourse}
                 enrollments={selectedCourse ? selectedEnrollments : []}

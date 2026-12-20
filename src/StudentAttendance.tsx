@@ -1,6 +1,6 @@
 import { attendanceToday, useCoursePreference, useQueryState } from './queryState'
 import { TableHeader, TableToolbar } from './DataTable'
-import { useDataTable } from './useDataTable'
+import { useDataTable, useVisibleRows } from './useDataTable'
 import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import type { Profile } from './ProfileMenu'
@@ -56,6 +56,8 @@ export function StudentAttendance({
       value: (item) => t(item.status),
     },
   ])
+  const visibleRows = useVisibleRows(attendanceTable.rows)
+  const today = attendanceToday()
   return (
     <div className="workspace">
       <WorkspaceNavigation
@@ -128,7 +130,7 @@ export function StudentAttendance({
         )}
         {data && (
           <section className="panel">
-            {!attendance.some((item) => item.date === attendanceToday()) && (
+            {!attendance.some((item) => item.date === today) && (
               <p>
                 {ar
                   ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
@@ -136,10 +138,13 @@ export function StudentAttendance({
               </p>
             )}
             {attendance.length ? (
-              <table className="compact-record-table role-table">
+              <table
+                className="compact-record-table role-table"
+                aria-rowcount={attendanceTable.rows.length + 1}
+              >
                 <TableHeader model={attendanceTable} />
                 <tbody>
-                  {attendanceTable.rows.map((item) => (
+                  {visibleRows.map((item) => (
                     <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
                       <td data-label={ar ? 'الدورة' : 'Course'}>
                         {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}

@@ -48,6 +48,8 @@ export default defineConfig({
         '**/home.spec.ts',
         '**/course-export.spec.ts',
         '**/roster-search.spec.ts',
+        '**/role-replica.spec.ts',
+        '**/summary.spec.ts',
         '**/staff-settings-sync.spec.ts',
         '**/workspace-edits.spec.ts',
         '**/qr-camera.spec.ts',

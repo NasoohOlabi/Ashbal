@@ -1,6 +1,6 @@
 import { Button } from '@base-ui/react/button'
 import { Popover } from '@base-ui/react/popover'
-import { useId, useState } from 'react'
+import { useDeferredValue, useId, useState, type ComponentProps } from 'react'
 import type { AttendanceHistogramBucket } from '../shared/attendanceHistogram'
 import { rankAbsenceSessions } from '../shared/attendanceInsights'
 import type { AttendanceRecord } from '../shared/effectiveAttendance'
@@ -21,7 +21,14 @@ import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import './SummaryInsights.css'
 
-export function SummaryInsights({
+export function SummaryInsights(props: ComponentProps<typeof DetailCharts>) {
+  // Put the totals, roster and export action in the first paint. Rendering
+  // a long series can then yield to input without ever showing stale data.
+  const ready = useDeferredValue(true, false)
+  return ready ? <DetailCharts {...props} /> : <div aria-busy="true" className="min-h-64" />
+}
+
+function DetailCharts({
   students,
   records,
   histogram,

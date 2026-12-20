@@ -3,12 +3,26 @@ import { attendanceScopeKey, statuses, type Attendance, type projectEvents } fro
 
 const index = z.int().nonnegative()
 
+// A register contains two packed integer arrays per enrollment. Validate every
+// element, including holes, without constructing a Zod result per minute or mark.
+function packedIntegers(min: number, max: number) {
+  return z
+    .custom<number[]>((values) => {
+      if (!Array.isArray(values)) return false
+      for (const value of values) {
+        if (!Number.isSafeInteger(value) || value < min || value > max) return false
+      }
+      return true
+    })
+    .transform((values) => values.slice())
+}
+
 const compactSummarySchema = z.object({
   dates: z.array(z.iso.date()),
   students: z.array(z.uuid()),
   enrollments: z.array(z.uuid()),
-  marks: z.array(z.tuple([index, index.nullable(), z.array(index)])),
-  receivedMinutes: z.array(z.array(z.int().min(-144_000_000_000).max(144_000_000_000))).optional(),
+  marks: z.array(z.tuple([index, index.nullable(), packedIntegers(0, Number.MAX_SAFE_INTEGER)])),
+  receivedMinutes: z.array(packedIntegers(-144_000_000_000, 144_000_000_000)).optional(),
   notes: z.array(z.tuple([index, index])),
 })
 
@@ -32,7 +46,8 @@ export const notebookSummarySchema = compactSummarySchema.transform((input, cont
     const minutes = receivedMinutes?.[row]
     if (!studentId || (enrollmentIndex !== null && !enrollmentId)) return invalid()
     if (minutes && minutes.length !== entries.length) return invalid()
-    for (const [mark, entry] of entries.entries()) {
+    for (let mark = 0; mark < entries.length; mark++) {
+      const entry = entries[mark]
       const date = dates[Math.floor(entry / statuses.length)]
       if (!date) return invalid()
       attendance.push({

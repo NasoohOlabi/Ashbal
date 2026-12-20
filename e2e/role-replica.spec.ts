@@ -240,3 +240,86 @@ test(
     await expect(name).toHaveValue('Unsaved edit')
   },
 )
+
+for (const language of ['en', 'ar']) {
+  test(
+    `a long student history can be filtered down to its oldest day offline in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ context, page }) => {
+      const ar = language === 'ar'
+      const attendance = Array.from({ length: 240 }, (_, index) => ({
+        date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+        status: index === 0 ? 'excused' : 'present',
+      }))
+      let online = true
+      await page.addInitScript(
+        (locale) => localStorage.setItem('halaqa-language-preference', locale),
+        language,
+      )
+      await mockSession(page, userId, () => online)
+      await page.route('**/api/me', (route) =>
+        online
+          ? route.fulfill({
+              json: {
+                account: {
+                  role: 'student',
+                  id: studentId,
+                  name: 'Cached Student',
+                  canRead: true,
+                  canWrite: false,
+                  expiresAt: null,
+                },
+              },
+            })
+          : route.abort('internetdisconnected'),
+      )
+      await page.route('**/api/student/attendance', (route) =>
+        online
+          ? route.fulfill({
+              json: {
+                student: { studentId, name: 'Cached Student', group: 'Group 2' },
+                attendance,
+              },
+            })
+          : route.abort('internetdisconnected'),
+      )
+      await page.route('**/api/device-accounts', (route) =>
+        route.fulfill({ json: { accounts: [] } }),
+      )
+      await page.goto('/?page=app')
+      const table = page.getByRole('table')
+      const rows = table.locator('tbody tr')
+      const oldest = attendance[0].date
+      const latest = attendance[attendance.length - 1].date
+      await expect(rows.first()).toContainText(latest)
+      await expect.poll(() => storedReplicas(page)).toContain(oldest)
+      await page.evaluate(() => navigator.serviceWorker.ready)
+      online = false
+      await context.setOffline(true)
+      await page.reload()
+      await expect(rows.first()).toContainText(latest)
+      await expect(table).toHaveAttribute('aria-rowcount', '241')
+      const trigger = page.getByRole('button', { name: ar ? 'خيارات التصفية' : 'Filter options' })
+      await trigger.click()
+      const filters = page.getByRole('dialog', { name: ar ? 'خيارات التصفية' : 'Filter options' })
+      await filters
+        .getByRole('combobox', { name: ar ? 'إضافة تصفية' : 'Add filter' })
+        .selectOption('date')
+      await filters.getByRole('searchbox').fill(oldest)
+      await expect(rows).toHaveCount(1)
+      await expect(rows.first()).toContainText(oldest)
+      await expect(table).toHaveAttribute('aria-rowcount', '2')
+      await page.reload()
+      await expect(rows).toHaveCount(1)
+      await expect(rows.first()).toContainText(oldest)
+      await trigger.click()
+      await filters.getByRole('button', { name: ar ? 'مسح التصفية' : 'Clear filters' }).click()
+      await expect(rows).toHaveCount(attendance.length)
+      await expect(rows.first()).toContainText(latest)
+      await expect(rows.last()).toContainText(oldest)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+    },
+  )
+}

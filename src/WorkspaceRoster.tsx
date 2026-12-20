@@ -385,7 +385,7 @@ export function RosterView({
                           id={student.studentId}
                         />
                       )}
-                      {showStatus && (
+                      {showStatus && compact && (
                         <RosterStudentStatus active={student.active} ar={ar} compact />
                       )}
                       {move && movableStudents.has(student.studentId) && (
@@ -454,11 +454,13 @@ export function RosterView({
                       className="roster-field roster-student-phone"
                       data-label={ar ? 'رقم الهاتف' : 'Phone'}
                     >
-                      <Phone
-                        className="roster-field-icon"
-                        role="img"
-                        aria-label={ar ? 'رقم الهاتف' : 'Phone'}
-                      />
+                      {compact && (
+                        <Phone
+                          className="roster-field-icon"
+                          role="img"
+                          aria-label={ar ? 'رقم الهاتف' : 'Phone'}
+                        />
+                      )}
                       {student.whatsapp ? (
                         <PhoneNumber value={student.whatsapp} />
                       ) : ar ? (
@@ -468,11 +470,13 @@ export function RosterView({
                       )}
                     </td>
                     <td className="roster-field" data-label={ar ? 'الحضور' : 'Attendance'}>
-                      <ClipboardCheck
-                        className="roster-field-icon"
-                        role="img"
-                        aria-label={ar ? 'الحضور' : 'Attendance'}
-                      />
+                      {compact && (
+                        <ClipboardCheck
+                          className="roster-field-icon"
+                          role="img"
+                          aria-label={ar ? 'الحضور' : 'Attendance'}
+                        />
+                      )}
                       {(() => {
                         const count = attendanceCounts.get(student.studentId)
                         if (!count) return ar ? 'غير مسجل' : 'Not recorded'
@@ -490,11 +494,13 @@ export function RosterView({
                       })()}
                     </td>
                     <td className="roster-field" data-label={groupNameLabel}>
-                      <UsersRound
-                        className="roster-field-icon"
-                        role="img"
-                        aria-label={groupNameLabel}
-                      />
+                      {compact && (
+                        <UsersRound
+                          className="roster-field-icon"
+                          role="img"
+                          aria-label={groupNameLabel}
+                        />
+                      )}
                       {studentGroup(student) ? (
                         <bdi className="table-pill">{studentGroup(student)}</bdi>
                       ) : (
@@ -502,47 +508,38 @@ export function RosterView({
                       )}
                     </td>
                     <td className="roster-field" data-label={ar ? 'الدورات' : 'Courses'}>
-                      <BookOpen
-                        className="roster-field-icon"
-                        role="img"
-                        aria-label={ar ? 'الدورات' : 'Courses'}
-                      />
+                      {compact && (
+                        <BookOpen
+                          className="roster-field-icon"
+                          role="img"
+                          aria-label={ar ? 'الدورات' : 'Courses'}
+                        />
+                      )}
                       {(() => {
                         const names = coursesByStudent.get(student.studentId)
-                        return names?.length ? (
-                          <>
-                            <div className="roster-courses-desktop">
-                              {names.map((course) => (
-                                <span key={course.id} className="roster-course-badge" dir="auto">
-                                  {course.name}
-                                </span>
-                              ))}
-                            </div>
-                            <details className="roster-courses-mobile">
-                              <summary
-                                aria-label={
-                                  ar ? `الدورات (${names.length})` : `Courses (${names.length})`
-                                }
-                              >
-                                {names.length}
-                              </summary>
-                              <div>
-                                {names.map((course) => (
-                                  <span key={course.id} className="roster-course-badge" dir="auto">
-                                    {course.name}
-                                  </span>
-                                ))}
-                              </div>
-                            </details>
-                          </>
-                        ) : ar ? (
-                          'لا يوجد'
+                        if (!names?.length) return ar ? 'لا يوجد' : 'None'
+                        const badges = names.map((course) => (
+                          <span key={course.id} className="roster-course-badge" dir="auto">
+                            {course.name}
+                          </span>
+                        ))
+                        return compact ? (
+                          <details className="roster-courses-mobile">
+                            <summary
+                              aria-label={
+                                ar ? `الدورات (${names.length})` : `Courses (${names.length})`
+                              }
+                            >
+                              {names.length}
+                            </summary>
+                            <div>{badges}</div>
+                          </details>
                         ) : (
-                          'None'
+                          <div className="roster-courses-desktop">{badges}</div>
                         )
                       })()}
                     </td>
-                    {showStatus && (
+                    {showStatus && !compact && (
                       <td
                         className="roster-student-status"
                         data-label={ar ? 'الحالة' : courseSelected ? 'Active' : 'Status'}
@@ -550,22 +547,27 @@ export function RosterView({
                         <RosterStudentStatus active={student.active} ar={ar} />
                       </td>
                     )}
-                    <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={t('Open student')}
-                        title={t('Open student')}
-                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
+                    {!compact && (
+                      <td
+                        className="roster-desktop-action"
+                        data-label={ar ? 'الإجراءات' : 'Actions'}
                       >
-                        <UserRound
-                          size={20}
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                          focusable="false"
-                        />
-                      </button>
-                    </td>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={t('Open student')}
+                          title={t('Open student')}
+                          onClick={(event) => openResult(student.studentId, event.currentTarget)}
+                        >
+                          <UserRound
+                            size={20}
+                            strokeWidth={1.6}
+                            aria-hidden="true"
+                            focusable="false"
+                          />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

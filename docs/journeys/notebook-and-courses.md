@@ -42,6 +42,8 @@ In J12 and J19, the [notebook client](../../tests/notebook-delta.test.ts) and [s
 
 ### Offline saves and recovery
 
+In J14, reopen a [120-day summary](../../e2e/summary.spec.ts) offline. With device sharing blocked, the PNG action still appears above the preview. Check the downloaded image, dates at both ends of the graph and keyboard selection of a date in the middle. Reload and verify that the recording day is still selected. Filtering a saved [student history](../../e2e/role-replica.spec.ts), selecting a chart date and exporting an image keep the current PWA build.
+
 J09, J12, J18–J19 and J22–J29. On a prepared device, save a staff display name, a course, a teacher or student, a course membership or group, a dated material receipt, a memorization record or an attendance reversal. Include **Add student** from the register, a course and attendance. Close the tab, reopen the same page offline, then reconnect and read the change from an independent session. An offline workbook uses the prepared catalog. Selecting daily attendance also requires saved attendance for the course. [Production journeys](../../scripts/performance/offline-scenarios.mjs) exercise real disconnection, a stalled connection and reconnect separately.
 
 A confirmed attendance mark remains correctable while disconnected. A new mark can be toggled immediately. Until its event reaches the server, attendance and history withhold the separate reversal action. [Mixed attendance states](../../e2e/workspace-edits.spec.ts) verify both rows after a disconnected restart, delivery and a fresh read.
