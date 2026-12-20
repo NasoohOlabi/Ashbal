@@ -2,6 +2,8 @@
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
+For J06, the [paired runtime check](../../scripts/performance/pair.mjs) validates the one-time code format, compares the invited teacher's details across two synthetic databases and checks that a repeated invitation request returns 409. It excludes the code from the saved evidence. The test sends no messages.
+
 The [Docker benchmark](../../scripts/performance/README.md) checks cold sign-in, warm reload, history paging and cross-session delivery using the production build and synthetic PostgreSQL fixtures. The [private read cache](../../tests/private-read-cache.test.ts) checks authorized reuse and grant isolation. The [public language test](../../e2e/mobile.spec.ts) switches languages after the homepage loads with preference storage blocked. The [attendance journey](../../e2e/home.spec.ts) opens the Arabic timeline and catches up after a phone scroll skips dates. The browser audit covers desktop and 800 × 360 Android landscape in English and Arabic. These checks use emulated devices and local services.
 
 For J01 and J34, interrupt the homepage or station download after the shared code loads. Open the notebook directly from the homepage notice or retry the station. A first pairing attempt must leave the setup code out of the URL and direct the operator to reopen the original link. Automatic reload is safe only before the page mounts and without pairing details. [Entry checks](../../e2e/startup-recovery.spec.ts) and [Android landscape](../../e2e/mobile-landscape.spec.ts) exercise both languages.

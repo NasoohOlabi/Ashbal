@@ -25,7 +25,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 ## Public, access and student
 
-[Outcomes and verification](journeys/public-and-access.md)
+[Outcomes and verification](journeys/public-and-access.md) include [paired invitation checks](../scripts/performance/pair.mjs) for J06.
 
 - **J01** `/` → course introduction, outline, callouts and Go to app
 - **J02** `/` → Dawn attendance journey

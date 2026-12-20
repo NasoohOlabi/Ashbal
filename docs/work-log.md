@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-20 Asia/Damascus - Restore the paired runtime control
+
+The small-fixture comparison failed even against two copies of the original web image. Newly closed courses have independent PostgreSQL transaction IDs and invitations now return single-use codes. The check validates both fields before comparing the stable course and recipient data. Both the original-image control and the web memory candidate matched all 24 HTTP results and the OAuth/MCP journey. No real invitations were sent.
+
 ## 2026-12-20 Asia/Damascus - Download animated Dawn lanterns
 
 The administrator download still drew the old tower and doors. Each poster now uses its own lantern SVG and colors to create a six-second looping GIF with the selected score, arrival-ordered names, message and dates. The browser encodes the poster locally. The page can stay paused throughout.
