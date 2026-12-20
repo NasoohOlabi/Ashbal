@@ -116,3 +116,13 @@ export function gateSummary(
     '',
   ].join('\n')
 }
+
+// Only arm this after browser and proxy shutdown and both reports are written.
+// A stray handle can otherwise keep PowerShell waiting forever to free the ports.
+export function finishOfflineWorker(label: string, graceMs = 2_000) {
+  setTimeout(() => {
+    const resources = process.getActiveResourcesInfo().join(', ')
+    console.warn(`Offline worker ${label} finished with active resources (${resources})`)
+    process.exit() // Preserve the worker's exit code, including strict failures.
+  }, graceMs).unref()
+}

@@ -153,10 +153,10 @@ try {
   const findStudent = async () => page.getByRole('searchbox', { name: 'Find a student' }).fill(name)
   const form = () => page.locator('form.role-editor')
   async function saveStudent() {
-    await write(
-      () => page.getByRole('button', { name: 'Save student' }).click(),
-      '/api/admin/students',
-    )
+    const submit = page.getByRole('button', { name: 'Save student', exact: true })
+    await write(() => submit.click(), '/api/admin/students')
+    // The form refreshes the roster and navigates back after the POST succeeds.
+    await check(submit).toHaveCount(0)
   }
   async function editStudent() {
     await page.goto('/?page=app&tab=roster&rosterStudentStatus=all', {
