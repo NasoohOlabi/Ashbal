@@ -120,6 +120,34 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         .into_response()
 }
 
+pub(crate) async fn maintain(pool: Pool) {
+    let mut timer = tokio::time::interval(Duration::from_secs(3600));
+    loop {
+        timer.tick().await;
+        let result = async {
+            let db = pool.get().await?;
+            db.execute(
+                "DELETE FROM telegram_conversation_turns WHERE received_at < now() - interval '3 days'",
+                &[],
+            )
+            .await?;
+            // Leave time for the last second of a proof's accepted clock window.
+            db.execute(
+                r#"DELETE FROM neon_auth.verification
+                   WHERE (starts_with(identifier, 'dpop-proof:') AND "expiresAt" < now() - interval '1 minute')
+                      OR (starts_with(identifier, $1) AND "expiresAt" <= now())"#,
+                &[&crate::auth_telegram::PREFIX],
+            )
+            .await?;
+            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+        }
+        .await;
+        if result.is_err() {
+            eprintln!("Database cleanup failed");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,33 +185,5 @@ mod tests {
             to_bytes(ready.into_body(), 128).await.unwrap(),
             r#"{"ok":true}"#,
         );
-    }
-}
-
-pub(crate) async fn maintain(pool: Pool) {
-    let mut timer = tokio::time::interval(Duration::from_secs(3600));
-    loop {
-        timer.tick().await;
-        let result = async {
-            let db = pool.get().await?;
-            db.execute(
-                "DELETE FROM telegram_conversation_turns WHERE received_at < now() - interval '3 days'",
-                &[],
-            )
-            .await?;
-            // Leave time for the last second of a proof's accepted clock window.
-            db.execute(
-                r#"DELETE FROM neon_auth.verification
-                   WHERE (starts_with(identifier, 'dpop-proof:') AND "expiresAt" < now() - interval '1 minute')
-                      OR (starts_with(identifier, $1) AND "expiresAt" <= now())"#,
-                &[&crate::auth_telegram::PREFIX],
-            )
-            .await?;
-            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
-        }
-        .await;
-        if result.is_err() {
-            eprintln!("Database cleanup failed");
-        }
     }
 }

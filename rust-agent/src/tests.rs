@@ -776,9 +776,13 @@ async fn own_date_filters_and_other_questions_do_not_reuse_previous_session_scop
 async fn model_runs_multi_step_reads_and_answers_naturally() -> Result<()> {
     let (agent, requests, server) = model_fixture(|step, request| {
         let input = request["input"].as_array().unwrap();
-        let has_overview = input
-            .iter()
-            .any(|item| item["type"] == "function_call_output" && item["output"].as_str().unwrap_or("").contains("Demo Student"));
+        let has_overview = input.iter().any(|item| {
+            item["type"] == "function_call_output"
+                && item["output"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("Demo Student")
+        });
         if has_overview {
             return proposal_text("Demo Course has 1 student (Demo Student) on 2026-11-23.");
         }
@@ -1362,7 +1366,8 @@ fn inferred_absence_does_not_replace_the_saved_write_version() {
 
 #[tokio::test]
 async fn agent_exposes_authorized_catalog_plus_render_html() -> Result<()> {
-    let (agent, requests, server) = model_fixture(|_, _| proposal_text("Here are the scores.")).await?;
+    let (agent, requests, server) =
+        model_fixture(|_, _| proposal_text("Here are the scores.")).await?;
     let backend = FakeBackend::new(&[
         "get_course_workflow",
         "find_students",
@@ -1504,7 +1509,8 @@ async fn arabic_student_attendance_bypasses_regex_and_renders_html_widget() -> R
 }
 
 #[tokio::test]
-async fn multi_turn_followup_preserves_conversation_history_and_extracts_fenced_html() -> Result<()> {
+async fn multi_turn_followup_preserves_conversation_history_and_extracts_fenced_html() -> Result<()>
+{
     let (agent, requests, server) = model_fixture(|step, request| {
         if step == 0 {
             proposal_text("أي دورة تريد عرض حضور الطالب فيها؟ رجال الفجر أم شتاء 2026؟")
@@ -1513,7 +1519,9 @@ async fn multi_turn_followup_preserves_conversation_history_and_extracts_fenced_
             let serialized = serde_json::to_string(input).unwrap();
             assert!(serialized.contains("بدي حضور محمد شوقي"));
             assert!(serialized.contains("الفجر"));
-            proposal_text("حضور محمد شوقي في رجال الفجر:\n```html\n<section><b>حاضر: 5</b></section>\n```")
+            proposal_text(
+                "حضور محمد شوقي في رجال الفجر:\n```html\n<section><b>حاضر: 5</b></section>\n```",
+            )
         }
     })
     .await?;
@@ -1532,13 +1540,21 @@ async fn multi_turn_followup_preserves_conversation_history_and_extracts_fenced_
     assert!(first.html.is_none());
 
     let second = agent
-        .turn(&backend, TurnInput::Question("الفجر"), Language::Ar, &mut context)
+        .turn(
+            &backend,
+            TurnInput::Question("الفجر"),
+            Language::Ar,
+            &mut context,
+        )
         .await?;
     server.abort();
 
     assert_eq!(requests.lock().unwrap().len(), 2);
     assert!(matches!(second.reply, Reply::Answer(ref t) if t == "حضور محمد شوقي في رجال الفجر:"));
-    assert_eq!(second.html.as_deref(), Some("<section><b>حاضر: 5</b></section>"));
+    assert_eq!(
+        second.html.as_deref(),
+        Some("<section><b>حاضر: 5</b></section>")
+    );
     assert_eq!(context.history.len(), 4);
     Ok(())
 }

@@ -26,10 +26,10 @@ impl Context {
         }
         let today = intent::damascus_date(chrono::Utc::now());
         !intent::date_followup(text, today)
-            && !self
+            && self
                 .attendance
                 .as_ref()
-                .is_some_and(|attendance| intent::lookup(text, Some(attendance), today).is_some())
+                .is_none_or(|attendance| intent::lookup(text, Some(attendance), today).is_none())
     }
 }
 

@@ -1,1 +1,1 @@
-Read ../AGENTS.md (repository root AGENTS.md) for the canonical agent workflow. Follow its Terra implementation routing, validation and Git rules; CONTRIBUTING.md holds commit and PR conventions.
+Read [AGENTS.md](../AGENTS.md) for the canonical agent workflow, routing, validation, and delivery rules. Read [CODING_STANDARDS.md](../CODING_STANDARDS.md) during code review; [CONTRIBUTING.md](../CONTRIBUTING.md) holds commit and PR conventions.

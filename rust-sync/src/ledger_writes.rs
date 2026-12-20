@@ -221,7 +221,7 @@ pub(crate) async fn sync_version(tx: &Transaction<'_>, p: &Value) -> Result<Valu
         .iter()
         .map(crate::ledger::decode_event)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| Error::Other(e.into()))?;
+        .map_err(Error::Other)?;
     Ok(version(&events, p))
 }
 pub(crate) async fn insert(

@@ -1134,7 +1134,7 @@ async fn course_rename_requires_current_record_and_single_confirmation() -> Resu
         "credentials:7",
         &json!({
             "access_token": "synthetic-access", "refresh_token": "synthetic-refresh",
-            "client": "synthetic-client", "expires": now()? + 3600_000,
+            "client": "synthetic-client", "expires": now()? + 3_600_000,
         }),
         0,
     )?;

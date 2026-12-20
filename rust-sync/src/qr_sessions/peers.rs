@@ -185,9 +185,9 @@ async fn browser_authorization(
         )
     });
     if let Some(directory) = &directory
-        && !member
+        && member
             .as_ref()
-            .is_some_and(|member| directory.members.binary_search(member).is_ok())
+            .is_none_or(|member| directory.members.binary_search(member).is_err())
     {
         return Err(StatusCode::GONE);
     }

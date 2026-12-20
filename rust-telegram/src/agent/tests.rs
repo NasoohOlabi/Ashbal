@@ -94,13 +94,17 @@ fn selected(name: &str, args: Value) -> Json<Value> {
         "fixture-call-{}",
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     );
-    Json(json!({"status":"completed", "output":[{"type":"function_call", "call_id":call_id,
-        "name":name, "arguments":args.to_string()}]}))
+    Json(
+        json!({"status":"completed", "output":[{"type":"function_call", "call_id":call_id,
+        "name":name, "arguments":args.to_string()}]}),
+    )
 }
 
 fn reply_text(text: &str) -> Json<Value> {
-    Json(json!({"status":"completed", "output":[{"type":"message","role":"assistant","status":"completed",
-        "content":[{"type":"output_text","text":text}]}]}))
+    Json(
+        json!({"status":"completed", "output":[{"type":"message","role":"assistant","status":"completed",
+        "content":[{"type":"output_text","text":text}]}]}),
+    )
 }
 
 async fn fake_model(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Value>) -> Response {
@@ -143,7 +147,10 @@ async fn fake_model(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Va
             let courses: Value = serde_json::from_str(courses_json).unwrap();
             let list = courses.as_array().unwrap();
             if list.len() > 1 && !user_text.contains("Demo Recitation") {
-                return reply_text("Which course should I export: Demo Recitation or Demo Other Course?").into_response();
+                return reply_text(
+                    "Which course should I export: Demo Recitation or Demo Other Course?",
+                )
+                .into_response();
             }
             return selected(
                 "export_course_report",
@@ -177,7 +184,8 @@ async fn fake_model(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Va
     }
 
     // Attendance read / follow-up flow.
-    let target_date = if user_text.contains("٢٠٢٦-١١-٢٤") || user_text.contains("2026-11-24") {
+    let target_date = if user_text.contains("٢٠٢٦-١١-٢٤") || user_text.contains("2026-11-24")
+    {
         "2026-11-24"
     } else {
         DATE

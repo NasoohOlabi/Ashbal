@@ -857,8 +857,8 @@ async fn authorized(
             let counters: std::collections::BTreeMap<String, u16> =
                 serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
             let fields = [
-                "student", "teacher", "from", "to", "save", "other", "repeats", "deletes", "errors",
-                "seconds", "selected", "saved",
+                "student", "teacher", "from", "to", "save", "other", "repeats", "deletes",
+                "errors", "seconds", "selected", "saved",
             ];
             if counters.len() != fields.len()
                 || fields.iter().any(|key| !counters.contains_key(*key))
@@ -924,7 +924,7 @@ async fn authorized(
                 student_search::read(&tx, &grant).await?
             } else {
                 let bytes = bounded_body(body, 16_384).await?;
-                student_search::write(&tx, &grant, &subject, &bytes).await?
+                student_search::write(&tx, &grant, subject, &bytes).await?
             }
         }
         Route::RosterPhotos if grant.all_students() && grant.can_read() => {
@@ -1095,7 +1095,7 @@ async fn authorized(
                 admin_accounts::apply(
                     &tx,
                     path,
-                    &subject,
+                    subject,
                     input,
                     admin_accounts::InvitationDelivery::Browser(&state.secret),
                 )
@@ -1130,12 +1130,12 @@ async fn authorized(
                     | "/api/admin/enrollments/decision"
                     | "/api/admin/courses/status"
             ) {
-                catalog_legacy::apply(&tx, path, &subject, input).await?
+                catalog_legacy::apply(&tx, path, subject, input).await?
             } else if path == "/api/admin/enrollments/grades" {
-                if let Some(response) = grade_sync::apply(&tx, &subject, &grant, &input).await? {
+                if let Some(response) = grade_sync::apply(&tx, subject, &grant, &input).await? {
                     response
                 } else {
-                    catalog::apply(&tx, path, &subject, input).await?
+                    catalog::apply(&tx, path, subject, input).await?
                 }
             } else if base.is_some()
                 && matches!(
@@ -1148,13 +1148,13 @@ async fn authorized(
                     .or_else(|| input["ids"][0].as_str())
                     .ok_or(Error::Invalid)?
                     .to_owned();
-                let mut result = catalog::apply(&tx, path, &subject, input).await?;
+                let mut result = catalog::apply(&tx, path, subject, input).await?;
                 // Bulk assignments update every requested row in the same transaction.
                 let saved = tx.query_one("SELECT COALESCE(edit_xid,0)::text FROM course_enrollments WHERE id=$1::text::uuid", &[&id]).await?;
                 result["revision"] = json!(saved.get::<_, String>(0));
                 result
             } else {
-                catalog::apply(&tx, path, &subject, input).await?
+                catalog::apply(&tx, path, subject, input).await?
             }
         }
         Route::Write
@@ -1175,31 +1175,31 @@ async fn authorized(
                     memorization::group_write(&tx, path, &input).await?
                 }
                 "/api/points/manual" | "/api/points/cst" if grant.can_read() => {
-                    memorization::points_write(&tx, path, &subject, &grant, &input).await?
+                    memorization::points_write(&tx, path, subject, &grant, &input).await?
                 }
                 "/api/memorization/record" | "/api/memorization/correct" if grant.can_read() => {
-                    memorization::write(&tx, path, &subject, &grant, &input).await?
+                    memorization::write(&tx, path, subject, &grant, &input).await?
                 }
                 "/api/events/correct" => ledger_writes::correct(&tx, &grant, input).await?,
                 "/api/student/update" => {
-                    student_writes::apply(&tx, path, &subject, &grant, input).await?
+                    student_writes::apply(&tx, path, subject, &grant, input).await?
                 }
                 "/api/student/sync" => {
                     let result = match input["operation"]["kind"].as_str() {
                         Some("note") => {
-                            student_writes::sync_note(&tx, &subject, &grant, &input).await?
+                            student_writes::sync_note(&tx, subject, &grant, &input).await?
                         }
                         Some("contact") => {
-                            student_writes::sync_contact(&tx, &subject, &grant, &input).await?
+                            student_writes::sync_contact(&tx, subject, &grant, &input).await?
                         }
                         Some("profile-v1") => {
-                            student_writes::sync_profile(&tx, &subject, &grant, &input).await?
+                            student_writes::sync_profile(&tx, subject, &grant, &input).await?
                         }
                         _ => return Err(Error::Invalid),
                     };
                     result.ok_or(Error::Invalid)?
                 }
-                _ => ledger_writes::apply(&tx, path, &subject, &grant, input).await?,
+                _ => ledger_writes::apply(&tx, path, subject, &grant, input).await?,
             }
         }
         _ => return Err(Error::Forbidden),

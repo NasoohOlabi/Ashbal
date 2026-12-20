@@ -463,7 +463,9 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        resolve_name(&app, Some("invalid"), course, &student_name).await.0,
+        resolve_name(&app, Some("invalid"), course, &student_name)
+            .await
+            .0,
         StatusCode::UNAUTHORIZED
     );
     for grant in [&read, &identity, &previous, &profiles, &fingerprints] {
@@ -475,7 +477,13 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
         );
     }
     assert_eq!(
-        resolve_name(&app, Some(token), course, &format!("\tSynthetic  {student}\n")).await,
+        resolve_name(
+            &app,
+            Some(token),
+            course,
+            &format!("\tSynthetic  {student}\n")
+        )
+        .await,
         (StatusCode::OK, json!({"studentId":student}))
     );
     assert_eq!(
@@ -491,7 +499,9 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
         missing
     );
     assert_eq!(
-        resolve_name(&app, Some(token), course, &"x ".repeat(1024)).await.0,
+        resolve_name(&app, Some(token), course, &"x ".repeat(1024))
+            .await
+            .0,
         StatusCode::PAYLOAD_TOO_LARGE
     );
     db.execute(
@@ -510,12 +520,17 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     )
     .await
     .unwrap();
-    assert!(!db.query_one(
-        "SELECT EXISTS(SELECT 1 FROM course_enrollments WHERE course_id=$1::text::uuid)
+    assert!(
+        !db.query_one(
+            "SELECT EXISTS(SELECT 1 FROM course_enrollments WHERE course_id=$1::text::uuid)
              OR EXISTS(SELECT 1 FROM events WHERE student_id=$2::text::uuid)
              OR EXISTS(SELECT 1 FROM desktop_checkin_receipts WHERE auth_user_id=$3::text::uuid)",
-        &[course, student, user],
-    ).await.unwrap().get::<_, bool>(0));
+            &[course, student, user],
+        )
+        .await
+        .unwrap()
+        .get::<_, bool>(0)
+    );
     let profile_token = profiles["access_token"].as_str();
     let course_token = read["access_token"].as_str();
     let empty = (StatusCode::OK, json!({"days":[]}));
@@ -818,7 +833,9 @@ async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
     .await
     .unwrap();
     assert_eq!(
-        resolve_name(&app, Some(token), course, &student_name).await.0,
+        resolve_name(&app, Some(token), course, &student_name)
+            .await
+            .0,
         StatusCode::FORBIDDEN
     );
     assert_eq!(submit(first.clone()).await.0, StatusCode::FORBIDDEN);

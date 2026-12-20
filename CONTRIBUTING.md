@@ -1,15 +1,15 @@
 # Contributing
 
-Start with [AGENTS.md](AGENTS.md) and the [task list](docs/implementation-plan.md). Use PowerShell and Bun 1.4.5 for dependencies and tooling commands. Keep Node.js 24 available for development tools. CI installs from `bun.lock`.
+Start with [AGENTS.md](AGENTS.md) and [CODING_STANDARDS.md](CODING_STANDARDS.md). Use PowerShell and Bun 1.4.5 for dependencies and tooling commands. Keep Node.js 24 available for development tools. CI installs from `bun.lock`.
 
 ```powershell
 bun install --frozen-lockfile
 bun run setup:security
 bun x --no-install playwright install chromium
-bun run verify:release
+bun run verify
 ```
 
-`bun install` enables Husky hooks. The secret scanner bootstrap downloads pinned Gitleaks 8.30.1 and checks its release SHA-256. Pre-commit formats staged files, scans staged changes, typechecks, tests and lints. Pre-push verifies the build and scans all local Git history. Missing scanners fail closed. CI also runs Ruff formatting, Python lint, the workbook preparation tests and all database integration suites on disposable PostgreSQL databases. The lint gate covers repository JavaScript and TypeScript and fails on warnings and obsolete suppressions. CI independently repeats checks; local hooks are convenience gates, not a security boundary. Keep the `source-map-js` override until its parents resolve a patched version without it.
+`bun install` enables Husky hooks. The secret scanner bootstrap downloads pinned Gitleaks 8.30.1, verifies its release SHA-256, and caches it in `%LOCALAPPDATA%/ashbal-tools/gitleaks/8.30.1/` (or `$XDG_CACHE_HOME`) so fresh worktrees reuse it without re-downloading. Pre-commit formats staged files (`prettier` and `rustfmt`), scans staged changes, typechecks, tests and lints. Pre-push verifies the build and scans all local Git history. Missing scanners fail closed. CI also runs Ruff formatting, Python lint, workbook preparation tests, Rust `rustfmt` and `clippy -- -D warnings`, and all database integration suites on disposable PostgreSQL databases. The lint gate covers repository JavaScript and TypeScript (including `jsx-a11y`) and fails on warnings and obsolete suppressions. CI independently repeats checks; local hooks are convenience gates, not a security boundary. Keep the `source-map-js` override until its parents resolve a patched version without it.
 
 GitHub Actions runs the core checks, the production web image, native web and ledger checks, and three Playwright shards in parallel on standard Linux runners. `Verify` requires all six jobs to pass on PRs and on `main`. Each shard uploads its own HTML report and keeps failure traces. Run `bun run verify:ui --shard=1/3` to reproduce an individual shard locally, or omit `--shard` for the full browser suite.
 
@@ -25,16 +25,18 @@ Core checks build the Telegram image and run its Rust tests when the worker, sha
 
 The web Dockerfile builds locked third-party Cargo dependencies in a layer keyed by the manifests and lockfile. It removes the temporary local crate outputs before compiling the application sources. Source-only edits can reuse the dependency layer on Railway and local Docker builds.
 
-## Atomic Git work
+CI checks all three Rust lockfiles with `cargo audit`. The shared crate uses the web lockfile. To reproduce a finding, run `cargo audit --file rust-sync/Cargo.lock` with the affected lockfile path. Advisory warnings remain visible and vulnerabilities fail the job.
 
 The release audit is `bun run security:audit`. See [Security](SECURITY.md) for the pinned picomatch backport and its checked, advisory-specific exception.
 
-1. Inspect `git status --short` and the existing diff. Identify unrelated/user work and preserve it. Obtain permission before making a worktree.
+## Atomic Git work
+
+1. Inspect `git status --short` and the existing diff. Preserve unrelated work. Prefer harness-managed worktrees for parallel threads. Ask before running `git worktree add` inside an active user checkout.
 2. Create a descriptive `feat/`, `fix/`, `docs/` or `chore/` branch from the intended base. Give each worker disjoint file ownership. The orchestrator is the sole committer in a shared checkout.
 3. Make one coherent user outcome or setup change. Keep behavior documentation and meaningful tests with the implementation. Add dated Asia/Damascus notes to `docs/work-log.md` with request, changes, verification and limitations; label recovered work and unknown provenance.
-4. Run `bun run verify`; use the verification skill for affected UI paths. Run `bun run verify:release` for promotion. Stage named paths or hunks, inspect `git diff --cached`, then `git diff --cached --check`. Never stage everything indiscriminately.
+4. Run `bun run verify`; use the verification skill for affected UI paths, and run local Rust/Postgres suites when touching `rust-*`, `neon/`, `railway/`, or `server/`. Reserve `bun run verify:release` for release promotion rather than repeating it on every routine PR. Stage named paths or hunks, inspect `git diff --cached`, then `git diff --cached --check`. Never stage everything indiscriminately.
 5. Commit with a short imperative subject and a body explaining what changed, why and actual checks. Split unrelated units. Interrupted work gets a clearly labeled WIP commit naming remaining work and failed checks.
-6. Complete the development delivery sequence authorized in `AGENTS.md`: push completed work, merge its PR into `main` after required checks pass, then verify the exact-main Railway deployment and affected behavior. Verify the resulting commits and final status; report hashes, deployment proof, uncommitted paths and their ownership. Preserve history; amend/rebase/force-push only when authorized. If blocked, name the exact failed command and affected paths.
+6. Complete the development delivery sequence authorized in `AGENTS.md`: push completed work, merge its PR into `main` after required checks pass, then run `bun run verify:live -- --sha <main-sha>` to verify the exact-main Railway deployment and health alongside affected behavior. Verify the resulting commits and final status; report hashes, deployment proof, uncommitted paths and their ownership. Preserve history; amend/rebase/force-push only when authorized. If blocked, name the exact failed command and affected paths.
 
 ## Pull requests
 

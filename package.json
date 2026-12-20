@@ -31,6 +31,8 @@
     "db:seed": "bun scripts/seed-workbooks.ts",
     "neon:admin": "tsx scripts/neon-admin.ts",
     "verify:neon:live": "tsx scripts/verify-neon-live.ts",
+    "verify:live": "tsx scripts/verify-live.ts",
+    "assistant:telemetry": "node scripts/assistant-quality.mjs --check-live",
     "prepare": "husky"
   },
   "dependencies": {
