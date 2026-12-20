@@ -248,7 +248,7 @@ for (const language of ['en', 'ar']) {
         { length: 480 },
         (_, index) => 'Learner' + String(index).padStart(3, '0'),
       )
-      const { students } = await mockSyntheticNotebook(page, { names })
+      const { students } = await mockSyntheticNotebook(page, { names, sessionDate: '2026-03-09' })
       await page.route('**/api/admin', (route) =>
         route.fulfill({
           json: {
@@ -287,6 +287,24 @@ for (const language of ['en', 'ar']) {
       expect(xml).toContain(names[0])
       expect(xml).toContain(names.at(-1))
       await expect(page.getByRole('dialog')).toBeHidden()
+
+      // Opening the roster needs only its catalog. An attendance request
+      // must still find the full saved notebook without a connection.
+      await exportButton.click()
+      const dialog = page.getByRole('dialog')
+      await dialog
+        .getByRole('combobox', { name: ar ? 'التقرير' : 'Report', exact: true })
+        .selectOption('attendance')
+      const pending = page.waitForEvent('download')
+      await dialog.getByRole('button', { name: ar ? 'تنزيل Excel' : 'Download Excel' }).click()
+      const attendance = await pending
+      const record = Object.values(unzipSync(await readFile(await attendance.path())))
+        .map((part) => strFromU8(part))
+        .join('\n')
+      expect(record).toContain('2026-03-09')
+      expect(record).toContain(ar ? 'حاضر' : 'Present')
+      expect(record).toContain(names[0])
+      await expect(dialog).toBeHidden()
 
       // The list grows by keyboard as well as by scrolling. Nothing offscreen
       // is excluded from a search or a filtered bulk selection.

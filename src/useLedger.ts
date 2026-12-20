@@ -265,7 +265,7 @@ export function useLedger(
         snapshotKey(neonUserId) === key &&
         (grant !== null || JSON.stringify(offlineAccess()) === JSON.stringify(lease))
       const [views, attendance, students] = await Promise.all([
-        grant
+        grant && enabled
           ? getSavedViews(
               neonUserId,
               key,
@@ -279,11 +279,13 @@ export function useLedger(
       if (!isCurrent()) return false
       setOfflinePendingCount(attendance.length + students.length)
       setOfflineNeedsReview([...attendance, ...students].some(({ outcome }) => outcome !== null))
-      if (view.key !== requestedFocus.current.key) return false
+      // A settings form or inbox needs the queue count, but not a copy of
+      // the entire notebook. A pending notebook write starts the replica.
+      if (!enabled || view.key !== requestedFocus.current.key) return false
       const saved = views?.view
       // A cold open of a saved session should not deserialize the entire
       // register and event log before the first attendance button works.
-      let cached = hasAccess && !saved ? await getStoredNotebook(key) : null
+      let cached = hasAccess && !saved ? await getStoredNotebook(key, views?.largeNotebook) : null
       if (
         !cached &&
         !saved &&
@@ -339,7 +341,7 @@ export function useLedger(
       }
       return Boolean(saved || cached || current)
     },
-    [neonUserId, neon.teacher, applySnapshot],
+    [enabled, neonUserId, neon.teacher, applySnapshot],
   )
 
   // A failed probe often arrives while IndexedDB is still deserializing the
@@ -691,7 +693,9 @@ export function useLedger(
     refreshRef.current = requestRefresh
   })
   const refresh = useCallback((retryBlocked = false) => refreshRef.current(retryBlocked), [])
-  const previousFocus = useRef(focusKey)
+  // An unfocused notebook still needs its first restore when enabled.
+  const activeFocus = enabled ? focusKey : false
+  const previousFocus = useRef(activeFocus)
   const restoreFocus = useEffectEvent(() => {
     const key = requestedFocus.current.key
     if (focused && focused.key === key && lastAppliedPendingEpoch.current === pendingEpoch.current)
@@ -704,8 +708,8 @@ export function useLedger(
     })
   })
   useEffect(() => {
-    if (previousFocus.current === focusKey) return
-    previousFocus.current = focusKey
+    if (previousFocus.current === activeFocus) return
+    previousFocus.current = activeFocus
     if (!enabled || (confirmed.current && !confirmed.current.focus)) return
     restoreFocus()
     // Going back during a read can reuse a fully applied view.
@@ -716,7 +720,7 @@ export function useLedger(
     )
       return
     void refresh()
-  }, [enabled, focusKey, refresh])
+  }, [activeFocus, enabled, focusKey, refresh])
   useEffect(() => {
     const visibility = () => {
       if (document.visibilityState !== 'visible') stopCompleteRead()
@@ -747,6 +751,7 @@ export function useLedger(
   const onQueueChange = useEffectEvent(() => {
     const key = requestedFocus.current.key
     const result = restoreLocal('queue')
+    if (!enabled) return
     const epoch = pendingEpoch.current
     void result.then((prepared) => {
       if (

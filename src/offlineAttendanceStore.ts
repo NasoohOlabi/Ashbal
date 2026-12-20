@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { eventBatchSize, openDatabase, readSnapshot, transaction } from './offlineDatabase'
 import { attendanceScopeKey, makeEvent, projectEvents, statusSchema } from '../shared/ledger'
 import { neonSnapshotSchema, type NeonSnapshot } from '../shared/neon'
 import {
@@ -64,47 +65,6 @@ const pendingSchema = offlineAttendanceRecordSchema.extend({
   outcome: offlineAttendanceOutcomeSchema.nullable(),
 })
 export type PendingAttendance = z.infer<typeof pendingSchema>
-
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('halaqa-offline-attendance', 2)
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains('rosters'))
-        request.result.createObjectStore('rosters')
-      if (!request.result.objectStoreNames.contains('pending'))
-        request.result.createObjectStore('pending')
-      if (!request.result.objectStoreNames.contains('snapshots'))
-        request.result.createObjectStore('snapshots')
-      if (!request.result.objectStoreNames.contains('studentPending'))
-        request.result.createObjectStore('studentPending')
-    }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-    request.onblocked = () => reject(new Error('Offline storage is blocked by another tab.'))
-  })
-}
-
-async function transaction<T>(
-  store: 'rosters' | 'pending' | 'snapshots' | 'studentPending',
-  mode: IDBTransactionMode,
-  run: (object: IDBObjectStore, done: (value: T) => void) => void,
-): Promise<T> {
-  const db = await openDatabase()
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(store, mode)
-      let result: T
-      run(tx.objectStore(store), (value) => {
-        result = value
-      })
-      tx.oncomplete = () => resolve(result)
-      tx.onerror = () => reject(tx.error)
-      tx.onabort = () => reject(tx.error ?? new Error('Offline storage transaction aborted.'))
-    })
-  } finally {
-    db.close()
-  }
-}
 
 function queueKey(userId: string) {
   return userId
@@ -493,13 +453,6 @@ const offlineSnapshotSchema = z.object({
 })
 export type OfflineSnapshot = z.infer<typeof offlineSnapshotSchema>
 
-function readSnapshot(key: string) {
-  return transaction<unknown>('snapshots', 'readonly', (store, done) => {
-    const request = store.get(key)
-    request.onsuccess = () => done(request.result)
-  })
-}
-
 export async function getOfflineSnapshot(userId: string, key = snapshotKey(userId)) {
   return offlineSnapshotSchema.safeParse(await readSnapshot(key)).data ?? null
 }
@@ -514,7 +467,6 @@ export type StoredNotebook = { notebook: NeonSnapshot } | OfflineSnapshot
 // A large notebook can contain over 100,000 events. Let input and navigation
 // run between batches, even when timers are suspended. Only publish a complete,
 // valid notebook in stored order, after the IndexedDB transaction has closed.
-const eventBatchSize = 2048
 function yieldToBrowser() {
   return new Promise<void>((resume) => {
     const channel = new MessageChannel()
@@ -541,7 +493,56 @@ export async function parseStoredNotebook(raw: unknown): Promise<StoredNotebook 
   return { notebook: { ...header, events: validated } }
 }
 
-export async function getStoredNotebook(key: string) {
+const workerMessage = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('batch'),
+    events: neonSnapshotSchema.shape.events.max(eventBatchSize),
+  }),
+  z.object({
+    kind: z.literal('complete'),
+    total: z.number().int().nonnegative(),
+    header: neonSnapshotSchema.omit({ events: true }),
+  }),
+  z.object({ kind: z.literal('unavailable') }),
+])
+
+async function readLargeNotebook(key: string) {
+  const worker = new Worker(new URL('./notebookSnapshot.worker.ts', import.meta.url), {
+    type: 'module',
+  })
+  try {
+    return await new Promise<StoredNotebook>((resolve, reject) => {
+      const events: NeonSnapshot['events'] = []
+      const unavailable = () => reject(new Error('Could not read the saved notebook.'))
+      worker.onerror = (error) => {
+        error.preventDefault()
+        unavailable()
+      }
+      worker.onmessageerror = unavailable
+      worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+        const part = workerMessage.safeParse(data)
+        if (!part.success || part.data.kind === 'unavailable') return unavailable()
+        if (part.data.kind === 'batch') events.push(...part.data.events)
+        else if (part.data.total === events.length)
+          resolve({ notebook: { ...part.data.header, events } })
+        else unavailable()
+      }
+      worker.postMessage(key)
+    })
+  } finally {
+    worker.terminate()
+  }
+}
+
+export async function getStoredNotebook(key: string, large = false) {
+  if (large && typeof Worker !== 'undefined') {
+    try {
+      return await readLargeNotebook(key)
+    } catch {
+      // Older installations, restricted workers and legacy snapshots can
+      // still use the original reader. Never expose a partial batch.
+    }
+  }
   return parseStoredNotebook(await readSnapshot(key))
 }
 
@@ -593,8 +594,16 @@ export async function cacheOfflineRoster(
       const tx = db.transaction(['snapshots', 'rosters'], 'readwrite')
       const snapshots = tx.objectStore('snapshots')
       snapshots.put(snapshot, key)
-      // Remove this grant's index and every page with the same key prefix.
+      // Replace the superseded pages with a small catalog in the same commit.
+      // Editors can now restore memberships without cloning every event.
       snapshots.delete(IDBKeyRange.bound(viewsKey(key), [...viewsKey(key), []]))
+      snapshots.put(
+        {
+          ...rememberView(null, { kind: 'catalog' }, input),
+          largeNotebook: input.events.length > 8000,
+        },
+        viewsKey(key),
+      )
       if (key !== userId) snapshots.delete(userId)
       const cursorRequest = tx.objectStore('rosters').openCursor()
       cursorRequest.onsuccess = () => {

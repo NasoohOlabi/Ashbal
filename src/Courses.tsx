@@ -46,9 +46,14 @@ import { CourseExportDialog } from './CourseExportDialog'
 import { projectEvents, type Attendance } from '../shared/ledger'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import { catalogEdit, CatalogRevisions } from './accountRequest'
-import { getNotebookView, request } from './neon'
+import { getNotebookView, request, type NotebookView } from './neon'
 import { useStaffReplica } from './staffReplicaContext'
-import { getSavedViews, listPendingAttendance, snapshotKey } from './offlineAttendanceStore'
+import {
+  getSavedViews,
+  getStoredNotebook,
+  listPendingAttendance,
+  snapshotKey,
+} from './offlineAttendanceStore'
 import { summaryAttendance } from './notebookSummary'
 import { projectWorkspaceEvents } from './workspaceProjection'
 import { useLanguage } from './useLanguage'
@@ -850,7 +855,13 @@ export function Courses({
         records = projectEvents(ledger.events).attendance
       } else {
         const saved = await getSavedViews(userId, key, scope).catch(() => null)
-        const snapshot = saved?.view ?? (await getNotebookView(userId, scope))
+        // A catalog-only restart still has the full notebook on disk.
+        // Load it only when the user requests the attendance sheet.
+        const snapshot: NotebookView =
+          saved?.view ??
+          (saved &&
+            (await getStoredNotebook(key, saved.largeNotebook).catch(() => null))?.notebook) ??
+          (await getNotebookView(userId, scope))
         const pending = await listPendingAttendance(userId)
         const events = projectWorkspaceEvents(
           snapshot.events,

@@ -58,7 +58,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 [Outcomes and verification](journeys/notebook-and-courses.md)
 
 - **J21** Settings → Students or Teachers → Edit → Account access
-- **J22** Settings → Teachers and Students register
+- **J22** Settings → Teachers and Students register, including offline editing
 - **J23** Settings → Courses, app course switcher
 - **J24** Course → Membership or Add student
 - **J25** Course → Groups and Materials

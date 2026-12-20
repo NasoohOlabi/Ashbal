@@ -746,7 +746,23 @@ export const scenarios = [
           // A failed navigation can replace its document after Playwright reports the error.
           const visit = await page.context().newPage()
           try {
-            await verify(open(visit, '/')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
+            const engine = visit.context().browser().browserType().name()
+            if (engine === 'chromium') {
+              await verify(open(visit, '/')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
+              return
+            }
+            // Firefox can reuse the previous document even with no-cache.
+            // A pass-through route disables its HTTP cache for this visit.
+            if (engine === 'firefox') await visit.route('**/*', (route) => route.continue())
+            const offline =
+              engine === 'firefox' ? /NS_ERROR_OFFLINE/ : /WebKit encountered an internal error/
+            let failure
+            visit.on('requestfailed', (request) => {
+              if (request.isNavigationRequest()) failure = request.failure()?.errorText
+            })
+            await verify(open(visit, '/')).rejects.toThrow(offline)
+            verify(failure).toMatch(offline)
+            verify(visit.url()).toBe('about:blank')
           } finally {
             await visit.close()
           }

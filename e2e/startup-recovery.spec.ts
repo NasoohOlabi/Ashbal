@@ -11,7 +11,90 @@ import {
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { attendanceToday } from '../src/queryState'
 
+async function countFullReads(page: Page) {
+  // A full snapshot has a string key. The catalog and focused pages have
+  // array keys. Count main-thread reads instead of racing a wall-clock limit.
+  await page.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get
+    IDBObjectStore.prototype.get = function (key) {
+      if (this.name === 'snapshots' && typeof key === 'string') performance.mark('full-log')
+      return get.call(this, key)
+    }
+  })
+  return () => page.evaluate(() => performance.getEntriesByName('full-log').length)
+}
+
 test.describe('Local notebook recovery', { tag: '@offline' }, () => {
+  test('teacher and student forms reopen offline without reading the full event log', async ({
+    page,
+  }) => {
+    const { students } = await mockSyntheticNotebook(page)
+    const student = {
+      ...students[0],
+      firstName: 'Nina',
+      lastName: 'Student',
+      name: 'Nina Student',
+      teacherId: null,
+    }
+    await page.route('**/api/admin', (route) =>
+      route.fulfill({ json: { accounts: [], teachers: [], students: [student] } }),
+    )
+    const edit = '/?page=app&view=edit-student&course=all&student=' + student.studentId
+    const teachers = '/?page=app&view=settings&settingsSection=teachers'
+    const course = page.getByRole('link', { name: 'Synthetic course', exact: true })
+    const add = page.getByRole('button', { name: 'Add teacher', exact: true })
+    await page.goto(edit)
+    await expect(course).toBeVisible()
+    await page.goto(teachers)
+    await expect(add).toBeEnabled()
+    await disconnect(page)
+    const reads = await countFullReads(page)
+    await page.reload()
+    await add.click()
+    await page.getByLabel('Name', { exact: true }).fill('Local teacher')
+    expect.soft(await reads()).toBe(0)
+    await page.goto(edit)
+    await expect(course).toBeVisible()
+    await page.getByLabel('First name', { exact: true }).fill('Local')
+    await expect(page.getByRole('button', { name: 'Save student' })).toBeEnabled()
+    expect(await reads()).toBe(0)
+  })
+
+  test('a large notebook restores offline in a worker and on browsers without workers', async ({
+    page,
+  }) => {
+    const { events, teacher, enrollments } = await mockSyntheticNotebook(page, { role: 'teacher' })
+    for (let i = 0; i < 8100; i++) events.push({ ...events[0], id: crypto.randomUUID() })
+    events.push(
+      makeEvent(teacher.name, {
+        kind: 'attendance',
+        studentId: enrollments[1].studentId,
+        enrollmentId: enrollments[1].id,
+        date: attendanceToday(),
+        status: 'excused',
+      }),
+    )
+    const finalMark = page
+      .getByRole('row')
+      .filter({ has: page.getByRole('button', { name: 'Omar', exact: true }) })
+      .getByText('excused', { exact: true })
+    await page.goto(attendanceUrl)
+    await expect(finalMark).toBeVisible()
+    await disconnect(page)
+    const reads = await countFullReads(page)
+    const workers: string[] = []
+    page.on('worker', (worker) => workers.push(worker.url()))
+    await page.reload()
+    await expect(finalMark).toBeVisible()
+    expect(workers.some((url) => url.includes('notebookSnapshot.worker'))).toBe(true)
+    expect(await reads()).toBe(0)
+
+    await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }))
+    await page.reload()
+    await expect(finalMark).toBeVisible()
+    expect(await reads()).toBe(1)
+  })
+
   test('an interrupted pairing download keeps the station link private', async ({ page }) => {
     const setup = '123456789A'
     await page.route('**/assets/QrScanner-*.js', (route) => route.abort('failed'))
@@ -522,7 +605,8 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     await expect(present).toBeEnabled()
     await page.unroute('**/api/notebook*')
     await reconnect(page)
-    await expect.poll(savedPages).toBe(0)
+    // A full commit replaces every focused page with just the shared catalog.
+    await expect.poll(savedPages).toBe(1)
     await disconnect(page)
     await page.goto(day(1))
     await expect(present).toBeEnabled()

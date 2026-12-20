@@ -129,6 +129,8 @@ When a loaded machine misses a timing budget, rerun the affected IDs with a sing
 
 CI requires all 147 phone Chromium checks to pass. The [baseline](offline-baseline.json) is empty after resolving all 57 gaps recorded on `0f9167a`. The GitHub Actions summary shows the actual pass count and names any failing step. Any failure or incomplete shard fails verification. Keep the baseline empty and fix regressions in the app.
 
+The public homepage is a connection boundary. Its cold check requires a fresh navigation to fail. For that visit only, Firefox uses a pass-through route to bypass its ordinary HTTP cache. Firefox and WebKit must report a failed navigation and keep the new tab blank. Chromium still checks for its specific offline error. These browser checks leave the scenario IDs, fixture, budgets and Chromium gate unchanged.
+
 For focused runs use `ASHBAL_PERF_OFFLINE_FILTER` and set `ASHBAL_PERF_BROWSER` to `chromium`, `firefox` or `webkit` after installing the engine with Playwright. Firefox uses the phone viewport and touch settings without mobile layout emulation. All three use the loopback HTTP proxy, which drops disconnected responses and holds stalled API requests. Gate mode rejects filters and other browser or device profiles.
 
 Run `bun run verify:offline` for the browser regression gate covering supported local behavior and connection requirements. The [coverage audit](../../docs/sync-verification.md) maps regular browser cases to these checks and the corresponding production benchmark scenarios.
