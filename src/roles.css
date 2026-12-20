@@ -549,7 +549,7 @@
     text-align: start;
     overflow-wrap: anywhere;
   }
-  .roster-table.mobile-record-table td:last-child,
+  .attendance-table.mobile-record-table td.attendance-actions,
   .mobile-record-table th[scope='row'] {
     grid-column: 1 / -1;
   }

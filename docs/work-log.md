@@ -48,6 +48,8 @@ Firefox exposed occasional delays reopening the student portal, searching the re
 
 Course summaries keep their counts and charts through connection status updates. The chart measures its plot before mounting the date bars. A 120-day fixture exposed clipped dates and a download action below the preview on all six language and screen combinations. The download now appears above the image, and a blocked share sheet leaves it available. The tests select a middle date by keyboard, reopen it offline and verify the PNG. The student test filters 240 saved days down to the oldest, reloads and restores the list.
 
+Hosted browser tests caught the compact roster spreading its course field over the next row. The roster now keeps the cells matching its column headers and mounts only the controls used at that width. The attendance action cell alone spans a row. A separate hosted run passed 146 of 147 checks, including all 57 original failures. The remaining case stopped in online setup when the language selector intercepted the first Sign in click. In 96 fresh Chromium phone sessions the click reached the form every time. New English and Arabic tests also tap the button immediately, correct a rejected password, disconnect and check that another tap preserves the fields without submitting. The targeted checks passed on desktop, phone and Android landscape.
+
 ## 2026-12-20 Asia/Damascus - Sharpen homepage lanterns
 
 - Increased frame and flame contrast on the Dawn honor roll and rendered GIFs from the shared SVG at 1170px wide. Tall posters retain 780px when the larger canvas would exceed six megapixels to limit memory use.

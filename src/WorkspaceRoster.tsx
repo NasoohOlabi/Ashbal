@@ -539,19 +539,16 @@ export function RosterView({
                         )
                       })()}
                     </td>
-                    {showStatus && !compact && (
+                    {showStatus && (
                       <td
                         className="roster-student-status"
                         data-label={ar ? 'الحالة' : courseSelected ? 'Active' : 'Status'}
                       >
-                        <RosterStudentStatus active={student.active} ar={ar} />
+                        {!compact && <RosterStudentStatus active={student.active} ar={ar} />}
                       </td>
                     )}
-                    {!compact && (
-                      <td
-                        className="roster-desktop-action"
-                        data-label={ar ? 'الإجراءات' : 'Actions'}
-                      >
+                    <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
+                      {!compact && (
                         <button
                           type="button"
                           className="icon-button"
@@ -566,8 +563,8 @@ export function RosterView({
                             focusable="false"
                           />
                         </button>
-                      </td>
-                    )}
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

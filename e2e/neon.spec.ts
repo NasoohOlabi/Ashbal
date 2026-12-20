@@ -132,6 +132,53 @@ test('Arabic authentication keeps mobile input semantics and localized feedback'
 
 for (const language of ['en', 'ar'] as const) {
   test(
+    `the sign-in button accepts the first tap and keeps the form offline in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page, context, hasTouch }) => {
+      const ar = language === 'ar'
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      let submissions = 0
+      await page.route('**/api/device-accounts', (route) =>
+        route.fulfill({ json: { accounts: [] } }),
+      )
+      await page.route('**/api/auth/get-session*', (route) => route.fulfill({ json: null }))
+      await page.route('**/api/auth/sign-in/phone', (route) => {
+        submissions++
+        return route.fulfill({ status: 401, json: {} })
+      })
+      await page.goto('/?page=app', { waitUntil: 'domcontentloaded' })
+      const phone = page.getByLabel(ar ? 'رقم الهاتف' : 'Phone number', { exact: true })
+      const password = page.getByLabel(ar ? 'كلمة المرور' : 'Password', { exact: true })
+      const submit = page.getByRole('button', {
+        name: ar ? 'تسجيل الدخول' : 'Sign in',
+        exact: true,
+      })
+      const press = () => (hasTouch ? submit.tap() : submit.click())
+      await phone.fill('+12025551002')
+      await password.fill('synthetic-password')
+      await press()
+      await expect(page.getByRole('alert')).toContainText(
+        ar ? 'رقم الهاتف أو كلمة المرور غير صحيحة' : 'Invalid phone number or password',
+      )
+      expect(submissions).toBe(1)
+      await expect(phone).toHaveValue('+12025551002')
+      await password.fill('synthetic-correction')
+      await context.setOffline(true)
+      await press()
+      await expect(page.getByRole('alert')).toContainText(
+        ar ? 'اتصل بالإنترنت لتسجيل الدخول' : 'Connect to the internet to sign in',
+      )
+      await expect(phone).toHaveValue('+12025551002')
+      await expect(password).toHaveValue('synthetic-correction')
+      await expect(page.locator('html')).toHaveAttribute('lang', language)
+      expect(submissions).toBe(1)
+    },
+  )
+
+  test(
     `a dropped session check after reconnect preserves the sign-in form in ${language}`,
     { tag: ['@offline', '@landscape'] },
     async ({ page, context }) => {

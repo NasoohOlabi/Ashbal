@@ -31,7 +31,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J01** `/` → saved appearance before first paint, course introduction, outline, callouts and Go to app
 - **J02** `/` → Dawn attendance journey
 - **J03** `/` → Dawn honor roll, high-resolution animated GIF downloads and administrator journey tools
-- **J04** `/?page=app` → phone sign-in, [reconnect and local recovery](journeys/public-and-access.md), session restore and sign-out
+- **J04** `/?page=app` → [first sign-in tap, reconnect and local recovery](journeys/public-and-access.md), session restore and sign-out
 - **J05** Profile → Switch → saved accounts
 - **J06** Settings → Students or Teachers → Account access and [offline safeguards](journeys/verification-limits.md)
 - **J07** Recipient invite link → first sign-in and profile completion
@@ -49,7 +49,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J14** Attendance → Course summary, ranking and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile and history
 - **J16** Student → Student notes → Add note
-- **J17** Assigned Students → My, All, inactive and grouped roster
+- **J17** Assigned Students → My, All, inactive and grouped roster, [compact rows and status](journeys/notebook-and-courses.md)
 - **J18** Settings/course → History → details, correction and [offline history pages](journeys/notebook-and-courses.md#offline-saves-and-recovery)
 - **J19** App → My changes and reconnect
 - **J20** Open workspace across devices → live delivery and access changes
