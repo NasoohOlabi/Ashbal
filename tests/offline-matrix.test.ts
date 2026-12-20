@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { test } from 'vitest-runner'
 import {
   compareFailures,
@@ -9,6 +10,29 @@ import {
 
 const scenarios = ['dashboard', 'note', 'profile', 'settings'].map((id) => ({ id }))
 const cases = partitionCases(scenarios, 1, /./).parallel[0]
+
+test('completed workers release the next shard even with a lingering handle and keep their exit code', () => {
+  for (const [held, status] of [
+    [false, 0],
+    [true, 0],
+    [true, 1],
+  ] as const) {
+    const script = `
+      import { finishOfflineWorker } from './scripts/performance/offline-matrix.ts'
+      if (${held}) setInterval(() => {}, 60_000)
+      process.exitCode = ${status}
+      finishOfflineWorker('fixture', 50)
+    `
+    const worker = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+      encoding: 'utf8',
+      timeout: 3000,
+    })
+    assert.ifError(worker.error)
+    assert.equal(worker.status, status, worker.stderr)
+    assert.equal(worker.stderr.includes('fixture'), held)
+    if (held) assert.match(worker.stderr, /Timeout/)
+  }
+})
 
 test('parallel and focused audits keep every selected mode and the original write index', () => {
   const { parallel } = partitionCases(scenarios, 3, /./)
