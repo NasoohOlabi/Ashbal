@@ -20,7 +20,9 @@ In J04, open the sign-in form in either language and tap Sign in as soon as both
 
 A prepared app entry can load the workspace code while React starts. The session check and the saved grant still control access to records. For a returning staff member, keep the loading status visible while opening saved changes. If storage stalls, open navigation with the read-only warning and a retry action. The [journal tests](../../e2e/workspace-edits.spec.ts) check the first frame and recover the original change. If the browser blocks cross-tab notifications, navigating and saving still work. Returning to a tab reloads its changes from IndexedDB.
 
-In J09, keep a notebook draft open during two successive deployments. The [replacement worker test](../../e2e/pwa.spec.ts) reloads the homepage between deployments, checks that the current and previous offline copies survive, then opens the latest notebook offline. Activation alone keeps both documents and the draft intact. The test uses synthetic builds in desktop and mobile Chromium. It does not measure live rollout timing.
+In J09, [remove the installed public cache](../../e2e/pwa.spec.ts) after saving a mark offline. Close the last tab and open the same URL with the server unreachable. Verify the selected language, pressed mark, pending count and exactly one upload after reconnection. Run in English and Arabic across Chromium, WebKit and Firefox, including touch and desktop profiles. A separate check verifies that an unavailable secondary file store leaves the main cache usable.
+
+Keep a notebook draft open during two successive deployments. The [replacement worker test](../../e2e/pwa.spec.ts) reloads the homepage between deployments, checks that Cache Storage keeps the last two builds and the separate public file store keeps only the newest, then opens the latest notebook offline. Activation alone keeps both documents and the draft intact. The test uses synthetic builds in desktop and mobile Chromium. It does not measure live rollout timing.
 
 ## Public, access and student checks
 

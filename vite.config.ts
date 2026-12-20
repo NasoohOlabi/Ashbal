@@ -34,7 +34,8 @@ function pwa(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const files = publicAssets('public').sort()
-      const hash = createHash('sha256')
+      const worker = readFileSync('src/serviceWorker.js', 'utf8')
+      const hash = createHash('sha256').update(worker)
       for (const file of files) hash.update(file).update(readFileSync(join('public', file)))
       for (const [name, output] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) {
         if (!/\.(?:html|js|css|woff2|svg|png)$/.test(name)) continue
@@ -56,74 +57,7 @@ const cacheName = prefix + ${JSON.stringify(version)}
 const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
 const index = new URL('index.html', scope).href
 const appNavigationKeys = new Set(${JSON.stringify(appViewQueryKeys)})
-self.addEventListener('install', (event) => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(cacheName)
-    const populate = () => cache.addAll(urls.map((url) => new Request(url, { priority: 'low' })))
-    try {
-      await populate()
-    } catch (error) {
-      // One interrupted asset rejects the entire atomic batch. Allow one
-      // retry during rollout, keeping the previous worker on repeated failure.
-      if (!self.navigator.onLine) throw error
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      await populate()
-    }
-    await self.skipWaiting()
-  })())
-})
-self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((key) => key.startsWith(prefix) && key !== cacheName).slice(0, -1).map((key) => caches.delete(key))
-  )))
-})
-self.addEventListener('message', (event) => {
-  const build = event.data
-  if (build?.type !== 'ashbal-pwa-build-check' || typeof build.version !== 'string') return
-  if (prefix + build.version !== cacheName) {
-    event.source?.postMessage({ type: 'ashbal-pwa-update-ready' })
-  }
-})
-self.addEventListener('fetch', (event) => {
-  const request = event.request
-  const url = new URL(request.url)
-  if (request.method !== 'GET' || url.origin !== scope.origin || request.headers.has('Authorization')) return
-  if (request.mode === 'navigate') {
-    const appPath = url.pathname === scope.pathname || url.pathname === new URL(index).pathname
-    const stationPath = url.pathname === '/attendance-station' && !url.search
-    const notebookPath = appPath && url.searchParams.getAll('page').length === 1 &&
-      url.searchParams.get('page') === 'app' &&
-      [...url.searchParams.keys()].every((key) => appNavigationKeys.has(key))
-    if (!stationPath && !notebookPath) return
-    event.respondWith((async () => {
-      const cache = await caches.open(cacheName)
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 1000)
-      try {
-        const response = await fetch(request, { signal: controller.signal, cache: 'no-cache' })
-        return response.status >= 500 ? (await cache.match(index)) ?? response : response
-      } catch (error) {
-        return (await cache.match(index)) || Promise.reject(error)
-      } finally {
-        clearTimeout(timeout)
-      }
-    })())
-    return
-  }
-  if (!url.search && (urls.includes(url.href) || url.pathname.startsWith(new URL('assets/', scope).pathname))) {
-    event.respondWith((async () => {
-      // Precached static files are identical across Origin and Accept-Encoding variants.
-      const current = await (await caches.open(cacheName)).match(request, { ignoreVary: true })
-      if (current) return current
-      const previous = (await caches.keys()).filter((key) => key.startsWith(prefix) && key !== cacheName)
-      for (const key of previous) {
-        const cached = await (await caches.open(key)).match(request, { ignoreVary: true })
-        if (cached) return cached
-      }
-      return fetch(request)
-    })())
-  }
-})
+${worker}
 `
       this.emitFile({ type: 'asset', fileName: 'sw.js', source })
     },

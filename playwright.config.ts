@@ -43,6 +43,7 @@ export default defineConfig({
       name: 'mobile-landscape',
       testMatch: [
         '**/mobile-landscape.spec.ts',
+        '**/pwa.spec.ts',
         '**/neon.spec.ts',
         '**/startup-recovery.spec.ts',
         '**/home.spec.ts',
