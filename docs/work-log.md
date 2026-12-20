@@ -34,6 +34,8 @@ A fresh WebKit context on Windows sometimes tried to use a socket cut during the
 
 A restricted browser could block the workspace if it exposed BroadcastChannel but rejected its use. A tab without that channel now reads the shared journal on focus. Failure to notify other tabs after a successful local commit leaves the save intact. The disconnected sign-in test also checks that the connection warning clears after recovery and an HTTP refusal waits for an explicit retry.
 
+The Windows shutdown test failed in the pre-push check when an interrupted origin socket emitted ECONNRESET before close. A standalone loop reproduced that order three times in 400 runs. The test now waits for close even after that expected reset, rejects other errors and requires both sockets to be destroyed. All 1,500 follow-up cycles passed, including four resets.
+
 ## 2026-12-20 Asia/Damascus - Sharpen homepage lanterns
 
 - Increased frame and flame contrast on the Dawn honor roll and rendered GIFs from the shared SVG at 1170px wide. Tall posters retain 780px when the larger canvas would exceed six megapixels to limit memory use.

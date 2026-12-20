@@ -4,6 +4,21 @@ import { createServer, request } from 'node:http'
 import { test } from 'vitest-runner'
 import { startMeter, startOfflineMeter } from '../scripts/performance/meter.mjs'
 
+// A deliberately interrupted socket may report ECONNRESET just before close
+// on Windows. events.once rejects on that error and misses the close event.
+function expectDisconnect(socket) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Socket did not close')), 1500)
+    socket.once('error', (error) => {
+      if (error.code !== 'ECONNRESET') reject(error)
+    })
+    socket.once('close', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
 test('disconnect interrupts an in-flight response and a socket upgrade, then allows recovery', async () => {
   const origin = createServer((req, res) => {
     if (req.url === '/pending') res.write(Buffer.alloc(256 * 1024))
@@ -25,11 +40,13 @@ test('disconnect interrupts an in-flight response and a socket upgrade, then all
     const client = request(url, { headers: { Connection: 'Upgrade', Upgrade: 'websocket' } })
     client.end()
     const [, socket] = await once(client, 'upgrade')
-    const closed = once(socket, 'close')
+    const closed = expectDisconnect(socket)
     const interrupted = assert.rejects(pending.text())
-    const released = once(download, 'close', { signal: AbortSignal.timeout(1500) })
+    const released = expectDisconnect(download)
     meter.disconnect()
     await Promise.all([interrupted, closed, released])
+    assert.equal(download.destroyed, true)
+    assert.equal(socket.destroyed, true)
     assert.equal(meter.samples[0].finished, false)
     assert.equal(await (await fetch(url + '/again')).text(), 'online')
   } finally {
