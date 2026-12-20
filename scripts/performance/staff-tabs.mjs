@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, devices, expect } from '@playwright/test'
 import { startMeter } from './meter.mjs'
 
@@ -229,6 +230,7 @@ const screenshots = []
 await mkdir(output, { recursive: true })
 const meter = await startMeter(proxyPort, appPort)
 let browser
+let nextSignInAt = 0
 try {
   browser = await chromium.launch({ timeout: 15_000 })
   for (const { name: device, options } of profiles) {
@@ -333,7 +335,21 @@ try {
         await page.goto('/?page=app&tab=roster&course=all', { waitUntil: 'domcontentloaded' })
         await page.getByLabel(labels.phone, { exact: true }).fill('+12025551000')
         await page.getByLabel(labels.password, { exact: true }).fill(password)
-        await click(page.getByRole('button', { name: labels.signIn, exact: true }))
+        // The server allows three sign-ins per IP before requiring ten seconds
+        // of inactivity. Count time already spent measuring the previous page.
+        const remaining = nextSignInAt - performance.now()
+        if (remaining > 0) await delay(Math.ceil(remaining))
+        const [signIn] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.request().method() === 'POST' &&
+              new URL(response.url()).pathname === '/api/auth/sign-in/phone',
+            { timeout: 30_000 },
+          ),
+          click(page.getByRole('button', { name: labels.signIn, exact: true })),
+        ])
+        if (!signIn.ok()) throw new Error(`Fixture sign-in returned HTTP ${signIn.status()}`)
+        if (configurations.length % 3 === 0) nextSignInAt = performance.now() + 10_000
         // The cold sign-in and initial database read are outside the switch timer.
         await waitRoster(30_000)
         await click(messages)

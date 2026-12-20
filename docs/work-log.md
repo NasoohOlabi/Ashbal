@@ -42,6 +42,10 @@ All 11 PR checks passed on `ffdaf01`. Local release verification passed 372 unit
 
 The log showed the worker process remained alive but did not identify the resource. Holding a loopback listener open in the isolated worker reproduced the delay. The worker now reports outstanding resource types and exits with its existing status if it is still running two seconds after cleanup and report writes. In the same four-case Docker check, app cleanup started about three seconds after the report, down from 35 seconds with the test listener. All four cases passed both times.
 
+The [rerun on main](https://github.com/NasoohOlabi/Ashbal/actions/runs/50566785059/attempts/2) passed. On `8529309`, a deliberately held listener and a separate leftover TCP socket both triggered the safeguard. All 147 cases completed and the gate still failed on two language and theme timing misses under load. A diagnostic run recorded one timing miss. All three focused cases passed. The uninstrumented full run and Linux CI matched all 57 known failed steps.
+
+Two Docker smoke runs timed out waiting for the fourth roster after sign-in. A fast setup probe reproduced HTTP 429 on the fourth sign-in and HTTP 200 after respecting the server's ten-second inactivity window. This wait only applies to setup. The audit also saw a successful student POST followed by a missing course search field. It now checks that the editor closes before opening the next screen. All 23 focused audit steps passed.
+
 ## 2026-12-19 Asia/Damascus - Check navigation and account changes during recovery
 
 The full Docker run caught an extra notebook read on the first trip from Messages to Students. The tap already starts the read, so the subscription now skips its scheduled first check when that read is underway. With the browser clock paused through the tap, all four original attempts repeated the request. Twelve repeats across Chromium, WebKit and Firefox passed with the fix.
