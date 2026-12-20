@@ -16,6 +16,8 @@ The stricter `ashbal-offline-v6` production audit cuts active HTTP and WebSocket
 
 One worker printed a complete report but held an upstream notebook connection open. The meter now closes its own HTTP pool and both WebSocket endpoints on disconnect. The shutdown regression failed before that change. The subsequent CI run finished without intervention. These checks use loopback networking, synthetic accounts and device emulation. They do not test physical installation, live account changes or delivery through external providers.
 
+The first hosted audit missed the one-second limit on two workbook checks. The membership table mounted hundreds of editable rows before it could respond. It now renders the first 32 and adds more as focus or scrolling approaches the end. At threefold CPU slowdown, stalled and disconnected exports took 604 ms and 625 ms. Both also passed at fourfold slowdown. Six English and Arabic browser tests opened the offline workbook before scrolling and verified all 480 students, search, keyboard navigation and bulk selection across desktop, portrait and landscape.
+
 ## 2026-12-20 Asia/Damascus - Download animated Dawn lanterns
 
 The administrator download still drew the old tower and doors. Each poster now uses its own lantern SVG and colors to create a six-second looping GIF with the selected score, arrival-ordered names, message and dates. The browser encodes the poster locally. The page can stay paused throughout.

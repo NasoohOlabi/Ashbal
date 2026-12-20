@@ -554,6 +554,47 @@ export function CoursePageHeader({
   )
 }
 
+const studentBatch = 32
+
+// A course can have hundreds of rows, each with several live form controls.
+// Keep the full sorted/filtered model for search, export and bulk actions.
+// Only mount more rows as scrolling or keyboard focus approaches them.
+function MembershipRows<T extends { studentId: string }>({
+  rows,
+  children,
+}: {
+  rows: T[]
+  children: (student: T) => React.ReactNode
+}) {
+  const body = useRef<HTMLTableSectionElement>(null)
+  const [limit, setLimit] = useState(studentBatch)
+  const more = rows.length > limit && typeof IntersectionObserver !== 'undefined'
+  const last = more ? rows[limit - 1].studentId : undefined
+  useEffect(() => {
+    const row = body.current?.lastElementChild
+    if (!last || !row) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setLimit(limit + studentBatch)
+      },
+      { rootMargin: '800px 0px' },
+    )
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [last, limit])
+  return (
+    <tbody
+      ref={body}
+      onFocusCapture={(event) => {
+        if (more && event.currentTarget.lastElementChild?.contains(event.target))
+          setLimit(limit + studentBatch)
+      }}
+    >
+      {(more ? rows.slice(0, limit) : rows).map(children)}
+    </tbody>
+  )
+}
+
 export function Courses({
   canWrite,
   userId,
@@ -1435,7 +1476,13 @@ export function Courses({
                         }))
                       }
                     >
-                      {ar ? 'تحديد الظاهرين' : 'Select visible'}
+                      {membershipTable.rows.length > studentBatch
+                        ? ar
+                          ? `تحديد كل المطابقين (${visibleIds.length})`
+                          : `Select all matches (${visibleIds.length})`
+                        : ar
+                          ? 'تحديد الظاهرين'
+                          : 'Select visible'}
                     </button>
                     <span role="status">
                       {ar ? `المحدد: ${selectedIds.length}` : `Selected: ${selectedIds.length}`}
@@ -1518,11 +1565,12 @@ export function Courses({
                 tabIndex={0}
               >
                 <table
+                  aria-rowcount={membershipTable.rows.length + 1}
                   className={`mobile-record-table role-table course-students-table course-students-${query.studentMode}`}
                 >
                   <TableHeader model={membershipTable} />
-                  <tbody>
-                    {membershipTable.rows.map((student) => {
+                  <MembershipRows key={course.id} rows={membershipTable.rows}>
+                    {(student) => {
                       const entry = courseEntriesByStudent.get(student.studentId)
                       const draftKey = `${course.id}:${student.studentId}`
                       const groupDraft = groupDrafts[draftKey]
@@ -1738,8 +1786,8 @@ export function Courses({
                             })}
                         </tr>
                       )
-                    })}
-                  </tbody>
+                    }}
+                  </MembershipRows>
                 </table>
               </div>
             </>

@@ -43,6 +43,7 @@ export default defineConfig({
       name: 'mobile-landscape',
       testMatch: [
         '**/mobile-landscape.spec.ts',
+        '**/course-export.spec.ts',
         '**/staff-settings-sync.spec.ts',
         '**/workspace-edits.spec.ts',
         '**/qr-camera.spec.ts',
