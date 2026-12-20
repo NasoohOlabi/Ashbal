@@ -52,6 +52,7 @@ export function AttendanceView({
   students: NeonRosterStudent[]
   projected: Pick<ReturnType<typeof projectEvents>, 'attendance'> & {
     effectiveAttendance: { value: Attendance }[]
+    isConfirmedEvent: (id: string) => boolean
   }
   presentCountsByStudentId?: Record<string, number>
   date: string
@@ -112,6 +113,10 @@ export function AttendanceView({
       ),
     [projected.effectiveAttendance, date],
   )
+  function correctable(id: string) {
+    const record = current.get(id)
+    return !!record && !pendingMarks[id] && projected.isConfirmedEvent(record.event.id)
+  }
   function recordedStatus(id: string) {
     const pending = pendingMarks[id]
     return pending ? pending.status : (current.get(id)?.value.status ?? null)
@@ -322,7 +327,7 @@ export function AttendanceView({
         ].join(' · ')
       : undefined,
     status: retainedRows[student.studentId] ? 'present' : recordedStatus(student.studentId),
-    correctable: !pendingMarks[student.studentId] && current.has(student.studentId),
+    correctable: correctable(student.studentId),
   }))
   return (
     <section className="panel attendance-session">
@@ -349,6 +354,7 @@ export function AttendanceView({
               event.preventDefault()
               if (
                 canCorrect &&
+                projected.isConfirmedEvent(correction.id) &&
                 !disabled &&
                 (await save([{ kind: 'reversal', targetId: correction.id, reason: reason.trim() }]))
               )
@@ -492,6 +498,7 @@ export function AttendanceView({
               })
             }
             onCorrect={(id) => {
+              if (!correctable(id)) return
               const record = current.get(id)
               const student = visible.find((item) => item.studentId === id)
               if (record && student) learning.select(id)

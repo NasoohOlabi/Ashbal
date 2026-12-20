@@ -1000,7 +1000,7 @@ export function useLedger(
         access.role === 'administrator' &&
         payloads.every((p) => p.kind === 'reversal')
       ) {
-        validateAssignedPayloads(payloads, roster, events, enrollments, courses)
+        validateAssignedPayloads(payloads, roster, confirmedEvents, enrollments, courses)
         const corrections = payloads.map((payload) => makeEvent(neon.teacher.name, payload))
         await delivery.save({ path: '/api/events/correct', body: { events: corrections } })
         if (isCurrent()) setError('')
@@ -1161,6 +1161,14 @@ export function useLedger(
     }
   }
 
+  // A reversal must reference an existing record. Pending marks can still
+  // be toggled, but their IDs cannot be used by a separate correction queue.
+  const hasOverlay = events !== confirmedEvents
+  const isConfirmedEvent = useMemo(() => {
+    if (!hasOverlay) return () => true
+    const saved = new Set(confirmedEvents.map(({ id }) => id))
+    return (id: string) => saved.has(id)
+  }, [hasOverlay, confirmedEvents])
   const historyPage = focused?.value.kind === 'history'
   const scopedEvents = useMemo(
     () => (historyPage ? events : assignedEvents(events, roster)),
@@ -1169,6 +1177,7 @@ export function useLedger(
   return {
     events: scopedEvents,
     confirmedEvents,
+    isConfirmedEvent,
     roster,
     courses,
     enrollments,

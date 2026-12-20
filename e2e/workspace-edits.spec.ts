@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { courseSchema } from '../shared/neon'
 import { memorizationRecordSchema } from '../shared/workspaceEdits'
-import { disconnect, reconnect } from './offlineCheckpoint'
+import { disconnect, expectQueued, reconnect } from './offlineCheckpoint'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const list = '/?page=app&view=courses'
@@ -31,6 +31,46 @@ async function rename(page: Page, title: string) {
 }
 
 test.describe('Local workspace delivery', { tag: '@offline' }, () => {
+  test('offline corrections target confirmed marks while new marks wait for delivery', async ({
+    page,
+  }) => {
+    const { events } = await mockSyntheticNotebook(page, { names: ['Rana', 'Lina'] })
+    const original = events[0].id
+    const present = (name: string) =>
+      page
+        .getByLabel('Attendance for ' + name)
+        .getByRole('button', { name: 'present', exact: true })
+    const correct = (name: string) =>
+      page.getByRole('button', { name: 'Correct this mark: ' + name, exact: true })
+    await page.goto('/?page=app&tab=attendance&course=' + courseId)
+    await expect(correct('Rana')).toBeVisible()
+    await disconnect(page)
+    await present('Lina').click()
+    await expectQueued(page, 1)
+    await page.reload()
+    await expect(present('Lina')).toHaveAttribute('aria-pressed', 'true')
+    await expect(correct('Lina')).toHaveCount(0)
+    await correct('Rana').click()
+    const reason = 'Wrong row selected'
+    await page.getByLabel('Reason', { exact: true }).fill(reason)
+    await page.getByRole('button', { name: 'Append correction' }).click()
+    await expectQueued(page, 2)
+    await page.reload()
+    await expect(present('Rana')).toHaveAttribute('aria-pressed', 'false')
+    await expect(present('Lina')).toHaveAttribute('aria-pressed', 'true')
+    expect(events).toHaveLength(2)
+    await reconnect(page)
+    await expect.poll(() => events.length).toBe(4)
+    expect(events.filter(({ payload }) => payload.kind === 'reversal')).toMatchObject([
+      { payload: { targetId: original, reason } },
+    ])
+    await expect(correct('Lina')).toBeVisible()
+    await page.reload()
+    await expect(present('Rana')).toHaveAttribute('aria-pressed', 'false')
+    await expect(present('Lina')).toHaveAttribute('aria-pressed', 'true')
+    expect(events).toHaveLength(4)
+  })
+
   test('lost response replays once and a stale follow-up survives restart for review', async ({
     page,
   }) => {

@@ -744,6 +744,7 @@ function Notebook({
   ])
   const projected = {
     ...scopedProjection,
+    isConfirmedEvent: ledger.isConfirmedEvent,
     students: projectedStudents,
     effectiveAttendance: attendance,
   }

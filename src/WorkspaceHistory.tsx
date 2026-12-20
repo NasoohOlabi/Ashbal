@@ -20,7 +20,9 @@ export function History({
   showHeading,
   page,
 }: {
-  projected: Pick<ReturnType<typeof projectEvents>, 'events' | 'duplicates' | 'reversed'>
+  projected: Pick<ReturnType<typeof projectEvents>, 'events' | 'duplicates' | 'reversed'> & {
+    isConfirmedEvent: (id: string) => boolean
+  }
   students: NeonRosterStudent[]
   allStudents: NeonRosterStudent[]
   save: (payloads: Payload[]) => Promise<boolean>
@@ -168,7 +170,9 @@ export function History({
                         : [...items, event.id],
                     ),
                 },
-                ...(event.payload.kind !== 'reversal' && !projected.reversed.has(event.id)
+                ...(event.payload.kind !== 'reversal' &&
+                !projected.reversed.has(event.id) &&
+                projected.isConfirmedEvent(event.id)
                   ? [{ label: t('Undo'), onClick: () => setTarget(event.id) }]
                   : []),
               ]}
