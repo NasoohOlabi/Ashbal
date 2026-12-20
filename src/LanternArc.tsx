@@ -126,7 +126,13 @@ export function LanternArc({
         </g>
       </defs>
       <svg y={artworkHeight - 148} width="100%" height="148" viewBox="0 0 360 128">
-        <g className="lantern-watermark" fill="none" strokeWidth="1.15" strokeLinejoin="round">
+        <g
+          className="lantern-watermark"
+          stroke="currentColor"
+          fill="none"
+          strokeWidth="1.15"
+          strokeLinejoin="round"
+        >
           <path d="M102 126V88c0-23 27-48 78-72 51 24 78 49 78 72v38M91 126h178" />
           <path d={watermarks[tier]} />
         </g>
@@ -156,6 +162,9 @@ export function LanternArc({
             >
               <path
                 className="lantern-guide"
+                stroke="currentColor"
+                strokeDasharray="1.5 3.5"
+                strokeLinecap="round"
                 d={`M${archInset} ${guideEnd}Q180 ${guideCenter} ${360 - archInset} ${guideEnd}`}
                 fill="none"
                 vectorEffect="non-scaling-stroke"
@@ -198,7 +207,13 @@ export function LanternArc({
                       </g>
                     </g>
                   )}
-                  <use className="lantern-frame" href={`#${id}-frame`} />
+                  <use
+                    className="lantern-frame"
+                    href={`#${id}-frame`}
+                    color={off ? '#5a676a' : '#e8c56b'}
+                    stroke="currentColor"
+                    opacity={off ? 0.45 : 1}
+                  />
                 </svg>
               )
             })}

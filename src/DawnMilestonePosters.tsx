@@ -53,19 +53,8 @@ const copy = {
   },
 }
 
-async function loadTowerRoof() {
-  const roof = new Image()
-  roof.src = '/brand/ashbal/dawn-callouts/tower.webp'
-  try {
-    await roof.decode()
-    return roof
-  } catch {
-    return undefined
-  }
-}
-
 function PosterDownload({
-  artwork,
+  totalMornings,
   days,
   names,
   dates,
@@ -73,45 +62,49 @@ function PosterDownload({
   title,
   heading,
   count,
+  message,
 }: {
   days: number
-  artwork: DawnArtwork
+  totalMornings: number
   names: string[]
   dates: string
   language: Language
   title: string
   heading: string
   count: string
+  message: string
 }) {
   const [status, setStatus] = useState<'idle' | 'preparing' | 'failed'>('idle')
   const button = useRef<HTMLButtonElement>(null)
-  const label = language === 'ar' ? `تنزيل ${heading}` : `Download ${heading}`
+  const label = language === 'ar' ? `تنزيل ${heading} (GIF)` : `Download ${heading} (GIF)`
 
   async function download() {
     if (!navigator.onLine) return
     setStatus('preparing')
     try {
-      const [{ drawMilestone, layoutMilestone }, roof] = await Promise.all([
-        import('./milestonePosterCanvas'),
-        artwork === 'tower' ? loadTowerRoof() : undefined,
-        Promise.allSettled([
-          document.fonts.load('600 16px "Ashbal Plex Arabic"', 'برج المواظبة'),
-          document.fonts.load('600 16px "Ashbal Plex"', 'Dawn'),
-        ]),
-      ])
+      const { milestoneGif } = await import('./milestoneGif')
+      const card = button.current?.closest('article')
+      if (!card) return
+      const gif = await milestoneGif(card, {
+        score: `${days}/${totalMornings}`,
+        title,
+        heading,
+        count,
+        dates,
+        language,
+        names,
+        message,
+      })
       if (!button.current) return
       if (!navigator.onLine) {
         setStatus('idle')
         return
       }
-      const scene = layoutMilestone(artwork, names, language, true)
       const link = document.createElement('a')
-      link.href = drawMilestone({ scene, roof, title, heading, count, dates }).toDataURL(
-        'image/png',
-      )
-      if (link.href === 'data:,') throw new Error('PNG unavailable')
-      link.download = `dawn-milestone-${days}.png`
+      link.href = URL.createObjectURL(gif)
+      link.download = `dawn-milestone-${days}.gif`
       link.click()
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 30_000)
       setStatus('idle')
     } catch {
       if (button.current) setStatus('failed')
@@ -127,6 +120,7 @@ function PosterDownload({
         title={label}
         aria-label={label}
         disabled={status === 'preparing'}
+        aria-busy={status === 'preparing'}
         onClick={() => void download()}
       >
         <Download size={20} aria-hidden="true" />
@@ -176,8 +170,8 @@ function HonorRollCard({
           <span dir="ltr" className="dawn-poster-score">{`${days}/${totalMornings}`}</span>
           {adminUserId && names.length > 0 && (
             <PosterDownload
-              key={adminUserId}
-              {...{ artwork, days, names, dates, language, title, heading, count }}
+              key={`${adminUserId}-${language}-${dates}`}
+              {...{ totalMornings, days, names, dates, language, title, heading, count, message }}
             />
           )}
         </div>

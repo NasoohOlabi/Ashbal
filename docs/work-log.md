@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-20 Asia/Damascus - Download animated Dawn lanterns
+
+The administrator download still drew the old tower and doors. Each poster now uses its own lantern SVG and colors to create a six-second looping GIF with the selected score, arrival-ordered names, message and dates. The browser encodes the poster locally. The page can stay paused throughout.
+
+The first visual check caught a double-sized arc covering names. After correcting the scale, all 12 focused desktop, phone and Android landscape checks passed. The browser decoded the downloads, counted lit lanterns on one and two arches, checked the loop and compared the names and footer across frames. Inspection of synthetic Arabic and English downloads confirmed the dim lanterns flash independently. Before merging the latest main, `bun run verify:release` passed with 361 unit, 786 browser and 269 offline checks. The local run skipped 20 unit and 15 browser cases that need separate environments. Physical phone and production checks remain separate.
+
 ## 2026-12-20 Asia/Damascus - Retrospective tooling, linting, and agent-steering improvements
 
 Applied the coding-session retrospective across CI, local tooling, steering docs, and verification scripts:

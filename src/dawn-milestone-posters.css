@@ -241,6 +241,7 @@
   background: var(--dawn-sky-start);
 }
 .dawn-lantern-arc {
+  color: var(--dawn-watermark);
   position: relative;
   z-index: -1;
   display: block;
@@ -249,22 +250,6 @@
   margin-block-start: auto;
   margin-inline: calc(-1 * var(--dawn-heading-inset));
   pointer-events: none;
-}
-.lantern-watermark {
-  stroke: var(--dawn-watermark);
-}
-.lantern-guide {
-  stroke: var(--dawn-watermark);
-  stroke-dasharray: 1.5 3.5;
-  stroke-linecap: round;
-}
-.lantern-frame {
-  color: #e8c56b;
-  stroke: currentColor;
-}
-[data-dawn-lamp='off'] .lantern-frame {
-  color: #5a676a;
-  opacity: 0.45;
 }
 [data-dawn-lamp='off'] .lantern-light {
   opacity: 0.11;
