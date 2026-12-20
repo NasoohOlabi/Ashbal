@@ -100,6 +100,7 @@ const arabic = {
   'Five accounts are signed in. Sign out of one to add another.':
     'تم تسجيل الدخول إلى خمسة حسابات. سجّل الخروج من أحدها لإضافة حساب آخر.',
   'Sign in to another account': 'تسجيل الدخول إلى حساب آخر',
+  'Connect to the internet to sign in.': 'اتصل بالإنترنت لتسجيل الدخول.',
   'The authentication service is unavailable. Please try again.':
     'خدمة المصادقة غير متاحة. حاول مجدداً.',
   'Could not load your teacher account. Please try again.': 'تعذر تحميل حساب المعلم. حاول مجدداً.',

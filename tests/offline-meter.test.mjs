@@ -62,6 +62,48 @@ test('shutdown closes the origin connection even after the browser finished its 
   }
 })
 
+test('lose one committed reply and compare each retry without recording the body', async () => {
+  const commits = []
+  const origin = createServer(async (req, res) => {
+    let value = ''
+    for await (const chunk of req) value += chunk
+    if (req.method === 'POST' && req.url === '/sync') commits.push(value)
+    res.end('confirmed')
+  })
+  origin.listen(0, '127.0.0.1')
+  await once(origin, 'listening')
+  const meter = await startOfflineMeter(0, origin.address().port)
+  const url = 'http://127.0.0.1:' + meter.port
+  const headers = { Connection: 'close' }
+  const post = (body) => fetch(url + '/sync', { method: 'POST', body, headers })
+  try {
+    const replay = meter.dropFirstReply('/sync')
+    await assert.rejects(post('offline'))
+    meter.connect()
+    assert.equal(await (await fetch(url + '/sync', { headers })).text(), 'confirmed')
+    assert.equal((await fetch(url + '/other', { method: 'POST', headers })).status, 200)
+    assert.equal(replay.attempts, 0)
+    await assert.rejects(post('original mark'))
+    assert.deepEqual(commits, ['original mark'])
+    assert.deepEqual(replay, { firstStatus: 200, attempts: 1, samePayload: true })
+    assert.equal(await (await post('original mark')).text(), 'confirmed')
+    assert.deepEqual(replay, { firstStatus: 200, attempts: 2, samePayload: true })
+    assert.equal((await post('different mark')).status, 200)
+    assert.equal((await post('original mark')).status, 200)
+    assert.deepEqual(replay, { firstStatus: 200, attempts: 4, samePayload: false })
+    assert.equal(meter.samples.filter((request) => request.responseDropped).length, 1)
+    assert.doesNotMatch(JSON.stringify({ replay, samples: meter.samples }), /original mark/)
+    meter.disconnect()
+    meter.connect()
+    assert.equal((await post('next case')).status, 200)
+    assert.equal(replay.attempts, 4)
+  } finally {
+    await meter.close()
+    origin.close()
+    origin.closeAllConnections()
+  }
+})
+
 test('closing a stalled context cannot release a retry into the next fixture', async () => {
   let commits = 0
   const origin = createServer((req, res) => {

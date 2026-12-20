@@ -224,9 +224,10 @@ async function run({ scenario, mode, index, id }) {
         .filter(({ fault }) => fault === 'stalled')
         .map(({ path, method }) => ({ path, method }))
     } else {
-      const savedLocally = await step('usable while disconnected', actionMs, (verify) =>
-        flow.offline(page, verify),
-      )
+      const savedLocally = await step('usable while disconnected', actionMs, async (verify) => {
+        await flow.offline(page, verify)
+        checkNoApiEscaped(verify)
+      })
       if (flow.persist && !savedLocally && !flow.disconnected) return
       if (flow.persist) {
         await page.close()
@@ -238,36 +239,19 @@ async function run({ scenario, mode, index, id }) {
           checkNoApiEscaped(verify)
         })
       }
-      if (flow.replayPath) {
-        result.replay = { attempts: 0, samePayload: true, firstStatus: null }
-        let payload
-        await context.route(`**${flow.replayPath}`, async (route) => {
-          if (route.request().method() !== 'POST') return route.continue()
-          result.replay.attempts++
-          const current = route.request().postData()
-          if (result.replay.attempts !== 1) {
-            result.replay.samePayload &&= current === payload
-            return route.continue()
-          }
-          payload = current
-          try {
-            const response = await route.fetch({ timeout: syncMs })
-            result.replay.firstStatus = response.status()
-            await response.dispose()
-          } catch (error) {
-            result.replay.error = errorText(error)
-          } finally {
-            await route.abort('connectionreset').catch(() => {})
-          }
-        })
+      if (flow.replayPath) result.replay = meter.dropFirstReply(flow.replayPath)
+      // Online listeners can send the first request before setOffline resolves.
+      // Set the recovery phase and start its clock before restoring transport.
+      async function reconnect() {
+        meter.connect()
+        await context.setOffline(false)
       }
-      meter.connect()
-      await context.setOffline(false)
       if (result.replay) {
         await step(
           'retry after the server commits and the response is lost',
           syncMs,
           async (verify) => {
+            await reconnect()
             await verify.poll(() => result.replay.firstStatus).toBe(200)
             await page.reload({ waitUntil: 'domcontentloaded' })
             await verify.poll(() => result.replay.attempts).toBeGreaterThanOrEqual(2)
@@ -280,6 +264,7 @@ async function run({ scenario, mode, index, id }) {
         )
       }
       await step('recovery after reconnect', syncMs, async (verify) => {
+        if (!result.replay) await reconnect()
         if (flow.server) {
           const reader = await newContext(await storageState(scenario.role))
           try {
@@ -379,6 +364,13 @@ try {
   }
   let previous
   for (const testCase of selected.slice(results.length)) {
+    // WebKit on Windows reuses a disconnected socket across contexts. Give
+    // each case its own process, keeping its offline restart and recovery
+    // together. Never repeat a failed navigation or a measured action.
+    if (previous && engine === 'webkit' && process.platform === 'win32') {
+      await browser.close()
+      browser = await launcher.launch()
+    }
     // The sign-out cases create three independent sessions. Respect the
     // production server's ten-second sign-in window between fixture groups.
     if (

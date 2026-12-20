@@ -66,7 +66,15 @@ export class WorkspaceDelivery {
   private publish(journal: Journal, broadcast = false) {
     if (journal.version <= this.lastRead) return
     this.lastRead = journal.version
-    if (broadcast) this.channel?.postMessage(journal.version)
+    if (broadcast && this.channel) {
+      try {
+        this.channel.postMessage(journal.version)
+      } catch {
+        // A notification failure must never turn a committed edit into a failed save.
+        this.channel.close()
+        this.channel = undefined
+      }
+    }
     const old = this.journal
     // The operation ID fixes the immutable payload. A preflight read under
     // the cross-tab lock often returns the same rows just published by Save.
@@ -172,15 +180,19 @@ export class WorkspaceDelivery {
     }
     this.retryRead = reload
     const online = () => {
-      if (this.journal.unreadable) void reload()
+      if (this.journal.unreadable || !this.channel) void reload()
       else void this.flush()
     }
     const resume = () => {
       if (!document.hidden) online()
     }
-    if (typeof BroadcastChannel !== 'undefined') {
+    try {
       this.channel = new BroadcastChannel('ashbal-workspace-edits:' + this.scope.generation)
       this.channel.onmessage = reload
+    } catch {
+      // Restricted browsers can deny channels but still allow IndexedDB.
+      // Refresh from disk when this tab returns to the foreground.
+      this.channel = undefined
     }
     const stopRecovery = onNetworkRecovery(online)
     window.addEventListener('focus', resume)

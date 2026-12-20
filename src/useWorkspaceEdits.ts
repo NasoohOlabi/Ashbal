@@ -8,6 +8,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
+import { WorkspaceLoading } from './WorkspaceLoading'
+import { useLanguage } from './useLanguage'
 import { localGrant } from './offlineAccess'
 import { WorkspaceDelivery } from './workspaceDelivery'
 import { emptyJournal } from './workspaceJournal'
@@ -23,6 +25,7 @@ export function WorkspaceEditsProvider({
   userId: string
   children: ReactNode
 }) {
+  const { t } = useLanguage()
   const grant = localGrant(userId)
   const generation = grant?.account.canWrite ? grant.generation : undefined
   const delivery = useMemo(
@@ -32,7 +35,8 @@ export function WorkspaceEditsProvider({
   const [ready, setReady] = useState<WorkspaceDelivery | null>(null)
   useEffect(() => delivery?.start(() => setReady(delivery)), [delivery])
   // Restore this grant's edits before mounting forms, unless storage is unavailable.
-  if (delivery && delivery !== ready) return null
+  if (delivery && delivery !== ready)
+    return createElement(WorkspaceLoading, { message: t('Loading your session…') })
   return createElement(Context.Provider, { value: delivery }, children)
 }
 

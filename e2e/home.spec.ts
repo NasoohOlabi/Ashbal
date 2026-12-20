@@ -13,7 +13,7 @@ test.describe('Default appearance', () => {
 
   test(
     'opens in light Arabic and remembers explicit Dark and English choices',
-    { tag: '@offline' },
+    { tag: ['@offline', '@landscape'] },
     async ({ page }) => {
       await page.route('**/api/auth/**', (route) => route.fulfill({ json: null }))
       await page.route('**/api/device-accounts', (route) =>
@@ -42,7 +42,17 @@ test.describe('Default appearance', () => {
       const theme = page.getByRole('combobox', { name: 'Color theme' })
       await theme.selectOption('dark')
       await page.emulateMedia({ colorScheme: 'light' })
+      // Interactive precedes the deferred app module. Capture the shell that
+      // paints while that module is still being restored from the device.
+      await page.addInitScript(() => {
+        document.addEventListener('readystatechange', () => {
+          if (document.readyState !== 'interactive') return
+          const root = document.documentElement
+          root.dataset.initialAppearance = [root.lang, root.dir, root.dataset.theme].join('/')
+        })
+      })
       await page.reload()
+      await expect(html).toHaveAttribute('data-initial-appearance', 'en/ltr/dark')
       await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
       await expect(html).toHaveAttribute('lang', 'en')
       await expect(html).toHaveAttribute('dir', 'ltr')
@@ -50,6 +60,7 @@ test.describe('Default appearance', () => {
       await expect(theme).toHaveValue('dark')
       if (await offlineCheckpoint(page, 'public')) {
         await page.reload()
+        await expect(html).toHaveAttribute('data-initial-appearance', 'en/ltr/dark')
         await expect(html).toHaveAttribute('data-theme', 'dark')
         await reconnect(page)
       }

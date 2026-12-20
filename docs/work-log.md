@@ -26,6 +26,14 @@ Two hosted attendance date checks exceeded the 12-second online preparation limi
 
 Firefox sometimes retried a held write as the previous test closed. The proxy now stays disconnected until the next context opens. A real HTTP regression verifies that a late POST cannot reach the server. Ten affected Firefox cases passed on the production image, with no private API request escaping during or after the simulated outage.
 
+WebKit exposed a flash of Arabic layout before the app read the saved English choice. It also reported the network back before a guest session check could reach the server. The shell restores the saved language before first paint. A dropped guest read gets one retry while the form is open. An offline sign-in sends no password. A blocked local journal keeps the loading status visible until navigation opens. All 13 targeted browser cases failed before these fixes and passed afterward.
+
+On WebKit, two real saves reached the database without crossing Playwright's request interception. The local HTTP proxy now drops the first upstream reply and checks each subsequent POST against the original body. The report retains the response status, attempt count and equality result. The proxy test also detects a changed retry and verifies isolation between cases. Some session checks fired during the browser's online event before the runner labeled the new phase. Every reconnect now verifies isolation first and starts the recovery timer before reopening the connection.
+
+A fresh WebKit context on Windows sometimes tried to use a socket cut during the previous test. A standalone local page reproduced 27 failures in 28 iterations before a request reached the proxy. Starting WebKit separately for each case gave 28 clean iterations. Restart and reconnect steps within a case still use the same device state.
+
+A restricted browser could block the workspace if it exposed BroadcastChannel but rejected its use. A tab without that channel now reads the shared journal on focus. Failure to notify other tabs after a successful local commit leaves the save intact. The disconnected sign-in test also checks that the connection warning clears after recovery and an HTTP refusal waits for an explicit retry.
+
 ## 2026-12-20 Asia/Damascus - Sharpen homepage lanterns
 
 - Increased frame and flame contrast on the Dawn honor roll and rendered GIFs from the shared SVG at 1170px wide. Tall posters retain 780px when the larger canvas would exceed six megapixels to limit memory use.

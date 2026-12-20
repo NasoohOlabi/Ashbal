@@ -43,6 +43,8 @@ export default defineConfig({
       name: 'mobile-landscape',
       testMatch: [
         '**/mobile-landscape.spec.ts',
+        '**/neon.spec.ts',
+        '**/home.spec.ts',
         '**/course-export.spec.ts',
         '**/roster-search.spec.ts',
         '**/staff-settings-sync.spec.ts',

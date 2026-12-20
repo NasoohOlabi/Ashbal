@@ -334,6 +334,50 @@ test.describe('Local workspace delivery', { tag: '@offline' }, () => {
     expect(pages).toHaveLength(6)
   })
 
+  test('blocked cross-tab notifications leave offline saves and navigation available', async ({
+    page,
+    context,
+  }) => {
+    await context.addInitScript(() => {
+      window.BroadcastChannel = new Proxy(BroadcastChannel, {
+        construct() {
+          throw new DOMException('Channel unavailable', 'SecurityError')
+        },
+      })
+    })
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.name))
+    await prepare(page)
+    await page.goto(list)
+    await expect(link(page, 'Synthetic course')).toBeVisible()
+    const other = await context.newPage()
+    await other.goto(edit)
+    await rename(other, 'Offline without broadcasts')
+    await other.close()
+    await page.bringToFront()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(link(page, 'Offline without broadcasts')).toBeVisible()
+    await page.goto(changes)
+    await expect(queue(page)).toContainText('Offline without broadcasts')
+    await expect(queue(page).locator('time')).toHaveCount(1)
+    expect(errors).toEqual([])
+  })
+
+  test('a failed notification cannot turn a committed offline save into a failed submission', async ({
+    page,
+  }) => {
+    await prepare(page)
+    await page.evaluate(() => {
+      BroadcastChannel.prototype.postMessage = () => {
+        throw new DOMException('Channel closed', 'InvalidStateError')
+      }
+    })
+    await rename(page, 'Committed without notification')
+    await page.goto(changes)
+    await expect(queue(page)).toContainText('Committed without notification')
+    await expect(queue(page).locator('time')).toHaveCount(1)
+  })
+
   test('a stalled journal cannot hide navigation or report that saved work is empty', async ({
     page,
   }) => {
@@ -345,6 +389,13 @@ test.describe('Local workspace delivery', { tag: '@offline' }, () => {
         configurable: true,
         value(this: IDBFactory, name: string, version?: number) {
           if (name === 'ashbal-workspace-edits' && !document.documentElement.dataset.storageReady) {
+            // Capture the first frame while IndexedDB is blocked, before the
+            // read-only fallback takes over.
+            requestAnimationFrame(() => {
+              document.documentElement.dataset.journalLoading = String(
+                Boolean(document.querySelector('[aria-busy="true"] main [role="status"]')),
+              )
+            })
             // No success or error event, as with a blocked browser storage process.
             return new EventTarget()
           }
@@ -355,6 +406,7 @@ test.describe('Local workspace delivery', { tag: '@offline' }, () => {
     await page.goto(changes)
     const main = page.getByRole('main')
     await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-journal-loading', 'true')
     await expect(main.getByRole('alert')).toContainText('read saved changes')
     await expect(main).not.toContainText('No changes waiting to sync')
     await page.evaluate(() => {

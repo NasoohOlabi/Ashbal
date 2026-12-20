@@ -36,6 +36,7 @@ import { onNetworkRecovery } from './networkRecovery'
 import { checkForPwaUpdate } from './pwa'
 import './auth.css'
 
+const offlineSignIn = 'Connect to the internet to sign in.'
 const deviceLimitMessage = 'Five accounts are signed in. Sign out of one to add another.'
 
 function AuthHeader() {
@@ -200,6 +201,12 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
     return () => window.removeEventListener('storage', changed)
   }, [])
   const [error, setError] = useState('')
+  useEffect(() => {
+    if (error === offlineSignIn)
+      return onNetworkRecovery(() =>
+        setError((message) => (message === offlineSignIn ? '' : message)),
+      )
+  }, [error])
   const [busy, setBusy] = useState(false)
   const [editingSignIn, setEditingSignIn] = useState(false)
   const [waitingForSignIn, setWaitingForSignIn] = useState(false)
@@ -237,6 +244,29 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
     if (!userId && !sessionDenied && !sessionMissing)
       return onNetworkRecovery(() => void repairSession())
   }, [reconnectUser, userId, sessionDenied, sessionMissing])
+  // Some browsers signal online before the first session read can reach
+  // the server. Give a dropped guest read one retry, never a password POST
+  // or a server rejection. A confirmed guest starts a fresh retry budget.
+  const guestReadRetried = useRef(false)
+  useEffect(() => {
+    if (sessionMissing) guestReadRetried.current = false
+    if (
+      !editingSignIn ||
+      userId ||
+      offlineSession ||
+      !session.error ||
+      session.error.status ||
+      guestReadRetried.current ||
+      !navigator.onLine
+    )
+      return
+    const timer = window.setTimeout(() => {
+      if (!navigator.onLine) return
+      guestReadRetried.current = true
+      void repairSession()
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [editingSignIn, userId, offlineSession, session.error, sessionMissing])
   useEffect(() => {
     if (!session.isPending && !retrying) return
     const timer = window.setTimeout(() => setStalled(true), 10000)
@@ -573,6 +603,11 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
         onSubmit={async (event) => {
           event.preventDefault()
           if (signInBusy) return
+          if (!navigator.onLine) {
+            setEditingSignIn(!addingAccount)
+            setError(offlineSignIn)
+            return
+          }
           const form = event.currentTarget
           const credentials = new FormData(form)
           const phone = credentials.get('username')
