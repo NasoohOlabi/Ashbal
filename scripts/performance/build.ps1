@@ -39,6 +39,7 @@ if ($LASTEXITCODE) { throw 'The offline Rust release build failed.' }
 @'
 FROM debian:bookworm-slim
 WORKDIR /app
+ENV MALLOC_MMAP_THRESHOLD_=131072 MALLOC_ARENA_MAX=4
 ENV NODE_ENV=production ASSET_DIR=/app/dist PORT=3000
 COPY dist ./dist
 COPY --chmod=755 ashbal-web /usr/local/bin/ashbal-web

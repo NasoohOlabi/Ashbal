@@ -40,7 +40,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 ## Teacher and staff notebook
 
-[Outcomes and verification](journeys/notebook-and-courses.md)
+[Outcomes and verification](journeys/notebook-and-courses.md) include [large notebook response and memory checks](../scripts/performance/README.md#notebook-memory) for J12, J14 and J17. Server memory management leaves navigation, offline records and PWA update boundaries unchanged.
 
 - **J11** App → Dashboard → open a date
 - **J12** App → Attendance → date, search, group and filters
