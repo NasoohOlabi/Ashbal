@@ -12,7 +12,9 @@ pub(crate) fn sanitize_html(input: &str) -> Option<String> {
     }
     let mut html = trimmed.to_owned();
     // Strip dangerous container elements and their contents.
-    for tag in ["script", "iframe", "object", "embed", "applet", "noscript", "template"] {
+    for tag in [
+        "script", "iframe", "object", "embed", "applet", "noscript", "template",
+    ] {
         let pattern = format!(r"(?is)<\s*{tag}\b[^>]*>.*?<\s*/\s*{tag}\s*>");
         if let Some(re) = schema::regex(&pattern) {
             html = re.replace_all(&html, "").into_owned();
@@ -25,9 +27,7 @@ pub(crate) fn sanitize_html(input: &str) -> Option<String> {
         html = re.replace_all(&html, "").into_owned();
     }
     // Strip inline event handlers (onclick=, onload=, etc.).
-    if let Some(re) = schema::regex(
-        r#"(?is)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#,
-    ) {
+    if let Some(re) = schema::regex(r#"(?is)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#) {
         html = re.replace_all(&html, "").into_owned();
     }
     // Strip dangerous or external URLs in attributes.
@@ -40,7 +40,9 @@ pub(crate) fn sanitize_html(input: &str) -> Option<String> {
     if let Some(re) = schema::regex(r"(?is)@import\b[^;]*;?") {
         html = re.replace_all(&html, "").into_owned();
     }
-    if let Some(re) = schema::regex(r#"(?is)url\s*\(\s*['"]?\s*(?:https?:|//|javascript:|vbscript:)[^)]*\)"#) {
+    if let Some(re) =
+        schema::regex(r#"(?is)url\s*\(\s*['"]?\s*(?:https?:|//|javascript:|vbscript:)[^)]*\)"#)
+    {
         html = re.replace_all(&html, "none").into_owned();
     }
     // Remove control characters except tab/newline/carriage return and bidi overrides.

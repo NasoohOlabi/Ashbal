@@ -399,9 +399,7 @@ fn response_request(
                         .as_str()
                         .ok_or("invalid agent function call")?;
                     let arguments = arguments(&function["arguments"])?;
-                    if call["type"] != "function"
-                        || !names.contains(name)
-                        || !seen_calls.insert(id)
+                    if call["type"] != "function" || !names.contains(name) || !seen_calls.insert(id)
                     {
                         return Err("invalid agent tool call history".into());
                     }
@@ -1006,7 +1004,9 @@ mod tests {
                 })
             })
             .collect();
-        assert!(assistant_message(&json!({"status": "completed", "output": too_many}), tools).is_err());
+        assert!(
+            assistant_message(&json!({"status": "completed", "output": too_many}), tools).is_err()
+        );
         let incomplete = json!({"status": "incomplete", "output": [valid]});
         assert!(assistant_message(&incomplete, tools).is_err());
         for (field, invalid) in [

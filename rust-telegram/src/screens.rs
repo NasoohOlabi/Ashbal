@@ -822,13 +822,12 @@ fn event_order(events: &[Event]) -> (Vec<&Event>, HashSet<&str>) {
         if unique.contains_key(event.id.as_str()) {
             continue;
         }
-        if let Payload::Reversal { target_id } = &event.payload {
-            if unique
+        if let Payload::Reversal { target_id } = &event.payload
+            && unique
                 .get(target_id.as_str())
                 .is_some_and(|payload| !matches!(payload, Payload::Reversal { .. }))
-            {
-                reversed.insert(target_id.as_str());
-            }
+        {
+            reversed.insert(target_id.as_str());
         }
         unique.insert(event.id.as_str(), &event.payload);
         ordered.push(event);

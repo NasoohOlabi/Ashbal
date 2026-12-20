@@ -297,17 +297,16 @@ pub(crate) async fn group_write(
         strict(v, &["studentId", "groupId"])?;
         let student = uuid(v, "studentId")?;
         let group = optional_uuid(v, "groupId")?;
-        if let Some(g) = group {
-            if tx
+        if let Some(g) = group
+            && tx
                 .query_opt(
                     "SELECT id FROM groups WHERE id=$1::text::uuid FOR SHARE",
                     &[&g],
                 )
                 .await?
                 .is_none()
-            {
-                return Err(Error::Invalid);
-            }
+        {
+            return Err(Error::Invalid);
         }
         if tx
             .execute(

@@ -1,14 +1,20 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-const binary = join(
-  '.artifacts',
-  'tools',
-  'gitleaks',
-  process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks',
-)
-if (!existsSync(binary))
+const gitleaksVersion = '8.30.1'
+const executable = process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks'
+const cacheRoot =
+  process.platform === 'win32'
+    ? process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
+    : process.env.XDG_CACHE_HOME || join(homedir(), '.cache')
+const candidates = [
+  join('.artifacts', 'tools', 'gitleaks', executable),
+  join(cacheRoot, 'ashbal-tools', 'gitleaks', gitleaksVersion, executable),
+]
+const binary = candidates.find((candidate) => existsSync(candidate))
+if (!binary)
   throw new Error('Secret scanner missing. Run bun run setup:security. Checks fail closed.')
 const mode = process.argv[2]
 if (mode === 'staged' || mode === 'history') {

@@ -4,7 +4,7 @@ Describe the user problem and resulting behavior. Link the task/specification ID
 
 ## Evidence
 
-- [ ] `npm run verify:release` passed; include relevant verification feature paths.
+- [ ] `bun run verify` passed. Include relevant verification feature paths. Run `bun run verify:release` for release promotion.
 - [ ] Real user path and side effects exercised; attach sanitized evidence.
 - [ ] No credentials, personal data or private access links in changes/history/artifacts.
 - [ ] Work log records Asia/Damascus date, reason, verification and limitations.

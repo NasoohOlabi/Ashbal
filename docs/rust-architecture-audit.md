@@ -27,7 +27,7 @@ The native column refers to the committed local `local/wartaq-performance` branc
 
 - [x] **4. Put the web crate's own tests in required CI (both).** The required [native CI job](../.github/workflows/ci.yml) runs locked web tests against migrated disposable PostgreSQL 17 and shared crate tests through the same lockfile. It also rehearses enabling and rolling back compact attendance storage in a separate database. The core job continues to cover Telegram inputs.
 
-  Cargo advisory reporting and automated lockfile updates remain open. Dependabot tracks Bun and GitHub Actions, and the release advisory check invokes Bun.
+  The native job checks formatting and Clippy across the four crates and runs `cargo audit` on each committed lockfile. [Dependabot](../.github/dependabot.yml) covers Cargo, Bun and GitHub Actions.
 
 - [ ] **5. Exercise the native Telegram worker and web server together (native).** The web integration uses TypeScript worker components, while Rust worker tests use test doubles for the application API. In `rust-telegram/src/polling.rs::poll_once` a valid update's offset is durable before the handler runs. A crash in between can skip the action. The fake-provider tests now demonstrate progress after a rejected update with a usable ID, skipping duplicates, and ordered retry after a receipt write fails.
 

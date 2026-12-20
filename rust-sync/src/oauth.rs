@@ -54,9 +54,18 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/oauth2/register", post(machine))
         .route("/api/auth/oauth2/token", post(machine))
         .route("/api/auth/oauth2/userinfo", get(userinfo))
-        .route("/api/auth/oauth2/attendance-courses", get(attendance_courses))
-        .route("/api/auth/oauth2/attendance-dashboard", get(attendance_dashboard))
-        .route("/api/auth/oauth2/attendance-profile", get(attendance_profile))
+        .route(
+            "/api/auth/oauth2/attendance-courses",
+            get(attendance_courses),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-dashboard",
+            get(attendance_dashboard),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-profile",
+            get(attendance_profile),
+        )
         .route(
             "/api/auth/oauth2/attendance-checkins",
             post(crate::desktop_checkins::route),
@@ -837,7 +846,10 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
             .state
             .as_deref()
             .is_none_or(|state| state.trim().is_empty())
-            || !query.scope.as_deref().is_some_and(|scope| client.allows_scopes(&scopes(scope)))
+            || !query
+                .scope
+                .as_deref()
+                .is_some_and(|scope| client.allows_scopes(&scopes(scope)))
             || query.dpop_jkt.is_some())
     {
         return invalid(
@@ -1065,31 +1077,6 @@ fn valid_sha256(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn signed_query_keeps_repeated_resources_and_fails_after_tampering() {
-        let secret = "synthetic signing secret";
-        let mut pairs = Pairs::default();
-        pairs.append("client_id", "sample");
-        pairs.append("resource", "https://example.test/mcp");
-        pairs.append("resource", "https://example.test/other");
-        let issued = pairs.signed(secret);
-        assert!(Pairs::parse(&issued).verify(secret));
-        assert!(!Pairs::parse(&issued.replace("sample", "forged")).verify(secret));
-        assert!(!Pairs::parse(&format!("{issued}&exp=9999999999")).verify(secret));
-        assert_eq!(
-            Pairs::parse(&issued).object().ok().unwrap()["resource"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
-    }
-}
-
 async fn userinfo(State(app): State<App>, request: Request) -> Response {
     match oauth_grant::userinfo(&app, request.headers()).await {
         Ok(Some(value)) => json_response(StatusCode::OK, value),
@@ -1185,10 +1172,9 @@ async fn attendance_profile_inner(app: &App, request: Request) -> Result<Value, 
 
 async fn attendance_students(State(app): State<App>, request: Request) -> Response {
     let mut response = attendance_students_inner(&app, request).await;
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store"),
-    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
@@ -1230,7 +1216,6 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
     }
     json_response(StatusCode::OK, result)
 }
-
 
 async fn search_attendance_students(State(app): State<App>, request: Request) -> Response {
     let response = match search_attendance_students_inner(&app, request).await {
@@ -1301,7 +1286,8 @@ pub(crate) fn attendance_token_hash(headers: &HeaderMap) -> Result<String, Statu
         .ok()
         .flatten()
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    let (scheme, token) = crate::oauth_dpop::authorization(value).ok_or(StatusCode::UNAUTHORIZED)?;
+    let (scheme, token) =
+        crate::oauth_dpop::authorization(value).ok_or(StatusCode::UNAUTHORIZED)?;
     if !scheme.eq_ignore_ascii_case("Bearer") {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -1362,4 +1348,29 @@ pub(crate) async fn attendance_grant(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::FORBIDDEN)?;
     Ok((user, grant))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_query_keeps_repeated_resources_and_fails_after_tampering() {
+        let secret = "synthetic signing secret";
+        let mut pairs = Pairs::default();
+        pairs.append("client_id", "sample");
+        pairs.append("resource", "https://example.test/mcp");
+        pairs.append("resource", "https://example.test/other");
+        let issued = pairs.signed(secret);
+        assert!(Pairs::parse(&issued).verify(secret));
+        assert!(!Pairs::parse(&issued.replace("sample", "forged")).verify(secret));
+        assert!(!Pairs::parse(&format!("{issued}&exp=9999999999")).verify(secret));
+        assert_eq!(
+            Pairs::parse(&issued).object().ok().unwrap()["resource"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
 }
