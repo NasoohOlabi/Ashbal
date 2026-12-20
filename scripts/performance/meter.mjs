@@ -135,3 +135,29 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
     },
   }
 }
+
+// A closed browser can retry a held write on a new socket. Keep the proxy
+// disconnected between cases, including while discarding stalled responses.
+export async function startOfflineMeter(listenPort, upstreamPort) {
+  let condition = 'offline'
+  const meter = await startMeter(listenPort, upstreamPort, (record, response) => {
+    if (condition === 'online') return false
+    if (condition === 'stalled' && !record.path.startsWith('/api/')) return false
+    record.fault = condition
+    if (condition === 'offline') response.destroy()
+    return true
+  })
+  return {
+    ...meter,
+    connect() {
+      condition = 'online'
+    },
+    stall() {
+      condition = 'stalled'
+    },
+    disconnect() {
+      condition = 'offline'
+      meter.disconnect()
+    },
+  }
+}

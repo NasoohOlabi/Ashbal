@@ -4,7 +4,7 @@ import { PhoneNumber } from './PhoneNumber'
 import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
-import { useDataTable } from './useDataTable'
+import { useDataTable, useVisibleRows } from './useDataTable'
 import { studentDisplayName, withNameQualifier } from './studentSearch'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
@@ -21,15 +21,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import {
-  useDeferredValue,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Attendance } from '../shared/ledger'
 import { queryHref, setQuery, useQueryState } from './queryState'
 import type { Course, Enrollment, NeonRosterStudent } from '../shared/neon'
@@ -238,9 +230,8 @@ export function RosterView({
         ]
       : []),
   ])
-  // Paint the first screen before mounting hundreds of offscreen rows. Only
-  // defer the initial mount, never filtering, exports or an in-place return.
-  const showAllRows = useDeferredValue(true, rosterTable.rows.length <= 64)
+  const visibleRows = useVisibleRows(rosterTable.rows)
+  const grouped = selectedCourse && query.rosterView === 'groups'
   useLayoutEffect(() => {
     if (searchReady && query.q.trim() && query.rosterView !== 'groups')
       learning.observe(rosterTable.rows.map((student) => student.studentId))
@@ -365,7 +356,10 @@ export function RosterView({
             aria-label={ar ? 'قائمة الطلاب' : 'Student list'}
             tabIndex={0}
           >
-            <table className="mobile-record-table role-table roster-table roster-students-table">
+            <table
+              className="mobile-record-table role-table roster-table roster-students-table"
+              aria-rowcount={grouped ? undefined : rosterTable.rows.length + 1}
+            >
               <colgroup>
                 <col className="roster-name-column" />
                 <col className="roster-name-column" />
@@ -578,7 +572,7 @@ export function RosterView({
             </table>
           </div>
         )
-        return selectedCourse && query.rosterView === 'groups' ? (
+        return grouped ? (
           <GroupedRoster
             key={`${userId}:${selectedCourse.id}`}
             courseId={selectedCourse.id}
@@ -592,7 +586,7 @@ export function RosterView({
             ar={ar}
           />
         ) : (
-          table(showAllRows ? rosterTable.rows : rosterTable.rows.slice(0, 32))
+          table(visibleRows)
         )
       })()}
       {!visibleStudents.length && <Empty text={t('No assigned students match this view.')} />}

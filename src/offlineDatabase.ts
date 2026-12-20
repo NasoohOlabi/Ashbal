@@ -40,11 +40,13 @@ export async function transaction<T>(
   }
 }
 
-export function readSnapshot(key: string) {
-  return transaction<unknown>('snapshots', 'readonly', (store, done) => {
-    const request = store.get(key)
-    request.onsuccess = () => done(request.result)
-  })
+export async function readSnapshot(key: string): Promise<unknown> {
+  // Finish the read transaction before cloning the result. A new focused
+  // page can then commit while the worker decodes a large older notebook.
+  const request = await transaction<IDBRequest<unknown>>('snapshots', 'readonly', (store, done) =>
+    done(store.get(key)),
+  )
+  return request.result
 }
 
 export const eventBatchSize = 2048

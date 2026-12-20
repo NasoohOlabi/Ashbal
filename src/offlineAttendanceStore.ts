@@ -17,7 +17,12 @@ import {
 } from '../shared/offlineAttendance'
 import { localGrant } from './offlineAccess'
 import { applyStudentProfile } from './offlineNotebookData'
-import { notebookScopeSchema, type NotebookFocus, type NotebookView } from './notebookDelta'
+import {
+  notebookScopeSchema,
+  storedFocus,
+  type NotebookFocus,
+  type NotebookView,
+} from './notebookDelta'
 import {
   recordViewEvent,
   rememberView,
@@ -149,7 +154,7 @@ export async function cacheNotebookView(key: string, scope: NotebookFocus, view:
   return transaction<void>('snapshots', 'readwrite', (store, done) => {
     const request = store.get(viewsKey(key))
     if (scope.kind !== 'catalog')
-      store.put({ scope, focus: view.focus, events: view.events }, pageKey(key, scope))
+      store.put({ scope, focus: storedFocus(view.focus), events: view.events }, pageKey(key, scope))
     request.onsuccess = () => {
       const previous = savedViewsSchema.safeParse(request.result).data ?? null
       const saved = rememberView(previous, scope, view)
@@ -506,7 +511,8 @@ const workerMessage = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('unavailable') }),
 ])
 
-async function readLargeNotebook(key: string) {
+async function readLargeNotebook(key: string, signal?: AbortSignal) {
+  let onAbort: (() => void) | undefined
   const worker = new Worker(new URL('./notebookSnapshot.worker.ts', import.meta.url), {
     type: 'module',
   })
@@ -514,6 +520,8 @@ async function readLargeNotebook(key: string) {
     return await new Promise<StoredNotebook>((resolve, reject) => {
       const events: NeonSnapshot['events'] = []
       const unavailable = () => reject(new Error('Could not read the saved notebook.'))
+      onAbort = unavailable
+      signal?.addEventListener('abort', unavailable, { once: true })
       worker.onerror = (error) => {
         error.preventDefault()
         unavailable()
@@ -530,15 +538,18 @@ async function readLargeNotebook(key: string) {
       worker.postMessage(key)
     })
   } finally {
+    if (onAbort) signal?.removeEventListener('abort', onAbort)
     worker.terminate()
   }
 }
 
-export async function getStoredNotebook(key: string, large = false) {
+export async function getStoredNotebook(key: string, large = false, signal?: AbortSignal) {
+  if (signal?.aborted) return null
   if (large && typeof Worker !== 'undefined') {
     try {
-      return await readLargeNotebook(key)
+      return await readLargeNotebook(key, signal)
     } catch {
+      if (signal?.aborted) return null
       // Older installations, restricted workers and legacy snapshots can
       // still use the original reader. Never expose a partial batch.
     }
@@ -556,8 +567,9 @@ export async function cacheOfflineRoster(
   const studentIds = new Set(students.map((student) => student.studentId))
   const enrollments = input.enrollments.filter((item) => studentIds.has(item.studentId))
   const projected = projectEvents(input.events)
-  const snapshot = offlineSnapshotSchema.parse({
-    notebook: { ...input, teacher: { ...input.teacher, invitationProfile: undefined } },
+  // The transport has already parsed the entire notebook. Only the derived
+  // legacy fields below are new. Avoid cloning and validating the event log twice.
+  const projection = offlineSnapshotSchema.omit({ notebook: true }).parse({
     students: students.map((student) => ({
       id: student.studentId,
       name: student.name,
@@ -588,6 +600,10 @@ export async function cacheOfflineRoster(
       .filter(({ value }) => studentIds.has(value.studentId))
       .map(({ event, value }) => ({ ...value, id: event.id })),
   })
+  const snapshot: OfflineSnapshot = {
+    ...projection,
+    notebook: { ...input, teacher: { ...input.teacher, invitationProfile: undefined } },
+  }
   const db = await openDatabase()
   try {
     await new Promise<void>((resolve, reject) => {

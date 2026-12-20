@@ -95,6 +95,55 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     expect(await reads()).toBe(1)
   })
 
+  test('a validated daily view cancels a stale full restore and reopens from disk', async ({
+    page,
+  }) => {
+    const notebook = await mockSyntheticNotebook(page, { role: 'teacher' })
+    for (let i = 0; i < 8100; i++)
+      notebook.events.push({ ...notebook.events[0], id: crypto.randomUUID() })
+    const student = page.getByRole('button', { name: 'Omar', exact: true })
+    await page.goto(attendanceUrl)
+    await expect(student).toBeVisible()
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker
+      window.Worker = class extends NativeWorker {
+        constructor(url: URL | string, options?: WorkerOptions) {
+          super(url, options)
+          if (!String(url).includes('notebookSnapshot.worker')) return
+          // Hold a full restore indefinitely. A valid focused response
+          // must stop it without falling back to a second full read.
+          this.postMessage = () => {
+            performance.mark('restore-started')
+          }
+          this.terminate = () => {
+            performance.mark('restore-stopped')
+            super.terminate()
+          }
+        }
+      }
+    })
+    const reads = await countFullReads(page)
+    await page.route('**/api/notebook*', async (route) => {
+      if (!new URL(route.request().url()).searchParams.has('focusView')) return route.abort()
+      await page.waitForFunction(() => performance.getEntriesByName('restore-started').length > 0)
+      await route.fulfill({
+        json: { ...notebook, events: [], focus: { kind: 'session', recordedEnrollmentIds: [] } },
+      })
+    })
+    await page.reload()
+    await expect(student).toBeVisible()
+    expect(await page.evaluate(() => performance.getEntriesByName('restore-stopped').length)).toBe(
+      1,
+    )
+    expect(await reads()).toBe(0)
+    await disconnect(page)
+    await page.reload()
+    await expect(student).toBeVisible()
+    expect(await page.evaluate(() => performance.getEntriesByName('restore-started').length)).toBe(
+      0,
+    )
+  })
+
   test('an interrupted pairing download keeps the station link private', async ({ page }) => {
     const setup = '123456789A'
     await page.route('**/assets/QrScanner-*.js', (route) => route.abort('failed'))

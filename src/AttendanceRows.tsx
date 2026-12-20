@@ -3,6 +3,7 @@ import { Toggle } from '@base-ui/react/toggle'
 import { Check, Pencil } from 'lucide-react'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Status } from '../shared/ledger'
+import { useVisibleRows } from './useDataTable'
 import { useLanguage } from './useLanguage'
 
 export const attendanceExitDuration = 260
@@ -87,6 +88,7 @@ export function AttendanceRows({
   exitingRows?: ReadonlySet<string>
 }) {
   const { t, language } = useLanguage()
+  const visibleRows = useVisibleRows(rows)
   const teacherLabel = language === 'ar' ? 'المعلم' : 'Teacher'
   return (
     <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
@@ -96,7 +98,10 @@ export function AttendanceRows({
         aria-label={language === 'ar' ? 'قائمة الحضور' : 'Attendance list'}
         tabIndex={0}
       >
-        <table className="mobile-record-table role-table roster-table attendance-table">
+        <table
+          className="mobile-record-table role-table roster-table attendance-table"
+          aria-rowcount={rows.length + (header ? 1 : 0)}
+        >
           <colgroup>
             <col />
             {showGroupName && <col className="roster-group-column" />}
@@ -109,7 +114,7 @@ export function AttendanceRows({
           </colgroup>
           {header}
           <tbody>
-            {rows.map((row) => (
+            {visibleRows.map((row) => (
               <AttendanceRow key={row.id} id={row.id} exiting={exitingRows?.has(row.id) ?? false}>
                 <td className="record-title" data-label={t('Student')}>
                   <div className="attendance-cell">

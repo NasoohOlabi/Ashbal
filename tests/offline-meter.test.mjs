@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, request } from 'node:http'
 import { test } from 'vitest-runner'
-import { startMeter } from '../scripts/performance/meter.mjs'
+import { startMeter, startOfflineMeter } from '../scripts/performance/meter.mjs'
 
 test('disconnect interrupts an in-flight response and a socket upgrade, then allows recovery', async () => {
   const origin = createServer((req, res) => {
@@ -57,6 +57,43 @@ test('shutdown closes the origin connection even after the browser finished its 
     await closed
     assert.equal(meter.samples[0].finished, true)
   } finally {
+    origin.close()
+    origin.closeAllConnections()
+  }
+})
+
+test('closing a stalled context cannot release a retry into the next fixture', async () => {
+  let commits = 0
+  const origin = createServer((req, res) => {
+    if (req.method === 'POST') commits++
+    res.end('online')
+  })
+  origin.listen(0, '127.0.0.1')
+  await once(origin, 'listening')
+  const meter = await startOfflineMeter(0, origin.address().port)
+  const url = 'http://127.0.0.1:' + meter.port
+  const save = () => fetch(url + '/api/save', { method: 'POST', signal: AbortSignal.timeout(3000) })
+  try {
+    meter.connect()
+    meter.stall()
+    assert.equal(await (await fetch(url + '/app')).text(), 'online')
+    const held = assert.rejects(save())
+    const deadline = AbortSignal.timeout(1500)
+    while (!meter.samples.some((s) => s.fault === 'stalled')) {
+      deadline.throwIfAborted()
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    // Firefox can retry on a new socket once the held request is destroyed.
+    meter.disconnect()
+    await held
+    await assert.rejects(save())
+    assert.equal(commits, 0)
+    assert.equal(meter.samples.at(-1).fault, 'offline')
+    meter.connect()
+    assert.equal(await (await save()).text(), 'online')
+    assert.equal(commits, 1)
+  } finally {
+    await meter.close()
     origin.close()
     origin.closeAllConnections()
   }

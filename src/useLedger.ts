@@ -191,6 +191,7 @@ export function useLedger(
     | {
         account: string
         view: string | undefined
+        controller: AbortController
         result: Promise<boolean>
       }
     | undefined
@@ -245,7 +246,7 @@ export function useLedger(
   }, [key])
 
   const loadOffline = useCallback(
-    async (switchingView = false) => {
+    async (switchingView: boolean, signal: AbortSignal) => {
       const session = active.current
       const view = requestedFocus.current
       const initialBase = confirmed.current
@@ -281,11 +282,13 @@ export function useLedger(
       setOfflineNeedsReview([...attendance, ...students].some(({ outcome }) => outcome !== null))
       // A settings form or inbox needs the queue count, but not a copy of
       // the entire notebook. A pending notebook write starts the replica.
-      if (!enabled || view.key !== requestedFocus.current.key) return false
+      if (!enabled || signal.aborted || view.key !== requestedFocus.current.key) return false
       const saved = views?.view
       // A cold open of a saved session should not deserialize the entire
       // register and event log before the first attendance button works.
-      let cached = hasAccess && !saved ? await getStoredNotebook(key, views?.largeNotebook) : null
+      let cached =
+        hasAccess && !saved ? await getStoredNotebook(key, views?.largeNotebook, signal) : null
+      if (signal.aborted) return false
       if (
         !cached &&
         !saved &&
@@ -297,7 +300,7 @@ export function useLedger(
         lease.teacher.canWrite === grant.account.canWrite
       )
         cached = await getStoredNotebook(neonUserId)
-      if (!isCurrent() || view.key !== requestedFocus.current.key) return false
+      if (signal.aborted || !isCurrent() || view.key !== requestedFocus.current.key) return false
       if (switchingView && confirmed.current !== initialBase) return false
       const base = visibleScope.current === key ? confirmed.current : undefined
       const current = base && (!base.focus || confirmedFocusKey.current === view.key)
@@ -353,8 +356,10 @@ export function useLedger(
     const previous = queueRefresh.current
     if (reason === 'probe' && previous?.account === account && previous.view === view)
       return previous.result
-    const result = loadOffline(reason !== 'queue').catch(() => false)
-    queueRefresh.current = { account, view, result }
+    previous?.controller.abort()
+    const controller = new AbortController()
+    const result = loadOffline(reason !== 'queue', controller.signal).catch(() => false)
+    queueRefresh.current = { account, view, controller, result }
     void result.then((restored) => {
       if (!restored && queueRefresh.current?.result === result) queueRefresh.current = undefined
     })
@@ -404,6 +409,9 @@ export function useLedger(
     )
       return true
     lastAppliedPendingEpoch.current = undefined
+    // A validated response for this view supersedes an older disk restore.
+    // Stop the worker before it queues every historical event on the UI thread.
+    queueRefresh.current?.controller.abort()
     queueRefresh.current = undefined
     confirmed.current = snapshot
     confirmedFocusKey.current = snapshot.focus ? viewKey : undefined
@@ -820,6 +828,7 @@ export function useLedger(
       readInFlight.current = null
       persisted.current = undefined
       lastAppliedPendingEpoch.current = undefined
+      queueRefresh.current?.controller.abort()
       queueRefresh.current = undefined
       connected.current = false
       syncAgain.current = false

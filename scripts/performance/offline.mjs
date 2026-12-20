@@ -3,7 +3,7 @@ import { mkdir, writeFile, readFile, rename } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium, firefox, webkit, devices, expect } from '@playwright/test'
-import { startMeter } from './meter.mjs'
+import { startOfflineMeter } from './meter.mjs'
 import { scenarios } from './offline-scenarios.mjs'
 import { finishOfflineWorker, partitionCases, readShard } from './offline-matrix.ts'
 
@@ -55,19 +55,7 @@ const output = '.artifacts/performance/'
 const origin = `http://127.0.0.1:${proxyPort}`
 const results = []
 const logins = new Map()
-let network = 'online'
-const suspended = new Set()
-const meter = await startMeter(proxyPort, appPort, (record, response) => {
-  if (network === 'online') return false
-  if (network === 'stalled' && !record.path.startsWith('/api/')) return false
-  record.fault = network
-  if (network === 'offline') response.destroy()
-  else {
-    suspended.add(response)
-    response.on('close', () => suspended.delete(response))
-  }
-  return true
-})
+const meter = await startOfflineMeter(proxyPort, appPort)
 let browser
 
 function errorText(error) {
@@ -93,6 +81,8 @@ async function newContext(storageState) {
     if (!localStorage.getItem('halaqa-language-preference'))
       localStorage.setItem('halaqa-language-preference', 'en')
   })
+  // A fresh context owns the next online session.
+  meter.connect()
   return context
 }
 
@@ -194,8 +184,8 @@ async function run({ scenario, mode, index, id }) {
     if (!prepared) return
 
     const requestsBeforeCut = meter.samples.length
-    network = mode === 'stalled' ? 'stalled' : 'offline'
-    if (mode !== 'stalled') {
+    if (mode === 'stalled') meter.stall()
+    else {
       // Blocking new requests alone still lets an outstanding account refresh
       // or a connected socket deliver data during the measured outage.
       meter.disconnect()
@@ -271,7 +261,7 @@ async function run({ scenario, mode, index, id }) {
           }
         })
       }
-      network = 'online'
+      meter.connect()
       await context.setOffline(false)
       if (result.replay) {
         await step(
@@ -319,9 +309,7 @@ async function run({ scenario, mode, index, id }) {
     try {
       await context.close()
     } finally {
-      network = 'online'
-      for (const response of suspended) response.destroy()
-      suspended.clear()
+      meter.disconnect()
     }
     result.reopened = closed
     result.passed = result.steps.length > 1 && result.steps.every((item) => item.passed)

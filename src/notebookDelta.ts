@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { eventSchema, projectedAttendanceSchema } from '../shared/ledger'
 import { neonSnapshotSchema } from '../shared/neon'
-import { notebookSummarySchema } from './notebookSummary'
+import { compactSummary, notebookSummarySchema } from './notebookSummary'
 
 export const notebookBaseHeader = 'X-Notebook-Base'
 export const notebookDeltaHeader = 'X-Notebook-Delta'
@@ -49,8 +49,8 @@ export const notebookFocusSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('register'), summary: notebookSummarySchema }),
 ])
 
-// IndexedDB stores the decoded summary (including the Map), not the wire indices.
-const savedSummary = z.object({
+// Older installations stored expanded marks and a Map of note counts.
+const legacySummary = z.object({
   attendance: z.array(
     z.object({
       value: projectedAttendanceSchema,
@@ -59,6 +59,14 @@ const savedSummary = z.object({
   ),
   noteCounts: z.map(z.uuid(), z.int().nonnegative()),
 })
+const savedSummary = z.union([notebookSummarySchema, legacySummary])
+
+export function storedFocus(focus: NotebookView['focus']) {
+  if (focus?.kind === 'register' || focus?.kind === 'summary')
+    return { kind: focus.kind, summary: compactSummary(focus.summary) }
+  return focus
+}
+
 export const savedNotebookFocusSchema = z.discriminatedUnion('kind', [
   ...commonFocus,
   z.object({ kind: z.literal('summary'), summary: savedSummary }),
@@ -132,7 +140,6 @@ export function applyNotebookDelta(base: NotebookView, rawDelta: unknown): Noteb
         courses: base.courses,
         enrollments: base.enrollments,
         events: [...base.events, ...delta.events],
-        focus: delta.focus,
       }
       break
     case 'focus_replace':
@@ -144,9 +151,11 @@ export function applyNotebookDelta(base: NotebookView, rawDelta: unknown): Noteb
         courses: base.courses,
         enrollments: base.enrollments,
         events: delta.events,
-        focus: delta.focus,
       }
       break
   }
-  return notebookViewSchema.parse(recombined)
+  // The delta schema has already checked and decoded the focused response.
+  // An expanded summary cannot be parsed again as wire indices.
+  const snapshot = neonSnapshotSchema.parse(recombined)
+  return delta.delta === 'append' ? snapshot : { ...snapshot, focus: delta.focus }
 }

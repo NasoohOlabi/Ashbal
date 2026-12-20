@@ -689,6 +689,10 @@ function Notebook({
   const searchBeyondGroup =
     !administrator && (tab === 'roster' || tab === 'attendance') && !!query.q.trim()
   const projectedStudents = searchBeyondGroup ? courseStudents : scopedStudents
+  // A register search can include students outside the selected teacher's
+  // group. Compute the counts once for the searchable roster, so the first
+  // keystroke doesn't rebuild every attendance session in the course.
+  const attendanceScope = tab === 'roster' ? courseStudents : projectedStudents
   const attendance = useMemo(() => {
     // Keep write versions, corrections and history tied to real events. Only
     // expand the dates and memberships needed by the current read.
@@ -711,7 +715,7 @@ function Notebook({
       return effectiveAttendance(
         records,
         query.course ? selectedEnrollments : ledger.enrollments,
-        projectedStudents,
+        attendanceScope,
       )
     }
     if (!addingPoints && tab !== 'dashboard' && tab !== 'attendance') return []
@@ -724,7 +728,7 @@ function Notebook({
     return effectiveAttendance(
       records.filter(({ value }) => recent.has(value.date)),
       selectedEnrollments,
-      addingPoints ? courseStudents : projectedStudents,
+      addingPoints ? courseStudents : attendanceScope,
     )
   }, [
     courseStudents,
@@ -740,7 +744,7 @@ function Notebook({
     ledger.enrollments,
     ledger.roster,
     selectedEnrollments,
-    projectedStudents,
+    attendanceScope,
   ])
   const projected = {
     ...scopedProjection,
@@ -772,7 +776,10 @@ function Notebook({
   const groups = [
     ...new Set(projected.students.map((student) => student.groupName ?? '').filter(Boolean)),
   ].sort()
-  const listStudent = tab === 'attendance' ? '' : query.student
+  // A profile's student ID identifies the child page. Applying it as a
+  // roster filter would remove the original rows and lose the Back target.
+  const listStudent =
+    tab === 'attendance' || (tab === 'roster' && query.view === 'student') ? '' : query.student
   const listGroup = tab === 'attendance' ? '' : query.group
   const listText = tab === 'attendance' || tab === 'roster' ? '' : query.q
   const students = useMemo(

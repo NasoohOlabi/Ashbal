@@ -127,6 +127,8 @@ node scripts/performance/offline-parallel.mjs ashbal-perf:offline ci 3 ashbal-pe
 
 The arguments are image, label, worker count, resource prefix, first port and policy. Each worker clones the large template and uses a separate app, database, proxy and consecutive port pair. With more than one worker, the runner measures chart export, roster search, language and theme changes, and account settings alone first. These checks missed one-second budgets under load. The remaining cases then run in parallel. For concurrent labs use different resource prefixes, labels, port ranges and fixture password files. Set `ASHBAL_PERF_PASSWORD_PATH` to the path passed to `prepare.ps1 -PasswordPath`.
 
+After closing a browser context, the proxy cuts its remaining sockets and blocks requests until a fresh context opens. This prevents a delayed retry from a closed Firefox tab from committing to the database during teardown. The audit still holds API responses throughout a stalled action. Only reconnect cases restore the connection for the same context. The [meter tests](../../tests/offline-meter.test.mjs) exercise a held POST, a retry on another socket and the next authorized request.
+
 The runner checkpoints after each case. Rerun an interrupted command with the same template, image, browser, settings and scripts to resume. A completed run starts fresh next time. Find per-worker reports and the combined `<label>-summary.json` in `.artifacts/performance/`.
 
 If a worker is still running two seconds after closing the browser and proxy and saving both reports, it logs the remaining resource types and exits with its original status. PowerShell then releases the app and database. The parent still checks each report for missing cases and compares all failed steps.

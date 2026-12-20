@@ -22,6 +22,10 @@ The next hosted run passed both exports but missed two disconnected saves. A CPU
 
 Firefox reused an HTTP cache entry on a fresh public homepage visit. WebKit reported a different navigation error. The supplemental checks bypass that HTTP cache for the fresh Firefox visit and verify a failed navigation and an empty tab in both engines. All three public homepage cases passed on each engine. Chromium keeps the same disconnection assertion.
 
+Two hosted attendance date checks exceeded the 12-second online preparation limit. Changing dates could restore the whole saved notebook twice, even after the requested day arrived. The reader now releases its transaction before copying the result and stops when the current view has a validated response. Register summaries save compact validated indices. Older saved summaries remain readable. Changing a roster search reuses the attendance counts. The four search actions took 795–882 ms under twofold CPU slowdown with stalled or disconnected requests. [Large list tests](../e2e/roster-search.spec.ts) also caught focus loss when returning to the last student. All 12 desktop, phone and landscape cases passed after keeping the original list mounted.
+
+Firefox sometimes retried a held write as the previous test closed. The proxy now stays disconnected until the next context opens. A real HTTP regression verifies that a late POST cannot reach the server. Ten affected Firefox cases passed on the production image, with no private API request escaping during or after the simulated outage.
+
 ## 2026-12-20 Asia/Damascus - Reduce web memory after notebook reads
 
 The register kept copies of identifiers and dates for each mark in two collections, then copied its output through generic JSON values. Session and summary reads now share a sparse table of row indices by date. The response encoder writes typed summaries directly. The Debian web image limits allocator arenas and returns free pages off the request path. The web pool reuses recently returned connections and retires unused ones after two minutes. Active transactions and workspace notifications keep their connections.
