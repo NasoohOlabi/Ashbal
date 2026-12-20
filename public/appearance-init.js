@@ -1,4 +1,12 @@
 // Restore the saved appearance before styles paint and follow device changes in system mode.
+try {
+  if (localStorage.getItem('halaqa-language-preference') === 'en') {
+    document.documentElement.lang = 'en'
+    document.documentElement.dir = 'ltr'
+  }
+} catch {
+  // Keep the Arabic document defaults when storage is unavailable.
+}
 const preference = matchMedia('(prefers-color-scheme: dark)')
 function readChoice() {
   try {

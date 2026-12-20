@@ -1,4 +1,4 @@
-import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
+import { disconnect, offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -123,4 +123,77 @@ for (const language of ['en', 'ar']) {
       await expect(rows).toHaveCount(0)
     },
   )
+}
+
+for (const language of ['en', 'ar']) {
+  for (const tab of ['roster', 'attendance']) {
+    test(
+      `large ${tab} opens in batches and finds the last student offline in ${language}`,
+      { tag: ['@offline', '@landscape'] },
+      async ({ page }) => {
+        const ar = language === 'ar'
+        const names = Array.from(
+          { length: 480 },
+          (_, index) => (ar ? 'متعلم ' : 'Learner ') + String(index + 1).padStart(4, '0'),
+        )
+        // A digits-only roster query is a literal phone lookup.
+        names[479] = ar ? 'منصور الدباغ' : 'Zuleika Marten'
+        const selector = tab === 'roster' ? '.roster-students-table' : '.attendance-table'
+        await page.addInitScript(
+          ({ language, selector }) => {
+            localStorage.setItem('halaqa-language-preference', language)
+            const observer = new MutationObserver(() => {
+              const rows = document.querySelectorAll(selector + ' tbody tr')
+              if (!rows.length) return
+              performance.mark('first-students', { detail: rows.length })
+              observer.disconnect()
+            })
+            observer.observe(document, { subtree: true, childList: true })
+          },
+          { language, selector },
+        )
+        const { students } = await mockSyntheticNotebook(page, { names, role: 'teacher' })
+        const scope = tab === 'roster' ? 'all' : courseId
+        await page.goto('/?page=app&tab=' + tab + '&course=' + scope)
+        const table = page.locator(selector)
+        const rows = table.locator('tbody tr')
+        await expect(rows.first()).toBeVisible()
+        await disconnect(page)
+        await page.reload()
+        await expect(rows.first()).toBeVisible()
+        const initial = await page.evaluate(
+          () =>
+            performance
+              .getEntriesByName('first-students')
+              .map((entry) => (entry instanceof PerformanceMark ? Number(entry.detail) : 0))[0],
+        )
+        expect(initial).toBeGreaterThan(0)
+        expect(initial).toBeLessThan(names.length)
+        await expect(table).toHaveAttribute('aria-rowcount', '481')
+        const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
+        await search.fill(names[479])
+        const last = table.locator('tr[data-student-id="' + students[479].studentId + '"]')
+        await expect(last).toBeVisible()
+        await expect(rows).toHaveCount(1)
+        await expect(table).toHaveAttribute('aria-rowcount', '2')
+        await search.clear()
+        // The entire unfiltered list must become reachable without scrolling.
+        await expect(rows).toHaveCount(names.length)
+        await last.scrollIntoViewIfNeeded()
+        const open = last
+          .locator('button.student-name-link:visible, button.roster-mobile-open:visible')
+          .first()
+        await open.click()
+        await expect(page).toHaveURL(/[?&]view=student\b/)
+        await page.goBack()
+        await expect(open).toBeFocused()
+        await expect(open).toBeInViewport()
+        await expect
+          .poll(() =>
+            page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+          )
+          .toBe(true)
+      },
+    )
+  }
 }

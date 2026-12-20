@@ -6,7 +6,7 @@ import { useDataTable } from './useDataTable'
 import { studentDisplayName } from './studentSearch'
 import { X } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { statuses, type projectEvents, type Status } from '../shared/ledger'
 import { AttendanceChartExport } from './AttendanceChartExport'
 import { SummaryInsights } from './SummaryInsights'
@@ -15,7 +15,8 @@ import { attendanceHistogram } from '../shared/attendanceHistogram'
 import { summaryAttendance, type NotebookSummary } from './notebookSummary'
 import type { Course, Enrollment, NeonRosterStudent } from '../shared/neon'
 
-export function Summary({
+// Connectivity and sync indicators can change while the same saved chart is open.
+export const Summary = memo(function Summary({
   students,
   projected,
   summary,
@@ -201,4 +202,4 @@ export function Summary({
       </div>
     </section>
   )
-}
+})

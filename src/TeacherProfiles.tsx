@@ -2,6 +2,7 @@ import { Save, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { z } from 'zod'
 import { neonAdminBoardSchema } from '../shared/neon'
+import { useRecordDraft } from './useRecordDraft'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { RosterTeacherView } from './queryState'
@@ -10,7 +11,7 @@ import { isRosterPhotoId, useRosterPhoto, useRosterPhotoIndex } from './rosterPh
 
 type Teacher = z.infer<typeof neonAdminBoardSchema>['teacherDirectory'][number]
 type Navigate = (mode: RosterTeacherView, id?: string) => void
-type SaveRequest = (path: string, body: unknown) => Promise<boolean>
+type SaveRequest = (path: string, body: unknown, revision?: string) => Promise<boolean>
 
 export function TeacherProfiles({
   teachers,
@@ -185,10 +186,13 @@ function TeacherForm({
 }) {
   const t = (en: string, arabic: string) => (ar ? arabic : en)
   const [id] = useState(() => teacher?.teacherId ?? crypto.randomUUID())
-  const [name, setName] = useState(teacher?.name ?? '')
-  const [phone, setPhone] = useState(teacher?.phone ?? '')
-  const [email, setEmail] = useState(teacher?.email ?? '')
-  const [notes, setNotes] = useState(teacher?.notes ?? '')
+  const [{ name, phone, email, notes, revision }, change] = useRecordDraft({
+    name: teacher?.name ?? '',
+    phone: teacher?.phone ?? '',
+    email: teacher?.email ?? '',
+    notes: teacher?.notes ?? '',
+    revision: teacher?.revision,
+  })
   const photo = useRosterPhoto('teacher', teacher?.teacherId, photoUserId)
   return (
     <>
@@ -227,13 +231,17 @@ function TeacherForm({
         className="panel roster-groups-panel roster-groups-form"
         onSubmit={(event) => {
           event.preventDefault()
-          void save('/api/admin/teachers/save', {
-            id,
-            name: name.trim(),
-            phone: phone.trim() || null,
-            email: email.trim() || null,
-            notes: notes.trim() || null,
-          }).then((ok) => {
+          void save(
+            '/api/admin/teachers/save',
+            {
+              id,
+              name: name.trim(),
+              phone: phone.trim() || null,
+              email: email.trim() || null,
+              notes: notes.trim() || null,
+            },
+            revision,
+          ).then((ok) => {
             if (ok) onNavigate('list')
           })
         }}
@@ -246,8 +254,8 @@ function TeacherForm({
               required
               maxLength={100}
               value={name}
-              onChange={(event) => setName(event.target.value)}
-              disabled={offline}
+              onChange={(event) => change({ name: event.target.value })}
+              disabled={busy}
             />
           </span>
         </label>
@@ -257,8 +265,8 @@ function TeacherForm({
             type="tel"
             maxLength={40}
             value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-            disabled={offline}
+            onChange={(event) => change({ phone: event.target.value })}
+            disabled={busy}
           />
         </label>
         <label>
@@ -267,8 +275,8 @@ function TeacherForm({
             type="email"
             maxLength={320}
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            disabled={offline}
+            onChange={(event) => change({ email: event.target.value })}
+            disabled={busy}
           />
         </label>
         <label>
@@ -277,14 +285,14 @@ function TeacherForm({
             className="w-full"
             maxLength={2000}
             value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-            disabled={offline}
+            onChange={(event) => change({ notes: event.target.value })}
+            disabled={busy}
           />
         </label>
         <div className="roster-groups-actions">
           <button
             className="primary icon-button"
-            disabled={busy || offline || !name.trim()}
+            disabled={busy || !name.trim()}
             aria-label={t('Save', 'حفظ')}
             title={t('Save', 'حفظ')}
           >

@@ -20,7 +20,7 @@ export const adminBoardReplica = {
 
 export type RoleReplica<T> = {
   kind: string
-  role: 'administrator' | 'student'
+  role: 'administrator' | 'student' | 'staff'
   path: string
   schema: z.ZodType<T>
   matches?: (data: T, id: string) => boolean
@@ -28,7 +28,11 @@ export type RoleReplica<T> = {
 
 export function replicaScope<T>(definition: RoleReplica<T>, userId: string) {
   const grant = localGrant(userId)
-  return grant?.account.role === definition.role ? grant : null
+  return grant &&
+    (grant.account.role === definition.role ||
+      (definition.role === 'staff' && grant.account.role !== 'student'))
+    ? grant
+    : null
 }
 
 function withReplica<T>(

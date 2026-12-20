@@ -113,3 +113,9 @@ Select the course name below the logo or the course number badge beside it to sw
 In **Settings → Courses**, administrators can set **My default** for their account in this browser and **Global default** for the site. On opening the app without an explicit course, a valid personal choice takes priority, followed by the open global default. Choose **Use global default** to clear the personal choice. Administrators can clear the site setting with **No global default**. Closed courses are skipped as a global default while closed.
 
 Students land on the default course in **My attendance** and can switch to **All courses** or choose a personal default from the course menu. Selecting a course changes the view. Enrollment and access still follow the existing rules, and students see only their own attendance.
+
+## Working with a prepared course offline
+
+Open the course and the records you will need while connected. With an active staff grant, administrators can create, edit, close or reopen courses, change membership, add a student, work with prepared course groups and record folder or juz’ receipts. **Add student** from attendance saves the student, membership and first mark as one operation. Use **My changes** to check delivery after reconnecting. A conflict leaves the local change available to review before you edit the current record again.
+
+**Excel** opens with the student report from the saved catalog. Daily attendance uses saved attendance for the course when available. Other reports remain available if that extra data is missing. Global defaults, permanent roster transfers and destructive management actions require a connection.

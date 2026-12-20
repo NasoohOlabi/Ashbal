@@ -1,7 +1,13 @@
 import { expect, test } from 'vitest-runner'
 import { makeEvent, projectEvents } from '../shared/ledger'
-import { summaryAttendance } from '../src/notebookSummary'
-import { notebookViewSchema, type NotebookFocus, type NotebookView } from '../src/notebookDelta'
+import { compactSummary, notebookSummarySchema, summaryAttendance } from '../src/notebookSummary'
+import {
+  applyNotebookDelta,
+  storedFocus,
+  notebookViewSchema,
+  type NotebookFocus,
+  type NotebookView,
+} from '../src/notebookDelta'
 import { parseStoredNotebook } from '../src/offlineAttendanceStore'
 import {
   recordViewEvent,
@@ -161,6 +167,74 @@ test('a summary retains decoded marks and note counts across an IndexedDB clone'
   expect(merged([change]).map((row) => row.value.status)).toEqual(['excused'])
   expect(merged([change, clear])).toEqual([])
   expect(savedView(saved, saved.slices[0], { ...page, focus: view.focus })).toBeUndefined()
+})
+
+test('focused register updates survive a validated round trip without expanding marks on disk', () => {
+  const scope = { kind: 'register' } as const
+  const summary = {
+    dates: [date, '2026-12-20'],
+    students: [student],
+    enrollments: [enrollmentId],
+    marks: [
+      [0, 0, [0, 5]],
+      [0, null, [1]],
+    ],
+    receivedMinutes: [[0, 100], [-1]],
+    notes: [[0, 3]],
+  }
+  const focus = { kind: 'register', summary }
+  const updated = applyNotebookDelta(view, { delta: 'focus_replace', events: [], focus })
+  const saved = rememberView(null, scope, updated)
+  const page = structuredClone({ scope, focus: storedFocus(updated.focus), events: [] })
+  expect(page.focus).toEqual(focus)
+  const restored = savedView(saved, saved.slices[0], page)
+  expect(restored?.focus).toEqual(updated.focus)
+  if (restored?.focus?.kind !== 'register') throw new Error('Expected the register')
+  expect(
+    restored.focus.summary.attendance.map(({ value, receivedAtMinute }) => [
+      value.status,
+      receivedAtMinute,
+    ]),
+  ).toEqual([
+    ['present', 0],
+    ['excused', 100],
+    ['absent', -1],
+  ])
+  expect(restored.focus.summary.noteCounts.get(student)).toBe(3)
+  const corrupt = { ...focus, summary: { ...summary, marks: [[0, 0, [6]]] } }
+  expect(savedView(saved, saved.slices[0], { ...page, focus: corrupt })).toBeUndefined()
+  expect(() =>
+    applyNotebookDelta(view, { delta: 'focus_replace', events: [], focus: corrupt }),
+  ).toThrow()
+})
+
+test('packed marks and minutes validate every number and isolate the saved copy', () => {
+  const values = [0, 2]
+  const minutes = [-144_000_000_000, 144_000_000_000]
+  const summary = {
+    dates: [date],
+    students: [student],
+    enrollments: [enrollmentId],
+    marks: [[0, 0, values]],
+    receivedMinutes: [minutes],
+    notes: [],
+  }
+  const parsed = notebookSummarySchema.parse(summary)
+  const expected = structuredClone(summary)
+  values[0] = 1
+  minutes[0] = 0
+  expect(compactSummary(parsed)).toEqual(expected)
+  const invalid = [[0, '1'], [0, null], [0, 0.5], [0, Infinity], [0, NaN], new Array(2), '01']
+  for (const entries of [...invalid, [0, -1], [0, 3]]) {
+    expect(notebookSummarySchema.safeParse({ ...summary, marks: [[0, 0, entries]] }).success).toBe(
+      false,
+    )
+  }
+  for (const entries of [...invalid, [0, -144_000_000_001], [0, 144_000_000_001], [0]]) {
+    expect(
+      notebookSummarySchema.safeParse({ ...summary, receivedMinutes: [entries] }).success,
+    ).toBe(false)
+  }
 })
 
 test('recent views replace duplicates and evict only within their own kind', () => {

@@ -63,6 +63,8 @@ import {
   profileFields,
 } from '../shared/offlineStudent'
 import { subscribeWorkspaceChanges } from './syncStream'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
+import { projectCatalog, projectWorkspaceEvents } from './workspaceProjection'
 import type {
   Course,
   Enrollment,
@@ -122,11 +124,24 @@ export function useLedger(
   const neonUserId = neon.userId
   const [snapshotTeacher, setSnapshotTeacher] = useState<NeonTeacher>()
   const key = `halaqa-pending-neon:${apiUrl}:${snapshotTeacher?.id ?? neon.teacher.id}`
-  const [events, setEvents] = useState<LedgerEvent[]>([])
+  const { delivery, entries, changes, journalUnreadable } = useWorkspaceEdits()
+  const [rawEvents, setEvents] = useState<LedgerEvent[]>([])
   const [confirmedEvents, setConfirmedEvents] = useState<LedgerEvent[]>([])
-  const [roster, setRoster] = useState<NeonRosterStudent[]>([])
-  const [courses, setCourses] = useState<Course[]>([])
-  const [enrollments, setEnrollments] = useState<Enrollment[]>([])
+  const [rawRoster, setRoster] = useState<NeonRosterStudent[]>([])
+  const [rawCourses, setCourses] = useState<Course[]>([])
+  const [rawEnrollments, setEnrollments] = useState<Enrollment[]>([])
+  const { roster, courses, enrollments } = useMemo(
+    () =>
+      projectCatalog(
+        { roster: rawRoster, courses: rawCourses, enrollments: rawEnrollments },
+        entries,
+      ),
+    [rawRoster, rawCourses, rawEnrollments, entries],
+  )
+  const events = useMemo(
+    () => projectWorkspaceEvents(rawEvents, entries, neon.teacher.name),
+    [rawEvents, entries, neon.teacher.name],
+  )
   const [pending, setPending] = useState<LedgerEvent[]>([])
   const [storageBlocked, setStorageBlocked] = useState(() =>
     !navigator.locks ? locksUnavailableMessage : '',
@@ -176,6 +191,7 @@ export function useLedger(
     | {
         account: string
         view: string | undefined
+        controller: AbortController
         result: Promise<boolean>
       }
     | undefined
@@ -230,7 +246,7 @@ export function useLedger(
   }, [key])
 
   const loadOffline = useCallback(
-    async (switchingView = false) => {
+    async (switchingView: boolean, signal: AbortSignal) => {
       const session = active.current
       const view = requestedFocus.current
       const initialBase = confirmed.current
@@ -250,7 +266,7 @@ export function useLedger(
         snapshotKey(neonUserId) === key &&
         (grant !== null || JSON.stringify(offlineAccess()) === JSON.stringify(lease))
       const [views, attendance, students] = await Promise.all([
-        grant
+        grant && enabled
           ? getSavedViews(
               neonUserId,
               key,
@@ -264,11 +280,15 @@ export function useLedger(
       if (!isCurrent()) return false
       setOfflinePendingCount(attendance.length + students.length)
       setOfflineNeedsReview([...attendance, ...students].some(({ outcome }) => outcome !== null))
-      if (view.key !== requestedFocus.current.key) return false
+      // A settings form or inbox needs the queue count, but not a copy of
+      // the entire notebook. A pending notebook write starts the replica.
+      if (!enabled || signal.aborted || view.key !== requestedFocus.current.key) return false
       const saved = views?.view
       // A cold open of a saved session should not deserialize the entire
       // register and event log before the first attendance button works.
-      let cached = hasAccess && !saved ? await getStoredNotebook(key) : null
+      let cached =
+        hasAccess && !saved ? await getStoredNotebook(key, views?.largeNotebook, signal) : null
+      if (signal.aborted) return false
       if (
         !cached &&
         !saved &&
@@ -280,7 +300,7 @@ export function useLedger(
         lease.teacher.canWrite === grant.account.canWrite
       )
         cached = await getStoredNotebook(neonUserId)
-      if (!isCurrent() || view.key !== requestedFocus.current.key) return false
+      if (signal.aborted || !isCurrent() || view.key !== requestedFocus.current.key) return false
       if (switchingView && confirmed.current !== initialBase) return false
       const base = visibleScope.current === key ? confirmed.current : undefined
       const current = base && (!base.focus || confirmedFocusKey.current === view.key)
@@ -324,7 +344,7 @@ export function useLedger(
       }
       return Boolean(saved || cached || current)
     },
-    [neonUserId, neon.teacher, applySnapshot],
+    [enabled, neonUserId, neon.teacher, applySnapshot],
   )
 
   // A failed probe often arrives while IndexedDB is still deserializing the
@@ -336,8 +356,10 @@ export function useLedger(
     const previous = queueRefresh.current
     if (reason === 'probe' && previous?.account === account && previous.view === view)
       return previous.result
-    const result = loadOffline(reason !== 'queue').catch(() => false)
-    queueRefresh.current = { account, view, result }
+    previous?.controller.abort()
+    const controller = new AbortController()
+    const result = loadOffline(reason !== 'queue', controller.signal).catch(() => false)
+    queueRefresh.current = { account, view, controller, result }
     void result.then((restored) => {
       if (!restored && queueRefresh.current?.result === result) queueRefresh.current = undefined
     })
@@ -387,6 +409,9 @@ export function useLedger(
     )
       return true
     lastAppliedPendingEpoch.current = undefined
+    // A validated response for this view supersedes an older disk restore.
+    // Stop the worker before it queues every historical event on the UI thread.
+    queueRefresh.current?.controller.abort()
     queueRefresh.current = undefined
     confirmed.current = snapshot
     confirmedFocusKey.current = snapshot.focus ? viewKey : undefined
@@ -464,6 +489,8 @@ export function useLedger(
       try {
         const started = performance.now()
         const focus = confirmed.current && !confirmed.current.focus ? undefined : view.value
+        const commitCatalog = delivery?.beginRead('catalog')
+        const commitEvents = delivery?.beginRead('events')
         const snapshot = await getNotebookView(neonUserId, focus, controller.signal)
         const rapid = performance.now() - started < 450
         if (
@@ -475,6 +502,10 @@ export function useLedger(
         )
           return false
         const accepted = await accept(snapshot, session, cacheKey, view.key)
+        if (accepted && persisted.current === snapshot) {
+          commitCatalog?.()
+          if (!snapshot.focus) commitEvents?.()
+        }
         if (
           accepted &&
           epoch === readEpoch.current &&
@@ -499,9 +530,15 @@ export function useLedger(
                   completeRead.current = undefined
                 return
               }
+              const commitFull = delivery?.beginRead('catalog', 'events')
               void getNotebookView(neonUserId, undefined, controller.signal)
-                .then((complete) => {
-                  if (stillCurrent()) return accept(complete, session, cacheKey)
+                .then(async (complete) => {
+                  if (
+                    stillCurrent() &&
+                    (await accept(complete, session, cacheKey)) &&
+                    persisted.current === complete
+                  )
+                    commitFull?.()
                 })
                 .catch(() => {})
                 .finally(() => {
@@ -569,6 +606,23 @@ export function useLedger(
       ])
       if (!isCurrent() || !connected.current || !confirmed.current?.teacher.canWrite) return false
       if (!attendance.length && !students.length) return true
+      // An offline mark can depend on a student or membership created locally.
+      if (
+        delivery
+          ?.snapshot()
+          .entries.some((entry) => entry.state === 'pending' && entry.remaining.includes('catalog'))
+      ) {
+        await delivery.flush()
+        if (
+          !isCurrent() ||
+          delivery
+            .snapshot()
+            .entries.some(
+              (entry) => entry.state === 'pending' && entry.remaining.includes('catalog'),
+            )
+        )
+          return false
+      }
       syncWriting.current = true
       readEpoch.current += 1
       const outcomes = await Promise.allSettled([
@@ -647,7 +701,9 @@ export function useLedger(
     refreshRef.current = requestRefresh
   })
   const refresh = useCallback((retryBlocked = false) => refreshRef.current(retryBlocked), [])
-  const previousFocus = useRef(focusKey)
+  // An unfocused notebook still needs its first restore when enabled.
+  const activeFocus = enabled ? focusKey : false
+  const previousFocus = useRef(activeFocus)
   const restoreFocus = useEffectEvent(() => {
     const key = requestedFocus.current.key
     if (focused && focused.key === key && lastAppliedPendingEpoch.current === pendingEpoch.current)
@@ -660,8 +716,8 @@ export function useLedger(
     })
   })
   useEffect(() => {
-    if (previousFocus.current === focusKey) return
-    previousFocus.current = focusKey
+    if (previousFocus.current === activeFocus) return
+    previousFocus.current = activeFocus
     if (!enabled || (confirmed.current && !confirmed.current.focus)) return
     restoreFocus()
     // Going back during a read can reuse a fully applied view.
@@ -672,7 +728,7 @@ export function useLedger(
     )
       return
     void refresh()
-  }, [enabled, focusKey, refresh])
+  }, [activeFocus, enabled, focusKey, refresh])
   useEffect(() => {
     const visibility = () => {
       if (document.visibilityState !== 'visible') stopCompleteRead()
@@ -692,9 +748,18 @@ export function useLedger(
     return refresh()
   }, [neonUserId, refresh])
 
+  useEffect(
+    () =>
+      delivery?.onDelivered(() => {
+        void refreshAfterWrite()
+      }),
+    [delivery, refreshAfterWrite],
+  )
+
   const onQueueChange = useEffectEvent(() => {
     const key = requestedFocus.current.key
     const result = restoreLocal('queue')
+    if (!enabled) return
     const epoch = pendingEpoch.current
     void result.then((prepared) => {
       if (
@@ -763,6 +828,7 @@ export function useLedger(
       readInFlight.current = null
       persisted.current = undefined
       lastAppliedPendingEpoch.current = undefined
+      queueRefresh.current?.controller.abort()
       queueRefresh.current = undefined
       connected.current = false
       syncAgain.current = false
@@ -943,6 +1009,17 @@ export function useLedger(
         payload.kind === 'note' || (payload.kind === 'attendance' && !!payload.enrollmentId),
     )
     try {
+      if (
+        delivery &&
+        access.role === 'administrator' &&
+        payloads.every((p) => p.kind === 'reversal')
+      ) {
+        validateAssignedPayloads(payloads, roster, confirmedEvents, enrollments, courses)
+        const corrections = payloads.map((payload) => makeEvent(neon.teacher.name, payload))
+        await delivery.save({ path: '/api/events/correct', body: { events: corrections } })
+        if (isCurrent()) setError('')
+        return true
+      }
       if (!queueable) {
         if (offline) throw new Error('This action is unavailable offline.')
         return await send(payloads.map((payload) => makeEvent(neon.teacher.name, payload)))
@@ -1098,6 +1175,14 @@ export function useLedger(
     }
   }
 
+  // A reversal must reference an existing record. Pending marks can still
+  // be toggled, but their IDs cannot be used by a separate correction queue.
+  const hasOverlay = events !== confirmedEvents
+  const isConfirmedEvent = useMemo(() => {
+    if (!hasOverlay) return () => true
+    const saved = new Set(confirmedEvents.map(({ id }) => id))
+    return (id: string) => saved.has(id)
+  }, [hasOverlay, confirmedEvents])
   const historyPage = focused?.value.kind === 'history'
   const scopedEvents = useMemo(
     () => (historyPage ? events : assignedEvents(events, roster)),
@@ -1106,6 +1191,7 @@ export function useLedger(
   return {
     events: scopedEvents,
     confirmedEvents,
+    isConfirmedEvent,
     roster,
     courses,
     enrollments,
@@ -1124,8 +1210,10 @@ export function useLedger(
     offlineExpired,
     offlinePrepared,
     savedSessions,
-    offlinePendingCount,
-    offlineNeedsReview,
+    journalUnreadable,
+    notebookPendingCount: offlinePendingCount,
+    offlinePendingCount: offlinePendingCount + changes.length,
+    offlineNeedsReview: offlineNeedsReview || changes.some((item) => item.state === 'review'),
     saveStudentProfile,
     refresh,
     refreshAfterWrite,

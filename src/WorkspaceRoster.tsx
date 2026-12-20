@@ -4,7 +4,7 @@ import { PhoneNumber } from './PhoneNumber'
 import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
-import { useDataTable } from './useDataTable'
+import { useDataTable, useVisibleRows } from './useDataTable'
 import { studentDisplayName, withNameQualifier } from './studentSearch'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
@@ -21,7 +21,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useDeferredValue, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Attendance } from '../shared/ledger'
 import { queryHref, setQuery, useQueryState } from './queryState'
 import type { Course, Enrollment, NeonRosterStudent } from '../shared/neon'
@@ -50,6 +50,13 @@ function RosterStudentStatus({
       <Icon className="mx-auto" size={20} aria-hidden="true" />
     </span>
   )
+}
+
+const compactRows = '(max-width: 64rem)'
+function subscribeToWidth(update: () => void) {
+  const media = window.matchMedia(compactRows)
+  media.addEventListener('change', update)
+  return () => media.removeEventListener('change', update)
 }
 
 export function RosterView({
@@ -92,6 +99,10 @@ export function RosterView({
   const { t, language } = useLanguage()
   const ar = language === 'ar'
   const query = useQueryState()
+  const compact = useSyncExternalStore(
+    subscribeToWidth,
+    () => window.matchMedia(compactRows).matches,
+  )
   const showStatus = courseSelected || query.rosterStudentStatus === 'all'
   const candidates = useMemo(
     () =>
@@ -126,12 +137,12 @@ export function RosterView({
   }, [allEnrollments, courses])
   const movableStudents = useMemo(
     () =>
-      new Set(
+      new Map(
         allEnrollments
           .filter(
             (entry) => entry.courseId === selectedCourse?.id && entry.active && !entry.provisional,
           )
-          .map((entry) => entry.studentId),
+          .map((entry) => [entry.studentId, entry] as const),
       ),
     [allEnrollments, selectedCourse?.id],
   )
@@ -219,9 +230,8 @@ export function RosterView({
         ]
       : []),
   ])
-  // Paint the first screen before mounting hundreds of offscreen rows. Only
-  // defer the initial mount, never filtering, exports or an in-place return.
-  const showAllRows = useDeferredValue(true, rosterTable.rows.length <= 64)
+  const visibleRows = useVisibleRows(rosterTable.rows)
+  const grouped = selectedCourse && query.rosterView === 'groups'
   useLayoutEffect(() => {
     if (searchReady && query.q.trim() && query.rosterView !== 'groups')
       learning.observe(rosterTable.rows.map((student) => student.studentId))
@@ -346,7 +356,10 @@ export function RosterView({
             aria-label={ar ? 'قائمة الطلاب' : 'Student list'}
             tabIndex={0}
           >
-            <table className="mobile-record-table role-table roster-table roster-students-table">
+            <table
+              className="mobile-record-table role-table roster-table roster-students-table"
+              aria-rowcount={grouped ? undefined : rosterTable.rows.length + 1}
+            >
               <colgroup>
                 <col className="roster-name-column" />
                 <col className="roster-name-column" />
@@ -372,15 +385,7 @@ export function RosterView({
                           id={student.studentId}
                         />
                       )}
-                      <button
-                        type="button"
-                        className="roster-first-name student-name-link"
-                        aria-label={student.nameQualifier ? studentDisplayName(student) : undefined}
-                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
-                      >
-                        <bdi>{student.firstName ?? student.name}</bdi>
-                      </button>
-                      {showStatus && (
+                      {showStatus && compact && (
                         <RosterStudentStatus active={student.active} ar={ar} compact />
                       )}
                       {move && movableStudents.has(student.studentId) && (
@@ -399,24 +404,47 @@ export function RosterView({
                               ? `نقل ${studentDisplayName(student)} إلى مجموعة`
                               : `Move ${studentDisplayName(student)} to group`
                           }
-                          onClick={() => move(student)}
+                          onClick={(event) => {
+                            // A tap on WebKit does not focus a button by default.
+                            // Give the dialog a return target before it opens.
+                            event.currentTarget.focus({ preventScroll: true })
+                            move(student)
+                          }}
                         >
                           <ArrowRightLeft size={20} aria-hidden="true" />
                         </button>
                       )}
                       <button
                         type="button"
-                        className="icon-button roster-mobile-open"
-                        aria-label={`${t('Open student')}: ${studentDisplayName(student)}`}
-                        title={t('Open student')}
+                        className={
+                          compact
+                            ? 'icon-button roster-mobile-open'
+                            : 'roster-first-name student-name-link'
+                        }
+                        aria-label={
+                          compact
+                            ? `${t('Open student')}: ${studentDisplayName(student)}`
+                            : student.nameQualifier
+                              ? studentDisplayName(student)
+                              : undefined
+                        }
+                        title={compact ? t('Open student') : undefined}
                         onClick={(event) => openResult(student.studentId, event.currentTarget)}
                       >
-                        <bdi>{studentDisplayName(student)}</bdi>
-                        <ChevronRight
-                          className="icon-directional shrink-0"
-                          size={20}
-                          aria-hidden="true"
-                        />
+                        <bdi>
+                          <span>{student.firstName ?? student.name}</span>
+                          {compact && student.firstName && student.lastName
+                            ? ' ' + student.lastName
+                            : ''}
+                          {compact && student.nameQualifier ? ` (${student.nameQualifier})` : ''}
+                        </bdi>
+                        {compact && (
+                          <ChevronRight
+                            className="icon-directional shrink-0"
+                            size={20}
+                            aria-hidden="true"
+                          />
+                        )}
                       </button>
                     </td>
                     <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
@@ -426,11 +454,13 @@ export function RosterView({
                       className="roster-field roster-student-phone"
                       data-label={ar ? 'رقم الهاتف' : 'Phone'}
                     >
-                      <Phone
-                        className="roster-field-icon"
-                        role="img"
-                        aria-label={ar ? 'رقم الهاتف' : 'Phone'}
-                      />
+                      {compact && (
+                        <Phone
+                          className="roster-field-icon"
+                          role="img"
+                          aria-label={ar ? 'رقم الهاتف' : 'Phone'}
+                        />
+                      )}
                       {student.whatsapp ? (
                         <PhoneNumber value={student.whatsapp} />
                       ) : ar ? (
@@ -440,11 +470,13 @@ export function RosterView({
                       )}
                     </td>
                     <td className="roster-field" data-label={ar ? 'الحضور' : 'Attendance'}>
-                      <ClipboardCheck
-                        className="roster-field-icon"
-                        role="img"
-                        aria-label={ar ? 'الحضور' : 'Attendance'}
-                      />
+                      {compact && (
+                        <ClipboardCheck
+                          className="roster-field-icon"
+                          role="img"
+                          aria-label={ar ? 'الحضور' : 'Attendance'}
+                        />
+                      )}
                       {(() => {
                         const count = attendanceCounts.get(student.studentId)
                         if (!count) return ar ? 'غير مسجل' : 'Not recorded'
@@ -462,11 +494,13 @@ export function RosterView({
                       })()}
                     </td>
                     <td className="roster-field" data-label={groupNameLabel}>
-                      <UsersRound
-                        className="roster-field-icon"
-                        role="img"
-                        aria-label={groupNameLabel}
-                      />
+                      {compact && (
+                        <UsersRound
+                          className="roster-field-icon"
+                          role="img"
+                          aria-label={groupNameLabel}
+                        />
+                      )}
                       {studentGroup(student) ? (
                         <bdi className="table-pill">{studentGroup(student)}</bdi>
                       ) : (
@@ -474,43 +508,34 @@ export function RosterView({
                       )}
                     </td>
                     <td className="roster-field" data-label={ar ? 'الدورات' : 'Courses'}>
-                      <BookOpen
-                        className="roster-field-icon"
-                        role="img"
-                        aria-label={ar ? 'الدورات' : 'Courses'}
-                      />
+                      {compact && (
+                        <BookOpen
+                          className="roster-field-icon"
+                          role="img"
+                          aria-label={ar ? 'الدورات' : 'Courses'}
+                        />
+                      )}
                       {(() => {
                         const names = coursesByStudent.get(student.studentId)
-                        return names?.length ? (
-                          <>
-                            <div className="roster-courses-desktop">
-                              {names.map((course) => (
-                                <span key={course.id} className="roster-course-badge" dir="auto">
-                                  {course.name}
-                                </span>
-                              ))}
-                            </div>
-                            <details className="roster-courses-mobile">
-                              <summary
-                                aria-label={
-                                  ar ? `الدورات (${names.length})` : `Courses (${names.length})`
-                                }
-                              >
-                                {names.length}
-                              </summary>
-                              <div>
-                                {names.map((course) => (
-                                  <span key={course.id} className="roster-course-badge" dir="auto">
-                                    {course.name}
-                                  </span>
-                                ))}
-                              </div>
-                            </details>
-                          </>
-                        ) : ar ? (
-                          'لا يوجد'
+                        if (!names?.length) return ar ? 'لا يوجد' : 'None'
+                        const badges = names.map((course) => (
+                          <span key={course.id} className="roster-course-badge" dir="auto">
+                            {course.name}
+                          </span>
+                        ))
+                        return compact ? (
+                          <details className="roster-courses-mobile">
+                            <summary
+                              aria-label={
+                                ar ? `الدورات (${names.length})` : `Courses (${names.length})`
+                              }
+                            >
+                              {names.length}
+                            </summary>
+                            <div>{badges}</div>
+                          </details>
                         ) : (
-                          'None'
+                          <div className="roster-courses-desktop">{badges}</div>
                         )
                       })()}
                     </td>
@@ -519,24 +544,26 @@ export function RosterView({
                         className="roster-student-status"
                         data-label={ar ? 'الحالة' : courseSelected ? 'Active' : 'Status'}
                       >
-                        <RosterStudentStatus active={student.active} ar={ar} />
+                        {!compact && <RosterStudentStatus active={student.active} ar={ar} />}
                       </td>
                     )}
                     <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={t('Open student')}
-                        title={t('Open student')}
-                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
-                      >
-                        <UserRound
-                          size={20}
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                          focusable="false"
-                        />
-                      </button>
+                      {!compact && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={t('Open student')}
+                          title={t('Open student')}
+                          onClick={(event) => openResult(student.studentId, event.currentTarget)}
+                        >
+                          <UserRound
+                            size={20}
+                            strokeWidth={1.6}
+                            aria-hidden="true"
+                            focusable="false"
+                          />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -544,7 +571,7 @@ export function RosterView({
             </table>
           </div>
         )
-        return selectedCourse && query.rosterView === 'groups' ? (
+        return grouped ? (
           <GroupedRoster
             key={`${userId}:${selectedCourse.id}`}
             courseId={selectedCourse.id}
@@ -552,12 +579,13 @@ export function RosterView({
             administrator={administrator}
             disabled={disabled}
             refresh={refresh}
+            enrollments={movableStudents}
             rows={rosterTable.rows}
             renderTable={table}
             ar={ar}
           />
         ) : (
-          table(showAllRows ? rosterTable.rows : rosterTable.rows.slice(0, 32))
+          table(visibleRows)
         )
       })()}
       {!visibleStudents.length && <Empty text={t('No assigned students match this view.')} />}

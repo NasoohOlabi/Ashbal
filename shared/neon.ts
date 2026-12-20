@@ -310,11 +310,12 @@ export const legacyNeonAdminStudentSchema = z.union([
   z.strictObject({ ...studentFields, ...fullNameField }),
   z.strictObject({ ...studentFields, ...splitNameFields }).refine(validStudentName),
 ])
+export const rosterStudentInputSchema = z
+  .strictObject({ ...studentFields, ...studentContactPhoneSchema.shape, ...splitNameFields })
+  .refine(validStudentName)
 export const neonAdminStudentSchema = z.union([
   z.strictObject({ ...studentFields, ...studentContactPhoneSchema.shape, ...fullNameField }),
-  z
-    .strictObject({ ...studentFields, ...studentContactPhoneSchema.shape, ...splitNameFields })
-    .refine(validStudentName),
+  rosterStudentInputSchema,
 ])
 export const legacyNeonAdminStudentEnrollSchema = z.strictObject({
   student: legacyNeonAdminStudentSchema,
@@ -345,6 +346,7 @@ export const neonAdminBoardSchema = z.object({
     .array(
       z.object({
         teacherId: z.uuid(),
+        revision: z.string().regex(/^\d+$/).optional(),
         authUserId: authUserId.nullish(),
         role: accountRole.nullish(),
         rosterProvisioned: z.boolean().optional(),

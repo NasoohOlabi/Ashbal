@@ -8,8 +8,8 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
 - [Messages and assistant (J41–J44)](journeys/messages-and-assistant.md)
-- [Verification notes and coverage limits](journeys/verification-limits.md) · [Production outage audit and worker recovery](../scripts/performance/README.md#offline-user-journeys)
-- [Docker staff navigation checks](../scripts/performance/README.md#staff-tab-switching) · [Roster save checks](../scripts/performance/README.md#browser-audit-and-fixture-maintenance)
+- [Verification notes and coverage limits](journeys/verification-limits.md) · [147 required outage checks and worker recovery](../scripts/performance/README.md#offline-user-journeys) · [Offline permissions and updates](pwa.md#offline-and-updates)
+- [Docker staff navigation checks](../scripts/performance/README.md#staff-tab-switching) · [J17–J18 desktop search, separate name columns and saved student fields](../scripts/performance/README.md#browser-audit-and-fixture-maintenance)
 - [Halaqa verification feature map](../.agents/skills/verify-halaqa/features/README.md)
 
 ## Route index
@@ -28,29 +28,29 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 [Outcomes and verification](journeys/public-and-access.md) include [paired invitation checks](../scripts/performance/pair.mjs) for J06.
 
-- **J01** `/` → course introduction, outline, callouts and Go to app
+- **J01** `/` → saved appearance before first paint, course introduction, outline, callouts and Go to app
 - **J02** `/` → Dawn attendance journey
 - **J03** `/` → Dawn honor roll, high-resolution animated GIF downloads and administrator journey tools
-- **J04** `/?page=app` → phone sign-in, session restore and sign-out
+- **J04** `/?page=app` → [first sign-in tap, reconnect and local recovery](journeys/public-and-access.md), session restore and sign-out
 - **J05** Profile → Switch → saved accounts
 - **J06** Settings → Students or Teachers → Account access and [offline safeguards](journeys/verification-limits.md)
 - **J07** Recipient invite link → first sign-in and profile completion
 - **J08** Profile menu → Profile settings
-- **J09** Profile menu/public controls → language, theme, install and update
-- **J10** Student app → My attendance
+- **J09** Profile menu/public controls → language, theme, install, [cache recovery and updates](journeys/public-and-access.md)
+- **J10** Student app → My attendance, including [filtering a saved history after a restart](journeys/public-and-access.md)
 
 ## Teacher and staff notebook
 
-[Outcomes and verification](journeys/notebook-and-courses.md) include [large notebook response and memory checks](../scripts/performance/README.md#notebook-memory) for J12, J14 and J17. Server memory management leaves navigation, offline records and PWA update boundaries unchanged.
+[Outcomes and verification](journeys/notebook-and-courses.md) cover [offline saves and recovery](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [large notebook response and memory checks](../scripts/performance/README.md#notebook-memory) for J12, J14 and J17. [Large list checks](../e2e/roster-search.spec.ts) cover offline search and return to the same student in both languages and all three screen sizes. Loading more rows, searching, reading a saved session, opening a profile and Back keep the current PWA build.
 
 - **J11** App → Dashboard → open a date
 - **J12** App → Attendance → date, search, group and filters
 - **J13** Attendance or student quick actions → mark/clear
-- **J14** Attendance → Course summary, charts and ranking
+- **J14** Attendance → Course summary, ranking and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile and history
 - **J16** Student → Student notes → Add note
-- **J17** Assigned Students → My, All, inactive and grouped roster
-- **J18** Settings/course → History → details and correction
+- **J17** Assigned Students → My, All, inactive and grouped roster, [compact rows and status](journeys/notebook-and-courses.md)
+- **J18** Settings/course → History → details, correction and [offline history pages](journeys/notebook-and-courses.md#offline-saves-and-recovery)
 - **J19** App → My changes and reconnect
 - **J20** Open workspace across devices → live delivery and access changes
 
@@ -59,12 +59,12 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 [Outcomes and verification](journeys/notebook-and-courses.md)
 
 - **J21** Settings → Students or Teachers → Edit → Account access
-- **J22** Settings → Teachers and Students register
+- **J22** Settings → Teachers and Students register, including offline editing
 - **J23** Settings → Courses, app course switcher
 - **J24** Course → Membership or Add student
 - **J25** Course → Groups and Materials
 - **J26** Course list → close/reopen, connected administrator tools → grades and readiness
-- **J27** Course → Reports/contacts and roster export
+- **J27** Course → Reports/contacts and roster export, including offline workbooks
 - **J28** App → Points → Pages → Add pages
 - **J29** Student or course → Memorization
 - **J30** App → Points → Manual and Awqaf, course → Points
@@ -74,7 +74,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 [Outcomes and verification](journeys/qr-and-clients.md)
 
 - **J31** Student profile → QR card, Settings → Manage QR Codes
-- **J32** Attendance → QR → handheld scan
+- **J32** Attendance → QR → handheld scan or [return to the session after an interrupted download](journeys/qr-and-clients.md)
 - **J33** Attendance → QR → Attendance stations → `/attendance-station`
 - **J34** Mounted station → capture over slow, interrupted or offline Internet
 - **J35** Station → Auto-approve scans, Review attendance and Activity

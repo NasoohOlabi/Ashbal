@@ -46,7 +46,16 @@ import { CourseExportDialog } from './CourseExportDialog'
 import { projectEvents, type Attendance } from '../shared/ledger'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import { catalogEdit, CatalogRevisions } from './accountRequest'
-import { getNotebookView, request } from './neon'
+import { getNotebookView, request, type NotebookView } from './neon'
+import { useStaffReplica } from './staffReplicaContext'
+import {
+  getSavedViews,
+  getStoredNotebook,
+  listPendingAttendance,
+  snapshotKey,
+} from './offlineAttendanceStore'
+import { summaryAttendance } from './notebookSummary'
+import { projectWorkspaceEvents } from './workspaceProjection'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import {
@@ -67,11 +76,10 @@ import { instructorLabels } from './instructorLabels'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { RosterGroups } from './RosterGroups'
-import {
-  readRosterGroupCatalog,
-  saveEnrollmentGroups,
-  type RosterGroup,
-} from './rosterGroupCatalog'
+import { workspaceChangeSchema } from '../shared/workspaceEdits'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
+import { useRecordDraft } from './useRecordDraft'
+import { useCourseGroups, groupEditOptions } from './useCourseGroups'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
 const courseDefaultPath = '/api/admin/courses/default'
@@ -332,25 +340,23 @@ function CourseForm({
   busy: boolean
   submit: (
     values: Pick<Course, 'id' | 'name' | 'requiresEnrollment' | 'pointsEnabled'>,
+    revision?: string,
   ) => Promise<void>
 }) {
   const [id] = useState(() => course?.id ?? crypto.randomUUID())
-  const [pointsEnabled, setPointsEnabled] = useState(course?.pointsEnabled !== false)
+  const [{ name, pointsEnabled, requiresEnrollment, revision }, change] = useRecordDraft({
+    name: course?.name ?? '',
+    pointsEnabled: course?.pointsEnabled !== false,
+    requiresEnrollment: course?.requiresEnrollment !== false,
+    revision: course?.revision,
+  })
   const pointsLabel = ar ? 'إظهار النقاط' : 'Show points'
   return (
     <form
       className="flex flex-wrap items-end gap-3"
       onSubmit={(event) => {
         event.preventDefault()
-        const form = new FormData(event.currentTarget)
-        const name = form.get('name')
-        if (typeof name === 'string')
-          void submit({
-            id,
-            name,
-            requiresEnrollment: form.get('enrollmentMode') !== 'automatic',
-            pointsEnabled,
-          })
+        void submit({ id, name, requiresEnrollment, pointsEnabled }, revision)
       }}
     >
       <label>
@@ -361,14 +367,16 @@ function CourseForm({
           data-protonpass-ignore="true"
           required
           maxLength={200}
-          defaultValue={course?.name ?? ''}
+          value={name}
+          onChange={(event) => change({ name: event.target.value })}
         />
       </label>
       <label className="w-full max-w-sm sm:w-72 lg:w-auto">
         {ar ? 'طريقة التسجيل' : 'Enrollment mode'}
         <select
           name="enrollmentMode"
-          defaultValue={course?.requiresEnrollment === false ? 'automatic' : 'manual'}
+          value={requiresEnrollment ? 'manual' : 'automatic'}
+          onChange={(event) => change({ requiresEnrollment: event.target.value !== 'automatic' })}
         >
           <option value="manual">{ar ? 'تسجيل يدوي' : 'Manual enrollment'}</option>
           <option value="automatic">
@@ -385,7 +393,7 @@ function CourseForm({
         <Switch.Root
           aria-label={pointsLabel}
           checked={pointsEnabled}
-          onCheckedChange={setPointsEnabled}
+          onCheckedChange={(pointsEnabled) => change({ pointsEnabled })}
           disabled={busy}
           className="group inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-offset-2 data-disabled:cursor-default data-disabled:opacity-50"
         >
@@ -551,7 +559,49 @@ export function CoursePageHeader({
   )
 }
 
+const studentBatch = 32
+
+// A course can have hundreds of rows, each with several live form controls.
+// Keep the full sorted/filtered model for search, export and bulk actions.
+// Only mount more rows as scrolling or keyboard focus approaches them.
+function MembershipRows<T extends { studentId: string }>({
+  rows,
+  children,
+}: {
+  rows: T[]
+  children: (student: T) => React.ReactNode
+}) {
+  const body = useRef<HTMLTableSectionElement>(null)
+  const [limit, setLimit] = useState(studentBatch)
+  const more = rows.length > limit && typeof IntersectionObserver !== 'undefined'
+  const last = more ? rows[limit - 1].studentId : undefined
+  useEffect(() => {
+    const row = body.current?.lastElementChild
+    if (!last || !row) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setLimit(limit + studentBatch)
+      },
+      { rootMargin: '800px 0px' },
+    )
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [last, limit])
+  return (
+    <tbody
+      ref={body}
+      onFocusCapture={(event) => {
+        if (more && event.currentTarget.lastElementChild?.contains(event.target))
+          setLimit(limit + studentBatch)
+      }}
+    >
+      {(more ? rows.slice(0, limit) : rows).map(children)}
+    </tbody>
+  )
+}
+
 export function Courses({
+  canWrite,
   userId,
   courses,
   enrollments,
@@ -560,6 +610,7 @@ export function Courses({
   chooseDefault,
   cached,
 }: {
+  canWrite: boolean
   userId: string
   courses: Course[]
   enrollments: Enrollment[]
@@ -576,61 +627,37 @@ export function Courses({
   const globalDefault = courses.find((item) => item.globalDefault)?.id ?? ''
   const { data: board, error: boardError, refresh: refreshBoard } = useAdminBoardReplica()
   const offline = Boolean(cached)
+  const { delivery, entries: workspaceEdits } = useWorkspaceEdits()
+  const ledger = useStaffReplica()
+  const readOnly = !canWrite || (offline && !delivery)
   const offlineRef = useRef(offline)
   useEffect(() => {
     offlineRef.current = offline
   }, [offline])
   const [draftIds, setDraftIds] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState<boolean | string>(false)
+  const savedEntry = workspaceEdits.find((entry) => entry.id === saved)
   const [busy, setBusy] = useState(false)
-  const [exporting, setExporting] = useState(false)
   const exportButton = useRef<HTMLButtonElement>(null)
   const [exportData, setExportData] = useState<{
     courseId: string
-    attendance: { value: Attendance }[]
+    attendance?: { value: Attendance }[]
+    unavailable?: boolean
   } | null>(null)
   const [selected, setSelected] = useState<Record<string, string[]>>({})
   const [bulkChoice, setBulkChoice] = useState<{ courseId: string; value: string } | null>(null)
   const [groupDrafts, setGroupDrafts] = useState<Record<string, { groupId: string | null }>>({})
   const [groupWritesPending, setGroupWritesPending] = useState(0)
-  const [groupCatalog, setGroupCatalog] = useState<{
-    scope: string
-    groups: RosterGroup[] | null
-  } | null>(null)
-  const [catalogAttempt, setCatalogAttempt] = useState(0)
   const catalogCourseId =
-    query.courseView === 'students' && query.studentMode !== 'books' && !offline
-      ? course?.id
-      : undefined
-  const catalogScope = `${userId}:${catalogCourseId ?? ''}:${catalogAttempt}`
-  const [previousCatalogScope, setPreviousCatalogScope] = useState(catalogScope)
-  if (previousCatalogScope !== catalogScope) {
-    setPreviousCatalogScope(catalogScope)
-    setGroupCatalog(null)
-  }
-  const currentCatalog = groupCatalog?.scope === catalogScope ? groupCatalog : null
-  const courseGroups = currentCatalog?.groups
-  useEffect(() => {
-    if (!catalogCourseId) return
-    let active = true
-    void readRosterGroupCatalog(userId, catalogCourseId)
-      .then(({ groups }) => {
-        if (active)
-          setGroupCatalog({
-            scope: catalogScope,
-            groups: groups.filter((group) => group.courseId === catalogCourseId),
-          })
-      })
-      .catch(() => {
-        if (active) setGroupCatalog({ scope: catalogScope, groups: null })
-      })
-    return () => {
-      active = false
-    }
-  }, [catalogCourseId, catalogScope, userId])
+    query.courseView === 'students' && query.studentMode !== 'books' ? course?.id : undefined
+  const {
+    groups: courseGroups,
+    error: catalogError,
+    refresh: refreshGroups,
+  } = useCourseGroups(userId, catalogCourseId)
   const [failedSaves, setFailedSaves] = useState<Record<string, () => void>>({})
-  const [pendingMembership, setPendingMembership] = useState<Record<string, boolean>>({})
+  const [pendingChecks, setPendingChecks] = useState<Record<string, boolean>>({})
   const revisions = useRef(new CatalogRevisions())
   const writeQueue = useRef<Promise<void>>(Promise.resolve())
   const readbackQueue = useRef<Promise<void>>(Promise.resolve())
@@ -641,26 +668,26 @@ export function Courses({
     return () => window.clearTimeout(timer)
   }, [saved])
   function submit(
-    path: string | (() => Promise<void>),
+    path: string,
     body: unknown,
     onSuccess?: () => void,
     saveKey?: string,
     options?: {
       refreshOnly?: boolean
-      membership?: { key: string; active: boolean }
+      check?: { key: string; checked: boolean }
       edit?: ReturnType<typeof catalogEdit>
       feedback?: { start: () => void; written: () => void; settle: () => void }
     },
   ) {
-    const { refreshOnly = false, membership, feedback } = options ?? {}
-    if (offline) return Promise.resolve(false)
+    const { refreshOnly = false, check, feedback } = options ?? {}
+    const local = delivery && path !== courseDefaultPath
+    if (readOnly || (offline && !local)) return Promise.resolve(false)
     let edit =
       options?.edit ??
       (typeof path === 'string'
         ? catalogEdit(body, path.startsWith('/api/admin/courses') ? courses : enrollments)
         : undefined)
-    if (membership)
-      setPendingMembership((current) => ({ ...current, [membership.key]: membership.active }))
+    if (check) setPendingChecks((current) => ({ ...current, [check.key]: check.checked }))
     feedback?.start()
     let writing = Boolean(feedback)
     const finishWrite = () => {
@@ -670,16 +697,34 @@ export function Courses({
     }
     pendingSaves.current += 1
     setBusy(true)
+    let pendingId: string | undefined
     const write = writeQueue.current.then(async () => {
-      if (offlineRef.current)
+      if (offlineRef.current && !local)
         throw new Error(
           ar
             ? `اتصل ب${courseNameAr} لحفظ تغييرات الدورة.`
             : `Connect to the ${courseNameEn} to save course changes.`,
         )
       if (!refreshOnly) {
-        if (typeof path === 'function') await path()
-        else if (edit) {
+        if (delivery && local) {
+          const change = workspaceChangeSchema.parse({ path, body })
+          const options =
+            change.path === '/api/groups/enrollments'
+              ? groupEditOptions(
+                  change.body.studentIds.flatMap((id) => courseEntriesByStudent.get(id) ?? []),
+                  courseGroups?.find((group) => group.id === change.body.groupId),
+                )
+              : {
+                  base: edit?.base,
+                  partialBase: edit?.partialBase,
+                  create:
+                    (change.path === '/api/admin/courses' &&
+                      !courses.some((row) => row.id === change.body.id)) ||
+                    (change.path === '/api/admin/enrollments/membership' &&
+                      !enrollments.some((row) => row.id === change.body.id)),
+                }
+          pendingId = await delivery.save(change, options)
+        } else if (edit) {
           if (!options?.edit) edit = revisions.current.advance(edit)
           const result = await request(path, userId, body, true, edit)
           if (
@@ -706,15 +751,15 @@ export function Courses({
       try {
         await write
         writeSucceeded = true
-        if (path === '/api/admin/courses/status') {
+        if (!local && path === '/api/admin/courses/status') {
           await refreshBoard()
         }
-        if (!(await refreshAfterWrite())) {
+        if (!local && !(await refreshAfterWrite())) {
           if (path === courseDefaultPath) throw new Error('Could not refresh the global default.')
           if (saveKey) throw new Error('Could not refresh student changes')
         }
         onSuccess?.()
-        setSaved(true)
+        setSaved(pendingId ?? true)
         return true
       } catch (cause) {
         if (saveKey)
@@ -727,17 +772,15 @@ export function Courses({
                 edit,
               }),
           }))
-        else if (path === courseDefaultPath)
-          setError(errorMessage(cause instanceof Error ? cause.message : 'Save failed'))
-        else setError(cause instanceof Error ? cause.message : 'Save failed')
+        else setError(errorMessage(cause instanceof Error ? cause.message : 'Save failed'))
         return false
       } finally {
         finishWrite()
         feedback?.settle()
-        if (membership)
-          setPendingMembership((current) => {
+        if (check)
+          setPendingChecks((current) => {
             const next = { ...current }
-            delete next[membership.key]
+            delete next[check.key]
             return next
           })
         pendingSaves.current -= 1
@@ -757,8 +800,8 @@ export function Courses({
     const draft = { groupId }
     const keys = studentIds.map((studentId) => `${courseId}:${studentId}`)
     return submit(
-      () => saveEnrollmentGroups(userId, courseId, studentIds, groupId),
-      undefined,
+      '/api/groups/enrollments',
+      { courseId, studentIds, groupId },
       onSuccess,
       `course-group:${courseId}:${kind}`,
       {
@@ -803,27 +846,47 @@ export function Courses({
   const courseEntriesByStudent = new Map(courseEntries.map((entry) => [entry.studentId, entry]))
   const courseGroupsById = new Map(courseGroups?.map((group) => [group.id, group.name]))
   const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
-  async function openExport(courseId: string) {
-    setExporting(true)
-    setError('')
+  async function loadExportAttendance(courseId: string) {
+    const key = snapshotKey(userId)
+    const scope = { kind: 'summary', course: courseId } as const
     try {
-      const snapshot = await getNotebookView(userId, { kind: 'summary', course: courseId })
-      const attendance =
-        snapshot.focus?.kind === 'summary'
-          ? snapshot.focus.summary.attendance
-          : projectEvents(snapshot.events).attendance
-      setExportData({
-        courseId,
-        attendance: effectiveAttendance(
-          attendance,
-          snapshot.enrollments.filter((entry) => entry.courseId === courseId),
-          snapshot.students,
-        ),
-      })
+      let records
+      if (ledger.loaded && !ledger.focus) {
+        records = projectEvents(ledger.events).attendance
+      } else {
+        const saved = await getSavedViews(userId, key, scope).catch(() => null)
+        // A catalog-only restart still has the full notebook on disk.
+        // Load it only when the user requests the attendance sheet.
+        const snapshot: NotebookView =
+          saved?.view ??
+          (saved &&
+            (await getStoredNotebook(key, saved.largeNotebook).catch(() => null))?.notebook) ??
+          (await getNotebookView(userId, scope))
+        const pending = await listPendingAttendance(userId)
+        const events = projectWorkspaceEvents(
+          snapshot.events,
+          workspaceEdits,
+          snapshot.teacher.name,
+        )
+        const ids = new Set(events.map((event) => event.id))
+        const projected = projectEvents([
+          ...events,
+          ...pending.map((item) => item.event).filter((event) => !ids.has(event.id)),
+        ])
+        records =
+          snapshot.focus?.kind === 'summary'
+            ? summaryAttendance(snapshot.focus.summary, projected.attendanceVersions)
+            : projected.attendance
+      }
+      if (key !== snapshotKey(userId)) return
+      const attendance = effectiveAttendance(records, courseEntries, board?.students ?? [])
+      setExportData((current) =>
+        current?.courseId === courseId ? { courseId, attendance } : current,
+      )
     } catch {
-      setError(ar ? 'تعذر تحميل بيانات التصدير.' : 'Could not load export data.')
-    } finally {
-      setExporting(false)
+      setExportData((current) =>
+        current?.courseId === courseId ? { courseId, unavailable: true } : current,
+      )
     }
   }
   const searchStudents = useMemo(
@@ -945,8 +1008,8 @@ export function Courses({
                 className="secondary icon-button"
                 aria-label={exportLabel}
                 title={exportLabel}
-                disabled={!board || offline || exporting}
-                onClick={() => void openExport(course.id)}
+                disabled={!board}
+                onClick={() => setExportData({ courseId: course.id })}
               >
                 <Download size={18} aria-hidden="true" />
               </button>
@@ -956,7 +1019,7 @@ export function Courses({
               type="button"
               className="primary icon-button"
               onClick={() => navigateGroups('new')}
-              disabled={!board || offline}
+              disabled={!board || readOnly}
               aria-label={ar ? 'إضافة مجموعة' : 'Add group'}
               title={ar ? 'إضافة مجموعة' : 'Add group'}
             >
@@ -970,10 +1033,16 @@ export function Courses({
   const panel = (
     <section className="panel space-y-5">
       <div className="course-save-status" role="status">
-        {saved && (
+        {saved && savedEntry?.state !== 'review' && (
           <span className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium text-white shadow-lg">
             <Check aria-hidden="true" size={18} />
-            {ar ? 'تم الحفظ' : 'Saved'}
+            {savedEntry?.state === 'pending'
+              ? ar
+                ? 'حُفظت على جهازك. المزامنة قيد الانتظار.'
+                : 'Saved on this device. Waiting to sync.'
+              : ar
+                ? 'تم الحفظ'
+                : 'Saved'}
           </span>
         )}
       </div>
@@ -985,14 +1054,14 @@ export function Courses({
           </div>
         </TableToolbar>
       )}
-      {cached?.offline && query.courseView !== 'points' && (
+      {cached?.offline && query.courseView !== 'points' && !delivery && (
         <p role="status">
           {ar
             ? `اتصل ب${courseNameAr} لحفظ تغييرات الدورة.`
             : `Connect to the ${courseNameEn} to save course changes.`}
         </p>
       )}
-      {(error || boardError) && <p role="alert">{error || boardError}</p>}
+      {(error || (!board && boardError)) && <p role="alert">{error || boardError}</p>}
       {retries.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <p role="alert">
@@ -1000,7 +1069,7 @@ export function Courses({
           </p>
           <button
             className="secondary"
-            disabled={busy || offline}
+            disabled={busy || readOnly}
             onClick={() => retries.forEach((retry) => retry())}
           >
             {ar ? 'إعادة المحاولة' : 'Retry'}
@@ -1009,53 +1078,6 @@ export function Courses({
       )}
       {!query.courseView && (
         <>
-          {courses.length > 0 && (
-            <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
-              <div className="grid min-w-0 gap-1.5">
-                <label htmlFor="my-default-course">{ar ? 'دورتي الافتراضية' : 'My default'}</label>
-                <select
-                  id="my-default-course"
-                  className="w-full min-w-0"
-                  value={personalDefault}
-                  onChange={(event) => chooseDefault(event.target.value)}
-                >
-                  <option value="">
-                    {ar ? 'استخدام الدورة الافتراضية للجميع' : 'Use global default'}
-                  </option>
-                  {courses
-                    .filter((item) => item.open || item.id === personalDefault)
-                    .map((item) => (
-                      <option key={item.id} value={item.id} dir="auto">
-                        {item.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div className="grid min-w-0 gap-1.5">
-                <label htmlFor="global-default-course">
-                  {ar ? 'الدورة الافتراضية للجميع' : 'Global default'}
-                </label>
-                <select
-                  id="global-default-course"
-                  className="w-full min-w-0"
-                  value={globalDefault}
-                  disabled={busy || offline}
-                  onChange={(event) =>
-                    void submit(courseDefaultPath, { courseId: event.target.value || null })
-                  }
-                >
-                  <option value="">{ar ? 'بلا دورة افتراضية للجميع' : 'No global default'}</option>
-                  {courses
-                    .filter((item) => item.open || item.id === globalDefault)
-                    .map((item) => (
-                      <option key={item.id} value={item.id} dir="auto" disabled={!item.open}>
-                        {item.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            </div>
-          )}
           <button className="primary" onClick={() => go('create', '')}>
             {ar ? 'إنشاء دورة' : 'Create course'}
           </button>
@@ -1157,7 +1179,7 @@ export function Courses({
                                   ? 'إعادة فتح الدورة'
                                   : 'Reopen course',
                               icon: item.open ? Lock : LockOpen,
-                              disabled: busy || offline,
+                              disabled: busy || readOnly,
                               onClick: () =>
                                 void submit('/api/admin/courses/status', {
                                   id: item.id,
@@ -1171,6 +1193,53 @@ export function Courses({
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {courses.length > 0 && (
+            <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
+              <div className="grid min-w-0 gap-1.5">
+                <label htmlFor="my-default-course">{ar ? 'دورتي الافتراضية' : 'My default'}</label>
+                <select
+                  id="my-default-course"
+                  className="w-full min-w-0"
+                  value={personalDefault}
+                  onChange={(event) => chooseDefault(event.target.value)}
+                >
+                  <option value="">
+                    {ar ? 'استخدام الدورة الافتراضية للجميع' : 'Use global default'}
+                  </option>
+                  {courses
+                    .filter((item) => item.open || item.id === personalDefault)
+                    .map((item) => (
+                      <option key={item.id} value={item.id} dir="auto">
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="grid min-w-0 gap-1.5">
+                <label htmlFor="global-default-course">
+                  {ar ? 'الدورة الافتراضية للجميع' : 'Global default'}
+                </label>
+                <select
+                  id="global-default-course"
+                  className="w-full min-w-0"
+                  value={globalDefault}
+                  disabled={busy || readOnly || offline}
+                  onChange={(event) =>
+                    void submit(courseDefaultPath, { courseId: event.target.value || null })
+                  }
+                >
+                  <option value="">{ar ? 'بلا دورة افتراضية للجميع' : 'No global default'}</option>
+                  {courses
+                    .filter((item) => item.open || item.id === globalDefault)
+                    .map((item) => (
+                      <option key={item.id} value={item.id} dir="auto" disabled={!item.open}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
             </div>
           )}
         </>
@@ -1193,11 +1262,13 @@ export function Courses({
             key={query.courseView === 'create' ? 'create' : course?.id}
             course={query.courseView === 'edit' ? course : undefined}
             ar={ar}
-            busy={busy || offline}
-            submit={async (values) => {
+            busy={busy || readOnly}
+            submit={async (values, revision) => {
               const source = window.location.search
               if (
-                !(await submit('/api/admin/courses', values)) ||
+                !(await submit('/api/admin/courses', values, undefined, undefined, {
+                  edit: catalogEdit(values, [{ id: values.id, revision }]),
+                })) ||
                 window.location.search !== source
               )
                 return
@@ -1221,22 +1292,14 @@ export function Courses({
       {!dawnHeader && courseHeader}
       {course && query.courseView === 'memorization' && (
         <>
-          {offline ? (
-            <p role="status">
-              {ar
-                ? `اتصل ب${courseNameAr} لعرض حفظ الدورة.`
-                : `Connect to the ${courseNameEn} to view course memorization.`}
-            </p>
-          ) : (
-            <CourseMemorization
-              key={course.id}
-              courseId={course.id}
-              userId={userId}
-              onStudent={(student) =>
-                openChildView({ view: 'memorization', student, courseView: 'memorization' })
-              }
-            />
-          )}
+          <CourseMemorization
+            key={course.id}
+            courseId={course.id}
+            userId={userId}
+            onStudent={(student) =>
+              openChildView({ view: 'memorization', student, courseView: 'memorization' })
+            }
+          />
         </>
       )}
       {course && query.courseView === 'groups' && (
@@ -1254,37 +1317,31 @@ export function Courses({
               {ar ? 'تعيينات معلمي الدورة' : 'Course teacher assignments'}
             </a>
           )}
-          {offline ? (
-            <p>
-              {ar
-                ? `اتصل ب${courseNameAr} لعرض مجموعات الدورة.`
-                : `Connect to the ${courseNameEn} to view course groups.`}
-            </p>
-          ) : (
-            board && (
-              <RosterGroups
-                key={course.id}
-                userId={userId}
-                course={course}
-                groupId={query.rosterGroup}
-                mode={query.rosterGroupView}
-                onNavigate={navigateGroups}
-                onChanged={() => {
-                  void refreshBoard()
-                  void refreshAfterWrite()
-                }}
-                onEnrollmentChanged={refreshAfterWrite}
-                teachers={board.teacherDirectory.map(
-                  ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
-                    id,
-                    name,
-                    eligible: rosterOnly || approvedAccess,
-                  }),
-                )}
-                students={board.students}
-                enrollments={courseEntries}
-              />
-            )
+          {board && (
+            <RosterGroups
+              offline={offline}
+              readOnly={readOnly}
+              key={course.id}
+              userId={userId}
+              course={course}
+              groupId={query.rosterGroup}
+              mode={query.rosterGroupView}
+              onNavigate={navigateGroups}
+              onChanged={() => {
+                void refreshBoard()
+                void refreshAfterWrite()
+              }}
+              onEnrollmentChanged={refreshAfterWrite}
+              teachers={board.teacherDirectory.map(
+                ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
+                  id,
+                  name,
+                  eligible: rosterOnly || approvedAccess,
+                }),
+              )}
+              students={board.students}
+              enrollments={courseEntries}
+            />
           )}
         </>
       )}
@@ -1296,7 +1353,7 @@ export function Courses({
               ar={ar}
               board={board}
               enrollments={courseEntries}
-              disabled={busy || offline}
+              disabled={busy || readOnly}
               move={(id, teacherId) =>
                 void submit(
                   '/api/admin/enrollments/assignment',
@@ -1328,7 +1385,10 @@ export function Courses({
                   course={course}
                   entries={courseEntries}
                   students={board.students}
-                  attendance={exportData.attendance}
+                  attendance={exportData.attendance ?? []}
+                  attendanceReady={!!exportData.attendance}
+                  unavailable={exportData.unavailable}
+                  loadAttendance={() => void loadExportAttendance(course.id)}
                   ar={ar}
                   onClose={() => {
                     setExportData(null)
@@ -1370,19 +1430,15 @@ export function Courses({
                   </button>
                 </div>
               </div>
-              {catalogCourseId && !currentCatalog && (
+              {catalogCourseId && !courseGroups && !catalogError && (
                 <p role="status">{ar ? 'جارٍ تحميل مجموعات الدورة…' : 'Loading course groups…'}</p>
               )}
-              {currentCatalog?.groups === null && (
+              {catalogCourseId && catalogError && (
                 <div className="flex flex-wrap items-center gap-3">
                   <p role="alert">
                     {ar ? 'تعذر تحميل مجموعات الدورة.' : 'Could not load course groups.'}
                   </p>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => setCatalogAttempt((attempt) => attempt + 1)}
-                  >
+                  <button type="button" className="secondary" onClick={() => void refreshGroups()}>
                     {ar ? 'إعادة تحميل المجموعات' : 'Reload groups'}
                   </button>
                 </div>
@@ -1397,7 +1453,7 @@ export function Courses({
                   <button
                     type="button"
                     className="secondary"
-                    disabled={busy || offline}
+                    disabled={busy || readOnly}
                     onClick={retryGroupSave}
                   >
                     {ar ? 'إعادة المحاولة' : 'Retry'}
@@ -1431,7 +1487,13 @@ export function Courses({
                         }))
                       }
                     >
-                      {ar ? 'تحديد الظاهرين' : 'Select visible'}
+                      {membershipTable.rows.length > studentBatch
+                        ? ar
+                          ? `تحديد كل المطابقين (${visibleIds.length})`
+                          : `Select all matches (${visibleIds.length})`
+                        : ar
+                          ? 'تحديد الظاهرين'
+                          : 'Select visible'}
                     </button>
                     <span role="status">
                       {ar ? `المحدد: ${selectedIds.length}` : `Selected: ${selectedIds.length}`}
@@ -1514,11 +1576,12 @@ export function Courses({
                 tabIndex={0}
               >
                 <table
+                  aria-rowcount={membershipTable.rows.length + 1}
                   className={`mobile-record-table role-table course-students-table course-students-${query.studentMode}`}
                 >
                   <TableHeader model={membershipTable} />
-                  <tbody>
-                    {membershipTable.rows.map((student) => {
+                  <MembershipRows key={course.id} rows={membershipTable.rows}>
+                    {(student) => {
                       const entry = courseEntriesByStudent.get(student.studentId)
                       const draftKey = `${course.id}:${student.studentId}`
                       const groupDraft = groupDrafts[draftKey]
@@ -1553,7 +1616,7 @@ export function Courses({
                                   ),
                                 })),
                           `membership:${draftKey}`,
-                          { membership: { key: draftKey, active } },
+                          { check: { key: draftKey, checked: active } },
                         )
                       }
                       return (
@@ -1636,7 +1699,7 @@ export function Courses({
                                   disabled={
                                     groupWritesPending > 0 ||
                                     !!retryGroupSave ||
-                                    pendingMembership[draftKey] !== undefined
+                                    pendingChecks[draftKey] !== undefined
                                   }
                                   onChange={(event) =>
                                     void assignCourseGroup(
@@ -1677,9 +1740,9 @@ export function Courses({
                               type="checkbox"
                               role="switch"
                               aria-label={`${ar ? 'مسجل' : 'Enrolled'}: ${studentDisplayName(student)}`}
-                              aria-checked={pendingMembership[draftKey] ?? entry?.active ?? false}
-                              checked={pendingMembership[draftKey] ?? entry?.active ?? false}
-                              disabled={busy || offline}
+                              aria-checked={pendingChecks[draftKey] ?? entry?.active ?? false}
+                              checked={pendingChecks[draftKey] ?? entry?.active ?? false}
+                              disabled={busy || readOnly}
                               onChange={(event) => {
                                 membershipLearning.select(student.studentId)
                                 saveMembership(event.target.checked)
@@ -1701,8 +1764,10 @@ export function Courses({
                                     <input
                                       type="checkbox"
                                       aria-label={`${label}: ${studentDisplayName(student)}`}
-                                      checked={!!entry?.[date]}
-                                      disabled={busy || offline || !entry}
+                                      checked={
+                                        pendingChecks[`${item}:${draftKey}`] ?? !!entry?.[date]
+                                      }
+                                      disabled={busy || readOnly || !entry}
                                       onChange={(event) =>
                                         entry &&
                                         void submit(
@@ -1717,6 +1782,12 @@ export function Courses({
                                           },
                                           undefined,
                                           `${item}:${draftKey}`,
+                                          {
+                                            check: {
+                                              key: `${item}:${draftKey}`,
+                                              checked: event.target.checked,
+                                            },
+                                          },
                                         )
                                       }
                                     />
@@ -1726,8 +1797,8 @@ export function Courses({
                             })}
                         </tr>
                       )
-                    })}
-                  </tbody>
+                    }}
+                  </MembershipRows>
                 </table>
               </div>
             </>

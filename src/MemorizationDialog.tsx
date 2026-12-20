@@ -245,7 +245,9 @@ export function MemorizationDialog({
                         <div className="flex items-center gap-2">
                           <select
                             aria-label={tr('Course credit for ', 'احتساب ') + desc}
-                            disabled={!write}
+                            disabled={
+                              !write || record.id.startsWith('pending:') || !navigator.onLine
+                            }
                             value={record.enrollmentId ?? ''}
                             onChange={(event) =>
                               send({
@@ -263,7 +265,7 @@ export function MemorizationDialog({
                           >
                             {options(record.enrollmentId ?? '')}
                           </select>
-                          {write && (
+                          {write && !record.id.startsWith('pending:') && navigator.onLine && (
                             <button
                               className="secondary icon-button"
                               aria-label={remove}

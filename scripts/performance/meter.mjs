@@ -1,4 +1,5 @@
-import { createServer, request as httpRequest } from 'node:http'
+import { createHash } from 'node:crypto'
+import { Agent, createServer, globalAgent, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 
@@ -12,6 +13,9 @@ function headerBlock(start, rawHeaders) {
 export async function startMeter(listenPort, upstreamPort, networkFault, dropResponse) {
   const samples = []
   const sockets = new Set()
+  // Keep the normal HTTP pooling behavior, but own both ends of this proxy.
+  // Closing the listener alone can leave a paused origin download open.
+  const agent = new Agent({ ...globalAgent.options })
   let phase = 'setup'
 
   function sample(request) {
@@ -42,6 +46,7 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
     }
     const upstream = httpRequest(
       {
+        agent,
         hostname: '127.0.0.1',
         port: upstreamPort,
         method: request.method,
@@ -56,6 +61,7 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
             response.rawHeaders,
           ),
         )
+        response.on('error', () => reply.destroy())
         if (dropResponse?.(record)) {
           record.responseDropped = true
           response.on('end', () => reply.destroy())
@@ -64,7 +70,6 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
         }
         reply.writeHead(response.statusCode, response.rawHeaders)
         response.on('data', (chunk) => (record.received += chunk.length))
-        response.on('error', () => reply.destroy())
         response.pipe(reply)
       },
     )
@@ -81,15 +86,18 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
     request.pipe(upstream)
   })
 
-  server.on('connection', (socket) => {
+  function track(socket) {
     sockets.add(socket)
-    socket.on('close', () => sockets.delete(socket))
-  })
+    socket.once('close', () => sockets.delete(socket))
+  }
+
+  server.on('connection', track)
   server.on('upgrade', (request, browser, head) => {
     const record = sample(request)
     if (networkFault?.(record, browser)) return
     if (process.env.ASHBAL_PERF_BLACKHOLE_WS === '1') return
     const upstream = connect(upstreamPort, '127.0.0.1')
+    track(upstream)
     upstream.on('error', () => browser.destroy())
     browser.on('error', () => upstream.destroy())
     browser.on('close', () => upstream.destroy())
@@ -111,6 +119,7 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
   // Stop in-flight reads and upgraded connections without stopping the listener.
   function disconnect() {
     for (const socket of sockets) socket.destroy()
+    agent.destroy()
   }
   return {
     samples,
@@ -124,6 +133,76 @@ export async function startMeter(listenPort, upstreamPort, networkFault, dropRes
       await new Promise((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       )
+    },
+  }
+}
+
+// Observe the actual HTTP body. Browser routing can miss service-worker
+// controlled requests, particularly after an offline restart on WebKit.
+function lostReply(path) {
+  const result = { attempts: 0, samePayload: true, firstStatus: null }
+  let first
+  let fingerprint
+  return {
+    result,
+    observe(record, request) {
+      if (record.method !== 'POST' || record.path !== path) return
+      const hash = createHash('sha256')
+      request.on('data', (chunk) => hash.update(chunk))
+      request.on('end', () => {
+        const digest = hash.digest('hex')
+        if (!first) {
+          first = record
+          fingerprint = digest
+        }
+        result.attempts++
+        result.samePayload &&= digest === fingerprint
+      })
+    },
+    drop(record) {
+      if (record !== first) return false
+      result.firstStatus = record.status
+      return true
+    },
+  }
+}
+
+// A closed browser can retry a held write on a new socket. Keep the proxy
+// disconnected between cases, including while discarding stalled responses.
+export async function startOfflineMeter(listenPort, upstreamPort) {
+  let condition = 'offline'
+  let replay
+  const meter = await startMeter(
+    listenPort,
+    upstreamPort,
+    (record, response) => {
+      if (condition === 'online') {
+        replay?.observe(record, response.req)
+        return false
+      }
+      if (condition === 'stalled' && !record.path.startsWith('/api/')) return false
+      record.fault = condition
+      if (condition === 'offline') response.destroy()
+      return true
+    },
+    (record) => replay?.drop(record),
+  )
+  return {
+    ...meter,
+    dropFirstReply(path) {
+      replay = lostReply(path)
+      return replay.result
+    },
+    connect() {
+      condition = 'online'
+    },
+    stall() {
+      condition = 'stalled'
+    },
+    disconnect() {
+      condition = 'offline'
+      replay = undefined
+      meter.disconnect()
     },
   }
 }

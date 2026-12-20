@@ -336,14 +336,14 @@ test(
     }
     await offlinePage.goto('/?page=app&view=profile')
     await expect(navigation).toBeVisible()
-    await expect(
-      offlinePage.getByText('Connect to the Al-Bouti Mosque Youth Course to open this page.'),
-    ).toBeVisible()
+    await expect(offlinePage.getByLabel('Name', { exact: true })).toHaveValue(teacher.name)
+    await expect(offlinePage.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+    await expect(offlinePage.getByLabel('Choose photo')).toHaveCount(0)
     await expect(offlinePage).toHaveURL(/view=profile/)
     await openUnenrolledStudent()
     const profile = offlinePage.getByRole('button', { name: 'Profile', exact: true })
     await profile.click()
-    await expect(offlinePage.getByRole('button', { name: 'Profile settings' })).toBeDisabled()
+    await expect(offlinePage.getByRole('button', { name: 'Profile settings' })).toBeEnabled()
     await offlinePage.keyboard.press('Escape')
     const noteField = offlinePage.getByRole('textbox', { name: 'Note', exact: true })
     const savedNotes = offlinePage.getByRole('list', { name: 'Student notes' })

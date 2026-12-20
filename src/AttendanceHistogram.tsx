@@ -1,4 +1,3 @@
-import { Button } from '@base-ui/react/button'
 import { useId } from 'react'
 import {
   attendanceHistogramTicks,
@@ -111,7 +110,7 @@ export function AttendanceHistogram({
                 const tier = histogramTier(days, maxDays)
                 const selected = days === selectedDays
                 const select = students > 0 ? onSelectDays : undefined
-                const Control = select ? Button : 'div'
+                const Control = select ? 'button' : 'div'
                 return (
                   <li
                     key={days}

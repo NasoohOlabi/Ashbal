@@ -1,6 +1,9 @@
 import { ArrowRightLeft, RefreshCw, Save, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Course, Enrollment } from '../shared/neon'
+import { workspaceChangeSchema } from '../shared/workspaceEdits'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
+import { useCourseGroups, groupEditOptions } from './useCourseGroups'
 import { accountFetch } from './accountRequest'
 import type { RosterGroupView } from './queryState'
 import {
@@ -20,6 +23,8 @@ type Person = { id: string; name: string }
 
 export function RosterGroups({
   userId,
+  offline,
+  readOnly,
   groupId,
   course,
   mode,
@@ -31,6 +36,8 @@ export function RosterGroups({
   enrollments,
 }: {
   userId: string
+  offline: boolean
+  readOnly: boolean
   groupId?: string | null
   course: Pick<Course, 'id' | 'name'>
   mode: RosterGroupView
@@ -44,8 +51,8 @@ export function RosterGroups({
   const { language } = useLanguage()
   const courseId = course.id
   const t = (en: string, ar: string) => (language === 'ar' ? ar : en)
-  const [groups, setGroups] = useState<RosterGroup[]>([])
-  const [loading, setLoading] = useState(true)
+  const { delivery } = useWorkspaceEdits()
+  const { groups = [], loading, error: readError, refresh } = useCourseGroups(userId, courseId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
   const [transferError, setTransferError] = useState<'save' | 'refresh' | null>(null)
@@ -119,34 +126,21 @@ export function RosterGroups({
     setError(false)
     setTransferError(null)
   }
-  const readGroups = useCallback(async () => {
-    const { groups } = await readRosterGroupCatalog(userId, courseId)
-    return groups.filter((group) => group.courseId === courseId)
-  }, [userId, courseId])
-  useEffect(() => {
-    let active = true
-    void readGroups()
-      .then((groups) => {
-        if (active) setGroups(groups)
-      })
-      .catch(() => {
-        if (active) setError(true)
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [readGroups])
   async function save(path: string, body: unknown, next: RosterGroupView, id?: string) {
     setBusy(true)
     setError(false)
     try {
-      const response = await accountFetch(path, userId, body)
-      if (!response.ok) throw new Error('Groups request failed')
-      onChanged()
-      setGroups(await readGroups())
+      if (delivery && path === '/api/groups/save') {
+        await delivery.save(workspaceChangeSchema.parse({ path, body }), {
+          base: group?.revision,
+          create: !group,
+        })
+      } else {
+        const response = await accountFetch(path, userId, body)
+        if (!response.ok) throw new Error('Groups request failed')
+        onChanged()
+        await refresh()
+      }
       onNavigate(next, id)
     } catch {
       setError(true)
@@ -197,10 +191,23 @@ export function RosterGroups({
           })
           if (!response.ok) throw new Error('Roster transfer failed')
           onChanged()
+        } else if (delivery) {
+          const row = activeEnrollments.get(studentId)
+          if (!row) throw new Error('Student unavailable')
+          await delivery.save(
+            {
+              path: '/api/groups/enrollments',
+              body: { courseId, studentIds: [studentId], groupId: destinationId },
+            },
+            groupEditOptions(
+              [row],
+              groups.find((item) => item.id === destinationId),
+            ),
+          )
         } else await saveEnrollmentGroups(userId, courseId, [studentId], destinationId)
         written = true
       }
-      if (!rosterGroups && !(await onEnrollmentChanged()))
+      if (!rosterGroups && !delivery && !(await onEnrollmentChanged()))
         throw new Error('Could not reload course groups')
       if (activeForm.current === draftId) onNavigate('group', group.id)
     } catch {
@@ -212,7 +219,7 @@ export function RosterGroups({
   const back = (label: string, target: RosterGroupView, id?: string) => (
     <WorkspaceBackButton label={label} onClick={() => onNavigate(target, id)} />
   )
-  const errorNotice = error && (
+  const errorNotice = (error || readError) && (
     <p role="alert" className="roster-groups-error">
       {t(
         'Could not load or save groups. Please try again.',
@@ -221,14 +228,10 @@ export function RosterGroups({
       <button
         type="button"
         className="secondary icon-button"
-        onClick={() =>
-          void readGroups()
-            .then((groups) => {
-              setGroups(groups)
-              setError(false)
-            })
-            .catch(() => setError(true))
-        }
+        onClick={() => {
+          setError(false)
+          void refresh()
+        }}
         aria-label={t('Refresh groups', 'تحديث المجموعات')}
         title={t('Refresh groups', 'تحديث المجموعات')}
       >
@@ -275,7 +278,9 @@ export function RosterGroups({
                       </button>
                     </td>
                     <td data-label={t('Teacher', 'المعلم')}>
-                      {item.teacherName ?? t('Unassigned', 'غير معين')}
+                      {teachers.find((teacher) => teacher.id === item.teacherId)?.name ??
+                        item.teacherName ??
+                        t('Unassigned', 'غير معين')}
                     </td>
                     <td data-label={t('Students', 'الطلاب')}>{groupCounts.get(item.id) ?? 0}</td>
                   </tr>
@@ -304,6 +309,7 @@ export function RosterGroups({
                   </button>
                   <button
                     className="secondary icon-button"
+                    disabled={offline || readOnly}
                     onClick={() => onNavigate('remove', group.id)}
                     aria-label={t('Remove group', 'حذف المجموعة')}
                     title={t('Remove group', 'حذف المجموعة')}
@@ -369,7 +375,7 @@ export function RosterGroups({
             <div className="roster-groups-actions">
               <button
                 className="primary icon-button"
-                disabled={busy || !(name ?? group?.name ?? '').trim()}
+                disabled={busy || readOnly || !(name ?? group?.name ?? '').trim()}
                 aria-label={t('Save', 'حفظ')}
                 title={t('Save', 'حفظ')}
               >
@@ -405,7 +411,7 @@ export function RosterGroups({
             <div className="roster-groups-actions">
               <button
                 className="primary icon-button"
-                disabled={busy}
+                disabled={busy || offline || readOnly}
                 onClick={() => void save('/api/groups/remove', { id: group.id }, 'list')}
                 aria-label={t('Confirm removal', 'تأكيد الحذف')}
                 title={t('Confirm removal', 'تأكيد الحذف')}
@@ -455,7 +461,7 @@ export function RosterGroups({
               {t('Assignment', 'التعيين')}
               <select
                 value={rosterGroups ? 'roster' : 'course'}
-                disabled={busy || transferError === 'refresh'}
+                disabled={busy || offline || readOnly || transferError === 'refresh'}
                 onChange={(event) => void changeScope(event.target.value === 'roster')}
               >
                 <option value="course">
@@ -551,7 +557,12 @@ export function RosterGroups({
             <div className="roster-groups-actions">
               <button
                 className="primary icon-button"
-                disabled={busy || (!validTransfer && transferError !== 'refresh')}
+                disabled={
+                  busy ||
+                  readOnly ||
+                  (offline && !!rosterGroups) ||
+                  (!validTransfer && transferError !== 'refresh')
+                }
                 aria-label={transferSaveLabel}
                 title={transferSaveLabel}
               >

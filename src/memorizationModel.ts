@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { memorizationRecordSchema } from '../shared/workspaceEdits'
 import offsets from '../shared/mushaf.json'
 import { rankStudents } from '../shared/studentSearch'
 import { surahChoices, pointDigits } from './pointPages'
@@ -22,6 +23,14 @@ export const studentSchema = z.object({
     }),
   ),
 })
+export function studentMemorizationReplica(studentId: string) {
+  return {
+    kind: 'memo:' + studentId,
+    role: 'staff' as const,
+    path: '/api/memorization?' + new URLSearchParams({ studentId }),
+    schema: studentSchema,
+  }
+}
 export type HistoryData = z.infer<typeof studentSchema>
 type Credit = z.infer<typeof credit> & { id: string }
 export type Selection = { kind: 'surah' | 'page'; number: number }
@@ -53,6 +62,45 @@ export const divisions = offsets.juz.slice(0, -1).map((start, i) => ({
   // A boundary inside a page belongs to the new juz in the page map.
   last: offsets.pages.findLastIndex((n) => n <= offsets.juz[i + 1]),
 }))
+
+type PageRecord = z.infer<typeof memorizationRecordSchema>
+
+// Mirror the page writer. Keep previously credited parts, complete shared
+// pages only when all their surahs are present, and never invent a server ID.
+export function projectRecord(data: HistoryData, record: PageRecord): HistoryData {
+  const pages = new Map(data.pages.map((page) => [page.page, page]))
+  const partials = new Map(data.partials.map((page) => [page.page, page]))
+  const { memorizedOn, enrollmentId } = record
+  for (let page = record.fromPage; page <= record.toPage; page++) {
+    if (pages.has(page)) continue
+    const chapters = leaves[page - 1].parts
+    const previous = partials.get(page)?.parts ?? []
+    const added = chapters.filter(
+      ({ surah }) =>
+        (!record.surah || record.surah === surah) && !previous.some((part) => part.surah === surah),
+    )
+    if (!added.length) continue
+    const parts = [...previous, ...added.map(({ surah }) => ({ surah, memorizedOn, enrollmentId }))]
+    const complete = parts.length === chapters.length
+    const item = {
+      id: 'pending:' + record.id + ':' + page,
+      page,
+      memorizedOn,
+      parts,
+      enrollmentId:
+        complete && parts.every((part) => part.enrollmentId === enrollmentId) ? enrollmentId : null,
+    }
+    if (complete) {
+      pages.set(page, item)
+      partials.delete(page)
+    } else partials.set(page, item)
+  }
+  return {
+    ...data,
+    pages: [...pages.values()].sort((a, b) => a.page - b.page),
+    partials: [...partials.values()],
+  }
+}
 
 export function projectHistory(data: HistoryData, scope: string) {
   const stored = new Map([...data.pages, ...data.partials].map((row) => [row.page, row]))

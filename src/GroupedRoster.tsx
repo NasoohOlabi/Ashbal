@@ -1,9 +1,9 @@
-﻿import { useCallback, useEffect, useRef, useState } from 'react'
-import type { NeonRosterStudent } from '../shared/neon'
-import { accountFetch } from './accountRequest'
-import { readRosterGroupCatalog, type RosterGroup } from './rosterGroupCatalog'
+﻿import { useEffect, useRef, useState } from 'react'
+import type { Enrollment, NeonRosterStudent } from '../shared/neon'
+import { saveEnrollmentGroups } from './rosterGroupCatalog'
+import { useCourseGroups, groupEditOptions } from './useCourseGroups'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
 import { studentDisplayName } from './studentSearch'
-import { subscribeWorkspaceChanges } from './syncStream'
 
 export function GroupedRoster({
   courseId,
@@ -12,6 +12,7 @@ export function GroupedRoster({
   disabled,
   refresh,
   rows,
+  enrollments,
   renderTable,
   ar,
 }: {
@@ -21,6 +22,7 @@ export function GroupedRoster({
   disabled: boolean
   refresh: () => Promise<boolean>
   rows: NeonRosterStudent[]
+  enrollments: ReadonlyMap<string, Enrollment>
   renderTable: (
     rows: NeonRosterStudent[],
     move?: (student: NeonRosterStudent) => void,
@@ -28,50 +30,31 @@ export function GroupedRoster({
   ) => React.ReactNode
   ar: boolean
 }) {
-  const [groups, setGroups] = useState<RosterGroup[]>([])
-  const [error, setError] = useState(false)
+  const {
+    groups: liveGroups = [],
+    error,
+    loading,
+    refresh: load,
+  } = useCourseGroups(userId, courseId)
+  const { delivery } = useWorkspaceEdits()
   const [moveError, setMoveError] = useState(false)
   const [refreshError, setRefreshError] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [student, setStudent] = useState<NeonRosterStudent | null>(null)
+  // Keep the source row mounted while the modal owns focus. A fast
+  // rejection can then return focus to the original Move button.
+  const [selection, setSelection] = useState<{
+    student: NeonRosterStudent
+    groups: typeof liveGroups
+  } | null>(null)
+  const student = selection?.student
+  const groups = selection?.groups ?? liveGroups
   const dialog = useRef<HTMLDialogElement>(null)
-  const load = useCallback(async () => {
-    const data = await readRosterGroupCatalog(userId, courseId)
-    setGroups(data.groups.filter((group) => group.courseId === courseId))
-    setError(false)
-  }, [courseId, userId])
-  useEffect(() => {
-    let active = true
-    void Promise.resolve()
-      .then(load)
-      .catch(() => {
-        if (active) setError(true)
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [load])
-  useEffect(
-    () =>
-      subscribeWorkspaceChanges(
-        userId,
-        () => {
-          void load().catch(() => setError(true))
-        },
-        { skipLedger: true },
-      ),
-    [userId, load],
-  )
   useEffect(() => {
     if (student && dialog.current && !dialog.current.open) dialog.current.showModal()
   }, [student])
   function closeMove() {
     dialog.current?.close()
-    setStudent(null)
+    setSelection(null)
     setMoveError(false)
   }
   async function move(groupId: string | null) {
@@ -79,12 +62,23 @@ export function GroupedRoster({
     setBusy(true)
     setMoveError(false)
     try {
-      const response = await accountFetch('/api/groups/transfer', userId, {
-        studentId: student.studentId,
-        groupId,
-        courseId,
-      })
-      if (!response.ok) throw new Error('Transfer failed')
+      const row = enrollments.get(student.studentId)
+      if (!row) throw new Error('Enrollment unavailable')
+      if (delivery) {
+        await delivery.save(
+          {
+            path: '/api/groups/enrollments',
+            body: { courseId, studentIds: [student.studentId], groupId },
+          },
+          groupEditOptions(
+            [row],
+            groups.find((group) => group.id === groupId),
+          ),
+        )
+        closeMove()
+        return
+      }
+      await saveEnrollmentGroups(userId, courseId, [student.studentId], groupId)
       closeMove()
       try {
         await load()
@@ -135,14 +129,7 @@ export function GroupedRoster({
       {error && (
         <p role="alert">
           {ar ? 'تعذر تحميل المجموعات. حاول مجدداً.' : 'Could not load groups. Please try again.'}{' '}
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              setError(false)
-              void load().catch(() => setError(true))
-            }}
-          >
+          <button type="button" className="secondary" onClick={() => void load()}>
             {ar ? 'تحديث' : 'Refresh'}
           </button>
         </p>
@@ -163,7 +150,9 @@ export function GroupedRoster({
               </summary>
               {renderTable(
                 section.rows,
-                administrator && groups.length > 0 ? setStudent : undefined,
+                administrator && groups.length > 0
+                  ? (student) => setSelection({ student, groups })
+                  : undefined,
                 disabled || busy,
               )}
             </details>

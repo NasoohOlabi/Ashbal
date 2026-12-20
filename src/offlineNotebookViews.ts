@@ -28,6 +28,7 @@ const recentPerKind = 4
 export const savedViewsSchema = z.object({
   catalog: catalogSchema,
   slices: z.array(sliceSchema),
+  largeNotebook: z.boolean().optional(),
 })
 export type SavedViews = z.infer<typeof savedViewsSchema>
 
@@ -42,7 +43,7 @@ export function rememberView(
   view: NotebookView,
 ): SavedViews {
   const catalog = catalogSchema.parse(view)
-  if (scope.kind === 'catalog') return { catalog, slices: previous?.slices ?? [] }
+  if (scope.kind === 'catalog') return { ...previous, catalog, slices: previous?.slices ?? [] }
   const slice = { scope, changes: [] }
   let count = 1
   const slices = (previous?.slices ?? []).filter((entry) => {
@@ -50,7 +51,7 @@ export function rememberView(
     if (scopeKey(entry.scope) === scopeKey(slice.scope)) return false
     return ++count <= recentPerKind
   })
-  return { catalog, slices: [slice, ...slices] }
+  return { ...previous, catalog, slices: [slice, ...slices] }
 }
 
 export function selectView(

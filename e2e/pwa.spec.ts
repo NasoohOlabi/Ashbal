@@ -134,6 +134,28 @@ test.afterAll(async () => {
   await sync.close()
 })
 
+const publicDatabase = 'ashbal-' + encodeURIComponent(prefix) + '-public-files'
+
+async function publicFileKeys(page: Page) {
+  const keys = await page.evaluate(
+    (name) =>
+      new Promise<IDBValidKey[]>((resolve, reject) => {
+        const open = indexedDB.open(name)
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const tx = db.transaction('files')
+          const read = tx.objectStore('files').getAllKeys()
+          tx.oncomplete = () => resolve(read.result)
+          tx.onabort = () => reject(tx.error)
+          db.close()
+        }
+      }),
+    publicDatabase,
+  )
+  return z.array(z.tuple([z.string(), z.string()])).parse(keys)
+}
+
 async function openInEnglish(page: Page) {
   await page.goto(origin + prefix)
   await page.getByRole('button', { name: 'English', exact: true }).click()
@@ -241,6 +263,63 @@ test(
   },
 )
 
+for (const language of ['ar', 'en'] as const) {
+  test(
+    `a prepared notebook reopens after public cache eviction in ${language}`,
+    { tag: ['@offline', '@socket-loss', '@landscape'] },
+    async ({ context, page }) => {
+      const device = createNotebookOrigin()
+      device.unavailable = false
+      notebook = device
+      const ar = language === 'ar'
+      const url = origin + prefix + '?page=app&tab=attendance&course=' + courseId
+      const present = (tab: Page) =>
+        tab
+          .getByLabel(ar ? 'الحضور للطالب Omar' : 'Attendance for Omar')
+          .getByRole('button', { name: ar ? 'حاضر' : 'present', exact: true })
+      try {
+        await context.addInitScript(
+          (language) => localStorage.setItem('halaqa-language-preference', language),
+          language,
+        )
+        await page.goto(url)
+        await prepareOfflineShell(page)
+        await expect(present(page)).toBeEnabled()
+        const before = device.snapshot.events.length
+        device.disconnected = true
+        await context.setOffline(true)
+        await present(page).click()
+        await expectQueued(page, 1)
+
+        // A browser can discard Cache Storage without removing the worker,
+        // the grant or the IndexedDB journal. Remove only this app's public files.
+        const removed = await page.evaluate(async (scope) => {
+          const prefix = 'ashbal-' + encodeURIComponent(scope) + '-'
+          const keys = (await caches.keys()).filter((name) => name.startsWith(prefix))
+          return Promise.all(keys.map((name) => caches.delete(name)))
+        }, prefix)
+        expect(removed).toEqual([true])
+        await page.close()
+        const reopened = await context.newPage()
+        await reopened.goto(url)
+        await expect(reopened).toHaveURL(url)
+        await expect(reopened.locator('html')).toHaveAttribute('lang', language)
+        await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
+        await expectQueued(reopened, 1)
+        expect(device.uploads).toBe(0)
+        device.disconnected = false
+        await context.setOffline(false)
+        await expect.poll(() => device.snapshot.events.length, { timeout: 15_000 }).toBe(before + 1)
+        await reopened.reload()
+        await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
+        expect(device.uploads).toBe(1)
+      } finally {
+        notebook = undefined
+      }
+    },
+  )
+}
+
 test(
   'repository-scoped PWA installs its real manifest and opens the notebook offline',
   { tag: '@offline' },
@@ -327,6 +406,9 @@ test(
       )
       return entries.flat()
     })
+    const backup = await publicFileKeys(page)
+    expect(backup.map(([, url]) => url).sort()).toEqual([...cachedUrls].sort())
+    expect(new Set(backup.map(([build]) => build)).size).toBe(1)
     expect(cachedUrls.every((url) => url.startsWith(origin + prefix))).toBe(true)
     expect(cachedUrls.some((url) => /private|token=|page=|api\//.test(url))).toBe(false)
     for (const icon of [
@@ -399,6 +481,37 @@ test(
       page.goto(origin + prefix + '?page=app&view=invitation-message&inviteMessage=synthetic'),
     ).rejects.toThrow()
     await context.setOffline(false)
+  },
+)
+
+test(
+  'the installed notebook uses Cache Storage when its optional file store is unavailable',
+  { tag: '@offline' },
+  async ({ page, context }) => {
+    await page.goto(origin + prefix + 'favicon.svg')
+    // An incompatible store rejects an open at version 1. Never downgrade it.
+    await page.evaluate(
+      (name) =>
+        new Promise<void>((resolve, reject) => {
+          const request = indexedDB.open(name, 2)
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            request.result.close()
+            resolve()
+          }
+        }),
+      publicDatabase,
+    )
+    await page.goto(origin + prefix)
+    await prepareOfflineShell(page)
+    await context.setOffline(true)
+    const response = await page.goto(origin + prefix + '?page=app')
+    expect(response?.fromServiceWorker()).toBe(true)
+    await expect(page.locator('.workspace-loading, .workspace-auth')).toBeVisible()
+    expect(await page.evaluate(() => indexedDB.databases())).toContainEqual({
+      name: publicDatabase,
+      version: 2,
+    })
   },
 )
 
@@ -532,6 +645,8 @@ test('replacement workers preserve the open homepage and notebook draft', async 
       return versions
     })
     expect(cachedVersions).toEqual(['two', 'three'])
+    const backup = await publicFileKeys(page)
+    expect([...new Set(backup.map(([build]) => build))]).toEqual([expect.stringMatching(/-three$/)])
     await expect(page.locator('meta[name=test-version]')).toHaveAttribute('content', 'two')
     await expect(draft).toHaveValue('Unsaved synthetic note')
     await page.bringToFront()

@@ -464,6 +464,8 @@ test('administrator assigns roles and manages student profiles', async ({ page }
           name: [body.firstName, body.lastName].filter(Boolean).join(' '),
         }
       }
+      if (path === '/api/admin/students')
+        return route.fulfill({ headers, json: { workspaceSaved: true, revision: '2' } })
     }
     return route.fulfill({ headers, json: board })
   })

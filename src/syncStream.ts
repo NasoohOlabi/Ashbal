@@ -1,4 +1,5 @@
 import type { Socket } from 'socket.io-client'
+import { onNetworkRecovery } from './networkRecovery'
 import { createWorkspaceRefresh, startWorkspaceRepair } from '../shared/workspaceSync'
 
 const websocketWaitMs = 2_000
@@ -26,7 +27,7 @@ function startStream(userId: string) {
   }
   const repair = startWorkspaceRepair(() => socket?.connected ?? false, foreground)
   window.addEventListener('focus', foreground)
-  window.addEventListener('online', online)
+  const stopRecovery = onNetworkRecovery(online)
   document.addEventListener('visibilitychange', foreground)
   void import('socket.io-client')
     .then(({ io }) => {
@@ -83,7 +84,7 @@ function startStream(userId: string) {
       listeners.clear()
       reconnectListeners.clear()
       window.removeEventListener('focus', foreground)
-      window.removeEventListener('online', online)
+      stopRecovery()
       document.removeEventListener('visibilitychange', foreground)
       repair.stop()
       window.clearTimeout(watchdog)

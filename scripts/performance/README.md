@@ -67,7 +67,7 @@ The runner alternates fresh Chromium contexts across both builds, each with a 48
 
 ## Browser audit and fixture maintenance
 
-After each student save, the audit checks the successful response and waits for the editor to close before navigating. This keeps the automatic return to the roster from racing the next course or student lookup.
+After each student save, the audit checks the successful response and waits for the editor to close before navigating. This keeps the automatic return to the roster from racing the next course or student lookup. On desktop it searches by full name, then requires the exact first name button and family name cell on the same row before opening the student. It checks the saved fields again after navigating back and reopening the record.
 
 The audit follows administrator, teacher and student actions through real Rust handlers and PostgreSQL, using synthetic browser accounts. It records individual journeys for roster, assignment, courses, membership, attendance and corrections, notes, memorization, course points and QR card export. Check `audit.mjs` for the exact assertions. Existing Playwright specs still cover controls and edge cases such as simulated native prompts. Physical cameras and sensors, external OAuth providers and Telegram delivery have their own verification paths.
 
@@ -93,7 +93,7 @@ Remove-Item Env:ASHBAL_PERF_OFFLINE_DEVICE
 
 The default phone is Chromium with iPhone 13 viewport and touch emulation. Use `-Fixture large` for the larger synthetic notebook. The runner clones the template into a network-local PostgreSQL container and removes the clone and web container even when checks fail. Keep the fixture template for repeat runs. To run alongside another lab, use a unique `-ResourcePrefix`, fixture password path, app port and proxy port. Use the same image, fixture, device and host load for timing comparisons.
 
-Every entry in [the executable catalogue](offline-scenarios.mjs) has three cases. Each case warms the browser through the real sign-in and service worker. Fresh browser contexts share only fixture sessions, and sign-out gets a separate session.
+Every entry in [the executable catalogue](offline-scenarios.mjs) has three cases. Each case warms the browser through the real sign-in and service worker. Fresh browser contexts share only fixture sessions, and sign-out gets a separate session. WebKit on Windows can carry a closed loopback connection across contexts, so each case there uses a fresh browser process. The restart and reconnect steps stay in the same process, and the runner never retries a failed case.
 
 Offline protocol 6 drops existing HTTP and WebSocket connections as well as blocking new requests during a disconnect. The stalled case keeps the browser online. The [late account reply test](../../e2e/staff-settings-sync.spec.ts) separately delivers an already successful response after disconnect and checks account creation stays disabled until reconnection.
 
@@ -127,13 +127,19 @@ node scripts/performance/offline-parallel.mjs ashbal-perf:offline ci 3 ashbal-pe
 
 The arguments are image, label, worker count, resource prefix, first port and policy. Each worker clones the large template and uses a separate app, database, proxy and consecutive port pair. With more than one worker, the runner measures chart export, roster search, language and theme changes, and account settings alone first. These checks missed one-second budgets under load. The remaining cases then run in parallel. For concurrent labs use different resource prefixes, labels, port ranges and fixture password files. Set `ASHBAL_PERF_PASSWORD_PATH` to the path passed to `prepare.ps1 -PasswordPath`.
 
+After closing a browser context, the proxy cuts its remaining sockets and blocks requests until a fresh context opens. This prevents a delayed retry from a closed Firefox tab from committing to the database during teardown. The audit still holds API responses throughout a stalled action. Only reconnect cases restore the connection for the same context. The [meter tests](../../tests/offline-meter.test.mjs) exercise a held POST, a retry on another socket and the next authorized request.
+
+For the lost-response attendance and note cases, the proxy counts completed POST bodies on the selected endpoint. It drops the first server reply, records its actual status and compares the bytes on subsequent attempts using an in-memory digest. Only the count, status and comparison result go into the replay record. This works when a service worker controls the page and the browser automation layer misses the request. The test still requires a successful first response, a retry, an empty local queue and a single matching event on the server. All reconnect cases check for unexpected API traffic before restoring the network. The recovery timer starts before the proxy reconnects so immediate session checks count toward recovery.
+
 The runner checkpoints after each case. Rerun an interrupted command with the same template, image, browser, settings and scripts to resume. A completed run starts fresh next time. Find per-worker reports and the combined `<label>-summary.json` in `.artifacts/performance/`.
 
 If a worker is still running two seconds after closing the browser and proxy and saving both reports, it logs the remaining resource types and exits with its original status. PowerShell then releases the app and database. The parent still checks each report for missing cases and compares all failed steps.
 
 When a loaded machine misses a timing budget, rerun the affected IDs with a single worker and retain both reports. A focused result does not override the complete run.
 
-CI checks every phone Chromium case against [the baseline](offline-baseline.json) of 57 gaps recorded on `0f9167a`. The GitHub Actions summary shows the actual pass count and compares changed outcomes with their expected steps. New or changed failures, incomplete shards and stale entries fail verification. Remove fixed entries with the corresponding product change. Never add regressions to make CI green.
+CI requires all 147 phone Chromium checks to pass. The [baseline](offline-baseline.json) is empty after resolving all 57 gaps recorded on `0f9167a`. The GitHub Actions summary shows the actual pass count and names any failing step. Any failure or incomplete shard fails verification. Keep the baseline empty and fix regressions in the app.
+
+The public homepage is a connection boundary. Its cold check requires a fresh navigation to fail. For that visit only, Firefox uses a pass-through route to bypass its ordinary HTTP cache. Firefox and WebKit must report a failed navigation and keep the new tab blank. Chromium still checks for its specific offline error. These browser checks leave the scenario IDs, fixture, budgets and Chromium gate unchanged.
 
 For focused runs use `ASHBAL_PERF_OFFLINE_FILTER` and set `ASHBAL_PERF_BROWSER` to `chromium`, `firefox` or `webkit` after installing the engine with Playwright. Firefox uses the phone viewport and touch settings without mobile layout emulation. All three use the loopback HTTP proxy, which drops disconnected responses and holds stalled API requests. Gate mode rejects filters and other browser or device profiles.
 

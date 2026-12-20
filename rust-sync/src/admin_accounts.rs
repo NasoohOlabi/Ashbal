@@ -246,7 +246,15 @@ async fn hash(password: &str) -> Result<String, Error> {
 pub(crate) async fn lock_auth(tx: &Transaction<'_>, path: &str) -> Result<(), Error> {
     if matches!(
         path,
-        INVITE | REISSUE | VERIFY_PHONE | GRANT | RESET | GENERATED_RESET | DISABLE | DELETE
+        INVITE
+            | REISSUE
+            | VERIFY_PHONE
+            | GRANT
+            | RESET
+            | GENERATED_RESET
+            | DISABLE
+            | DELETE
+            | "/api/me/profile"
     ) {
         tx.query_one(
             "SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))",

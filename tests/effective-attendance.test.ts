@@ -87,3 +87,23 @@ test('a filtered roster still sees the session, with no inference outside saved 
   const historical = [{ value: { ...records[0].value, enrollmentId: undefined } }]
   expect(effectiveAttendance(historical, [first, second], students)).toEqual(historical)
 })
+
+test('focused peer sessions can have the same count but different dates from a student', () => {
+  const records = projectEvents([mark(first, 'present')]).attendance
+  const peerDate = '2026-12-11'
+  const result = effectiveAttendance(records, [first], students, { [first.id]: [peerDate] })
+  expect(result).toEqual([
+    ...records,
+    {
+      inferred: true,
+      value: {
+        kind: 'attendance',
+        studentId: first.studentId,
+        enrollmentId: first.id,
+        date: peerDate,
+        status: 'absent',
+      },
+    },
+  ])
+  expect(effectiveAttendance(records, [first], students, { [first.id]: [] })).toEqual(records)
+})

@@ -132,7 +132,13 @@ export function useQueryState() {
           'memorization',
         ])
         .transform((view) => (view === 'grades' ? 'points' : view))
-        .safeParse(query.get('courseView')).data ?? '',
+        .safeParse(query.get('courseView')).data ??
+      (query.get('view') === 'add-student' &&
+      query.has('course') &&
+      !query.has('settingsSection') &&
+      !query.has('tab')
+        ? 'students'
+        : ''),
     studentMode:
       z.enum(['all', 'groups', 'books']).safeParse(query.get('studentMode')).data ?? 'all',
     all: query.get('all') === '1',

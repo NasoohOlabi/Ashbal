@@ -5,6 +5,7 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table'
+import { useDeferredValue } from 'react'
 import { matchesText } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { setTableQuery, useTableQuery } from './queryState'
@@ -17,6 +18,15 @@ export type TableColumn<T> = {
   choices?: string[]
   filterMode?: 'literal'
   filterText?: (row: T) => string
+}
+
+// Always show the current search results. Defer only mounting extra rows
+// when a list opens or grows, and keep every match accessible without scrolling.
+export function useVisibleRows<T>(rows: T[]) {
+  const firstScreen = 20
+  const count = useDeferredValue(rows.length, firstScreen)
+  const limit = Math.max(count, firstScreen)
+  return rows.length > limit ? rows.slice(0, limit) : rows
 }
 
 export function useDataTable<T>(

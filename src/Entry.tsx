@@ -2,6 +2,8 @@ import { lazy, Suspense } from 'react'
 import { z } from 'zod'
 import { invitationCodeSchema } from '../shared/invitations'
 import { App } from './App'
+import { prepareWorkspace } from './workspaceModule'
+import { localGrant } from './offlineAccess'
 import { DownloadRecovery, PageLoading } from './WorkspaceLoading'
 import { LanguageProvider } from './i18n'
 import './qr-scanner.css'
@@ -63,7 +65,12 @@ window.history.replaceState(
   '',
   window.location.pathname + (search.size ? `?${search}` : '') + hash,
 )
-if (!stationPage && !design) initializeWorkspaceHistory()
+if (!stationPage && !design) {
+  initializeWorkspaceHistory()
+  // Start loading code alongside React for a prepared device. NeonAuth
+  // still decides which account and records can be shown.
+  if (!invitation && search.get('page') === 'app' && localGrant()) prepareWorkspace()
+}
 try {
   sessionStorage.removeItem('halaqa-access-v1')
 } catch {

@@ -156,6 +156,10 @@ export async function mockSyntheticNotebook(
       case '/api/roster-photos':
         if (!signedIn) return route.fulfill({ status: 401 })
         return route.fulfill({ json: url.searchParams.has('id') ? { image: null } : { ids: [] } })
+      case '/api/groups':
+        if (route.request().method() !== 'GET') return route.fallback()
+        if (!signedIn) return route.fulfill({ status: 401 })
+        return route.fulfill({ json: { courses: snapshot.courses, groups: [] } })
       case '/api/admin':
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
       case '/api/admin/student-flags':
@@ -178,10 +182,18 @@ export async function mockSyntheticNotebook(
         return route.fulfill({
           json: acceptSyntheticSync(url.pathname, route.request().postDataJSON(), snapshot.events),
         })
+      case '/api/events/correct':
       case '/api/events': {
         const { events, returnMinimal } = neonBatchSchema.parse(route.request().postDataJSON())
         snapshot.events.push(...events)
-        return route.fulfill({ json: returnMinimal ? { saved: events.length } : snapshot })
+        return route.fulfill({
+          json:
+            url.pathname === '/api/events/correct'
+              ? { workspaceSaved: true, saved: events.length }
+              : returnMinimal
+                ? { saved: events.length }
+                : snapshot,
+        })
       }
       case '/api/notebook':
         return route.fulfill({ json: snapshot })

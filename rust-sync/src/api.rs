@@ -21,6 +21,7 @@ mod outage_tests;
 mod points_records;
 #[path = "teacher_profiles.rs"]
 mod teacher_profiles;
+mod workspace_edits;
 
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
@@ -31,6 +32,7 @@ use crate::{
 };
 
 const WRITE_PATHS: &[&str] = &[
+    "/api/me/profile",
     "/api/points/manual",
     "/api/points/cst",
     "/api/groups/save",
@@ -740,6 +742,10 @@ async fn authorized(
         Ok(false) => return Ok(unauthorized()),
         Err(_) => return Ok(unavailable()),
     }
+    let workspace_write = headers.contains_key(workspace_edits::SCOPE);
+    if workspace_write && !matches!(route, Route::Write) {
+        return Err(Error::Invalid);
+    }
     let snapshot_read = matches!(
         route,
         Route::Me
@@ -765,7 +771,9 @@ async fn authorized(
             .read_only(true)
             .start()
             .await?
-    } else if base.is_some() && path.starts_with("/api/admin/") {
+    } else if (base.is_some() && (path.starts_with("/api/admin/") || workspace_write))
+        || (workspace_write && workspace_edits::creates_record(headers))
+    {
         client
             .build_transaction()
             .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
@@ -774,7 +782,7 @@ async fn authorized(
     } else {
         client.transaction().await?
     };
-    if admin_accounts::PATHS.contains(&path) {
+    if admin_accounts::PATHS.contains(&path) || path == "/api/me/profile" {
         admin_accounts::lock_auth(&tx, path).await?;
         match matches_subject(&*tx, &token, subject).await {
             Ok(true) => (),
@@ -842,7 +850,7 @@ async fn authorized(
     } else {
         None
     };
-    let response: Value = match route {
+    let mut response: Value = match route {
         Route::Me => grant.me(),
         _ if grant.requires_setup() => return Err(Error::Forbidden),
         Route::Groups if !grant.is_student() && grant.can_read() => {
@@ -1094,6 +1102,11 @@ async fn authorized(
                 return Err(Error::Forbidden);
             }
             let input = read_body(body).await?;
+            if let Some(replay) =
+                workspace_edits::replay(&tx, headers, subject, &grant, path, &input).await?
+            {
+                return Ok(json_reply(StatusCode::OK, replay));
+            }
             if let Some(base) = base {
                 crate::writes::check_revisions(&tx, path, &input, base).await?;
             }
@@ -1172,7 +1185,13 @@ async fn authorized(
                     || grant.can_read()) =>
         {
             let input = read_body(body).await?;
+            if let Some(replay) =
+                workspace_edits::replay(&tx, headers, subject, &grant, path, &input).await?
+            {
+                return Ok(json_reply(StatusCode::OK, replay));
+            }
             match path {
+                "/api/me/profile" => workspace_edits::rename(&tx, subject, &input).await?,
                 "/api/groups/save"
                 | "/api/groups/transfer"
                 | "/api/groups/enrollments"
@@ -1212,6 +1231,31 @@ async fn authorized(
         }
         _ => return Err(Error::Forbidden),
     };
+    if workspace_write {
+        response["workspaceSaved"] = json!(true);
+    }
+    // Send the revision to chain local edits made before this readback.
+    if workspace_write
+        && response.get("revision").is_none()
+        && matches!(
+            path,
+            "/api/admin/students"
+                | "/api/admin/students/enroll"
+                | "/api/admin/students/attendance"
+                | "/api/admin/courses"
+                | "/api/admin/courses/status"
+                | "/api/admin/enrollments/membership"
+                | "/api/groups/enrollments"
+                | "/api/admin/teachers/save"
+                | "/api/groups/save"
+        )
+    {
+        let revision: String = tx
+            .query_one("SELECT txid_current()::text", &[])
+            .await?
+            .get(0);
+        response["revision"] = json!(revision);
+    }
     tx.commit().await?;
     let mut response = json_reply(StatusCode::OK, response);
     if let Some(tag) = validator {

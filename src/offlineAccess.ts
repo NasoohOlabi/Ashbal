@@ -23,6 +23,7 @@ const grantSchema = z.object({
   userId: z.string(),
   generation: z.uuid(),
   account: localAccountSchema,
+  profileName: z.string().optional(),
 })
 const peerScopeSchema = grantSchema.pick({ userId: true, generation: true }).extend({
   role: z.enum(['administrator', 'teacher', 'student']),
@@ -50,7 +51,18 @@ export function localGrant(userId?: string) {
   return grant
 }
 
-export function authorizeLocalGrant(userId: string, account: NeonAccount) {
+export function rememberProfileName(userId: string, name: string) {
+  const grant = localGrant(userId)
+  if (grant && grant.profileName !== name) {
+    try {
+      localStorage.setItem(grantStorageKey, JSON.stringify({ ...grant, profileName: name }))
+    } catch {
+      /* Leave online profile settings available without device storage. */
+    }
+  }
+}
+
+export function authorizeLocalGrant(userId: string, account: NeonAccount, profileName?: string) {
   if (
     !account.canRead ||
     account.invitationProfile?.requiresSetup ||
@@ -81,6 +93,7 @@ export function authorizeLocalGrant(userId: string, account: NeonAccount) {
       userId,
       generation: sameScope ? previous.generation : crypto.randomUUID(),
       account,
+      profileName: profileName ?? (sameScope ? previous.profileName : undefined),
     })
     const serialized = JSON.stringify(grant)
     if (localStorage.getItem(grantStorageKey) !== serialized) {

@@ -1,10 +1,19 @@
 import { courseNameAr, courseNameEn } from './brand/names'
-import { QrScanner } from './QrScanner'
 import { WorkspaceSections } from './WorkspaceSections'
 import { matchesText, studentDisplayName } from './studentSearch'
 import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { projectEvents } from '../shared/ledger'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
@@ -31,8 +40,10 @@ import { CopyViewLink } from './CopyViewLink'
 import { SettingsHub } from './SettingsHub'
 import { StaffReplicaProvider } from './StaffReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
-import type { CachedAccess } from './offlineAccess'
+import { localGrant, type CachedAccess } from './offlineAccess'
 import { AdminReplicaProvider } from './useRoleReplica'
+import { WorkspaceEditsProvider, useWorkspaceEdits } from './useWorkspaceEdits'
+import { onNetworkRecovery } from './networkRecovery'
 import { GradeSyncNotice } from './gradeSyncNotice'
 import type { NotebookFocus } from './neon'
 import { WorkspaceLoading } from './WorkspaceLoading'
@@ -62,6 +73,23 @@ import { useWorkspaceToast } from './useWorkspaceToast'
 
 import MessagesPage from './messaging/MessagesPage'
 import { useInboxPreview } from './messaging/inboxPreview'
+
+function ScannerUnavailable() {
+  const { language } = useLanguage()
+  return (
+    <p role="status" className="panel">
+      {language === 'ar' ? 'ماسح الحضور غير متاح حاليًا.' : 'The QR scanner is unavailable.'}
+    </p>
+  )
+}
+
+// Camera support is optional. Losing its download must leave attendance usable.
+const QrScanner = lazy(() =>
+  import('./QrScanner').then(
+    ({ QrScanner }) => ({ default: QrScanner }),
+    () => ({ default: ScannerUnavailable }),
+  ),
+)
 
 function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
   return (
@@ -105,21 +133,65 @@ function notebookFocus(
   return { kind: 'session', date: query.date, course: query.course }
 }
 
-export default function Workspace({
-  userId,
-  account,
-  signOut,
-  profile,
-  cached,
-  invitedCourse,
-}: {
+type WorkspaceProps = {
   userId: string
   account: NeonAccount
   signOut: () => void
   profile: Profile
   cached?: CachedAccess
   invitedCourse?: InvitedCoursePreference
-}) {
+}
+
+export default function Workspace(props: WorkspaceProps) {
+  return (
+    <WorkspaceEditsProvider userId={props.userId}>
+      <WorkspaceContent {...props} />
+    </WorkspaceEditsProvider>
+  )
+}
+
+function useLocalProfile(profile: Profile, userId: string, cached?: CachedAccess): Profile {
+  const { delivery, entries, changes, journalUnreadable } = useWorkspaceEdits()
+  const latest = entries.findLast(
+    (entry) => entry.change.path === '/api/me/profile' && entry.state !== 'review',
+  )
+  const latestName = latest?.change.path === '/api/me/profile' ? latest.change.body.name : undefined
+  const acceptedId = latest?.state === 'accepted' ? latest.id : undefined
+  const refresh = useEffectEvent(() => profile.refresh?.())
+  useEffect(() => {
+    if (!cached && acceptedId && profile.name !== latestName) void refresh()?.catch(() => {})
+  }, [acceptedId, cached, profile.name, latestName])
+  useEffect(() => {
+    if (!cached && acceptedId && profile.name === latestName) delivery?.beginRead('profile')()
+  }, [acceptedId, cached, delivery, profile.name, latestName])
+  if (!delivery || (cached && localGrant(userId)?.profileName === undefined)) return profile
+  const name = latestName ?? profile.name
+  return {
+    ...profile,
+    name,
+    localName: true,
+    openChanges: journalUnreadable || changes.length ? openStaffChanges : profile.openChanges,
+    pendingName: latest?.state === 'pending',
+    reviewName: changes.some(
+      (entry) => entry.state === 'review' && entry.change.path === '/api/me/profile',
+    ),
+    update: async (value, image, previousName = name) => {
+      if (image !== undefined) return profile.update(value, image)
+      if (name !== value)
+        await delivery.save({ path: '/api/me/profile', body: { previousName, name: value } })
+    },
+  }
+}
+
+function WorkspaceContent({
+  userId,
+  account,
+  signOut,
+  profile: serverProfile,
+  cached,
+  invitedCourse,
+}: WorkspaceProps) {
+  const profile = useLocalProfile(serverProfile, userId, cached)
   const query = useQueryState()
   const { language, t } = useLanguage()
   const administrator = account.role === 'administrator'
@@ -139,10 +211,10 @@ export default function Workspace({
       }
     }
     void sync()
-    window.addEventListener('online', sync)
+    const stopRecovery = onNetworkRecovery(sync)
     return () => {
       controller.abort()
-      window.removeEventListener('online', sync)
+      stopRecovery()
     }
   }, [backgroundPoints, userId])
   const preview = useInboxPreview(!cached, !!query.messagePeer)
@@ -151,7 +223,7 @@ export default function Workspace({
   const liveOnly =
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
-  if (cached && liveOnly) {
+  if (cached && liveOnly && !(query.view === 'profile' && profile.localName)) {
     const ar = language === 'ar'
     const title =
       query.view === 'profile'
@@ -233,8 +305,14 @@ export default function Workspace({
           profile={profile}
           signOut={signOut}
         />
-      ) : !cached && query.view === 'profile' ? (
-        <ProfileSettings key={userId} profile={profile} signOut={signOut} role={account.role} />
+      ) : query.view === 'profile' ? (
+        <ProfileSettings
+          key={userId}
+          profile={profile}
+          signOut={signOut}
+          role={account.role}
+          offline={!!cached}
+        />
       ) : account.role === 'student' ? (
         <StudentAttendance
           key={`${userId}:${account.id}`}
@@ -354,7 +432,7 @@ function AdministratorSettingsHub({
           selectedCourseId={selectedCourse?.id ?? ''}
           onSelectCourse={(id) => setQuery({ course: id || 'none' })}
           coursesLoaded={ledger.loaded}
-          canWrite={canWrite && !offline}
+          canWrite={canWrite}
         />
         {ledger.error && !ledger.loaded && (
           <p role="status">
@@ -447,10 +525,13 @@ function Notebook({
     }
     previousView.current = query.view
   }, [query.view])
-  const openStudent = (studentId: string, trigger: HTMLElement) => {
-    listOrigin.current = { trigger, top: window.scrollY, search: window.location.search }
-    openChildView({ view: 'student', student: studentId, courseView: '', tab: query.tab })
-  }
+  const openStudent = useCallback(
+    (studentId: string, trigger: HTMLElement) => {
+      listOrigin.current = { trigger, top: window.scrollY, search: window.location.search }
+      openChildView({ view: 'student', student: studentId, courseView: '', tab: query.tab })
+    },
+    [query.tab],
+  )
   const fromCourse = query.courseView === 'students' || query.courseView === 'points'
   const studentParentTab = query.explicitTab ?? 'roster'
   const studentBackLabel = fromCourse
@@ -499,6 +580,7 @@ function Notebook({
   const includeInactive = fullRegister || (history && administrator) || inactiveStudents
   const baseProjection = useMemo(() => projectEvents(ledger.events), [ledger.events])
   const historyPage = ledger.focus?.kind === 'history' ? ledger.focus : undefined
+  const { isConfirmedEvent } = ledger
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
   const pointsEnabled = selectedCourse?.pointsEnabled !== false
   const pointsDisabledCourses = useMemo(
@@ -581,11 +663,17 @@ function Notebook({
     [canEnrollFromAttendance, ledger.roster, savedEnrollmentIds],
   )
   const scopedProjection = useMemo(() => {
-    if (historyPage)
-      return { ...baseProjection, reversed: new Set(historyPage.reversedIds), invalidReversals: 0 }
     const selectedIds = new Set(selectedEnrollments.map((entry) => entry.id))
     const byId = new Map(baseProjection.events.map((event) => [event.id, event]))
     const events = baseProjection.events.filter((event) => {
+      if (historyPage) {
+        // The server already scoped these rows, including corrections for
+        // earlier pages. Local additions have no sequence below a cursor.
+        if (isConfirmedEvent(event.id)) return true
+        if (query.before) return false
+        if (event.payload.kind === 'reversal') return isConfirmedEvent(event.payload.targetId)
+        if (query.student && event.payload.studentId !== query.student) return false
+      }
       const target = event.payload.kind === 'reversal' ? byId.get(event.payload.targetId) : event
       return (
         !target ||
@@ -595,8 +683,24 @@ function Notebook({
           : !target.payload.enrollmentId)
       )
     })
-    return projectEvents(events)
-  }, [baseProjection, historyPage, selectedEnrollments, query.course])
+    if (!historyPage) return projectEvents(events)
+    // An older page may contain a target without the newer correction.
+    // Keep its Undo action disabled even on a saved page from before the edit.
+    return {
+      ...baseProjection,
+      events,
+      reversed: new Set([...historyPage.reversedIds, ...baseProjection.reversed]),
+      invalidReversals: 0,
+    }
+  }, [
+    baseProjection,
+    historyPage,
+    isConfirmedEvent,
+    selectedEnrollments,
+    query.before,
+    query.course,
+    query.student,
+  ])
   const courseStudents = useMemo(() => {
     const activeStudents = new Set(activeEnrollments.map((entry) => entry.studentId))
     const enrolledStudents = new Set(selectedEnrollments.map((entry) => entry.studentId))
@@ -637,6 +741,10 @@ function Notebook({
   const searchBeyondGroup =
     !administrator && (tab === 'roster' || tab === 'attendance') && !!query.q.trim()
   const projectedStudents = searchBeyondGroup ? courseStudents : scopedStudents
+  // A register search can include students outside the selected teacher's
+  // group. Compute the counts once for the searchable roster, so the first
+  // keystroke doesn't rebuild every attendance session in the course.
+  const attendanceScope = tab === 'roster' ? courseStudents : projectedStudents
   const attendance = useMemo(() => {
     // Keep write versions, corrections and history tied to real events. Only
     // expand the dates and memberships needed by the current read.
@@ -659,7 +767,7 @@ function Notebook({
       return effectiveAttendance(
         records,
         query.course ? selectedEnrollments : ledger.enrollments,
-        projectedStudents,
+        attendanceScope,
       )
     }
     if (!addingPoints && tab !== 'dashboard' && tab !== 'attendance') return []
@@ -672,7 +780,7 @@ function Notebook({
     return effectiveAttendance(
       records.filter(({ value }) => recent.has(value.date)),
       selectedEnrollments,
-      addingPoints ? courseStudents : projectedStudents,
+      addingPoints ? courseStudents : attendanceScope,
     )
   }, [
     courseStudents,
@@ -688,10 +796,11 @@ function Notebook({
     ledger.enrollments,
     ledger.roster,
     selectedEnrollments,
-    projectedStudents,
+    attendanceScope,
   ])
   const projected = {
     ...scopedProjection,
+    isConfirmedEvent,
     students: projectedStudents,
     effectiveAttendance: attendance,
   }
@@ -719,7 +828,10 @@ function Notebook({
   const groups = [
     ...new Set(projected.students.map((student) => student.groupName ?? '').filter(Boolean)),
   ].sort()
-  const listStudent = tab === 'attendance' ? '' : query.student
+  // A profile's student ID identifies the child page. Applying it as a
+  // roster filter would remove the original rows and lose the Back target.
+  const listStudent =
+    tab === 'attendance' || (tab === 'roster' && query.view === 'student') ? '' : query.student
   const listGroup = tab === 'attendance' ? '' : query.group
   const listText = tab === 'attendance' || tab === 'roster' ? '' : query.q
   const students = useMemo(
@@ -926,8 +1038,7 @@ function Notebook({
       deferUpdate={unsettled || !!cached || switchingSection}
     />
   )
-  const needsConnection =
-    memorizationView || ['profile', 'invitation-message', 'telegram'].includes(query.view)
+  const needsConnection = ['profile', 'invitation-message', 'telegram'].includes(query.view)
   if (switchingSection)
     return (
       <div className="workspace">
@@ -1229,6 +1340,7 @@ function Notebook({
         )}
         {query.view === 'courses' && administrator && (!courseHistory || !selectedCourse) && (
           <Courses
+            canWrite={access.canWrite}
             cached={
               cached ??
               (ledger.offline ? { offline: true, reconnect: () => void refresh() } : undefined)
@@ -1324,7 +1436,7 @@ function Notebook({
                       }
                     : undefined
                 }
-                canAdd={administrator && !ledger.offline}
+                canAdd={administrator && access.canWrite}
                 canRecord={!disabled && selectedCourse?.open === true}
                 onStudent={openStudent}
                 onAttendance={() =>
@@ -1336,7 +1448,9 @@ function Notebook({
                     unmarked: '',
                   })
                 }
-                onAdd={() => openChildView({ view: 'add-student', courseView: '', student: '' })}
+                onAdd={() =>
+                  openChildView({ view: 'add-student', course: '', courseView: '', student: '' })
+                }
               />
             )}
             {attendancePage && (
@@ -1389,24 +1503,29 @@ function Notebook({
                 )}
               </WorkspaceSections>
             )}
-            {qrAttendance && selectedCourse?.open && !disabled && !ledger.offline && !cached && (
-              <QrScanner
-                key={`${userId}:${selectedCourse.id}:${query.date}:${administrator}`}
-                userId={userId}
-                administrator={administrator}
-                courseId={selectedCourse.id}
-                courseName={selectedCourse.name}
-                date={query.date}
-                confirmDate={confirmDate}
-              />
-            )}
-            {qrAttendance && selectedCourse?.open && (disabled || ledger.offline || cached) && (
-              <p role="status" className="panel">
-                {language === 'ar'
-                  ? 'ماسح الحضور غير متاح حاليًا.'
-                  : 'The QR scanner is unavailable.'}
-              </p>
-            )}
+            {qrAttendance &&
+              selectedCourse?.open &&
+              (disabled || ledger.offline || cached ? (
+                <ScannerUnavailable />
+              ) : (
+                <Suspense
+                  fallback={
+                    <p role="status" className="panel">
+                      {t('Loading records…')}
+                    </p>
+                  }
+                >
+                  <QrScanner
+                    key={`${userId}:${selectedCourse.id}:${query.date}:${administrator}`}
+                    userId={userId}
+                    administrator={administrator}
+                    courseId={selectedCourse.id}
+                    courseName={selectedCourse.name}
+                    date={query.date}
+                    confirmDate={confirmDate}
+                  />
+                </Suspense>
+              ))}
             {tab === 'attendance' && (!query.course || closedCourse) && (
               <section className="panel">
                 <h1 className="sr-only">{t('Attendance')}</h1>
@@ -1465,14 +1584,12 @@ function Notebook({
                 }
                 date={query.date}
                 save={ledger.save}
-                canCorrect={administrator && !ledger.offline}
+                canCorrect={administrator && access.canWrite}
                 onOpenStudent={openStudent}
                 onAddStudent={
                   administrator &&
                   query.view === 'notebook' &&
-                  !cached &&
                   !disabled &&
-                  !ledger.offline &&
                   selectedCourse?.open &&
                   query.date === attendanceToday()
                     ? () => {
@@ -1508,7 +1625,7 @@ function Notebook({
                 photoUserId={query.view === 'notebook' ? photoUserId : undefined}
                 photoIds={ledger.photoIds}
                 administrator={administrator}
-                disabled={disabled || ledger.offline}
+                disabled={disabled}
                 refresh={ledger.refreshAfterWrite}
               />
             )}
@@ -1516,7 +1633,7 @@ function Notebook({
               <Summary
                 key={query.course}
                 students={projected.students}
-                projected={projected}
+                projected={scopedProjection}
                 summary={ledger.focus?.kind === 'summary' ? ledger.focus.summary : undefined}
                 course={selectedCourse}
                 enrollments={selectedCourse ? selectedEnrollments : []}

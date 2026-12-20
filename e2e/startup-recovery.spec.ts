@@ -11,7 +11,177 @@ import {
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { attendanceToday } from '../src/queryState'
 
+async function countFullReads(page: Page) {
+  // A full snapshot has a string key. The catalog and focused pages have
+  // array keys. Count main-thread reads instead of racing a wall-clock limit.
+  await page.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get
+    IDBObjectStore.prototype.get = function (key) {
+      if (this.name === 'snapshots' && typeof key === 'string') performance.mark('full-log')
+      return get.call(this, key)
+    }
+  })
+  return () => page.evaluate(() => performance.getEntriesByName('full-log').length)
+}
+
+test.describe('Interrupted scanner download', { tag: ['@offline', '@landscape'] }, () => {
+  // On first use there is no installed worker to supply the missing module.
+  test.use({ serviceWorkers: 'block' })
+  for (const language of ['en', 'ar'] as const) {
+    test(`a missing scanner leaves attendance and navigation usable in ${language}`, async ({
+      page,
+    }) => {
+      const ar = language === 'ar'
+      await mockSyntheticNotebook(page, { role: 'teacher' })
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      const errors = await collectStartupErrors(page)
+      let attempts = 0
+      await page.route('**/assets/QrScanner-*.js', (route) => {
+        attempts++
+        return route.abort('failed')
+      })
+      await page.goto(attendanceUrl)
+      const student = page.getByRole('button', { name: 'Omar', exact: true })
+      await expect(student).toBeVisible()
+      expect(attempts).toBe(0)
+      await page.getByRole('link', { name: 'QR', exact: true }).click()
+      await expect(
+        page.getByText(ar ? 'ماسح الحضور غير متاح حاليًا.' : 'The QR scanner is unavailable.'),
+      ).toBeVisible()
+      expect(attempts).toBeGreaterThan(0)
+      await expect(
+        page.getByRole('navigation', { name: ar ? 'التنقل الرئيسي' : 'Main navigation' }),
+      ).toBeVisible()
+      await page.getByRole('button', { name: ar ? 'الجلسة' : 'Session', exact: true }).click()
+      await expect(student).toBeVisible()
+      expect(errors).toEqual([])
+    })
+  }
+})
+
 test.describe('Local notebook recovery', { tag: '@offline' }, () => {
+  test('teacher and student forms reopen offline without reading the full event log', async ({
+    page,
+  }) => {
+    const { students } = await mockSyntheticNotebook(page)
+    const student = {
+      ...students[0],
+      firstName: 'Nina',
+      lastName: 'Student',
+      name: 'Nina Student',
+      teacherId: null,
+    }
+    await page.route('**/api/admin', (route) =>
+      route.fulfill({ json: { accounts: [], teachers: [], students: [student] } }),
+    )
+    const edit = '/?page=app&view=edit-student&course=all&student=' + student.studentId
+    const teachers = '/?page=app&view=settings&settingsSection=teachers'
+    const course = page.getByRole('link', { name: 'Synthetic course', exact: true })
+    const add = page.getByRole('button', { name: 'Add teacher', exact: true })
+    await page.goto(edit)
+    await expect(course).toBeVisible()
+    await page.goto(teachers)
+    await expect(add).toBeEnabled()
+    await disconnect(page)
+    const reads = await countFullReads(page)
+    await page.reload()
+    await add.click()
+    await page.getByLabel('Name', { exact: true }).fill('Local teacher')
+    expect.soft(await reads()).toBe(0)
+    await page.goto(edit)
+    await expect(course).toBeVisible()
+    await page.getByLabel('First name', { exact: true }).fill('Local')
+    await expect(page.getByRole('button', { name: 'Save student' })).toBeEnabled()
+    expect(await reads()).toBe(0)
+  })
+
+  test('a large notebook restores offline in a worker and on browsers without workers', async ({
+    page,
+  }) => {
+    const { events, teacher, enrollments } = await mockSyntheticNotebook(page, { role: 'teacher' })
+    for (let i = 0; i < 8100; i++) events.push({ ...events[0], id: crypto.randomUUID() })
+    events.push(
+      makeEvent(teacher.name, {
+        kind: 'attendance',
+        studentId: enrollments[1].studentId,
+        enrollmentId: enrollments[1].id,
+        date: attendanceToday(),
+        status: 'excused',
+      }),
+    )
+    const finalMark = page
+      .getByRole('row')
+      .filter({ has: page.getByRole('button', { name: 'Omar', exact: true }) })
+      .getByText('excused', { exact: true })
+    await page.goto(attendanceUrl)
+    await expect(finalMark).toBeVisible()
+    await disconnect(page)
+    const reads = await countFullReads(page)
+    const workers: string[] = []
+    page.on('worker', (worker) => workers.push(worker.url()))
+    await page.reload()
+    await expect(finalMark).toBeVisible()
+    expect(workers.some((url) => url.includes('notebookSnapshot.worker'))).toBe(true)
+    expect(await reads()).toBe(0)
+
+    await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }))
+    await page.reload()
+    await expect(finalMark).toBeVisible()
+    expect(await reads()).toBe(1)
+  })
+
+  test('a validated daily view cancels a stale full restore and reopens from disk', async ({
+    page,
+  }) => {
+    const notebook = await mockSyntheticNotebook(page, { role: 'teacher' })
+    for (let i = 0; i < 8100; i++)
+      notebook.events.push({ ...notebook.events[0], id: crypto.randomUUID() })
+    const student = page.getByRole('button', { name: 'Omar', exact: true })
+    await page.goto(attendanceUrl)
+    await expect(student).toBeVisible()
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker
+      window.Worker = class extends NativeWorker {
+        constructor(url: URL | string, options?: WorkerOptions) {
+          super(url, options)
+          if (!String(url).includes('notebookSnapshot.worker')) return
+          // Hold a full restore indefinitely. A valid focused response
+          // must stop it without falling back to a second full read.
+          this.postMessage = () => {
+            performance.mark('restore-started')
+          }
+          this.terminate = () => {
+            performance.mark('restore-stopped')
+            super.terminate()
+          }
+        }
+      }
+    })
+    const reads = await countFullReads(page)
+    await page.route('**/api/notebook*', async (route) => {
+      if (!new URL(route.request().url()).searchParams.has('focusView')) return route.abort()
+      await page.waitForFunction(() => performance.getEntriesByName('restore-started').length > 0)
+      await route.fulfill({
+        json: { ...notebook, events: [], focus: { kind: 'session', recordedEnrollmentIds: [] } },
+      })
+    })
+    await page.reload()
+    await expect(student).toBeVisible()
+    expect(await page.evaluate(() => performance.getEntriesByName('restore-stopped').length)).toBe(
+      1,
+    )
+    expect(await reads()).toBe(0)
+    await disconnect(page)
+    await page.reload()
+    await expect(student).toBeVisible()
+    expect(await page.evaluate(() => performance.getEntriesByName('restore-started').length)).toBe(
+      0,
+    )
+  })
+
   test('an interrupted pairing download keeps the station link private', async ({ page }) => {
     const setup = '123456789A'
     await page.route('**/assets/QrScanner-*.js', (route) => route.abort('failed'))
@@ -270,7 +440,7 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
   })
 
   test('restarting offline preserves the workspace across staff destinations', async ({ page }) => {
-    const { students } = await mockSyntheticNotebook(page)
+    const { students, teacher } = await mockSyntheticNotebook(page)
     const errors = await collectStartupErrors(page)
     await page.goto(attendanceUrl)
     await expect(page.getByRole('button', { name: 'Omar' })).toBeVisible()
@@ -287,7 +457,7 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
       ['view=points', 'Points'],
       ['view=settings&settingsSection=hub', 'Settings'],
       ['view=messages', 'Messages'],
-      ['view=profile', 'Connect to'],
+      ['view=profile', 'Profile settings'],
       ['view=telegram', 'Connect to'],
       ['tab=attendance', 'Omar'],
     ] as const
@@ -296,6 +466,11 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
         await page.goto(`/?page=app&course=${courseId}&${view}`)
         await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
         await expect(main).toContainText(content)
+        if (view === 'view=profile') {
+          await expect(main.getByLabel('Name', { exact: true })).toHaveValue(teacher.name)
+          await expect(main.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+          await expect(main.getByLabel('Choose photo')).toHaveCount(0)
+        }
         await expect(page.locator('.workspace-auth')).toHaveCount(0)
         await expect(main).not.toContainText('The request failed')
         expect(
@@ -517,7 +692,8 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     await expect(present).toBeEnabled()
     await page.unroute('**/api/notebook*')
     await reconnect(page)
-    await expect.poll(savedPages).toBe(0)
+    // A full commit replaces every focused page with just the shared catalog.
+    await expect.poll(savedPages).toBe(1)
     await disconnect(page)
     await page.goto(day(1))
     await expect(present).toBeEnabled()
@@ -587,6 +763,44 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
       await expect(present).toHaveCount(0)
     })
   }
+
+  test('a pending mark appears only in the matching newest history on this device', async ({
+    page,
+  }) => {
+    const { students, events } = await focusedNotebook(page)
+    const newest = `/?page=app&view=courses&courseView=history&course=${courseId}`
+    const otherStudent = newest + '&student=' + students[0].studentId
+    const older = newest + '&before=101'
+    const note = page.getByRole('listitem').filter({ hasText: 'Review the last two pages' })
+    const pending = page.getByRole('listitem').filter({ hasText: 'Omar · ' })
+    for (const url of [newest, otherStudent, older]) {
+      await page.goto(url)
+      await expect(note).toBeVisible()
+      await expect(pending).toHaveCount(0)
+    }
+    await page.goto(attendanceUrl)
+    const present = page
+      .getByLabel('Attendance for Omar')
+      .getByRole('button', { name: 'present', exact: true })
+    await expect(present).toBeEnabled()
+    await disconnect(page, 'signed-in')
+    await present.click()
+    await expectQueued(page, 1)
+    await page.goto(newest)
+    await expect(pending).toContainText('present')
+    for (const url of [otherStudent, older]) {
+      await page.goto(url)
+      await expect(note).toBeVisible()
+      await expect(pending).toHaveCount(0)
+    }
+    await page.goto(newest)
+    await expect(pending).toContainText('present')
+    expect(events).toHaveLength(2)
+    await reconnect(page)
+    await expect.poll(() => events.length).toBe(3)
+    await page.reload()
+    await expect(pending).toHaveCount(1)
+  })
 
   test('focused roster, student, history and catalog reopen only at their saved scopes', async ({
     page,

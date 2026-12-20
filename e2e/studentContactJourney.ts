@@ -18,7 +18,9 @@ export async function verifyStudentContacts(page: Page, testInfo: TestInfo, lang
     const body = neonAdminStudentSchema.parse(input)
     if (!('firstName' in body)) throw new Error('Expected separate name fields')
     saved = { ...saved, ...body, name: `${body.firstName} ${body.lastName}` }
-    return route.fulfill({ json: board() })
+    return route.fulfill({
+      json: { workspaceSaved: true, studentId: body.studentId, name: saved.name },
+    })
   })
 
   await page.goto('/?page=app&view=settings&settingsSection=students')

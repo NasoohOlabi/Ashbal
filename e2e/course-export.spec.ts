@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { unzipSync, strFromU8 } from 'fflate'
 import { clickRecordAction } from './recordActions'
+import { disconnect } from './offlineCheckpoint'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 test.use({ trace: 'off' })
 const admin = '10000000-0000-4000-8000-000000000001'
@@ -230,4 +232,106 @@ for (const width of [320, 390, 1280]) {
       expect(records).not.toContain(ar ? 'الحد الأدنى للحضور %' : 'Minimum attendance %')
     })
   }
+}
+
+for (const language of ['en', 'ar']) {
+  test(
+    `large course exports every member before scrolling in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page }) => {
+      const ar = language === 'ar'
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      const names = Array.from(
+        { length: 480 },
+        (_, index) => 'Learner' + String(index).padStart(3, '0'),
+      )
+      const { students } = await mockSyntheticNotebook(page, { names, sessionDate: '2026-03-09' })
+      await page.route('**/api/admin', (route) =>
+        route.fulfill({
+          json: {
+            accounts: [],
+            teachers: [],
+            students: students.map((row) => ({
+              ...row,
+              firstName: row.name,
+              lastName: '',
+              teacherId: null,
+            })),
+          },
+        }),
+      )
+      await page.goto('/?page=app&view=courses&courseView=students&course=' + courseId)
+      const table = page.locator('.course-students-table')
+      const rows = table.locator('tbody tr')
+      const exportButton = page.getByRole('button', { name: ar ? 'تصدير Excel' : 'Export Excel' })
+      await expect(table).toHaveAttribute('aria-rowcount', '481')
+      await disconnect(page)
+      await page.reload()
+      await expect(exportButton).toBeEnabled()
+      const initial = await rows.count()
+      expect(initial).toBeGreaterThan(0)
+      expect(initial).toBeLessThan(names.length)
+      await exportButton.click()
+      const file = page.waitForEvent('download')
+      await page.getByRole('button', { name: ar ? 'تنزيل Excel' : 'Download Excel' }).click()
+      const download = await file
+      const workbook = unzipSync(await readFile(await download.path()))
+      const sheet = strFromU8(workbook['xl/worksheets/sheet1.xml'])
+      expect(sheet.match(/<row\b/g)).toHaveLength(names.length + 1)
+      const xml = Object.values(workbook)
+        .map((part) => strFromU8(part))
+        .join('\n')
+      expect(xml).toContain(names[0])
+      expect(xml).toContain(names.at(-1))
+      await expect(page.getByRole('dialog')).toBeHidden()
+
+      // Opening the roster needs only its catalog. An attendance request
+      // must still find the full saved notebook without a connection.
+      await exportButton.click()
+      const dialog = page.getByRole('dialog')
+      await dialog
+        .getByRole('combobox', { name: ar ? 'التقرير' : 'Report', exact: true })
+        .selectOption('attendance')
+      const pending = page.waitForEvent('download')
+      await dialog.getByRole('button', { name: ar ? 'تنزيل Excel' : 'Download Excel' }).click()
+      const attendance = await pending
+      const record = Object.values(unzipSync(await readFile(await attendance.path())))
+        .map((part) => strFromU8(part))
+        .join('\n')
+      expect(record).toContain('2026-03-09')
+      expect(record).toContain(ar ? 'حاضر' : 'Present')
+      expect(record).toContain(names[0])
+      await expect(dialog).toBeHidden()
+
+      // The list grows by keyboard as well as by scrolling. Nothing offscreen
+      // is excluded from a search or a filtered bulk selection.
+      await rows
+        .last()
+        .getByRole('switch')
+        .evaluate((input: HTMLInputElement) => input.focus({ preventScroll: true }))
+      await expect.poll(() => rows.count()).toBeGreaterThan(initial)
+      const expanded = await rows.count()
+      await rows.last().scrollIntoViewIfNeeded()
+      await expect.poll(() => rows.count()).toBeGreaterThan(expanded)
+      const search = page.getByRole('searchbox', { name: ar ? 'البحث عن طالب' : 'Find a student' })
+      await search.fill(names[479])
+      await expect(rows.filter({ hasText: names[479] }).getByRole('switch')).toBeChecked()
+      await search.clear()
+      await page
+        .getByRole('combobox', { name: ar ? 'عرض الطلاب' : 'Student view' })
+        .selectOption('groups')
+      await page
+        .getByRole('button', { name: ar ? 'تحديد كل المطابقين (480)' : 'Select all matches (480)' })
+        .click()
+      await expect(
+        page.getByText(ar ? 'المحدد: 480' : 'Selected: 480', { exact: true }),
+      ).toBeVisible()
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+        .toBe(true)
+    },
+  )
 }

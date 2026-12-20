@@ -173,7 +173,12 @@ test(
     expect(sheet).not.toMatch(/<f[ >]/)
     await page.getByLabel('Find a student').fill('')
     const table = page.locator('.roster-students-table')
-    const row = table.locator('tbody tr').filter({ hasText: arabicName })
+    // Desktop puts the two parts in separate cells. Compact rows show one name.
+    const [first, ...last] = arabicName.split(' ')
+    const row = table
+      .getByRole('row')
+      .filter({ has: page.getByText(first, { exact: true }) })
+      .filter({ hasText: last.join(' ') })
     for (const ar of [false, true]) {
       if (ar) await clickAccountAction(page, 'العربية')
       const heading = page.getByRole('heading', {
@@ -193,6 +198,12 @@ test(
       await expect(whatsapp).toHaveText('')
       for (const width of [1624, 1280, 320, 360, 390, 430]) {
         await page.setViewportSize({ width, height: 844 })
+        if (width < 1024)
+          await expect(row.locator('.roster-mobile-open bdi')).toHaveText(arabicName)
+        else {
+          await expect(row.locator('.roster-first-name bdi')).toHaveText(first)
+          await expect(row.locator('.roster-last-name bdi')).toHaveText(last.join(' '))
+        }
         const exportBounds = await exportAction.boundingBox()
         if (!exportBounds) throw new Error('Export students is hidden')
         expect(exportBounds.width).toBeGreaterThanOrEqual(44)

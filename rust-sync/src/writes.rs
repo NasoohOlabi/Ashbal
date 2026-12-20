@@ -70,6 +70,8 @@ pub(crate) async fn check_revisions(
 ) -> Result<(), Error> {
     let (table, field) = match path {
         "/api/admin/students" => ("students", "studentId"),
+        "/api/admin/teachers/save" => ("teachers", "id"),
+        "/api/groups/save" => ("groups", "id"),
         "/api/admin/courses" | "/api/admin/courses/status" | "/api/admin/courses/settings" => {
             ("courses", "id")
         }
@@ -92,10 +94,15 @@ pub(crate) async fn check_revisions(
     if ids.len() != revisions.len() || revisions.iter().any(|r| r.parse::<u64>().is_err()) {
         return Err(Error::Invalid);
     }
+    let revision = if matches!(table, "teachers" | "groups") {
+        "saved.xmin::text"
+    } else {
+        "COALESCE(saved.edit_xid,0)::text"
+    };
     let sql = format!(
         "SELECT EXISTS(SELECT FROM unnest($1::text[],$2::text[]) AS expected(id,revision)
         LEFT JOIN {table} AS saved ON saved.id=expected.id::uuid
-        WHERE saved.id IS NULL OR COALESCE(saved.edit_xid,0)::text<>expected.revision)"
+        WHERE saved.id IS NULL OR {revision}<>expected.revision)"
     );
     if tx
         .query_one(&sql, &[&ids, &revisions])

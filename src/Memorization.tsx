@@ -1,6 +1,6 @@
 import { Button } from '@base-ui/react/button'
 import { ChevronDown, ChevronUp, RefreshCw, Save, Trash2, X } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { adjacentPageGroups, pageRange, pageRanges } from './pageRanges'
 import { NeonRequestError, request } from './neon'
@@ -10,7 +10,11 @@ import { useLanguage } from './useLanguage'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { MemorizationBrowser } from './MemorizationBrowser'
-import { studentSchema } from './memorizationModel'
+import { projectRecord, studentMemorizationReplica } from './memorizationModel'
+import { memorizationRecordSchema } from '../shared/workspaceEdits'
+import { useRoleReplica } from './useRoleReplica'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
+import { visibleEdit } from './workspaceProjection'
 import './memorization.css'
 import './memorizationBrowser.css'
 
@@ -23,15 +27,6 @@ const courseSchema = z.object({
       pages: z.array(z.number().int()),
     }),
   ),
-})
-const recordSchema = z.object({
-  id: z.string(),
-  studentId: z.string(),
-  surah: z.number().int().min(1).max(114).optional(),
-  fromPage: z.number().int(),
-  toPage: z.number().int(),
-  memorizedOn: z.string(),
-  enrollmentId: z.string().nullable(),
 })
 const correctionSchema = z.discriminatedUnion('kind', [
   z.object({ id: z.uuid(), studentId: z.uuid(), eventId: z.uuid(), kind: z.literal('undo') }),
@@ -52,7 +47,7 @@ const correctionSchema = z.discriminatedUnion('kind', [
   }),
 ])
 const pendingSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('record'), body: recordSchema }),
+  z.object({ type: z.literal('record'), body: memorizationRecordSchema }),
   z.object({ type: z.literal('correct'), body: correctionSchema }),
 ])
 export type Pending = z.infer<typeof pendingSchema>
@@ -87,8 +82,20 @@ export function StudentMemorization({
 }) {
   const { language } = useLanguage()
   const tr = (en: string, ar: string) => (language === 'ar' ? ar : en)
-  const [data, setData] = useState<z.infer<typeof studentSchema> | null>(null)
-  const [error, setError] = useState('')
+  const definition = useMemo(() => studentMemorizationReplica(studentId), [studentId])
+  const { data: confirmed, error: readError, refresh: load } = useRoleReplica(definition, userId)
+  const { entries, delivery } = useWorkspaceEdits()
+  const data = useMemo(() => {
+    let history = confirmed
+    if (history)
+      for (const entry of entries) {
+        if (visibleEdit(entry, definition.kind) && entry.change.path === '/api/memorization/record')
+          history = projectRecord(history, entry.change.body)
+      }
+    return history
+  }, [confirmed, entries, definition.kind])
+  const [writeError, setError] = useState('')
+  const error = writeError || (!data && readError ? 'load' : '')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [from, setFrom] = useState('')
@@ -106,36 +113,6 @@ export function StudentMemorization({
       return null
     }
   })
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const result = await request(
-          `/api/memorization?${new URLSearchParams({ studentId })}`,
-          userId,
-          undefined,
-          false,
-          undefined,
-          signal,
-        )
-        if (!signal?.aborted) {
-          setData(studentSchema.parse(result))
-          setError('')
-        }
-      } catch {
-        if (!signal?.aborted) {
-          setData(null)
-          setError('load')
-        }
-      }
-    },
-    [studentId, userId],
-  )
-  useEffect(() => {
-    const abort = new AbortController()
-    // oxlint-disable-next-line react/set-state-in-effect -- Publish the asynchronous network result.
-    void load(abort.signal)
-    return () => abort.abort()
-  }, [load])
   const { memoScope } = useQueryState()
   const selected = data?.enrollments.find((item) => item.courseId === courseId)
   const initialCredit =
@@ -146,7 +123,8 @@ export function StudentMemorization({
     if (busy || !canWrite) return
     setError('')
     setMessage('')
-    if (!saved) {
+    const local = delivery && item.type === 'record'
+    if (!saved && !local) {
       try {
         sessionStorage.setItem(key, JSON.stringify(item))
         setPending(item)
@@ -157,11 +135,16 @@ export function StudentMemorization({
     }
     setBusy(true)
     try {
-      await request(`/api/memorization/${item.type}`, userId, item.body, false)
-      sessionStorage.removeItem(key)
+      const queued =
+        delivery && item.type === 'record'
+          ? await delivery.save({ path: '/api/memorization/record', body: item.body })
+          : await request(`/api/memorization/${item.type}`, userId, item.body, false).then(
+              () => false,
+            )
+      if (!local || saved) sessionStorage.removeItem(key)
       setPending(null)
-      await load()
-      setUndo(item.type === 'record' ? item.body.id : '')
+      if (!local) await load()
+      setUndo(item.type === 'record' && !queued ? item.body.id : '')
       setMessage(tr('Saved.', 'تم الحفظ.'))
       if (mode === 'list' && item.type === 'record') window.scrollTo(0, 0)
       if (item.type === 'record') {
@@ -184,10 +167,9 @@ export function StudentMemorization({
           setUndo('')
           await load()
         }
-        if (cause.status === 401 || cause.status === 403) setData(null)
         setError(cause.status === 409 && item.type === 'record' ? 'duplicate' : 'rejected')
       } else {
-        setError('save')
+        setError(local ? 'storage' : 'save')
       }
     } finally {
       setBusy(false)
@@ -223,6 +205,17 @@ export function StudentMemorization({
     })
   }
   const visible = data?.pages.filter((p) => !memoScope || p.enrollmentId === memoScope) ?? []
+  const historyGroups = adjacentPageGroups(
+    visible,
+    (page) => page.page,
+    (a, b) => a.memorizedOn === b.memorizedOn && a.enrollmentId === b.enrollmentId,
+  )
+  // Keep the latest work visible on return, including a backdated local
+  // save, even when there are older ranges under the same course.
+  const currentDay = today()
+  const showHistory =
+    historyGroups.length === 1 ||
+    visible.some((page) => page.id.startsWith('pending:') || page.memorizedOn === currentDay)
   const errorText =
     error === 'duplicate'
       ? tr('Already recorded.', 'هذا الحفظ مسجّل مسبقاً.')
@@ -392,7 +385,7 @@ export function StudentMemorization({
             onRange={onRecord}
             write={canWrite && !pending && !busy ? (item) => void send(item) : undefined}
           />
-          <details className="memo-history">
+          <details className="memo-history" open={showHistory}>
             <summary>{tr('Page history and corrections', 'سجل الصفحات والتصحيحات')}</summary>
             <section className="panel">
               {visible.length === 0 ? (
@@ -408,12 +401,7 @@ export function StudentMemorization({
                     </tr>
                   </thead>
                   <tbody>
-                    {adjacentPageGroups(
-                      visible,
-                      (page) => page.page,
-                      (a, b) =>
-                        a.memorizedOn === b.memorizedOn && a.enrollmentId === b.enrollmentId,
-                    ).map((group) => {
+                    {historyGroups.map((group) => {
                       const first = group[0]
                       const range = pageRange(first.page, group[group.length - 1].page)
                       const isExpanded = expanded.includes(first.id)
@@ -468,7 +456,13 @@ export function StudentMemorization({
                                   <select
                                     aria-label={`${tr('Course credit for page', 'احتساب الصفحة')} ${page.page}`}
                                     value={page.enrollmentId ?? ''}
-                                    disabled={!canWrite || busy || !!pending}
+                                    disabled={
+                                      !canWrite ||
+                                      busy ||
+                                      !!pending ||
+                                      page.id.startsWith('pending:') ||
+                                      !navigator.onLine
+                                    }
                                     onChange={(event) =>
                                       void send({
                                         type: 'correct',
@@ -499,7 +493,13 @@ export function StudentMemorization({
                                 <td data-label={tr('Actions', 'الإجراءات')}>
                                   <button
                                     className="secondary icon-button"
-                                    disabled={!canWrite || busy || !!pending}
+                                    disabled={
+                                      !canWrite ||
+                                      busy ||
+                                      !!pending ||
+                                      page.id.startsWith('pending:') ||
+                                      !navigator.onLine
+                                    }
                                     onClick={() => {
                                       if (
                                         !window.confirm(
@@ -553,41 +553,19 @@ export function CourseMemorization({
 }) {
   const { language } = useLanguage()
   const tr = (en: string, ar: string) => (language === 'ar' ? ar : en)
-  const [data, setData] = useState<z.infer<typeof courseSchema> | null>(null)
-  const [error, setError] = useState(false)
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const result = await request(
-          `/api/memorization?${new URLSearchParams({ courseId })}`,
-          userId,
-          undefined,
-          false,
-          undefined,
-          signal,
-        )
-        if (!signal?.aborted) {
-          setData(courseSchema.parse(result))
-          setError(false)
-        }
-      } catch {
-        if (!signal?.aborted) {
-          setData(null)
-          setError(true)
-        }
-      }
-    },
-    [courseId, userId],
+  const definition = useMemo(
+    () => ({
+      kind: 'course-memo:' + courseId,
+      role: 'administrator' as const,
+      path: '/api/memorization?' + new URLSearchParams({ courseId }),
+      schema: courseSchema,
+    }),
+    [courseId],
   )
-  useEffect(() => {
-    const abort = new AbortController()
-    // oxlint-disable-next-line react/set-state-in-effect -- Publish the asynchronous network result.
-    void load(abort.signal)
-    return () => abort.abort()
-  }, [load])
+  const { data, error, refresh: load } = useRoleReplica(definition, userId)
   return (
     <section className="panel memorization">
-      {error ? (
+      {error && !data ? (
         <p role="alert">
           {tr('Could not load memorization.', 'تعذر تحميل سجل الحفظ.')}{' '}
           <button
