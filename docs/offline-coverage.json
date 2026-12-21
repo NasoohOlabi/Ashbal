@@ -14,8 +14,8 @@
       "assistant-model.spec.ts :: settings handle offline, rejected reads, failed saves, stale revisions and empty usage"
     ],
     "cases": [
-      "assistant-model.spec.ts :: admin opens shared assistant settings and saves and resets across entry points in en",
-      "assistant-model.spec.ts :: admin opens shared assistant settings and saves and resets across entry points in ar",
+      "assistant-model.spec.ts :: @landscape admin opens shared assistant settings and saves and resets across entry points in en",
+      "assistant-model.spec.ts :: @landscape admin opens shared assistant settings and saves and resets across entry points in ar",
       "assistant-model.spec.ts :: the editor is unavailable when the server has no environment selection",
       "assistant-model.spec.ts :: teacher sees neither admin assistant settings entry point",
       "assistant-model.spec.ts :: student sees neither admin assistant settings entry point"

@@ -61,7 +61,7 @@ pub(super) fn report_usage(auth: &Auth, selection: &OpenAiSelection, observed: &
         "meteredRequests": observed.metered_requests,
         "inputTokens": observed.input_tokens,
         "outputTokens": observed.output_tokens,
-        "reasoningTokens": observed.reasoning_tokens,
+        "cachedTokens": observed.cached_tokens, "cacheTrackedTokens": observed.cache_tracked_tokens, "reasoningTokens": observed.reasoning_tokens,
     }));
     tokio::spawn(async move {
         let _ = request.send().await;
@@ -191,6 +191,8 @@ mod tests {
             metered_requests: 1,
             input_tokens: 10,
             output_tokens: 5,
+            cached_tokens: 0,
+            cache_tracked_tokens: 0,
             reasoning_tokens: 3,
         };
         report_usage(&auth, &selection, &observed);
@@ -203,7 +205,7 @@ mod tests {
                 "meteredRequests": 1,
                 "inputTokens": 10,
                 "outputTokens": 5,
-                "reasoningTokens": 3,
+                "cachedTokens": 0, "cacheTrackedTokens": 0, "reasoningTokens": 3,
             })),
         );
         observed.requests = 0;
