@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-21 Asia/Damascus - Route Telegram requests and verify contact lookups
+
+A signed-in contact lookup incorrectly reported a missing number. Telegram then rejected the student's profile link. Keep commands, authentication, explicit menu prompts and feedback in the worker. Send ordinary signed-in conversation to the shared assistant with the server-authorized tool results. The model can refer to detected phone numbers and emails through turn-local references. Primary sign-in changes stay in the account workflow.
+
+Added answer ratings and emoji replies, plus a collector that checks previous deployments and joins ratings without storing chat identifiers. Native private-chat reactions remain outside this flow.
+
+Local verification passed with 52 agent, 28 Telegram, 119 web and one shared Rust test, Docker PostgreSQL, Clippy, 17 quality collector tests and `bun run verify`. A read-only live collector preview succeeded. Provider behavior was tested with synthetic responses. Production retention settings and delivery to a live private chat were not verified.
+
 ## 2026-12-20 Asia/Damascus - Save staff work on the device and confirm it after reconnect
 
 The large phone benchmark on the previous release passed 90 of 147 checks. The 57 failures covered 20 workflows. Several forms still waited for a live request, some reads had no saved projection, and a workbook waited for attendance data before the user chose that sheet. The original 49 workflows and all three network conditions still use the same test protocol, fixtures and limits.
