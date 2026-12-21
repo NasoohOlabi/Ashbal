@@ -217,6 +217,8 @@ async fn migrated_settings_enforce_admin_revision_usage_and_damascus_retention()
             metered_requests: 1,
             input_tokens: 17,
             output_tokens: 14,
+            cached_tokens: 0,
+            cache_tracked_tokens: 0,
             reasoning_tokens: 5,
         },
     )
@@ -284,7 +286,7 @@ async fn migrated_settings_enforce_admin_revision_usage_and_damascus_retention()
     };
     for (channel, increments) in [("telegram", [3, 1, 37, 19, 8]), ("site", [1, 1, 17, 14, 5])] {
         let row = row_for(channel);
-        assert_eq!(row.as_object().unwrap().len(), 8);
+        assert_eq!(row.as_object().unwrap().len(), 10);
         let prior =
             disabled["usage"].as_array().unwrap().iter().find(|row| {
                 row["model"] == MODEL && row["channel"] == channel && row["date"] == today

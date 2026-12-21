@@ -86,6 +86,8 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 ## Messages and assistant
 
+Assistant quality includes estimated spend, cache coverage and expandable daily usage.
+
 [Outcomes and verification](journeys/messages-and-assistant.md)
 
 - **J41** Messages and conversation history
