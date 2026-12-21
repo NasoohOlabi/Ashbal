@@ -225,7 +225,8 @@ pub(crate) fn find_students(snapshot: &Value, filter: &Value) -> Result<Value, &
         let id = string(student, "studentId");
         let active = student["active"] == true;
         let status = string(filter, "status");
-        (status == "all" || active == (status == "active"))
+        student["deleted"] != true
+            && (status == "all" || active == (status == "active"))
             && (course.is_none() || (active && membership.contains_key(id)))
     });
     let matches = rank_students(eligible, string(filter, "query"));

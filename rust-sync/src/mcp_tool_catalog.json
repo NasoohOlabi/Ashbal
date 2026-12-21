@@ -1,7 +1,7 @@
 {
   "merge_students": {
     "name": "merge_students",
-    "description": "Admin only. Merge a same-name inactive duplicate without history into the active student. Copy non-print flags and missing location, birth year and father name, then move duplicate to trash. Confirm both IDs first.",
+    "description": "Admin only. Merge a same-name inactive duplicate into the active student. Move unique enrollments and combine compatible overlaps. Events and conflicting enrollment data block the merge. Copy non-print flags and missing location, birth year and father name, then move duplicate to trash. Confirm both IDs first.",
     "inputSchema": {
       "type": "object",
       "properties": {
