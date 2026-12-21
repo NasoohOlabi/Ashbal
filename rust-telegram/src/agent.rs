@@ -34,6 +34,8 @@ struct QualityEvent {
     channel: &'static str,
     #[serde(flatten)]
     observation: Observation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_key: Option<String>,
 }
 
 impl QualityEvent {
@@ -42,6 +44,7 @@ impl QualityEvent {
             message: "ashbal_assistant_quality",
             channel: "telegram",
             observation,
+            response_key: None,
         }
     }
 
@@ -175,7 +178,7 @@ pub(crate) struct AssistantAccess {
 
 impl AssistantAccess {
     pub(crate) async fn verify(auth: &Auth, chat: &str) -> Result<Self> {
-        let access = auth.current_access(chat)?.ok_or(SignInRequired)?;
+        let access = auth.access(chat).await?.ok_or(SignInRequired)?;
         let catalog = live_catalog(auth, &access).await?;
         check_access(auth, chat, &fingerprint(&access))?;
         Ok(Self { access, catalog })
@@ -314,18 +317,6 @@ impl Agent {
         invalidate(auth, chat)
     }
 
-    pub(crate) fn allows_attendance_shortcut(
-        auth: &Auth,
-        chat: &str,
-        access: &Access,
-        text: &str,
-    ) -> Result<bool> {
-        let context = load_context(auth, chat, &fingerprint(access))?;
-        Ok(auth.store.get(&key("pending", chat))?.is_none()
-            && auth.store.get(&legacy_key("pending", chat))?.is_none()
-            && context.allows_name_shortcut(text))
-    }
-
     pub(crate) async fn respond(
         &self,
         auth: &Auth,
@@ -384,7 +375,9 @@ impl Agent {
         let _guard = STATE.lock().map_err(|_| "agent state lock failed")?;
         backend.finish()?;
         if !ashbal_agent::has_private_input(question) {
-            QualityEvent::new(observation).log();
+            let mut event = QualityEvent::new(observation);
+            event.response_key = Some(response_key(worker_epoch));
+            event.log();
         }
         if context == original
             && choices.is_empty()
@@ -888,7 +881,11 @@ fn screen(text: impl Into<String>) -> Screen {
     }
 }
 
-fn diagnostic(outcome: &'static str) {
+pub(crate) fn response_key(epoch: &str) -> String {
+    hex_digest(epoch.as_bytes())[..32].to_owned()
+}
+
+pub(crate) fn diagnostic(outcome: &'static str) {
     eprintln!(
         "{}",
         json!({"message": "telegram_agent", "outcome": outcome})

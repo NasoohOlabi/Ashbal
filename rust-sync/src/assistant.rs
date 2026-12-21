@@ -524,6 +524,8 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             ..
         } => {
             let question = question.trim();
+            let reference = ashbal_agent::student_reference(question);
+            let question = reference.as_deref().unwrap_or(question);
             let private = has_private_input(question);
             let (position, mut context) = {
                 let mut db = app.pool.get().await.map_err(unavailable)?;

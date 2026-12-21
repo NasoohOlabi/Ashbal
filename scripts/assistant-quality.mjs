@@ -16,6 +16,7 @@ const errors = new Set([
   'railway_cli_unavailable',
   'ssh_unavailable',
   'logs_unavailable',
+  'deployment_unavailable',
   'website_incomplete',
   'website_limit',
   'website_metadata_invalid',

@@ -106,8 +106,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<Help> {
         &question,
     ) {
         return Some(shared(
-            r#"The assistant uses the text of some questions to choose where to look. Leave out passwords, codes and phone numbers. Students can only see their own attendance."#,
-            r#"يستخدم المساعد نص بعض الأسئلة ليحدد أين يبحث. لا ترسل كلمات المرور أو الرموز أو أرقام الهاتف. الطالب يشوف سجل حضوره فقط."#,
+            r#"The assistant uses the text of some questions to choose where to look. Leave out passwords and sign-in codes. Students can only see their own attendance."#,
+            r#"يستخدم المساعد نص بعض الأسئلة ليحدد أين يبحث. لا ترسل كلمات المرور أو رموز تسجيل الدخول. الطالب يشوف سجل حضوره فقط."#,
         ));
     }
     if matches(
@@ -232,8 +232,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<Help> {
         &question,
     ) {
         return Some(shared(
-            r#"The assistant uses the text of some questions to choose where to look. Leave out passwords, codes and phone numbers."#,
-            r#"يستخدم المساعد نص بعض الأسئلة ليحدد أين يبحث. لا ترسل كلمات المرور أو الرموز أو أرقام الهاتف."#,
+            r#"The assistant uses the text of some questions to choose where to look. Leave out passwords and sign-in codes."#,
+            r#"يستخدم المساعد نص بعض الأسئلة ليحدد أين يبحث. لا ترسل كلمات المرور أو رموز تسجيل الدخول."#,
         ));
     }
     if matches(

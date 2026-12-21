@@ -35,7 +35,7 @@ pub struct Observation {
 }
 
 // Keep this version in sync with changes to the agent's prompt.
-const VERSION: &str = "ashbal_agent_v3";
+const VERSION: &str = "ashbal_agent_v4";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Signal {

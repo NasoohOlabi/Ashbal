@@ -1,6 +1,6 @@
 # Ashbal assistant
 
-Sign in to an active Ashbal account to use the assistant. Open **Messages → Site assistant** on the website or sign in separately in a private Telegram chat. Use English or Arabic. The assistant requires a connection. Keep passwords, sign-in links, phone numbers and private codes out of questions.
+Sign in to an active Ashbal account to use the assistant. Open **Messages → Site assistant** on the website or sign in separately in a private Telegram chat. Use English or Arabic. The assistant requires a connection. Keep passwords, sign-in links and private codes out of questions.
 
 Try a question using an exact course or student name. With the synthetic course **Sync Course**, try **Attendance for Sync Course on 2026-11-18**. Students can ask **Show my attendance** or **أرني سجل حضوري**.
 
@@ -71,7 +71,7 @@ Configure the web and Telegram services independently using private Railway vari
 | OpenAI       | Set `ASHBAL_AGENT_PROVIDER=openai` and `OPENAI_API_KEY` privately. The default `ASHBAL_OPENAI_MODEL` is `gpt-6-luna`. The client calls the fixed OpenAI Responses endpoint with storage disabled and only application function definitions. |
 | No inference | Set `ASHBAL_AGENT_PROVIDER=none` for built-in help and supported exact attendance and lookup requests.                                                                                                                                      |
 
-Both services use OpenAI for conversational reasoning and multi-step tool execution (`store: false`, bounded conversation history, parallel read tool calls, and optional sandboxed HTML widget rendering via `render_html`). Passwords, tokens, URLs, and contact phone numbers are stripped before inference, and write tool calls always require explicit server-bound human confirmation. When `ASHBAL_AGENT_PROVIDER=none`, built-in routes handle supported direct lookups locally. Never put provider keys in Vite variables, prompts, URLs or browser storage.
+Both services use OpenAI for conversational reasoning and multi-step tool execution (`store: false`, bounded conversation history, parallel read tool calls, and optional sandboxed HTML widget rendering via `render_html`). Ashbal authorizes each tool against the current session. A student profile link supplies its student ID without forwarding the other query fields. Contact lookups use the same profile permission as the notebook. Inference sees temporary references for recognized phone numbers and emails. Ashbal resolves them locally for the authorized answer or proposed change. The number can appear in the signed-in chat history. Write tool calls always require explicit server-bound human confirmation. When `ASHBAL_AGENT_PROVIDER=none`, built-in routes handle supported direct lookups locally. Never put provider keys in Vite variables, prompts, URLs or browser storage.
 
 Disabling response storage does not establish Zero Data Retention. Project-level controls for children’s data have not been verified. Do not send personal data to the provider. See [API data controls](https://developers.openai.com/api/docs/guides/your-data) and [guidance for minors](https://developers.openai.com/api/docs/guides/safety-checks/under-18-api-guidance).
 

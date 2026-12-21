@@ -81,7 +81,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J36** MCP client → browser consent → `/mcp`
 - **J37** MCP client → authorized course and account tools
 - **J38** Desktop attendance app → OAuth, course sync and fingerprint import
-- **J39** Telegram Mini App or bot → sign-in/link, attendance, courses and help
+- **J39** Telegram Mini App or bot → sign-in/link, menu workflows, assistant and feedback
 - **J40** Settings → Telegram conversations and diagnostics
 
 ## Messages and assistant
@@ -91,6 +91,6 @@ Assistant quality includes estimated spend, cache coverage and expandable daily 
 [Outcomes and verification](journeys/messages-and-assistant.md)
 
 - **J41** Messages and conversation history
-- **J42** Site assistant, role-scoped tools and duplicate student approvals
+- **J42** Site assistant, authorized student lookups and duplicate student approvals
 - **J43** Answer ratings, quality and model settings
 - **J44** Shared assistant on the web and Telegram

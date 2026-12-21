@@ -28,7 +28,7 @@ The Teacher menu shows your selected course above **Take attendance**, **Record 
 
 ## Take attendance by name
 
-Open **Take attendance** from `/menu` or send a student's name. For teachers, both start in the selected course or ask you to choose one. Administrators choose a course when starting attendance. Tap a match to mark the student **Present**. The confirmation shows the student, course and date. Tap **Absent** or **Excused** to change the mark, or **Clear** to leave the student unmarked. Send the next name to continue with the same course and date, or tap **Cancel** to exit. The search screen offers **Change course** and **Change date**. Attendance opens on today's Damascus date.
+Open **Take attendance** from `/menu`, then send a student's name. Teachers start in the selected course or choose one. Outside an active prompt, a name goes to the signed-in assistant. Administrators choose a course when starting attendance. Tap a match to mark the student **Present**. The confirmation shows the student, course and date. Tap **Absent** or **Excused** to change the mark, or **Clear** to leave the student unmarked. Send the next name to continue with the same course and date, or tap **Cancel** to exit. The search screen offers **Change course** and **Change date**. Attendance opens on today's Damascus date.
 
 ## Record memorization
 
@@ -42,7 +42,9 @@ Type a question directly in the private bot chat, such as **How do I take attend
 
 When you ask the assistant to make a change in a question, it shows what it will save with **Confirm** and **Cancel**. Review the target, date and values before tapping. If the outcome is uncertain, check the record in `/menu` before trying again. Account security changes and private invitation messages use the existing menus and browser steps. Use `/cancel` to clear the current request or `/menu` to open the notebook.
 
-When the assistant offers a choice, tap a button under the question or reply in text. Selecting a detail continues the conversation. Only the separate Confirm action can authorize a write. The worker keeps short-lived context encrypted and checks the current account’s permissions for each operation. OpenAI sees the [restricted planning inputs](assistant.md#configuration-and-recovery). Keep passwords, link codes and phone numbers out of questions. Sign-in, menus and built-in help remain available during an outage.
+When the assistant offers a choice, tap a button under the question or reply in text. Selecting a detail continues the conversation. Only the separate Confirm action can authorize a write. The worker keeps short-lived context encrypted and checks the current account’s permissions for each operation. Commands, buttons, sign-in and active menu prompts run locally before inference. Only signed-in conversations reach the assistant. Paste a student ID or an Ashbal student link to continue a lookup. Keep passwords and link codes out of questions. Sign-in, menus and built-in help remain available during an outage.
+
+Rate a plain assistant answer within 15 minutes using 👍 or 👎 below it. You can also reply directly to that message with 👍, 👎 or 💩. The last rating counts. Telegram’s native reactions are separate and do not reliably reach private bots.
 
 ## Synthetic assistant checks
 
