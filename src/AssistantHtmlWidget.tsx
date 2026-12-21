@@ -28,12 +28,9 @@ function readThemeVariables(source: Element): Record<string, string> {
   }
   const dark = document.documentElement.dataset.theme === 'dark'
   return {
-    '--bg': pick(['--assistant-bg', '--bg', '--surface-bg'], dark ? '#181a14' : '#f6f4ee'),
-    '--surface': pick(
-      ['--assistant-surface', '--panel-bg', '--surface'],
-      dark ? '#22261c' : '#ffffff',
-    ),
-    '--surface-2': pick(['--assistant-chip-bg', '--surface-muted'], dark ? '#2c3124' : '#efece3'),
+    '--bg': pick(['--assistant-surface'], dark ? '#211f1a' : '#faf8ef'),
+    '--surface': pick(['--assistant-raised'], dark ? '#22261c' : '#ffffff'),
+    '--surface-2': pick(['--assistant-soft'], dark ? '#2c3124' : '#efece3'),
     '--text': pick(['--assistant-text', '--ink', '--text'], dark ? '#eef0e6' : '#1f2318'),
     '--muted': pick(['--assistant-muted', '--muted'], dark ? '#b2b8a3' : '#5a604d'),
     '--accent': pick(['--assistant-accent', '--accent'], dark ? '#c2cc9b' : '#4c5332'),
@@ -140,17 +137,15 @@ export function AssistantHtmlWidget({ html, language }: { html: string; language
 
   return (
     <div className="assistant-html-widget">
-      <div className="assistant-html-toolbar">
-        <button
-          type="button"
-          className="assistant-html-expand"
-          aria-label={labels.expand}
-          title={labels.expand}
-          onClick={() => setExpanded(true)}
-        >
-          <Maximize2 size={16} aria-hidden="true" />
-        </button>
-      </div>
+      <button
+        type="button"
+        className="assistant-html-expand"
+        aria-label={labels.expand}
+        title={labels.expand}
+        onClick={() => setExpanded(true)}
+      >
+        <Maximize2 size={16} aria-hidden="true" />
+      </button>
       <SandboxedWidgetFrame
         html={html}
         language={language}

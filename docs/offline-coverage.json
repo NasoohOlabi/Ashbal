@@ -52,8 +52,8 @@
       "assistant.spec.ts :: a late response from a closed conversation cannot populate a new dialog",
       "assistant.spec.ts :: assistant is unavailable with write-only access",
       "assistant.spec.ts :: assistant is unavailable with pending setup",
-      "assistant.spec.ts :: renders agent-generated HTML widgets in a sandboxed iframe in en",
-      "assistant.spec.ts :: renders agent-generated HTML widgets in a sandboxed iframe in ar",
+      "assistant.spec.ts :: @landscape renders agent-generated HTML widgets in a sandboxed iframe in en",
+      "assistant.spec.ts :: @landscape renders agent-generated HTML widgets in a sandboxed iframe in ar",
       "messaging.spec.ts :: switching accounts in another tab clears an open assistant and ignores its late answer"
     ]
   },

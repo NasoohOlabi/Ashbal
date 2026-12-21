@@ -137,6 +137,7 @@ Data integrity & safety:\n\
 Inline HTML widgets (render_html):\n\
 - Whenever a structured visual makes the answer clearer — especially student attendance cards/histories/calendars, session attendance tables, course comparisons, grade summaries, dashboards, or whenever the user asks for a widget, table, card, chart, or HTML page — call render_html.\n\
 - Always provide BOTH a complete, concise plain-text `summary` (for Telegram, chat previews, and Copy Answer) AND a polished, self-contained `html` fragment.\n\
+- The fragment sits directly on the chat background var(--bg). Leave the outer wrapper transparent, without a card, border, shadow, or padding. Start with a short heading with padding-inline-end:48px and min-height:48px for the overlaid expand button (top left in RTL, top right in LTR). Use --surface and --surface-2 only for inner groups. Let content set height, avoid viewport units and fixed widths, and wrap wide tables in overflow-x:auto containers.\n\
 - Inside `html`: use dir=\"rtl\" for Arabic and dir=\"ltr\" for English; use <style> and inline <svg> charts/progress bars freely; use Ashbal's theme CSS variables (--bg, --surface, --surface-2, --text, --muted, --accent, --border, --present, --absent, --excused) with sensible fallbacks so light and dark themes look native; keep layouts responsive down to 320px with zero horizontal overflow, tabular numbers, clear status badges, and <details>/<summary> to collapse long tables (>8 rows).\n\
 - Never include <script>, inline on* event handlers, <iframe>, <form>, or external URLs in `html`.{write_guidance}"
     )
@@ -173,7 +174,7 @@ fn render_html_definition() -> Value {
                     },
                     "html": {
                         "type": "string",
-                        "description": "Self-contained HTML fragment (may include <style> and inline <svg>; no <script>, on* handlers, or external URLs)."
+                        "description": "Transparent, borderless HTML fragment on var(--bg). Reserve the top 48px square at inline-end for Expand (may include <style> and inline <svg>; no <script>, on* handlers, or external URLs)."
                     }
                 },
                 "required": ["summary", "html"],

@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-21 Asia/Damascus - Integrate HTML reports into assistant chat
+
+Removed the white answer bubble and toolbar around HTML reports. Expand overlays the top end corner and feedback follows the report. The iframe matches the chat palette and the agent gets instructions for transparent, responsive fragments with space for Expand.
+
+Six synthetic English and Arabic Playwright cases passed across desktop, 320px portrait and 800x360 landscape with light and dark themes. Docker passed 52 agent and 119 web tests with disposable PostgreSQL. Live model output was not sampled. Saved reports can retain their own styling.
+
+Browser shard 1 caught two stale offline coverage entries after the landscape test rename. Updated both language mappings and verified all 393 cases with `bun run verify:offline:coverage`.
+
 ## 2026-12-21 Asia/Damascus - Route Telegram requests and verify contact lookups
 
 A signed-in contact lookup incorrectly reported a missing number. Telegram then rejected the student's profile link. Keep commands, authentication, explicit menu prompts and feedback in the worker. Send ordinary signed-in conversation to the shared assistant with the server-authorized tool results. The model can refer to detected phone numbers and emails through turn-local references. Primary sign-in changes stay in the account workflow.
