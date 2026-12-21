@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { deepStrictEqual, equal, ok } from 'node:assert/strict'
 import { get } from 'node:http'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 
 const [label, ...ports] = process.argv.slice(2)
@@ -340,12 +341,9 @@ try {
   const [control, candidate] = await Promise.all(
     ports.map((port) => oauthJourney(port, state, verifier)),
   )
-  deepStrictEqual(candidate, control, 'OAuth and MCP journey')
-  log.push({
-    journey: 'oauth-mcp',
-    controlDigest: digest(control),
-    candidateDigest: digest(candidate),
-  })
+  const matched = isDeepStrictEqual(candidate, control)
+  log.push({ journey: 'oauth-mcp', matched })
+  ok(matched, 'OAuth and MCP journey')
   console.log('Matched 24 HTTP responses and the OAuth/MCP journey.')
 } finally {
   await writeFile(
