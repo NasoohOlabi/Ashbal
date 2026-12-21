@@ -1,5 +1,7 @@
 # Ashbal assistant
 
+Check sandboxed HTML reports in both themes and languages on desktop, phone and landscape. Verify the report matches the chat background without a bubble, Expand overlays the top end corner, and both rating buttons sit below. Expand and close the report.
+
 Check mixed English and Arabic bullet markers inside each answer. Verify only administrators can approve merging an inactive duplicate into an active student, and that stale approvals fail.
 
 Use synthetic accounts and records. Keep traces off for real authentication. The model tests use fixture responses. Leave provider credentials out of the test environment.

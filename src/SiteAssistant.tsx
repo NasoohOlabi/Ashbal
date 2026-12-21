@@ -870,7 +870,7 @@ export function AssistantDialog({
                 {messages.map((message, index) => (
                   <div
                     key={`${chat?.id ?? 'draft'}:${index}`}
-                    className={`site-assistant-message${['question', 'answer', 'report'].includes(message.kind) ? ' chat-bubble' : ''}`}
+                    className={`site-assistant-message${message.kind === 'question' || message.kind === 'report' || (message.kind === 'answer' && !message.html) ? ' chat-bubble' : ''}`}
                     data-outgoing={message.kind === 'question' || undefined}
                     data-kind={message.kind}
                     ref={index === messages.length - 1 ? latestMessage : undefined}

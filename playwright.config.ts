@@ -44,6 +44,7 @@ export default defineConfig({
       testMatch: [
         '**/mobile-landscape.spec.ts',
         '**/assistant-model.spec.ts',
+        '**/assistant.spec.ts',
         '**/pwa.spec.ts',
         '**/neon.spec.ts',
         '**/startup-recovery.spec.ts',

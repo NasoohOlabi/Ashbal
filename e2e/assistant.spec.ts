@@ -1074,18 +1074,31 @@ for (const [label, credentials, gate] of [
 
 for (const language of ['en', 'ar'] as const) {
   const ar = language === 'ar'
-  test(`renders agent-generated HTML widgets in a sandboxed iframe in ${language}`, async ({
+  test(`@landscape renders agent-generated HTML widgets in a sandboxed iframe in ${language}`, async ({
     page,
   }, testInfo) => {
     const summary = ar
       ? 'حضور طالب تجريبي في دورة رجال الفجر: 3 حاضر، 1 غائب (75%).'
       : 'Synthetic Student attendance in Dawn Course: 3 present, 1 absent (75%).'
-    const widgetHtml = ar
-      ? `<style>.card{padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.stat{color:var(--present);font-weight:700}</style><div class="card" onclick="window.__xss=1"><script>window.__xss=1</script><h3>طالب تجريبي — رجال الفجر</h3><p class="stat">3 حاضر · 1 غائب (75%)</p></div>`
-      : `<style>.card{padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.stat{color:var(--present);font-weight:700}</style><div class="card" onclick="window.__xss=1"><script>window.__xss=1</script><h3>Synthetic Student — Dawn Course</h3><p class="stat">3 Present · 1 Absent (75%)</p></div>`
+    const heading = ar ? 'طالب تجريبي — رجال الفجر' : 'Synthetic Student — Dawn Course'
+    const stat = ar ? '3 حاضر · 1 غائب (75%)' : '3 Present · 1 Absent (75%)'
+    const widgetHtml = `<style>
+      h3 { margin:0; padding-inline-end:48px; min-height:48px }
+      .stat { color:var(--present); background:var(--surface-2); padding:12px }
+      </style><div onclick="window.__xss=1"><script>window.__xss=1</script>
+      <h3>${heading}</h3><p class="stat">${stat}</p></div>`
 
+    await page.addInitScript(() => localStorage.setItem('halaqa-theme', 'system'))
+    await page.emulateMedia({ colorScheme: 'light' })
     await mockSite(page, 'teacher', (_call, route) =>
-      route.fulfill({ json: { kind: 'answer', text: summary, html: widgetHtml } }),
+      route.fulfill({
+        json: {
+          kind: 'answer',
+          text: summary,
+          html: widgetHtml,
+          feedbackId: '46000000-0000-4000-8000-000000000001',
+        },
+      }),
     )
     if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 680 })
     await page.goto('/?page=app')
@@ -1106,7 +1119,25 @@ for (const language of ['en', 'ar'] as const) {
       name: ar ? 'توسيع العرض' : 'Expand view',
       exact: true,
     })
+    const answer = dialog.locator('.site-assistant-message[data-kind="answer"]').last()
+    await expect(answer).not.toHaveClass(/chat-bubble/)
+    const background = await dialog.evaluate((el) => getComputedStyle(el).backgroundColor)
+    await expect(frame.locator('html')).toHaveCSS('background-color', background)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    const darkBackground = await dialog.evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(darkBackground).not.toBe(background)
+    await expect(frame.locator('html')).toHaveCSS('background-color', darkBackground)
+    await expect(frame.getByRole('heading', { name: heading })).toBeVisible()
+    const ratings = answer.locator('.site-assistant-rating')
+    await expect(ratings).toHaveCount(2)
+    const rect = await answer.locator('iframe').boundingBox()
     const box = await expand.boundingBox()
+    const rating = await ratings.first().boundingBox()
+    if (!rect || !box || !rating) throw new Error('Missing report controls')
+    expect(box.y).toBeCloseTo(rect.y, 0)
+    expect(box.x).toBeCloseTo(ar ? rect.x : rect.x + rect.width - box.width, 0)
+    expect(rating.y).toBeGreaterThanOrEqual(rect.y + rect.height)
     expect(box?.width).toBeGreaterThanOrEqual(44)
     expect(box?.height).toBeGreaterThanOrEqual(44)
     await expectNoOverflow(page)

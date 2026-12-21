@@ -27,7 +27,7 @@ const WIDGET_HTML: &str = r##"<!doctype html>
   --present: #246847;
   --absent: #b43c32;
   --excused: #8a5c10;
-  color-scheme: light dark;
+  background: var(--bg);
 }
 html, body {
   margin: 0;
@@ -41,6 +41,7 @@ html, body {
   overflow-y: hidden;
 }
 #root {
+  display: flow-root;
   width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
