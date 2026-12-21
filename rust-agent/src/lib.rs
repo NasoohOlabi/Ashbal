@@ -1076,7 +1076,13 @@ fn explicit_date(question: &str) -> Option<String> {
 }
 
 fn detect_language(question: &str, lang: Language) -> Language {
-    if matches(r"[\p{Arabic}&&\p{L}]{3}", question) {
+    // An Arabic name can appear inside an English question.
+    if matches(
+        r"(?i)^\s*(?:there (?:are|is)|are there|is there|how many|who|what|can you|please|show me|did i|i did)\b",
+        question,
+    ) {
+        Language::En
+    } else if matches(r"[\p{Arabic}&&\p{L}]{3}", question) {
         Language::Ar
     } else if matches(r"(?i)[a-z]{3}", question) {
         Language::En
