@@ -1,6 +1,6 @@
 # Messages and assistant journey details (J41–J44)
 
-Confirm or cancel a proposal and rate the result. Reopen the chat within seven days to verify the same rating. A rejected duplicate merge leaves both records unchanged.
+Confirm or cancel a proposal and rate the result. Rate the confirmation negatively and the following attendance report positively. Reopen the chat within seven days to verify both ratings. A rejected duplicate merge leaves both records unchanged.
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
