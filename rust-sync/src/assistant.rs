@@ -230,6 +230,7 @@ struct ConversationKey {
 }
 
 struct Approval {
+    language: Language,
     id: String,
     draft: Draft,
     expires: Instant,
@@ -316,7 +317,7 @@ impl<'a> Turn<'a> {
         id: &str,
         access: &BrowserAccess,
         position: chats::Position,
-    ) -> HttpResult<Draft> {
+    ) -> HttpResult<(Draft, Language)> {
         let mut state = self
             .memory
             .lock()
@@ -331,11 +332,11 @@ impl<'a> Turn<'a> {
             return Err(StatusCode::CONFLICT);
         }
         // Consume under the registry lock before dispatch.
-        Ok(state
+        let approval = state
             .approvals
             .remove(&self.key)
-            .ok_or(StatusCode::CONFLICT)?
-            .draft)
+            .ok_or(StatusCode::CONFLICT)?;
+        Ok((approval.draft, approval.language))
     }
 }
 
@@ -586,6 +587,7 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             let chat = if let Some(saved) = saved {
                 if let Some((id, draft, slot)) = pending {
                     turn.save(Approval {
+                        language,
                         id,
                         draft,
                         expires: Instant::now() + APPROVAL_LIFETIME,
@@ -606,13 +608,13 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
         }
         Input::Confirm {
             approval_id,
-            language,
+            language: _ui_language,
             revision,
             ..
         }
         | Input::Cancel {
             approval_id,
-            language,
+            language: _ui_language,
             revision,
             ..
         } => {
@@ -629,7 +631,7 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
                     status
                 }
             })?;
-            let draft = turn.consume(&approval_id, &identity.access, position)?;
+            let (draft, language) = turn.consume(&approval_id, &identity.access, position)?;
             let text = if confirming {
                 app.agent
                     .confirm(&backend, draft, language)

@@ -1646,3 +1646,9 @@ async fn a_saved_question_cannot_resume_inference_after_read_access_is_lost() ->
     assert!(requests.lock().unwrap().is_empty());
     Ok(())
 }
+
+#[test]
+fn english_question_with_arabic_name() {
+    assert!(Language::Ar.for_question("there are two طالب تجريبي students right?") == Language::En);
+    assert!(Language::En.for_question("كم طالب اسمه Alex؟") == Language::Ar);
+}

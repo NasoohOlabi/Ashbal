@@ -535,11 +535,12 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     assert_eq!(event_count().await, 0);
 
     let approved = approval().await;
-    let confirm_once = confirm(
+    let mut confirm_once = confirm(
         "confirm",
         conversation,
         approved["approvalId"].as_str().unwrap(),
     );
+    confirm_once["language"] = json!("ar");
     let saved = send(
         &route,
         request(&confirm_once, teacher, teacher),
@@ -547,6 +548,12 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     )
     .await;
     assert_eq!(saved["kind"], "answer");
+    assert!(
+        saved["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Request submitted")
+    );
     assert!(saved["feedbackId"].is_string());
     assert_eq!(saved["feedbackId"], approved["feedbackId"]);
     let down = json!({"action":"rate","feedbackId":saved["feedbackId"],"rating":"down"});
@@ -603,6 +610,7 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
             Err(StatusCode::TOO_MANY_REQUESTS)
         ));
         turn.save(Approval {
+            language: Language::En,
             id: "expired".into(),
             draft,
             expires: Instant::now(),

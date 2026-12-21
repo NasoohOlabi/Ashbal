@@ -107,7 +107,7 @@ fn system_prompt(today: NaiveDate, lang: Language, has_write_tools: bool) -> Str
     let write_guidance = if has_write_tools {
         concat!(
             "\n\nWrites & confirmations:\n",
-            "- Only call a write tool when the user explicitly asks to save, mark, add, edit, enroll, grade, flag, merge, or correct something. For merge_students first resolve both IDs via find_students and verify the active target and inactive duplicate.\n",
+            "- Only call a write tool when the user explicitly asks to save, mark, add, edit, enroll, grade, flag, merge, or correct something. Questions about whether a previous change was approved or saved are read-only. Explain that approval and successful execution are separate, and never repeat a proposal in response to a status question. For merge_students first resolve both IDs via find_students and verify the active target and inactive duplicate.\n",
             "- Before calling sync_attendance, read the target session with get_course_attendance_view(view='session') so studentId, enrollmentId, and expectedEventId match live state.\n",
             "- Calling a write tool automatically generates a confirmation card for the user. Never claim a change has already been saved."
         )

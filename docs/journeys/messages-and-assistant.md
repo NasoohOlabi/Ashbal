@@ -1,6 +1,6 @@
 # Messages and assistant journey details (J41–J44)
 
-Confirm or cancel a proposal and rate the result. Rate the confirmation negatively and the following attendance report positively. Reopen the chat within seven days to verify both ratings. A rejected duplicate merge leaves both records unchanged.
+Ask in English with an Arabic student name while the site is in Arabic. Verify the proposal and its decision receipt stay in English. Confirm or cancel a proposal and rate the result. Rate the confirmation negatively and the following attendance report positively. Reopen the chat within seven days to verify both ratings. A rejected duplicate merge leaves both records unchanged.
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
