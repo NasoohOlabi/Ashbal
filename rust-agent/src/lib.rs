@@ -866,11 +866,15 @@ impl Agent {
         draft: Draft,
         lang: Language,
     ) -> Result<String> {
-        Ok(self
-            .confirm_with_receipt(backend, draft, || Ok(()))
-            .await?
-            .text(lang)
-            .into())
+        let merge = draft.name == Name::MergeStudents;
+        let receipt = self.confirm_with_receipt(backend, draft, || Ok(())).await?;
+        if merge && matches!(receipt, Confirmation::Conflict { .. }) {
+            return Ok(lang.text(
+                "Merge blocked. Neither record changed. Check both names, active status and family details. An inactive duplicate with linked history cannot be archived by this tool.",
+                "تعذّر الدمج ولم يتغيّر أيّ من السجلّين. راجع الاسمين وحالة النشاط والبيانات العائلية. لا يمكن أرشفة سجلّ مكرّر غير نشط له بيانات مرتبطة بهذه الأداة.",
+            ).into());
+        }
+        Ok(receipt.text(lang).into())
     }
 
     /// Revalidate the proposal before the caller atomically consumes it and records dispatch.

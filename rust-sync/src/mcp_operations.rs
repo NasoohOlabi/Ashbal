@@ -274,6 +274,12 @@ pub(crate) async fn call(
             };
             result.unwrap_or_else(|message| text(message, true))
         }
+        Err(Error::Conflict)
+            if operation.path == "/api/admin/students/merge"
+                && matches!(identity, Identity::Browser(_)) =>
+        {
+            text(r#"{"merged":false}"#, false)
+        }
         Err(Error::Conflict) if operation.path == memorization::RECORD => {
             text(r#"{"kind":"conflict"}"#, false)
         }

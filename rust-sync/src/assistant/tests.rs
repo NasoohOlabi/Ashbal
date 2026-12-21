@@ -547,7 +547,19 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     )
     .await;
     assert_eq!(saved["kind"], "answer");
-    assert!(saved.get("feedbackId").is_none());
+    assert!(saved["feedbackId"].is_string());
+    assert_eq!(saved["feedbackId"], approved["feedbackId"]);
+    let down = json!({"action":"rate","feedbackId":saved["feedbackId"],"rating":"down"});
+    send(
+        &route,
+        request_at("/api/assistant/quality", &down, teacher, teacher),
+        StatusCode::OK,
+    )
+    .await;
+    let reopened = history(&route, open(), teacher, teacher, StatusCode::OK).await;
+    let receipt = reopened["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(receipt["feedbackId"], saved["feedbackId"]);
+    assert_eq!(receipt["rating"], "down");
     assert_eq!(
         saved["chat"]["revision"].as_i64().unwrap(),
         approved["chat"]["revision"].as_i64().unwrap() + 1,
@@ -883,14 +895,15 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
             .await
             .is_err()
     );
-    assert!(
+    assert_eq!(
         merge(true)
             .call(
                 "merge_students",
                 json!({"input":{"keepId":duplicate,"duplicateId":keep,"name":"Synthetic twin"}})
             )
             .await
-            .is_err()
+            .unwrap()["merged"],
+        false
     );
     assert_eq!(
         merge(true)
@@ -899,7 +912,10 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
             .unwrap()["merged"],
         true
     );
-    assert!(merge(true).call("merge_students", args).await.is_err());
+    assert_eq!(
+        merge(true).call("merge_students", args).await.unwrap()["merged"],
+        false
+    );
     assert!(db.query_one("SELECT k.location='North' AND k.active AND d.deleted_at IS NOT NULL FROM students k,students d WHERE k.id=$1::text::uuid AND d.id=$2::text::uuid", &[&keep,&duplicate]).await.unwrap().get::<_,bool>(0));
     db.execute(
         "DELETE FROM students WHERE id IN ($1::text::uuid,$2::text::uuid)",
