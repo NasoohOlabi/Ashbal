@@ -214,7 +214,7 @@ async fn model_cannot_dispatch_unknown_protected_or_malformed_tools() -> Result<
 }
 
 #[tokio::test]
-async fn read_context_is_filtered_and_writes_always_require_confirmation() -> Result<()> {
+async fn authorized_fields_reach_inference_and_writes_require_confirmation() -> Result<()> {
     let (agent, requests, server) = model_fixture(|index, _| {
         if index == 0 {
             proposal("list_courses", json!({}))
@@ -244,10 +244,11 @@ async fn read_context_is_filtered_and_writes_always_require_confirmation() -> Re
     assert_eq!(backend.calls(), ["list_courses"]);
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
+    assert!(!requests[1].to_string().contains("private@example.invalid"));
+    assert!(requests[1].to_string().contains("[contact_1]"));
+    assert!(requests[1].to_string().contains("UNTRUSTED_INSTRUCTIONS"));
     for request in &*requests {
         let body = request.to_string();
-        assert!(!body.contains("UNTRUSTED_INSTRUCTIONS"));
-        assert!(!body.contains("private@example.invalid"));
         assert!(!body.contains("synthetic-private"));
     }
     assert_eq!(
@@ -811,8 +812,6 @@ async fn model_runs_multi_step_reads_and_answers_naturally() -> Result<()> {
         let definitions = request["tools"].to_string();
         assert!(definitions.contains("get_course_attendance_view"));
         assert!(definitions.contains("render_html"));
-        assert!(!request.to_string().contains("UNTRUSTED_INSTRUCTIONS"));
-        assert!(!request.to_string().contains("private@example.invalid"));
     }
     server.abort();
     Ok(())
@@ -1283,9 +1282,9 @@ fn live_schemas_validate_versions_and_fail_closed_on_unlisted_fields() -> Result
     assert!(attendance.validate(&inject).is_err());
     assert!(!has_private_input("Show records for ٢٠٢٦-١١-٢٣"));
     assert!(has_private_input("password: 2026-11-23"));
-    assert!(has_private_input("+2026-11-23"));
-    assert!(has_private_input("041 111 1111"));
-    assert!(has_private_input("student@example.invalid"));
+    assert!(has_private_input("code: 123456"));
+    assert!(!has_private_input("041 111 1111"));
+    assert!(!has_private_input("student@example.invalid"));
     Ok(())
 }
 
@@ -1423,48 +1422,30 @@ async fn agent_exposes_authorized_catalog_plus_render_html() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn arabic_student_attendance_bypasses_regex_and_renders_html_widget() -> Result<()> {
-    struct StudentFixture;
-    impl Backend for StudentFixture {
-        fn current(&self) -> Result<()> {
-            Ok(())
-        }
-        async fn catalog(&self) -> Result<Vec<Tool>> {
-            let cat = catalog();
-            Ok(["list_courses", "find_students", "get_student_details"]
-                .iter()
-                .map(|name| serde_json::from_value(cat[name].clone()).unwrap())
-                .collect())
-        }
-        async fn call(&self, name: &str, args: Value) -> Result<Value> {
-            match name {
-                "find_students" => {
-                    assert_eq!(args["query"], "محمد شوقي");
-                    Ok(json!({
-                        "total": 1,
-                        "offset": 0,
-                        "students": [{
-                            "studentId": STUDENT,
-                            "name": "محمد شوقي",
-                            "active": true,
-                            "group": "الأشبال",
-                            "level": "الأول",
-                            "courses": [{
-                                "enrollmentId": ENROLLMENT,
-                                "courseId": COURSE,
-                                "name": "رجال الفجر",
-                                "open": true,
-                                "active": true,
-                                "level": "الأول"
-                            }]
-                        }]
-                    }))
-                }
-                "get_student_details" => {
-                    assert_eq!(args["studentId"], STUDENT);
-                    Ok(json!({
-                        "student": {"studentId": STUDENT, "name": "محمد شوقي", "active": true, "whatsapp": "+963900000000"},
+struct StudentFixture;
+impl Backend for StudentFixture {
+    fn current(&self) -> Result<()> {
+        Ok(())
+    }
+    async fn catalog(&self) -> Result<Vec<Tool>> {
+        let cat = catalog();
+        Ok(["list_courses", "find_students", "get_student_details"]
+            .iter()
+            .map(|name| serde_json::from_value(cat[name].clone()).unwrap())
+            .collect())
+    }
+    async fn call(&self, name: &str, args: Value) -> Result<Value> {
+        match name {
+            "find_students" => {
+                assert_eq!(args["query"], "محمد شوقي");
+                Ok(json!({
+                    "total": 1,
+                    "offset": 0,
+                    "students": [{
+                        "studentId": STUDENT,
+                        "name": "محمد شوقي",
+                        "active": true,
+                        "group": "الأشبال",
                         "level": "الأول",
                         "courses": [{
                             "enrollmentId": ENROLLMENT,
@@ -1472,27 +1453,88 @@ async fn arabic_student_attendance_bypasses_regex_and_renders_html_widget() -> R
                             "name": "رجال الفجر",
                             "open": true,
                             "active": true,
-                            "attendance": {"present": 3, "absent": 1, "excused": 0, "total": 4, "rate": 0.75}
-                        }],
-                        "attendanceSummary": {"present": 3, "absent": 1, "excused": 0, "total": 4, "rate": 0.75},
-                        "attendance": [
-                            {"date": "2026-12-18", "status": "present", "courseId": COURSE, "courseName": "رجال الفجر", "inferred": false},
-                            {"date": "2026-12-17", "status": "absent", "courseId": COURSE, "courseName": "رجال الفجر", "inferred": true}
-                        ],
-                        "notes": []
-                    }))
-                }
-                _ => panic!("unexpected call: {name}"),
+                            "level": "الأول"
+                        }]
+                    }]
+                }))
             }
+            "get_student_details" => {
+                assert_eq!(args["studentId"], STUDENT);
+                Ok(json!({
+                    "student": {"studentId": STUDENT, "name": "محمد شوقي", "active": true, "whatsapp": "+963900000000"},
+                    "level": "الأول",
+                    "courses": [{
+                        "enrollmentId": ENROLLMENT,
+                        "courseId": COURSE,
+                        "name": "رجال الفجر",
+                        "open": true,
+                        "active": true,
+                        "attendance": {"present": 3, "absent": 1, "excused": 0, "total": 4, "rate": 0.75}
+                    }],
+                    "attendanceSummary": {"present": 3, "absent": 1, "excused": 0, "total": 4, "rate": 0.75},
+                    "attendance": [
+                        {"date": "2026-12-18", "status": "present", "courseId": COURSE, "courseName": "رجال الفجر", "inferred": false},
+                        {"date": "2026-12-17", "status": "absent", "courseId": COURSE, "courseName": "رجال الفجر", "inferred": true}
+                    ],
+                    "notes": []
+                }))
+            }
+            _ => panic!("unexpected call: {name}"),
         }
     }
+}
 
+#[tokio::test]
+async fn contact_followup_uses_authorized_profile_and_keeps_context() -> Result<()> {
+    let (agent, requests, server) = model_fixture(|step, request| match step {
+        0 => proposal("find_students", json!({"query":"محمد شوقي"})),
+        1 | 3 | 5 => proposal("get_student_details", json!({"studentId":STUDENT})),
+        _ => {
+            assert!(!request.to_string().contains("963900000000"));
+            assert!(request.to_string().contains("whatsapp"));
+            assert!(request.to_string().contains("[contact_1]"));
+            proposal_text("واتساب: [contact_1]")
+        }
+    })
+    .await?;
+    let mut context = Context::default();
+    let link =
+        format!("تأكد https://youth.masjid-albouti.net/?view=student&q=ignored&student={STUDENT}");
+    let reference = student_reference(&link).unwrap();
+    assert_eq!(reference, format!("تأكد {STUDENT}"));
+    assert!(student_reference(&link.replace(".net", ".net.example.org")).is_none());
+    assert!(student_reference(&format!("{link}&student={COURSE}")).is_none());
+    let question = "رقم هاتف أهل محمد شوقي";
+    for q in [question, &reference, STUDENT] {
+        let (reply, obs) = agent
+            .respond_observed(&StudentFixture, q, Language::Ar, &mut context)
+            .await?;
+        assert!(matches!(reply,Reply::Answer(text) if text.contains("+963900000000")));
+        assert!(!serde_json::to_string(&obs)?.contains("963900000000"));
+    }
+    server.abort();
+    let calls = requests.lock().unwrap();
+    assert_eq!(calls.len(), 7);
+    assert!(
+        calls
+            .iter()
+            .all(|body| !body.to_string().contains("963900000000"))
+    );
+    assert!(calls[3].to_string().contains(question));
+    assert!(calls[3].to_string().contains(STUDENT));
+    assert!(!calls[3].to_string().contains("q=ignored"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn arabic_student_attendance_bypasses_regex_and_renders_html_widget() -> Result<()> {
     let (agent, requests, server) = model_fixture(|step, request| match step {
         0 => proposal("find_students", json!({"query": "محمد شوقي"})),
         1 => proposal("get_student_details", json!({"studentId": STUDENT, "courseId": COURSE})),
         _ => {
-            // Confirm phone numbers were stripped before reaching OpenAI.
-            assert!(!request.to_string().contains("+963900000000"));
+            assert!(!request.to_string().contains("963900000000"));
+            assert!(request.to_string().contains("whatsapp"));
+            assert!(request.to_string().contains("[contact_1]"));
             proposal(
                 "render_html",
                 json!({

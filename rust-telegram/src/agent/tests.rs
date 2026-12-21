@@ -111,13 +111,9 @@ fn reply_text(text: &str) -> Json<Value> {
 
 async fn fake_model(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Value>) -> Response {
     let body = request.to_string();
-    for private in [
-        "private@example.invalid",
-        "PRIVATE_NOTE",
-        "synthetic-workbook",
-    ] {
-        assert!(!body.contains(private), "the fixture received private data");
-    }
+    assert!(!body.contains("synthetic-workbook"));
+    assert!(!body.contains("synthetic-worker-secret"));
+    assert!(!body.contains("private@example.invalid"));
     assert_eq!(request["store"], false);
     assert!(
         request["tools"]
@@ -335,25 +331,6 @@ async fn dated_followups_reread_current_scope_without_exporting_private_context(
     assert!(first.text.contains(DATE));
     assert!(first.text.contains("Demo Lina: Absent"));
     assert!(!first.text.contains("Incorrect model prose"));
-    let access = auth.current_access(CHAT)?.expect("linked teacher");
-    assert!(!Agent::allows_attendance_shortcut(
-        &auth,
-        CHAT,
-        &access,
-        "Sorry, I meant Friday"
-    )?);
-    assert!(!Agent::allows_attendance_shortcut(
-        &auth,
-        CHAT,
-        &access,
-        "قصدي الجمعة"
-    )?);
-    assert!(Agent::allows_attendance_shortcut(
-        &auth,
-        CHAT,
-        &access,
-        "Demo Lina"
-    )?);
     let second = turn(&agent, &auth, "طيب ويوم ٢٠٢٦-١١-٢٤؟").await?;
     assert!(second.text.contains("2026-11-24"));
     assert!(second.text.contains("Demo Lina: غائب"));

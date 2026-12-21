@@ -29,6 +29,19 @@ SELECT '{"complete":true}';
 `
 
 const tools = z.enum([
+  'get_notebook',
+  'get_attendance_summary',
+  'get_teacher_memorization',
+  'get_admin_board',
+  'list_student_flags',
+  'list_qr_card_status',
+  'save_student',
+  'create_student_in_course',
+  'merge_students',
+  'update_profile',
+  'record_teacher_memorization',
+  'set_student_flag',
+  'clear_student_flag',
   'get_account',
   'get_profile',
   'get_my_attendance',
@@ -94,7 +107,7 @@ const observation = z.object({
     'gpt-5-mini',
     'gpt-5-nano',
   ]),
-  version: z.enum(['ashbal_agent_v1', 'ashbal_agent_v2', 'ashbal_agent_v3']),
+  version: z.enum(['ashbal_agent_v1', 'ashbal_agent_v2', 'ashbal_agent_v3', 'ashbal_agent_v4']),
   tools: z.array(tools).max(16),
   signal: z.enum([
     'ok',
@@ -152,20 +165,27 @@ const website = observation
     turn_number: z.int().positive(),
   })
   .strict()
+const responseKey = z.string().regex(/^[0-9a-f]{32}$/)
+const feedback = z.strictObject({
+  message: z.literal(marker),
+  channel: z.literal('telegram'),
+  response_key: responseKey,
+  rating: z.enum(['up', 'down']),
+})
 const telegram = observation
   .extend({
     message: z.literal(marker),
+    response_key: responseKey.optional(),
     channel: z.literal('telegram'),
   })
   .strict()
 const logEnvelope = z.object({ timestamp, message: z.string().max(4096) })
-const flatLog = telegram
-  .extend({
-    timestamp,
-    level: z.enum(['info', 'warn', 'error', 'debug', 'trace']).optional(),
-    severity: z.enum(['info', 'warn', 'error', 'debug', 'trace']).optional(),
-  })
-  .strict()
+const envelopeFields = {
+  timestamp,
+  level: z.enum(['info', 'warn', 'error', 'debug', 'trace']).optional(),
+  severity: z.enum(['info', 'warn', 'error', 'debug', 'trace']).optional(),
+}
+const flatLog = telegram.extend(envelopeFields)
 const completion = z.strictObject({ complete: z.literal(true) })
 
 function json(line) {
@@ -208,10 +228,19 @@ export function parseTelegram(line) {
     'telegram_metadata_invalid',
   )
   // Railway may wrap stdout/stderr JSON as message text or promote its fields.
+  const source = message === marker ? input : json(message)
+  if (source && Object.hasOwn(source, 'rating')) {
+    const event = validate(
+      message === marker ? feedback.extend(envelopeFields) : feedback,
+      source,
+      'telegram_metadata_invalid',
+    )
+    return { observed_at, response_key: event.response_key, rating: event.rating }
+  }
   const payload =
     message === marker
       ? validate(flatLog, input, 'telegram_metadata_invalid')
-      : validate(telegram, json(message), 'telegram_metadata_invalid')
+      : validate(telegram, source, 'telegram_metadata_invalid')
   const row = validate(observation, payload, 'telegram_metadata_invalid')
   return {
     ...row,
@@ -220,6 +249,7 @@ export function parseTelegram(line) {
     updated_at: observed_at,
     repeated: row.signal === 'repeat' || row.features.includes('repeated_question'),
     rating: null,
+    ...(payload.response_key ? { response_key: payload.response_key } : {}),
   }
 }
 
@@ -274,8 +304,28 @@ export function readSources({ from, until }, run = runRailway) {
     ),
   )
 
+  const deployments = validate(
+    z.array(z.object({ id: z.uuid(), createdAt: timestamp, status: z.string() })),
+    json(
+      run([
+        'deployment',
+        'list',
+        ...target,
+        '--service',
+        telegramService,
+        '--limit',
+        '100',
+        '--json',
+      ]),
+    ),
+    'telegram_metadata_invalid',
+  )
+  const active = deployments
+    .filter((d) => ['SUCCESS', 'REMOVED', 'CRASHED', 'REMOVING'].includes(d.status))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+  if (!active.length) throw new Error('logs_unavailable')
   let requests = 0
-  function readLogs(start, end) {
+  function readLogs(start, end, deployment) {
     requests += 1
     if (requests > 64) throw new Error('telegram_limit')
     const page = lines(
@@ -294,6 +344,7 @@ export function readSources({ from, until }, run = runRailway) {
         new Date(end).toISOString(),
         '--lines',
         String(logLimit),
+        deployment,
       ]),
     )
     if (page.length > logLimit) throw new Error('telegram_limit')
@@ -307,13 +358,35 @@ export function readSources({ from, until }, run = runRailway) {
     if (page.length < logLimit) return observations
     const middle = Math.floor((start + end) / 2)
     if (middle <= start) throw new Error('telegram_limit')
-    return [...readLogs(start, middle), ...readLogs(middle, end)]
+    return [...readLogs(start, middle, deployment), ...readLogs(middle, end, deployment)]
   }
 
   const logs = []
-  for (let start = from; start < until; start += DAY) {
-    logs.push(...readLogs(start, Math.min(start + DAY, until)))
-    if (logs.length > websiteLimit) throw new Error('telegram_limit')
+  for (const deployment of active) {
+    for (
+      let start = Math.max(from, Date.parse(deployment.createdAt));
+      start < until;
+      start += DAY
+    ) {
+      logs.push(...readLogs(start, Math.min(start + DAY, until), deployment.id))
+      if (logs.length > websiteLimit) throw new Error('telegram_limit')
+    }
+    if (Date.parse(deployment.createdAt) < from - DAY) break
   }
-  return [...web, ...logs]
+  const ratings = new Map()
+  for (const event of logs) {
+    if (
+      event.rating &&
+      (!ratings.has(event.response_key) ||
+        Date.parse(event.observed_at) >= Date.parse(ratings.get(event.response_key).observed_at))
+    )
+      ratings.set(event.response_key, event)
+  }
+  const turns = logs
+    .filter((row) => !row.rating)
+    .map(({ response_key, ...row }) => {
+      const vote = ratings.get(response_key)
+      return vote ? { ...row, rating: vote.rating, updated_at: vote.observed_at } : row
+    })
+  return [...web, ...turns]
 }

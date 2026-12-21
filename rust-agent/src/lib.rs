@@ -6,6 +6,7 @@ use tokio::time::Instant;
 use unicode_normalization::UnicodeNormalization;
 
 mod attendance;
+mod contact_refs;
 mod copy;
 mod html;
 mod intent;
@@ -13,7 +14,6 @@ mod model;
 mod observation;
 mod openai;
 mod schema;
-mod shortcuts;
 mod tools;
 
 #[cfg(test)]
@@ -1022,13 +1022,47 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
     }
 }
 
-/// Detects private input that must be excluded from assistant processing and chat storage.
+/// Accept only the application's own student page. Never fetch the URL or
+/// forward unrelated query parameters (including search terms) to inference.
+pub fn student_reference(question: &str) -> Option<String> {
+    if question.encode_utf16().count() > MAX_QUESTION {
+        return None;
+    }
+    let mut result = Vec::new();
+    let mut found = false;
+    for word in question.split_whitespace() {
+        if word.starts_with("https://") {
+            let url = url::Url::parse(word).ok()?;
+            if found
+                || url.origin().ascii_serialization() != "https://youth.masjid-albouti.net"
+                || url.path() != "/"
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.fragment().is_some()
+            {
+                return None;
+            }
+            let mut ids = url.query_pairs().filter(|(k, _)| k == "student");
+            let id = ids.next()?.1;
+            if !schema::uuid(&id) || ids.next().is_some() {
+                return None;
+            }
+            result.push(id.to_string());
+            found = true;
+        } else {
+            result.push(word.to_owned())
+        }
+    }
+    found.then(|| result.join(" "))
+}
+
+/// Keep sign-in credentials out of inference and chat history.
 pub fn has_private_input(question: &str) -> bool {
     if matches(
         r"(?i)(password|passcode|token|secret|كلمة (?:السر|المرور)|رمز التحقق)\s*(?:[:=]|\bis\b|ه[وي]\s)\s*\S+",
         question,
     ) || matches(
-        r"(?i)[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?://|\bwww\.|\bt\.me/|\btg://",
+        r"(?i)https?://\S*(?:/invite|/reset|/auth/|[?&#](?:token|code|secret|key)=)",
         question,
     ) || matches(
         r"(?i)\b(?:sk[-_][a-z0-9_-]{12,}|(?:ghp|gho|ghs|github_pat)_[a-z0-9_]{12,}|AKIA[A-Z0-9]{16}|eyJ[a-z0-9_-]{6,}\.[a-z0-9_-]{6,}\.[a-z0-9_-]{6,})\b|\bbearer\s+\S+|(?:api[ _-]?key|access[ _-]?key)\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----",
@@ -1036,12 +1070,10 @@ pub fn has_private_input(question: &str) -> bool {
     ) {
         return true;
     }
-    let text = normalize_digits(question);
-    let mut masked = text.clone().into_bytes();
-    for (start, end) in date_spans(&text) {
-        masked[start..end].fill(b' ');
-    }
-    String::from_utf8(masked).is_ok_and(|text| matches(r"(?:\p{Nd}[\s()+-]*){8,}", &text))
+    matches(
+        r"(?i)^\s*\p{Nd}{8}\s*$|\b(?:code|otp|الرمز|رمز)\s*[:=]?\s*\p{Nd}{4,8}\b",
+        question,
+    )
 }
 
 fn date_spans(text: &str) -> Vec<(usize, usize)> {

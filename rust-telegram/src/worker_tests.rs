@@ -562,14 +562,7 @@ async fn teacher_memorization_checks_attendance_and_retries_the_reviewed_range()
     assert_eq!(button_labels(&mock.last(sent)).next(), Some("Lina Saved"));
     send("/menu").await?;
     send("Lina").await?;
-    let direct = mock.last(sent);
-    assert!(
-        direct["text"]
-            .as_str()
-            .unwrap()
-            .starts_with("Synthetic Course")
-    );
-    assert_eq!(button_labels(&direct).next(), Some("Lina Saved"));
+    assert!(mock.last(sent)["text"].as_str().unwrap().contains("/menu"));
     assert_eq!(mock.count("sync_attendance"), 0);
 
     send("/menu").await?;
@@ -985,29 +978,22 @@ async fn poller_enforces_phone_ownership_and_attendance_replay() -> Result<()> {
             .unwrap()
             .contains("Attendance cleared")
     );
+    // Clearing a mark leaves the explicit attendance prompt active.
     mock.update(message(14, 9, "Synthetic Student"));
     poll(&worker, &mut poller).await?;
-    assert!(
-        mock.last("SendMessage")["text"]
-            .as_str()
-            .unwrap()
-            .contains("Synthetic Course")
-    );
-    let next_id = mock.count("SendMessage") as i32;
     let cancel = handle(mock.last("SendMessage"), "Cancel");
-    mock.update(press(15, 9, next_id, &cancel));
+    mock.update(press(15, 9, mock.count("SendMessage") as i32, &cancel));
     poll(&worker, &mut poller).await?;
-    *mock.student_name.lock().unwrap() = Some("سامي تجريبي".into());
-    mock.update(message(16, 9, "سام"));
-    poll(&worker, &mut poller).await?;
-    let direct_id = mock.count("SendMessage") as i32;
-    let picker = mock.last("SendMessage");
-    assert!(picker["text"].as_str().unwrap().contains("Choose a course"));
-    assert_eq!(mock.count("sync_attendance"), 3);
-    let course = handle(picker, "Synthetic Course");
-    mock.update(press(17, 9, direct_id, &course));
-    poll(&worker, &mut poller).await?;
-    let _ = handle(mock.last("EditMessageText"), "سامي تجريبي");
+    for (id, text) in [(16, "Synthetic Student"), (17, "سام")] {
+        mock.update(message(id, 9, text));
+        poll(&worker, &mut poller).await?;
+        assert!(
+            mock.last("SendMessage")["text"]
+                .as_str()
+                .unwrap()
+                .contains("/menu")
+        );
+    }
     assert_eq!(mock.count("sync_attendance"), 3);
     assert_eq!(worker.auth.store.get("offset")?, Some(json!(18)));
     mock.fail_poll.store(true, Ordering::Relaxed);
@@ -1275,15 +1261,98 @@ async fn disabled_assistant_uses_menu_help_and_rejects_private_input() -> Result
             .unwrap()
             .contains("Open /menu")
     );
-    mock.update(message(2, 1, "Will q@synthetic.example help me sign in?"));
+    mock.update(message(2, 1, "password: synthetic-passcode"));
     poll(&worker, &mut poller).await?;
     assert!(
         mock.last("SendMessage")["text"]
             .as_str()
             .unwrap()
-            .contains("Leave out personal information")
+            .contains("Leave out passwords")
     );
     assert_eq!(mock.count("transcript"), 0);
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn signed_out_chat_stays_in_the_telegram_router() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    let server = Router::new().route("/bottest/{method}", post(telegram));
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
+    let mut worker = test_worker(&url, &url)?;
+    worker.agent = Some(Arc::new(Agent::without_model()));
+    let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
+    for (id, text) in [(1, "/help"), (2, "Who was absent?")] {
+        mock.update(message(id, 9, text));
+        poll(&worker, &mut poller).await?;
+        assert!(
+            mock.last("SendMessage")["text"]
+                .as_str()
+                .unwrap()
+                .contains("/linkaccount")
+        );
+        assert!(worker.auth.store.get("assistant-epoch:9")?.is_none());
+    }
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn feedback_binds_to_original_answer() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    let server = Router::new().route("/bottest/{method}", post(telegram));
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
+    let worker = test_worker(&url, &url)?;
+    let mut screen = Screen {
+        text: "Demo".into(),
+        rows: vec![],
+        prompt: None,
+        document: None,
+    };
+    add_feedback(&mut screen, "synthetic");
+    let chat = PrivateChat {
+        id: teloxide_core::types::ChatId(9),
+        user: 9,
+    };
+    worker.deliver_bound(chat, screen, None, true).await?;
+    let down = handle(mock.last("SendMessage"), "👎");
+    let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
+    mock.update(press(1, 9, 2, &down));
+    poll(&worker, &mut poller).await?;
+    assert!(
+        !mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Feedback saved")
+    );
+    mock.update(press(2, 9, 1, &down));
+    poll(&worker, &mut poller).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Feedback saved")
+    );
+    let mut vote = message(3, 9, "💩");
+    vote["message"]["reply_to_message"] =
+        json!({"message_id":1,"date":1,"chat":private(9),"text":"Demo"});
+    mock.update(vote);
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("SendMessage"), 4);
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Feedback saved")
+    );
+    mock.update(message(4, 9, "👍"));
+    poll(&worker, &mut poller).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("rating buttons")
+    );
     task.abort();
     Ok(())
 }
@@ -1337,7 +1406,8 @@ async fn worker_binds_detached_agent_approval_to_message_and_mutates_once() -> R
     assert_eq!(mock.count("sync_attendance"), 1);
     mock.update(message(5, 9, "Synthetic Student"));
     poll(&worker, &mut poller).await?;
-    let _ = handle(mock.last("SendMessage"), "Synthetic Course");
+    wait_for_calls(&mock, "SendMessage", 5).await?;
+    let _ = handle(mock.last("SendMessage"), "👎");
     assert_eq!(mock.count("sync_attendance"), 1);
     task.abort();
     Ok(())
