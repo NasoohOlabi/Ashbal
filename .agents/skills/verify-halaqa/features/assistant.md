@@ -1,5 +1,7 @@
 # Ashbal assistant
 
+Check mixed English and Arabic bullet markers inside each answer. Verify only administrators can approve merging an inactive duplicate into an active student, and that stale approvals fail.
+
 Use synthetic accounts and records. Keep traces off for real authentication. The model tests use fixture responses. Leave provider credentials out of the test environment.
 
 - Run the shared Rust suite for both assistant entry points. In English and Arabic, simulate a planner requesting a course already named in the question. Verify a fresh authorized lookup answers on that turn. With multiple matches, restore the saved context and compare a typed choice with the corresponding Telegram callback. Check for identical results and tool calls, denial after grant withdrawal, and no raw names or dates on the provider wire. Confirm the quality CLI accepts both deployed prompt versions.

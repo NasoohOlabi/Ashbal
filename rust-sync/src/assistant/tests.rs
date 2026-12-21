@@ -267,7 +267,10 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     assert!(tools.iter().any(|tool| tool.name == "sync_attendance"));
     assert!(!tools.iter().any(|tool| matches!(
         tool.name.as_str(),
-        "reset_account_password" | "update_profile" | "save_grades" | "get_course_workflow"
+        "reset_account_password"
+            | "update_invitation_profile"
+            | "save_grades"
+            | "get_course_workflow"
     )));
     assert!(
         backend
@@ -860,6 +863,50 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
             .await
             .is_err()
     );
+    assert!(admin_tools.iter().any(|tool| tool.name == "merge_students"));
+    assert!(!tools.iter().any(|tool| tool.name == "merge_students"));
+    let ids = db
+        .query_one(
+            "SELECT gen_random_uuid()::text, gen_random_uuid()::text",
+            &[],
+        )
+        .await
+        .unwrap();
+    let keep: &str = ids.get(0);
+    let duplicate: &str = ids.get(1);
+    db.execute("INSERT INTO students(id,name,active,teacher_id,location) VALUES ($1::text::uuid,'Synthetic twin',true,$3::text::uuid,NULL),($2::text::uuid,'Synthetic twin',false,$3::text::uuid,'North')", &[&keep,&duplicate,&teacher]).await.unwrap();
+    let args = json!({"input":{"keepId":keep,"duplicateId":duplicate,"name":"Synthetic twin"}});
+    let merge = |confirm| super::backend::Browser::new(&pool, ORIGIN, &admin, confirm);
+    assert!(
+        merge(false)
+            .call("merge_students", args.clone())
+            .await
+            .is_err()
+    );
+    assert!(
+        merge(true)
+            .call(
+                "merge_students",
+                json!({"input":{"keepId":duplicate,"duplicateId":keep,"name":"Synthetic twin"}})
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        merge(true)
+            .call("merge_students", args.clone())
+            .await
+            .unwrap()["merged"],
+        true
+    );
+    assert!(merge(true).call("merge_students", args).await.is_err());
+    assert!(db.query_one("SELECT k.location='North' AND k.active AND d.deleted_at IS NOT NULL FROM students k,students d WHERE k.id=$1::text::uuid AND d.id=$2::text::uuid", &[&keep,&duplicate]).await.unwrap().get::<_,bool>(0));
+    db.execute(
+        "DELETE FROM students WHERE id IN ($1::text::uuid,$2::text::uuid)",
+        &[&keep, &duplicate],
+    )
+    .await
+    .unwrap();
     let report = admin_backend
         .call(
             "export_course_report",

@@ -25,7 +25,8 @@
 
 .assistant-answer-bullets {
   list-style: disc;
-  padding-inline-start: 1.5em;
+  /* Each item chooses its direction independently of the page. */
+  padding-inline: 1.5em;
 }
 
 .assistant-answer-bullets li + li {

@@ -50,6 +50,7 @@ const KEYWORDS: &[&str] = &[
     "format",
     "items",
     "maxItems",
+    "uniqueItems",
     "maxLength",
     "maximum",
     "minItems",
@@ -82,7 +83,7 @@ pub(super) fn supported(schema: &Value, depth: usize) -> bool {
                     !items.is_empty() && items.iter().all(|value| supported(value, depth + 1))
                 }),
                 "items" => supported(value, depth + 1),
-                "additionalProperties" => value.is_boolean(),
+                "additionalProperties" | "uniqueItems" => value.is_boolean(),
                 "format" => matches!(value.as_str(), Some("uuid" | "date" | "date-time")),
                 "type" => {
                     value.as_str().is_some_and(known_type)
@@ -199,6 +200,11 @@ pub(super) fn accepts(schema: &Value, value: &Value) -> bool {
         }
         Value::Array(items) => {
             fits(items.len() as f64, "minItems", "maxItems")
+                && (schema.get("uniqueItems") != Some(&Value::Bool(true))
+                    || items
+                        .iter()
+                        .enumerate()
+                        .all(|(i, item)| !items[..i].contains(item)))
                 && schema
                     .get("items")
                     .is_none_or(|schema| items.iter().all(|item| accepts(schema, item)))

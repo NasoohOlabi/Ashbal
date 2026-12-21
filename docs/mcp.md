@@ -47,6 +47,12 @@ Use the browser for device account switching, password entry, appearance, instal
 
 For a dated lookup, pass the optional ISO date `attendanceDate` to `list_courses`. The `recordedOnDate` flag includes accessible closed courses and uses the same session rules as the notebook. In `get_course_attendance_view`, `status` and `savedStatus` reflect the saved mark. The separate `effectiveStatus` includes implied absences. Use `sessionCounts` for marked and unmarked totals. An implied absence still needs a saved mark to count as marked.
 
+## Duplicate students
+
+An administrator with read and write access can call `merge_students` with `input` containing `keepId`, `duplicateId` and the exact shared `name`. Verify identity first. The active student keeps their assignments and contact details. Missing birth year, father name and location are filled from the inactive duplicate. Flags other than `card-printed` are copied. The duplicate moves to student trash. Restoring it does not undo copied fields or flags.
+
+A duplicate with events, any enrollment, a used account, station activity or fingerprints requires manual review. Conflicting birth years or father names also block the merge.
+
 ## Student flags
 
 Administrators can attach named labels to any roster student, including inactive students. A flag is a case-sensitive label of 1–100 characters. The server trims surrounding whitespace and rejects control characters in the label. Flags stay in place until an administrator removes them.

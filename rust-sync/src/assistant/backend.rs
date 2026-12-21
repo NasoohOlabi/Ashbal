@@ -49,7 +49,7 @@ impl<'a> Browser<'a> {
         if let Some(&status) = self.unavailable.get() {
             return Err(status);
         }
-        let error = match mcp_operations::open(self.pool, self.identity, false).await {
+        let error = match mcp_operations::open(self.pool, self.identity, true).await {
             Ok(Some(session)) => return Ok(session),
             Ok(None) => StatusCode::UNAUTHORIZED,
             Err(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -65,7 +65,11 @@ impl<'a> Browser<'a> {
 
 fn allowed(role: Role, name: &str) -> bool {
     Tool::method(name).is_some()
-        && (role != Role::Student || matches!(name, "get_account" | "get_my_attendance"))
+        && (role != Role::Student
+            || matches!(
+                name,
+                "get_account" | "get_my_attendance" | "get_profile" | "update_profile"
+            ))
 }
 
 fn permitted_student_patch(args: &Value) -> bool {
@@ -144,7 +148,12 @@ impl Backend for Browser<'_> {
         }
         let operation = mcp_tools::operation(&session.access, name, &args, session.year)
             .map_err(|_| "Invalid assistant tool arguments")?;
-        if operation.method != expected
+        // Filtered MCP queries carry a POST body but cannot mutate records.
+        let transport = match name {
+            "list_student_flags" | "list_qr_card_status" => "POST",
+            _ => expected,
+        };
+        if operation.method != transport
             || (expected == "POST"
                 && (!self.confirming || self.write_attempted.swap(true, Ordering::Relaxed)))
         {
@@ -238,12 +247,7 @@ mod tests {
                 assert!(!permitted_student_patch(&args));
             }
         }
-        for name in [
-            "update_student",
-            "save_student",
-            "create_student_in_course",
-            "update_profile",
-        ] {
+        for name in ["update_student", "update_invitation_profile"] {
             assert!(!allowed(Role::Administrator, name));
         }
     }

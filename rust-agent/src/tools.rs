@@ -14,6 +14,19 @@ pub(super) type Labels = BTreeMap<String, String>;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Name {
+    GetNotebook,
+    GetAttendanceSummary,
+    GetTeacherMemorization,
+    GetAdminBoard,
+    ListStudentFlags,
+    ListQrCardStatus,
+    SaveStudent,
+    CreateStudentInCourse,
+    MergeStudents,
+    UpdateProfile,
+    RecordTeacherMemorization,
+    SetStudentFlag,
+    ClearStudentFlag,
     GetAccount,
     GetProfile,
     GetMyAttendance,
@@ -39,6 +52,19 @@ pub(super) enum Name {
 impl Name {
     pub(super) fn wire(self) -> &'static str {
         match self {
+            Self::GetNotebook => "get_notebook",
+            Self::GetAttendanceSummary => "get_attendance_summary",
+            Self::GetTeacherMemorization => "get_teacher_memorization",
+            Self::GetAdminBoard => "get_admin_board",
+            Self::ListStudentFlags => "list_student_flags",
+            Self::ListQrCardStatus => "list_qr_card_status",
+            Self::SaveStudent => "save_student",
+            Self::CreateStudentInCourse => "create_student_in_course",
+            Self::MergeStudents => "merge_students",
+            Self::UpdateProfile => "update_profile",
+            Self::RecordTeacherMemorization => "record_teacher_memorization",
+            Self::SetStudentFlag => "set_student_flag",
+            Self::ClearStudentFlag => "clear_student_flag",
             Self::GetAccount => "get_account",
             Self::GetProfile => "get_profile",
             Self::GetMyAttendance => "get_my_attendance",
@@ -64,7 +90,13 @@ impl Name {
 
     pub(super) fn write(self) -> bool {
         match self {
-            Self::GetAccount
+            Self::GetNotebook
+            | Self::GetAttendanceSummary
+            | Self::GetTeacherMemorization
+            | Self::GetAdminBoard
+            | Self::ListStudentFlags
+            | Self::ListQrCardStatus
+            | Self::GetAccount
             | Self::GetProfile
             | Self::GetMyAttendance
             | Self::ListCourses
@@ -74,7 +106,14 @@ impl Name {
             | Self::GetCourseWorkflow
             | Self::GetNotebookHistory
             | Self::ExportCourseReport => false,
-            Self::SyncAttendance
+            Self::SaveStudent
+            | Self::CreateStudentInCourse
+            | Self::MergeStudents
+            | Self::UpdateProfile
+            | Self::RecordTeacherMemorization
+            | Self::SetStudentFlag
+            | Self::ClearStudentFlag
+            | Self::SyncAttendance
             | Self::SyncStudent
             | Self::AppendEvents
             | Self::SaveCourse
@@ -99,6 +138,20 @@ impl Name {
             Self::SaveGrades => lang.text("Save grades", "حفظ الدرجات"),
             Self::SaveGradeDecision => lang.text("Save result decision", "حفظ قرار النتيجة"),
             Self::SetHandbookReceived => lang.text("Save handbook receipt", "حفظ استلام الدليل"),
+            Self::SaveStudent => lang.text("Save student", "حفظ الطالب"),
+            Self::CreateStudentInCourse => {
+                lang.text("Create and enroll student", "إضافة طالب وتسجيله")
+            }
+            Self::MergeStudents => lang.text(
+                "Merge into active student and trash inactive duplicate",
+                "دمج في سجل الطالب النشط ونقل السجل غير النشط إلى سلة المحذوفات",
+            ),
+            Self::UpdateProfile => lang.text("Update profile", "تعديل الملف الشخصي"),
+            Self::RecordTeacherMemorization => lang.text("Record memorization", "تسجيل الحفظ"),
+            Self::SetStudentFlag => lang.text("Change student flag", "تعديل علامة الطالب"),
+            Self::ClearStudentFlag => {
+                lang.text("Clear flag for all students", "إزالة العلامة عن جميع الطلاب")
+            }
             _ => "",
         }
     }
@@ -106,6 +159,8 @@ impl Name {
 
 fn field(key: &str, lang: Language) -> &str {
     match key {
+        "keepId" => lang.text("Keep active", "إبقاء النشط"),
+        "duplicateId" => lang.text("Archive inactive", "أرشفة غير النشط"),
         "studentId" => lang.text("Student", "الطالب"),
         "courseId" => lang.text("Course", "الدورة"),
         "enrollmentId" => lang.text("Enrollment", "التسجيل"),
@@ -157,6 +212,18 @@ fn field(key: &str, lang: Language) -> &str {
 }
 
 const MODEL_FIELDS: &[&str] = &[
+    "flags",
+    "flag",
+    "hasMore",
+    "events",
+    "accounts",
+    "enrollments",
+    "recordedEnrollmentIds",
+    "cardPrinted",
+    "hasQrToken",
+    "inactiveTwinHasCard",
+    "presentDays",
+    "displayName",
     "id",
     "studentId",
     "courseId",
@@ -295,6 +362,7 @@ impl Allowed {
             return Err("protected agent fields".into());
         }
         let allowed = match self.name {
+            Name::UpdateProfile => args["input"].get("image").is_none(),
             Name::SyncAttendance => args["records"].as_array().is_some_and(|items| {
                 items.iter().all(|record| {
                     record.get("editTime").is_none()
@@ -322,6 +390,29 @@ impl Allowed {
     pub(super) fn model_parameters(&self) -> Value {
         let mut parameters = self.schema.clone();
         match self.name {
+            Name::UpdateProfile => {
+                if let Some(fields) = parameters
+                    .pointer_mut("/properties/input/properties")
+                    .and_then(Value::as_object_mut)
+                {
+                    fields.remove("image");
+                }
+                if let Some(fields) = parameters["properties"].as_object_mut() {
+                    fields.remove("edit");
+                }
+            }
+            Name::RecordTeacherMemorization => {
+                if let Some(fields) = parameters
+                    .get_mut("properties")
+                    .and_then(Value::as_object_mut)
+                {
+                    fields.remove("id");
+                }
+                if let Some(required) = parameters.get_mut("required").and_then(Value::as_array_mut)
+                {
+                    required.retain(|key| key != "id");
+                }
+            }
             Name::AppendEvents => {
                 if let Some(kinds) = parameters
                     .pointer_mut("/properties/events/items/properties/payload/oneOf")
@@ -474,6 +565,7 @@ pub(super) fn prepare(name: Name, mut args: Value) -> Result<Value> {
         Ok(())
     }
     match name {
+        Name::RecordTeacherMemorization => args["id"] = json!(uuid()?),
         Name::AppendEvents => {
             for event in args["events"]
                 .as_array_mut()
@@ -534,6 +626,28 @@ pub(super) fn prepare_proposal(
         question,
     );
     match name {
+        Name::CreateStudentInCourse | Name::SaveStudent if create => {
+            let input = args.get_mut("input").ok_or("missing student")?;
+            let student = if name == Name::CreateStudentInCourse {
+                replace_id(&mut input["enrollment"], "id", "Enrollment".into(), labels)?;
+                &mut input["student"]
+            } else {
+                input
+            };
+            if name == Name::CreateStudentInCourse
+                || !student["studentId"]
+                    .as_str()
+                    .is_some_and(|id| labels.contains_key(id))
+            {
+                let label = student["name"]
+                    .as_str()
+                    .or_else(|| student["firstName"].as_str())
+                    .filter(|name| safe_label(name))
+                    .ok_or("missing student name")?
+                    .to_owned();
+                replace_id(student, "studentId", label, labels)?;
+            }
+        }
         Name::SaveCourse if create => {
             let input = args.get_mut("input").ok_or("missing agent record")?;
             if !input["id"]
@@ -612,7 +726,14 @@ pub(super) fn safe_result(raw: &Value) -> Option<Value> {
                     .map(|item| {
                         if item.is_object()
                             || item.is_array()
-                            || matches!(key, "marks" | "recentDates" | "columns" | "tags")
+                            || matches!(
+                                key,
+                                "recordedEnrollmentIds"
+                                    | "marks"
+                                    | "recentDates"
+                                    | "columns"
+                                    | "tags"
+                            )
                         {
                             visit(item, depth + 1, key)
                         } else {
@@ -900,7 +1021,14 @@ pub(super) fn preview(name: Name, args: &Value, lang: Language, labels: &Labels)
             Value::String(id)
                 if matches!(
                     key,
-                    "studentId" | "courseId" | "enrollmentId" | "teacherId" | "targetId"
+                    "keepId"
+                        | "duplicateId"
+                        | "studentIds"
+                        | "studentId"
+                        | "courseId"
+                        | "enrollmentId"
+                        | "teacherId"
+                        | "targetId"
                 ) || key == "id" && parent == "input" =>
             {
                 let label = labels.get(id).ok_or("unresolved agent target")?;

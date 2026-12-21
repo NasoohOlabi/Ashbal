@@ -1248,7 +1248,8 @@ fn live_schemas_validate_versions_and_fail_closed_on_unlisted_fields() -> Result
     let catalog = catalog();
     for (name, definition) in catalog.as_object().unwrap() {
         if serde_json::from_value::<Name>(json!(name)).is_ok() {
-            let read = definition["annotations"]["readOnlyHint"] == true;
+            let read = definition["annotations"]["readOnlyHint"] == true
+                || name == "get_teacher_memorization";
             assert_eq!(
                 Tool::method(name),
                 Some(if read { "GET" } else { "POST" }),
@@ -1289,14 +1290,34 @@ fn live_schemas_validate_versions_and_fail_closed_on_unlisted_fields() -> Result
 }
 
 #[test]
+fn merge_requires_resolved_targets_and_explicit_confirmation() -> Result<()> {
+    let tool =
+        Allowed::from_tool(serde_json::from_value(catalog()["merge_students"].clone())?).unwrap();
+    let args = json!({"input":{"keepId":STUDENT,"duplicateId":COURSE,"name":"Synthetic twin"}});
+    assert!(tool.name.write());
+    tool.validate(&args)?;
+    assert!(requests_write("can you merge them"));
+    assert!(requests_write("ادمج السجلين"));
+    let mut labels = Labels::new();
+    labels.insert(STUDENT.into(), "Synthetic twin".into());
+    assert!(tools::preview(tool.name, &args, Language::En, &labels).is_err());
+    labels.insert(COURSE.into(), "Synthetic twin".into());
+    for lang in [Language::En, Language::Ar] {
+        let preview = tools::preview(tool.name, &args, lang, &labels)?;
+        assert!(preview.contains(lang.text("Keep active", "إبقاء النشط")));
+        assert!(preview.contains(lang.text("Archive inactive", "أرشفة غير النشط")));
+    }
+    assert_eq!(
+        outcome(tool.name, &args, &json!({"merged":true})),
+        Some(true)
+    );
+    Ok(())
+}
+
+#[test]
 fn assistant_student_writes_cannot_change_sign_in_fields() -> Result<()> {
     let catalog = catalog();
-    for name in [
-        "update_profile",
-        "update_student",
-        "save_student",
-        "create_student_in_course",
-    ] {
+    for name in ["update_invitation_profile", "update_student"] {
         let tool = serde_json::from_value(catalog[name].clone())?;
         assert!(Allowed::from_tool(tool).is_none(), "{name} changes sign-in");
         assert_eq!(Tool::method(name), None);

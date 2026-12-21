@@ -546,6 +546,9 @@ async fn execute(
             )
             .await?
         }
+        ("POST", "/api/admin/students/merge") if flags_write => {
+            crate::student_trash::merge(&tx, input()?.clone()).await?
+        }
         ("POST", "/api/admin/students" | "/api/admin/students/enroll") if admin => {
             roster_admin::apply(&tx, &grant, path, input()?.clone(), false).await?
         }

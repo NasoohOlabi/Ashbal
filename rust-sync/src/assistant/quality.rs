@@ -190,9 +190,26 @@ pub(super) async fn observe(
     mut metadata: Observation,
     build: Option<&str>,
 ) -> Option<String> {
-    metadata
-        .tools
-        .retain(|name| ashbal_agent::Tool::method(name).is_some());
+    // Migration 054 limits telemetry to the original tool names.
+    metadata.tools.retain(|name| {
+        ashbal_agent::Tool::method(name).is_some()
+            && !matches!(
+                name.as_str(),
+                "save_student"
+                    | "create_student_in_course"
+                    | "merge_students"
+                    | "get_notebook"
+                    | "get_attendance_summary"
+                    | "get_teacher_memorization"
+                    | "get_admin_board"
+                    | "list_student_flags"
+                    | "list_qr_card_status"
+                    | "update_profile"
+                    | "record_teacher_memorization"
+                    | "set_student_flag"
+                    | "clear_student_flag"
+            )
+    });
     metadata.tools.truncate(16);
     let role = match session.access.role() {
         Role::Administrator => "administrator",

@@ -32,7 +32,7 @@ const MAX_HISTORY: usize = 12;
 const MAX_HISTORY_TEXT: usize = 1200;
 const MAX_LABELS: usize = 100;
 const MAX_QUESTION: usize = 1000;
-const WRITE_INTENT: &str = r"(?i)\b(mark|record|add|create|save|change|edit|update|remove|delete|enroll|correct|set)\b|سجّل|سجل|حط|أضف|اضف|أنشئ|انشئ|عدل|عدّل|صحح|غيّر|غير|احذف";
+const WRITE_INTENT: &str = r"(?i)\b(merge|clear|flag|mark|record|add|create|save|change|edit|update|remove|delete|enroll|correct|set)\b|ادمج|دمج|سجّل|سجل|حط|أضف|اضف|أنشئ|انشئ|عدل|عدّل|صحح|غيّر|غير|احذف";
 
 fn requests_write(question: &str) -> bool {
     // “Record” and “سجل” also occur as nouns in attendance lookups.
@@ -992,6 +992,21 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
             }
             None
         }
+        Name::SaveStudent | Name::CreateStudentInCourse => {
+            let input = &args["input"];
+            let id = input.get("student").unwrap_or(input)["studentId"].as_str()?;
+            result["students"]
+                .as_array()?
+                .iter()
+                .any(|row| row["id"] == id || row["studentId"] == id)
+                .then_some(true)
+        }
+        Name::MergeStudents => result["merged"].as_bool(),
+        Name::UpdateProfile => {
+            Some(result["name"].as_str()? == args["input"]["name"].as_str()?.trim())
+        }
+        Name::RecordTeacherMemorization => (result["kind"] == "saved").then_some(true),
+        Name::SetStudentFlag | Name::ClearStudentFlag => result["changed"].as_u64().map(|_| true),
         Name::SaveCourse
         | Name::SetCourseStatus
         | Name::SetCourseThresholds
