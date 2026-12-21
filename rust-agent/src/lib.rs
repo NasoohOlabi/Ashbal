@@ -870,8 +870,8 @@ impl Agent {
         let receipt = self.confirm_with_receipt(backend, draft, || Ok(())).await?;
         if merge && matches!(receipt, Confirmation::Conflict { .. }) {
             return Ok(lang.text(
-                "Merge blocked. Neither record changed. Check both names, active status and family details. An inactive duplicate with linked history cannot be archived by this tool.",
-                "تعذّر الدمج ولم يتغيّر أيّ من السجلّين. راجع الاسمين وحالة النشاط والبيانات العائلية. لا يمكن أرشفة سجلّ مكرّر غير نشط له بيانات مرتبطة بهذه الأداة.",
+                "Merge blocked. Neither record changed. Check both names, active status and family details. Check for conflicting course details, events, account use or station activity.",
+                "تعذّر الدمج ولم يتغيّر أيّ من السجلّين. راجع الاسمين وحالة النشاط والبيانات العائلية. تحقّق من تعارض بيانات الدورات ووجود أحداث أو استخدام للحساب أو نشاط للمحطة.",
             ).into());
         }
         Ok(receipt.text(lang).into())

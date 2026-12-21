@@ -51,7 +51,9 @@ For a dated lookup, pass the optional ISO date `attendanceDate` to `list_courses
 
 An administrator with read and write access can call `merge_students` with `input` containing `keepId`, `duplicateId` and the exact shared `name`. Verify identity first. The active student keeps their assignments and contact details. Missing birth year, father name and location are filled from the inactive duplicate. Flags other than `card-printed` are copied. The duplicate moves to student trash. Restoring it does not undo copied fields or flags.
 
-A duplicate with events, any enrollment, a used account, station activity or fingerprints requires manual review. Conflicting birth years or father names also block the merge.
+Unique enrollments move with their IDs. Shared courses keep the active student's enrollment ID and status. Missing values are filled from the duplicate and handbook receipt is retained. Conflicting nonempty values or an active duplicate enrollment against an inactive target enrollment block the entire merge. Restoring a trashed profile does not reverse enrollment transfers. Student search excludes trash.
+
+A duplicate with events, a used account, station activity or fingerprints requires manual review. Conflicting birth years or father names also block the merge.
 
 ## Student flags
 

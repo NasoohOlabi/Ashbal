@@ -112,7 +112,34 @@ pub(crate) async fn merge(tx: &Transaction<'_>, body: Value) -> Result<Value, Er
         tx.query_opt("SELECT id FROM students WHERE id=$1::text::uuid AND deleted_at IS NULL AND name=$2 FOR UPDATE", &[id,&name]).await?.ok_or(Error::Conflict)?;
     }
     let fingerprint = fingerprint_check(tx).await?;
-    // Keep historical IDs immutable. Only an unused duplicate can be consolidated.
+    // Lock both sets before comparing fields. The student locks prevent new links.
+    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = &[&keep_id, &duplicate_id];
+    tx.query(
+        "SELECT id FROM course_enrollments WHERE student_id IN ($1::text::uuid,$2::text::uuid)
+         ORDER BY id FOR UPDATE",
+        params,
+    )
+    .await?;
+    // Never redirect historical events. Check before moving their enrollment IDs.
+    if tx
+        .query_opt(
+            "SELECT 1 FROM events WHERE student_id=$1::text::uuid LIMIT 1",
+            &[&duplicate_id],
+        )
+        .await?
+        .is_some()
+    {
+        return Err(Error::Conflict);
+    }
+    tx.execute(include_str!("student_trash/combine.sql"), params)
+        .await?;
+    tx.execute(
+        "UPDATE course_enrollments d SET student_id=$1::text::uuid
+         WHERE d.student_id=$2::text::uuid AND NOT EXISTS (
+            SELECT FROM course_enrollments k WHERE k.student_id=$1::text::uuid AND k.course_id=d.course_id)",
+        params,
+    ).await?;
+    // Any unresolved overlap fails NO_HISTORY and rolls the entire transaction back.
     let changed = tx.execute(&format!("UPDATE students k SET
         location=coalesce(k.location,s.location), birth_year=coalesce(k.birth_year,s.birth_year),
         father_name=coalesce(k.father_name,s.father_name)

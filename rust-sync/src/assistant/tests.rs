@@ -895,6 +895,16 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     let keep: &str = ids.get(0);
     let duplicate: &str = ids.get(1);
     db.execute("INSERT INTO students(id,name,active,teacher_id,location) VALUES ($1::text::uuid,'Synthetic twin',true,$3::text::uuid,NULL),($2::text::uuid,'Synthetic twin',false,$3::text::uuid,'North')", &[&keep,&duplicate,&teacher]).await.unwrap();
+    let extra: String = db.query_one("INSERT INTO courses(id,name) VALUES(gen_random_uuid(),'Twin extra') RETURNING id::text", &[]).await.unwrap().get(0);
+    db.execute(
+        "INSERT INTO course_enrollments(id,course_id,student_id,active,theory,notes) VALUES
+        (gen_random_uuid(),$3::text::uuid,$1::text::uuid,true,90,''),
+        (gen_random_uuid(),$3::text::uuid,$2::text::uuid,false,80,'Transfer'),
+        (gen_random_uuid(),$4::text::uuid,$2::text::uuid,false,70,'Extra')",
+        &[&keep, &duplicate, course, &extra],
+    )
+    .await
+    .unwrap();
     let args = json!({"input":{"keepId":keep,"duplicateId":duplicate,"name":"Synthetic twin"}});
     let merge = |confirm| super::backend::Browser::new(&pool, ORIGIN, &admin, confirm);
     assert!(
@@ -918,13 +928,45 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
             .call("merge_students", args.clone())
             .await
             .unwrap()["merged"],
+        false
+    );
+    assert_eq!(db.execute("UPDATE course_enrollments SET theory=NULL WHERE student_id=$1::text::uuid AND course_id=$2::text::uuid", &[&duplicate,course]).await.unwrap(),1);
+    assert_eq!(
+        db.query_one(
+            "SELECT count(*) FROM course_enrollments WHERE student_id=$1::text::uuid",
+            &[&duplicate]
+        )
+        .await
+        .unwrap()
+        .get::<_, i64>(0),
+        2
+    );
+    assert_eq!(
+        merge(true)
+            .call("merge_students", args.clone())
+            .await
+            .unwrap()["merged"],
         true
     );
     assert_eq!(
         merge(true).call("merge_students", args).await.unwrap()["merged"],
         false
     );
+    let found = admin_backend
+        .call(
+            "find_students",
+            json!({"query":"Synthetic twin","status":"all"}),
+        )
+        .await
+        .unwrap();
+    let matches = found["students"].as_array().unwrap();
+    assert!(matches.iter().any(|row| row["studentId"] == keep));
+    assert!(!matches.iter().any(|row| row["studentId"] == duplicate));
     assert!(db.query_one("SELECT k.location='North' AND k.active AND d.deleted_at IS NOT NULL FROM students k,students d WHERE k.id=$1::text::uuid AND d.id=$2::text::uuid", &[&keep,&duplicate]).await.unwrap().get::<_,bool>(0));
+    assert_eq!(db.execute("DELETE FROM course_enrollments WHERE student_id=$1::text::uuid AND ((course_id=$2::text::uuid AND active AND theory=90 AND notes='Transfer') OR (course_id=$3::text::uuid AND NOT active AND theory=70 AND notes='Extra'))", &[&keep,course,&extra]).await.unwrap(),2);
+    db.execute("DELETE FROM courses WHERE id=$1::text::uuid", &[&extra])
+        .await
+        .unwrap();
     db.execute(
         "DELETE FROM students WHERE id IN ($1::text::uuid,$2::text::uuid)",
         &[&keep, &duplicate],

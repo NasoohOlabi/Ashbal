@@ -233,7 +233,7 @@ fn default_description(name: Name) -> &'static str {
             "Propose creating a new student and enrollment without contact fields."
         }
         MergeStudents => {
-            "Propose merging a same-name inactive duplicate without history into an active student. Check both records first."
+            "Propose merging a same-name inactive duplicate into an active student, moving unique enrollments and combining compatible ones. Events and conflicting data block the merge. Check both records first."
         }
         UpdateProfile => "Propose changing your own display name.",
         RecordTeacherMemorization => "Propose recording memorized pages for an assigned student.",
