@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-22 Asia/Damascus - Discover deployments during staff navigation
+
+Repeated section changes could leave an online workspace on the previous build while its socket stayed connected. Staff navigation now checks in the background at most once a minute. A ready update still waits for a safe switch.
+
+All 36 deployment browser checks passed over two runs, including stable connections in English and Arabic on desktop, portrait and 800×360 landscape. Four PWA unit tests and the offline coverage audit passed. These checks used synthetic deployments. Already open older clients need to load this fix once.
+
 ## 2026-12-21 Asia/Damascus - Integrate HTML reports into assistant chat
 
 Removed the white answer bubble and toolbar around HTML reports. Expand overlays the top end corner and feedback follows the report. The iframe matches the chat palette and the agent gets instructions for transparent, responsive fragments with space for Expand.

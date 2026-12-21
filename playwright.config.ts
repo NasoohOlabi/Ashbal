@@ -46,6 +46,7 @@ export default defineConfig({
         '**/assistant-model.spec.ts',
         '**/assistant.spec.ts',
         '**/pwa.spec.ts',
+        '**/deployment-sync.spec.ts',
         '**/neon.spec.ts',
         '**/startup-recovery.spec.ts',
         '**/home.spec.ts',

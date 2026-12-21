@@ -6,6 +6,54 @@ import { courseId } from './syntheticNotebook'
 const directory = process.env.ASHBAL_DEPLOYMENT_BUILD ?? 'dist'
 const activationTimeout = 40_000
 
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `section switches discover a deployment without reconnecting in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }) => {
+      test.setTimeout(60_000)
+      const fixture = await startDeploymentFixture(directory)
+      try {
+        await mockSiteMessages(page, language)
+        await page.goto(fixture.origin + '/?page=app')
+        const attendance = page.getByRole('button', {
+          name: language === 'ar' ? 'الحضور' : 'Attendance',
+          exact: true,
+        })
+        const dashboard = page.getByRole('button', {
+          name: language === 'ar' ? 'الرئيسية' : 'Dashboard',
+          exact: true,
+        })
+        await expect(attendance).toBeVisible()
+        await page.waitForFunction(
+          async () => (await navigator.serviceWorker.ready).active?.state === 'activated',
+        )
+        await expect.poll(() => fixture.connections).toBeGreaterThan(0)
+        const connections = fixture.connections
+        await page.evaluate(() => {
+          navigator.serviceWorker.addEventListener('message', (event) => {
+            if (event.data?.type === 'ashbal-pwa-update-ready')
+              document.documentElement.dataset.readyUpdate = 'yes'
+          })
+        })
+        fixture.deploy({ disconnect: false })
+        await attendance.click()
+        const html = page.locator('html')
+        await expect(html).toHaveAttribute('data-ready-update', 'yes', {
+          timeout: activationTimeout,
+        })
+        await expect(html).toHaveAttribute('data-deployment-asset-version', 'one')
+        expect(fixture.connections).toBe(connections)
+        await dashboard.click()
+        await expect(html).toHaveAttribute('data-deployment-asset-version', 'two')
+        await expect(dashboard).toHaveAttribute('aria-current', 'page')
+      } finally {
+        await fixture.close()
+      }
+    },
+  )
+}
+
 test(
   'warm workspace applies a ready deployment exactly once on a safe tab switch',
   { tag: '@offline' },

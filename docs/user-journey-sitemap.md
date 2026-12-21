@@ -86,6 +86,8 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 ## Messages and assistant
 
+[J41 deployment checks](journeys/messages-and-assistant.md) cover staff section switches with an uninterrupted connection in both languages and all three screen sizes.
+
 Assistant quality includes estimated spend, cache coverage and expandable daily usage.
 
 [Outcomes and verification](journeys/messages-and-assistant.md)

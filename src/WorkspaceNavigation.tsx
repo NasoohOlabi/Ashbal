@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef } from 'react'
 import { StaffLedgerContext } from './staffReplicaContext'
-import { hasReadyPwaUpdate } from './pwa'
+import { checkForPwaUpdateOnNavigation, hasReadyPwaUpdate } from './pwa'
 import { localGrant } from './offlineAccess'
 import { readPointsQueue } from './pointsQueue'
 import { ProfileMenu, type Profile } from './ProfileMenu'
@@ -73,6 +73,7 @@ export function WorkspaceNavigation({
   // Only top-level, restorable screens may cross a document boundary. The
   // destination URL is identical to normal navigation, with a single Back entry.
   function switchSection(destination: Record<string, string>, active: boolean) {
+    if (!active && !student && !offline && !disabled) checkForPwaUpdateOnNavigation()
     const safeSource =
       query.view === 'notebook' ||
       (query.view === 'points' && !query.pointsAction) ||

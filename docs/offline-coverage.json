@@ -329,6 +329,17 @@
     ]
   },
   {
+    "reason": "Discovery needs a reachable deployment. Offline switches must preserve the current notebook even when an update is ready.",
+    "tests": [
+      "deployment-sync.spec.ts :: a ready update waits through offline navigation and in-place attendance work"
+    ],
+    "benchmark": ["attendance-present"],
+    "cases": [
+      "deployment-sync.spec.ts :: section switches discover a deployment without reconnecting in en",
+      "deployment-sync.spec.ts :: section switches discover a deployment without reconnecting in ar"
+    ]
+  },
+  {
     "reason": "Socket checks require a connection. The notebook shell can open during an outage, and the deployment case checks that the next homepage navigation loads the updated assets.",
     "tests": [
       "pwa.spec.ts :: repository-scoped PWA installs its real manifest and opens the notebook offline",
