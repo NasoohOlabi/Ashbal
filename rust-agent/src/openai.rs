@@ -251,7 +251,8 @@ impl OpenAi {
         replay: &mut Replay,
         observation: &mut Recorder,
     ) -> Result<Value> {
-        let request = response_request(&self.configuration, messages, definitions, replay)?;
+        let request = response_request(&self.configuration, messages, definitions, replay)
+            .inspect_err(|_| crate::diagnostic("openai_request_conversion"))?;
         let tools = request["tools"]
             .as_array()
             .ok_or("missing converted tools")?;
@@ -263,6 +264,7 @@ impl OpenAi {
             .json(&request)
             .send()
             .await
+            .inspect_err(|error| log_transport("send", error))
             .map_err(|_| "OpenAI request failed")?;
         let (message, items) = response_message(response, tools, observation).await?;
         if !items.is_empty() && selectable_model(self.name()).is_some() {
@@ -281,28 +283,85 @@ impl Configuration {
     }
 }
 
+// Never include arbitrary error strings, request contents or response bodies.
+fn provider_code(response: &Value) -> &'static str {
+    match response["error"]["code"].as_str() {
+        Some("context_length_exceeded") => "context_length_exceeded",
+        Some("rate_limit_exceeded") => "rate_limit_exceeded",
+        Some("insufficient_quota") => "insufficient_quota",
+        Some("invalid_api_key") => "invalid_api_key",
+        Some("model_not_found") => "model_not_found",
+        Some("server_error") => "server_error",
+        Some("invalid_request_error") => "invalid_request_error",
+        _ => "other",
+    }
+}
+
+#[test]
+fn provider_codes_are_allowlisted() {
+    assert_eq!(
+        provider_code(&json!({"error":{"code":"insufficient_quota"}})),
+        "insufficient_quota"
+    );
+    assert_eq!(
+        provider_code(&json!({"error":{"code":"private input"}})),
+        "other"
+    );
+}
+
+fn log_transport(stage: &'static str, error: &reqwest::Error) {
+    let reason = if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect"
+    } else if error.is_body() {
+        "body"
+    } else {
+        "transport"
+    };
+    eprintln!(
+        "{}",
+        json!({"message":"ashbal_openai_failure","stage":stage,"reason":reason})
+    );
+}
+
 async fn response_message(
     response: Response,
     tools: &[Value],
     observation: &mut Recorder,
 ) -> Result<(Value, Vec<Value>)> {
     if let Err(status) = check_provider_status(response.status()) {
+        let http_status = response.status().as_u16();
+        let mut code = "unreadable";
         if let Ok(Ok(response)) =
             tokio::time::timeout(Duration::from_secs(1), response_body(response)).await
         {
+            code = provider_code(&response);
             let usage = response
                 .get("usage")
                 .filter(|usage| usage.is_object())
                 .unwrap_or(&response["error"]["usage"]);
             observation.record_openai_usage(usage);
         }
+        eprintln!(
+            "{}",
+            json!({"message":"ashbal_openai_failure","stage":"http","status":http_status,"code":code})
+        );
         return Err(status);
     }
     let response = response_body(response).await?;
     let usage = &response["usage"];
     observation.record_usage(usage_tokens(usage));
     observation.record_openai_usage(usage);
-    assistant_message(&response, tools)
+    assistant_message(&response, tools).inspect_err(|_| {
+        let reason = match response["incomplete_details"]["reason"].as_str() {
+            Some("max_output_tokens") => "openai_max_output_tokens",
+            Some("content_filter") => "openai_content_filter",
+            _ if response["status"] != "completed" => "openai_incomplete",
+            _ => "openai_invalid_output",
+        };
+        crate::diagnostic(reason);
+    })
 }
 
 async fn response_body(mut response: Response) -> Result<Value> {
@@ -310,15 +369,19 @@ async fn response_body(mut response: Response) -> Result<Value> {
     while let Some(chunk) = response
         .chunk()
         .await
+        .inspect_err(|error| log_transport("read", error))
         .map_err(|_| "OpenAI response read failed")?
     {
         if chunk.len() > MAX_RESPONSE_BYTES - body.len() {
+            crate::diagnostic("openai_response_too_large");
             return Err("OpenAI response too large".into());
         }
         body.extend_from_slice(&chunk);
     }
 
-    serde_json::from_slice(&body).map_err(|_| "invalid OpenAI response JSON".into())
+    serde_json::from_slice(&body)
+        .inspect_err(|_| crate::diagnostic("openai_invalid_json"))
+        .map_err(|_| "invalid OpenAI response JSON".into())
 }
 
 fn response_request(

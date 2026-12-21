@@ -20,3 +20,5 @@ Admins can review seven-day estimated USD cost and cached input share in assista
 ### Administrator duplicate merge
 
 Confirm a same-name inactive duplicate. Verify that unique enrollments move, compatible shared courses keep their existing IDs and search returns only the active profile. Conflicting grades must leave both profiles and all enrollments unchanged.
+
+For a single student profile follow-up in Arabic or English, check that the assistant uses the authorized details without exporting a course report. The Arabic regression test verifies that no further model request is needed. Explicit course exports remain available.

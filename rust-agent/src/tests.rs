@@ -1429,10 +1429,15 @@ impl Backend for StudentFixture {
     }
     async fn catalog(&self) -> Result<Vec<Tool>> {
         let cat = catalog();
-        Ok(["list_courses", "find_students", "get_student_details"]
-            .iter()
-            .map(|name| serde_json::from_value(cat[name].clone()).unwrap())
-            .collect())
+        Ok([
+            "list_courses",
+            "find_students",
+            "get_student_details",
+            "export_course_report",
+        ]
+        .iter()
+        .map(|name| serde_json::from_value(cat[name].clone()).unwrap())
+        .collect())
     }
     async fn call(&self, name: &str, args: Value) -> Result<Value> {
         match name {
@@ -1693,4 +1698,32 @@ async fn a_saved_question_cannot_resume_inference_after_read_access_is_lost() ->
 fn english_question_with_arabic_name() {
     assert!(Language::Ar.for_question("there are two طالب تجريبي students right?") == Language::En);
     assert!(Language::En.for_question("كم طالب اسمه Alex؟") == Language::Ar);
+}
+
+#[tokio::test]
+async fn arabic_profile_finishes_after_authorized_read() -> Result<()> {
+    let (agent, requests, server) = model_fixture(|step, request| {
+        assert_eq!(step, 0);
+        assert!(
+            !request["tools"]
+                .to_string()
+                .contains("export_course_report")
+        );
+        proposal("get_student_details", json!({"studentId":STUDENT}))
+    })
+    .await?;
+    let outcome = agent
+        .turn(
+            &StudentFixture,
+            TurnInput::Question("عطيني كل معلومات الطالب"),
+            Language::Ar,
+            &mut Context::default(),
+        )
+        .await?;
+    server.abort();
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert!(
+        matches!(outcome.reply, Reply::Answer(text) if text.contains("محمد شوقي") && text.contains("حاضر 3") && text.contains("غائب 1") && text.contains("بعذر 0"))
+    );
+    Ok(())
 }
