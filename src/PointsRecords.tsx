@@ -29,12 +29,21 @@ const schemas = {
 }
 type Kind = keyof typeof schemas
 type RecordRow = z.infer<(typeof schemas)[Kind]>
-type Scope = 'mine' | 'active'
-type RecordPage = { records: RecordRow[]; nextBefore: string | null }
+type Scope = 'mine' | 'active' | 'self'
+const summarySchema = z.object({ pages: z.number(), assessments: z.number(), manual: z.number() })
+type RecordPage = {
+  summary?: z.infer<typeof summarySchema>
+  records: RecordRow[]
+  nextBefore: string | null
+}
 
 function parsePage(kind: Kind, value: unknown) {
   return z
-    .object({ records: z.array(schemas[kind]), nextBefore: z.string().nullable() })
+    .object({
+      summary: summarySchema.optional(),
+      records: z.array(schemas[kind]),
+      nextBefore: z.string().nullable(),
+    })
     .parse(value)
 }
 
@@ -127,6 +136,7 @@ export function PointsRecords({
 
   function appendPage(result: RecordPage) {
     setPage((current) => ({
+      summary: current?.summary,
       records: [...(current?.records ?? []), ...result.records],
       nextBefore: result.nextBefore,
     }))
@@ -171,6 +181,19 @@ export function PointsRecords({
   )
   return (
     <div className="panel points-records">
+      {scope === 'self' && page?.summary && (
+        <div className="mb-3">
+          <strong>
+            {tr('Total points', 'مجموع النقاط')} ·{' '}
+            {page.summary.pages * 10 + page.summary.assessments * 300 + page.summary.manual}
+          </strong>
+          <p>
+            {tr('Pages', 'الصفحات')} {page.summary.pages} × 10 · {tr('Assessments', 'السبر')}{' '}
+            {page.summary.assessments} × 300 · {tr('Manual points', 'نقاط يدوية')}{' '}
+            {page.summary.manual}
+          </p>
+        </div>
+      )}
       {!offline && loading && !page && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
       {connectionRequired && (
         <p role="status">

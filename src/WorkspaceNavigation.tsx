@@ -138,13 +138,14 @@ export function WorkspaceNavigation({
   const inAttendance =
     query.view === 'qr-scanner' ||
     (query.view === 'notebook' && (query.tab === 'attendance' || query.tab === 'summary'))
-  const generalCourse = student
-    ? { id: 'all', name: ar ? 'جميع الدورات' : 'All courses' }
-    : points
-      ? { id: 'all', name: ar ? 'كل النقاط' : 'All points' }
-      : roster
-        ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
-        : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
+  const generalCourse =
+    student && !points
+      ? { id: 'all', name: ar ? 'جميع الدورات' : 'All courses' }
+      : points
+        ? { id: 'all', name: ar ? 'كل النقاط' : 'All points' }
+        : roster
+          ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
+          : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
   const selectedCourse = courses?.find((course) => course.id === currentCourse)
   const notebookCourse =
     query.view === 'notebook' ||
@@ -336,14 +337,30 @@ export function WorkspaceNavigation({
         {student ? (
           <>
             <button
-              className={query.view !== 'profile' && !messages ? 'active' : ''}
-              aria-current={query.view !== 'profile' && !messages ? 'page' : undefined}
+              className={query.view !== 'profile' && !messages && !points ? 'active' : ''}
+              aria-current={query.view !== 'profile' && !messages && !points ? 'page' : undefined}
               onClick={() =>
                 navigateWorkspaceTab(notebookDestination('dashboard', notebookCourse, { q: '' }))
               }
             >
               <AshbalIcon name="attendance" />
               <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
+            </button>
+            <button
+              className={points ? 'active' : ''}
+              aria-current={points ? 'page' : undefined}
+              onClick={() =>
+                navigateWorkspaceTab({
+                  view: 'points',
+                  course: pointsEnabled ? currentCourse || 'all' : 'all',
+                  pointsView: '',
+                  pointsAction: '',
+                  student: '',
+                })
+              }
+            >
+              <Star size={20} aria-hidden="true" />
+              <span>{ar ? 'نقاطي' : 'My points'}</span>
             </button>
             {messagesLink}
             <button

@@ -1941,6 +1941,38 @@ parity(
           'INSERT INTO course_enrollments (id,course_id,student_id) VALUES ($1,$2,$3),($4,$5,$3)',
           [peerEnrollment, courseIds[0], peer, peerWithdrawnCourse, courseIds[2]],
         )
+        await insertPeerEvent({
+          kind: 'manual_points',
+          studentId: peer,
+          points: 99,
+          reason: 'Private',
+          date,
+        })
+        const ownPoint = uuid()
+        await pool.query(
+          "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Instructor',now(),$4)",
+          [
+            ownPoint,
+            teacherId,
+            studentId,
+            { kind: 'manual_points', studentId, points: 7, reason: 'Practice', date },
+          ],
+        )
+        const myPoints = rust.origin + '/api/points/records?kind=manual'
+        try {
+          const response = await fetch(myPoints + '&scope=self', { headers: student })
+          expect(response.status).toBe(200)
+          expect(await response.json()).toMatchObject({
+            records: [{ studentId, points: 7, reason: 'Practice' }],
+            summary: { manual: 7 },
+          })
+          expect((await fetch(myPoints + '&scope=active', { headers: student })).status).toBe(403)
+          expect(
+            (await fetch(myPoints + '&scope=self&student=' + peer, { headers: student })).status,
+          ).toBe(400)
+        } finally {
+          await pool.query('DELETE FROM events WHERE id=$1', [ownPoint])
+        }
         const firstPortal = await fetch(portalUrl, { headers: student })
         const firstTag = z.string().parse(firstPortal.headers.get('etag'))
         const { attendance: explicit, courses: portalCourses } = neonStudentAttendanceSchema.parse(

@@ -233,7 +233,16 @@ export const neonStudentAttendanceSchema = z.object({
     groupName: z.string().optional(),
   }),
   courses: z
-    .array(courseSchema.pick({ id: true, name: true, open: true, globalDefault: true }))
+    .array(
+      courseSchema
+        .pick({
+          id: true,
+          name: true,
+          open: true,
+          globalDefault: true,
+        })
+        .extend({ pointsEnabled: z.boolean().optional() }),
+    )
     .optional(),
   attendance: z.array(
     z.object({

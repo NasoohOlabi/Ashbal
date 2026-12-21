@@ -1,6 +1,7 @@
 import { attendanceToday, useCoursePreference, useQueryState } from './queryState'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable, useVisibleRows } from './useDataTable'
+import { StudentPoints } from './StudentPoints'
 import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import type { Profile } from './ProfileMenu'
@@ -37,7 +38,8 @@ export function StudentAttendance({
     courses,
     query,
   )
-  const courseId = query.course || preference.entryCourse
+  const points = query.view === 'points'
+  const courseId = points ? preference.pointsCourse : query.course || preference.entryCourse
   const course = courses.find((entry) => entry.id === courseId)
   const attendance = (data?.attendance ?? [])
     .filter((item) => !data?.courses || !courseId || item.courseId === courseId)
@@ -63,6 +65,7 @@ export function StudentAttendance({
       <WorkspaceNavigation
         administrator={false}
         student
+        pointsEnabled={course?.pointsEnabled}
         courses={
           courses.length
             ? courses.map((entry) => ({ id: entry.id, name: entry.name, closed: !entry.open }))
@@ -77,98 +80,109 @@ export function StudentAttendance({
         leave={signOut}
       />
       <main id="main-content" className="workspace-main" tabIndex={-1}>
-        <WorkspacePageHeader
-          title={ar ? 'حضوري' : 'My attendance'}
-          actions={
-            <TableToolbar
-              model={attendance.length ? attendanceTable : undefined}
+        {points ? (
+          <StudentPoints
+            userId={userId}
+            course={courseId}
+            offline={!!cached}
+            disabled={course?.pointsEnabled === false}
+          />
+        ) : (
+          <>
+            <WorkspacePageHeader
+              title={ar ? 'حضوري' : 'My attendance'}
               actions={
-                <button
-                  className="icon-button"
-                  aria-label={t('Refresh')}
-                  title={t('Refresh')}
-                  onClick={() => {
-                    cached?.reconnect()
-                    void refresh()
-                  }}
+                <TableToolbar
+                  model={attendance.length ? attendanceTable : undefined}
+                  actions={
+                    <button
+                      className="icon-button"
+                      aria-label={t('Refresh')}
+                      title={t('Refresh')}
+                      onClick={() => {
+                        cached?.reconnect()
+                        void refresh()
+                      }}
+                    >
+                      <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                    </button>
+                  }
                 >
-                  <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-                </button>
+                  {null}
+                </TableToolbar>
               }
-            >
-              {null}
-            </TableToolbar>
-          }
-        />
-        {data && (
-          <dl className="grid grid-cols-2 gap-2 break-words">
-            <div>
-              <dt>{ar ? 'الطالب' : 'Student'}</dt>
-              <dd dir="auto">{data.student.name}</dd>
-            </div>
-            <div>
-              <dt>{ar ? 'اسم المجموعة' : 'Group name'}</dt>
-              <dd dir="auto">{data.student.groupName || '—'}</dd>
-            </div>
-          </dl>
-        )}
-        {cached?.offline && <p role="status">{ar ? 'غير متصل' : 'Offline'}</p>}
-        {loading && !data && !cached?.offline && (
-          <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
-        )}
-        {(cached?.offline || error) && !data && (
-          <p role="status">
-            {ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}
-          </p>
-        )}
-        {error && data && !cached?.offline && (
-          <p role="status">
-            {ar
-              ? 'نعرض سجل الحضور المحفوظ على هذا الجهاز.'
-              : 'Showing attendance saved on this device.'}
-          </p>
-        )}
-        {data && (
-          <section className="panel">
-            {!attendance.some((item) => item.date === today) && (
-              <p>
+            />
+            {data && (
+              <dl className="grid grid-cols-2 gap-2 break-words">
+                <div>
+                  <dt>{ar ? 'الطالب' : 'Student'}</dt>
+                  <dd dir="auto">{data.student.name}</dd>
+                </div>
+                <div>
+                  <dt>{ar ? 'اسم المجموعة' : 'Group name'}</dt>
+                  <dd dir="auto">{data.student.groupName || '—'}</dd>
+                </div>
+              </dl>
+            )}
+            {cached?.offline && <p role="status">{ar ? 'غير متصل' : 'Offline'}</p>}
+            {loading && !data && !cached?.offline && (
+              <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
+            )}
+            {(cached?.offline || error) && !data && (
+              <p role="status">
+                {ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}
+              </p>
+            )}
+            {error && data && !cached?.offline && (
+              <p role="status">
                 {ar
-                  ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
-                  : 'No attendance recorded today.'}
+                  ? 'نعرض سجل الحضور المحفوظ على هذا الجهاز.'
+                  : 'Showing attendance saved on this device.'}
               </p>
             )}
-            {attendance.length ? (
-              <table
-                className="compact-record-table role-table"
-                aria-rowcount={attendanceTable.rows.length + 1}
-              >
-                <TableHeader model={attendanceTable} />
-                <tbody>
-                  {visibleRows.map((item) => (
-                    <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
-                      <td data-label={ar ? 'الدورة' : 'Course'}>
-                        {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
-                      </td>
-                      <td className="tabular-nums" data-label={t('Date')}>
-                        <bdi>{item.date}</bdi>
-                      </td>
-                      <td data-label={ar ? 'الحالة' : 'Status'}>{t(item.status)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p>
-                {course
-                  ? ar
-                    ? 'لا توجد سجلات حضور لهذه الدورة بعد.'
-                    : 'No attendance records for this course yet.'
-                  : ar
-                    ? 'لا توجد سجلات حضور بعد.'
-                    : 'No attendance records yet.'}
-              </p>
+            {data && (
+              <section className="panel">
+                {!attendance.some((item) => item.date === today) && (
+                  <p>
+                    {ar
+                      ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
+                      : 'No attendance recorded today.'}
+                  </p>
+                )}
+                {attendance.length ? (
+                  <table
+                    className="compact-record-table role-table"
+                    aria-rowcount={attendanceTable.rows.length + 1}
+                  >
+                    <TableHeader model={attendanceTable} />
+                    <tbody>
+                      {visibleRows.map((item) => (
+                        <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
+                          <td data-label={ar ? 'الدورة' : 'Course'}>
+                            {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
+                          </td>
+                          <td className="tabular-nums" data-label={t('Date')}>
+                            <bdi>{item.date}</bdi>
+                          </td>
+                          <td data-label={ar ? 'الحالة' : 'Status'}>{t(item.status)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p>
+                    {course
+                      ? ar
+                        ? 'لا توجد سجلات حضور لهذه الدورة بعد.'
+                        : 'No attendance records for this course yet.'
+                      : ar
+                        ? 'لا توجد سجلات حضور بعد.'
+                        : 'No attendance records yet.'}
+                  </p>
+                )}
+              </section>
             )}
-          </section>
+          </>
         )}
       </main>
     </div>
