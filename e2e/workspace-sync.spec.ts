@@ -203,15 +203,24 @@ test(
         const session = log.getByRole('table', { name: 'Session attendance' })
         await expect(session.getByRole('row', { name: /Sync Student/u })).toContainText('Excused')
         await expect(log.locator('time[datetime="2026-11-18"]')).toHaveText('2026-11-18')
-        const helpful = assistant.getByRole('button', { name: 'Helpful answer', exact: true })
-        const rating = teacher.waitForResponse(
-          (response) => new URL(response.url()).pathname === '/api/assistant/quality',
-        )
-        await helpful.click()
-        expect((await rating).ok()).toBe(true)
+        const messages = log.locator('.site-assistant-message')
+        const unhelpful = messages
+          .filter({ hasText: 'Request submitted.' })
+          .getByRole('button', { name: 'Unhelpful answer', exact: true })
+        const helpful = messages
+          .filter({ has: teacher.getByRole('table', { name: 'Session attendance' }) })
+          .getByRole('button', { name: 'Helpful answer', exact: true })
+        for (const thumb of [unhelpful, helpful]) {
+          const rating = teacher.waitForResponse(
+            (response) => new URL(response.url()).pathname === '/api/assistant/quality',
+          )
+          await thumb.click()
+          expect((await rating).ok()).toBe(true)
+        }
 
         await teacher.reload()
         await resume.click()
+        await expect(unhelpful).toHaveAttribute('aria-pressed', 'true')
         await expect(helpful).toHaveAttribute('aria-pressed', 'true')
         await expect(confirm).toHaveCount(0)
         const list = await staff.request.post('/api/assistant/chats', {

@@ -511,6 +511,7 @@ fn limit_management(app: &App, account: &str) -> HttpResult<()> {
 async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> HttpResult<TurnOutput> {
     let turn = Turn::start(&app.memory, identity, input.conversation_id())?;
     let chat = chats::Chat::new(identity, input.conversation_id());
+    let chat_id = input.conversation_id().to_owned();
     let confirming = matches!(input, Input::Confirm { .. });
     let backend = backend::Browser::new(&app.pool, &app.origin, identity, confirming);
     match input {
@@ -620,7 +621,7 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
                 .try_acquire()
                 .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
             let mut db = app.pool.get().await.map_err(unavailable)?;
-            let tx = db.transaction().await.map_err(unavailable)?;
+            let mut tx = db.transaction().await.map_err(unavailable)?;
             let position = chat.begin_decision(&tx, revision).await.map_err(|status| {
                 if revision.is_none() && status == StatusCode::NOT_FOUND {
                     StatusCode::CONFLICT
@@ -640,11 +641,12 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             backend.revalidate().await?;
             let message = chats::Message::display(chats::Kind::Answer, &text, language);
             let summary = chat.finish_decision(&tx, position, message).await?;
+            let feedback_id = quality::decision_feedback(&mut tx, &chat_id).await;
             tx.commit().await.map_err(unavailable)?;
             Ok(TurnOutput {
                 output: Output::Answer { text, html: None },
                 chat: Some(summary),
-                feedback_id: None,
+                feedback_id,
             })
         }
     }
