@@ -23,13 +23,17 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
             "course" if course.is_none() && ledger::valid_uuid(&value) => {
                 course = Some(value.into_owned());
             }
-            "scope" if scope.is_none() && matches!(value.as_ref(), "mine" | "active") => {
+            "scope" if scope.is_none() && matches!(value.as_ref(), "mine" | "active" | "self") => {
                 scope = Some(value);
             }
             _ => return Err(Error::Invalid),
         }
     }
     let kind = kind.ok_or(Error::Invalid)?;
+    let student = grant.is_student();
+    if student != (scope.as_deref() == Some("self")) {
+        return Err(Error::Forbidden);
+    }
     // Sequence is the server's immutable order; the extra row establishes continuation.
     let rows = tx
         .query(
@@ -38,7 +42,8 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
           SELECT e.*, s.name AS student_name
           FROM events e JOIN students s ON s.id=e.student_id
           LEFT JOIN groups g ON g.id=s.group_id
-          WHERE ($1::boolean OR (s.active AND COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid))
+          WHERE CASE WHEN $7::boolean THEN e.student_id=$2::text::uuid
+            ELSE ($1::boolean OR (s.active AND COALESCE(g.teacher_id,s.teacher_id)=$2::text::uuid)) END
             AND (NOT $6::boolean OR s.active)
             AND (($3='pages' AND (e.payload->>'kind' IN ('memorization','memorization_correction') OR (e.payload->>'kind'='memorization_receipt' AND e.payload ? 'verses')))
               OR ($3='manual' AND e.payload->>'kind'='manual_points')
@@ -63,7 +68,9 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
           public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
         FROM selected e JOIN students s ON s.id=e.student_id
         LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
-        WHERE ($4::bigint IS NULL OR e.sequence < $4)
+        LEFT JOIN courses c ON c.id=ce.course_id
+        WHERE (NOT $7 OR e.enrollment_id IS NULL OR c.points_enabled)
+          AND ($4::bigint IS NULL OR e.sequence < $4)
           AND ($5::text IS NULL OR ce.course_id=$5::text::uuid)
         ORDER BY e.sequence DESC LIMIT 101
     "#,
@@ -74,6 +81,7 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                 &before,
                 &course,
                 &(scope.as_deref() == Some("active")),
+                &student,
             ],
         )
         .await?;
@@ -142,7 +150,33 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         records.push(record);
     }
     let next = has_more.then(|| rows[99].get::<_, i64>(4).to_string());
-    Ok(json!({"records": records, "nextBefore": next}))
+    let mut result = json!({"records": records, "nextBefore": next});
+    if student && before.is_none() {
+        let row = tx.query_one(r#"
+            WITH entries AS (
+              SELECT payload, enrollment_id, sequence FROM events
+              WHERE student_id=$1::text::uuid AND payload->>'kind' IN
+                ('memorization','memorization_correction','manual_points','cst')
+            ), effective AS (
+              SELECT DISTINCT ON (payload->>'page') payload,enrollment_id FROM entries
+              WHERE payload ? 'page' ORDER BY payload->>'page', sequence DESC
+            ), items AS (
+              SELECT * FROM effective WHERE payload->>'removed' IS DISTINCT FROM 'true'
+                AND payload->>'partial' IS DISTINCT FROM 'true'
+              UNION ALL SELECT payload,enrollment_id FROM entries WHERE payload->>'kind' IN ('manual_points','cst')
+            )
+            SELECT count(*) FILTER (WHERE payload ? 'page'),
+              count(*) FILTER (WHERE payload->>'kind'='cst'),
+              COALESCE(sum(CASE WHEN payload->>'kind'='manual_points' AND payload->>'points' ~ '^[0-9]+$'
+                THEN (payload->>'points')::numeric ELSE 0 END),0)::float8
+            FROM items i LEFT JOIN course_enrollments ce ON ce.id=i.enrollment_id
+            LEFT JOIN courses c ON c.id=ce.course_id
+            WHERE (i.enrollment_id IS NULL OR c.points_enabled)
+              AND ($2::text IS NULL OR ce.course_id=$2::text::uuid)
+        "#, &[&grant.id(), &course]).await?;
+        result["summary"] = json!({"pages":row.get::<_,i64>(0),"assessments":row.get::<_,i64>(1),"manual":row.get::<_,f64>(2)});
+    }
+    Ok(result)
 }
 
 pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Result<Value, Error> {

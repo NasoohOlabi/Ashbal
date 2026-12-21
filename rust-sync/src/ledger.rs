@@ -432,7 +432,7 @@ pub(crate) async fn attach_student_courses(
 ) -> Result<(), Error> {
     let rows = tx
         .query(
-            "SELECT course_id, name, open, flagged, enrollment_id FROM (SELECT c.id::text AS course_id, c.name, c.open, (c.global_default AND c.open) AS flagged, ce.id::text AS enrollment_id FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1::text::uuid UNION ALL SELECT c.id::text, c.name, c.open, true, NULL::text FROM courses c WHERE c.global_default AND c.open AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.student_id = $1::text::uuid)) listed ORDER BY name, course_id",
+            "SELECT course_id, name, open, flagged, enrollment_id, points_enabled FROM (SELECT c.id::text AS course_id, c.name, c.open, c.points_enabled, (c.global_default AND c.open) AS flagged, ce.id::text AS enrollment_id FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1::text::uuid UNION ALL SELECT c.id::text, c.name, c.open, c.points_enabled, true, NULL::text FROM courses c WHERE c.global_default AND c.open AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.student_id = $1::text::uuid)) listed ORDER BY name, course_id",
             &[&student_id],
         )
         .await?;
@@ -449,6 +449,9 @@ pub(crate) async fn attach_student_courses(
             "name": name,
             "open": row.get::<_, bool>("open"),
         });
+        if !row.get::<_, bool>("points_enabled") {
+            course["pointsEnabled"] = json!(false);
+        }
         if row.get::<_, bool>("flagged") {
             course["globalDefault"] = json!(true);
         }

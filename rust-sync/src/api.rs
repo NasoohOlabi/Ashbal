@@ -889,7 +889,7 @@ async fn authorized(
         Route::PointsOptions if !grant.is_student() && grant.can_read() => {
             memorization::points_options(&tx, &grant).await?
         }
-        Route::PointsRecords if !grant.is_student() && grant.can_read() => {
+        Route::PointsRecords if grant.can_read() => {
             points_records::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
         }
         Route::CoursePoints if grant.is_admin() && grant.can_read() => {

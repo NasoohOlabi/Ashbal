@@ -35,6 +35,7 @@ import {
 } from './pointsQueue'
 import { openChildView, replaceWorkspaceView, setQuery, today, useQueryState } from './queryState'
 import { PointsRecords } from './PointsRecords'
+import { pointsTabs as tabs } from './pointsTabs'
 import { PendingPointEntries } from './PendingPointEntries'
 import { SurahPicker } from './SurahPicker'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
@@ -685,11 +686,6 @@ export function Points({
         },
       })
   }
-  const tabs = [
-    { value: 'pages', en: 'Pages', ar: 'الصفحات' },
-    { value: 'manual', en: 'Manual points', ar: 'نقاط يدوية' },
-    { value: 'cst', en: 'Awqaf assessment', ar: 'سبر أوقاف' },
-  ]
   const addLabel =
     pointsView === 'pages'
       ? tr('Add pages', 'إضافة صفحات')

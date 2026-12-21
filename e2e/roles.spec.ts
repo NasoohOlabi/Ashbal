@@ -151,6 +151,34 @@ test('student sees only their attendance and loses it after access is denied', a
           },
         },
       })
+    if (path === '/api/points/records') {
+      const params = new URL(req.url()).searchParams
+      expect(params.get('scope')).toBe('self')
+      expect(req.method()).toBe('GET')
+      const detail =
+        params.get('kind') === 'manual'
+          ? { points: 7, reason: 'Practice' }
+          : params.get('kind') === 'cst'
+            ? { sabr: 'First assessment', mark: '95' }
+            : { pageNumber: 42 }
+      return route.fulfill({
+        headers,
+        json: {
+          records: [
+            {
+              id: 'one',
+              studentId,
+              studentName: 'Synthetic Student',
+              teacherName: 'Instructor',
+              date: '2026-11-14',
+              ...detail,
+            },
+          ],
+          nextBefore: null,
+          summary: { pages: 1, assessments: 1, manual: 7 },
+        },
+      })
+    }
     if (path === '/api/student/attendance' && !denied)
       return route.fulfill({
         headers,
@@ -216,7 +244,29 @@ test('student sees only their attendance and loses it after access is denied', a
   await expect(page.getByRole('button', { name: /Notes|Students|History|^Settings$/ })).toHaveCount(
     0,
   )
-  const studentNav = page.getByRole('navigation', { name: 'Main navigation' })
+  const studentNav = page.locator('nav[data-student=true]')
+  async function checkPoints(ar: boolean) {
+    await studentNav.getByRole('button', { name: ar ? 'نقاطي' : 'My points' }).click()
+    await expect(page.locator('tbody')).toContainText('42')
+    await expect(page.locator('.points-records')).toContainText('317')
+    await expect(page.locator('.points form, .points input, .points .primary')).toHaveCount(0)
+    for (const [width, height] of [
+      [1280, 800],
+      [800, 360],
+      [320, 640],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true)
+    }
+    await page.getByRole('tab', { name: ar ? 'نقاط يدوية' : 'Manual points' }).click()
+    await expect(page.locator('tbody')).toContainText('Practice')
+    await page.getByRole('tab', { name: ar ? 'سبر أوقاف' : 'Awqaf assessment' }).click()
+    await expect(page.locator('tbody')).toContainText('First assessment')
+    await studentNav.getByRole('button', { name: ar ? 'حضوري' : 'My attendance' }).click()
+  }
+  await checkPoints(false)
   await studentNav.getByRole('button', { name: 'Profile settings' }).click()
   await expect(page.getByRole('heading', { name: 'Profile settings' })).toBeVisible()
   await expect(studentNav.getByRole('button', { name: 'Profile settings' })).toHaveAttribute(
@@ -227,6 +277,7 @@ test('student sees only their attendance and loses it after access is denied', a
   await expect(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
   await clickAccountAction(page, 'العربية')
   await expect(page.getByRole('heading', { name: 'حضوري' })).toBeVisible()
+  await checkPoints(true)
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 })
     const fields = await page
@@ -259,7 +310,7 @@ test('student sees only their attendance and loses it after access is denied', a
     2,
   )
   expect(new Set(paths)).toEqual(
-    new Set(['/api/me', '/api/student/attendance', '/api/device-accounts']),
+    new Set(['/api/me', '/api/points/records', '/api/student/attendance', '/api/device-accounts']),
   )
 })
 
