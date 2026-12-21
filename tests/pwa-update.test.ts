@@ -70,8 +70,31 @@ async function openPage(controller: Worker | null, active: Worker | null) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+test('only navigation checks share the one-minute cooldown', async () => {
+  const active = new Worker()
+  active.changeState('activated')
+  const page = await openPage(active, active)
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+  page.navigator.onLine = false
+  page.checkForPwaUpdateOnNavigation()
+  expect(page.registration.update).not.toHaveBeenCalled()
+  page.navigator.onLine = true
+  page.checkForPwaUpdateOnNavigation()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  clock.mockReturnValue(59_999)
+  page.checkForPwaUpdateOnNavigation()
+  expect(page.registration.update).toHaveBeenCalledOnce()
+  page.document.dispatchEvent(new Event('visibilitychange'))
+  expect(page.registration.update).toHaveBeenCalledTimes(2)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  clock.mockReturnValue(60_000)
+  page.checkForPwaUpdateOnNavigation()
+  expect(page.registration.update).toHaveBeenCalledTimes(3)
 })
 
 test.each(['uncontrolled', 'controlled'] as const)(

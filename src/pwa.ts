@@ -1,6 +1,7 @@
 let initialized = false
 let registration: ServiceWorkerRegistration | undefined
 let checking = false
+let nextNavigationCheck = 0
 let readyWorker: ServiceWorker | undefined
 
 export function supportsPwaUpdates() {
@@ -17,7 +18,17 @@ export function hasReadyPwaUpdate(): boolean {
   )
 }
 
+export function checkForPwaUpdateOnNavigation() {
+  const now = performance.now()
+  if (now < nextNavigationCheck || hasReadyPwaUpdate()) return
+  if (startUpdateCheck()) nextNavigationCheck = now + 60_000
+}
+
 export function checkForPwaUpdate() {
+  startUpdateCheck()
+}
+
+function startUpdateCheck() {
   if (!registration || checking || document.visibilityState !== 'visible' || !navigator.onLine)
     return
   checking = true
@@ -27,6 +38,7 @@ export function checkForPwaUpdate() {
     .finally(() => {
       checking = false
     })
+  return true
 }
 
 function trackPwaUpdates(registered: ServiceWorkerRegistration, controller: ServiceWorker | null) {

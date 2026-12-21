@@ -173,9 +173,9 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
       })
       return () => releaseAsset?.()
     },
-    deploy() {
+    deploy({ disconnect = true } = {}) {
       revision = revisions[1]
-      reconnect()
+      if (disconnect) reconnect()
     },
     async close() {
       releaseAsset?.()
