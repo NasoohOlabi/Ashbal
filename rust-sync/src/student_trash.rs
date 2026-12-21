@@ -11,15 +11,15 @@ pub(crate) const PATH: &str = "/api/admin/students/trash";
 
 const DELETED_AT: &str =
     "to_char(s.deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
-const CAN_PURGE: &str = "NOT EXISTS (SELECT 1 FROM events e WHERE e.student_id = s.id)
+const NO_HISTORY: &str = "NOT EXISTS (SELECT 1 FROM events e WHERE e.student_id = s.id)
     AND NOT EXISTS (SELECT 1 FROM events e WHERE NOT e.payload_packed
         AND lower(e.payload ->> 'studentId') <> e.student_id::text
         AND lower(e.payload ->> 'studentId') = s.id::text)
     AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id = s.id)
     AND NOT EXISTS (SELECT 1 FROM app_accounts a WHERE a.student_id = s.id
         AND NOT ashbal_unused_roster_student(a))
-    AND NOT EXISTS (SELECT 1 FROM qr_station_activity q WHERE q.student_id = s.id)
-    AND NOT EXISTS (SELECT 1 FROM student_flags f WHERE f.student_id = s.id)";
+    AND NOT EXISTS (SELECT 1 FROM qr_station_activity q WHERE q.student_id = s.id)";
+const NO_FLAGS: &str = "NOT EXISTS (SELECT 1 FROM student_flags f WHERE f.student_id = s.id)";
 
 #[derive(Deserialize)]
 #[serde(
@@ -64,7 +64,7 @@ pub(crate) async fn list(tx: &Transaction<'_>) -> Result<Value, Error> {
     let rows = tx
         .query(
             &format!(
-                "SELECT s.id::text, s.name, {DELETED_AT}, {CAN_PURGE} {fingerprint}
+                "SELECT s.id::text, s.name, {DELETED_AT}, {NO_HISTORY} AND {NO_FLAGS} {fingerprint}
                 FROM students s WHERE s.deleted_at IS NOT NULL ORDER BY s.deleted_at DESC, s.id"
             ),
             &[],
@@ -80,6 +80,56 @@ pub(crate) async fn list(tx: &Transaction<'_>) -> Result<Value, Error> {
         })
         .collect::<Vec<_>>();
     Ok(json!({"students": students}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Merge {
+    keep_id: String,
+    duplicate_id: String,
+    name: String,
+}
+
+pub(crate) async fn merge(tx: &Transaction<'_>, body: Value) -> Result<Value, Error> {
+    let Merge {
+        keep_id,
+        duplicate_id,
+        name,
+    } = serde_json::from_value(body).map_err(|_| Error::Invalid)?;
+    if !valid_uuid(&keep_id)
+        || !valid_uuid(&duplicate_id)
+        || keep_id.eq_ignore_ascii_case(&duplicate_id)
+    {
+        return Err(Error::Invalid);
+    }
+    let mut ids = [
+        keep_id.to_ascii_lowercase(),
+        duplicate_id.to_ascii_lowercase(),
+    ];
+    ids.sort();
+    for id in &ids {
+        lock_student_id(tx, id).await?;
+        tx.query_opt("SELECT id FROM students WHERE id=$1::text::uuid AND deleted_at IS NULL AND name=$2 FOR UPDATE", &[id,&name]).await?.ok_or(Error::Conflict)?;
+    }
+    let fingerprint = fingerprint_check(tx).await?;
+    // Keep historical IDs immutable. Only an unused duplicate can be consolidated.
+    let changed = tx.execute(&format!("UPDATE students k SET
+        location=coalesce(k.location,s.location), birth_year=coalesce(k.birth_year,s.birth_year),
+        father_name=coalesce(k.father_name,s.father_name)
+        FROM students s WHERE k.id=$1::text::uuid AND s.id=$2::text::uuid AND k.active AND NOT s.active
+        AND (k.birth_year IS NULL OR s.birth_year IS NULL OR k.birth_year=s.birth_year)
+        AND (k.father_name IS NULL OR s.father_name IS NULL OR k.father_name=s.father_name)
+        AND {NO_HISTORY} {fingerprint}"), &[&keep_id,&duplicate_id]).await?;
+    if changed != 1 {
+        return Err(Error::Conflict);
+    }
+    tx.execute("INSERT INTO student_flags(student_id,flag) SELECT $1::text::uuid,flag FROM student_flags WHERE student_id=$2::text::uuid AND flag <> 'card-printed' ON CONFLICT DO NOTHING", &[&keep_id,&duplicate_id]).await?;
+    tx.execute(
+        "UPDATE students SET deleted_at=clock_timestamp() WHERE id=$1::text::uuid",
+        &[&duplicate_id],
+    )
+    .await?;
+    Ok(json!({"merged":true,"studentId":keep_id}))
 }
 
 pub(crate) async fn apply(tx: &Transaction<'_>, body: &[u8]) -> Result<Value, Error> {
@@ -144,7 +194,7 @@ pub(crate) async fn apply(tx: &Transaction<'_>, body: &[u8]) -> Result<Value, Er
                 return Err(Error::Conflict);
             }
             let deleted = tx.execute(
-                &format!("DELETE FROM students s WHERE s.id = $1::text::uuid AND {CAN_PURGE} {fingerprint}"),
+                &format!("DELETE FROM students s WHERE s.id = $1::text::uuid AND {NO_HISTORY} AND {NO_FLAGS} {fingerprint}"),
                 &[id],
             )
             .await

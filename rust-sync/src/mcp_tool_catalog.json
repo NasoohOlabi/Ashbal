@@ -1,4 +1,25 @@
 {
+  "merge_students": {
+    "name": "merge_students",
+    "description": "Admin only. Merge a same-name inactive duplicate without history into the active student. Copy non-print flags and missing location, birth year and father name, then move duplicate to trash. Confirm both IDs first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "keepId": { "type": "string", "format": "uuid" },
+            "duplicateId": { "type": "string", "format": "uuid" },
+            "name": { "type": "string", "minLength": 1 }
+          },
+          "required": ["keepId", "duplicateId", "name"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["input"],
+      "additionalProperties": false
+    }
+  },
   "get_teacher_memorization": {
     "name": "get_teacher_memorization",
     "description": "Get the day's recorded memorization status for a teacher's assigned students in an open course.",

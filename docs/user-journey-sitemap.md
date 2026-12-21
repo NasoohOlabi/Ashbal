@@ -89,6 +89,6 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 [Outcomes and verification](journeys/messages-and-assistant.md)
 
 - **J41** Messages and conversation history
-- **J42** Site assistant and approvals
+- **J42** Site assistant, role-scoped tools and duplicate student approvals
 - **J43** Answer ratings, quality and model settings
 - **J44** Shared assistant on the web and Telegram

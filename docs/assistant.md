@@ -8,6 +8,10 @@ Chat opens beside the workspace sidebar. On narrow phones the navigation stays b
 
 On the site, select a suggested question to edit it before sending. Press Enter to send on desktop or Shift+Enter to start a new line. On a phone, tap the round arrow to send. The **Assistant** tab shows **Thinking…** while you wait for a reply. **Jump to latest** returns to the end of a long reply. **Copy answer** copies the original text, including collapsed rows.
 
+## Duplicate students
+
+Administrators can ask the assistant to merge an inactive duplicate into an active student. Check the names and active status before confirming. The [merge requirements](mcp.md#duplicate-students) protect linked history.
+
 ## Saved chats on the website
 
 The site saves conversations to your Ashbal account. Reopen the assistant to continue the most recent active chat. **New chat** opens an empty conversation and leaves earlier chats in history. Unsent drafts are temporary. Telegram has its own separate, short-lived context.
@@ -56,7 +60,7 @@ If several records match, type a displayed choice in either channel or tap a Tel
 
 ## Ashbal permissions
 
-The site and Telegram assistant use the assignment-scoped catalog. Teachers can work with assigned students. Grading requires an administrator. A student can ask for their own projected attendance. An unmarked filter uses saved marks even where course rules count a missing mark as an absence. The assistant cannot create sign-in accounts or change access, personal profiles or sign-in numbers. Student changes use narrow patches for names, location or birth year. Use the regular staff screens for account-linked changes.
+The site and Telegram assistant use the assignment-scoped catalog. Teachers can work with assigned students. Grading requires an administrator. A student can ask for their own projected attendance. An unmarked filter uses saved marks even where course rules count a missing mark as an absence. The website assistant can change your display name after confirmation. Teachers can check and record assigned memorization. Administrators can create and enroll students, manage flags, review QR card status and consolidate eligible duplicates. Use the account screens for invitations, access changes, passwords and sign-in numbers.
 
 ## Configuration and recovery
 

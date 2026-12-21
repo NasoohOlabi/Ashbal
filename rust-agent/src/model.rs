@@ -107,7 +107,7 @@ fn system_prompt(today: NaiveDate, lang: Language, has_write_tools: bool) -> Str
     let write_guidance = if has_write_tools {
         concat!(
             "\n\nWrites & confirmations:\n",
-            "- Only call a write tool when the user explicitly asks to save, mark, add, edit, enroll, grade, or correct something.\n",
+            "- Only call a write tool when the user explicitly asks to save, mark, add, edit, enroll, grade, flag, merge, or correct something. For merge_students first resolve both IDs via find_students and verify the active target and inactive duplicate.\n",
             "- Before calling sync_attendance, read the target session with get_course_attendance_view(view='session') so studentId, enrollmentId, and expectedEventId match live state.\n",
             "- Calling a write tool automatically generates a confirmation card for the user. Never claim a change has already been saved."
         )
@@ -222,6 +222,23 @@ fn default_description(name: Name) -> &'static str {
         SaveEnrollment => "Propose adding or updating a course enrollment.",
         SaveGrades => "Propose saving practical/theory grades for an enrollment.",
         SaveGradeDecision => "Propose saving a grade pass/fail decision.",
+        GetNotebook => "Read the authorized notebook history.",
+        GetAttendanceSummary => "Read effective attendance and notes.",
+        GetTeacherMemorization => "Check memorization for assigned students on a course date.",
+        GetAdminBoard => "Read the administrator register of accounts, teachers and students.",
+        ListStudentFlags => "List student flags with optional filters.",
+        ListQrCardStatus => "Check QR card status for a course.",
+        SaveStudent => "Propose adding or updating a student without phone or login fields.",
+        CreateStudentInCourse => {
+            "Propose creating a new student and enrollment without contact fields."
+        }
+        MergeStudents => {
+            "Propose merging a same-name inactive duplicate without history into an active student. Check both records first."
+        }
+        UpdateProfile => "Propose changing your own display name.",
+        RecordTeacherMemorization => "Propose recording memorized pages for an assigned student.",
+        SetStudentFlag => "Propose adding or removing a flag for selected students.",
+        ClearStudentFlag => "Propose removing a flag from every student.",
         SetHandbookReceived => "Propose updating handbook receipt status.",
     }
 }

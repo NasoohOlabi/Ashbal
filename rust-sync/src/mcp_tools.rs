@@ -142,6 +142,7 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
                 "reset_account_password",
                 "/api/admin/accounts/reset-password",
             ),
+            ("merge_students", "/api/admin/students/merge"),
             ("save_student", "/api/admin/students"),
             ("create_student_in_course", "/api/admin/students/enroll"),
             ("save_course", "/api/admin/courses"),

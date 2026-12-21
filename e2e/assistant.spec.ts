@@ -186,6 +186,7 @@ for (const language of ['en', 'ar'] as const) {
     const fixture = chatFixture(ar)
     const feedbackId = '46000000-0000-4000-8000-000000000001'
     const reply = ar ? 'هناك سجل حضور واحد.' : 'There is one attendance record.'
+    const answerText = reply + '\n- English item\n- عنصر عربي'
     const ratings: AssistantRating[] = []
     const firstSave = Promise.withResolvers<void>()
     let savedAnswer: AssistantChatMessage
@@ -197,7 +198,7 @@ for (const language of ['en', 'ar'] as const) {
         const record = fixture.records.get(call.conversationId)!
         expect(call.revision).toBe(record.chat.revision)
         const at = new Date().toISOString()
-        savedAnswer = { kind: 'answer', text: reply, at, feedbackId }
+        savedAnswer = { kind: 'answer', text: answerText, at, feedbackId }
         record.messages.push({ kind: 'question', text: call.question!, at }, savedAnswer)
         record.chat = {
           ...record.chat,
@@ -206,7 +207,7 @@ for (const language of ['en', 'ar'] as const) {
           updatedAt: at,
         }
         return route.fulfill({
-          json: { kind: 'answer', text: reply, feedbackId, chat: record.chat },
+          json: { kind: 'answer', text: answerText, feedbackId, chat: record.chat },
         })
       },
       {},
@@ -243,6 +244,18 @@ for (const language of ['en', 'ar'] as const) {
     await expect(down).toHaveCount(0)
 
     await ask(page, ar ? 'هل سُجّل حضوري؟' : 'How many attendance records are there?', ar)
+    const items = dialog.locator('.assistant-answer-bullets li')
+    await expect(items).toHaveCount(2)
+    for (const item of await items.all()) {
+      const inset = await item.evaluate((li) => {
+        const list = li.parentElement!.getBoundingClientRect()
+        const box = li.getBoundingClientRect()
+        return getComputedStyle(li).direction === 'rtl'
+          ? list.right - box.right
+          : box.left - list.left
+      })
+      expect(inset).toBeGreaterThanOrEqual(16)
+    }
     await expect(dialog.getByRole('log').getByText(reply, { exact: true })).toBeVisible()
     await expect(up).toHaveAttribute('aria-pressed', 'false')
     await expect(down).toHaveAttribute('aria-pressed', 'false')
