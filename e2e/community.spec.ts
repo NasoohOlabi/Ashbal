@@ -24,6 +24,7 @@ for (const language of ['ar', 'en']) {
       }),
     )
     let stage = 'error'
+    let interrupted = 0
     await page.route('**/api/admin/whatsapp', (route) => {
       const body = route.request().postDataJSON()
       if (body.action === 'disconnect') {
@@ -35,8 +36,17 @@ for (const language of ['ar', 'en']) {
         stage = 'pending'
       } else if (body.action === 'sync') {
         expect(stage).toBe('linked')
-        stage = 'ready'
-      } else expect(body.action).toBe('status')
+        stage = 'syncing'
+        return route.fulfill({ json: { phase: 'pending', owner: true, generation: 1 } })
+      } else {
+        expect(body.action).toBe('status')
+        if (stage === 'syncing') {
+          interrupted++
+          if (interrupted === 1) return route.abort('failed')
+          if (interrupted === 2 && ar) return route.fulfill({ status: 429 })
+          stage = 'ready'
+        }
+      }
       if (stage !== 'ready')
         return route.fulfill({
           json: {
@@ -101,7 +111,15 @@ for (const language of ['ar', 'en']) {
     await category.getByRole('link', { name: ar ? 'مقارنة العضوية' : 'Compare membership' }).click()
     await expect(page).toHaveURL(/courseView=whatsapp-diff/)
     await screen.getByRole('button', { name: ar ? 'تحديث العضوية' : 'Refresh membership' }).click()
-    await expect(screen.getByText('+963999444444')).toBeVisible()
+    if (ar) {
+      const retry = screen.getByRole('button', { name: 'إعادة التحقق من الحالة' })
+      await expect(retry).toBeVisible({ timeout: 10000 })
+      await expect(screen.locator('.wa-wait')).toHaveCount(0)
+      await retry.click()
+    }
+    await expect(screen.getByText('+963999444444')).toBeVisible({ timeout: 10000 })
+    await expect(screen.getByRole('alert')).toHaveCount(0)
+    expect(interrupted).toBe(ar ? 3 : 2)
     await screen.getByRole('button', { name: ar ? 'مجموعات المجتمع' : 'Community groups' }).click()
     await expect(screen.getByText('+963999444444')).toHaveCount(0)
     await expect(screen.getByRole('combobox')).toHaveCount(2)

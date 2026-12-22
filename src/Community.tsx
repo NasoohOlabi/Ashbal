@@ -15,7 +15,7 @@ import {
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import type { Enrollment, neonAdminBoardSchema } from '../shared/neon'
-import { request } from './neon'
+import { NeonRequestError, request } from './neon'
 import { communityDiff } from './communityDiff'
 import { internationalPhone } from './phoneFormat'
 
@@ -76,24 +76,38 @@ export function Community({ page, ar, courseId, userId, students, entries, catal
     'Unable to update. Check the connection and reopen.',
     'تعذر التحديث. تحقق من الاتصال وأعد الفتح.',
   )
-  const polling = !data || pending
+  const [paused, setPaused] = useState(false)
+  const polling = (!data || pending) && !paused
+  useEffect(() => {
+    if (!paused) return
+    const resume = () => setPaused(false)
+    window.addEventListener('online', resume)
+    return () => window.removeEventListener('online', resume)
+  }, [paused])
   useEffect(() => {
     if (!polling) return
     let cancelled = false
     let timer: number
+    let failures = 0
     async function poll() {
       try {
         const result = state.parse(
           await request('/api/admin/whatsapp', userId, { courseId, action: 'status' }),
         )
         if (cancelled) return
+        failures = 0
         setData(result)
         if (result.phase === 'pending') timer = window.setTimeout(poll, 4000)
-      } catch {
-        if (!cancelled) {
-          setData((previous) => (previous ? { ...previous, qr: null, pairCode: null } : previous))
-          setNotice(failed)
-        }
+      } catch (error) {
+        if (cancelled) return
+        setData((previous) => (previous ? { ...previous, qr: null, pairCode: null } : previous))
+        // Only retry the cached status read. Never replay a WhatsApp command.
+        const transient =
+          error instanceof NeonRequestError ? error.status >= 500 : !(error instanceof z.ZodError)
+        if (transient && failures < 2) {
+          failures += 1
+          timer = window.setTimeout(poll, 4000 * failures)
+        } else setPaused(true)
       }
     }
     void poll()
@@ -101,7 +115,7 @@ export function Community({ page, ar, courseId, userId, students, entries, catal
       cancelled = true
       clearTimeout(timer)
     }
-  }, [courseId, userId, failed, polling])
+  }, [courseId, userId, polling])
   async function act(action: string, roster?: string) {
     const number = action === 'pair-code' ? internationalPhone(phone) : null
     if (action === 'pair-code' && !number) {
@@ -128,6 +142,7 @@ export function Community({ page, ar, courseId, userId, students, entries, catal
           }),
         ),
       )
+      setPaused(false)
       setPhone('')
     } catch {
       setNotice(failed)
@@ -165,7 +180,24 @@ export function Community({ page, ar, courseId, userId, students, entries, catal
   const disabled = busy || pending
   return (
     <section className="wa-flow" aria-label={t('WhatsApp membership', 'عضوية واتساب')}>
-      <div role="status">{notice || (!data ? t('Loading…', 'جار التحميل…') : '')}</div>
+      {paused && (
+        <div className="wa-retry" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <div>
+            <p>
+              {t(
+                'Could not check the latest status. You can check again without reconnecting your phone.',
+                'تعذّر التحقق من الحالة. يمكنك إعادة المحاولة دون إعادة ربط الهاتف.',
+              )}
+            </p>
+            <button type="button" disabled={busy} onClick={() => setPaused(false)}>
+              <RefreshCw size={18} />
+              {t('Check status again', 'إعادة التحقق من الحالة')}
+            </button>
+          </div>
+        </div>
+      )}
+      <div role="status">{notice || (!paused && !data ? t('Loading…', 'جار التحميل…') : '')}</div>
       {data?.phase === 'other' && (
         <p className="wa-note">
           {t(
@@ -344,7 +376,7 @@ export function Community({ page, ar, courseId, userId, students, entries, catal
           <p>{t('Keep the code private.', 'لا تشارك الرمز مع أحد.')}</p>
         </div>
       )}
-      {pending && !data?.pairCode && !data?.qr && (
+      {!paused && pending && !data?.pairCode && !data?.qr && (
         <p className="wa-wait" role="status">
           <LoaderCircle size={20} />
           {t(
