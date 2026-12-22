@@ -125,9 +125,11 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
       }),
     )
     const members = `${app}&view=courses&courseView=students&course=${courseId}`
+    const whatsapp = page.getByRole('button', { name: 'WhatsApp', exact: true })
     const enrolled = page.getByRole('switch', { name: 'Enrolled: Omar' })
     await page.goto(members)
     await expect(enrolled).toBeEnabled()
+    await expect(whatsapp).toBeVisible()
     const group = page.getByLabel('Course group: Omar', { exact: true })
     await expect(group).toHaveValue(enrollments[1].groupId!)
     await disconnect(page)
@@ -155,6 +157,7 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await expect(page.getByRole('button', { name: 'Points', exact: true })).toBeDisabled()
     await page.goto(members)
     await expect(enrolled).toBeChecked()
+    await expect(whatsapp).toHaveCount(0)
     await expect(enrolled).toBeEnabled()
     await expect(group).toHaveValue(enrollments[1].groupId!)
     const folder = page.getByLabel('Folder received: Omar', { exact: true })

@@ -1,5 +1,15 @@
 [
   {
+    "reason": "WhatsApp membership, pairing and invitation links require a live admin session. Cached course rosters hide the WhatsApp control.",
+    "tests": [
+      "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
+    ],
+    "cases": [
+      "community.spec.ts :: WhatsApp comparison ar",
+      "community.spec.ts :: WhatsApp comparison en"
+    ]
+  },
+  {
     "reason": "The online case checks immediate uploads alongside local delivery. With HTTP blocked, the same authorized peers exchange pending marks and station counts while each device preserves its queue.",
     "tests": [
       "peer-stations.spec.ts :: local network connects existing stations automatically with another staff account and stays live after internet loss"
