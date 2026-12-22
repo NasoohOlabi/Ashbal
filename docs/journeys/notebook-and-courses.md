@@ -8,6 +8,8 @@ The [offline course administration check](../../e2e/offline-contracts.spec.ts) v
 
 Under WhatsApp in the Settings directory, open Compare membership and choose Refresh membership on the first visit. Courses → Students → WhatsApp also opens this comparison. Community groups and Group invitations have separate rows and remain accessible from the linked screen. The first course binds the single configured Community. Select a subgroup and its matching course group. Review unknown contacts separately from known people outside the group. Shared contacts and missing numbers require review. Fetch the current invitation and copy the message for manual delivery. No delivery is recorded.
 
+If the status check is interrupted, the page retries transient failures twice. After retries stop, choose Check status again or reconnect to the network. Only the cached status is requested. The bilingual browser journey covers automatic recovery and manual retry during a refresh.
+
 The linking administrator can disconnect, remove the old linked device in WhatsApp and scan from another phone. Disconnect discards cached membership and links but preserves group mappings. [Browser coverage](../../e2e/community.spec.ts) uses synthetic snapshots. [Contact matching tests](../../tests/community.test.ts) cover family numbers and ambiguous matches.
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).

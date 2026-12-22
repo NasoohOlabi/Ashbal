@@ -1,6 +1,6 @@
 # Ashbal user journey sitemap
 
-Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, compare membership and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control.
+Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control.
 
 The 44 journeys below group related actions by entry point and observable outcome. Keep the IDs stable when a route, label or test moves. Update this map with the behavior and its proof in the same change. The deployed surface comes from [the Rust web router](../rust-sync/src/main.rs), [the browser entry point](../src/Entry.tsx), and [workspace query state](../src/queryState.ts). See the [scenario specification](specification.md) for role workflows, recovery scenarios and prioritized product gaps.
 
