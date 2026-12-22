@@ -38,10 +38,26 @@ async fn whatsapp_switch_isolates_sessions() {
         apply(&tx, "operator", command("pair", 1)).await,
         Err(Error::Conflict)
     ));
+    let mut request = command("pair-code", 2);
+    request["phone"] = json!("09");
+    assert!(matches!(
+        apply(&tx, "operator", request.clone()).await,
+        Err(Error::Invalid)
+    ));
+    request["phone"] = json!("12025550123");
+    let state = apply(&tx, "operator", request).await.unwrap();
+    assert_eq!(state["generation"], 3);
+    assert!(!state.to_string().contains("12025550123"));
+    tx.execute("UPDATE whatsapp_bridge SET pairing_code='TEST1234',pairing_until=now()+interval '60 seconds'",&[]).await.unwrap();
     assert_eq!(
-        apply(&tx, "operator", command("pair", 2)).await.unwrap()["generation"],
-        3
+        apply(&tx, "operator", command("status", 3)).await.unwrap()["pairCode"],
+        "TEST1234"
     );
+    assert!(apply(&tx, "other", command("status", 3)).await.unwrap()["pairCode"].is_null());
+    tx.execute("UPDATE whatsapp_bridge SET pairing_until=now()", &[])
+        .await
+        .unwrap();
+    assert!(apply(&tx, "operator", command("status", 3)).await.unwrap()["pairCode"].is_null());
 }
 
 #[derive(Deserialize)]
@@ -52,6 +68,7 @@ struct Command {
     group: Option<String>,
     roster: Option<String>,
     generation: Option<i32>,
+    phone: Option<String>,
 }
 
 pub(crate) async fn apply(
@@ -65,6 +82,7 @@ pub(crate) async fn apply(
         group,
         roster,
         generation,
+        phone,
     } = serde_json::from_value(input).map_err(|_| Error::Invalid)?;
     if !valid_uuid(&course_id) {
         return Err(Error::Invalid);
@@ -87,10 +105,18 @@ pub(crate) async fn apply(
         }
         match action.as_str() {
             "disconnect" => {
-                tx.execute("UPDATE whatsapp_bridge SET generation=generation+1,phase='off',command=NULL,qr=NULL,snapshot=NULL,refreshed_at=NULL,operator_id=NULL WHERE singleton",&[]).await?;
+                tx.execute("UPDATE whatsapp_bridge SET generation=generation+1,phase='off',command=NULL,qr=NULL,pairing_phone=NULL,pairing_code=NULL,pairing_until=NULL,snapshot=NULL,refreshed_at=NULL,operator_id=NULL WHERE singleton",&[]).await?;
             }
-            "pair" if phase == "off" && !busy => {
-                tx.execute("UPDATE whatsapp_bridge SET generation=generation+1,course_id=$1::text::uuid,operator_id=$2,phase='pending',command='pair',requested_at=now() WHERE singleton",&[&course_id,&subject]).await?;
+            "pair" | "pair-code" if phase == "off" && !busy => {
+                match (&phone, action.as_str()) {
+                    (Some(number), "pair-code")
+                        if (7..=15).contains(&number.len())
+                            && !number.starts_with('0')
+                            && number.bytes().all(|b| b.is_ascii_digit()) => {}
+                    (None, "pair") => {}
+                    _ => return Err(Error::Invalid),
+                }
+                tx.execute("UPDATE whatsapp_bridge SET generation=generation+1,course_id=$1::text::uuid,operator_id=$2,phase='pending',command=$3,pairing_phone=$4,requested_at=now() WHERE singleton",&[&course_id,&subject,&action,&phone]).await?;
             }
             "sync" if !busy && (phase == "ready" || phase == "error") && !row.get::<_, bool>(7) => {
                 tx.execute("UPDATE whatsapp_bridge SET command='sync',requested_at=now(),phase='pending' WHERE singleton",&[]).await?;
@@ -118,5 +144,12 @@ pub(crate) async fn apply(
             _ => return Err(Error::Conflict),
         }
     }
-    Ok(tx.query_one("SELECT jsonb_build_object('phase',CASE WHEN phase='pending' AND requested_at < now()-interval '5 minutes' THEN 'expired' ELSE phase END,'generation',generation,'owner',operator_id IS NULL OR operator_id=$1,'qr',CASE WHEN operator_id=$1 AND requested_at>now()-interval '3 minutes' THEN qr END,'snapshot',snapshot,'mapping',mapping,'updated',refreshed_at,'fresh',coalesce(refreshed_at>now()-interval '12 hours',false)) FROM whatsapp_bridge WHERE singleton",&[&subject]).await?.get(0))
+    Ok(tx.query_one("SELECT jsonb_build_object(
+        'phase',CASE WHEN phase='pending' AND requested_at < now()-interval '5 minutes' THEN 'expired' ELSE phase END,
+        'generation',generation,'owner',operator_id IS NULL OR operator_id=$1,
+        'qr',CASE WHEN operator_id=$1 AND requested_at>now()-interval '3 minutes' THEN qr END,
+        'pairCode',CASE WHEN operator_id=$1 AND command='pair-code' AND pairing_until>now() THEN pairing_code END,
+        'snapshot',snapshot,'mapping',mapping,'updated',refreshed_at,
+        'fresh',coalesce(refreshed_at>now()-interval '12 hours',false))
+        FROM whatsapp_bridge WHERE singleton",&[&subject]).await?.get(0))
 }

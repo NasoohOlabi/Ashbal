@@ -2,6 +2,8 @@
 
 ### WhatsApp worker
 
+Apply `neon/059-whatsapp-pairing.sql` before updating either service for phone pairing. Keep phone numbers, QR images and pairing codes out of traces, screenshots and logs. A phone request is consumed once. Disconnect to cancel an outstanding attempt.
+
 Apply `neon/058-whatsapp.sql` before deploying the web route. Use a private single-replica Railway service with `rust-whatsapp/Dockerfile`, a persistent volume writable by UID 10001 at `/data`, private `DATABASE_URL` and the exact Community title in `COMMUNITY_NAME`. The worker alone requires Rust 1.95. Do not expose a port. Protect the volume as a linked device and restrict database and backup access. QR payloads are credentials. Keep traces and recording off during pairing.
 
 The worker connects on demand. A Postgres advisory lock serializes workers and a persisted reservation spaces explicit Community reads by at least 60 seconds. Membership refresh is manual with a 12-hour cache. A failed operation backs off for three minutes. The limit excludes library handshake, session sync and acknowledgements. History sync and automatic presence are disabled. No outbound chat action is exposed. Unofficial clients still carry account risk. For rollback stop the worker, unlink the device on the phone and keep the additive table.
