@@ -187,7 +187,6 @@
   line-height: 1.9;
   margin-bottom: 1rem;
 }
-.wa-connected,
 .wa-wait,
 .wa-retry {
   background: var(--wa-soft);
@@ -196,6 +195,9 @@
   color: var(--wa-accent);
 }
 .wa-connected {
+  border-block-end: 1px solid var(--wa-line);
+  padding-block-end: 1rem;
+  color: var(--wa-accent);
   flex-wrap: wrap;
 }
 .wa-connected > div,
@@ -290,5 +292,16 @@
   }
   .wa-page .wa-pair input {
     min-height: 46px;
+  }
+}
+
+.wa-nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+}
+@media (max-width: 40rem) {
+  .wa-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

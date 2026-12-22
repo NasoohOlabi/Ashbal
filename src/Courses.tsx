@@ -1,3 +1,4 @@
+import { whatsAppPages } from './whatsAppPages'
 import { Community } from './Community'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { WorkspaceSectionLinks } from './WorkspaceSections'
@@ -651,9 +652,9 @@ export function Courses({
   const [bulkChoice, setBulkChoice] = useState<{ courseId: string; value: string } | null>(null)
   const [groupDrafts, setGroupDrafts] = useState<Record<string, { groupId: string | null }>>({})
   const [groupWritesPending, setGroupWritesPending] = useState(0)
+  const waPage = whatsAppPages(ar).find((item) => item.destination === query.courseView)
   const catalogCourseId =
-    query.courseView === 'whatsapp' ||
-    (query.courseView === 'students' && query.studentMode !== 'books')
+    waPage || (query.courseView === 'students' && query.studentMode !== 'books')
       ? course?.id
       : undefined
   const {
@@ -1284,10 +1285,10 @@ export function Courses({
           />
         </>
       )}
-      {query.courseView === 'whatsapp' && (
+      {waPage && (
         <div className="wa-page">
           <WorkspacePageHeader
-            title={ar ? 'واتساب' : 'WhatsApp'}
+            title={(ar ? 'واتساب · ' : 'WhatsApp · ') + waPage.label}
             parent={<WorkspaceBackButton {...back} />}
           />
           {offline || !canWrite ? (
@@ -1316,6 +1317,7 @@ export function Courses({
               </label>
               {course && board && (
                 <Community
+                  page={waPage.destination}
                   key={course.id}
                   ar={ar}
                   courseId={course.id}
@@ -1330,19 +1332,16 @@ export function Courses({
           )}
         </div>
       )}
-      {query.courseView &&
-        query.courseView !== 'create' &&
-        query.courseView !== 'whatsapp' &&
-        !course && (
-          <WorkspacePageHeader
-            title={
-              ar
-                ? '\u0627\u0644\u062f\u0648\u0631\u0629 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d\u0629'
-                : 'Course unavailable'
-            }
-            parent={<WorkspaceBackButton {...back} />}
-          />
-        )}
+      {query.courseView && query.courseView !== 'create' && !waPage && !course && (
+        <WorkspacePageHeader
+          title={
+            ar
+              ? '\u0627\u0644\u062f\u0648\u0631\u0629 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d\u0629'
+              : 'Course unavailable'
+          }
+          parent={<WorkspaceBackButton {...back} />}
+        />
+      )}
       {!dawnHeader && courseHeader}
       {course && query.courseView === 'memorization' && (
         <>
@@ -1452,7 +1451,7 @@ export function Courses({
               )}
               <div className="course-student-tools flex flex-wrap items-end gap-3">
                 {board && canWrite && !offline && (
-                  <button className="wa-shortcut" type="button" onClick={() => go('whatsapp')}>
+                  <button className="wa-shortcut" type="button" onClick={() => go('whatsapp-diff')}>
                     <MessageCircle size={20} aria-hidden="true" />
                     {ar ? 'واتساب' : 'WhatsApp'}
                   </button>

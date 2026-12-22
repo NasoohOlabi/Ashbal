@@ -33,11 +33,14 @@ for (const language of ['ar', 'en']) {
         expect(body.phone).toBe('963999123456')
         expect(stage).toBe('off')
         stage = 'pending'
+      } else if (body.action === 'sync') {
+        expect(stage).toBe('linked')
+        stage = 'ready'
       } else expect(body.action).toBe('status')
       if (stage !== 'ready')
         return route.fulfill({
           json: {
-            phase: stage,
+            phase: stage === 'linked' ? 'ready' : stage,
             owner: true,
             generation: 0,
             pairCode: stage === 'pending' ? 'TEST1234' : null,
@@ -49,6 +52,7 @@ for (const language of ['ar', 'en']) {
           generation: 1,
           owner: true,
           fresh: true,
+          mapping: { two: 'all' },
           snapshot: {
             groups: [
               {
@@ -58,13 +62,16 @@ for (const language of ['ar', 'en']) {
                 hidden: 1,
                 code: 'syntheticExample',
               },
+              { id: 'two', name: 'Second group', phones: [], hidden: 0, code: 'syntheticSecond' },
             ],
           },
         },
       })
     })
     await page.goto('/?page=app&view=settings&settingsSection=hub&course=' + courseId)
-    await page.getByRole('link', { name: ar ? 'واتساب' : 'WhatsApp', exact: true }).click()
+    await page
+      .getByRole('link', { name: ar ? 'ربط الهاتف' : 'Phone connection', exact: true })
+      .click()
     const screen = page.locator('.wa-flow')
     await expect(page).toHaveURL(/courseView=whatsapp/)
     await screen
@@ -85,12 +92,38 @@ for (const language of ['ar', 'en']) {
     await screen.getByText(ar ? 'طلب رمز الربط' : 'Get pairing code').click()
     await expect(screen.getByText('TEST–1234')).toBeVisible()
     expect(await screen.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-    stage = 'ready'
+    stage = 'linked'
+    await page.goto('/?page=app&view=settings&settingsSection=hub&course=' + courseId)
+    const category = page
+      .locator('.settings-hub-category')
+      .filter({ hasText: ar ? 'واتساب' : 'WhatsApp' })
+    await expect(category.getByRole('link')).toHaveCount(4)
+    await category.getByRole('link', { name: ar ? 'مقارنة العضوية' : 'Compare membership' }).click()
+    await expect(page).toHaveURL(/courseView=whatsapp-diff/)
+    await screen.getByRole('button', { name: ar ? 'تحديث العضوية' : 'Refresh membership' }).click()
+    await expect(screen.getByText('+963999444444')).toBeVisible()
+    await screen.getByRole('button', { name: ar ? 'مجموعات المجتمع' : 'Community groups' }).click()
+    await expect(screen.getByText('+963999444444')).toHaveCount(0)
+    await expect(screen.getByRole('combobox')).toHaveCount(2)
+    await page.goBack()
+    await category.getByRole('link', { name: ar ? 'مجموعات المجتمع' : 'Community groups' }).click()
+    await expect(page).toHaveURL(/courseView=whatsapp-groups/)
+    await expect(screen.getByRole('combobox')).toHaveCount(2)
+    await page.goBack()
+    await category.getByRole('link', { name: ar ? 'دعوات المجموعات' : 'Group invitations' }).click()
+    await expect(page).toHaveURL(/courseView=whatsapp-invites/)
+    await expect(
+      screen.getByRole('button', { name: ar ? 'نسخ الدعوة' : 'Copy invitation' }).first(),
+    ).toBeVisible()
     await page.goto('/?page=app&view=courses&courseView=students&course=' + courseId)
     await page.getByRole('button', { name: ar ? 'واتساب' : 'WhatsApp', exact: true }).click()
     await expect(screen.getByText('TEST–1234')).toHaveCount(0)
     await expect(screen.getByText('+963999444444')).toBeVisible()
+    await screen.getByRole('combobox').first().selectOption('two')
     await info.attach('membership', { body: await page.screenshot(), contentType: 'image/png' })
+    await screen.getByRole('button', { name: ar ? 'دعوات المجموعات' : 'Group invitations' }).click()
+    await expect(page).toHaveURL(/courseView=whatsapp-invites/)
+    await expect(screen.getByRole('combobox').first()).toHaveValue('two')
     await expect(
       screen.getByRole('button', { name: ar ? 'نسخ الدعوة' : 'Copy invitation' }).first(),
     ).toBeVisible()
