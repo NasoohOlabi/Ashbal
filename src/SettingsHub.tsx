@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock3,
   GraduationCap,
+  MessageCircle,
   Pencil,
   Plus,
   QrCode,
@@ -177,6 +178,10 @@ export function SettingsHub({
   ]
 
   const searching = settingsSearch.trim().length > 0
+  const showWhatsApp =
+    canWrite &&
+    !offline &&
+    (!searching || matchesText('WhatsApp واتساب ربط الهاتف Link phone', settingsSearch))
   const assistantLabels = assistantSettingsLabels[language]
   const showAssistant =
     !searching ||
@@ -273,6 +278,21 @@ export function SettingsHub({
           </div>
         }
       />
+      {showWhatsApp && (
+        <div className="settings-wa">
+          <SettingsLink
+            item={{
+              destination: 'whatsapp',
+              Icon: MessageCircle,
+              courseId: course?.id,
+              label: ar ? 'واتساب' : 'WhatsApp',
+              description: ar
+                ? 'ربط الهاتف ومراجعة أعضاء المجموعات'
+                : 'Link your phone and review group membership',
+            }}
+          />
+        </div>
+      )}
       {searching ? (
         <section className="settings-hub-results" aria-labelledby="settings-hub-results-title">
           <h2 id="settings-hub-results-title">{ar ? 'نتائج البحث' : 'Search results'}</h2>
@@ -285,11 +305,14 @@ export function SettingsHub({
             </div>
           )}
           {showAssistant && assistant}
-          {visibleCourseItems.length === 0 && results.length === 0 && !showAssistant && (
-            <p className="panel muted" role="status">
-              {ar ? 'لا توجد نتائج مطابقة' : 'No matching settings'}
-            </p>
-          )}
+          {visibleCourseItems.length === 0 &&
+            results.length === 0 &&
+            !showAssistant &&
+            !showWhatsApp && (
+              <p className="panel muted" role="status">
+                {ar ? 'لا توجد نتائج مطابقة' : 'No matching settings'}
+              </p>
+            )}
         </section>
       ) : (
         <>

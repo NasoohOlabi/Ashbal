@@ -12,6 +12,27 @@
 .settings-hub .workspace-page-title {
   gap: 0.75rem;
 }
+.settings-wa .settings-hub-link {
+  margin-block: 1rem;
+  background: var(--dark-raised, #edf7f1);
+  border: 1px solid var(--dark-border, #aed5c3);
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+}
+.settings-wa .settings-hub-link-icon {
+  background: #06684f;
+  color: white;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+}
+.settings-wa .settings-hub-link-copy strong {
+  font-size: 1.08rem;
+  color: var(--dark-text, #075640);
+}
+.settings-wa .settings-hub-link-arrow {
+  color: var(--dark-text, #075640);
+}
 
 .settings-hub .workspace-page-actions {
   flex: 0 1 23rem;

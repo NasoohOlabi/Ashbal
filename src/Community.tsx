@@ -1,4 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import './community.css'
+import {
+  Smartphone,
+  QrCode,
+  RefreshCw,
+  Copy,
+  CheckCircle2,
+  CircleAlert,
+  LoaderCircle,
+  Unplug,
+  UsersRound,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import type { Enrollment, neonAdminBoardSchema } from '../shared/neon'
 import { request } from './neon'
@@ -37,33 +49,12 @@ type Props = {
   entries: Enrollment[]
   catalog: Map<string, string>
 }
-export function Community(props: Props) {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <button type="button" className="secondary" onClick={() => setOpen(true)}>
-        {props.ar ? 'واتساب' : 'WhatsApp'}
-      </button>
-      {open && <Comparison {...props} close={() => setOpen(false)} />}
-    </>
-  )
-}
-
-function Comparison({
-  ar,
-  courseId,
-  userId,
-  students,
-  entries,
-  catalog,
-  close,
-}: Props & { close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
+export function Community({ ar, courseId, userId, students, entries, catalog }: Props) {
   const [data, setData] = useState<z.infer<typeof state>>()
   const [selected, select] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [byNumber, setByNumber] = useState(false)
+  const [byNumber, setByNumber] = useState(true)
   const [phone, setPhone] = useState('')
   const t = (en: string, arabic: string) => (ar ? arabic : en)
   const groups = data?.snapshot?.groups ?? []
@@ -82,11 +73,6 @@ function Comparison({
     'Unable to update. Check the connection and reopen.',
     'تعذر التحديث. تحقق من الاتصال وأعد الفتح.',
   )
-  useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
   const polling = !data || pending
   useEffect(() => {
     if (!polling) return
@@ -166,155 +152,230 @@ function Comparison({
       setNotice(t('Clipboard unavailable', 'تعذر النسخ'))
     }
   }
+  const retry =
+    data?.owner && !data.snapshot && (data.phase === 'error' || data.phase === 'expired')
+  const setup = data?.phase === 'off' || retry
+  const connected = data?.phase === 'ready' || !!data?.snapshot
+  const disabled = busy || pending
   return (
-    <dialog
-      ref={ref}
-      onCancel={close}
-      className="grade-dialog m-auto w-[min(96vw,62rem)] max-w-full rounded-xl p-4 [overflow-wrap:anywhere]"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <h2>{t('WhatsApp membership', 'عضوية واتساب')}</h2>
-        <button className="secondary" type="button" onClick={close}>
-          {t('Close', 'إغلاق')}
-        </button>
-      </div>
-      <p role="status">{notice || (!data ? t('Loading…', 'جار التحميل…') : '')}</p>
-      {data?.phase === 'other' && <p>{t('Linked to another course', 'مرتبط بدورة أخرى')}</p>}
-      {data?.phase === 'off' && (
-        <>
-          <p>
-            {t(
-              'Unofficial linked device. Account restrictions are possible. Only link an authorized number.',
-              'جهاز مرتبط غير رسمي. قد يتعرض الحساب للتقييد. اربط رقماً مصرحاً به فقط.',
-            )}
-          </p>
-          {byNumber ? (
-            <form
-              className="grid gap-3"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void act('pair-code')
-              }}
-            >
-              <label>
-                {t('WhatsApp phone number', 'رقم هاتف واتساب')}
-                <input
-                  dir="ltr"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="off"
-                  maxLength={40}
-                  required
-                  value={phone}
-                  placeholder="+963 9XX XXX XXX"
-                  onChange={(event) => setPhone(event.target.value)}
-                />
-              </label>
-              <button type="submit" disabled={busy}>
-                {t('Get pairing code', 'طلب رمز الربط')}
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => {
-                  setByNumber(false)
-                  setPhone('')
-                  setNotice('')
-                }}
-              >
-                {t('Back', 'رجوع')}
-              </button>
-            </form>
+    <section className="wa-flow" aria-label={t('WhatsApp membership', 'عضوية واتساب')}>
+      <div role="status">{notice || (!data ? t('Loading…', 'جار التحميل…') : '')}</div>
+      {data?.phase === 'other' && (
+        <p className="wa-note">
+          {t(
+            'WhatsApp is linked to another course. Choose it above.',
+            'واتساب مرتبط بدورة أخرى. اخترها من القائمة أعلاه.',
+          )}
+        </p>
+      )}
+      {setup && (
+        <div className="wa-setup">
+          <div className="wa-intro">
+            <span className="wa-symbol">
+              <Smartphone size={30} />
+            </span>
+            <div>
+              <h2>{t('Link your phone', 'ربط هاتفك بواتساب')}</h2>
+              <p>
+                {t(
+                  'Compare Community members with students and copy invitations. Messages are never sent automatically.',
+                  'قارن أعضاء المجتمع بطلاب الدورة وانسخ الدعوات. لن تُرسل الرسائل تلقائياً.',
+                )}
+              </p>
+            </div>
+          </div>
+          {retry ? (
+            <div className="wa-retry">
+              <CircleAlert aria-hidden="true" />
+              <div>
+                <h3>{t('The last attempt didn’t finish', 'لم تكتمل المحاولة السابقة')}</h3>
+                <p>
+                  {t(
+                    'If WhatsApp already lists this device, remove it before relinking.',
+                    'إذا ظهر هذا الجهاز في الأجهزة المرتبطة بواتساب، أزل ارتباطه قبل المحاولة مجدداً.',
+                  )}
+                </p>
+                <button disabled={busy} type="button" onClick={() => void act('disconnect')}>
+                  <RefreshCw size={18} />
+                  {t('Reset and try again', 'إعادة ضبط الربط والمحاولة مجدداً')}
+                </button>
+                {data?.phase === 'error' && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => void act('sync')}
+                  >
+                    {t('Already linked? Retry membership', 'مرتبط بالفعل؟ أعد تحديث العضوية')}
+                  </button>
+                )}
+              </div>
+            </div>
           ) : (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={() => setByNumber(true)}>
-                {t('Link with phone number', 'الربط برقم الهاتف')}
-              </button>
-              <button
-                disabled={busy}
-                className="secondary"
-                type="button"
-                onClick={() => void act('pair')}
-              >
-                {t('Scan QR code', 'مسح رمز QR')}
-              </button>
+            <div className="wa-pair">
+              <div className="wa-methods">
+                <button
+                  type="button"
+                  aria-pressed={byNumber}
+                  disabled={busy}
+                  onClick={() => {
+                    setByNumber(true)
+                    setNotice('')
+                  }}
+                >
+                  <Smartphone size={19} />
+                  {t('Phone number', 'رقم الهاتف')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!byNumber}
+                  disabled={busy}
+                  onClick={() => {
+                    setByNumber(false)
+                    setPhone('')
+                    setNotice('')
+                  }}
+                >
+                  <QrCode size={19} />
+                  {t('QR code', 'رمز QR')}
+                </button>
+              </div>
+              {byNumber ? (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void act('pair-code')
+                  }}
+                >
+                  <label>
+                    {t('WhatsApp phone number', 'رقم هاتف واتساب')}
+                    <input
+                      dir="ltr"
+                      type="tel"
+                      inputMode="tel"
+                      required
+                      autoComplete="off"
+                      maxLength={40}
+                      value={phone}
+                      placeholder="09XX XXX XXX"
+                      onChange={(event) => setPhone(event.target.value)}
+                    />
+                  </label>
+                  <p>
+                    {t(
+                      'Unofficial linking may put your WhatsApp account at risk.',
+                      'الربط غير رسمي وقد يعرّض حسابك للتقييد.',
+                    )}
+                  </p>
+                  <button type="submit" disabled={busy}>
+                    {t('Get pairing code', 'طلب رمز الربط')}
+                  </button>
+                </form>
+              ) : (
+                <div>
+                  <p>
+                    {t(
+                      'Display the QR code on a second screen. In WhatsApp, choose Linked devices → Link a device.',
+                      'اعرض الرمز على شاشة ثانية. في واتساب اختر الأجهزة المرتبطة ← ربط جهاز.',
+                    )}
+                  </p>
+                  <button type="button" disabled={busy} onClick={() => void act('pair')}>
+                    <QrCode size={20} />
+                    {t('Show QR code', 'عرض رمز QR')}
+                  </button>
+                </div>
+              )}
             </div>
           )}
-        </>
+          {!byNumber && (
+            <p className="wa-note">
+              {t(
+                'This unofficial connection may put your WhatsApp account at risk. Only link an authorized number.',
+                'هذا الربط غير رسمي وقد يعرّض حساب واتساب للتقييد. استخدم رقماً مصرحاً به فقط.',
+              )}
+            </p>
+          )}
+        </div>
       )}
       {data?.pairCode && (
-        <div>
-          <p dir="ltr" className="my-4 text-center font-mono text-3xl font-bold tracking-widest">
+        <div className="wa-code">
+          <h2>{t('Enter this code in WhatsApp', 'أدخل هذا الرمز في واتساب')}</h2>
+          <strong dir="ltr">
             {data.pairCode.slice(0, 4)}–{data.pairCode.slice(4)}
-          </p>
-          <p>
-            {t(
-              'In WhatsApp, open Linked devices → Link a device → Link with phone number instead. Enter this code there. Never share it.',
-              'في واتساب افتح الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف بدلاً من ذلك. أدخل الرمز هناك ولا تشاركه مع أحد.',
-            )}
-          </p>
+          </strong>
+          <ol>
+            <li>
+              {t(
+                'Open WhatsApp → Linked devices → Link a device.',
+                'افتح واتساب ← الأجهزة المرتبطة ← ربط جهاز.',
+              )}
+            </li>
+            <li>
+              {t(
+                'Choose Link with phone number instead and enter the eight characters.',
+                'اختر الربط برقم الهاتف بدلاً من ذلك وأدخل الرموز الثمانية.',
+              )}
+            </li>
+          </ol>
+          <p>{t('Keep the code private.', 'لا تشارك الرمز مع أحد.')}</p>
         </div>
       )}
       {pending && !data?.pairCode && !data?.qr && (
-        <p>{t('Waiting for worker or cooldown…', 'بانتظار الاتصال أو انتهاء مهلة الطلبات…')}</p>
+        <p className="wa-wait" role="status">
+          <LoaderCircle size={20} />
+          {t(
+            'Waiting for WhatsApp. This page updates automatically.',
+            'بانتظار واتساب. ستتحدث الصفحة تلقائياً.',
+          )}
+        </p>
       )}
       {data?.qr && (
-        <img
-          className="mx-auto max-w-full"
-          src={data.qr}
-          alt={t('Scan in WhatsApp Linked devices', 'امسح الرمز من الأجهزة المرتبطة في واتساب')}
-        />
+        <div className="wa-code">
+          <h2>
+            {t('Scan from Linked devices in WhatsApp', 'امسح الرمز من الأجهزة المرتبطة في واتساب')}
+          </h2>
+          <img src={data.qr} alt={t('Pairing QR code', 'رمز الربط')} />
+        </div>
       )}
-      {data?.phase === 'ready' && !data.snapshot && (
-        <p>
-          {t(
-            'Phone linked. Refresh membership to load your Community.',
-            'تم ربط الهاتف. اضغط على تحديث العضوية لتحميل المجتمع.',
-          )}
-        </p>
-      )}
-      {(data?.phase === 'error' || data?.phase === 'expired') && (
-        <p>
-          {t(
-            'Read or pairing failed. Check access or disconnect and pair again.',
-            'تعذرت القراءة أو الربط. تحقق من الصلاحيات أو أعد الربط.',
-          )}
-        </p>
-      )}
-      {data?.updated && (
-        <p>
-          {t('Last checked', 'آخر تحقق')} ·{' '}
-          {new Date(data.updated).toLocaleString(ar ? 'ar' : 'en')}{' '}
-          {!data.fresh && t('· Outdated', '· قديم')}
-        </p>
-      )}
-      {data?.owner && data.phase !== 'off' && (
-        <div className="flex flex-wrap gap-2">
-          {!pending && !data.fresh && data.phase !== 'expired' && (
-            <button type="button" disabled={busy} onClick={() => void act('sync')}>
+      {connected && (
+        <div className="wa-connected">
+          <CheckCircle2 />
+          <div>
+            <h2>{t('Linked phone', 'الهاتف مرتبط')}</h2>
+            <p>
+              {data?.snapshot
+                ? t('Last checked', 'آخر تحقق') +
+                  ' · ' +
+                  (data.updated ? new Date(data.updated).toLocaleString(ar ? 'ar' : 'en') : '—')
+                : t(
+                    'Refresh membership to load your Community.',
+                    'حدّث العضوية لتحميل مجموعات المجتمع.',
+                  )}
+            </p>
+          </div>
+          {data?.owner && !data.fresh && (
+            <button type="button" disabled={disabled} onClick={() => void act('sync')}>
+              <RefreshCw size={18} />
               {t('Refresh membership', 'تحديث العضوية')}
             </button>
           )}
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => {
-              if (
-                window.confirm(
-                  t(
-                    'Clear cached members and links? Also unlink the device on your phone.',
-                    'مسح الأعضاء والروابط المخزنة؟ ألغِ ارتباط الجهاز من هاتفك أيضاً.',
-                  ),
-                )
-              )
-                void act('disconnect')
-            }}
-          >
-            {t('Disconnect / switch phone', 'فصل أو تغيير الهاتف')}
-          </button>
         </div>
+      )}
+      {!setup && (data?.phase === 'error' || data?.phase === 'expired') && (
+        <p className="wa-note">
+          {t(
+            'The last request failed. Check permissions before trying again.',
+            'تعذّر إكمال الطلب. تحقق من الصلاحيات قبل المحاولة مجدداً.',
+          )}
+        </p>
+      )}
+      {data?.snapshot && !data.fresh && (
+        <p className="wa-note">
+          {t(
+            'Membership is outdated. Refresh before inviting anyone.',
+            'بيانات العضوية قديمة. حدّثها قبل إرسال أي دعوة.',
+          )}
+        </p>
       )}
       {!!data?.snapshot?.unavailable && (
         <p>
@@ -324,7 +385,11 @@ function Comparison({
       )}
       {current && (
         <>
-          <div className="my-4 grid gap-3 sm:grid-cols-2">
+          <h2 className="wa-heading">
+            <UsersRound size={22} />
+            {t('Compare membership', 'مقارنة العضوية')}
+          </h2>
+          <div className="wa-selectors">
             <label>
               {t('WhatsApp group', 'مجموعة واتساب')}
               <select
@@ -373,10 +438,17 @@ function Comparison({
           )}
           {mapping && (mapping === 'all' || catalog.has(mapping)) && (
             <>
-              <p>
-                {t('Matched contacts', 'جهات اتصال مطابقة')} · {diff.matched.length} /{' '}
-                {expected.size}
-              </p>
+              <div className="wa-matched">
+                <strong>{t('Matched contacts', 'جهات اتصال مطابقة')}</strong>
+                <bdi dir="ltr">
+                  {diff.matched.length} / {expected.size}
+                </bdi>
+                <progress
+                  aria-label={t('Matched contacts', 'جهات اتصال مطابقة')}
+                  value={diff.matched.length}
+                  max={Math.max(1, expected.size)}
+                />
+              </div>
               {data?.owner && data.fresh && !current.code && (
                 <button
                   type="button"
@@ -387,11 +459,14 @@ function Comparison({
                   {t('Fetch current invite link', 'جلب رابط الدعوة الحالي')}
                 </button>
               )}
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="wa-lists">
                 <section>
                   <h3>
                     {t('No WhatsApp match', 'بلا تطابق في واتساب')} · {diff.missing.length}
                   </h3>
+                  {!diff.missing.length && (
+                    <p>{t('No unmatched students', 'لا يوجد طلاب بلا تطابق')}</p>
+                  )}
                   {diff.missing.map((s) => (
                     <div
                       key={s.studentId}
@@ -404,6 +479,7 @@ function Comparison({
                           className="secondary"
                           onClick={() => void copy(s.name)}
                         >
+                          <Copy size={16} />
                           {t('Copy invitation', 'نسخ الدعوة')}
                         </button>
                       )}
@@ -414,6 +490,7 @@ function Comparison({
                   <h3>
                     {t('Outside this roster', 'خارج هذه القائمة')} · {diff.extra.length}
                   </h3>
+                  {!diff.extra.length && <p>{t('No extra numbers', 'لا توجد أرقام إضافية')}</p>}
                   {diff.extra.map((item) => (
                     <div key={item.number} className="border-b py-2">
                       <bdi dir="ltr">{item.number}</bdi> ·{' '}
@@ -434,6 +511,31 @@ function Comparison({
           )}
         </>
       )}
-    </dialog>
+      {data?.owner && !setup && (
+        <div className="wa-disconnect">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  t(
+                    'Clear cached members and links? Also unlink this device on your phone.',
+                    'مسح الأعضاء والروابط المخزنة؟ ألغِ ارتباط الجهاز من هاتفك أيضاً.',
+                  ),
+                )
+              )
+                void act('disconnect')
+            }}
+          >
+            <Unplug size={18} />
+            {pending
+              ? t('Cancel request and disconnect', 'إلغاء الطلب وفصل الهاتف')
+              : t('Disconnect / switch phone', 'فصل أو تغيير الهاتف')}
+          </button>
+        </div>
+      )}
+    </section>
   )
 }
