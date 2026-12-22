@@ -202,3 +202,9 @@ python scripts/prepare-enrollment-teachers.py <workbook.xlsx> <historical-plan.j
 node --import tsx scripts/import-enrollment-teachers.ts dry-run <validated-plan.json>
 node --import tsx scripts/import-enrollment-teachers.ts apply <validated-plan.json>
 ```
+
+### Google Contacts (optional)
+
+Store the desktop OAuth client JSON in `GOOGLE_CONTACTS_CLIENT_JSON` on the production `ashbal` service only. Supply it via Railway CLI stdin. Never use a Vite variable. From a trusted checkout with the variable in the environment, run `node scripts/google-contacts-client.mjs` with Node 24.2 or newer to validate it offline. This helper is for maintenance scripts and is outside the runtime image. The web service requires no Google credentials to start.
+
+The client identifies the application. Access to contacts still requires user consent and verification of the selected Google account. No user tokens are stored by this helper.
