@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Enrollment, neonAdminBoardSchema } from '../shared/neon'
 import { request } from './neon'
 import { communityDiff } from './communityDiff'
+import { internationalPhone } from './phoneFormat'
 
 const group = z.object({
   id: z.string(),
@@ -22,6 +23,10 @@ const state = z.object({
   updated: z.string().nullish(),
   mapping: z.record(z.string(), z.string()).optional(),
   qr: z.string().startsWith('data:image/png;base64,').nullish(),
+  pairCode: z
+    .string()
+    .regex(/^[A-Za-z0-9]{8}$/)
+    .nullish(),
   snapshot: z.object({ groups: z.array(group), unavailable: z.number().optional() }).nullish(),
 })
 type Props = {
@@ -58,6 +63,8 @@ function Comparison({
   const [selected, select] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [byNumber, setByNumber] = useState(false)
+  const [phone, setPhone] = useState('')
   const t = (en: string, arabic: string) => (ar ? arabic : en)
   const groups = data?.snapshot?.groups ?? []
   const current = groups.find((g) => g.id === selected) ?? groups[0]
@@ -94,7 +101,10 @@ function Comparison({
         setData(result)
         if (result.phase === 'pending') timer = window.setTimeout(poll, 4000)
       } catch {
-        if (!cancelled) setNotice(failed)
+        if (!cancelled) {
+          setData((previous) => (previous ? { ...previous, qr: null, pairCode: null } : previous))
+          setNotice(failed)
+        }
       }
     }
     void poll()
@@ -104,6 +114,16 @@ function Comparison({
     }
   }, [courseId, userId, failed, polling])
   async function act(action: string, roster?: string) {
+    const number = action === 'pair-code' ? internationalPhone(phone) : null
+    if (action === 'pair-code' && !number) {
+      setNotice(
+        t(
+          'Enter a mobile number with its country code or a Syrian 09 number.',
+          'أدخل الرقم مع رمز الدولة أو رقماً سورياً يبدأ بـ 09.',
+        ),
+      )
+      return
+    }
     setBusy(true)
     setNotice('')
     try {
@@ -115,9 +135,11 @@ function Comparison({
             generation: data?.generation,
             group: current?.id,
             roster,
+            phone: number?.slice(1),
           }),
         ),
       )
+      setPhone('')
     } catch {
       setNotice(failed)
     } finally {
@@ -166,12 +188,75 @@ function Comparison({
               'جهاز مرتبط غير رسمي. قد يتعرض الحساب للتقييد. اربط رقماً مصرحاً به فقط.',
             )}
           </p>
-          <button disabled={busy} type="button" onClick={() => void act('pair')}>
-            {t('Link phone', 'ربط هاتف')}
-          </button>
+          {byNumber ? (
+            <form
+              className="grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void act('pair-code')
+              }}
+            >
+              <label>
+                {t('WhatsApp phone number', 'رقم هاتف واتساب')}
+                <input
+                  dir="ltr"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="off"
+                  maxLength={40}
+                  required
+                  value={phone}
+                  placeholder="+963 9XX XXX XXX"
+                  onChange={(event) => setPhone(event.target.value)}
+                />
+              </label>
+              <button type="submit" disabled={busy}>
+                {t('Get pairing code', 'طلب رمز الربط')}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setByNumber(false)
+                  setPhone('')
+                  setNotice('')
+                }}
+              >
+                {t('Back', 'رجوع')}
+              </button>
+            </form>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => setByNumber(true)}>
+                {t('Link with phone number', 'الربط برقم الهاتف')}
+              </button>
+              <button
+                disabled={busy}
+                className="secondary"
+                type="button"
+                onClick={() => void act('pair')}
+              >
+                {t('Scan QR code', 'مسح رمز QR')}
+              </button>
+            </div>
+          )}
         </>
       )}
-      {pending && (
+      {data?.pairCode && (
+        <div>
+          <p dir="ltr" className="my-4 text-center font-mono text-3xl font-bold tracking-widest">
+            {data.pairCode.slice(0, 4)}–{data.pairCode.slice(4)}
+          </p>
+          <p>
+            {t(
+              'In WhatsApp, open Linked devices → Link a device → Link with phone number instead. Enter this code there. Never share it.',
+              'في واتساب افتح الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف بدلاً من ذلك. أدخل الرمز هناك ولا تشاركه مع أحد.',
+            )}
+          </p>
+        </div>
+      )}
+      {pending && !data?.pairCode && !data?.qr && (
         <p>{t('Waiting for worker or cooldown…', 'بانتظار الاتصال أو انتهاء مهلة الطلبات…')}</p>
       )}
       {data?.qr && (
@@ -180,6 +265,14 @@ function Comparison({
           src={data.qr}
           alt={t('Scan in WhatsApp Linked devices', 'امسح الرمز من الأجهزة المرتبطة في واتساب')}
         />
+      )}
+      {data?.phase === 'ready' && !data.snapshot && (
+        <p>
+          {t(
+            'Phone linked. Refresh membership to load your Community.',
+            'تم ربط الهاتف. اضغط على تحديث العضوية لتحميل المجتمع.',
+          )}
+        </p>
       )}
       {(data?.phase === 'error' || data?.phase === 'expired') && (
         <p>

@@ -141,7 +141,8 @@ fn png(code: &str) -> Result<String> {
 
 async fn execute(db: Arc<Db>, job: &Job, name: &str) -> Result<Option<Value>> {
     let generation = job.generation;
-    let pairing = job.command == "pair";
+    let qr_pairing = job.command == "pair";
+    let pairing = qr_pairing || job.command == "pair-code";
     let path = format!("/data/wa/{generation}/device.sqlite");
     ensure!(pairing || Path::new(&path).exists(), "No session");
     std::fs::create_dir_all(format!("/data/wa/{generation}"))?;
@@ -154,24 +155,78 @@ async fn execute(db: Arc<Db>, job: &Job, name: &str) -> Result<Option<Value>> {
         .on_qr_code(move |code, _| {
             let db = qrdb.clone();
             async move {
-                if pairing && let Ok(qr) = png(&code) {
+                if qr_pairing && let Ok(qr) = png(&code) {
                     let sql =
                         "UPDATE whatsapp_bridge SET qr=$1 WHERE generation=$2 AND command='pair'";
                     let _ = db.execute(sql, &[&qr, &generation]).await;
                 }
             }
+        });
+    let rejected = Arc::new(tokio::sync::Notify::new());
+    let bot = if job.command == "pair-code" {
+        // Consume once, even if the worker restarts before pairing completes.
+        let phone_number: String = db
+            .query_one(
+                "WITH pending AS (SELECT pairing_phone FROM whatsapp_bridge
+             WHERE generation=$1 AND command='pair-code' AND pairing_phone IS NOT NULL FOR UPDATE)
+             UPDATE whatsapp_bridge AS w SET pairing_phone=NULL FROM pending
+             WHERE w.generation=$1 RETURNING pending.pairing_phone",
+                &[&generation],
+            )
+            .await?
+            .get(0);
+        let code_db = db.clone();
+        let throttle_db = db.clone();
+        let failure = rejected.clone();
+        let refresh = rejected.clone();
+        bot.with_pair_code(whatsapp_rust::pair_code::PairCodeOptions {
+            phone_number,
+            ..Default::default()
         })
-        .build()
-        .await?;
+        .on_pair_code(move |code, ttl| {
+            let db = code_db.clone();
+            async move {
+                let seconds = ttl.as_secs().min(115) as i32;
+                let _ = db
+                    .execute(
+                        "UPDATE whatsapp_bridge SET pairing_code=$1,
+                      pairing_until=now()+make_interval(secs=>$2::int)
+                      WHERE generation=$3 AND command='pair-code'",
+                        &[&code, &seconds, &generation],
+                    )
+                    .await;
+            }
+        })
+        .on_pair_code_error(move |error, _| {
+            let db = throttle_db.clone();
+            let failure = failure.clone();
+            async move {
+                if let Some(delay)=error.backoff {
+                    let seconds=delay.as_secs().min(i32::MAX as u64) as i32;
+                    let _=db.execute("UPDATE whatsapp_bridge SET next_read=greatest(next_read,now()+make_interval(secs=>$1::int)) WHERE singleton",&[&seconds]).await;
+                }
+                failure.notify_one();
+            }
+        })
+        .on_pair_code_refresh(move |_, _| {
+            refresh.notify_one();
+            async {}
+        })
+    } else {
+        bot
+    }
+    .build()
+    .await?;
     let client = bot.client();
     if !pairing {
         client.set_auto_reconnect(false)
     }
     let handle = bot.spawn();
     let result = timeout(Duration::from_secs(250), async {
-        client
-            .wait_for_session_ready(Duration::from_secs(if pairing { 115 } else { 35 }))
-            .await?;
+        tokio::select! {
+            result=client.wait_for_session_ready(Duration::from_secs(if pairing { 115 } else { 35 }))=>result?,
+            _=rejected.notified()=>anyhow::bail!("Pairing unavailable"),
+        }
         client.set_auto_reconnect(false);
         if pairing {
             Ok(None)
@@ -226,16 +281,16 @@ async fn run() -> Result<()> {
                 snapshot: row.get(3),
             };
             // Reserve before connecting, so a failed handshake can't trigger a retry loop.
-            if db.execute("UPDATE whatsapp_bridge SET next_read=now()+interval '15 seconds' WHERE generation=$1 AND command=$2 AND next_read<=now()",&[&generation,&job.command]).await?!=1 {continue}
+            if db.execute("UPDATE whatsapp_bridge SET next_read=now()+CASE WHEN command='pair-code' THEN interval '60 seconds' ELSE interval '15 seconds' END WHERE generation=$1 AND command=$2 AND next_read<=now()",&[&generation,&job.command]).await?!=1 {continue}
             match execute(db.clone(), &job, &name).await {
                 Ok(snapshot) => {
                     let id = snapshot
                         .as_ref()
                         .and_then(|s| s["groups"][0]["id"].as_str());
-                    db.execute("UPDATE whatsapp_bridge SET command=NULL,phase='ready',qr=NULL,snapshot=$1,linked_id=coalesce(linked_id,$2),refreshed_at=CASE WHEN command='sync' THEN now() ELSE refreshed_at END,next_read=now()+interval '60 seconds' WHERE generation=$3 AND command=$4",&[&snapshot,&id,&generation,&job.command]).await?;
+                    db.execute("UPDATE whatsapp_bridge SET command=NULL,phase='ready',qr=NULL,pairing_phone=NULL,pairing_code=NULL,pairing_until=NULL,snapshot=$1,linked_id=coalesce(linked_id,$2),refreshed_at=CASE WHEN command='sync' THEN now() ELSE refreshed_at END,next_read=now()+interval '60 seconds' WHERE generation=$3 AND command=$4",&[&snapshot,&id,&generation,&job.command]).await?;
                 }
                 Err(_) => {
-                    db.execute("UPDATE whatsapp_bridge SET command=NULL,qr=NULL,phase='error',next_read=now()+interval '3 minutes' WHERE generation=$1 AND command=$2",&[&generation,&job.command]).await?;
+                    db.execute("UPDATE whatsapp_bridge SET command=NULL,qr=NULL,pairing_phone=NULL,pairing_code=NULL,pairing_until=NULL,phase='error',next_read=greatest(next_read,now()+interval '3 minutes') WHERE generation=$1 AND command=$2",&[&generation,&job.command]).await?;
                 }
             }
         }

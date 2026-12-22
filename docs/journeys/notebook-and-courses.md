@@ -2,6 +2,8 @@
 
 ## WhatsApp Community
 
+On one phone choose **Link with phone number**, enter the WhatsApp number and request a code. Enter the eight characters in WhatsApp under Linked devices → Link a device → Link with phone number instead. Only the requesting administrator sees the code. If a previous attempt is stuck, disconnect before starting again. The bilingual browser test uses a synthetic code and checks the QR alternative.
+
 The [offline course administration check](../../e2e/offline-contracts.spec.ts) verifies that the WhatsApp control is visible online and absent when the administrator reopens a cached roster offline.
 
 In Courses → Students → WhatsApp, an administrator links a device, then refreshes membership. The first course binds the single configured Community. Select a subgroup and its matching course group. Review unknown contacts separately from known people outside the group. Shared contacts and missing numbers require review. Fetch the current invitation and copy the message for manual delivery. No delivery is recorded.
