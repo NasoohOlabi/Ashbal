@@ -28,6 +28,7 @@ import {
   GripVertical,
   History,
   ListOrdered,
+  MessageCircle,
   Lock,
   LockOpen,
   Pencil,
@@ -651,7 +652,10 @@ export function Courses({
   const [groupDrafts, setGroupDrafts] = useState<Record<string, { groupId: string | null }>>({})
   const [groupWritesPending, setGroupWritesPending] = useState(0)
   const catalogCourseId =
-    query.courseView === 'students' && query.studentMode !== 'books' ? course?.id : undefined
+    query.courseView === 'whatsapp' ||
+    (query.courseView === 'students' && query.studentMode !== 'books')
+      ? course?.id
+      : undefined
   const {
     groups: courseGroups,
     error: catalogError,
@@ -1280,16 +1284,65 @@ export function Courses({
           />
         </>
       )}
-      {query.courseView && query.courseView !== 'create' && !course && (
-        <WorkspacePageHeader
-          title={
-            ar
-              ? '\u0627\u0644\u062f\u0648\u0631\u0629 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d\u0629'
-              : 'Course unavailable'
-          }
-          parent={<WorkspaceBackButton {...back} />}
-        />
+      {query.courseView === 'whatsapp' && (
+        <div className="wa-page">
+          <WorkspacePageHeader
+            title={ar ? 'واتساب' : 'WhatsApp'}
+            parent={<WorkspaceBackButton {...back} />}
+          />
+          {offline || !canWrite ? (
+            <p role="status">
+              {ar
+                ? 'يلزم اتصال بالإنترنت وصلاحية الإدارة.'
+                : 'An online administrator is required.'}
+            </p>
+          ) : (
+            <>
+              <label className="wa-course">
+                {ar ? 'الدورة' : 'Course'}
+                <select
+                  value={course?.id ?? ''}
+                  onChange={(event) => setQuery({ course: event.target.value })}
+                >
+                  <option value="" disabled>
+                    {ar ? 'اختر الدورة' : 'Choose a course'}
+                  </option>
+                  {courses.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {course && board && (
+                <Community
+                  key={course.id}
+                  ar={ar}
+                  courseId={course.id}
+                  userId={userId}
+                  entries={courseEntries}
+                  students={board.students}
+                  catalog={courseGroupsById}
+                />
+              )}
+              {catalogError && <p role="alert">{catalogError}</p>}
+            </>
+          )}
+        </div>
       )}
+      {query.courseView &&
+        query.courseView !== 'create' &&
+        query.courseView !== 'whatsapp' &&
+        !course && (
+          <WorkspacePageHeader
+            title={
+              ar
+                ? '\u0627\u0644\u062f\u0648\u0631\u0629 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d\u0629'
+                : 'Course unavailable'
+            }
+            parent={<WorkspaceBackButton {...back} />}
+          />
+        )}
       {!dawnHeader && courseHeader}
       {course && query.courseView === 'memorization' && (
         <>
@@ -1398,16 +1451,11 @@ export function Courses({
                 />
               )}
               <div className="course-student-tools flex flex-wrap items-end gap-3">
-                {board && !offline && (
-                  <Community
-                    key={course.id}
-                    ar={ar}
-                    courseId={course.id}
-                    userId={userId}
-                    entries={courseEntries}
-                    students={board.students}
-                    catalog={courseGroupsById}
-                  />
+                {board && canWrite && !offline && (
+                  <button className="wa-shortcut" type="button" onClick={() => go('whatsapp')}>
+                    <MessageCircle size={20} aria-hidden="true" />
+                    {ar ? 'واتساب' : 'WhatsApp'}
+                  </button>
                 )}
                 <label>
                   {ar ? 'طريقة العرض' : 'View'}

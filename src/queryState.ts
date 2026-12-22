@@ -126,6 +126,7 @@ export function useQueryState() {
           'students',
           'groups',
           'group-assignments',
+          'whatsapp',
           'points',
           'grades',
           'history',
@@ -365,6 +366,7 @@ const settingsDestinations = {
   'create-course': { view: 'courses', settingsSection: 'hub', courseView: 'create' },
   'edit-course': { view: 'courses', settingsSection: 'hub', courseView: 'edit' },
   'manage-students': { view: 'courses', settingsSection: 'hub', courseView: 'students' },
+  whatsapp: { view: 'courses', settingsSection: 'hub', courseView: 'whatsapp' },
   'course-points': { view: 'courses', settingsSection: 'hub', courseView: 'points' },
 }
 
