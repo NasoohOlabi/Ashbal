@@ -2,11 +2,11 @@
 
 ## WhatsApp Community
 
-Open Settings → WhatsApp and check the course selector. Phone number is selected by default. Enter the number and request a code. Enter the eight characters in WhatsApp under Linked devices → Link a device → Link with phone number instead. Only the requesting administrator sees the code. After a failed attempt choose Reset and try again, or retry membership if already linked. The bilingual browser test checks recovery, phone linking with a synthetic code, the QR alternative and the course shortcut.
+Open Settings → WhatsApp → Phone connection and check the course selector. Phone number is selected by default. Enter the number and request a code. Enter the eight characters in WhatsApp under Linked devices → Link a device → Link with phone number instead. Only the requesting administrator sees the code. After a failed attempt choose Reset and try again, or retry membership if already linked. The bilingual browser test checks recovery, phone linking with a synthetic code, the QR alternative and the course shortcut.
 
 The [offline course administration check](../../e2e/offline-contracts.spec.ts) verifies that the WhatsApp control is visible online and absent when the administrator reopens a cached roster offline.
 
-In Courses → Students → WhatsApp, an administrator links a device, then refreshes membership. The first course binds the single configured Community. Select a subgroup and its matching course group. Review unknown contacts separately from known people outside the group. Shared contacts and missing numbers require review. Fetch the current invitation and copy the message for manual delivery. No delivery is recorded.
+Under WhatsApp in the Settings directory, open Compare membership and choose Refresh membership on the first visit. Courses → Students → WhatsApp also opens this comparison. Community groups and Group invitations have separate rows and remain accessible from the linked screen. The first course binds the single configured Community. Select a subgroup and its matching course group. Review unknown contacts separately from known people outside the group. Shared contacts and missing numbers require review. Fetch the current invitation and copy the message for manual delivery. No delivery is recorded.
 
 The linking administrator can disconnect, remove the old linked device in WhatsApp and scan from another phone. Disconnect discards cached membership and links but preserves group mappings. [Browser coverage](../../e2e/community.spec.ts) uses synthetic snapshots. [Contact matching tests](../../tests/community.test.ts) cover family numbers and ambiguous matches.
 

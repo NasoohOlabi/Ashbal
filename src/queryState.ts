@@ -127,6 +127,10 @@ export function useQueryState() {
           'groups',
           'group-assignments',
           'whatsapp',
+          'whatsapp-groups',
+          'whatsapp-diff',
+          'whatsapp-invites',
+
           'points',
           'grades',
           'history',
@@ -366,6 +370,9 @@ const settingsDestinations = {
   'create-course': { view: 'courses', settingsSection: 'hub', courseView: 'create' },
   'edit-course': { view: 'courses', settingsSection: 'hub', courseView: 'edit' },
   'manage-students': { view: 'courses', settingsSection: 'hub', courseView: 'students' },
+  'whatsapp-groups': { view: 'courses', settingsSection: 'hub', courseView: 'whatsapp-groups' },
+  'whatsapp-diff': { view: 'courses', settingsSection: 'hub', courseView: 'whatsapp-diff' },
+  'whatsapp-invites': { view: 'courses', settingsSection: 'hub', courseView: 'whatsapp-invites' },
   whatsapp: { view: 'courses', settingsSection: 'hub', courseView: 'whatsapp' },
   'course-points': { view: 'courses', settingsSection: 'hub', courseView: 'points' },
 }

@@ -1,4 +1,6 @@
 import './community.css'
+import { whatsAppPages } from './whatsAppPages'
+import { setQuery } from './queryState'
 import {
   Smartphone,
   QrCode,
@@ -42,6 +44,7 @@ const state = z.object({
   snapshot: z.object({ groups: z.array(group), unavailable: z.number().optional() }).nullish(),
 })
 type Props = {
+  page: ReturnType<typeof whatsAppPages>[number]['destination']
   ar: boolean
   courseId: string
   userId: string
@@ -49,7 +52,7 @@ type Props = {
   entries: Enrollment[]
   catalog: Map<string, string>
 }
-export function Community({ ar, courseId, userId, students, entries, catalog }: Props) {
+export function Community({ page, ar, courseId, userId, students, entries, catalog }: Props) {
   const [data, setData] = useState<z.infer<typeof state>>()
   const [selected, select] = useState('')
   const [notice, setNotice] = useState('')
@@ -156,6 +159,9 @@ export function Community({ ar, courseId, userId, students, entries, catalog }: 
     data?.owner && !data.snapshot && (data.phase === 'error' || data.phase === 'expired')
   const setup = data?.phase === 'off' || retry
   const connected = data?.phase === 'ready' || !!data?.snapshot
+  const phonePage = page === 'whatsapp'
+  const invites = page === 'whatsapp-invites'
+  const groupsPage = page === 'whatsapp-groups'
   const disabled = busy || pending
   return (
     <section className="wa-flow" aria-label={t('WhatsApp membership', 'عضوية واتساب')}>
@@ -167,6 +173,24 @@ export function Community({ ar, courseId, userId, students, entries, catalog }: 
             'واتساب مرتبط بدورة أخرى. اخترها من القائمة أعلاه.',
           )}
         </p>
+      )}
+      {connected && (
+        <nav className="wa-nav" aria-label={t('WhatsApp', 'واتساب')}>
+          {whatsAppPages(ar).map(({ destination, label }) => (
+            <button
+              type="button"
+              key={destination}
+              className={page === destination ? '' : 'secondary'}
+              aria-current={page === destination ? 'page' : undefined}
+              onClick={() => {
+                setNotice('')
+                setQuery({ courseView: destination })
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
       )}
       {setup && (
         <div className="wa-setup">
@@ -383,11 +407,26 @@ export function Community({ ar, courseId, userId, students, entries, catalog }: 
           {data.snapshot.unavailable}
         </p>
       )}
-      {current && (
+      {connected && !data?.snapshot && !data?.owner && (
+        <p>
+          {t(
+            'Ask the administrator who linked the phone to refresh membership.',
+            'اطلب من المسؤول الذي ربط الهاتف تحديث العضوية.',
+          )}
+        </p>
+      )}
+      {data?.snapshot && !current && (
+        <p>{t('No accessible groups found.', 'لم يتم العثور على مجموعات متاحة.')}</p>
+      )}
+      {current && !phonePage && (
         <>
           <h2 className="wa-heading">
             <UsersRound size={22} />
-            {t('Compare membership', 'مقارنة العضوية')}
+            {invites
+              ? t('Copy an invitation for manual delivery', 'انسخ الدعوة لإرسالها يدوياً')
+              : groupsPage
+                ? t('Match each group to a halaqa', 'اربط كل مجموعة بحلقتها')
+                : t('Compare membership', 'مقارنة العضوية')}
           </h2>
           <div className="wa-selectors">
             <label>
@@ -436,7 +475,20 @@ export function Community({ ar, courseId, userId, students, entries, catalog }: 
               ({current.hidden})
             </p>
           )}
-          {mapping && (mapping === 'all' || catalog.has(mapping)) && (
+          {groupsPage && (
+            <p>
+              {t('Visible phone numbers', 'أرقام الهاتف الظاهرة')} · {current.phones.length}
+            </p>
+          )}
+          {(!mapping || (mapping !== 'all' && !catalog.has(mapping))) && (
+            <p>
+              {t(
+                'Choose a halaqa above to compare membership.',
+                'اختر حلقة أعلاه لمقارنة العضوية.',
+              )}
+            </p>
+          )}
+          {!groupsPage && mapping && (mapping === 'all' || catalog.has(mapping)) && (
             <>
               <div className="wa-matched">
                 <strong>{t('Matched contacts', 'جهات اتصال مطابقة')}</strong>
@@ -449,7 +501,7 @@ export function Community({ ar, courseId, userId, students, entries, catalog }: 
                   max={Math.max(1, expected.size)}
                 />
               </div>
-              {data?.owner && data.fresh && !current.code && (
+              {invites && data?.owner && data.fresh && !current.code && (
                 <button
                   type="button"
                   className="secondary"
@@ -459,7 +511,7 @@ export function Community({ ar, courseId, userId, students, entries, catalog }: 
                   {t('Fetch current invite link', 'جلب رابط الدعوة الحالي')}
                 </button>
               )}
-              <div className="wa-lists">
+              <div className={invites ? '' : 'wa-lists'}>
                 <section>
                   <h3>
                     {t('No WhatsApp match', 'بلا تطابق في واتساب')} · {diff.missing.length}
@@ -473,7 +525,7 @@ export function Community({ ar, courseId, userId, students, entries, catalog }: 
                       className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
                     >
                       {s.name}
-                      {current.code && data?.fresh && (
+                      {invites && current.code && data?.fresh && (
                         <button
                           type="button"
                           className="secondary"
@@ -486,32 +538,37 @@ export function Community({ ar, courseId, userId, students, entries, catalog }: 
                     </div>
                   ))}
                 </section>
-                <section>
-                  <h3>
-                    {t('Outside this roster', 'خارج هذه القائمة')} · {diff.extra.length}
-                  </h3>
-                  {!diff.extra.length && <p>{t('No extra numbers', 'لا توجد أرقام إضافية')}</p>}
-                  {diff.extra.map((item) => (
-                    <div key={item.number} className="border-b py-2">
-                      <bdi dir="ltr">{item.number}</bdi> ·{' '}
-                      {item.names.join('، ') || t('Unknown number', 'رقم غير مسجل')}
-                    </div>
-                  ))}
-                </section>
+                {!invites && (
+                  <section>
+                    <h3>
+                      {t('Outside this roster', 'خارج هذه القائمة')} · {diff.extra.length}
+                    </h3>
+                    {!diff.extra.length && <p>{t('No extra numbers', 'لا توجد أرقام إضافية')}</p>}
+                    {diff.extra.map((item) => (
+                      <div key={item.number} className="border-b py-2">
+                        <bdi dir="ltr">{item.number}</bdi> ·{' '}
+                        {item.names.join('، ') || t('Unknown number', 'رقم غير مسجل')}
+                      </div>
+                    ))}
+                  </section>
+                )}
               </div>
-              <details className="my-4">
-                <summary>
-                  {t('Shared or missing numbers', 'أرقام مشتركة أو مفقودة')} · {diff.review.length}
-                </summary>
-                {diff.review.map((s) => (
-                  <p key={s.studentId}>{s.name}</p>
-                ))}
-              </details>
+              {!invites && (
+                <details className="my-4">
+                  <summary>
+                    {t('Shared or missing numbers', 'أرقام مشتركة أو مفقودة')} ·{' '}
+                    {diff.review.length}
+                  </summary>
+                  {diff.review.map((s) => (
+                    <p key={s.studentId}>{s.name}</p>
+                  ))}
+                </details>
+              )}
             </>
           )}
         </>
       )}
-      {data?.owner && !setup && (
+      {phonePage && data?.owner && !setup && (
         <div className="wa-disconnect">
           <button
             type="button"
