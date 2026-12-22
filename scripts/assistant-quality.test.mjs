@@ -7,7 +7,14 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { buildReview, reviewWindow, stateSchema } from './assistant-quality-review.mjs'
-import { DAY, parseTelegram, parseWebsite, readSources } from './assistant-quality-sources.mjs'
+import {
+  DAY,
+  pacedRailway,
+  railwayResult,
+  parseTelegram,
+  parseWebsite,
+  readSources,
+} from './assistant-quality-sources.mjs'
 import { runQuality } from './assistant-quality.mjs'
 
 const now = Date.parse('2026-12-13T16:00:00.000Z')
@@ -351,7 +358,7 @@ test('caps website size and fails closed on saturated or out-of-interval Telegra
   assert.throws(
     () =>
       readSources({ from: start, until: start + 1 }, read(`${wrapped(telegram)}\n`.repeat(500))),
-    { message: 'telegram_limit' },
+    { message: 'telegram_interval_saturated' },
   )
   assert.throws(() => readSources({ from: now - hour, until: now }, read(wrapped(telegram))), {
     message: 'telegram_metadata_invalid',
@@ -366,7 +373,7 @@ test('preflight leaves a missing cursor absent and preserves an existing cursor 
   const preview = await runQuality(['--check-live'], { root, run, clock })
   assert.equal(preview.mode, 'check_live')
   assert.equal(preview.current_24h.website.turns, 1)
-  assert.equal(existsSync(join(root, 'ashbal')), false)
+  assert.equal(existsSync(file), false)
 
   await runQuality(['--collect'], { root, run, clock })
   const original = readFileSync(file, 'utf8')
@@ -390,7 +397,7 @@ test('source and report failures preserve the previous cursor and release the lo
   const partial = ([command]) => {
     if (command === 'deployment') return deployments
     if (command === 'ssh') return webOutput(website)
-    if (++logRequests === 1) return ''
+    if (++logRequests === 1) return (wrapped(telegram) + '\n').repeat(500)
     throw new Error('logs_unavailable')
   }
   for (const [source, error] of [
@@ -405,6 +412,13 @@ test('source and report failures preserve the previous cursor and release the lo
       'telegram_metadata_invalid',
     ],
     [partial, 'logs_unavailable'],
+    [
+      ([command]) =>
+        command === 'ssh'
+          ? webOutput()
+          : railwayResult({ status: 1, stderr: 'HTTP 429 private detail' }, command),
+      'railway_rate_limited',
+    ],
   ]) {
     await assert.rejects(
       runQuality(['--collect'], { root, clock, run: source, publish: neverPublish }),
@@ -472,6 +486,12 @@ test('a concurrent collect is rejected before accessing either source', async (t
   try {
     await Promise.race([ready.promise, collecting])
     assert.equal(existsSync(join(directory, 'collect.lock')), true)
+    await assert.rejects(runQuality(['--check-live'], { root, run: neverRead }), {
+      message: 'state_busy',
+    })
+    function neverRead() {
+      assert.fail('Concurrent preflight accessed a source')
+    }
     await assert.rejects(
       runQuality(['--collect'], {
         root,
@@ -498,6 +518,7 @@ test('offline CLI dry run needs no Railway binary and leaves no state', (t) => {
   const result = invoke('--dry-run')
   assert.equal(result.status, 0, result.stderr)
   assert.equal(JSON.parse(result.stdout).mode, 'dry_run')
+  assert.deepEqual(readdirSync(root), [])
   for (const [mode, error] of [
     ['--synthetic-secret', 'usage'],
     ['--check-live', 'railway_cli_unavailable'],
@@ -507,5 +528,40 @@ test('offline CLI dry run needs no Railway binary and leaves no state', (t) => {
     assert.equal(invalid.stdout, '')
     assert.deepEqual(JSON.parse(invalid.stderr), { error })
   }
-  assert.deepEqual(readdirSync(root), [])
+  assert.deepEqual(readdirSync(join(root, 'ashbal', 'assistant-quality')), [])
+})
+
+test('paces sparse multi-day reads once per worker and rejects an impossible budget before logs', () => {
+  let time = 0
+  const starts = []
+  const workers = Array.from({ length: 65 }, (_, i) => ({
+    id: '10000000-0000-4000-8000-' + String(i + 1).padStart(12, '0'),
+    status: i ? 'REMOVED' : 'SUCCESS',
+    createdAt: at(-72 - i),
+  }))
+  const read = (count) =>
+    readSources(
+      { from: now - 7 * DAY, until: now },
+      pacedRailway(
+        (args) => {
+          starts.push(time)
+          if (args[0] === 'ssh') return webOutput()
+          if (args[0] === 'deployment') return JSON.stringify(workers.slice(0, count))
+          assert.equal(args[args.indexOf('--until') + 1], at(0))
+          return ''
+        },
+        () => time,
+        (ms) => {
+          time += ms
+        },
+      ),
+    )
+  assert.deepEqual(read(45), [])
+  assert.deepEqual(
+    starts,
+    Array.from({ length: 47 }, (_, i) => i * 3000),
+  )
+  starts.length = 0
+  assert.throws(() => read(65), { message: 'telegram_request_budget' })
+  assert.equal(starts.length, 2)
 })
