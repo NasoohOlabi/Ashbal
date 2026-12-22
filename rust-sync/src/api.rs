@@ -41,6 +41,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/groups/remove",
     "/api/admin/qr-cards/export",
     "/api/admin/qr-cards/status",
+    "/api/admin/whatsapp",
     "/api/admin/qr-cards/lookup",
     "/api/admin/qr-cards/rotate",
     "/api/admin/teachers/save",
@@ -1102,6 +1103,11 @@ async fn authorized(
                 return Err(Error::Forbidden);
             }
             let input = read_body(body).await?;
+            if path == "/api/admin/whatsapp" {
+                let result = crate::whatsapp::apply(&tx, subject, input).await?;
+                tx.commit().await?;
+                return Ok(json_reply(StatusCode::OK, result));
+            }
             if let Some(replay) =
                 workspace_edits::replay(&tx, headers, subject, &grant, path, &input).await?
             {

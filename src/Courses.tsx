@@ -1,3 +1,4 @@
+import { Community } from './Community'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
@@ -1397,6 +1398,17 @@ export function Courses({
                 />
               )}
               <div className="course-student-tools flex flex-wrap items-end gap-3">
+                {board && !offline && (
+                  <Community
+                    key={course.id}
+                    ar={ar}
+                    courseId={course.id}
+                    userId={userId}
+                    entries={courseEntries}
+                    students={board.students}
+                    catalog={courseGroupsById}
+                  />
+                )}
                 <label>
                   {ar ? 'طريقة العرض' : 'View'}
                   <select
