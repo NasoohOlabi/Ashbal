@@ -57,6 +57,7 @@ mod student_writes;
 mod telegram_conversations;
 mod telegram_student;
 mod telegram_teacher;
+mod whatsapp;
 mod writes;
 
 use std::{env, path::PathBuf, sync::Arc, time::Duration};

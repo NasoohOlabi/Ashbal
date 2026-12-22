@@ -1,5 +1,13 @@
 # Notebook, courses, memorization, and points journey details (J09–J30)
 
+## WhatsApp Community
+
+The [offline course administration check](../../e2e/offline-contracts.spec.ts) verifies that the WhatsApp control is visible online and absent when the administrator reopens a cached roster offline.
+
+In Courses → Students → WhatsApp, an administrator links a device, then refreshes membership. The first course binds the single configured Community. Select a subgroup and its matching course group. Review unknown contacts separately from known people outside the group. Shared contacts and missing numbers require review. Fetch the current invitation and copy the message for manual delivery. No delivery is recorded.
+
+The linking administrator can disconnect, remove the old linked device in WhatsApp and scan from another phone. Disconnect discards cached membership and links but preserves group mappings. [Browser coverage](../../e2e/community.spec.ts) uses synthetic snapshots. [Contact matching tests](../../tests/community.test.ts) cover family numbers and ambiguous matches.
+
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
 ## Cross-cutting navigation, roster, and attendance notes

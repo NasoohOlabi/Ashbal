@@ -51,6 +51,7 @@ export default defineConfig({
         '**/startup-recovery.spec.ts',
         '**/home.spec.ts',
         '**/course-export.spec.ts',
+        '**/community.spec.ts',
         '**/roster-search.spec.ts',
         '**/role-replica.spec.ts',
         '**/summary.spec.ts',
