@@ -20,7 +20,11 @@ const errors = new Set([
   'website_incomplete',
   'website_limit',
   'website_metadata_invalid',
-  'telegram_limit',
+  'railway_rate_limited',
+  'telegram_request_budget',
+  'telegram_page_overflow',
+  'telegram_interval_saturated',
+  'telegram_record_limit',
   'telegram_metadata_invalid',
   'report_unavailable',
 ])
@@ -168,7 +172,7 @@ export async function runQuality(
     await saveState(file, next, () => emit(result))
     return result
   }
-  return mode === '--collect' ? collect(directory, review) : review()
+  return collect(directory, review)
 }
 
 if (import.meta.main) {

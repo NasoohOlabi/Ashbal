@@ -265,21 +265,45 @@ function railwayExecutable() {
   throw new Error('railway_cli_unavailable')
 }
 
+export function railwayResult(result, command) {
+  if (result.error?.code === 'ENOENT') throw new Error('railway_cli_unavailable')
+  if (result.status !== 0 || result.error) {
+    if (/\b429\b|too many requests|rate[ _-]?limit/i.test(result.stderr ?? '')) {
+      throw new Error('railway_rate_limited')
+    }
+    throw new Error(`${command}_unavailable`)
+  }
+  return result.stdout
+}
+
 function runRailway(args, input) {
   const result = spawnSync(railwayExecutable(), args, {
     input,
     encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'ignore'],
+    stdio: 'pipe',
     windowsHide: true,
     timeout: 45_000,
     maxBuffer: 32 * 1024 * 1024,
   })
-  if (result.error?.code === 'ENOENT') throw new Error('railway_cli_unavailable')
-  if (result.status !== 0 || result.error) throw new Error(`${args[0]}_unavailable`)
-  return result.stdout
+  return railwayResult(result, args[0])
 }
 
-export function readSources({ from, until }, run = runRailway) {
+// This standalone CLI uses synchronous subprocesses. Space their starts even on fast empty pages.
+export function pacedRailway(run, clock = () => performance.now(), wait = sleep) {
+  let next = 0
+  return (...args) => {
+    const delay = next - clock()
+    if (delay > 0) wait(Math.ceil(delay))
+    next = clock() + 3000
+    return run(...args)
+  }
+}
+
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+export function readSources({ from, until }, run = pacedRailway(runRailway)) {
   const web = parseWebsite(
     run(
       [
@@ -324,10 +348,19 @@ export function readSources({ from, until }, run = runRailway) {
     .filter((d) => ['SUCCESS', 'REMOVED', 'CRASHED', 'REMOVING'].includes(d.status))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
   if (!active.length) throw new Error('logs_unavailable')
+  const workers = []
+  for (const deployment of active) {
+    const created = Date.parse(deployment.createdAt)
+    if (created >= until) continue
+    workers.push({ id: deployment.id, start: Math.max(from, created) })
+    if (created < from - DAY) break
+  }
+  const requestLimit = 64
+  if (workers.length > requestLimit) throw new Error('telegram_request_budget')
   let requests = 0
   function readLogs(start, end, deployment) {
     requests += 1
-    if (requests > 64) throw new Error('telegram_limit')
+    if (requests > requestLimit) throw new Error('telegram_request_budget')
     const page = lines(
       run([
         'logs',
@@ -347,7 +380,7 @@ export function readSources({ from, until }, run = runRailway) {
         deployment,
       ]),
     )
-    if (page.length > logLimit) throw new Error('telegram_limit')
+    if (page.length > logLimit) throw new Error('telegram_page_overflow')
     const observations = page.map((line) => {
       const row = parseTelegram(line)
       const observed = Date.parse(row.observed_at)
@@ -357,21 +390,14 @@ export function readSources({ from, until }, run = runRailway) {
     })
     if (page.length < logLimit) return observations
     const middle = Math.floor((start + end) / 2)
-    if (middle <= start) throw new Error('telegram_limit')
+    if (middle <= start) throw new Error('telegram_interval_saturated')
     return [...readLogs(start, middle, deployment), ...readLogs(middle, end, deployment)]
   }
 
   const logs = []
-  for (const deployment of active) {
-    for (
-      let start = Math.max(from, Date.parse(deployment.createdAt));
-      start < until;
-      start += DAY
-    ) {
-      logs.push(...readLogs(start, Math.min(start + DAY, until), deployment.id))
-      if (logs.length > websiteLimit) throw new Error('telegram_limit')
-    }
-    if (Date.parse(deployment.createdAt) < from - DAY) break
+  for (const { id, start } of workers) {
+    logs.push(...readLogs(start, until, id))
+    if (logs.length > websiteLimit) throw new Error('telegram_record_limit')
   }
   const ratings = new Map()
   for (const event of logs) {
