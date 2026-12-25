@@ -24,6 +24,7 @@ import { verifySettingsHub } from './settingsHubJourney'
 import { verifyRosterPhotos } from './rosterPhotoJourney'
 import { verifyAttendanceConsent } from './mcpConsentJourney'
 import { mockSiteMessages } from './siteMessagesFixture'
+import { verifyStudentAttendanceCalendar } from './studentAttendanceCalendarJourney'
 import {
   verifyEntryDownload,
   verifyNotebookRecovery,
@@ -75,6 +76,11 @@ async function checkChatKeyboard(page: Page, field: Locator, submit: Locator, ar
 }
 
 for (const language of ['en', 'ar'] as const) {
+  test(
+    `student calendar edits selected attendance in ${language}`,
+    { tag: '@landscape' },
+    ({ page }, info) => verifyStudentAttendanceCalendar(page, info, language),
+  )
   for (const entry of ['home', 'station'] as const) {
     test(
       `an interrupted ${entry} download fits Android landscape in ${language}`,

@@ -49,7 +49,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J12** App → Attendance → date, search, group and filters
 - **J13** Attendance or student quick actions → mark/clear
 - **J14** Attendance → Course summary, ranking and [offline chart downloads](../e2e/summary.spec.ts)
-- **J15** Students → student/general or course profile and history
+- **J15** Students → student/general or course profile → attendance history → edit a selected day
 - **J16** Student → Student notes → Add note
 - **J17** Assigned Students → My, All, inactive and grouped roster, [compact rows and status](journeys/notebook-and-courses.md)
 - **J18** Settings/course → History → details, correction and [offline history pages](journeys/notebook-and-courses.md#offline-saves-and-recovery)

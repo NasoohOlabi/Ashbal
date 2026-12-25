@@ -62,6 +62,7 @@ export function StudentDetails({
   canEditPhoto,
   attendanceStatus,
   canMarkAttendance,
+  canEditAttendance,
   attendanceDisabled,
   onMarkAttendance,
   userId,
@@ -90,6 +91,7 @@ export function StudentDetails({
   canEditPhoto: boolean
   attendanceStatus: Status | null
   canMarkAttendance: boolean
+  canEditAttendance: boolean
   attendanceDisabled: boolean
   onMarkAttendance: (studentId: string, status: Status | null) => void
 }) {
@@ -533,6 +535,12 @@ export function StudentDetails({
                 records={detailRecords}
                 courses={courses}
                 memberships={memberships}
+                onEdit={
+                  canEditAttendance && student.active && !student.deleted
+                    ? (value, status) => save([{ ...value, status }])
+                    : undefined
+                }
+                editDisabled={attendanceDisabled}
               />
             </div>
           </details>

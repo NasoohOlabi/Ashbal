@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-25 Asia/Damascus - Edit attendance from the student calendar
+
+Selecting a marked day shows Present, Absent and Excused for editable course records directly below the calendar. Choosing a status uses the existing attendance sync with the observed event revision. The selected history date determines the write and the session date stays in place. Closed courses, withdrawn enrollments and legacy unscoped records remain readable.
+
+The bilingual synthetic browser journey covers keyboard and tap input, 44px targets, the sync request, reload, and the closed-course read-only state on desktop, 320px portrait and 800 × 360 landscape. The offline desktop and portrait runs also reload before reconnecting to deliver the edit.
+
 ## 2026-12-22 Asia/Damascus - Discover deployments during staff navigation
 
 Repeated section changes could leave an online workspace on the previous build while its socket stayed connected. Staff navigation now checks in the background at most once a minute. A ready update still waits for a safe switch.

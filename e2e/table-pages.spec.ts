@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { makeEvent } from '../shared/ledger'
 import { neonAdminBoardSchema, neonSnapshotSchema } from '../shared/neon'
 import { clickAccountAction } from './profileActions'
+import { verifyStudentAttendanceCalendar } from './studentAttendanceCalendarJourney'
 
 test.use({ trace: 'off' })
 const actorId = '10000000-0000-4000-8000-000000000001'
@@ -11,6 +12,14 @@ const courseId = '30000000-0000-4000-8000-000000000001'
 const studentIds = [1, 2, 3, 4, 5, 6].map((n) => `20000000-0000-4000-8000-00000000000${n}`)
 const scores: (number | null)[] = [2, 10, 100, 0, null]
 const customStudentFlag = `متابعة-${'long-custom-flag-'.repeat(5)}2026`
+
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `student calendar edits selected attendance in ${language}`,
+    { tag: '@offline' },
+    ({ page }, info) => verifyStudentAttendanceCalendar(page, info, language),
+  )
+}
 
 async function mockProfileFlags(page: Page, flags = ['card-printed', customStudentFlag]) {
   await page.route('**/api/admin/student-flags?*', (route) => {
