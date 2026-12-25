@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-25 Asia/Damascus - Refresh the Hono lockfile resolution
+
+The dependency audit flagged Hono 4.13.23 while checking the student calendar PR. Hono 4.13.26 fixed GHSA-fchq-xxfc-3c5m. Bun refreshed the shared dependency to 4.13.28 within all existing version ranges. The frozen install and dependency audit passed.
+
 ## 2026-12-22 Asia/Damascus - Discover deployments during staff navigation
 
 Repeated section changes could leave an online workspace on the previous build while its socket stayed connected. Staff navigation now checks in the background at most once a minute. A ready update still waits for a safe switch.
