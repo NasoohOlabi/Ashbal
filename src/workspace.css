@@ -1402,6 +1402,7 @@ button.student-calendar-day {
 }
 .student-calendar-details li {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.25rem 0.5rem;
@@ -1411,6 +1412,54 @@ button.student-calendar-day {
 }
 .student-calendar-details li > span {
   flex: none;
+}
+.student-calendar-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.student-calendar-options label {
+  display: flex;
+  min-width: 44px;
+  min-height: 44px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding-inline: 0.5rem;
+  border: 1px solid var(--student-divider);
+  border-radius: 0.5rem;
+  color: inherit;
+  cursor: pointer;
+}
+.workspace .student-calendar-options input {
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--calendar-accent);
+}
+.student-calendar-options input:focus-visible {
+  outline: none;
+}
+.student-calendar-options label:has(:checked) {
+  background: var(--calendar-selection);
+  border-color: var(--calendar-accent);
+  box-shadow: inset 0 0 0 1px var(--calendar-accent);
+  font-weight: 650;
+}
+.student-calendar-options label:has(:focus-visible) {
+  outline: 2px solid var(--calendar-accent);
+  outline-offset: 1px;
+}
+.student-calendar-options[aria-disabled='true'] label {
+  cursor: default;
+}
+.student-calendar-edit-error {
+  flex-basis: 100%;
+  color: var(--dark-absent, #9f3434);
 }
 .student-detail-notes,
 .student-details-notes > .muted,

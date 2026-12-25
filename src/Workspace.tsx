@@ -1384,6 +1384,7 @@ function Notebook({
               !!ledger.roster.find((student) => student.studentId === query.student)?.active &&
               activeEnrollments.some((entry) => entry.studentId === query.student)
             }
+            canEditAttendance={access.canWrite}
             attendanceDisabled={disabled}
             onMarkAttendance={(studentId, status) =>
               confirmDate(() => void markAttendance(studentId, status))

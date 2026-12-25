@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-25 Asia/Damascus - Edit attendance from the student calendar
+
+Selecting a marked day shows Present, Absent and Excused for editable course records directly below the calendar. Choosing a status uses the existing attendance sync with the observed event revision. The selected history date determines the write and the session date stays in place. Closed courses, withdrawn enrollments and legacy unscoped records remain readable.
+
+The bilingual synthetic browser journey covers keyboard and tap input, 44px targets, the sync request, reload, and the closed-course read-only state on desktop, 320px portrait and 800 × 360 landscape. The offline desktop and portrait runs also reload before reconnecting to deliver the edit.
+
 ## 2026-12-25 Asia/Damascus - Refresh the Hono lockfile resolution
 
 The dependency audit flagged Hono 4.13.23 while checking the student calendar PR. Hono 4.13.26 fixed GHSA-fchq-xxfc-3c5m. Bun refreshed the shared dependency to 4.13.28 within all existing version ranges. The frozen install and dependency audit passed.
