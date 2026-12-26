@@ -62,6 +62,8 @@ J12. An [unmarked row](../../e2e/absence-hints.spec.ts) prompts staff to check t
 
 ### Offline saves and recovery
 
+In J19, reconnect with several independent marks and a second edit to one of them. The [mixed attendance test](../../e2e/staff-settings-sync.spec.ts) checks that the device announces one queue change per reply. A saved mark leaves the queue, a conflict stays for review and the second edit uses the server revision returned for an unchanged mark.
+
 In J14, reopen a [120-day summary](../../e2e/summary.spec.ts) offline. With device sharing blocked, the PNG action still appears above the preview. Check the downloaded image, dates at both ends of the graph and keyboard selection of a date in the middle. Reload and verify that the recording day is still selected. Filtering a saved [student history](../../e2e/role-replica.spec.ts), selecting a chart date and exporting an image keep the current PWA build.
 
 J09, J12, J18–J19 and J22–J29. On a prepared device, save a staff display name, a course, a teacher or student, a course membership or group, a dated material receipt, a memorization record or an attendance reversal. Include **Add student** from the register, a course and attendance. Close the tab, reopen the same page offline, then reconnect and read the change from an independent session. An offline workbook uses the prepared catalog. Selecting daily attendance also requires saved attendance for the course. [Production journeys](../../scripts/performance/offline-scenarios.mjs) exercise real disconnection, a stalled connection and reconnect separately.

@@ -57,7 +57,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J16** Student → Student notes → Add note
 - **J17** Assigned Students → My, All, inactive and grouped roster, [compact rows and status](journeys/notebook-and-courses.md)
 - **J18** Settings/course → History → details, correction and [offline history pages](journeys/notebook-and-courses.md#offline-saves-and-recovery)
-- **J19** App → My changes and reconnect
+- **J19** App → My changes and reconnect → [mixed attendance replies](journeys/notebook-and-courses.md#offline-saves-and-recovery)
 - **J20** Open workspace across devices → live delivery and access changes
 
 ## Administration, courses and points

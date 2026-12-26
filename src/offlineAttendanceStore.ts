@@ -188,10 +188,84 @@ export function attendanceKey(item: PendingAttendance) {
   const payload = item.event.payload
   return JSON.stringify([payload.studentId, payload.enrollmentId, payload.date])
 }
-export async function recordAttendanceOutcome(
+
+type ConfirmedMark = {
+  event: PendingAttendance['event']
+  current: AttendanceOutcome['current']
+}
+
+function updateAttendanceCaches(
+  tx: IDBTransaction,
   userId: string,
-  outcome: AttendanceOutcome,
-  cacheKey = snapshotKey(userId),
+  cacheKey: string,
+  marks: ConfirmedMark[],
+) {
+  // Sync sends only one head per attendance scope. Preserve reply order for the event log.
+  const scopes = new Map(marks.map((mark) => [attendanceScopeKey(mark.event.payload), mark]))
+  const events = marks
+    .filter(({ event, current }) => current?.eventId === event.id)
+    .map(({ event }) => event)
+  const snapshots = tx.objectStore('snapshots')
+  if (events.length)
+    updateSavedViews(snapshots, cacheKey, (saved) => {
+      for (const event of events) recordViewEvent(saved, event)
+    })
+  const request = snapshots.get(cacheKey)
+  request.onsuccess = () => {
+    if (request.result === undefined) return
+    const snapshot = offlineSnapshotSchema.parse(request.result)
+    snapshot.attendance = snapshot.attendance.filter(
+      (entry) => !scopes.has(attendanceScopeKey(entry)),
+    )
+    for (const { event, current } of marks) {
+      if (!current?.status) continue
+      const { studentId, enrollmentId, date } = event.payload
+      snapshot.attendance.push({
+        studentId,
+        enrollmentId,
+        date,
+        eventId: current.eventId,
+        status: current.status,
+      })
+    }
+    if (snapshot.notebook && events.length) {
+      const additions = new Map(events.map((event) => [event.id, event]))
+      for (const event of snapshot.notebook.events) additions.delete(event.id)
+      snapshot.notebook.events.push(...additions.values())
+    }
+    snapshots.put(snapshot, cacheKey)
+  }
+
+  const cursorRequest = tx.objectStore('rosters').openCursor()
+  cursorRequest.onsuccess = () => {
+    const cursor = cursorRequest.result
+    if (!cursor) return
+    if (typeof cursor.key === 'string') {
+      const key: unknown = JSON.parse(cursor.key)
+      if (Array.isArray(key) && key[0] === userId) {
+        const roster = preparedRosterSchema.parse(cursor.value)
+        let changed = false
+        for (const student of roster.students) {
+          const mark = scopes.get(attendanceScopeKey({ ...student, date: roster.date }))
+          if (!mark) continue
+          student.revision = {
+            kind: 'confirmed',
+            eventId: mark.current?.eventId ?? null,
+            status: mark.current?.status ?? null,
+          }
+          changed = true
+        }
+        if (changed) cursor.update(roster)
+      }
+    }
+    cursor.continue()
+  }
+}
+
+export async function recordAttendanceOutcomes(
+  userId: string,
+  outcomes: AttendanceOutcome[],
+  cacheKey: string,
 ) {
   const db = await openDatabase()
   try {
@@ -200,90 +274,32 @@ export async function recordAttendanceOutcome(
       const pending = tx.objectStore('pending')
       const request = pending.get(queueKey(userId))
       request.onsuccess = () => {
+        if (snapshotKey(userId) !== cacheKey) return
+        // Another tab may have appended successors while the request was in flight.
         const queue = z.array(pendingSchema).parse(request.result ?? [])
-        const item = queue.find((entry) => entry.event.id === outcome.id)
-        if (!item) return
-        if (outcome.kind === 'saved' || outcome.kind === 'unchanged') {
-          if (outcome.current?.eventId === item.event.id)
-            updateSavedViews(tx.objectStore('snapshots'), cacheKey, (saved) =>
-              recordViewEvent(saved, item.event),
-            )
-          const snapshotRequest = tx.objectStore('snapshots').get(cacheKey)
-          snapshotRequest.onsuccess = () => {
-            if (snapshotRequest.result === undefined) return
-            const snapshot = offlineSnapshotSchema.parse(snapshotRequest.result)
-            const payload = item.event.payload
-            snapshot.attendance = snapshot.attendance.filter(
-              (entry) =>
-                !(
-                  entry.studentId === payload.studentId &&
-                  entry.enrollmentId === payload.enrollmentId &&
-                  entry.date === payload.date
-                ),
-            )
-            if (outcome.current?.status)
-              snapshot.attendance.push({
-                studentId: payload.studentId,
-                enrollmentId: payload.enrollmentId,
-                date: payload.date,
-                eventId: outcome.current.eventId,
-                status: outcome.current.status,
-              })
-            if (
-              snapshot.notebook &&
-              outcome.current?.eventId === item.event.id &&
-              !snapshot.notebook.events.some((event) => event.id === item.event.id)
-            ) {
-              snapshot.notebook.events.push(item.event)
-            }
-            tx.objectStore('snapshots').put(snapshot, cacheKey)
-          }
-          const cursorRequest = tx.objectStore('rosters').openCursor()
-          cursorRequest.onsuccess = () => {
-            const cursor = cursorRequest.result
-            if (!cursor) return
-            if (typeof cursor.key === 'string') {
-              const key: unknown = JSON.parse(cursor.key)
-              const roster = preparedRosterSchema.parse(cursor.value)
-              if (
-                Array.isArray(key) &&
-                key[0] === userId &&
-                roster.date === item.event.payload.date
-              ) {
-                const students = roster.students.map((student) =>
-                  student.enrollmentId === item.event.payload.enrollmentId
-                    ? {
-                        ...student,
-                        revision: {
-                          kind: 'confirmed' as const,
-                          eventId: outcome.current?.eventId ?? null,
-                          status: outcome.current?.status ?? null,
-                        },
-                      }
-                    : student,
-                )
-                cursor.update({ ...roster, students })
-              }
-            }
-            cursor.continue()
+        const byId = new Map(queue.map((item) => [item.event.id, item]))
+        const confirmed: ConfirmedMark[] = []
+        for (const outcome of outcomes) {
+          const item = byId.get(outcome.id)
+          if (!item) continue
+          item.outcome = outcome
+          if (outcome.kind === 'saved' || outcome.kind === 'unchanged') {
+            confirmed.push({ event: item.event, current: outcome.current })
           }
         }
-        pending.put(
-          queue.flatMap((entry) =>
-            entry.event.id !== outcome.id
-              ? [
-                  outcome.kind === 'unchanged' &&
-                  attendanceKey(entry) === attendanceKey(item) &&
-                  entry.expectedEventId === outcome.id
-                    ? { ...entry, expectedEventId: outcome.current?.eventId ?? null }
-                    : entry,
-                ]
-              : outcome.kind === 'saved' || outcome.kind === 'unchanged'
-                ? []
-                : [{ ...entry, outcome }],
-          ),
-          queueKey(userId),
-        )
+        if (confirmed.length) updateAttendanceCaches(tx, userId, cacheKey, confirmed)
+        const removed = new Set(confirmed.map(({ event }) => event.id))
+        const remaining = queue.filter((item) => !removed.has(item.event.id))
+        for (const item of remaining) {
+          const previous = item.expectedEventId && byId.get(item.expectedEventId)
+          if (
+            previous &&
+            previous.outcome?.kind === 'unchanged' &&
+            attendanceKey(previous) === attendanceKey(item)
+          )
+            item.expectedEventId = previous.outcome.current?.eventId ?? null
+        }
+        pending.put(remaining, queueKey(userId))
       }
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)

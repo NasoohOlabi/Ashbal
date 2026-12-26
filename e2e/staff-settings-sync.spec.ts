@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { disconnect, prepareOfflineShell, reconnect } from './offlineCheckpoint'
+import { offlineAttendanceSyncSchema } from '../shared/offlineAttendance'
+import { disconnect, expectQueued, prepareOfflineShell, reconnect } from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 
 for (const language of ['en', 'ar']) {
@@ -203,3 +204,93 @@ test(
     )
   },
 )
+
+for (const language of ['en', 'ar']) {
+  test(
+    `reconnect commits mixed attendance results together in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page }) => {
+      const names = ['First student', 'Second student', 'Third student']
+      const { teacher } = await mockSyntheticNotebook(page, { names })
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      await page.goto('/?page=app&tab=attendance')
+      await disconnect(page)
+      const mark = (name: string) =>
+        page
+          .getByRole('group', {
+            name: (language === 'ar' ? 'الحضور للطالب ' : 'Attendance for ') + name,
+          })
+          .getByRole('button', { name: language === 'ar' ? 'حاضر' : 'present', exact: true })
+      for (const name of names) await mark(name).click()
+      await mark(names[1]).click()
+      await expectQueued(page, 4)
+
+      const confirmedId = crypto.randomUUID()
+      const posted: string[][] = []
+      const followUp = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      await page.route('**/api/attendance/sync', async (route) => {
+        const { records } = offlineAttendanceSyncSchema.parse(route.request().postDataJSON())
+        posted.push(records.map(({ event }) => event.id))
+        if (posted.length > 1) {
+          followUp.resolve()
+          await release.promise
+          return route.fallback()
+        }
+        const [clear, unchanged, conflict] = records
+        return route.fulfill({
+          json: {
+            outcomes: [
+              {
+                id: clear.event.id,
+                kind: 'saved',
+                current: { eventId: clear.event.id, status: null },
+              },
+              {
+                id: unchanged.event.id,
+                kind: 'unchanged',
+                current: { eventId: confirmedId, status: 'present' },
+              },
+              { id: conflict.event.id, kind: 'conflict', current: null },
+            ],
+          },
+        })
+      })
+      await page.evaluate(() => {
+        let changes = 0
+        window.addEventListener('halaqa-offline-queue-change', () => {
+          document.body.dataset.queueChanges = String(++changes)
+        })
+      })
+      try {
+        await reconnect(page)
+        await followUp.promise
+        await expect(page.locator('body')).toHaveAttribute('data-queue-changes', '1')
+        const queued = await page.evaluate(
+          (userId) =>
+            new Promise<unknown>((resolve, reject) => {
+              const open = indexedDB.open('halaqa-offline-attendance')
+              open.onerror = () => reject(open.error)
+              open.onsuccess = () => {
+                const db = open.result
+                const get = db.transaction('pending').objectStore('pending').get(userId)
+                get.onsuccess = () => resolve(get.result)
+                get.onerror = () => reject(get.error)
+                db.close()
+              }
+            }),
+          teacher.id,
+        )
+        expect(queued).toMatchObject([
+          { event: { id: posted[0][2] }, outcome: { kind: 'conflict' } },
+          { event: { id: posted[1][0] }, expectedEventId: confirmedId, outcome: null },
+        ])
+      } finally {
+        release.resolve()
+      }
+    },
+  )
+}

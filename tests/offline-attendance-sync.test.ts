@@ -19,12 +19,12 @@ vi.doMock('../src/neon', () => ({
 vi.doMock('../src/offlineAttendanceStore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/offlineAttendanceStore')>()),
   listPendingAttendance: vi.fn(),
-  recordAttendanceOutcome: vi.fn(),
+  recordAttendanceOutcomes: vi.fn(),
   snapshotKey: vi.fn(),
 }))
 
 const { NeonRequestError, request } = await import('../src/neon')
-const { listPendingAttendance, recordAttendanceOutcome, snapshotKey } =
+const { listPendingAttendance, recordAttendanceOutcomes, snapshotKey } =
   await import('../src/offlineAttendanceStore')
 const { syncOfflineAttendance } = await import('../src/offlineAttendanceSync')
 
@@ -114,9 +114,10 @@ test('batches independent marks and preserves predecessor versions for subsequen
     null,
   ])
   expect(outcomes).toEqual([...accepted, saved(next), saved(independentNext), saved(clearedNext)])
-  expect(vi.mocked(recordAttendanceOutcome).mock.calls).toEqual(
-    outcomes.map((outcome) => [userId, outcome, cacheKey]),
-  )
+  expect(vi.mocked(recordAttendanceOutcomes).mock.calls).toEqual([
+    [userId, accepted, cacheKey],
+    [userId, outcomes.slice(3), cacheKey],
+  ])
 })
 
 test.each([false, true])(
@@ -151,7 +152,11 @@ test.each([false, true])(
       [...(retryForbidden ? [forbidden.event.id] : []), conflicting.event.id, independent.event.id],
       [...(retryForbidden ? [forbiddenNext.event.id] : []), independentNext.event.id],
     ])
-    expect(recordAttendanceOutcome).toHaveBeenCalledWith(userId, conflict, cacheKey)
+    expect(recordAttendanceOutcomes).toHaveBeenCalledWith(
+      userId,
+      expect.arrayContaining([conflict]),
+      cacheKey,
+    )
   },
 )
 
@@ -194,7 +199,7 @@ test('keeps an oversized record queued without sending an invalid request', asyn
   await expect(syncOfflineAttendance(userId)).rejects.toThrow('exceeds the sync size limit')
 
   expect(request).not.toHaveBeenCalled()
-  expect(recordAttendanceOutcome).not.toHaveBeenCalled()
+  expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
 })
 
 test.each([
@@ -215,7 +220,7 @@ test.each([
   await expect(syncOfflineAttendance(userId)).rejects.toThrow('did not match the queued records')
   expect(metricsHeader(30_000)).toEqual({})
 
-  expect(recordAttendanceOutcome).not.toHaveBeenCalled()
+  expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
 })
 
 test('retries the same batch after a lost reply and a server error', async () => {
@@ -235,7 +240,7 @@ test('retries the same batch after a lost reply and a server error', async () =>
   expect(first).toEqual(['/api/attendance/sync', userId, postedBatches()[0], false])
   expect(second[2]).toBe(first[2])
   expect(third[2]).toBe(first[2])
-  expect(recordAttendanceOutcome).toHaveBeenCalledTimes(2)
+  expect(recordAttendanceOutcomes).toHaveBeenCalledTimes(1)
 })
 
 test('stops retrying a batch when its grant expires during backoff', async () => {
@@ -251,7 +256,7 @@ test('stops retrying a batch when its grant expires during backoff', async () =>
 
   expect(await sync).toEqual([])
   expect(request).toHaveBeenCalledTimes(1)
-  expect(recordAttendanceOutcome).not.toHaveBeenCalled()
+  expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
 })
 
 test('leaves a received batch queued if the grant changed before it completed', async () => {
@@ -266,5 +271,5 @@ test('leaves a received batch queued if the grant changed before it completed', 
   expect(await syncOfflineAttendance(userId)).toEqual([])
 
   expect(request).toHaveBeenCalledTimes(1)
-  expect(recordAttendanceOutcome).not.toHaveBeenCalled()
+  expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
 })
