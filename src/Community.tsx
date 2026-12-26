@@ -593,7 +593,7 @@ export function Community({
                   {diff.missing.map((s) => (
                     <div
                       key={s.studentId}
-                      className="flex flex-wrap items-center justify-between gap-2 wa-row"
+                      className="wa-result flex flex-wrap items-center justify-between gap-2 py-2"
                     >
                       {s.name}
                       {invites &&

@@ -18,6 +18,12 @@
   overflow-wrap: anywhere;
   padding-block-end: 20px;
 }
+.outreach:has(> .wa-page) {
+  max-width: none;
+}
+.outreach > .wa-page {
+  max-width: none;
+}
 .outreach .wa-bar {
   justify-content: space-between;
 }
