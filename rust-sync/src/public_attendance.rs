@@ -503,12 +503,10 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    #[ignore = "requires TEST_PUBLIC_ATTENDANCE_DATABASE_URL or TEST_RAILWAY_DATABASE_URL"]
     async fn projects_only_effective_active_course_counts() {
-        let Ok(url) = std::env::var("TEST_PUBLIC_ATTENDANCE_DATABASE_URL")
-            .or_else(|_| std::env::var("TEST_RAILWAY_DATABASE_URL"))
-        else {
-            return;
-        };
+        let url = std::env::var("TEST_PUBLIC_ATTENDANCE_DATABASE_URL")
+            .unwrap_or_else(|_| crate::test_support::database_url());
         let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
             .await
             .unwrap();

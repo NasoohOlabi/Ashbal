@@ -35,6 +35,56 @@ fn grade(body: &Value, key: &str) -> Result<Option<f64>, Error> {
     }
 }
 
+pub(crate) async fn lock_enrollment(
+    tx: &Transaction<'_>,
+    id: &str,
+    student: &str,
+    course: &str,
+    teacher: Option<&str>,
+) -> Result<(), Error> {
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        &[&course],
+    )
+    .await?;
+    tx.query_opt(
+        "SELECT id FROM students WHERE id = $1::text::uuid FOR UPDATE",
+        &[&student],
+    )
+    .await?
+    .ok_or(Error::Invalid)?;
+    if tx
+        .query_opt(
+            "SELECT id FROM courses WHERE id = $1::text::uuid FOR SHARE",
+            &[&course],
+        )
+        .await?
+        .is_none()
+    {
+        return Err(Error::Invalid);
+    }
+    let rows = tx.query("SELECT id::text, student_id::text, course_id::text FROM course_enrollments WHERE id = $1::text::uuid OR (student_id = $2::text::uuid AND course_id = $3::text::uuid) FOR UPDATE", &[&id, &student, &course]).await?;
+    if rows.iter().any(|row| {
+        row.get::<_, String>(0) != id
+            || row.get::<_, String>(1) != student
+            || row.get::<_, String>(2) != course
+    }) {
+        return Err(Error::Conflict);
+    }
+    if let Some(teacher) = teacher
+        && tx
+            .query_opt(
+                "SELECT id FROM teachers WHERE id = $1::text::uuid FOR SHARE",
+                &[&teacher],
+            )
+            .await?
+            .is_none()
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
 pub(crate) async fn apply(
     tx: &Transaction<'_>,
     path: &str,
@@ -198,47 +248,8 @@ pub(crate) async fn apply(
                 })
                 .transpose()?;
             let explicit_level = explicit_level.filter(|_| path == "/api/admin/enrollments/save");
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                &[&course],
-            )
-            .await?;
-            tx.query_opt(
-                "SELECT id FROM students WHERE id = $1::text::uuid FOR UPDATE",
-                &[&student],
-            )
-            .await?
-            .ok_or(Error::Invalid)?;
+            lock_enrollment(tx, id, student, course, teacher).await?;
             let level = explicit_level.unwrap_or_default();
-            if tx
-                .query_opt(
-                    "SELECT id FROM courses WHERE id = $1::text::uuid FOR SHARE",
-                    &[&course],
-                )
-                .await?
-                .is_none()
-            {
-                return Err(Error::Invalid);
-            }
-            let existing = tx.query("SELECT id::text, student_id::text, course_id::text FROM course_enrollments WHERE id = $1::text::uuid OR (student_id = $2::text::uuid AND course_id = $3::text::uuid) FOR UPDATE", &[&id, &student, &course]).await?;
-            if existing.iter().any(|row| {
-                !row.get::<_, String>(0).eq(id)
-                    || !row.get::<_, String>(1).eq(student)
-                    || !row.get::<_, String>(2).eq(course)
-            }) {
-                return Err(Error::Conflict);
-            }
-            if let Some(teacher) = teacher
-                && tx
-                    .query_opt(
-                        "SELECT id FROM teachers WHERE id = $1::text::uuid FOR SHARE",
-                        &[&teacher],
-                    )
-                    .await?
-                    .is_none()
-            {
-                return Err(Error::Invalid);
-            }
             let teacher_present = body.get("teacherId").is_some();
             tx.execute("INSERT INTO course_enrollments (id, course_id, student_id, level, active, teacher_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5, $6::text::uuid) ON CONFLICT (course_id, student_id) DO UPDATE SET active = EXCLUDED.active, teacher_id = CASE WHEN $7 THEN EXCLUDED.teacher_id ELSE course_enrollments.teacher_id END, level = COALESCE($8, course_enrollments.level)", &[&id, &course, &student, &level, &active, &teacher, &teacher_present, &explicit_level]).await?;
         }

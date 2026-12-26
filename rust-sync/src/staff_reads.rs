@@ -988,10 +988,9 @@ mod notebook_delta_tests {
     use std::io::Read;
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn full_ledger_delta_matches_fresh_read_and_rechecks_prior_state() {
-        let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let url = crate::test_support::database_url();
         let (mut db, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
             .await
             .unwrap();

@@ -1,3 +1,4 @@
+import { stationCompetition } from './stationCompetition'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import jsQR from 'jsqr'
 import { create } from 'qrcode'
@@ -1867,45 +1868,7 @@ for (const language of ['en', 'ar']) {
       await mounted.installStaff(page)
       await page.route('**/api/attendance/qr/competition?*', (route) =>
         route.fulfill({
-          json: {
-            today: '2026-12-08',
-            yesterday: '2026-12-07',
-            stations: [
-              {
-                sessionId: 'one',
-                name: 'Alpha',
-                active: true,
-                today: 2,
-                yesterday: 1,
-                total: 3,
-                todayRank: 1,
-                yesterdayRank: 1,
-                totalRank: 1,
-              },
-              {
-                sessionId: 'two',
-                name: 'Beta',
-                active: true,
-                today: 2,
-                yesterday: 0,
-                total: 2,
-                todayRank: 1,
-                yesterdayRank: null,
-                totalRank: 2,
-              },
-              {
-                sessionId: 'old',
-                name: 'Old',
-                active: false,
-                today: 0,
-                yesterday: 1,
-                total: 1,
-                todayRank: null,
-                yesterdayRank: 1,
-                totalRank: 3,
-              },
-            ],
-          },
+          json: stationCompetition,
         }),
       )
       await page.addInitScript(

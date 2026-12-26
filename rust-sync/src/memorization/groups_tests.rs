@@ -1,10 +1,5 @@
-use axum::{
-    body::{Body, to_bytes},
-    http::{Request, StatusCode},
-    response::Response,
-};
+use axum::{body::to_bytes, http::StatusCode, response::Response};
 use serde_json::{Value, json};
-use tower::ServiceExt;
 
 async fn json_response(response: Response, expected: StatusCode) -> Value {
     let status = response.status();
@@ -23,10 +18,9 @@ fn find<'a>(items: &'a Value, id: &str) -> &'a Value {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn course_groups_are_independent_and_require_active_enrollments() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let origin = "http://127.0.0.1:3000";
     let secret = "synthetic course-group test signing secret";
     let api = crate::api::create(&url, origin, secret.into(), None).unwrap();
@@ -67,21 +61,7 @@ async fn course_groups_are_independent_and_require_active_enrollments() {
     db.execute("INSERT INTO students (id, name, teacher_id, group_id, active) VALUES ($1::text::uuid, 'A student', $4::text::uuid, $5::text::uuid, true), ($2::text::uuid, 'B inactive student', $4::text::uuid, $5::text::uuid, false), ($3::text::uuid, 'C unenrolled student', $4::text::uuid, $5::text::uuid, true)", &[&student, &inactive, &unenrolled, &teacher, &roster_group]).await.unwrap();
     db.execute("INSERT INTO course_enrollments (id, course_id, student_id, practical, teacher_id) VALUES ($1::text::uuid, $4::text::uuid, $6::text::uuid, 86, $8::text::uuid), ($2::text::uuid, $4::text::uuid, $7::text::uuid, NULL, NULL), ($3::text::uuid, $5::text::uuid, $6::text::uuid, NULL, NULL)", &[&enrollment, &inactive_enrollment, &other_enrollment, &course, &other_course, &student, &inactive, &teacher]).await.unwrap();
 
-    let router = api.router();
-    let call = |path: &str, actor: &str, change: Option<Value>| {
-        let cookie =
-            crate::auth_get_session::signed_cookie("session_token", actor, secret, false, false);
-        let request = Request::builder()
-            .method(if change.is_some() { "POST" } else { "GET" })
-            .uri(path)
-            .header("origin", origin)
-            .header("x-user-id", actor)
-            .header("cookie", cookie.split(';').next().unwrap())
-            .header("content-type", "application/json")
-            .body(change.map_or_else(Body::empty, |change| Body::from(change.to_string())))
-            .unwrap();
-        router.clone().oneshot(request)
-    };
+    let call = crate::test_support::signed_requests(api.router(), origin, secret);
     let path = "/api/groups/enrollments";
     let assignment =
         json!({"courseId": course, "studentIds": [student, inactive], "groupId": group});

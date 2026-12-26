@@ -124,6 +124,9 @@ try {
             Docker-Check cp $file.FullName "${db}:/tmp/migration.sql"
             Docker-Check exec $db psql -U postgres -d notebook_test -v ON_ERROR_STOP=1 -q -f /tmp/migration.sql
         }
+        if ($Profile -eq 'full') {
+            Docker-Check exec $db createdb -U postgres -T notebook_test session_outage_test
+        }
         Docker-Check exec $db createdb -U postgres student_names_test
         Docker-Check create --name $extract $image
         try { Docker-Check cp "${extract}:/usr/local/bin/ashbal-web" $binary } finally { docker rm $extract | Out-Null }
@@ -142,7 +145,17 @@ try {
                 $pythonBuilt = Stage 'python-image' { Docker-Check build -f (Join-Path $snapshot 'scripts/performance/benchmark-python.Dockerfile') -t $pythonHarness $snapshot }
                 if ($pythonBuilt) { $null = Stage 'python-fixtures' { Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" $pythonHarness sh -ec 'ruff check . && ruff format --check . && python -m unittest discover -s tests -p ''test_*.py''' } }
                 $rustBuilt = Stage 'rust-image' { Docker-Check build -f (Join-Path $snapshot 'scripts/performance/benchmark-rust.Dockerfile') -t $rustHarness $snapshot }
-                if ($rustBuilt) { foreach ($crate in @('rust-sync', 'rust-telegram')) { $null = Stage $crate { Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" -e "TEST_RAILWAY_DATABASE_URL=postgres://postgres@${db}:5432/notebook_test" $rustHarness cargo test --offline --locked --manifest-path "$crate/Cargo.toml" } } }
+                if ($rustBuilt) {
+                    $null = Stage 'rust-sync' {
+                        Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" `
+                            -e "TEST_RAILWAY_DATABASE_URL=postgres://postgres@${db}:5432/notebook_test" `
+                            -e "TEST_SESSION_OUTAGE_DATABASE_URL=postgres://postgres@${db}:5432/session_outage_test" `
+                            $rustHarness cargo test --offline --locked --manifest-path rust-sync/Cargo.toml -- --include-ignored
+                    }
+                    $null = Stage 'rust-telegram' {
+                        Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" $rustHarness cargo test --offline --locked --manifest-path rust-telegram/Cargo.toml
+                    }
+                }
             } else { $null = Stage 'verify' { Harness 'bun run test tests/sync-transport.test.ts' 'sync' } }
             $null = Stage 'workspace-sync' { Harness 'set +e; bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off; result=$?; mkdir -p .artifacts/benchmark-workspace-sync; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-workspace-sync/ 2>/dev/null; exit $result' }
         }

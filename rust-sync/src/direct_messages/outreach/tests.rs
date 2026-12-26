@@ -1,10 +1,9 @@
 use super::*;
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn outreach_permission_claim_and_suppression() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let api = crate::api::create(
         &url,
         "http://127.0.0.1:3100",

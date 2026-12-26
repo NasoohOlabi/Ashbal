@@ -1,3 +1,4 @@
+import { stationCompetition } from './stationCompetition'
 import { disconnect, offlineCheckpoint } from './offlineCheckpoint'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { makeEvent } from '../shared/ledger'
@@ -1030,46 +1031,8 @@ for (const language of ['en', 'ar']) {
       route.fulfill({
         json:
           new URL(route.request().url()).searchParams.get('courseId') === courseB
-            ? { today: '2026-12-08', yesterday: '2026-12-07', stations: [] }
-            : {
-                today: '2026-12-08',
-                yesterday: '2026-12-07',
-                stations: [
-                  {
-                    sessionId: 'one',
-                    name: 'Alpha',
-                    active: true,
-                    today: 2,
-                    yesterday: 1,
-                    total: 3,
-                    todayRank: 1,
-                    yesterdayRank: 1,
-                    totalRank: 1,
-                  },
-                  {
-                    sessionId: 'two',
-                    name: 'Beta',
-                    active: true,
-                    today: 2,
-                    yesterday: 0,
-                    total: 2,
-                    todayRank: 1,
-                    yesterdayRank: null,
-                    totalRank: 2,
-                  },
-                  {
-                    sessionId: 'old',
-                    name: 'Old',
-                    active: false,
-                    today: 0,
-                    yesterday: 1,
-                    total: 1,
-                    todayRank: null,
-                    yesterdayRank: 1,
-                    totalRank: 3,
-                  },
-                ],
-              },
+            ? { ...stationCompetition, stations: [] }
+            : stationCompetition,
       }),
     )
     await page.reload()

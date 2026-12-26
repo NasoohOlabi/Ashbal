@@ -162,10 +162,9 @@ mod tests {
     use tokio_postgres::NoTls;
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn idle_connections_can_expire_during_a_transaction_and_reopen() {
-        let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let url = crate::test_support::database_url();
         let api = crate::api::create(
             &url,
             "http://localhost",
@@ -196,10 +195,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn health_recovers_after_pool_checkout_times_out() {
-        let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let url = crate::test_support::database_url();
         let pool = Pool::builder(Manager::new(url.parse().unwrap(), NoTls))
             .max_size(1)
             .build()
