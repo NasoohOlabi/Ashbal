@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-palette="%SITE_PALETTE%" data-mark="%SITE_MARK%">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -8,20 +8,13 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-E7zJXfkufcgTIQG1Th6iYnoGis+rTfZd044bgiM1kr4=' 'sha256-P3zrZWkaCzrI/B9T0+WLFRTTY8rvTIfnbvP5TBI9Vgo=' 'sha256-YYLJe/bgx7gKdFc8dp3EM3/S8hpKeZs7JyhfBoZYPuk='; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
-    <meta name="theme-color" content="#393d28" />
+    <meta name="theme-color" content="%SITE_BAR%" data-dark="%SITE_DARK%" />
     <script src="./appearance-init.js"></script>
-    <meta
-      name="description"
-      content="تعرّف على دورة الناشئة في جامع البوطي لتلاوة القرآن ومحاورها. يمكن للطلاب والمعلمين تسجيل الدخول إلى التطبيق."
-    />
-    <meta name="apple-mobile-web-app-title" content="دورة الناشئة" />
+    <meta name="description" content="%SITE_DESCRIPTION%" />
+    <meta name="apple-mobile-web-app-title" content="%SITE_SHORT%" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-    <link rel="icon" href="./favicon-32x32.png" sizes="32x32" type="image/png" />
-    <link rel="icon" href="./favicon-16x16.png" sizes="16x16" type="image/png" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon-180x180.png" />
-    <title>دورة الناشئة في جامع البوطي</title>
+    <!-- site icons -->
+    <title>%SITE_TITLE%</title>
   </head>
   <body>
     <div id="root"></div>

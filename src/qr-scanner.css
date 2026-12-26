@@ -192,7 +192,7 @@
 }
 .qr-station-dialog {
   background: var(--dark-card, #faf7ed);
-  color: var(--dark-text, #343a28);
+  color: var(--dark-text, var(--site-ink));
 }
 .qr-station-progress dl {
   border-block-start: 1px solid var(--dark-border, #ddd8c3);

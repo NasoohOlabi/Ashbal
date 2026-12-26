@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { loadSite, siteAssets } from './scripts/site.ts'
+import { siteDescription } from './shared/site.ts'
 import { appViewQueryKeys } from './src/appViewQueryKeys.ts'
 
 const legacyIcons = new Set([
@@ -27,6 +29,59 @@ function publicAssets(directory: string, prefix = ''): string[] {
   })
 }
 
+function branding(): Plugin {
+  const selected = loadSite()
+  const { profile, palette } = selected
+  const files = siteAssets(selected)
+  return {
+    name: 'site-profile',
+    config: () => ({ resolve: { alias: { '#site-profile': selected.path } } }),
+    generateBundle() {
+      for (const [fileName, source] of files) this.emitFile({ type: 'asset', fileName, source })
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const name = request.url?.split('?')[0].slice(1) ?? ''
+        const bytes = files.get(name)
+        if (!bytes) return next()
+        response.setHeader(
+          'Content-Type',
+          name.endsWith('.webmanifest')
+            ? 'application/manifest+json'
+            : name.endsWith('.svg')
+              ? 'image/svg+xml'
+              : name.endsWith('.ico')
+                ? 'image/x-icon'
+                : 'image/png',
+        )
+        response.end(bytes)
+      })
+    },
+    transformIndexHtml(html) {
+      const fields: Record<string, string> = {
+        PALETTE: profile.palette,
+        MARK: profile.markShape,
+        BAR: palette.bar,
+        DARK: palette.dark,
+        TITLE: profile.nameAr,
+        SHORT: profile.shortNameAr,
+        DESCRIPTION: siteDescription(profile.nameAr, true),
+      }
+      return html
+        .replace(/%SITE_([A-Z]+)%/g, (_, key) => fields[key])
+        .replace(
+          '<!-- site icons -->',
+          `
+        <link rel="manifest" href="./manifest.webmanifest" />
+        <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="./favicon-32x32.png" sizes="32x32" type="image/png" />
+        <link rel="icon" href="./favicon-16x16.png" sizes="16x16" type="image/png" />
+        <link rel="apple-touch-icon" href="./apple-touch-icon-180x180.png" />`,
+        )
+    },
+  }
+}
+
 function pwa(): Plugin {
   return {
     name: 'pwa-service-worker',
@@ -38,7 +93,8 @@ function pwa(): Plugin {
       const hash = createHash('sha256').update(worker)
       for (const file of files) hash.update(file).update(readFileSync(join('public', file)))
       for (const [name, output] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) {
-        if (!/\.(?:html|js|css|woff2|svg|png)$/.test(name)) continue
+        if (legacyIcons.has(name) || !/\.(?:html|js|css|woff2|svg|png|webmanifest)$/.test(name))
+          continue
         files.push(name)
         hash.update(name).update(output.type === 'chunk' ? output.code : output.source)
       }
@@ -69,6 +125,7 @@ const backend = process.env.ASHBAL_DEV_BACKEND
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [
+    branding(),
     pwa(),
     react(),
     tailwindcss(),

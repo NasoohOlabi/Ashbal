@@ -193,7 +193,7 @@ impl Auth {
             self.http
                 .post(provider.registration_endpoint.clone())
                 .json(&json!({
-                    "client_name": "Al-Bouti Mosque Youth Course on Telegram",
+                    "client_name": format!("{} on Telegram", ashbal_common::SITE_NAME_EN),
                     "redirect_uris": [&self.redirect],
                     "token_endpoint_auth_method": "none",
                     "grant_types": ["authorization_code", "refresh_token"]

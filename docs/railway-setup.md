@@ -12,6 +12,8 @@ Railway replaces Neon hosting, managed Auth and Postgres. The web container serv
 
 ## Deployment
 
+For a new project or a rebrand, use the [masjid profile and onboarding guide](masjid-customization.md). Set the same build selector on web and Telegram. Verify a complete production target with `bun run verify:live -- --sha <merged-sha> --site <slug>`.
+
 Use the [Ashbal project](https://railway.com/project/4976415b-44bb-4fe4-a0c3-2c20d8046c01) in the AppSuite workspace. The `ashbal` service in `production` deploys `main` from [NasoohOlabi/Ashbal](https://github.com/NasoohOlabi/Ashbal) with **Wait for CI**. The [public origin](https://youth.masjid-albouti.net/) serves the site, Better Auth and MCP OAuth. The web service uses the existing Postgres service and Auth signing secret. Bootstrap its first administrator using the private CLI below.
 
 In `ashbal`'s Railway service settings, use `/health` with a 300-second timeout, 20 seconds of deployment overlap and 30 seconds from SIGTERM to SIGKILL. Railway waits for the replacement to pass readiness, then gives the previous deployment time to hand off traffic and the Rust server time to finish in-flight HTTP requests. Socket.IO clients reconnect when the previous instance closes. [Railway deployment teardown](https://docs.railway.com/deployments/deployment-teardown)
@@ -211,6 +213,6 @@ The client identifies the application. Access to contacts still requires user co
 
 ### Sayyid Al Kawnain
 
-The independent [workspace 2 project](https://railway.com/project/14d94e41-bf94-4b23-8f5f-4b2e99b7a429) uses the root Dockerfile with `ASHBAL_SITE=sayyid-alkawnain`. Set `BETTER_AUTH_URL` to https://sayyid-alkawnain.up.railway.app and use the project's own private Postgres and signing secret. Leave the site selector unset for Al-Bouti. The build prepares names, invitations, install metadata, icons, QR assets and MCP branding in its disposable source tree. Never run the preparation script directly in a checkout.
+The independent [workspace 2 project](https://railway.com/project/14d94e41-bf94-4b23-8f5f-4b2e99b7a429) uses the root Dockerfile with `ASHBAL_SITE=sayyid-alkawnain`. Set `BETTER_AUTH_URL` to https://sayyid-alkawnain.up.railway.app and use the project's own private Postgres and signing secret. Leave the site selector unset for Al-Bouti. Set the same selector on `kawnain-telegram`. The builds consume the selected public profile directly.
 
-Apply migrations to each database before rolling out dependent code. Verify each origin independently with `bun run verify:live -- --sha <sha> --project 14d94e41-bf94-4b23-8f5f-4b2e99b7a429 --service sayyid-alkawnain --origin https://sayyid-alkawnain.up.railway.app` for the second site.
+Apply migrations to each database before rolling out dependent code. Verify each origin independently with `bun run verify:live -- --sha <sha> --site sayyid-alkawnain` for the second site.

@@ -13,10 +13,10 @@
 .workspace-toast {
   min-width: 0;
   border: 1px solid var(--dark-border, #d6cfb3);
-  border-inline-start: 4px solid var(--dark-accent, #625d30);
+  border-inline-start: 4px solid var(--dark-accent, var(--site-primary));
   border-radius: 0.75rem;
   background: var(--dark-card, #fff);
-  color: var(--dark-text, #393d28);
+  color: var(--dark-text, var(--site-nav));
   box-shadow: 0 4px 18px #0002;
 }
 

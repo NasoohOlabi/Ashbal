@@ -1068,8 +1068,8 @@ async fn browser_callback_checks_pkce_and_binds_code_to_originating_chat() -> Re
             .contains("frame-ancestors 'none'")
     );
     let markup = response.text().await?;
-    assert!(markup.contains("Al-Bouti Mosque Youth Course"));
-    assert!(markup.contains("دورة الناشئة في جامع البوطي"));
+    assert!(markup.contains(ashbal_common::SITE_NAME_EN));
+    assert!(markup.contains(ashbal_common::SITE_NAME_AR));
     assert!(markup.contains(r#"href="https://t.me/alboutibot?start=link""#));
     let code = markup
         .split_once("<strong>")

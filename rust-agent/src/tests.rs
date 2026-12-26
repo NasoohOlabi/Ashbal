@@ -1505,10 +1505,17 @@ async fn contact_followup_uses_authorized_profile_and_keeps_context() -> Result<
     let mut context = Context::default();
     let link =
         format!("تأكد https://youth.masjid-albouti.net/?view=student&q=ignored&student={STUDENT}");
-    let reference = student_reference(&link).unwrap();
+    let origin = "https://youth.masjid-albouti.net";
+    let other = "https://example.org";
+    assert!(student_reference(&link, other).is_none());
+    let reference = student_reference(&link, origin).unwrap();
+    assert_eq!(
+        student_reference(&link.replace(origin, other), other).unwrap(),
+        reference
+    );
     assert_eq!(reference, format!("تأكد {STUDENT}"));
-    assert!(student_reference(&link.replace(".net", ".net.example.org")).is_none());
-    assert!(student_reference(&format!("{link}&student={COURSE}")).is_none());
+    assert!(student_reference(&link.replace(".net", ".net.example.org"), origin).is_none());
+    assert!(student_reference(&format!("{link}&student={COURSE}"), origin).is_none());
     let question = "رقم هاتف أهل محمد شوقي";
     for q in [question, &reference, STUDENT] {
         let (reply, obs) = agent

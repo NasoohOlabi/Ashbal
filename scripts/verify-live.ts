@@ -1,14 +1,24 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
+import { z } from 'zod'
+import { loadSite, siteAssets } from './site'
+import originalDeployment from '../sites/al-bouti/railway.json' with { type: 'json' }
+import originalProfile from '../sites/al-bouti/site.json' with { type: 'json' }
 
-const DEFAULT_ORIGIN = 'https://youth.masjid-albouti.net'
-const DEFAULT_PROJECT = '4976415b-44bb-4fe4-a0c3-2c20d8046c01'
-const DEFAULT_SERVICES = ['ashbal']
+const DEFAULT_ORIGIN = originalProfile.origin
+const DEFAULT_PROJECT = originalDeployment.project
+const DEFAULT_SERVICES = originalDeployment.services.slice(0, 1)
+
+const deploymentSchema = z.strictObject({
+  project: z.uuid(),
+  services: z.array(z.string().regex(/^[a-zA-Z0-9_-]+$/)).min(1),
+})
 
 export interface VerifyLiveOptions {
+  site?: string
   origin: string
   project: string
   sha: string | null
@@ -58,7 +68,24 @@ export function parseArgs(argv: string[]): VerifyLiveOptions {
   }
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
-    if (arg === '--origin') options.origin = argv[++i] ?? DEFAULT_ORIGIN
+    if (arg === '--site') {
+      const slug = argv[++i]
+      if (
+        !slug ||
+        options.site ||
+        ['--project', '--service', '--origin', '--environment'].some((flag) => argv.includes(flag))
+      ) {
+        throw new Error('Use one --site slug without target overrides')
+      }
+      const { directory, profile } = loadSite(slug)
+      const deployment = deploymentSchema.parse(
+        JSON.parse(readFileSync(join(directory, 'railway.json'), 'utf8')),
+      )
+      options.site = slug
+      options.origin = profile.origin
+      options.project = deployment.project
+      options.services = deployment.services
+    } else if (arg === '--origin') options.origin = argv[++i] ?? DEFAULT_ORIGIN
     else if (arg === '--project') options.project = argv[++i] ?? DEFAULT_PROJECT
     else if (arg === '--sha') options.sha = argv[++i] ?? ''
     else if (arg === '--service') {
@@ -71,7 +98,7 @@ export function parseArgs(argv: string[]): VerifyLiveOptions {
     else if (arg === '--poll') options.pollSeconds = Number(argv[++i] ?? 10)
     else if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: tsx scripts/verify-live.ts [--sha <commit>] [--origin <url>] [--service <name>] [--environment production] [--wait <seconds>] [--skip-railway]',
+        'Usage: tsx scripts/verify-live.ts [--sha <commit>] [--site <slug> | --origin <url> --project <id> --service <name> --environment production] [--wait <seconds>] [--skip-railway]',
       )
       process.exit(0)
     } else {
@@ -303,6 +330,34 @@ export async function run(argv = process.argv.slice(2)) {
     await page.locator('#sign-in-phone').waitFor({ state: 'visible' })
     const build = await page.locator('meta[name="ashbal-pwa-build"]').getAttribute('content')
     if (build !== report.http.build) throw new Error('Sign-in loaded a different build')
+    if (options.site) {
+      const selected = loadSite(options.site)
+      const { profile } = selected
+      const root = page.locator('html')
+      if (
+        (await page.title()) !== profile.nameAr ||
+        (await root.getAttribute('data-palette')) !== profile.palette ||
+        (await root.getAttribute('data-mark')) !== profile.markShape
+      ) {
+        throw new Error('Sign-in does not match the selected site')
+      }
+      for (const [file, expected] of siteAssets(selected)) {
+        if (
+          ![
+            'manifest.webmanifest',
+            'station.webmanifest',
+            'brand/ashbal/mark-light.png',
+            'brand/ashbal/mark-dark.png',
+          ].includes(file)
+        )
+          continue
+        const response = await page.request.get(new URL(file, options.origin).href, {
+          maxRedirects: 0,
+        })
+        if (!response.ok() || !(await response.body()).equals(expected))
+          throw new Error(`Site asset mismatch in ${file}`)
+      }
+    }
   } finally {
     await browser.close()
   }

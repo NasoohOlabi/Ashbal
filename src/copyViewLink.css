@@ -30,7 +30,7 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #393d28;
+  color: var(--site-nav);
   box-shadow: none;
   cursor: pointer;
 }
@@ -58,8 +58,8 @@
 }
 
 .copy-view-link > button.is-copied::before {
-  border-color: #393d28;
-  background: #393d28;
+  border-color: var(--site-nav);
+  background: var(--site-nav);
 }
 
 .copy-view-status {
@@ -78,7 +78,7 @@
   border: 1px solid #d9d5c0;
   border-radius: 16px;
   background: white;
-  color: #343a28;
+  color: var(--site-ink);
   box-shadow: 0 10px 28px #00383f2e;
 }
 

@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html data-palette="__SITE_PALETTE__" lang="ar" dir="rtl">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>دورة الناشئة في جامع البوطي · ربط تطبيق</title>
+    <title>__SITE_NAME_AR__ · ربط تطبيق</title>
     <style nonce="__ASHBAL_CSP_NONCE__">
       :root {
         font-family: system-ui, sans-serif;
-        color: #183529;
-        background: #f5f7f2;
+        color: var(--site-ink, #183529);
+        background: var(--site-page, #f5f7f2);
         line-height: 1.5;
       }
       * {
@@ -37,7 +37,7 @@
         align-items: center;
         gap: 12px;
         font-size: 0.875rem;
-        color: #425f4f;
+        color: var(--site-muted, #425f4f);
       }
       #language {
         flex: none;
@@ -58,8 +58,8 @@
         place-items: center;
         width: 44px;
         height: 44px;
-        color: #245b43;
-        background: #eaf3ed;
+        color: var(--site-action, #245b43);
+        background: var(--site-panel, #eaf3ed);
         border-radius: 12px;
       }
       .application > div {
@@ -71,7 +71,7 @@
         margin: 0;
       }
       h1 {
-        color: #425f4f;
+        color: var(--site-muted, #425f4f);
         font-size: 0.875rem;
         font-weight: 600;
       }
@@ -82,7 +82,7 @@
         overflow-wrap: anywhere;
       }
       #client-label {
-        color: #425f4f;
+        color: var(--site-muted, #425f4f);
         font-size: 0.875rem;
         font-weight: 500;
       }
@@ -94,10 +94,10 @@
         border: 1px solid #d7e5db;
         border-radius: 10px;
         padding: 8px 12px;
-        background: #f3f8f4;
+        background: var(--site-panel, #f3f8f4);
       }
       #current-label {
-        color: #425f4f;
+        color: var(--site-muted, #425f4f);
         font-size: 0.875rem;
       }
       #current-name {
@@ -123,10 +123,10 @@
         font-size: 0.9375rem;
       }
       #permissions li::marker {
-        color: #367256;
+        color: var(--site-action, #367256);
       }
       .requirement {
-        color: #425f4f;
+        color: var(--site-muted, #425f4f);
         font-size: 0.875rem;
       }
       #no-permissions {
@@ -159,14 +159,14 @@
         padding: 8px 14px;
         font-weight: 650;
         cursor: pointer;
-        border: 1px solid #245b43;
-        background: #245b43;
+        border: 1px solid var(--site-action, #245b43);
+        background: var(--site-action, #245b43);
         color: white;
       }
       button.secondary {
         border-color: #9ab2a2;
         background: white;
-        color: #245b43;
+        color: var(--site-action, #245b43);
       }
       button:disabled {
         opacity: 0.6;
@@ -180,7 +180,7 @@
         border-radius: 8px;
         padding: 10px;
         background: white;
-        color: #183529;
+        color: var(--site-ink, #183529);
       }
       label {
         display: block;
@@ -214,10 +214,10 @@
         border: 0;
         border-radius: 7px;
         background: transparent;
-        color: #245b43;
+        color: var(--site-action, #245b43);
       }
       .password-field button:hover {
-        background: #edf4ee;
+        background: var(--site-panel, #edf4ee);
       }
       .password-field button:focus-visible {
         outline: 2px solid currentColor;
@@ -258,7 +258,7 @@
         border-block-start: 1px solid #e2eae3;
         padding-block: 10px;
         min-height: 44px;
-        color: #245b43;
+        color: var(--site-action, #245b43);
         font-weight: 600;
         cursor: pointer;
       }
@@ -305,13 +305,20 @@
           align-items: end;
         }
       }
+      :root[data-palette='tile-blue'] {
+        --site-action: #1a5d83;
+        --site-page: #f5f9fc;
+        --site-ink: #16374e;
+        --site-muted: #4d6477;
+        --site-panel: #e5f1f8;
+      }
     </style>
   </head>
   <body>
     <main>
       <header>
-        <strong data-en="Al-Bouti Mosque Youth Course" data-ar="دورة الناشئة في جامع البوطي"
-          >دورة الناشئة في جامع البوطي</strong
+        <strong id="site-name" data-en="__SITE_NAME_EN__" data-ar="__SITE_NAME_AR__"
+          >__SITE_NAME_AR__</strong
         ><button class="secondary" id="language" type="button" lang="en">English</button>
       </header>
       <div class="request">
@@ -555,10 +562,8 @@
         document.querySelectorAll('[data-en]').forEach((el) => {
           el.textContent = arabic ? el.dataset.ar : el.dataset.en
         })
-        document.title = tr(
-          'Al-Bouti Mosque Youth Course · Connect an application',
-          'دورة الناشئة في جامع البوطي · ربط تطبيق',
-        )
+        document.title =
+          byId('site-name').textContent + tr(' · Connect an application', ' · ربط تطبيق')
         if (isAttendance) {
           const heading = isConsent
             ? tr('Approve sign-in', 'الموافقة على تسجيل الدخول')

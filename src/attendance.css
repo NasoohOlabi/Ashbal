@@ -171,5 +171,5 @@
   text-align: start;
 }
 .table-control-popup .recording-filter button.is-selected {
-  background: var(--dark-active, #f1efdf);
+  background: var(--dark-active, var(--site-strip));
 }

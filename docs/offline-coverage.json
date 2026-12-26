@@ -376,6 +376,8 @@
     ],
     "benchmark": ["public-home", "own-profile"],
     "cases": [
+      "site.spec.ts :: deployed site identity in ar @landscape",
+      "site.spec.ts :: deployed site identity in en @landscape",
       "home.spec.ts :: public Ashbal homepage is bilingual, phone friendly and separate from the app",
       "home.spec.ts :: course links share a row at 320px with larger fallback text",
       "home.spec.ts :: signed-in profile returns through homepage (en)",

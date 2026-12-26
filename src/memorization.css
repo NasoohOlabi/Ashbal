@@ -79,7 +79,7 @@
 }
 @media (hover: hover) {
   .memorization tbody tr:hover {
-    background: var(--table-row-hover, #faf8ef);
+    background: var(--table-row-hover, var(--site-page));
   }
 }
 .memorization-summary-table th:last-child,
@@ -151,21 +151,21 @@
     display: inline-block;
     padding: 0.15rem 0.5rem;
     border-radius: 999px;
-    background: var(--table-pill-bg, #efeedf);
-    color: var(--table-pill-text, #4c5135);
+    background: var(--table-pill-bg, var(--site-subtle));
+    color: var(--table-pill-text, var(--site-icon));
     font-weight: 600;
   }
   .memorization-pages-table td:nth-child(2) {
     grid-column: 2;
     grid-row: 1;
     font-size: 0.8125rem;
-    color: var(--table-muted, #696d59);
+    color: var(--table-muted, var(--site-muted));
   }
   .memorization-pages-table td:nth-child(3) {
     grid-column: 1 / -1;
     grid-row: 2;
     font-size: 0.875rem;
-    color: var(--table-muted, #696d59);
+    color: var(--table-muted, var(--site-muted));
   }
   .memorization-pages-table td:nth-child(4) {
     grid-column: 3;

@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="en">
+<html data-palette="__SITE_PALETTE__" lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
-    <title>Connect your course account · Al-Bouti Mosque Youth Course</title>
+    <title>Connect your course account · __SITE_NAME_EN__</title>
     <style>
       :root {
         color-scheme: light;
         font-family: 'Trebuchet MS', Tahoma, sans-serif;
-        color: #183f3b;
-        background: #f5f3e9;
+        color: var(--site-ink, #183f3b);
+        background: var(--site-page, #f5f3e9);
       }
       * {
         box-sizing: border-box;
@@ -41,7 +41,7 @@
         content: '';
         position: absolute;
         inset: 5px;
-        border: 2px solid #27746a;
+        border: 2px solid var(--site-action, #27746a);
         transform: rotate(45deg);
       }
       .mark::after {
@@ -57,7 +57,7 @@
       }
       p {
         margin: 0;
-        color: #425b54;
+        color: var(--site-muted, #425b54);
         line-height: 1.65;
         font-size: 0.95rem;
       }
@@ -70,13 +70,13 @@
       .code {
         margin: 24px 0;
         padding: 18px 12px;
-        background: #eff6ed;
+        background: var(--site-panel, #eff6ed);
         border: 1px solid #cfdfd0;
         border-radius: 10px;
         text-align: center;
       }
       strong {
-        color: #164e47;
+        color: var(--site-action, #164e47);
         font-size: clamp(1.65rem, 8vw, 2.3rem);
         font-variant-numeric: tabular-nums;
         letter-spacing: 0.12em;
@@ -89,13 +89,13 @@
         border: 1px solid #8eada2;
         border-radius: 10px;
         background: #fffef8;
-        color: #195d54;
+        color: var(--site-action, #195d54);
         font: inherit;
         font-weight: 700;
         cursor: pointer;
       }
       button:hover {
-        background: #e8f2e8;
+        background: var(--site-panel, #e8f2e8);
       }
       [hidden],
       #copy-status:empty {
@@ -109,7 +109,7 @@
         display: block;
         padding: 14px 18px;
         border-radius: 10px;
-        background: #195d54;
+        background: var(--site-action, #195d54);
         color: #fff;
         text-align: center;
         text-decoration: none;
@@ -117,12 +117,19 @@
         line-height: 1.5;
       }
       a:hover {
-        background: #104b44;
+        background: var(--site-ink, #104b44);
       }
       a:focus-visible,
       button:focus-visible {
         outline: 3px solid #ae8a3f;
         outline-offset: 3px;
+      }
+      :root[data-palette='tile-blue'] {
+        --site-action: #1a5d83;
+        --site-page: #f5f9fc;
+        --site-ink: #16374e;
+        --site-muted: #4d6477;
+        --site-panel: #e5f1f8;
       }
     </style>
   </head>
@@ -136,7 +143,7 @@
         </p>
       </section>
       <section class="arabic" lang="ar" dir="rtl">
-        <h2>ربط حساب دورة الناشئة في جامع البوطي</h2>
+        <h2>ربط حساب __SITE_NAME_AR__</h2>
         <p>انسخ الرمز، ثم الصقه وأرسله في محادثتك الخاصة مع البوت. لا تشاركه مع أحد.</p>
       </section>
       <div class="code" dir="ltr">

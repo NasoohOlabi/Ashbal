@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import { loadSite } from './site'
+
+const { profile } = loadSite()
 
 const token = process.env.TELEGRAM_BOT_TOKEN
 if (!token) throw new Error('Set TELEGRAM_BOT_TOKEN in the private environment.')
@@ -27,8 +30,8 @@ async function configure(method: string, input: Record<string, unknown>) {
   throw new Error(`Telegram could not apply ${method}.`)
 }
 
-await configure('setMyName', { name: 'دورة الناشئة في جامع البوطي' })
-await configure('setMyName', { language_code: 'en', name: 'Al-Bouti Mosque Youth Course' })
+await configure('setMyName', { name: profile.nameAr })
+await configure('setMyName', { language_code: 'en', name: profile.nameEn })
 
 for (const lang of ['', 'ar']) {
   const ar = lang === 'ar'
@@ -40,8 +43,8 @@ for (const lang of ['', 'ar']) {
   await configure('setMyShortDescription', {
     language_code: lang,
     short_description: ar
-      ? 'دفتر دورة الناشئة في جامع البوطي للحضور والطلاب والدورات.'
-      : 'Attendance, students and courses for Al-Bouti Mosque Youth Course.',
+      ? `دفتر ${profile.nameAr} للحضور والطلاب والدورات.`
+      : `Attendance, students and courses for ${profile.nameEn}.`,
   })
   await configure('setMyDescription', {
     language_code: lang,

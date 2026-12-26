@@ -18,7 +18,7 @@
   white-space: nowrap;
 }
 .workspace-sections :is(a, button):is([aria-current='page'], [data-active]) {
-  border-block-end-color: var(--dark-accent, #625d30);
+  border-block-end-color: var(--dark-accent, var(--site-primary));
   font-weight: 700;
 }
 .workspace-sections :is(a, button):focus-visible,
@@ -53,7 +53,7 @@
 .workspace-dawn-attendance > .workspace-course-closed {
   padding: 0.75rem;
   border-radius: 0.75rem;
-  color: var(--dark-text, #343a28);
+  color: var(--dark-text, var(--site-ink));
   background: var(--dark-card, #fff);
 }
 .workspace-dawn-attendance > .workspace-ledger-warning {
@@ -324,7 +324,7 @@
   cursor: default;
 }
 .course-group-target.is-drop-target {
-  outline: 2px solid var(--dark-accent, #625d30);
+  outline: 2px solid var(--dark-accent, var(--site-primary));
   outline-offset: -2px;
   background: var(--dark-active, #e4f4f2);
 }

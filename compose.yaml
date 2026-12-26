@@ -53,6 +53,8 @@ services:
       CARGO_BUILD_JOBS: '4'
     volumes:
       - ./rust-common:/app/rust-common:ro
+      - ./sites:/app/sites:ro
+      - ./shared:/app/shared:ro
       - ./rust-agent:/app/rust-agent:ro
       - ./rust-sync:/app/rust-sync:ro
       - ./public:/app/public:ro
@@ -77,6 +79,8 @@ services:
       - '127.0.0.1:5173:5173'
     volumes:
       - ./src:/app/src:ro
+      - ./sites:/app/sites:ro
+      - ./scripts/site.ts:/app/scripts/site.ts:ro
       - ./shared:/app/shared:ro
       - ./public:/app/public:ro
       - ./patches:/app/patches:ro

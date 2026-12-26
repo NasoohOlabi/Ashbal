@@ -1,0 +1,76 @@
+:root {
+  --site-nav: #393d28;
+  --site-primary: #625d30;
+  --site-hover: #484728;
+  --site-page: #faf8ef;
+  --site-ink: #343a28;
+  --site-active: #555a39;
+  --site-subtle: #efeedf;
+  --site-line: #d5d0b8;
+  --site-secondary: #43472d;
+  --site-icon: #4c5135;
+  --site-strip: #f1efdf;
+  --site-border: #e6e2d2;
+  --site-muted: #696d59;
+  --site-popover: #2e3121;
+  --site-popover-dark: #27251d;
+}
+:root[data-palette='tile-blue'] {
+  --site-nav: #163f60;
+  --site-primary: #1a5d83;
+  --site-hover: #124669;
+  --site-page: #f5f9fc;
+  --site-ink: #16374e;
+  --site-active: #286083;
+  --site-subtle: #e5f1f8;
+  --site-line: #c3d6e2;
+  --site-secondary: #254c67;
+  --site-icon: #255171;
+  --site-strip: #e8f3fa;
+  --site-border: #d6e4ed;
+  --site-muted: #4d6477;
+  --site-popover: #12334c;
+  --site-popover-dark: #182f44;
+  --site-feature: linear-gradient(115deg, #102d47, #1d5070);
+  --site-feature-select: #12334c;
+  --site-feature-line: #275373;
+  --site-tint: #e8f3fa;
+}
+:root[data-palette='tile-blue'][data-theme='dark'] {
+  --dark-page: #102234;
+  --dark-navigation: #142d44;
+  --dark-card: #193449;
+  --dark-raised: #213f56;
+  --dark-active: #2a516e;
+  --dark-border: #42637a;
+  --dark-control-border: #89a9bc;
+  --dark-text: #f0f7fc;
+  --dark-muted: #bfd4e3;
+  --dark-primary: #21648b;
+  --dark-accent: #f3d18c;
+}
+:root[data-palette='tile-blue'] .ashbal-home {
+  --home-page: var(--dark-page, var(--site-page));
+  --home-ink: var(--dark-text, var(--site-ink));
+  --home-muted: var(--dark-muted, var(--site-muted));
+  --home-line: var(--dark-border, var(--site-line));
+  --home-panel: var(--dark-card, var(--site-subtle));
+  --home-accent: var(--dark-accent, #836021);
+  --home-action: var(--site-primary);
+}
+:root[data-palette='tile-blue'][data-theme='dark'] .ashbal-home {
+  --home-action: #a4d8f6;
+  --home-action-text: var(--site-ink);
+}
+:root[data-palette='tile-blue'] .home-header {
+  border-block-end: 2px solid #c8a667;
+  background-image: url('./lattice.svg');
+}
+:root[data-palette='tile-blue'] .dawn-journey {
+  --journey-text: #f2f8fc;
+  border-color: #275373;
+  background: var(--site-feature);
+}
+:root[data-palette='tile-blue'] .dawn-journey-status {
+  color: #d3e6f4;
+}

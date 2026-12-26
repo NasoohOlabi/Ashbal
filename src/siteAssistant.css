@@ -50,7 +50,7 @@
 .site-assistant-dialog {
   container: assistant / size;
   --assistant-rail: var(--dark-navigation, #f3f0e2);
-  --assistant-rail-hover: var(--dark-raised, #efeedf);
+  --assistant-rail-hover: var(--dark-raised, var(--site-subtle));
   --assistant-rail-current: var(--dark-active, #e9dfbb);
   --assistant-review: #fff5e3;
   --assistant-review-text: #6c460e;

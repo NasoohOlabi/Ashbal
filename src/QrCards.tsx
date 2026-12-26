@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { projectEvents } from '../shared/ledger'
 import type { neonAdminBoardSchema } from '../shared/neon'
 import { studentDisplayName } from '../shared/studentSearch'
+import { courseNameEn } from './brand/names'
 import { QrCardPicker } from './QrCardPicker'
 import { QrPrintConfirmation } from './QrPrintConfirmation'
 import { pendingBatches, storeBatch, statusResponseSchema, type PrintBatch } from './qrPrintBatch'
@@ -236,7 +237,7 @@ export function QrCards({
       link.href = url
       const created = Date.now()
       const timestamp = new Date(created).toISOString().replace('T', '_').replaceAll(':', '-')
-      link.download = `al-bouti-mosque-youth-course-cards-${timestamp}.pdf`
+      link.download = `${courseNameEn.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-cards-${timestamp}.pdf`
       link.click()
       const batch = {
         created,

@@ -1,5 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { loadSite, siteAssets } from './site'
 
 async function walk(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true })
@@ -37,7 +38,20 @@ for (const file of files) {
   )
     throw new Error(`Private manager or source map in ${file}`)
 }
+const selected = loadSite()
+const worker = await readFile('dist/sw.js', 'utf8')
+for (const [file, bytes] of siteAssets(selected)) {
+  if (!(await readFile(join('dist', file))).equals(bytes))
+    throw new Error(`Wrong site asset: ${file}`)
+  if (/^(brand\/|.*\.webmanifest$)/.test(file) && !worker.includes(JSON.stringify(file)))
+    throw new Error(`Missing offline identity: ${file}`)
+}
 const html = await readFile('dist/index.html', 'utf8')
+if (
+  !html.includes(`<title>${selected.profile.nameAr}</title>`) ||
+  !html.includes(`data-palette="${selected.profile.palette}"`)
+)
+  throw new Error('Wrong site identity in HTML')
 if (!html.includes('no-referrer') || !html.includes('Content-Security-Policy'))
   throw new Error('Teacher security policy missing')
 if (/src="\/(?!\/)/.test(html) || /href="\/(?!\/)/.test(html))

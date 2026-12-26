@@ -524,7 +524,7 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             ..
         } => {
             let question = question.trim();
-            let reference = ashbal_agent::student_reference(question);
+            let reference = ashbal_agent::student_reference(question, &app.origin);
             let question = reference.as_deref().unwrap_or(question);
             let private = has_private_input(question);
             let (position, mut context) = {

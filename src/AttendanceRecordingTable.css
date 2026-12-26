@@ -2,8 +2,8 @@
   --recording-present: #166534;
   --recording-absent: #dc2626;
   --recording-excused: #1d4ed8;
-  --recording-muted: #696d59;
-  --recording-line: #e6e2d2;
+  --recording-muted: var(--site-muted);
+  --recording-line: var(--site-border);
   max-width: 100%;
 }
 
@@ -172,7 +172,7 @@
 }
 
 .recording-window-row[data-expanded='true'] {
-  background: color-mix(in srgb, #625d30 10%, transparent);
+  background: color-mix(in srgb, var(--site-primary) 10%, transparent);
 }
 
 .recording-window-stamp {
@@ -277,7 +277,7 @@
 
 @media (hover: hover) {
   .recording-window-row:hover {
-    background: #efeedf;
+    background: var(--site-subtle);
   }
 }
 

@@ -16,12 +16,12 @@
   overflow: auto;
   margin-block-start: 0.375rem;
   padding: 0.125rem;
-  border: 1px solid var(--dark-border, #e6e2d2);
+  border: 1px solid var(--dark-border, var(--site-border));
   border-radius: 0.625rem;
 }
 
 .teacher-home-search-results li + li {
-  border-block-start: 1px solid var(--dark-border, #e6e2d2);
+  border-block-start: 1px solid var(--dark-border, var(--site-border));
 }
 
 .teacher-home-result {
@@ -33,7 +33,7 @@
 }
 
 .teacher-home-result:hover {
-  background: var(--dark-active, #f1efdf);
+  background: var(--dark-active, var(--site-strip));
 }
 
 .teacher-home-result:focus-visible {
@@ -84,7 +84,7 @@
   gap: 0.375rem;
   padding: 0.375rem 0.75rem;
   background: inherit;
-  border-block-end: 1px solid var(--dark-border, #e6e2d2);
+  border-block-end: 1px solid var(--dark-border, var(--site-border));
 }
 
 .teacher-home-sheet-heading .icon-button {

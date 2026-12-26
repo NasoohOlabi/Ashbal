@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-26 Asia/Damascus - Independent masjid profiles
+
+The second mosque needed a circular seal and blue palette while Al-Bouti retained its original identity. Replaced source substitutions with build profiles for the web app, install assets, invitations, print, MCP and Telegram. The assistant checks student links against its own configured web origin. Added customization and onboarding skills, a [decision guide](masjid-customization.md) and project-specific live checks. No database changes, data seeds or role grants.
+
+Local Chromium checks passed 118 cases on Al-Bouti with one viewport-specific skip and 36 cases on Sayyid Al Kawnain, including English and Arabic desktop, phone and Android landscape. Verified the selected build's offline assets and QR renderer. Docker checks covered PostgreSQL, Rust web, Telegram, shared and assistant tests and Clippy. Production revisions, native installation and real provider sessions require separate checks.
+
 ## 2026-12-26 Asia/Damascus - Restore Railway discovery for attendance peers
 
 Production reports showed account-only discovery and unanswered WebRTC checks during attendance. Peer discovery now reads Railway's single `X-Real-IP` first and keeps single-hop `X-Forwarded-For` support when that header is absent. Malformed or repeated Railway headers keep discovery within the account. Authentication, grant checks, device proof and cloud uploads are unchanged.

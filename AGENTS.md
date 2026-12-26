@@ -6,6 +6,7 @@ Attendance, memorization, points, messaging, and bilingual AI assistant app (`Na
 
 - **Code review standards (UI flow, responsive layout, RTL, controls, search, Zod):** [CODING_STANDARDS.md](CODING_STANDARDS.md)
 - **Rust web server, storage, and open runtime tasks:** `rust-sync/src/main.rs`, `rust-agent/src/lib.rs`, `rust-telegram/src/main.rs`, [docs/rust-architecture-audit.md](docs/rust-architecture-audit.md) _(root `Dockerfile` and web router define what ships)_
+- **Masjid profiles and independent deployments:** [docs/masjid-customization.md](docs/masjid-customization.md), [customize-masjid](.agents/skills/customize-masjid/SKILL.md), [onboard-masjid](.agents/skills/onboard-masjid/SKILL.md)
 - **Deployment, migrations, rollback, transfer, role/roster CLI:** [docs/railway-setup.md](docs/railway-setup.md)
 - **Event semantics, sync, stale writes, and offline coverage:** [docs/architecture.md](docs/architecture.md), [docs/sync-design.md](docs/sync-design.md), [docs/stale-writes.md](docs/stale-writes.md), [docs/offline-coverage.json](docs/offline-coverage.json)
 - **Courses, enrollment, roster, memorization, and points:** [docs/courses.md](docs/courses.md), [docs/assigned-roster.md](docs/assigned-roster.md), [docs/memorization.md](docs/memorization.md), [docs/points.md](docs/points.md)
