@@ -104,6 +104,9 @@ export function History({
           <label>
             {t('Reason')}
             <input
+              placeholder={
+                language === 'ar' ? 'لماذا تتراجع عن هذا السجل؟' : 'Why undo this record?'
+              }
               required
               maxLength={1000}
               value={reason}

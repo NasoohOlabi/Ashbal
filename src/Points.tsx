@@ -121,7 +121,7 @@ function Choice({
   onChoose: (id: string) => void
   inputRef: RefObject<HTMLInputElement | null>
   next: (pointerSelection?: string) => void
-  placeholder?: string
+  placeholder: string
   studentSearchScope?: string
   studentRank?: ReturnType<typeof createAttendanceSearch<Person>>
 }) {
@@ -249,7 +249,7 @@ function Choice({
         onKeyDown={key}
         onBlur={() => setOpen(false)}
       />
-      {placeholder && <Search className="points-choice-search" aria-hidden="true" />}
+      <Search className="points-choice-search" aria-hidden="true" />
       {open && matches.length > 0 && (
         <ul ref={listRef} id={`${id}-list`} role="listbox">
           {matches.map((person, index) => (
@@ -901,7 +901,7 @@ export function Points({
                   <Choice
                     id="points-student"
                     label={tr('Student', 'الطالب')}
-                    placeholder={isPages ? tr('Find student', 'ابحث عن طالب') : undefined}
+                    placeholder={tr('Find student', 'ابحث عن طالب')}
                     people={availableStudents ?? emptyPeople}
                     studentSearchScope={searchScope}
                     studentRank={studentRank}
@@ -934,7 +934,7 @@ export function Points({
                     <Choice
                       id="points-teacher"
                       label={tr('Teacher', 'المعلم')}
-                      placeholder={isPages ? tr('Find teacher', 'ابحث عن معلم') : undefined}
+                      placeholder={tr('Find teacher', 'ابحث عن معلم')}
                       people={choices}
                       value={teacher}
                       onChoose={isPages ? setPageTeacher : setManualTeacher}
@@ -985,7 +985,13 @@ export function Points({
                           ref={firstRef}
                           id={isPages ? 'points-from' : undefined}
                           value={isPages ? from : pointsView === 'manual' ? points : sabr}
-                          placeholder={isPages ? tr('1–604', '١ إلى ٦٠٤') : undefined}
+                          placeholder={
+                            isPages
+                              ? tr('1–604', '١ إلى ٦٠٤')
+                              : pointsView === 'manual'
+                                ? tr('e.g. 5', 'مثلاً ٥')
+                                : tr('e.g. Juz 1', 'مثلاً الجزء الأول')
+                          }
                           aria-invalid={isPages && invalidFrom ? true : undefined}
                           inputMode={pointsView === 'cst' ? 'text' : 'numeric'}
                           maxLength={pointsView === 'cst' ? 1000 : 100}
@@ -1017,7 +1023,13 @@ export function Points({
                                 ? reason
                                 : mark
                           }
-                          placeholder={isPages ? tr('Optional', 'اختياري') : undefined}
+                          placeholder={
+                            isPages
+                              ? tr('Optional', 'اختياري')
+                              : pointsView === 'manual'
+                                ? tr('e.g. Helping a classmate', 'مثلاً مساعدة زميل')
+                                : tr('e.g. 95', 'مثلاً ٩٥')
+                          }
                           inputMode={isPages ? 'numeric' : 'text'}
                           aria-invalid={isPages && (invalidTo || invalidOrder) ? true : undefined}
                           maxLength={isPages ? 100 : 1000}

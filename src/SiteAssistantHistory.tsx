@@ -481,6 +481,7 @@ function ChatEditDialog({
           <label>
             {labels.chatTitle}
             <input
+              placeholder={labels.chatTitle}
               ref={input}
               dir="auto"
               value={draft}

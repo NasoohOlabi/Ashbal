@@ -684,6 +684,7 @@ function Scanner({
                   <label>
                     {ar ? 'رمز الإعداد' : 'Setup code'}
                     <input
+                      placeholder={ar ? 'أدخل رمز الإعداد' : 'Enter setup code'}
                       dir="ltr"
                       value={code}
                       onChange={(event) => setCode(event.target.value.toUpperCase())}

@@ -152,6 +152,7 @@ export function CoursePoints({
         <label>
           {ar ? 'نقاط الصفحة' : 'Points per page'}{' '}
           <input
+            placeholder="10"
             className="block w-28"
             inputMode="decimal"
             value={pageFactor}
@@ -162,6 +163,7 @@ export function CoursePoints({
         <label>
           {ar ? 'نقاط لكل سبر أوقاف' : 'Points per Awqaf assessment'}{' '}
           <input
+            placeholder="300"
             className="block w-28"
             inputMode="decimal"
             value={assessmentFactor}

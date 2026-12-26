@@ -549,6 +549,7 @@
         updatePasswordVisibility()
       }
       function language() {
+        password.placeholder = tr('Enter password', 'أدخل كلمة المرور')
         document.documentElement.lang = arabic ? 'ar' : 'en'
         document.documentElement.dir = arabic ? 'rtl' : 'ltr'
         document.querySelectorAll('[data-en]').forEach((el) => {

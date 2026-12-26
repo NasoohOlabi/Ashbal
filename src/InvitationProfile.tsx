@@ -61,6 +61,7 @@ export function InvitationSetupForm({
       <label htmlFor="invitation-new-password">
         {ar ? 'كلمة المرور الجديدة' : 'New password'}
         <input
+          placeholder={ar ? '٨ أحرف على الأقل' : 'At least 8 characters'}
           id="invitation-new-password"
           name="new-password"
           required
@@ -149,6 +150,7 @@ export function InvitationProfileForm({
       <label>
         {ar ? 'رقم الهاتف' : 'Phone'}
         <input
+          placeholder="09xx xxx xxx"
           required
           minLength={3}
           maxLength={40}
@@ -163,6 +165,7 @@ export function InvitationProfileForm({
         <label>
           {ar ? 'كلمة المرور الحالية' : 'Current password'}
           <input
+            placeholder={ar ? 'أدخل كلمة المرور الحالية' : 'Enter current password'}
             required
             type="password"
             autoComplete="current-password"
@@ -181,6 +184,7 @@ export function InvitationProfileForm({
             ? 'إنشاء كلمة مرور'
             : 'Create password'}
         <input
+          placeholder={ar ? '٨ أحرف على الأقل' : 'At least 8 characters'}
           minLength={8}
           maxLength={128}
           type="password"

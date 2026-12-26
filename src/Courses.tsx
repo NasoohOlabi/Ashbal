@@ -365,6 +365,7 @@ function CourseForm({
       <label>
         {ar ? 'اسم الدورة' : 'Course name'}
         <input
+          placeholder={ar ? 'مثلاً شتاء ٢٠٢٦' : 'e.g. Winter 2026'}
           name="name"
           autoComplete="off"
           data-protonpass-ignore="true"
@@ -1472,6 +1473,7 @@ export function Courses({
                   <label className="min-w-0 flex-1">
                     {ar ? 'البحث عن طالب' : 'Find a student'}
                     <input
+                      placeholder={ar ? 'ابحث بالاسم' : 'Search by name'}
                       type="search"
                       value={query.q}
                       onChange={(event) => setQuery({ q: event.target.value })}

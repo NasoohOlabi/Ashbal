@@ -373,6 +373,7 @@ export function Recipient({
                         </button>
                       </div>
                       <textarea
+                        placeholder={t('Write a message', 'اكتب رسالة')}
                         aria-label={t('Message', 'الرسالة')}
                         dir={arabic ? 'rtl' : 'ltr'}
                         maxLength={1800}

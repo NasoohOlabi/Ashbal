@@ -377,6 +377,7 @@ export function AttendanceView({
             <label>
               {t('Reason')}
               <input
+                placeholder={language === 'ar' ? 'لماذا تصحح العلامة؟' : 'Why correct this mark?'}
                 required
                 maxLength={1000}
                 value={reason}

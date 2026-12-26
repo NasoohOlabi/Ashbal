@@ -684,6 +684,7 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
         <label htmlFor="current-password">
           {t('Password')}
           <input
+            placeholder={language === 'ar' ? 'أدخل كلمة المرور' : 'Enter password'}
             id="current-password"
             name="password"
             required

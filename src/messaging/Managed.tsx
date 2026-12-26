@@ -207,6 +207,7 @@ export function Managed({
                   {new Date(expires).toLocaleString(ar ? 'ar' : 'en')}
                 </p>
                 <textarea
+                  placeholder={t('Write a reply', 'اكتب ردًا')}
                   value={draft}
                   maxLength={2000}
                   aria-label={t('Reply', 'الرد')}

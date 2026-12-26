@@ -182,6 +182,7 @@ export function DawnJourneyExport({ userId, language }: { userId: string; langua
               {c.dates}
             </label>
             <input
+              placeholder={String(defaultDates)}
               id={fieldId}
               className="mt-1 block min-h-11 w-full rounded-lg border border-[#aac3a4] bg-[#102720] px-3 text-inherit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffda8f]"
               type="text"

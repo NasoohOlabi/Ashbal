@@ -434,6 +434,7 @@ export default function WhatsApp({ userId, admin, preferred, ar }: Props) {
           <label>
             {t('General notice · No personal information', 'إعلان عام دون بيانات شخصية')}
             <textarea
+              placeholder={t('Write a general notice', 'اكتب إعلانًا عامًا')}
               value={announcement}
               maxLength={1500}
               onChange={(e) => {

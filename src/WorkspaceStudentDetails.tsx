@@ -506,6 +506,7 @@ export function StudentDetails({
               <label>
                 {t('Note')}
                 <textarea
+                  placeholder={ar ? 'اكتب ملاحظة' : 'Write a note'}
                   required
                   maxLength={10000}
                   value={note}
@@ -514,7 +515,11 @@ export function StudentDetails({
               </label>
               <label>
                 {t('Tags, separated by commas')}
-                <input value={tags} onChange={(event) => setTags(event.target.value)} />
+                <input
+                  placeholder={ar ? 'مثلاً قراءة, مراجعة' : 'e.g. Reading, Review'}
+                  value={tags}
+                  onChange={(event) => setTags(event.target.value)}
+                />
               </label>
               <button className="primary" disabled={!canWrite || saving || !note.trim()}>
                 {t('Save note')}
@@ -691,6 +696,7 @@ function TeacherStudentForm({
         <label>
           {ar ? '\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0623\u0648\u0644' : 'First name'}
           <input
+            placeholder={ar ? 'أدخل الاسم الأول' : 'Enter first name'}
             required
             maxLength={200}
             dir="auto"
@@ -701,6 +707,7 @@ function TeacherStudentForm({
         <label>
           {ar ? '\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0626\u0644\u0629' : 'Last name'}
           <input
+            placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
             maxLength={200}
             dir="auto"
             value={lastName}
@@ -710,6 +717,7 @@ function TeacherStudentForm({
         <label>
           {ar ? '\u0631\u0642\u0645 \u0648\u0627\u062a\u0633\u0627\u0628' : 'WhatsApp number'}
           <input
+            placeholder="09xx xxx xxx"
             type="tel"
             maxLength={40}
             dir="ltr"
@@ -720,6 +728,7 @@ function TeacherStudentForm({
         <label>
           {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}
           <input
+            placeholder={ar ? 'المدينة أو الحي' : 'City or neighborhood'}
             maxLength={200}
             dir="auto"
             value={location}
@@ -729,6 +738,7 @@ function TeacherStudentForm({
         <label>
           {ar ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f' : 'Birth year'}
           <input
+            placeholder="2012"
             type="number"
             min={1900}
             max={maximumBirthYear}
