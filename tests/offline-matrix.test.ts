@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { test } from 'vitest-runner'
 import {
   compareFailures,
+  gateShard,
   gateSummary,
   partitionCases,
   readShard,
@@ -75,6 +76,22 @@ test('timing-sensitive checks run apart from other workers without changing the 
     focused.isolated.map(({ index }) => index),
     [16],
   )
+})
+
+test('CI shards cover every mode once and retain isolated checks and baseline entries', () => {
+  const catalogue = [...scenarios, { id: 'roster-search' }, { id: 'account-settings' }]
+  const known = { 'profile/offline': 'open', 'roster-search/stalled': 'save' }
+  const pools = ['1/2', '2/2'].map((shard) => gateShard(catalogue, shard, known))
+  const all = partitionCases(catalogue, 1, /./).parallel[0].map(({ id }) => id)
+  assert.deepEqual(pools.flatMap((pool) => pool.selected).sort(), all.sort())
+  assert.deepEqual(pools[0].baseline, known)
+  assert.deepEqual(pools[1].baseline, {})
+  assert.equal(pools[0].selected.includes('account-settings/offline'), false)
+  assert.equal(pools[1].selected.includes('account-settings/reconnect'), true)
+  for (const shard of ['0/2', '3/2', '1/0', '1/8', 'x']) {
+    assert.throws(() => gateShard(catalogue, shard, known), /Invalid/)
+  }
+  assert.throws(() => gateShard(catalogue, '1/2', { 'removed/offline': 'open' }), /Unknown/)
 })
 
 test('only an ordered checkpoint for the same run and browser can resume', () => {

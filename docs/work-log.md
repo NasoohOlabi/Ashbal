@@ -22,6 +22,10 @@ Administrators can start with attendees who have no recorded print, add a limite
 
 Local checks covered English and Arabic synthetic PDFs on desktop, narrow phones and Android landscape, 120 Rust tests on disposable PostgreSQL, Clippy and four Rust HTTP parity cases. The HTTP checks include access denial, stale codes and safe retries. Physical printing and live student records were outside these checks.
 
+## 2026-12-26 Asia/Damascus - Distribute the outage audit
+
+To shorten CI, assign each offline scenario to one of four runners. Keep the three modes together, spread isolated work evenly, preserve fixture indices and reject stale baseline IDs. Checked the full catalogue partition and shard unit tests. Hosted runs must verify timing budgets under load.
+
 ## 2026-12-25 Asia/Damascus - Edit attendance from the student calendar
 
 Selecting a marked day shows Present, Absent and Excused for editable course records directly below the calendar. Choosing a status uses the existing attendance sync with the observed event revision. The selected history date determines the write and the session date stays in place. Closed courses, withdrawn enrollments and legacy unscoped records remain readable.
