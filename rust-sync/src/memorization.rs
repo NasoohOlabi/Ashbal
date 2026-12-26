@@ -385,6 +385,8 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
             )
         }
         "courseId" if grant.is_admin() => {
+            // A later correction can move credit out of this course. Pick the latest
+            // event per page across all enrollments before checking its credit.
             let rows=tx.query(
                 "WITH members AS (
                     SELECT e.student_id, e.id FROM course_enrollments e WHERE e.course_id=$1::text::uuid
@@ -394,27 +396,32 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                     WHERE s.active AND c.open AND NOT c.requires_enrollment
                       AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id)
                  )
-                 SELECT s.id::text, s.name, m.id::text,
+                 SELECT s.id::text, s.name,
+                        ARRAY(
+                            SELECT page FROM (
+                                SELECT DISTINCT ON ((payload->>'page')::int)
+                                       (payload->>'page')::int AS page, enrollment_id, payload
+                                FROM events
+                                WHERE student_id=m.student_id
+                                  AND payload->>'kind' IN ('memorization','memorization_correction')
+                                ORDER BY (payload->>'page')::int, sequence DESC
+                            ) latest
+                            WHERE enrollment_id=m.id
+                              AND NOT COALESCE((payload->>'removed')::boolean,false)
+                              AND NOT COALESCE((payload->>'partial')::boolean,false)
+                            ORDER BY page
+                        ),
                         public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
                  FROM members m JOIN students s ON s.id=m.student_id ORDER BY s.name,s.id",
                 &[&id],
             ).await?;
-            let mut students = Vec::new();
+            let mut students = Vec::with_capacity(rows.len());
             for row in rows {
-                let student: String = row.get(0);
-                let eid: String = row.get(2);
-                let pages = tx
-                    .query(EFFECTIVE, &[&student])
-                    .await?
-                    .iter()
-                    .filter(|r| {
-                        !r.get::<_, bool>(4)
-                            && !r.get::<_, bool>(6)
-                            && r.get::<_, Option<String>>(3).as_deref() == Some(&eid)
-                    })
-                    .map(|r| r.get::<_, i32>(1))
-                    .collect::<Vec<_>>();
-                let mut student = json!({"id":student,"name":row.get::<_,String>(1),"pages":pages});
+                let mut student = json!({
+                    "id":row.get::<_,String>(0),
+                    "name":row.get::<_,String>(1),
+                    "pages":row.get::<_,Vec<i32>>(2),
+                });
                 if let Some(qualifier) = row.get::<_, Option<String>>(3) {
                     student["nameQualifier"] = json!(qualifier);
                 }

@@ -80,6 +80,8 @@ PWA safety for these paths follows the [major repaint rules](../pwa.md#major-rep
 
 ## Administration, courses, and points (J21–J30)
 
+For J29, [check the course report after each correction](../../rust-sync/src/memorization/coverage_tests.rs). A completed page counts only while its latest record credits that course. Undoing a portion or clearing credit removes the page from the report and keeps the student visible. Restoring full credit counts the page once.
+
 J28–J30 also cover a stalled tally refresh and failed read after opening cached data. [Points browser regressions](../../e2e/points.spec.ts) hold a save open, close the tab, restart offline and replay the same operation. Check a connection reset while the phone still reports it is online. Confirm local storage before clearing the form. A late successful reply in an open tab must settle without another POST. A saved point entry stays visible under its course and category after an offline restart and leaves the pending list once confirmed. [Points offline journey](../../e2e/offlinePointsJourney.ts) and [tally recovery](../../e2e/course-points.spec.ts) cover these paths. The [Docker offline journeys](../../scripts/performance/offline-scenarios.mjs) check the visible course link, wait for an exportable tally and validate PNG downloads from single and multi-page attendance charts.
 
 J28 keyboard entry in English and Arabic checks that the counter request uses the same account as the page save. [Counter tests](../../tests/page-usage.test.ts) check the payload and discard offline counters. The [Docker audit](../../scripts/performance/audit.mjs) saves and reopens course pages against the authenticated server and fails on unexpected HTTP errors.
