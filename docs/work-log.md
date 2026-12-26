@@ -4,6 +4,10 @@
 
 Community had its own green controls. Messages and Courses now use the same section navigation, actions, panels and palette-aware progress bar. The 48 synthetic Playwright cases for Community, WhatsApp, Messages and themes passed. Checked both palettes in light and dark mode in English and Arabic on desktop, portrait and 800 × 360 landscape. No live WhatsApp account or physical phone was used.
 
+## 2026-12-26 Asia/Damascus - Wait for tool results
+
+The tool-call audit counted 27 explicit sleeps totaling 85 minutes. The recovered guidance favors check notifications, existing process results and bounded deployment waits. Reviewed the live verifier's argument handling and polling loop. A site selects its configured services and cannot be combined with service overrides. No live deployment was run. The logs do not establish how much of each sleep was avoidable.
+
 ## 2026-12-26 Asia/Damascus - Reviewed audit findings
 
 Consolidated route checks, student links, operation validation, attendance labels, enrollment locks and synthetic fixtures. Both enrollment APIs retain their own writes and reject conflicting identities. The standalone image now reuses the root Rust build. Plain web test runs report database cases as ignored. CI and the full benchmark explicitly run those cases with separate migrated databases for the session outage.
