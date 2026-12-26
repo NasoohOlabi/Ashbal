@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-26 Asia/Damascus - Restore Railway discovery for attendance peers
+
+Production reports showed account-only discovery and unanswered WebRTC checks during attendance. Peer discovery now reads Railway's single `X-Real-IP` first and keeps single-hop `X-Forwarded-For` support when that header is absent. Malformed or repeated Railway headers keep discovery within the account. Authentication, grant checks, device proof and cloud uploads are unchanged.
+
+The summary separates network and account reports. Bounded counters distinguish filtered host candidates, missing candidate pairs and explicit zero replies without logging addresses. Two Chromium processes exchanged test data using mDNS and private IPv4. An unreachable port produced `iceNoReply` on both sides. Local checks covered the peer tests, 124 Rust web tests on disposable PostgreSQL, the shared crate, attendance rollback and Clippy. A physical hotspot and successful production peer updates still need live evidence.
+
 ## 2026-12-26 Asia/Damascus - Print and track student cards in batches
 
 Administrators can start with attendees who have no recorded print, add a limited number of names and include replacement copies on the same PDF. The picker carries over the Settings course, shows the last sheet and keeps pending PDF reminders for the same account on this browser. Confirmation checks the original student IDs and QR revisions before setting the shared `card-printed` flag in one transaction. Downloading and dismissing leave the flag alone.

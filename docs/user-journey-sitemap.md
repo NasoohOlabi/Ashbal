@@ -80,7 +80,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J31** Student profile → QR card, Settings → Manage QR Codes → [print unprinted cards and replacements, then confirm the batch](qr-attendance.md#print-a-batch)
 - **J32** Attendance → QR → handheld scan or [return to the session after an interrupted download](journeys/qr-and-clients.md)
 - **J33** Attendance → QR → Attendance stations → `/attendance-station`
-- **J34** Mounted station → capture over slow, interrupted or offline Internet
+- **J34** Mounted station → [discover nearby staff and capture over slow, interrupted or offline Internet](journeys/qr-and-clients.md#station-discovery)
 - **J35** Station → Auto-approve scans, Review attendance and Activity
 - **J36** MCP client → browser consent → `/mcp`
 - **J37** MCP client → authorized course and account tools

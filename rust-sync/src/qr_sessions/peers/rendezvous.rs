@@ -19,7 +19,7 @@ use super::{
     staff_member, station_authorization, validate_key,
 };
 use crate::{
-    auth_browser::client_ip,
+    auth_browser::{client_ip, ip_group},
     qr_sessions::{
         ACTIVATOR, ACTIVE_WINDOW, QrState, Reply, browser, json_body_with_limit, respond, station,
         unavailable, validate_post,
@@ -74,9 +74,18 @@ enum RoomKey {
 }
 
 fn network_room(headers: &HeaderMap, origin: &str, secret: &str) -> Option<RoomKey> {
-    // The forwarding header is a discovery hint. Live access checks and browser
-    // verification of the local connection and peer proof still apply.
-    let ip = client_ip(headers)?;
+    // Railway supplies X-Real-IP. Use it only as a discovery hint, never for
+    // access decisions. Ambiguous values keep the caller in its account room.
+    let mut real = headers.get_all("x-real-ip").iter();
+    let ip = match real.next() {
+        Some(value) => {
+            if real.next().is_some() {
+                return None;
+            }
+            ip_group(value.to_str().ok()?.trim().parse().ok()?)
+        }
+        None => client_ip(headers)?,
+    };
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
     let mut context = hmac::Context::with_key(&key);
     context.update(NETWORK_PURPOSE);
@@ -496,6 +505,40 @@ mod tests {
         Credential::Browser {
             session_id,
             member: "member".into(),
+        }
+    }
+
+    #[test]
+    fn railway_address_drives_discovery_without_changing_auth_ip() {
+        let room = |real: &[&str], forwarded: Option<&str>| {
+            let mut headers = HeaderMap::new();
+            for value in real {
+                headers.append("x-real-ip", value.parse().unwrap());
+            }
+            if let Some(value) = forwarded {
+                headers.insert("x-forwarded-for", value.parse().unwrap());
+            } else {
+                assert!(client_ip(&headers).is_none());
+            }
+            network_room(
+                &headers,
+                "https://peers.example.test",
+                "synthetic-site-secret",
+            )
+        };
+        let expected = room(&[], Some("192.0.2.1")).unwrap();
+        assert!(room(&["192.0.2.1"], None).as_ref() == Some(&expected));
+        assert!(room(&["::ffff:192.0.2.1"], Some("192.0.2.2")).as_ref() == Some(&expected));
+        assert!(room(&["192.0.2.2"], Some("192.0.2.1")).as_ref() != Some(&expected));
+        let v6 = room(&["2001:db8:0:1::1"], None).unwrap();
+        assert!(room(&["2001:db8:0:1::2"], None).as_ref() == Some(&v6));
+        for values in [
+            [""].as_slice(),
+            &["invalid"],
+            &["192.0.2.1, 192.0.2.2"],
+            &["192.0.2.1", "192.0.2.1"],
+        ] {
+            assert!(room(values, Some("192.0.2.1")).is_none());
         }
     }
 

@@ -11,13 +11,15 @@ Every originating device keeps its own durable queue and starts the usual server
 Use the relevant time window and the web service. From the linked Railway project in PowerShell, run
 
 ```powershell
-railway logs --service ashbal --environment production --since 1h --lines 5000 --json | bun scripts/peer-metrics.ts
+railway logs --service ashbal --environment production --since 1h --lines 5000 --filter "@event:peer_metrics_v1" --json | bun scripts/peer-metrics.ts
 ```
 
-The summary separates staff and station endpoints. Check the station row first.
+The summary separates staff and station endpoints. Check the station row first. If a deployment changed during the session, repeat the command with each earlier deployment ID immediately after `railway logs`.
 
 - `polls` counts successful discovery responses. Polls without attempts can mean no other eligible device was found. A common public address does not prove that Wi-Fi clients can reach each other.
-- `attempts`, `offers`, `answers` and `offerReplaced` describe setup. `noCandidate` and `mdnsOnly` describe address availability. A slow setup can record `iceProbed`, `iceInbound` and `iceReplied` when the browser supplies candidate-pair statistics.
+- `networkReports` counts reports grouped by network. On Railway, discovery uses one valid `X-Real-IP`. If that header is absent, a single valid `X-Forwarded-For` address also works. A missing or ambiguous address limits discovery to the same account (`sameAccountOnlyReports`). The address is only a discovery hint. Live access checks and device verification still apply.
+- `attempts`, `offers`, `answers` and `offerReplaced` describe setup. `noCandidate` means there was no usable local address. Its subset `hostFiltered` means the browser supplied host candidates but none passed the local UDP checks. `mdnsOnly` means only local names were available.
+- After ten seconds of slow setup, `iceNoPair` means the browser's statistics contained no candidate pair. `iceProbed`, `iceInbound` and `iceReplied` count checks sent, checks received and replies seen, once per setup. `iceNoReply` means every pair that sent checks explicitly reported zero replies and no other pair reported a reply. Missing reply statistics are inconclusive. If both sides report this repeatedly, check whether the phones can communicate directly on the same Wi-Fi or hotspot and whether client isolation is enabled.
 - `iceConnected` indicates transport connectivity. `opened` counts data channels. **`verified` counts links that proved their identity.** `updates` counts accepted peer messages such as pending edits, withdrawals, scan fingerprints and totals. One scan can cause updates on several devices. `cloudWrites` counts successful upload requests independently.
 - `iceInterrupted`, `iceRecovered`, `iceFailed`, `iceDisconnected`, `timeout`, `proofFailed` and `dropped` help distinguish setup failures from later disconnects. They cannot establish a handset setting or router policy.
 

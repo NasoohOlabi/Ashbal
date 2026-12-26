@@ -62,6 +62,7 @@ export async function summarize(lines: AsyncIterable<string> | Iterable<string>)
       return {
         role,
         ...counts,
+        networkReports: counts.reports - counts.sameAccountOnlyReports,
         totals: t,
         meanSetupMs: mean(t.setupMs, t.verified),
         meanLocalFrameAckMs: mean(t.pingMs, t.pingCount),

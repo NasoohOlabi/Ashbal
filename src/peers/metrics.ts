@@ -10,6 +10,7 @@ export const counters = [
   'dropped',
   'timeout',
   'noCandidate',
+  'hostFiltered',
   'mdnsOnly',
   'ipv4',
   'ipv6',
@@ -18,6 +19,8 @@ export const counters = [
   'iceInterrupted',
   'iceRecovered',
   'iceProbed',
+  'iceNoPair',
+  'iceNoReply',
   'iceInbound',
   'iceReplied',
   'iceDisconnected',
@@ -77,14 +80,22 @@ export function metricsHeader(now: number): Record<string, string> {
     if (!outcome && now < 30_000) return {}
   } else if (now < nextReport) return {}
   if (!Object.keys(bucket).length) return {}
+  const pending = bucket
+  bucket = {}
+  nextReport = now + 30_000
   try {
-    const report = JSON.stringify(bucket)
+    let report = JSON.stringify(pending)
+    if (report.length > 1024) {
+      // A long offline period can saturate every counter. Defer the unsent
+      // half to the next normal poll without retrying any reported values.
+      const entries = Object.entries(pending)
+      const split = Math.ceil(entries.length / 2)
+      report = JSON.stringify(Object.fromEntries(entries.slice(0, split)))
+      bucket = Object.fromEntries(entries.slice(split))
+    }
     if (report.length <= 1024) return { 'x-ashbal-metrics': report }
   } catch {
     // Nothing in a report is required for pairing.
-  } finally {
-    bucket = {}
-    nextReport = now + 30_000
   }
   return {}
 }

@@ -34,7 +34,7 @@ async fn with_forwarding(
     path: &str,
     cookie: &str,
     subject: Option<&str>,
-    forwarded: &[&str],
+    forwarded: &[(&str, &str)],
     body: Value,
 ) -> Response {
     let mut request = Request::post(path)
@@ -54,8 +54,8 @@ async fn with_forwarding(
         };
         request = request.header("x-ashbal-metrics", report);
     }
-    for address in forwarded {
-        request = request.header("x-forwarded-for", *address);
+    for &(name, address) in forwarded {
+        request = request.header(name, address);
     }
     let response = app
         .clone()
@@ -267,8 +267,8 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
     let browser_poll = |body| authorize(&app, BROWSER_POLL, cookie, Some(&owner), body);
     let other_poll = |body| authorize(&app, BROWSER_POLL, other_cookie, Some(&other), body);
     let station_poll = |body| authorize(&app, STATION_POLL, &station_cookie, None, body);
-    let owner_network = ["2001:db8:0:1::1"];
-    let other_network = ["2001:db8:0:1::2"];
+    let owner_network = [("x-real-ip", "2001:db8:0:1::1")];
+    let other_network = [("x-real-ip", "2001:db8:0:1::2")];
     let active_station = || json!({"key": station_key, "pairingId": pairing, "date": date});
     let station = |date| {
         authorize(
@@ -465,7 +465,7 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
                 STATION_POLL,
                 &station_cookie,
                 None,
-                &["2001:db8:0:1::1, 2001:db8:0:1::2"],
+                &[("x-forwarded-for", "2001:db8:0:1::1, 2001:db8:0:1::2")],
                 active_station()
             )
             .await
@@ -474,9 +474,22 @@ async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
         json!({"host": key, "peers": [], "inbox": []})
     );
     for (forwarded, expected) in [
-        (["2001:db8:0:2::1"].as_slice(), other_key.as_str()),
-        (&["2001:db8:0:1::1, 2001:db8:0:1::2"], other_key.as_str()),
-        (&["2001:db8:0:1::1", "2001:db8:0:1::2"], other_key.as_str()),
+        (
+            [("x-real-ip", "2001:db8:0:2::1")].as_slice(),
+            other_key.as_str(),
+        ),
+        (
+            &[("x-forwarded-for", "2001:db8:0:1::1, 2001:db8:0:1::2")],
+            other_key.as_str(),
+        ),
+        (
+            &[
+                ("x-forwarded-for", "2001:db8:0:1::1"),
+                ("x-forwarded-for", "2001:db8:0:1::2"),
+            ],
+            other_key.as_str(),
+        ),
+        (&[("x-forwarded-for", "2001:db8:0:1::2")], key.as_str()),
         (&other_network, key.as_str()),
     ] {
         let response = with_forwarding(
