@@ -16,10 +16,9 @@ fn headers(grant: &Grant, id: &str) -> HeaderMap {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn receipt_precedes_revision_checks_and_binds_the_original_writer_and_payload() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
         .await
         .unwrap();
@@ -135,10 +134,9 @@ async fn receipt_precedes_revision_checks_and_binds_the_original_writer_and_payl
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn materials_keep_the_local_date_and_group_assignments_check_every_original_revision() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
         .await
         .unwrap();

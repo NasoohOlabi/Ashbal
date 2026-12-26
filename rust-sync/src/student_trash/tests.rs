@@ -1,9 +1,4 @@
-use axum::{
-    body::{Body, to_bytes},
-    http::{Request, StatusCode},
-    response::Response,
-};
-use tower::ServiceExt;
+use axum::{body::to_bytes, http::StatusCode, response::Response};
 
 use super::*;
 
@@ -29,10 +24,9 @@ fn student(list: &Value, id: &str) -> Option<Value> {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn browser_trash_retains_history_and_rejects_stale_approvals_and_edits() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let origin = "http://127.0.0.1:3000";
     let secret = "synthetic student-trash test signing secret";
     let api = crate::api::create(&url, origin, secret.into(), None).unwrap();
@@ -69,21 +63,7 @@ async fn browser_trash_retains_history_and_rejects_stale_approvals_and_edits() {
         .unwrap()
         .get(0);
 
-    let router = api.router();
-    let call = |path: &str, actor: &str, change: Option<Value>| {
-        let cookie =
-            crate::auth_get_session::signed_cookie("session_token", actor, secret, false, false);
-        let request = Request::builder()
-            .method(if change.is_some() { "POST" } else { "GET" })
-            .uri(path)
-            .header("origin", origin)
-            .header("x-user-id", actor)
-            .header("cookie", cookie.split(';').next().unwrap())
-            .header("content-type", "application/json")
-            .body(change.map_or_else(Body::empty, |change| Body::from(change.to_string())))
-            .unwrap();
-        router.clone().oneshot(request)
-    };
+    let call = crate::test_support::signed_requests(api.router(), origin, secret);
     let list = || call(PATH, admin, None);
     let change = |value| call(PATH, admin, Some(value));
     let delete = |id, name| change(json!({"kind":"delete","studentId":id,"name":name}));

@@ -37,6 +37,12 @@ COPY sites /app/sites
 ARG ASHBAL_SITE=al-bouti
 RUN cargo build --release --locked
 
+FROM debian:bookworm-slim AS standalone
+COPY --from=rust-build /app/rust-sync/target/release/ashbal-workspace-relay /usr/local/bin/relay
+USER 65532:65532
+EXPOSE 3001
+CMD ["relay"]
+
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates chromium-headless-shell fonts-liberation \

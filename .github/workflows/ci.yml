@@ -193,7 +193,7 @@ jobs:
           for migration in neon/05[3-6]-*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -q -f "$migration"; done
           psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE session_outage_test TEMPLATE notebook_test'
       - name: Test the Rust web crate on migrated PostgreSQL
-        run: cargo +1.93 test --locked --manifest-path rust-sync/Cargo.toml
+        run: cargo +1.93 test --locked --manifest-path rust-sync/Cargo.toml -- --include-ignored
       - name: Test the shared Rust crate using the web lockfile
         run: cargo +1.93 test --locked --lib -p ashbal-common --manifest-path rust-sync/Cargo.toml
       - name: Verify the bilingual assistant with synthetic providers

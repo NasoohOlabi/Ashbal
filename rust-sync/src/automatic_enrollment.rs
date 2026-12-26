@@ -24,10 +24,9 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn materializes_once_and_respects_withdrawal_and_closed_courses() {
-        let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let url = crate::test_support::database_url();
         let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
             .await
             .unwrap();

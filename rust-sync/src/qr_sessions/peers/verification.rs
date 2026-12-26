@@ -212,10 +212,9 @@ async fn disabled_experiment_removes_only_peer_routes() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn peer_routes_check_live_grants_station_windows_and_discovery_scope() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let config = url
         .parse()
         .expect("invalid disposable test database configuration");

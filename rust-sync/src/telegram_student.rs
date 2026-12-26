@@ -289,10 +289,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn student_phone_grants_require_a_current_account_in_disposable_database() {
-        let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let database_url = crate::test_support::database_url();
         let config: tokio_postgres::Config = database_url.parse().unwrap();
         let pool = deadpool_postgres::Pool::builder(deadpool_postgres::Manager::new(
             config,

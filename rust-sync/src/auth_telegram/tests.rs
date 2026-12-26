@@ -148,10 +148,9 @@ async fn share(router: &Router, actor: u64, phone: &str, date: u64) -> bool {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn signed_telegram_route_issues_session_once_for_an_eligible_verified_phone() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (bot, signer) = bot();
     let api = crate::api::create(
         &url,
