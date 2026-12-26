@@ -17,6 +17,7 @@ import type { Enrollment, NeonRosterStudent } from '../shared/neon'
 import { createAttendanceSearch, countAttendance, studentGroup } from './workspaceStudentSearch'
 import { Empty } from './WorkspaceEmpty'
 import type { AttendanceMarks, EnrollmentStatus } from './useWorkspaceAttendance'
+import { absenceHints } from './absenceHints'
 export function AttendanceView({
   searchScope,
   searchReady,
@@ -95,6 +96,10 @@ export function AttendanceView({
     if (top > 16) window.scrollBy({ top: top - 8, behavior: 'instant' })
   }
   const clearSearch = language === 'ar' ? 'مسح البحث' : 'Clear search'
+  const hints = useMemo(
+    () => absenceHints(projected.effectiveAttendance, date),
+    [projected.effectiveAttendance, date],
+  )
   const current = useMemo(
     () =>
       new Map(
@@ -318,6 +323,7 @@ export function AttendanceView({
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
     name: attendanceStudentName(student),
+    checkDates: hints.get(student.studentId),
     groupName: studentGroup(student),
     teacherName: teacherName(student),
     peerLabel: peerMarks.has(student.studentId)
