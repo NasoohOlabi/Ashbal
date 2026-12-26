@@ -1463,7 +1463,11 @@ export function Courses({
               )}
               <div className="course-student-tools flex flex-wrap items-end gap-3">
                 {board && canWrite && !offline && (
-                  <button className="wa-shortcut" type="button" onClick={() => go('whatsapp-diff')}>
+                  <button
+                    className="primary inline-flex items-center gap-2"
+                    type="button"
+                    onClick={() => go('whatsapp-diff')}
+                  >
                     <MessageCircle size={20} aria-hidden="true" />
                     {ar ? 'واتساب' : 'WhatsApp'}
                   </button>

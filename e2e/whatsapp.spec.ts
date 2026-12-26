@@ -86,7 +86,8 @@ for (const lang of ['en', 'ar'] as const) {
             ],
             groups: [{ id: group, name: 'Evening' }],
             phase: 'ready',
-            fresh: true,
+            owner: true,
+            fresh: false,
             snapshot: {
               groups: [{ id: 'one', name: 'Community', phones: [phone, second], hidden: 0 }],
             },
@@ -145,6 +146,39 @@ for (const lang of ['en', 'ar'] as const) {
       await ui.getByRole('group').getByRole('combobox').selectOption('whatsapp')
       await ui.getByRole('button', { name: ar ? 'حفظ الرقم' : 'Save number' }).click()
       await expect(ui.getByRole('progressbar')).toHaveAttribute('value', '1')
+      const root = page.locator('html')
+      const original = await root.evaluate(({ dataset }) => ({
+        palette: dataset.palette,
+        theme: dataset.theme,
+      }))
+      const refresh = ui.getByRole('button', { name: ar ? 'تحديث العضوية' : 'Refresh membership' })
+      const current = ui.locator('nav [aria-current="page"]')
+      for (const palette of ['olive', 'tile-blue']) {
+        for (const theme of ['light', 'dark']) {
+          const colors = await root.evaluate(
+            (el, selection) => {
+              Object.assign(el.dataset, selection)
+              const sample = document.createElement('span')
+              sample.style.color = 'var(--dark-accent, var(--site-primary))'
+              sample.style.backgroundColor = 'var(--dark-primary, var(--site-primary))'
+              document.body.append(sample)
+              const { color, backgroundColor } = getComputedStyle(sample)
+              sample.remove()
+              return { color, backgroundColor }
+            },
+            { palette, theme },
+          )
+          await expect(refresh).toHaveCSS('background-color', colors.backgroundColor)
+          await expect(current).toHaveCSS('border-bottom-color', colors.color)
+          await expect(ui.getByRole('progressbar')).toHaveCSS('accent-color', colors.color)
+          expect(await ui.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+          await info.attach(`comparison-${palette}-${theme}`, {
+            body: await ui.screenshot({ scale: 'css' }),
+            contentType: 'image/png',
+          })
+        }
+      }
+      await root.evaluate((el, selection) => Object.assign(el.dataset, selection), original)
       await expect(assign).toHaveCount(0)
       expect(writes).toEqual([])
       const add = ui.getByRole('button', {

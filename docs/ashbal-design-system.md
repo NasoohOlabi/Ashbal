@@ -8,6 +8,10 @@ The public course homepage is separate from the account and notebook entry at `?
 
 The compact header shows the Ashbal wordmark. Course outline and enrollment links sit in the introduction and jump to sections on the same page. **For our students** sits beside the introduction on wide screens and above the attendance board on phones. It offers **Sign in** to guests and **Go to app** to signed-in visitors. Language and appearance controls are in the footer.
 
+## Shared workspace controls
+
+Use `WorkspaceSections` for sibling destinations and the shared `primary`, `secondary`, `icon-button` and `panel` classes for actions and surfaces. For layout-specific styling, `--workspace-accent`, `--workspace-line`, `--workspace-muted` and `--workspace-soft` in `src/theme.css` follow the selected masjid palette and appearance. Use `workspace-progress` on native progress bars to keep the track and fill consistent. The WhatsApp Community screens use these controls in Messages and Courses.
+
 ## Signed-in navigation
 
 - Keep the main destinations in the desktop rail, the portrait bottom bar, and the compact leading rail on short landscape screens. Highlight the current destination throughout its subpages. Administrators can open Settings directly. Students can switch between My attendance and Profile settings directly. The account menu holds personal and session actions.

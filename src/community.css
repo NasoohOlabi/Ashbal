@@ -3,13 +3,13 @@
   min-width: 0;
   gap: 0.75rem;
   padding: 0.75rem;
-  background: var(--wa-soft);
+  background: var(--workspace-soft);
   border-radius: 12px;
   margin-top: 0.75rem;
 }
 .wa-assign legend {
   font-weight: 700;
-  color: var(--wa-accent);
+  color: var(--workspace-accent);
 }
 .wa-candidates {
   display: grid;
@@ -26,19 +26,14 @@
   justify-content: space-between;
 }
 .wa-page {
-  --wa-line: var(--dark-border, #dce4de);
-  --wa-muted: var(--dark-muted, #555e59);
-  --wa-accent: var(--dark-accent, #066549);
-  --wa-soft: var(--dark-raised, #edf7f1);
-  max-width: 64rem;
-  margin-inline: auto;
+  width: min(100%, 64rem);
+  container: community / inline-size;
   overflow-wrap: anywhere;
 }
 .wa-flow,
 .wa-setup,
 .wa-pair,
 .wa-pair form,
-.wa-page label,
 .wa-retry > div,
 .wa-pair > div:not(.wa-methods) {
   display: grid;
@@ -59,26 +54,13 @@
   display: flex;
   align-items: center;
   gap: 1rem;
-  border-block-end: 1px solid var(--wa-line);
+  border-block-end: 1px solid var(--workspace-line);
   padding-block: 0.55rem;
 }
 .wa-page .wa-course select {
   flex: 1;
   min-width: 0;
   max-width: 28rem;
-}
-.wa-page label {
-  gap: 0.4rem;
-  font-weight: 600;
-}
-.wa-page :is(select, input) {
-  width: 100%;
-  min-width: 0;
-  min-height: 48px;
-  font-size: 1rem;
-  padding-inline: 0.875rem;
-  border: 1px solid var(--dark-border, #a5b8ae);
-  border-radius: 10px;
 }
 .wa-page .wa-pair input {
   font-size: 1.18rem;
@@ -109,8 +91,8 @@
   width: 52px;
   height: 52px;
   border-radius: 16px;
-  background: var(--wa-soft);
-  color: var(--wa-accent);
+  background: var(--workspace-soft);
+  color: var(--workspace-accent);
 }
 .wa-flow h2 {
   font-size: 1.27rem;
@@ -122,7 +104,7 @@
   font-weight: 700;
 }
 .wa-flow p {
-  color: var(--wa-muted);
+  color: var(--workspace-muted);
   line-height: 1.65;
   margin: 0;
 }
@@ -131,52 +113,17 @@
 }
 .wa-flow .wa-note {
   font-size: 0.9rem;
-  border-inline-start: 3px solid #b19d62;
+  border-inline-start: 3px solid var(--workspace-accent);
   padding-inline: 0.85rem;
 }
-.wa-flow button,
-.workspace button.wa-shortcut {
+.wa-flow :is(.primary, .secondary) {
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.5rem;
   min-height: 48px;
-  padding: 0.65rem 1rem;
-  border: 1px solid #056048;
-  border-radius: 11px;
-  background: #06684f;
-  color: white;
-  font-weight: 700;
-  cursor: pointer;
-  line-height: 1.45;
-  box-shadow: 0 2px 3px #04372b19;
-}
-.wa-flow button.secondary {
-  background: var(--dark-raised, #fff);
-  color: var(--wa-accent);
-  border-color: var(--dark-border, #80aa99);
-}
-.wa-flow button:hover:not(:disabled),
-.workspace button.wa-shortcut:hover {
-  background: #054c3b;
-  color: white;
-}
-.wa-flow button:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-.wa-flow button.wa-copy-phone {
-  width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--wa-accent);
-}
-.wa-flow button.wa-copy-phone:is(:hover, :focus-visible):enabled {
-  background: var(--wa-soft);
-  color: var(--wa-accent);
+  min-width: 0;
+  flex-wrap: wrap;
 }
 .wa-methods,
 .wa-selectors,
@@ -186,25 +133,10 @@
   gap: 1rem;
 }
 .wa-methods {
-  gap: 0.4rem;
-  background: var(--dark-raised, #f1f3ef);
-  padding: 5px;
-  border-radius: 14px;
+  gap: 0.5rem;
 }
-.wa-flow .wa-methods button {
+.wa-methods button {
   padding-inline: 0.25rem;
-  font-size: 0.98rem;
-}
-.wa-flow .wa-methods button[aria-pressed='false'] {
-  background: transparent;
-  color: inherit;
-  box-shadow: none;
-  border-color: transparent;
-}
-.wa-flow .wa-methods button[aria-pressed='true'] {
-  background: var(--dark-surface, #fff);
-  border-color: var(--wa-accent);
-  color: var(--wa-accent);
 }
 .wa-code img {
   width: min(100%, 320px);
@@ -214,8 +146,8 @@
   display: block;
   font: 700 clamp(1.5rem, 6vw, 2.4rem) monospace;
   letter-spacing: 0.07em;
-  color: var(--wa-accent);
-  background: var(--wa-soft);
+  color: var(--workspace-accent);
+  background: var(--workspace-soft);
   border-radius: 14px;
   padding: 1rem 0.25rem;
   text-align: center;
@@ -229,15 +161,15 @@
 }
 .wa-wait,
 .wa-retry {
-  background: var(--wa-soft);
+  background: var(--workspace-soft);
   padding: 1rem;
   border-radius: 14px;
-  color: var(--wa-accent);
+  color: var(--workspace-accent);
 }
 .wa-connected {
-  border-block-end: 1px solid var(--wa-line);
+  border-block-end: 1px solid var(--workspace-line);
   padding-block-end: 1rem;
-  color: var(--wa-accent);
+  color: var(--workspace-accent);
   flex-wrap: wrap;
 }
 .wa-connected > div,
@@ -245,33 +177,34 @@
   flex: 1;
   min-width: 0;
 }
-.wa-lists > section,
-.wa-flow details {
-  border: 1px solid var(--wa-line);
-  border-radius: 14px;
+.wa-flow .panel {
   padding: 1rem;
-  min-width: 0;
+}
+.wa-row {
+  padding-block: 0.5rem;
+}
+.wa-row + .wa-row {
+  border-block-start: 1px solid var(--workspace-line);
 }
 .wa-lists h3 {
   padding-bottom: 0.6rem;
-  color: var(--wa-accent);
+  color: var(--workspace-accent);
 }
 .wa-matched {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 0.5rem;
-  color: var(--wa-accent);
+  color: var(--workspace-accent);
   font-variant-numeric: tabular-nums;
 }
 .wa-matched progress {
   grid-column: 1/-1;
   width: 100%;
   height: 0.65rem;
-  accent-color: #087456;
 }
 .wa-flow [role='status']:not(:empty):not(.sr-only) {
   padding: 0.8rem;
-  background: var(--wa-soft);
+  background: var(--workspace-soft);
   border-radius: 10px;
   font-weight: 600;
 }
@@ -280,12 +213,8 @@
   font-weight: 600;
 }
 .wa-disconnect {
-  border-top: 1px solid var(--wa-line);
+  border-top: 1px solid var(--workspace-line);
   padding-top: 1rem;
-}
-.wa-disconnect button.secondary {
-  color: var(--dark-text, #85442d);
-  border-color: var(--dark-border, #dabbae);
 }
 @media (max-width: 640px) {
   .wa-selectors,
@@ -335,13 +264,18 @@
   }
 }
 
-.wa-nav {
+.workspace-sections.wa-nav {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  gap: 0.5rem;
+  grid-template-columns: repeat(4, auto);
+  column-gap: 0.5rem;
+  margin-block-start: 0;
 }
-@media (max-width: 40rem) {
-  .wa-nav {
+.workspace-sections.wa-nav button {
+  white-space: normal;
+  padding: 0.375rem 0.25rem;
+}
+@container community (max-width: 40rem) {
+  .workspace-sections.wa-nav {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
