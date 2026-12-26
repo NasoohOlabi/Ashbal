@@ -10,7 +10,29 @@ import { request } from './neon'
 import { PhoneNumber } from './PhoneNumber'
 import { internationalPhone } from './phoneFormat'
 
+import { z } from 'zod'
+import { studentContactPhoneSchema } from '../shared/neon'
+import { saveEnrollmentGroups } from './rosterGroupCatalog'
+
+const directorySchema = z.object({
+  students: z.array(
+    studentContactPhoneSchema.extend({
+      studentId: z.uuid(),
+      name: z.string(),
+      nameQualifier: z.string().nullable(),
+      groupName: z.string(),
+      whatsapp: z.string().nullable(),
+      enrolled: z.boolean(),
+      enrollmentId: z.uuid().nullable(),
+      groupId: z.uuid().nullable(),
+    }),
+  ),
+  groups: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  account: z.email().nullable(),
+})
+
 type Props = {
+  courseId: string
   extra: { number: string; names: string[] }[]
   candidates: Contact[]
   refresh?: () => void
@@ -55,7 +77,7 @@ function CopyPhone({ number, t }: { number: string; t: Props['t'] }) {
   )
 }
 
-export function OutsideRoster({ extra, candidates, refresh, userId, t }: Props) {
+export function OutsideRoster({ courseId, extra, candidates, refresh, userId, t }: Props) {
   const [editing, edit] = useState('')
   const [notice, notify] = useState('')
   const [busy, setBusy] = useState(false)
@@ -77,7 +99,7 @@ export function OutsideRoster({ extra, candidates, refresh, userId, t }: Props) 
               </div>
             </div>
             <CopyPhone number={number} t={t} />
-            {!names.length && refresh && candidates.length > 0 && internationalPhone(number) && (
+            {!names.length && refresh && internationalPhone(number) && (
               <button
                 type="button"
                 className="secondary"
@@ -96,7 +118,7 @@ export function OutsideRoster({ extra, candidates, refresh, userId, t }: Props) 
           </div>
           {editing === number && !names.length && refresh && (
             <AssignContact
-              {...{ candidates, number, userId, t, busy, setBusy, refresh }}
+              {...{ courseId, candidates, number, userId, t, busy, setBusy, refresh }}
               close={(message) => {
                 edit('')
                 notify(message)
@@ -110,6 +132,7 @@ export function OutsideRoster({ extra, candidates, refresh, userId, t }: Props) 
 }
 
 function AssignContact({
+  courseId,
   candidates,
   number,
   userId,
@@ -118,7 +141,7 @@ function AssignContact({
   setBusy,
   refresh,
   close,
-}: Pick<Props, 'candidates' | 'userId' | 't'> & {
+}: Pick<Props, 'courseId' | 'candidates' | 'userId' | 't'> & {
   number: string
   busy: boolean
   setBusy: (value: boolean) => void
@@ -129,8 +152,32 @@ function AssignContact({
   const [id, select] = useState('')
   const [field, choose] = useState('')
   const [error, fail] = useState('')
-  const student = candidates.find((s) => s.studentId === id)
-  const matches = rankStudents(candidates, search)
+  const [directory, setDirectory] = useState<z.infer<typeof directorySchema>>()
+  const [all, showAll] = useState(false)
+  const [group, setGroup] = useState('')
+  const [google, setGoogle] = useState(false)
+  const [loading, setLoading] = useState(false)
+  async function loadDirectory() {
+    setLoading(true)
+    try {
+      setDirectory(
+        directorySchema.parse(
+          await request('/api/admin/whatsapp', userId, { action: 'directory', courseId }, false),
+        ),
+      )
+      return true
+    } catch {
+      fail(t('Could not load the full register.', 'تعذّر تحميل سجل الطلاب.'))
+    } finally {
+      setLoading(false)
+    }
+  }
+  const pool: Contact[] = all && directory ? directory.students : candidates
+  const member = directory?.students.find((s) => s.studentId === id)
+  const student = member ?? pool.find((s) => s.studentId === id)
+  const matches = rankStudents(pool, search)
+  const outside = member && !candidates.some((s) => s.studentId === id)
+  const enroll = outside && !member.enrolled
   const fields = [
     ['whatsapp', t('Primary WhatsApp', 'واتساب الأساسي')],
     ['personalPhone', t('Student', 'الطالب')],
@@ -169,7 +216,63 @@ function AssignContact({
         return
       }
       if (result.kind !== 'saved' || result.profile?.[target] !== number) throw new Error()
-      close(t('Number saved for ', 'تم حفظ الرقم للطالب ') + studentDisplayName(student))
+      const messages = [
+        t('Number saved for ', 'تم حفظ الرقم للطالب ') + studentDisplayName(student),
+      ]
+      let canAssign = true
+      if (enroll) {
+        try {
+          await request(
+            '/api/admin/enrollments/membership',
+            userId,
+            {
+              courseId,
+              studentId: id,
+              id: member.enrollmentId ?? crypto.randomUUID(),
+              active: true,
+            },
+            false,
+          )
+          messages.push(t('Enrolled in course', 'تم التسجيل في الدورة'))
+        } catch {
+          messages.push(
+            t(
+              'Check enrollment in Courses. Group assignment skipped.',
+              'تحقق من التسجيل في الدورات. لم تُعدّل المجموعة.',
+            ),
+          )
+          canAssign = false
+        }
+      }
+      if (canAssign && outside && group !== (member.groupId ?? '')) {
+        try {
+          await saveEnrollmentGroups(userId, courseId, [id], group || null)
+          messages.push(t('Group updated', 'تم تحديث المجموعة'))
+        } catch {
+          messages.push(t('Check the group in Courses.', 'تحقق من المجموعة في الدورات.'))
+        }
+      }
+      if (google && directory?.account) {
+        try {
+          z.object({ saved: z.literal(true) }).parse(
+            await request(
+              '/api/admin/google-contact',
+              userId,
+              { studentId: id, phone: number, account: directory.account },
+              false,
+            ),
+          )
+          messages.push(t('Google contact created', 'تم إنشاء جهة اتصال Google'))
+        } catch {
+          messages.push(
+            t(
+              'Could not confirm contact creation. Check Google Contacts.',
+              'تعذّر تأكيد الإنشاء. تحقق من جهات اتصال Google.',
+            ),
+          )
+        }
+      }
+      close(messages.join(' · '))
       refresh()
     } catch {
       fail(
@@ -188,9 +291,27 @@ function AssignContact({
       {!student ? (
         <>
           <label>
-            {t('Search this roster', 'البحث في القائمة')}
+            {all
+              ? t('Search all active students', 'البحث في جميع الطلاب النشطين')
+              : t('Search this roster', 'البحث في القائمة')}
             <input type="search" value={search} onChange={(e) => find(e.target.value)} />
           </label>
+          <button
+            type="button"
+            className="secondary"
+            disabled={loading}
+            onClick={async () => {
+              fail('')
+              if (!directory && !(await loadDirectory())) return
+              showAll(!all)
+            }}
+          >
+            {loading
+              ? t('Loading…', 'جار التحميل…')
+              : all && directory
+                ? t('Search this roster', 'البحث في القائمة')
+                : t('Search all active students', 'البحث في جميع الطلاب النشطين')}
+          </button>
           <div className="wa-candidates">
             {!matches.length && <p>{t('No students found', 'لا يوجد طلاب مطابقون')}</p>}
             {matches.map((s) => (
@@ -200,6 +321,11 @@ function AssignContact({
                 className="secondary"
                 onClick={() => {
                   select(s.studentId)
+                  setGroup(
+                    directory?.students.find((row) => row.studentId === s.studentId)?.groupId ?? '',
+                  )
+                  setGoogle(false)
+                  if (!directory) void loadDirectory()
                   choose('')
                   fail('')
                 }}
@@ -223,6 +349,29 @@ function AssignContact({
             <bdi>{studentDisplayName(student)}</bdi> ·{' '}
             {student.groupName || t('Unassigned', 'بلا حلقة')} · {t('Change', 'تغيير')}
           </button>
+          {outside && directory && (
+            <>
+              {enroll && (
+                <p>
+                  {t(
+                    'Saving will enroll this student in the selected course.',
+                    'سيؤدي الحفظ إلى تسجيل الطالب في الدورة المحددة.',
+                  )}
+                </p>
+              )}
+              <label>
+                {t('Course group', 'مجموعة الدورة')}
+                <select value={group} onChange={(e) => setGroup(e.target.value)}>
+                  <option value="">{t('Unassigned', 'بلا مجموعة')}</option>
+                  {directory.groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
           {available.length ? (
             <label>
               {t('Save number as', 'حفظ الرقم بصفة')}
@@ -248,11 +397,28 @@ function AssignContact({
           )}
         </>
       )}
+      {student &&
+        directory &&
+        (directory.account ? (
+          <label className="flex flex-wrap items-center gap-2">
+            <input type="checkbox" checked={google} onChange={(e) => setGoogle(e.target.checked)} />
+            {t('Create Google contact', 'إنشاء جهة اتصال Google')}{' '}
+            <bdi className="break-all">{directory.account}</bdi>
+          </label>
+        ) : (
+          <small>
+            {t('Shared Google account is not connected.', 'حساب Google المشترك غير متصل.')}
+          </small>
+        ))}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
         {student && (
-          <button type="button" disabled={!target} onClick={() => void save()}>
-            {busy ? t('Saving…', 'جار الحفظ…') : t('Save number', 'حفظ الرقم')}
+          <button type="button" disabled={!target || loading} onClick={() => void save()}>
+            {busy
+              ? t('Saving…', 'جار الحفظ…')
+              : enroll
+                ? t('Save and enroll', 'حفظ وتسجيل')
+                : t('Save number', 'حفظ الرقم')}
           </button>
         )}
         <button type="button" className="secondary" onClick={() => close('')}>

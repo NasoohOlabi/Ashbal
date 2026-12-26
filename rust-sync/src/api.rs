@@ -43,6 +43,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/admin/qr-cards/printed",
     "/api/admin/qr-cards/status",
     "/api/admin/whatsapp",
+    "/api/admin/google-contact",
     "/api/admin/qr-cards/lookup",
     "/api/admin/qr-cards/rotate",
     "/api/admin/teachers/save",
@@ -1104,6 +1105,14 @@ async fn authorized(
                 return Err(Error::Forbidden);
             }
             let input = read_body(body).await?;
+            if path == "/api/admin/google-contact" {
+                let (contact, name) = crate::google_contacts::prepare(&tx, input).await?;
+                tx.commit().await?;
+                let result = crate::google_contacts::create(contact, name)
+                    .await
+                    .unwrap_or_else(|| json!({"saved":false}));
+                return Ok(json_reply(StatusCode::OK, result));
+            }
             if path == "/api/admin/whatsapp" {
                 let result = crate::whatsapp::apply(&tx, subject, input).await?;
                 tx.commit().await?;
