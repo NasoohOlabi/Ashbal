@@ -18,6 +18,7 @@ mod desktop_checkins;
 mod device_sessions;
 mod direct_messages;
 mod fingerprints;
+mod google_contacts;
 mod grade_sync;
 mod ledger;
 mod ledger_writes;

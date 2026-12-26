@@ -64,6 +64,8 @@ for (const language of ['ar', 'en']) {
     let interrupted = 0
     await page.route('**/api/admin/whatsapp', (route) => {
       const body = route.request().postDataJSON()
+      if (body.action === 'directory')
+        return route.fulfill({ json: { students: [], groups: [], account: null } })
       if (body.action === 'disconnect') {
         expect(stage).toBe('error')
         stage = 'off'
