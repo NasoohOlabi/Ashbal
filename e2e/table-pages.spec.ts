@@ -809,6 +809,10 @@ test(
       const name = profile.locator('.student-detail-name')
       const level = profile.locator('.student-detail-group')
       const chat = profile.getByRole('link', { name: ar ? /محادثة واتساب/ : /WhatsApp chat/ })
+      const followUp = profile.getByRole('button', {
+        name: ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp',
+      })
+      if (offline) await expect(followUp).toHaveCount(0)
       const dial = profile.getByRole('link', { name: '0912 345 678', exact: true })
       const location = profile.getByText('حمص', { exact: true })
       const birthYear = profile.getByText('2000', { exact: true })
@@ -901,6 +905,12 @@ test(
             0,
           )
         expect(dialBounds.y).toBeGreaterThanOrEqual(chatBounds.y + chatBounds.height)
+        if (!offline) {
+          await expect(followUp).toBeInViewport({ ratio: 1 })
+          const bounds = await followUp.boundingBox()
+          expect(bounds?.height).toBeGreaterThanOrEqual(44)
+          expect(bounds?.y).toBeGreaterThanOrEqual(dialBounds.y + dialBounds.height)
+        }
         for (const item of [location, birthYear, course]) {
           const bounds = await item.boundingBox()
           if (!bounds) throw new Error('A profile detail is hidden')

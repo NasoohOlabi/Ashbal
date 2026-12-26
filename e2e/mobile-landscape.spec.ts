@@ -218,6 +218,11 @@ for (const language of ['en', 'ar'] as const) {
       await page.goto('/?page=app&date=2026-12-18')
       const dates = page.locator('.dashboard-strip time')
       await expect(dates).toHaveCount(3)
+      await touchTarget(
+        page.getByRole('button', {
+          name: ar ? 'مراجعة الغياب عبر واتساب' : 'Review absences in WhatsApp',
+        }),
+      )
       const name = await touchTarget(page.locator('.dashboard-student'))
       const last = await dates.last().boundingBox()
       expect(last?.y).toBeGreaterThanOrEqual(name.y)
