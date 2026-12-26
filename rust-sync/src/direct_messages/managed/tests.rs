@@ -30,13 +30,19 @@ async fn organization_queue_dispatch_and_cancel() {
     let course = &ids[2];
     let sender = &ids[3];
     let permission = &ids[4];
+    // Eligibility checks every student, including fixtures in concurrent roster tests.
+    let phone = format!(
+        "+999{:010}",
+        u32::from_str_radix(&student[..8], 16).unwrap()
+    );
+    let sibling = &ids[7];
     let cfg = Arc::new(Config {
         account: "account".into(),
         sender: sender.clone(),
         verify: String::new(),
         secret: String::new(),
         token: "synthetic".into(),
-        destinations: vec!["+12025550129".into()],
+        destinations: vec![phone.clone()],
         templates: vec![Template {
             name: "notice".into(),
             body: "Testing".into(),
@@ -53,8 +59,8 @@ async fn organization_queue_dispatch_and_cancel() {
     tx.execute("INSERT INTO teachers(id,name,auth_user_id,access_mode) VALUES($1::text::uuid,'Test',$1,'read_write')",&[me]).await.unwrap();
     tx.execute("INSERT INTO app_accounts(auth_user_id,teacher_id,role) VALUES($1,$1::text::uuid,'administrator')",&[me]).await.unwrap();
     tx.execute(
-        "INSERT INTO students(id,name,mother_phone) VALUES($1::text::uuid,'Test','+12025550129')",
-        &[student],
+        "INSERT INTO students(id,name,mother_phone) VALUES($1::text::uuid,'Test',$2)",
+        &[student, &phone],
     )
     .await
     .unwrap();
@@ -65,7 +71,17 @@ async fn organization_queue_dispatch_and_cancel() {
     .await
     .unwrap();
     tx.execute("INSERT INTO course_enrollments(id,course_id,student_id) VALUES(gen_random_uuid(),$1::text::uuid,$2::text::uuid)",&[course,student]).await.unwrap();
-    tx.execute("INSERT INTO wa_permission(student,field,phone,purposes,language,source,verifier,revision) VALUES($1::text::uuid,'mother','+12025550129','{general,announcement}','en','phone',$2::text::uuid,$3::text::uuid)",&[student,me,permission]).await.unwrap();
+    tx.execute(
+        "INSERT INTO wa_permission(student,field,phone,purposes,language,source,verifier,revision)
+         VALUES($1::text::uuid,'mother',$2,'{general,announcement}','en','phone',$3::text::uuid,$4::text::uuid)",
+        &[student, &phone, me, permission],
+    ).await.unwrap();
+    tx.execute(
+        "INSERT INTO students(id,name,whatsapp) VALUES($1::text::uuid,'Sibling',$2)",
+        &[sibling, &phone],
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let cookie = signed_cookie("session_token", me, secret, false, false);
     let run = |data: Value| {
@@ -82,6 +98,10 @@ async fn organization_queue_dispatch_and_cancel() {
         )
     };
     let queue = |batch: &str| json!({"action":"queue","course":course,"template":"notice","language":"en","body":"Testing","recipients":[permission],"batch":batch});
+    assert!(matches!(run(queue(&ids[5])).await, Err(Problem::Conflict)));
+    db.execute("DELETE FROM students WHERE id=$1::text::uuid", &[sibling])
+        .await
+        .unwrap();
     let result = run(queue(&ids[5])).await.unwrap().0;
     assert_eq!(result["messages"][0]["state"], "queued");
     assert_eq!(result["contacts"][0]["announce"], true);
