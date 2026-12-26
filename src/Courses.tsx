@@ -388,9 +388,13 @@ function CourseForm({
           </option>
         </select>
         <span className="muted block text-sm">
-          {ar
-            ? 'في الوضع التلقائي، يُسجّل الطالب عند حفظ أول سجل له في الدورة.'
-            : 'Automatically enroll a student when their first course record is saved.'}
+          {requiresEnrollment
+            ? ar
+              ? 'يجب أن يسجّل المسؤول الطالب في الدورة قبل إضافة أي سجل له.'
+              : 'An administrator must enroll the student before you can add course records.'
+            : ar
+              ? 'يُسجّل الطالب تلقائيًا عند حفظ أول سجل له في الدورة.'
+              : 'Saving the first course record automatically enrolls the student.'}
         </span>
       </label>
       <div className="col-span-full flex flex-wrap items-center justify-between gap-3 border-t border-[#e8e4d4] pt-4">
