@@ -125,6 +125,8 @@ node scripts/performance/offline-parallel.mjs ashbal-perf:offline audit 3
 node scripts/performance/offline-parallel.mjs ashbal-perf:offline ci 3 ashbal-perf 48617 gate
 ```
 
+CI runs four required shards. To reproduce one, replace `gate` with `gate-shard 1/4` through `gate-shard 4/4`. Each runner checks its own baseline entries and writes a separate summary. The full local `gate` still checks every case.
+
 The arguments are image, label, worker count, resource prefix, first port and policy. Each worker clones the large template and uses a separate app, database, proxy and consecutive port pair. With more than one worker, the runner measures chart export, roster search, language and theme changes, and account settings alone first. These checks missed one-second budgets under load. The remaining cases then run in parallel. For concurrent labs use different resource prefixes, labels, port ranges and fixture password files. Set `ASHBAL_PERF_PASSWORD_PATH` to the path passed to `prepare.ps1 -PasswordPath`.
 
 After closing a browser context, the proxy cuts its remaining sockets and blocks requests until a fresh context opens. This prevents a delayed retry from a closed Firefox tab from committing to the database during teardown. The audit still holds API responses throughout a stalled action. Only reconnect cases restore the connection for the same context. The [meter tests](../../tests/offline-meter.test.mjs) exercise a held POST, a retry on another socket and the next authorized request.
