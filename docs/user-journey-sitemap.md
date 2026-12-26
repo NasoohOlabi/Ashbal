@@ -4,7 +4,7 @@ Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-a
 
 Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership, find enrolled and unenrolled students with attendance search, assign unknown numbers, enroll students, choose course groups, create shared Google contacts and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control. Outside-roster numbers are grouped for reading. Tap a number to call or use the adjacent copy icon to copy it without spaces.
 
-J41 covers responsive Community comparison in both languages. Staff open [Messages → WhatsApp](journeys/messages-and-assistant.md#whatsapp-in-messages) from Messages, the dashboard or a [student profile on desktop or phone](../e2e/table-pages.spec.ts) to check a family contact, act on recorded absences and keep follow-up outcomes. Administrators can review the Community in [either site palette and theme](../e2e/whatsapp.spec.ts) and assign numbers while online, prepare announcements and schedule approved templates when an organization sender is available.
+J41 covers responsive Community comparison in both languages. Staff open [Messages → WhatsApp](journeys/messages-and-assistant.md#whatsapp-in-messages) from Messages, the dashboard or a [student profile on desktop or phone](../e2e/table-pages.spec.ts) to check a family contact, act on recorded absences and keep follow-up outcomes. Administrators can switch courses within Community, review the Community in [either site palette and theme](../e2e/whatsapp.spec.ts) and assign numbers while online, prepare announcements and schedule approved templates when an organization sender is available.
 
 The 44 journeys below group related actions by entry point and observable outcome. Keep the IDs stable when a route, label or test moves. Update this map with the behavior and its proof in the same change. The deployed surface comes from [the Rust web router](../rust-sync/src/main.rs), [the browser entry point](../src/Entry.tsx), and [workspace query state](../src/queryState.ts). See the [scenario specification](specification.md) for role workflows, recovery scenarios and prioritized product gaps.
 
@@ -98,7 +98,7 @@ Assistant quality includes estimated spend, cache coverage and expandable daily 
 
 [Outcomes and verification](journeys/messages-and-assistant.md)
 
-- **J41** Messages and conversation history
+- **J41** Messages and conversation history, including [WhatsApp course switching and offline recovery](journeys/messages-and-assistant.md#whatsapp-in-messages)
 - **J42** Site assistant, borderless inline reports, authorized student lookups and duplicate student approvals
 - **J43** Answer ratings, quality and model settings
 - **J44** Shared assistant on the web and Telegram
