@@ -109,6 +109,7 @@ export function TableFilters<T>({
                       </select>
                     ) : (
                       <input
+                        placeholder={ar ? 'بحث' : 'Search'}
                         className="table-filter"
                         type="search"
                         maxLength={200}

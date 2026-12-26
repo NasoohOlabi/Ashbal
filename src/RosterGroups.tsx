@@ -345,6 +345,7 @@ export function RosterGroups({
             <label>
               {t('Group name', 'اسم المجموعة')}
               <input
+                placeholder={t('e.g. Morning group', 'مثلاً مجموعة الصباح')}
                 required
                 maxLength={100}
                 value={name ?? group?.name ?? ''}
@@ -483,6 +484,7 @@ export function RosterGroups({
             <label>
               {t('Find a student', 'ابحث عن طالب')}
               <input
+                placeholder={t('Search by name', 'ابحث بالاسم')}
                 type="search"
                 dir="auto"
                 value={search}

@@ -215,6 +215,7 @@ export function ProfileSettings({
         <label>
           {t('Name')}
           <input
+            placeholder={ar ? 'أدخل اسمك' : 'Enter your name'}
             disabled={busy}
             required
             maxLength={120}

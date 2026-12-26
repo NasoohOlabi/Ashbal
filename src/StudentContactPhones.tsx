@@ -38,6 +38,7 @@ export function StudentContactPhones({
       <label key={field}>
         {phoneLabels[field][language]}
         <input
+          placeholder="09xx xxx xxx"
           type="tel"
           dir="ltr"
           maxLength={40}

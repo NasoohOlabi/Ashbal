@@ -75,6 +75,10 @@ for (const { viewport, hasTouch, size } of [
           exact: true,
         })
         await expect(password).toHaveAttribute('autocomplete', 'current-password')
+        await expect(password).toHaveAttribute(
+          'placeholder',
+          language === 'ar' ? 'أدخل كلمة المرور' : 'Enter password',
+        )
         await expect(password).toHaveAttribute('type', 'password')
         if (path === '/mcp/login') {
           const showLabel = language === 'ar' ? 'إظهار كلمة المرور' : 'Show password'

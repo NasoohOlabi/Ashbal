@@ -313,6 +313,7 @@ export function StudentMemorization({
             <label>
               {tr('From page', 'من الصفحة')}
               <input
+                placeholder={tr('1–604', '١ إلى ٦٠٤')}
                 inputMode="numeric"
                 value={from}
                 onChange={(event) => setFrom(event.target.value)}

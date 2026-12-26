@@ -260,11 +260,21 @@ export function HomeEntryForm({
           <>
             <label>
               {t('Note')}
-              <textarea name="value" rows={2} maxLength={10000} required />
+              <textarea
+                placeholder={tr('Write a note', 'اكتب ملاحظة')}
+                name="value"
+                rows={2}
+                maxLength={10000}
+                required
+              />
             </label>
             <label>
               {t('Tags, separated by commas')}
-              <Input className="min-h-11 w-full" name="detail" />
+              <Input
+                placeholder={tr('e.g. Reading, Review', 'مثلاً قراءة, مراجعة')}
+                className="min-h-11 w-full"
+                name="detail"
+              />
             </label>
           </>
         ) : (
@@ -272,6 +282,9 @@ export function HomeEntryForm({
             <label>
               {action === 'points' ? tr('Points', 'النقاط') : tr('From page', 'من الصفحة')}
               <Input
+                placeholder={
+                  action === 'points' ? tr('e.g. 5', 'مثلاً ٥') : tr('1–604', '١ إلى ٦٠٤')
+                }
                 className="min-h-11 w-full"
                 name="value"
                 inputMode="numeric"
@@ -284,6 +297,11 @@ export function HomeEntryForm({
             <label>
               {action === 'points' ? t('Reason') : tr('To page (optional)', 'إلى الصفحة (اختياري)')}
               <Input
+                placeholder={
+                  action === 'points'
+                    ? tr('e.g. Helping a classmate', 'مثلاً مساعدة زميل')
+                    : tr('Optional', 'اختياري')
+                }
                 className="min-h-11 w-full"
                 name="detail"
                 inputMode={action === 'pages' ? 'numeric' : undefined}

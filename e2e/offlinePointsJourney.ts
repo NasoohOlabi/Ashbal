@@ -153,6 +153,29 @@ export async function verifyOfflinePoints(page: Page, info: TestInfo, language: 
     await expect(text(entry.kind === 'pages' ? '10 → 12' : entry.cached)).toBeVisible()
     await activate(button(entry.add))
     await expect(learner).toBeEnabled()
+    await expect(learner).toHaveAttribute('placeholder', t('Find student', 'ابحث عن طالب'))
+    if (entry.kind === 'cst') {
+      await expect(page.getByLabel(t('Assessment', 'السبر'), { exact: true })).toHaveAttribute(
+        'placeholder',
+        t('e.g. Juz 1', 'مثلاً الجزء الأول'),
+      )
+      await expect(page.getByLabel(t('Mark (optional)', 'العلامة (اختياري)'))).toHaveAttribute(
+        'placeholder',
+        t('e.g. 95', 'مثلاً ٩٥'),
+      )
+      await learner.evaluate((field) => field.scrollIntoView({ block: 'start' }))
+      await checkLayout('assessment-empty')
+    }
+    if (entry.kind === 'manual') {
+      await expect(page.getByLabel(t('Points', 'النقاط'), { exact: true })).toHaveAttribute(
+        'placeholder',
+        t('e.g. 5', 'مثلاً ٥'),
+      )
+      await expect(page.getByLabel(t('Reason', 'السبب'))).toHaveAttribute(
+        'placeholder',
+        t('e.g. Helping a classmate', 'مثلاً مساعدة زميل'),
+      )
+    }
     await activate(learner)
     await activate(page.getByRole('option', { name: student.name, exact: true }))
     if (entry.kind === 'pages') {

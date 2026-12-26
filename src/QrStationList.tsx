@@ -239,6 +239,7 @@ function StationRow({
           <label className="min-w-0 flex-1">
             {ar ? 'اسم المحطة' : 'Station name'}
             <input
+              placeholder={ar ? 'مثلاً المدخل الرئيسي' : 'e.g. Main entrance'}
               ref={nameInput}
               value={editing}
               dir="auto"

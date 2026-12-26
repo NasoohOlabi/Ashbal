@@ -251,6 +251,7 @@ function TeacherForm({
           <span className="roster-photo-name">
             <RosterPortrait image={photo.image} />
             <input
+              placeholder={t('Enter teacher’s name', 'أدخل اسم المعلم')}
               required
               maxLength={100}
               value={name}
@@ -262,6 +263,7 @@ function TeacherForm({
         <label>
           {t('Phone', 'الهاتف')}
           <input
+            placeholder="09xx xxx xxx"
             type="tel"
             maxLength={40}
             value={phone}
@@ -272,6 +274,7 @@ function TeacherForm({
         <label>
           {t('Email', 'البريد الإلكتروني')}
           <input
+            placeholder="name@example.com"
             type="email"
             maxLength={320}
             value={email}
@@ -282,6 +285,7 @@ function TeacherForm({
         <label>
           {t('Notes', 'ملاحظات')}
           <textarea
+            placeholder={t('Add notes', 'أضف ملاحظات')}
             className="w-full"
             maxLength={2000}
             value={notes}

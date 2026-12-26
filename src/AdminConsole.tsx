@@ -1079,6 +1079,7 @@ function AccountForm({
             <label>
               {ar ? 'الاسم' : 'Name'}
               <input
+                placeholder={ar ? 'أدخل الاسم الكامل' : 'Enter full name'}
                 required
                 maxLength={100}
                 dir="auto"
@@ -1576,6 +1577,7 @@ function StudentForm({
         <label>
           {ar ? 'الاسم الأول' : 'First name'}
           <input
+            placeholder={ar ? 'أدخل الاسم الأول' : 'Enter first name'}
             ref={firstNameInput}
             required
             maxLength={200}
@@ -1593,6 +1595,7 @@ function StudentForm({
         <label>
           {ar ? 'اسم العائلة' : 'Last name'}
           <input
+            placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
             ref={lastNameInput}
             required={needsLastName}
             maxLength={200}
@@ -1611,6 +1614,7 @@ function StudentForm({
           <label>
             {ar ? 'اسم الأب' : 'Father’s name'}
             <input
+              placeholder={ar ? 'أدخل اسم الأب' : 'Enter father’s name'}
               ref={fatherNameInput}
               required={requirement !== null}
               maxLength={200}
@@ -1630,6 +1634,7 @@ function StudentForm({
         <label>
           {ar ? 'سنة الميلاد' : 'Birth year'}
           <input
+            placeholder="2012"
             ref={birthYearInput}
             inputMode="numeric"
             dir="ltr"
@@ -1647,6 +1652,7 @@ function StudentForm({
         <label>
           {ar ? 'رقم واتساب' : 'WhatsApp number'}
           <input
+            placeholder="09xx xxx xxx"
             type="tel"
             dir="ltr"
             maxLength={40}
@@ -1657,6 +1663,7 @@ function StudentForm({
         <label>
           {ar ? 'المنطقة' : 'Location'}
           <input
+            placeholder={ar ? 'المدينة أو الحي' : 'City or neighborhood'}
             maxLength={200}
             dir="auto"
             value={location}

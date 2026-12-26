@@ -119,6 +119,7 @@ export function InviteAccounts({
           <label>
             {ar ? 'الاسم الأول' : 'First name'}
             <input
+              placeholder={ar ? 'أدخل الاسم الأول' : 'Enter first name'}
               dir="auto"
               maxLength={49}
               value={firstName}
@@ -131,6 +132,7 @@ export function InviteAccounts({
           <label>
             {ar ? 'اسم العائلة' : 'Last name'}
             <input
+              placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
               dir="auto"
               maxLength={49}
               value={lastName}
@@ -144,6 +146,7 @@ export function InviteAccounts({
             <label>
               {ar ? 'اسم الأب' : 'Father’s name'}
               <input
+                placeholder={ar ? 'أدخل اسم الأب' : 'Enter father’s name'}
                 ref={fatherField}
                 required
                 dir="auto"
@@ -161,6 +164,7 @@ export function InviteAccounts({
             <label>
               {ar ? 'سنة الميلاد' : 'Birth year'}
               <input
+                placeholder="2012"
                 ref={birthYearField}
                 required
                 inputMode="numeric"
@@ -191,6 +195,7 @@ export function InviteAccounts({
           <label>
             {ar ? 'رقم الهاتف' : 'Phone number'}
             <input
+              placeholder="09xx xxx xxx"
               type="tel"
               dir="ltr"
               value={phone}

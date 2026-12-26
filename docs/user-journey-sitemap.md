@@ -71,7 +71,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J27** Course → Reports/contacts and roster export, including offline workbooks
 - **J28** App → Points → Pages → Add pages
 - **J29** Student or course → Memorization
-- **J30** App → Points → Manual and Awqaf, course → Points
+- **J30** App → Points → Manual and Awqaf (including bilingual empty fields), course → Points
 
 ## QR and connected clients
 
@@ -82,7 +82,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J33** Attendance → QR → Attendance stations → `/attendance-station`
 - **J34** Mounted station → capture over slow, interrupted or offline Internet
 - **J35** Station → Auto-approve scans, Review attendance and Activity
-- **J36** MCP client → browser consent → `/mcp`
+- **J36** MCP client → bilingual sign-in and browser consent → `/mcp`
 - **J37** MCP client → authorized course and account tools
 - **J38** Desktop attendance app → OAuth, course sync and fingerprint import
 - **J39** Telegram Mini App or bot → sign-in/link, menu workflows, assistant and feedback

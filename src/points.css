@@ -111,12 +111,12 @@
   padding: 0.5rem 0.625rem;
   border-color: var(--dark-control-border, #d8d3be);
 }
-.points-pages input::placeholder {
+.points-form input::placeholder {
   color: var(--dark-muted, #656651);
   font-size: 0.8125rem;
   opacity: 1;
 }
-.points-pages .points-choice input {
+.points-form .points-choice input {
   padding-inline-start: 1.875rem;
   text-overflow: ellipsis;
 }

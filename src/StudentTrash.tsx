@@ -164,6 +164,7 @@ export function ConfirmStudentTrash({
               <label>
                 {ar ? 'اكتب اسم الطالب الكامل' : 'Type the full student name'}
                 <input
+                  placeholder={ar ? 'أدخل الاسم الكامل' : 'Enter full name'}
                   dir="auto"
                   autoComplete="off"
                   spellCheck={false}
