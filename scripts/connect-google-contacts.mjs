@@ -94,7 +94,8 @@ async function connect() {
         scope: z.string(),
       })
       .parse(await response.json())
-    if (!token.scope.split(' ').includes(scope)) throw new Error()
+    const grantedScopes = new Set(token.scope.split(' '))
+    if (!grantedScopes.has(scope)) throw new Error()
     const info = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { Authorization: 'Bearer ' + token.access_token },
     })
