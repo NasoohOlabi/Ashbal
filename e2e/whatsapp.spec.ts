@@ -4,6 +4,47 @@ import { mockSiteMessages } from './siteMessagesFixture'
 test.use({ trace: 'off' })
 for (const lang of ['en', 'ar'] as const) {
   test(
+    'Switch courses inside WhatsApp Community ' + lang,
+    { tag: '@landscape' },
+    async ({ page }) => {
+      const ar = lang === 'ar'
+      await mockSiteMessages(page, lang, 'administrator')
+      const first = '00000000-0000-4000-8000-000000000033'
+      const linked = '00000000-0000-4000-8000-000000000034'
+      await page.route('**/api/messages/whatsapp', (route) =>
+        route.fulfill({
+          json: {
+            course: route.request().postDataJSON().course === linked ? linked : first,
+            courses: [
+              { id: first, name: 'Winter' },
+              { id: linked, name: 'Summer' },
+            ],
+            people: [],
+            activity: [],
+            absent: [],
+          },
+        }),
+      )
+      await page.route('**/api/admin/whatsapp', (route) =>
+        route.fulfill({
+          json:
+            route.request().postDataJSON().courseId === linked
+              ? { phase: 'ready', snapshot: { groups: [] } }
+              : { phase: 'other' },
+        }),
+      )
+      await page.goto('/?page=app&view=messages&messageView=whatsapp')
+      const ui = page.locator('.outreach')
+      await ui.getByText(ar ? 'المجتمع' : 'Community', { exact: true }).click()
+      await expect(
+        ui.getByText(ar ? /اختر الدورة المرتبطة/ : /Choose the course linked/),
+      ).toBeVisible()
+      await ui.getByRole('combobox', { name: ar ? 'الدورة' : 'Course' }).selectOption(linked)
+      await expect(ui.locator('.wa-nav')).toBeVisible()
+      await expect(page).toHaveURL(new RegExp('waCourse=' + linked))
+    },
+  )
+  test(
     'Link a WhatsApp number from Messages ' + lang,
     { tag: ['@landscape', '@offline'] },
     async ({ page, context }, info) => {

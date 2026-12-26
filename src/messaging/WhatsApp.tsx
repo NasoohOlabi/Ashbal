@@ -262,14 +262,16 @@ export default function WhatsApp({ userId, admin, preferred, ar }: Props) {
       : []),
     { id: 'history', icon: Clock },
   ]
+  const showCoursePicker = !page || (page === 'community' && admin && courses.length > 1)
   return (
     <section className="outreach">
       <div className="wa-bar">
-        {page ? (
+        {page && (
           <h2 ref={heading} tabIndex={-1}>
             {titles[page]}
           </h2>
-        ) : (
+        )}
+        {showCoursePicker && (
           <label>
             {t('Course', 'الدورة')}
             <select
@@ -302,7 +304,7 @@ export default function WhatsApp({ userId, admin, preferred, ar }: Props) {
             <MessageSquarePlus size={22} aria-hidden="true" />
           </button>
         )}
-        {page && <small>{courses.find((c) => c.id === selected)?.name}</small>}
+        {!showCoursePicker && <small>{courses.find((c) => c.id === selected)?.name}</small>}
       </div>
       {notice && <p role="status">{notice}</p>}
       {!selected ? (
@@ -345,6 +347,7 @@ export default function WhatsApp({ userId, admin, preferred, ar }: Props) {
       ) : page === 'community' && admin ? (
         <div className="wa-page">
           <Community
+            canSwitchCourse={courses.length > 1}
             page={section}
             key={selected}
             ar={ar}

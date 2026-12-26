@@ -1328,6 +1328,7 @@ export function Courses({
               </label>
               {course && board && (
                 <Community
+                  canSwitchCourse={courses.length > 1}
                   page={waPage.destination}
                   key={course.id}
                   ar={ar}

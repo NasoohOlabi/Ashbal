@@ -49,6 +49,7 @@ type Props = {
   page: ReturnType<typeof whatsAppPages>[number]['destination']
   ar: boolean
   courseId: string
+  canSwitchCourse: boolean
   userId: string
   students: Parameters<typeof communityDiff>[0]
   entries: Pick<Enrollment, 'active' | 'studentId' | 'groupId'>[]
@@ -61,6 +62,7 @@ export function Community({
   page,
   ar,
   courseId,
+  canSwitchCourse,
   userId,
   students,
   entries,
@@ -220,11 +222,16 @@ export function Community({
       )}
       <div role="status">{notice || (!paused && !data ? t('Loading…', 'جار التحميل…') : '')}</div>
       {data?.phase === 'other' && (
-        <p className="wa-note">
-          {t(
-            'WhatsApp is linked to another course. Choose it above.',
-            'واتساب مرتبط بدورة أخرى. اخترها من القائمة أعلاه.',
-          )}
+        <p className="wa-note" role="status">
+          {canSwitchCourse
+            ? t(
+                'Choose the course linked to WhatsApp to view its groups.',
+                'اختر الدورة المرتبطة بواتساب لعرض مجموعاتها.',
+              )
+            : t(
+                'WhatsApp is linked to another course that is unavailable here. Check course access in Courses.',
+                'واتساب مرتبط بدورة أخرى غير متاحة هنا. تحقّق من حالة الدورة في صفحة الدورات.',
+              )}
         </p>
       )}
       {connected && (
