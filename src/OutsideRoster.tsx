@@ -103,7 +103,7 @@ export function OutsideRoster({ courseId, extra, candidates, refresh, userId, t 
       <div role="status">{notice}</div>
       {!extra.length && <p>{t('No extra numbers', 'لا توجد أرقام إضافية')}</p>}
       {extra.map(({ number, names }) => (
-        <div key={number} className="border-b py-2">
+        <div key={number} className="wa-result py-2">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <div className="min-w-0 flex-1 basis-40">
               <div className="flex flex-wrap items-center">
