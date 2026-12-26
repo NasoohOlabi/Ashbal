@@ -1,3 +1,9 @@
+:root {
+  --workspace-line: var(--dark-border, var(--site-border));
+  --workspace-muted: var(--dark-muted, var(--site-muted));
+  --workspace-accent: var(--dark-accent, var(--site-primary));
+  --workspace-soft: var(--dark-raised, var(--site-subtle));
+}
 :root[data-theme='dark'] {
   color-scheme: dark;
   --dark-page: #211f1a;
@@ -258,12 +264,12 @@
 :where(.messages-main, .site-assistant-dialog, .assistant-settings) {
   --assistant-surface: var(--dark-page, var(--site-page));
   --assistant-raised: var(--dark-card, #fff);
-  --assistant-soft: var(--dark-raised, #f3f0e2);
-  --assistant-border: var(--dark-border, #dedbc7);
+  --assistant-soft: var(--workspace-soft);
+  --assistant-border: var(--workspace-line);
   --assistant-input-border: var(--dark-control-border, #918d79);
   --assistant-question: var(--dark-active, #e8ebd9);
   --assistant-text: var(--dark-text, var(--site-ink));
-  --assistant-muted: var(--dark-muted, #595e47);
-  --assistant-accent: var(--dark-accent, var(--site-primary));
+  --assistant-muted: var(--workspace-muted);
+  --assistant-accent: var(--workspace-accent);
   --assistant-error: var(--dark-absent, #a3373f);
 }

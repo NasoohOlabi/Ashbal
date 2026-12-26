@@ -1,4 +1,5 @@
 import './community.css'
+import { WorkspaceSections } from './WorkspaceSections'
 import { whatsAppPages } from './whatsAppPages'
 import { setQuery } from './queryState'
 import {
@@ -205,7 +206,12 @@ export function Community({
                 'تعذّر التحقق من الحالة. يمكنك إعادة المحاولة دون إعادة ربط الهاتف.',
               )}
             </p>
-            <button type="button" disabled={busy} onClick={() => setPaused(false)}>
+            <button
+              className="primary"
+              type="button"
+              disabled={busy}
+              onClick={() => setPaused(false)}
+            >
               <RefreshCw size={18} />
               {t('Check status again', 'إعادة التحقق من الحالة')}
             </button>
@@ -222,12 +228,11 @@ export function Community({
         </p>
       )}
       {connected && (
-        <nav className="wa-nav" aria-label={t('WhatsApp', 'واتساب')}>
+        <WorkspaceSections className="wa-nav" label={t('WhatsApp', 'واتساب')}>
           {whatsAppPages(ar).map(({ destination, label }) => (
             <button
               type="button"
               key={destination}
-              className={page === destination ? '' : 'secondary'}
               aria-current={page === destination ? 'page' : undefined}
               onClick={() => {
                 setNotice('')
@@ -238,7 +243,7 @@ export function Community({
               {label}
             </button>
           ))}
-        </nav>
+        </WorkspaceSections>
       )}
       {setup && (
         <div className="wa-setup">
@@ -267,7 +272,12 @@ export function Community({
                     'إذا ظهر هذا الجهاز في الأجهزة المرتبطة بواتساب، أزل ارتباطه قبل المحاولة مجدداً.',
                   )}
                 </p>
-                <button disabled={busy} type="button" onClick={() => void act('disconnect')}>
+                <button
+                  className="primary"
+                  disabled={busy}
+                  type="button"
+                  onClick={() => void act('disconnect')}
+                >
                   <RefreshCw size={18} />
                   {t('Reset and try again', 'إعادة ضبط الربط والمحاولة مجدداً')}
                 </button>
@@ -288,6 +298,7 @@ export function Community({
               <div className="wa-methods">
                 <button
                   type="button"
+                  className={byNumber ? 'primary' : 'secondary'}
                   aria-pressed={byNumber}
                   disabled={busy}
                   onClick={() => {
@@ -300,6 +311,7 @@ export function Community({
                 </button>
                 <button
                   type="button"
+                  className={!byNumber ? 'primary' : 'secondary'}
                   aria-pressed={!byNumber}
                   disabled={busy}
                   onClick={() => {
@@ -339,7 +351,7 @@ export function Community({
                       'الربط غير رسمي وقد يعرّض حسابك للتقييد.',
                     )}
                   </p>
-                  <button type="submit" disabled={busy}>
+                  <button className="primary" type="submit" disabled={busy}>
                     {t('Get pairing code', 'طلب رمز الربط')}
                   </button>
                 </form>
@@ -351,7 +363,12 @@ export function Community({
                       'اعرض الرمز على شاشة ثانية. في واتساب اختر الأجهزة المرتبطة ← ربط جهاز.',
                     )}
                   </p>
-                  <button type="button" disabled={busy} onClick={() => void act('pair')}>
+                  <button
+                    className="primary"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void act('pair')}
+                  >
                     <QrCode size={20} />
                     {t('Show QR code', 'عرض رمز QR')}
                   </button>
@@ -426,7 +443,12 @@ export function Community({
             </p>
           </div>
           {data?.owner && !data.fresh && (
-            <button type="button" disabled={disabled} onClick={() => void act('sync')}>
+            <button
+              className="primary"
+              type="button"
+              disabled={disabled}
+              onClick={() => void act('sync')}
+            >
               <RefreshCw size={18} />
               {t('Refresh membership', 'تحديث العضوية')}
             </button>
@@ -544,6 +566,7 @@ export function Community({
                   {diff.matched.length} / {expected.size}
                 </bdi>
                 <progress
+                  className="workspace-progress"
                   aria-label={t('Matched contacts', 'جهات اتصال مطابقة')}
                   value={diff.matched.length}
                   max={Math.max(1, expected.size)}
@@ -560,7 +583,7 @@ export function Community({
                 </button>
               )}
               <div className={invites ? '' : 'wa-lists'}>
-                <section>
+                <section className="panel">
                   <h3>
                     {t('No WhatsApp match', 'بلا تطابق في واتساب')} · {diff.missing.length}
                   </h3>
@@ -615,7 +638,7 @@ export function Community({
                 )}
               </div>
               {!invites && (
-                <details className="my-4">
+                <details className="panel">
                   <summary>
                     {t('Shared or missing numbers', 'أرقام مشتركة أو مفقودة')} ·{' '}
                     {diff.review.length}

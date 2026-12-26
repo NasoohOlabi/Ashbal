@@ -1,3 +1,4 @@
+import { WorkspaceSections } from '../WorkspaceSections'
 import { Button } from '@base-ui/react/button'
 import { Input } from '@base-ui/react/input'
 import { MessageCircle, Plus, Search, X } from 'lucide-react'
@@ -150,7 +151,10 @@ export default function MessagesPage({
           />
         )}
         {inbox && connected && canStart && (!whatsapp || !query.waPage) && (
-          <nav className="wa-channels" aria-label={ar ? 'قناة الرسائل' : 'Message channel'}>
+          <WorkspaceSections
+            className="wa-channels"
+            label={ar ? 'قناة الرسائل' : 'Message channel'}
+          >
             <Button
               aria-current={!whatsapp ? 'page' : undefined}
               onClick={() => setQuery(messagesInbox)}
@@ -163,7 +167,7 @@ export default function MessagesPage({
             >
               {ar ? 'واتساب' : 'WhatsApp'}
             </Button>
-          </nav>
+          </WorkspaceSections>
         )}
         {inbox && !whatsapp && (
           <InboxAssistant

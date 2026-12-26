@@ -61,7 +61,7 @@ function CopyPhone({ number, t }: { number: string; t: Props['t'] }) {
     <>
       <button
         type="button"
-        className="wa-copy-phone"
+        className="icon-button"
         title={result || label}
         aria-label={label + ' ' + number}
         onBlur={() => setResult('')}
@@ -96,7 +96,7 @@ export function OutsideRoster({ courseId, extra, candidates, refresh, userId, t 
   const [busy, setBusy] = useState(false)
   const assign = t('Assign to student', 'ربط بطالب')
   return (
-    <section>
+    <section className="panel">
       <h3>
         {t('Outside this roster', 'خارج هذه القائمة')} · {extra.length}
       </h3>
@@ -117,7 +117,7 @@ export function OutsideRoster({ courseId, extra, candidates, refresh, userId, t 
             {!names.length && refresh && internationalPhone(number) && (
               <button
                 type="button"
-                className="secondary"
+                className="icon-button"
                 title={assign}
                 aria-label={assign + ' ' + number}
                 aria-expanded={editing === number}
@@ -501,7 +501,7 @@ function AssignContact({
       {student &&
         directory &&
         (directory.account ? (
-          <label className="flex flex-wrap items-center gap-2">
+          <label className="flex flex-row flex-wrap items-center gap-2">
             <input type="checkbox" checked={google} onChange={(e) => setGoogle(e.target.checked)} />
             {t('Create Google contact', 'إنشاء جهة اتصال Google')}{' '}
             <bdi className="break-all">{directory.account}</bdi>
@@ -514,7 +514,12 @@ function AssignContact({
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
         {student && (
-          <button type="button" disabled={!target || loading} onClick={() => void save()}>
+          <button
+            className="primary"
+            type="button"
+            disabled={!target || loading}
+            onClick={() => void save()}
+          >
             {busy
               ? t('Saving…', 'جار الحفظ…')
               : enroll

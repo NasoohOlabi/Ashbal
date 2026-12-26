@@ -3,7 +3,7 @@
   flex-wrap: wrap;
   gap: 0 clamp(0.25rem, 2vw, 1rem);
   margin-block-start: 0.5rem;
-  border-block-end: 1px solid var(--dark-border, #d9d5c0);
+  border-block-end: 1px solid var(--workspace-line);
 }
 .workspace-sections :is(a, button) {
   display: inline-flex;
@@ -18,7 +18,7 @@
   white-space: nowrap;
 }
 .workspace-sections :is(a, button):is([aria-current='page'], [data-active]) {
-  border-block-end-color: var(--dark-accent, var(--site-primary));
+  border-block-end-color: var(--workspace-accent);
   font-weight: 700;
 }
 .workspace-sections :is(a, button):focus-visible,
