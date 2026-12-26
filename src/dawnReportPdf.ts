@@ -15,7 +15,8 @@ const firstRow = 350
 const footer = 1630
 const chartHeight = 282
 const chartTop = 298
-const bucketsPerChart = 20
+// Reserve 32 pixels per day for two-digit labels and spacing.
+const bucketsPerChart = Math.floor((width - 2 * margin - 62) / 32)
 const chartsPerPage = Math.floor((footer - 28 - chartTop) / chartHeight)
 const font = '"Ashbal Plex Arabic", "Ashbal Plex", sans-serif'
 const excerpts = ['وَقُلِ اعْمَلُوا', 'وَفِي ذَٰلِكَ فَلْيَتَنَافَسِ الْمُتَنَافِسُونَ']

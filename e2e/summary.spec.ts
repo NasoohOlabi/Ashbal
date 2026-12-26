@@ -677,7 +677,7 @@ for (const ar of [false, true]) {
     const attendance = Array.from({ length: 26 }, (_, index) => ({
       rank: index + 1,
       name: `${ar ? 'طالب تجريبي' : 'Synthetic learner'} ${index + 1}`,
-      presentDays: index < 2 ? 7 : 4,
+      presentDays: index < 16 ? 27 : 4,
     }))
     let failOnce = true
     await page.route('**/api/dawn-report', async (route) => {
@@ -708,12 +708,13 @@ for (const ar of [false, true]) {
     })
     const downloadButton = page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF' })
     await expect(downloadButton).toBeEnabled()
-    await count.fill(ar ? '٧' : '7')
-    await expect(page.getByText(ar ? 'النتائج: ٢' : 'Matching rows: 2')).toBeVisible()
+    await count.fill(ar ? '٢٧' : '27')
+    await expect(page.getByText(ar ? 'النتائج: ١٦' : 'Matching rows: 16')).toBeVisible()
     const [filtered] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
     const filteredPath = testInfo.outputPath('dawn-attendance-filtered.pdf')
     await filtered.saveAs(filteredPath)
     const filteredContent = (await readFile(filteredPath)).toString('latin1')
+    // Sixteen rows fit below one 27-day chart, but overflow below two.
     expect(filteredContent.match(/\/Type \/Page\b/g)).toHaveLength(1)
     await count.fill('0')
     await expect(downloadButton).toBeDisabled()
