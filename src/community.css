@@ -165,6 +165,19 @@
   opacity: 0.55;
   cursor: wait;
 }
+.wa-flow button.wa-copy-phone {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--wa-accent);
+}
+.wa-flow button.wa-copy-phone:is(:hover, :focus-visible):enabled {
+  background: var(--wa-soft);
+  color: var(--wa-accent);
+}
 .wa-methods,
 .wa-selectors,
 .wa-lists {
@@ -256,7 +269,7 @@
   height: 0.65rem;
   accent-color: #087456;
 }
-.wa-flow [role='status']:not(:empty) {
+.wa-flow [role='status']:not(:empty):not(.sr-only) {
   padding: 0.8rem;
   background: var(--wa-soft);
   border-radius: 10px;
