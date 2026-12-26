@@ -3,8 +3,7 @@ import { usePeers } from './peers/usePeers'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { attendanceStudentName, studentDisplayName } from './studentSearch'
-import { createStudentSearch } from './rankedStudentSearch'
-import { useStudentSearchLearning } from './useStudentSearchLearning'
+import { useAttendanceSearch } from './useAttendanceSearch'
 import { RefreshCw, UserRoundPlus, X } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -14,7 +13,7 @@ import { setQuery, useQueryState } from './queryState'
 import { dawnCourseName } from './Courses'
 import dawnLantern from './assets/dawn-lantern.png'
 import type { Enrollment, NeonRosterStudent } from '../shared/neon'
-import { createAttendanceSearch, countAttendance, studentGroup } from './workspaceStudentSearch'
+import { countAttendance, studentGroup } from './workspaceStudentSearch'
 import { Empty } from './WorkspaceEmpty'
 import type { AttendanceMarks, EnrollmentStatus } from './useWorkspaceAttendance'
 import { absenceHints } from './absenceHints'
@@ -182,29 +181,20 @@ export function AttendanceView({
   const teacherName = (student: NeonRosterStudent) => teacherNames.get(student.studentId) ?? ''
   const showGroupName = columnCandidates.some(studentGroup)
   const showTeacher = columnCandidates.some(teacherName)
-  const rank = useMemo(
-    () => createAttendanceSearch(students, language, projected.effectiveAttendance, date),
-    [students, language, projected.effectiveAttendance, date],
-  )
   const unenrolled = enrollmentSearch?.students
   const canSearch = candidates.length > 0 || !!unenrolled?.length
   const noMatchingStudents = language === 'ar' ? 'لا يوجد طلاب مطابقون.' : 'No matching students.'
-  const rankUnenrolled = useMemo(() => {
-    if (!unenrolled) return undefined
-    const collator = new Intl.Collator(language)
-    const ordered = unenrolled.toSorted((a, b) =>
-      collator.compare(attendanceStudentName(a), attendanceStudentName(b)),
-    )
-    return createStudentSearch(ordered, { displayName: attendanceStudentName })
-  }, [unenrolled, language])
-  const learning = useStudentSearchLearning(searchScope, searchReady ? query.q : '')
-  const { preference } = learning
-  const matches = useMemo(
-    () => (searching ? rank(query.q, preference) : regulars),
-    [searching, rank, query.q, preference, regulars],
+  const { matches, unenrolledMatches, learning } = useAttendanceSearch(
+    students,
+    unenrolled,
+    regulars,
+    projected.effectiveAttendance,
+    date,
+    language,
+    searchScope,
+    query.q,
+    searchReady,
   )
-  const unenrolledMatches =
-    searchReady && searching ? (rankUnenrolled?.(query.q, { preference }) ?? []) : []
   const attendanceTable = useDataTable('attendance', matches, [
     { id: 'student', label: t('Student'), value: attendanceStudentName },
     ...(showGroupName

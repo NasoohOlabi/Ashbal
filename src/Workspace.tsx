@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react'
 import { projectEvents } from '../shared/ledger'
+import { recentAttendance } from './workspaceStudentSearch'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
   attendanceToday,
@@ -772,13 +773,8 @@ function Notebook({
     }
     if (!addingPoints && tab !== 'dashboard' && tab !== 'attendance') return []
     const records = scopedProjection.attendance
-    const recent = new Set(
-      [...new Set(records.map(({ value }) => value.date).filter((day) => day <= query.date))]
-        .sort()
-        .slice(-6),
-    )
     return effectiveAttendance(
-      records.filter(({ value }) => recent.has(value.date)),
+      recentAttendance(records, query.date),
       selectedEnrollments,
       addingPoints ? courseStudents : attendanceScope,
     )

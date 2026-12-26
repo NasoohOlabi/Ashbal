@@ -6,7 +6,7 @@ for (const lang of ['en', 'ar'] as const) {
   test(
     'Link a WhatsApp number from Messages ' + lang,
     { tag: ['@landscape', '@offline'] },
-    async ({ page, context }) => {
+    async ({ page, context }, info) => {
       const ar = lang === 'ar'
       const { learner } = await mockSiteMessages(page, lang, 'administrator')
       const course = '00000000-0000-4000-8000-000000000033'
@@ -75,7 +75,7 @@ for (const lang of ['en', 'ar'] as const) {
             students: [
               {
                 studentId: newcomer,
-                name: 'New Student',
+                name: ar ? 'أحمد جديد' : 'Sample New Student',
                 nameQualifier: null,
                 groupName: 'Morning',
                 whatsapp: null,
@@ -151,12 +151,24 @@ for (const lang of ['en', 'ar'] as const) {
         name: (ar ? 'ربط بطالب ' : 'Assign to student ') + second,
       })
       await add.click()
-      await ui
-        .getByRole('button', {
-          name: ar ? 'البحث في جميع الطلاب النشطين' : 'Search all active students',
-        })
-        .click()
-      await ui.getByRole('button', { name: /New Student/ }).click()
+      const picker = ui.locator('.wa-assign')
+      await expect(
+        picker.getByRole('region', { name: ar ? 'المسجلون' : 'Enrolled', exact: true }),
+      ).toBeVisible()
+      await picker.getByRole('searchbox').fill(ar ? 'احمد' : 'Sample')
+      await expect(picker.getByRole('region')).toHaveCount(2)
+      await expect(picker.getByRole('region').first()).toContainText(learner.peerName)
+      expect(await picker.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await info.attach('student-search', {
+        body: await picker.screenshot(),
+        contentType: 'image/png',
+      })
+      await picker.getByRole('searchbox').fill(ar ? 'جديد' : 'New Student')
+      await expect(picker.getByRole('region')).toHaveCount(1)
+      await expect(
+        picker.getByRole('region', { name: ar ? 'غير المسجلين' : 'Not enrolled' }),
+      ).toBeVisible()
+      await ui.getByRole('button', { name: ar ? /أحمد جديد/ : /New Student/ }).click()
       await ui
         .getByRole('combobox', { name: ar ? 'مجموعة الدورة' : 'Course group', exact: true })
         .selectOption(group)

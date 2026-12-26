@@ -1,13 +1,20 @@
 import { Check, Copy, UserRoundPlus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import {
   offlineProfileOperationSchema,
   offlineStudentOutcomeSchema,
 } from '../shared/offlineStudent'
-import { rankStudents, studentDisplayName } from '../shared/studentSearch'
+import { attendanceStudentName, studentDisplayName } from './studentSearch'
+import { recentAttendance, countAttendance } from './workspaceStudentSearch'
+import { useAttendanceSearch } from './useAttendanceSearch'
+import { useLanguage } from './useLanguage'
+import { localGrant } from './offlineAccess'
+import { useQueryState, attendanceToday } from './queryState'
+import { projectEvents } from '../shared/ledger'
+import { effectiveAttendance } from '../shared/effectiveAttendance'
 import { writeClipboard } from './clipboard'
 import type { Contact } from './communityDiff'
-import { request } from './neon'
+import { request, getNotebookView, type NotebookView } from './neon'
 import { PhoneNumber } from './PhoneNumber'
 import { internationalPhone } from './phoneFormat'
 
@@ -161,30 +168,101 @@ function AssignContact({
   const [field, choose] = useState('')
   const [error, fail] = useState('')
   const [directory, setDirectory] = useState<z.infer<typeof directorySchema>>()
-  const [all, showAll] = useState(false)
   const [group, setGroup] = useState('')
   const [google, setGoogle] = useState(false)
-  const [loading, setLoading] = useState(false)
-  async function loadDirectory() {
-    setLoading(true)
-    try {
-      setDirectory(
-        directorySchema.parse(
-          await request('/api/admin/whatsapp', userId, { action: 'directory', courseId }, false),
-        ),
-      )
-      return true
-    } catch {
-      fail(t('Could not load the full register.', 'تعذّر تحميل سجل الطلاب.'))
-    } finally {
-      setLoading(false)
+  const [attempt, retry] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const [snapshot, setSnapshot] = useState<NotebookView>()
+  const { language, t: translate } = useLanguage()
+  const { waDate } = useQueryState()
+  const date = waDate || attendanceToday()
+  const loading = !directory && !failed
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    void request(
+      '/api/admin/whatsapp',
+      userId,
+      { action: 'directory', courseId },
+      false,
+      undefined,
+      signal,
+    )
+      .then((data) => {
+        if (!signal.aborted) setDirectory(directorySchema.parse(data))
+      })
+      .catch(() => {
+        if (!signal.aborted) setFailed(true)
+      })
+    return () => controller.abort()
+  }, [userId, courseId, attempt])
+  useEffect(() => {
+    const controller = new AbortController()
+    void getNotebookView(userId, { kind: 'session', course: courseId, date }, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setSnapshot(data)
+      })
+      .catch(() => {
+        /* Keep the directory searchable when attendance history is unavailable. */
+      })
+    return () => controller.abort()
+  }, [userId, courseId, date])
+  const { enrolled, unenrolled, records, regulars } = useMemo(() => {
+    const roster = new Map(snapshot?.students.map((s) => [s.studentId, s]))
+    const pool = new Map<string, Contact>(candidates.map((s) => [s.studentId, s]))
+    const others: Contact[] = []
+    for (const entry of directory?.students ?? []) {
+      const profile = roster.get(entry.studentId)
+      const row = { ...entry, firstName: profile?.firstName, lastName: profile?.lastName }
+      if (entry.enrolled) pool.set(entry.studentId, row)
+      else {
+        pool.delete(entry.studentId)
+        others.push(row)
+      }
     }
-  }
-  const pool: Contact[] = all && directory ? directory.students : candidates
+    const enrolled = [...pool.values()]
+    const entries = snapshot?.enrollments.filter((e) => e.courseId === courseId) ?? []
+    const ids = new Set(entries.map((e) => e.id))
+    const marks = projectEvents(snapshot?.events ?? []).attendance.filter(
+      ({ value }) => value.enrollmentId && ids.has(value.enrollmentId),
+    )
+    const records = effectiveAttendance(
+      recentAttendance(marks, date),
+      entries,
+      snapshot?.students ?? [],
+    )
+    const counts =
+      snapshot?.focus?.kind === 'session' ? snapshot.focus.presentCountsByStudentId : undefined
+    const projectedCounts = counts ? undefined : countAttendance(marks)
+    const present = (id: string) => counts?.[id] ?? projectedCounts?.get(id)?.present ?? 0
+    const collator = new Intl.Collator(language)
+    const regulars = enrolled.toSorted(
+      (a, b) =>
+        present(b.studentId) - present(a.studentId) ||
+        collator.compare(studentDisplayName(a), studentDisplayName(b)),
+    )
+    return { enrolled, unenrolled: others, records, regulars }
+  }, [directory, candidates, snapshot, courseId, language, date])
+  const account = snapshot?.teacher ?? localGrant(userId)?.account
+  const scope = JSON.stringify([userId, account?.id, account?.role, 'attendance', courseId])
+  const { matches, unenrolledMatches, learning } = useAttendanceSearch(
+    enrolled,
+    unenrolled,
+    regulars,
+    records,
+    date,
+    language,
+    scope,
+    search,
+    true,
+  )
+  useLayoutEffect(() => {
+    if (!id && search.trim())
+      learning.observe([...matches, ...unenrolledMatches].map((s) => s.studentId))
+  })
   const member = directory?.students.find((s) => s.studentId === id)
-  const student = member ?? pool.find((s) => s.studentId === id)
-  const matches = rankStudents(pool, search)
-  const outside = member && !candidates.some((s) => s.studentId === id)
+  const student = member ?? candidates.find((s) => s.studentId === id)
+  const outside = member && (!member.enrolled || !candidates.some((s) => s.studentId === id))
   const enroll = outside && !member.enrolled
   const fields = [
     ['whatsapp', t('Primary WhatsApp', 'واتساب الأساسي')],
@@ -299,49 +377,64 @@ function AssignContact({
       {!student ? (
         <>
           <label>
-            {all
-              ? t('Search all active students', 'البحث في جميع الطلاب النشطين')
-              : t('Search this roster', 'البحث في القائمة')}
-            <input type="search" value={search} onChange={(e) => find(e.target.value)} />
+            {translate('Find a student')}
+            <input
+              type="search"
+              dir={search ? 'auto' : undefined}
+              enterKeyHint="search"
+              value={search}
+              onChange={(e) => find(e.target.value)}
+            />
           </label>
-          <button
-            type="button"
-            className="secondary"
-            disabled={loading}
-            onClick={async () => {
-              fail('')
-              if (!directory && !(await loadDirectory())) return
-              showAll(!all)
-            }}
-          >
-            {loading
-              ? t('Loading…', 'جار التحميل…')
-              : all && directory
-                ? t('Search this roster', 'البحث في القائمة')
-                : t('Search all active students', 'البحث في جميع الطلاب النشطين')}
-          </button>
-          <div className="wa-candidates">
-            {!matches.length && <p>{t('No students found', 'لا يوجد طلاب مطابقون')}</p>}
-            {matches.map((s) => (
-              <button
-                key={s.studentId}
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  select(s.studentId)
-                  setGroup(
-                    directory?.students.find((row) => row.studentId === s.studentId)?.groupId ?? '',
-                  )
-                  setGoogle(false)
-                  if (!directory) void loadDirectory()
-                  choose('')
-                  fail('')
-                }}
-              >
-                <bdi>{studentDisplayName(s)}</bdi>
-                <small>{s.groupName || t('Unassigned', 'بلا حلقة')}</small>
-              </button>
-            ))}
+          {loading && <small role="status">{t('Loading students…', 'جار تحميل الطلاب…')}</small>}
+          {failed && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setFailed(false)
+                retry((n) => n + 1)
+              }}
+            >
+              {t('Retry loading the full register', 'إعادة تحميل سجل الطلاب')}
+            </button>
+          )}
+          <div className="wa-candidates" key={search}>
+            {!loading && !matches.length && !unenrolledMatches.length && (
+              <p>{t('No matching students.', 'لا يوجد طلاب مطابقون.')}</p>
+            )}
+            {[
+              { title: t('Enrolled', 'المسجلون'), rows: matches },
+              { title: translate('Not enrolled'), rows: unenrolledMatches },
+            ].map(
+              ({ title, rows }) =>
+                rows.length > 0 && (
+                  <section key={title} aria-label={title} className="grid gap-1">
+                    <h4>{title}</h4>
+                    {rows.map((s) => (
+                      <button
+                        key={s.studentId}
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          select(s.studentId)
+                          setGroup(
+                            directory?.students.find((row) => row.studentId === s.studentId)
+                              ?.groupId ?? '',
+                          )
+                          setGoogle(false)
+                          learning.select(s.studentId)
+                          choose('')
+                          fail('')
+                        }}
+                      >
+                        <bdi>{attendanceStudentName(s)}</bdi>
+                        <small>{s.groupName || t('Unassigned', 'بلا حلقة')}</small>
+                      </button>
+                    ))}
+                  </section>
+                ),
+            )}
           </div>
         </>
       ) : (
