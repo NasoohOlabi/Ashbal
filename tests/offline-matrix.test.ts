@@ -9,7 +9,7 @@ import {
   readShard,
 } from '../scripts/performance/offline-matrix'
 
-const scenarios = ['dashboard', 'note', 'profile', 'settings'].map((id) => ({ id }))
+const scenarios = ['course-list', 'note', 'profile', 'settings'].map((id) => ({ id }))
 const cases = partitionCases(scenarios, 1, /./).parallel[0]
 
 test('completed workers release the next shard even with a lingering handle and keep their exit code', () => {
@@ -42,7 +42,7 @@ test('parallel and focused audits keep every selected mode and the original writ
     cases,
   )
   assert.equal(new Set(cases.map(({ id }) => id)).size, 12)
-  const focused = partitionCases(scenarios, 3, /^(dashboard|settings)\/(offline|reconnect)$/)
+  const focused = partitionCases(scenarios, 3, /^(course-list|settings)\/(offline|reconnect)$/)
   assert.deepEqual(
     focused.parallel.map((group) => group.map(({ index }) => index)),
     [[0, 2], [9, 11], []],
@@ -58,14 +58,13 @@ test('timing-sensitive checks run apart from other workers without changing the 
     { id: 'roster-search' },
     { id: 'local-language-theme' },
     { id: 'account-settings' },
+    { id: 'dashboard' },
+    { id: 'attendance-filters' },
   ]
   const serial = partitionCases(catalogue, 1, /./)
   const { isolated, parallel } = partitionCases(catalogue, 3, /./)
   assert.deepEqual(serial.isolated, [])
-  assert.deepEqual(
-    isolated.map(({ index }) => index),
-    [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
-  )
+  assert.deepEqual(isolated, serial.parallel[0].slice(cases.length))
   assert.deepEqual(
     [...isolated, ...parallel.flat()].sort((a, b) => a.index - b.index),
     serial.parallel[0],
