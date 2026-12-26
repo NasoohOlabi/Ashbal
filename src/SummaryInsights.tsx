@@ -77,8 +77,9 @@ function DetailCharts({
     day[status] += 1
     grouped.set(date, day)
   }
-  const latestDate = [...grouped.keys()].sort().at(-1)
-  const activeRecordingDay = grouped.has(recordingDay) ? recordingDay : latestDate
+  const sessionDates = [...grouped.keys()].sort().reverse()
+  const activeRecordingDay = grouped.has(recordingDay) ? recordingDay : sessionDates[0]
+  const selected = grouped.get(activeRecordingDay)
   const dates = rankAbsenceSessions([...grouped.values()])
   const recordings = dates
     .map(({ date, entries }) => ({
@@ -201,6 +202,34 @@ function DetailCharts({
             selectedDate={activeRecordingDay}
             onSelectDate={changeRecordingDay}
           />
+          {selected && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+              <select
+                aria-label={ar ? 'تاريخ الحضور' : 'Attendance date'}
+                className="min-h-11 rounded-lg border border-slate-300 px-2"
+                dir="ltr"
+                value={selected.date}
+                onChange={(event) => changeRecordingDay(event.target.value)}
+              >
+                {sessionDates.map((date) => (
+                  <option key={date} value={date}>
+                    {date}
+                  </option>
+                ))}
+              </select>
+              <div aria-live="polite" className="flex flex-wrap gap-x-3 gap-y-1">
+                <span>
+                  {ar ? 'حاضر' : 'Present'} <strong>{selected.present}</strong>
+                </span>
+                <span>
+                  {ar ? 'غائب' : 'Absent'} <strong>{selected.absent}</strong>
+                </span>
+                <span>
+                  {ar ? 'بعذر' : 'Excused'} <strong>{selected.excused}</strong>
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       )}
       {histogram.length > 0 && (

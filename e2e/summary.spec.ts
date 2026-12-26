@@ -473,7 +473,15 @@ for (const ar of [false, true]) {
         expect(breakdown.equals(total)).toBe(false)
         await trend.getByRole('button', { name: ar ? 'الكل' : 'Total', exact: true }).click()
       }
+      const attendanceDate = page.getByLabel(ar ? 'تاريخ الحضور' : 'Attendance date', {
+        exact: true,
+      })
+      await expect(attendanceDate).toHaveValue('2020-01-02')
+      await attendanceDate.selectOption('2020-01-01')
+      await expect(picker).toHaveValue('2020-01-01')
+      await attendanceDate.selectOption('2020-01-02')
       await trend.getByRole('button', { name: /2020-01-01/ }).click()
+      await expect(attendanceDate).toHaveValue('2020-01-01')
       await expect(picker).toHaveValue('2020-01-01')
       await expect(page).toHaveURL(/recordingDay=2020-01-01/)
       const recordingTable = chart.getByRole('table')
