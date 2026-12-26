@@ -680,7 +680,10 @@ parity(
       await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [journeyStudents])
 
       const qr = `ABQ1.${randomBytes(16).toString('base64url')}`
-      await pool.query('UPDATE students SET qr_token = $2 WHERE id = $1', [studentId, qr])
+      await pool.query('UPDATE students SET qr_token = $2, qr_revision = 1 WHERE id = $1', [
+        studentId,
+        qr,
+      ])
       const rustOrigin = rust.origin
       const qrSessions = `${rustOrigin}/api/attendance/qr/sessions`
       const postQr = (url: string, body: object, principal: Record<string, string> = teacher) =>
@@ -1560,6 +1563,29 @@ parity(
           expect.objectContaining({ studentId: peerId, name: 'Synthetic learner (Other parent)' }),
         ],
       })
+      const printed = (cards: unknown[], headers = admin) =>
+        fetch(new URL('printed', cardExport), {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cards }),
+        })
+      const firstCard = { studentId, revision: '1' }
+      const secondCard = { studentId: peerId, revision: '1' }
+      expect((await printed([firstCard], teacher)).status).toBe(403)
+      expect((await printed([firstCard], student)).status).toBe(403)
+      expect((await printed([firstCard, firstCard])).status).toBe(400)
+      expect((await printed([firstCard, { ...secondCard, revision: '2' }])).status).toBe(409)
+      expect(await (await fetch(profileFlags, { headers: admin })).json()).toEqual({ flags: [] })
+      expect(await (await printed([firstCard])).json()).toEqual({ changed: 1 })
+      expect(await (await printed([firstCard, secondCard])).json()).toEqual({ changed: 1 })
+      expect(await (await printed([firstCard, secondCard])).json()).toEqual({ changed: 0 })
+      expect(await (await fetch(profileFlags, { headers: admin })).json()).toEqual({
+        flags: ['card-printed'],
+      })
+      await pool.query(
+        "DELETE FROM student_flags WHERE student_id IN ($1,$2) AND flag='card-printed'",
+        [studentId, peerId],
+      )
       await pool.query('DELETE FROM students WHERE id = $1', [peerId])
       expect(await exportCard(studentId)).toEqual({
         cards: [expect.objectContaining({ studentId, name: 'Synthetic learner', qr })],

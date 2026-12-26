@@ -877,7 +877,7 @@ export const scenarios = [
   connectionRequired(
     'private-qr-card-export',
     'administrator',
-    settings('qr-cards'),
+    `${settings('qr-cards')}&qrScope=all`,
     (page, verify) => verify(button(page, 'Download PDF')).toBeEnabled(),
     async (page, verify) => {
       await verify(nav(page)).toBeVisible()

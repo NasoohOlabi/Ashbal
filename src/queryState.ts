@@ -93,7 +93,7 @@ export function useQueryState() {
     adminStudentSearch: query.get('adminStudentSearch') ?? '',
     qrScope: z
       .enum(['all', 'group', 'course', 'selection'])
-      .catch('all')
+      .catch('selection')
       .parse(query.get('qrScope')),
     qrGroup: query.get('qrGroup') ?? '',
     qrCourse: z.uuid().safeParse(query.get('qrCourse')).data ?? '',
@@ -102,7 +102,11 @@ export function useQueryState() {
       .catch('active')
       .parse(query.get('qrCourseStudents')),
     qrIncludeInactive: query.get('qrIncludeInactive') === '1',
-    qrMissingCard: query.get('qrMissingCard') === '1',
+    qrCardFilter: z
+      .enum(['unprinted', 'printed', 'all'])
+      .catch('unprinted')
+      .parse(query.get('qrCardFilter')),
+    qrAttended: query.get('qrAttended') !== '0',
     group: query.get('group') ?? '',
     student: query.get('student') ?? '',
     studentScope: z.enum(['all', 'inactive']).safeParse(query.get('studentScope')).data ?? '',
@@ -399,6 +403,7 @@ export function settingsDestination(
     before: '',
     ...settingsDestinations[destination],
     ...(courseId === undefined ? {} : { course: courseId }),
+    ...(destination === 'qr-cards' && courseId ? { qrCourse: courseId } : {}),
   }
 }
 
@@ -448,6 +453,8 @@ export function queryHref(values: Record<string, string>) {
       'qrCourseStudents',
       'qrIncludeInactive',
       'qrMissingCard',
+      'qrCardFilter',
+      'qrAttended',
     ])
       query.delete(key)
   }

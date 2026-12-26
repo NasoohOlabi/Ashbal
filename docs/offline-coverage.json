@@ -559,6 +559,8 @@
       "qr-cards.spec.ts :: filters active course students and exports print-shop settings in en",
       "qr-cards.spec.ts :: filters active course students and exports print-shop settings in ar",
       "qr-cards.spec.ts :: exports only explicitly selected attendance cards",
+      "qr-cards.spec.ts :: prints a limited batch with replacement copies and confirms only that PDF in en",
+      "qr-cards.spec.ts :: prints a limited batch with replacement copies and confirms only that PDF in ar",
       "qr-cards.spec.ts :: retries and reopens the student profile QR card with the same code"
     ]
   },

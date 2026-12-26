@@ -126,7 +126,7 @@ async fn clear_flag(tx: &Transaction<'_>, body: &Value) -> Result<Value, Error> 
     Ok(json!({"flag": flag, "changed": changed}))
 }
 
-async fn lock_flag(tx: &Transaction<'_>, flag: &str) -> Result<(), Error> {
+pub(crate) async fn lock_flag(tx: &Transaction<'_>, flag: &str) -> Result<(), Error> {
     tx.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended('ashbal:student-flag:' || $1, 37))",
         &[&flag],

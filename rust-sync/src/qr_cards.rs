@@ -15,6 +15,59 @@ struct ExportRequest {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PrintedCard {
+    student_id: String,
+    revision: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrintedRequest {
+    cards: Vec<PrintedCard>,
+}
+
+async fn mark_printed(tx: &Transaction<'_>, input: Value) -> Result<Value, Error> {
+    let PrintedRequest { cards } = serde_json::from_value(input).map_err(|_| Error::Invalid)?;
+    let mut ids = Vec::new();
+    let mut revisions = Vec::new();
+    for card in cards {
+        let revision = card.revision.parse::<i64>().map_err(|_| Error::Invalid)?;
+        if !ledger::valid_uuid(&card.student_id) || revision < 1 {
+            return Err(Error::Invalid);
+        }
+        ids.push(card.student_id.to_ascii_lowercase());
+        revisions.push(revision);
+    }
+    if ids.is_empty() || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+        return Err(Error::Invalid);
+    }
+    // Serialize with flag edits. A rotated code or removed student invalidates the whole proof.
+    crate::student_flags::lock_flag(tx, "card-printed").await?;
+    let rows = tx
+        .query(
+            "SELECT s.id FROM students s
+         JOIN unnest($1::text[], $2::bigint[]) AS batch(id, revision)
+           ON s.id = batch.id::uuid AND s.qr_revision = batch.revision
+         WHERE s.active AND s.qr_token IS NOT NULL ORDER BY s.id FOR SHARE OF s",
+            &[&ids, &revisions],
+        )
+        .await?;
+    if rows.len() != ids.len() {
+        return Err(Error::Conflict);
+    }
+    let changed = tx
+        .execute(
+            "INSERT INTO student_flags (student_id, flag)
+         SELECT id::uuid, 'card-printed' FROM unnest($1::text[]) AS id
+         ON CONFLICT (flag, student_id) DO NOTHING",
+            &[&ids],
+        )
+        .await?;
+    Ok(json!({"changed": changed}))
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Language {
     En,
@@ -178,6 +231,7 @@ async fn lookup(tx: &Transaction<'_>, input: Value) -> Result<Value, Error> {
 pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, input: Value) -> Result<Value, Error> {
     match path {
         "/api/admin/qr-cards/status" => return status(tx, input).await,
+        "/api/admin/qr-cards/printed" => return mark_printed(tx, input).await,
         "/api/admin/qr-cards/lookup" => return lookup(tx, input).await,
         _ => {}
     }
