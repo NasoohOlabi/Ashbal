@@ -6,6 +6,10 @@ The second mosque needed a circular seal and blue palette while Al-Bouti retaine
 
 Local Chromium checks passed 118 cases on Al-Bouti with one viewport-specific skip and 36 cases on Sayyid Al Kawnain, including English and Arabic desktop, phone and Android landscape. Verified the selected build's offline assets and QR renderer. Docker checks covered PostgreSQL, Rust web, Telegram, shared and assistant tests and Clippy. Production revisions, native installation and real provider sessions require separate checks.
 
+## 2026-12-26 Asia/Damascus - Parallel worker checks
+
+To shorten CI for worker changes, run the WhatsApp tests alongside the native web job and move the conditional Telegram build and tests out of core. Verify requires both new jobs. Checked workflow syntax and retained the Node compatibility fixture, input filters and manual full run. Hosted worker runtimes still depend on runner availability.
+
 ## 2026-12-26 Asia/Damascus - Restore Railway discovery for attendance peers
 
 Production reports showed account-only discovery and unanswered WebRTC checks during attendance. Peer discovery now reads Railway's single `X-Real-IP` first and keeps single-hop `X-Forwarded-For` support when that header is absent. Malformed or repeated Railway headers keep discovery within the account. Authentication, grant checks, device proof and cloud uploads are unchanged.
