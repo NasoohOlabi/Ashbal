@@ -356,7 +356,7 @@ function CourseForm({
   const pointsLabel = ar ? 'إظهار النقاط' : 'Show points'
   return (
     <form
-      className="flex flex-wrap items-end gap-3"
+      className="course-form grid gap-5"
       onSubmit={(event) => {
         event.preventDefault()
         void submit({ id, name, requiresEnrollment, pointsEnabled }, revision)
@@ -375,7 +375,7 @@ function CourseForm({
           onChange={(event) => change({ name: event.target.value })}
         />
       </label>
-      <label className="w-full max-w-sm sm:w-72 lg:w-auto">
+      <label className="min-w-0">
         {ar ? 'طريقة التسجيل' : 'Enrollment mode'}
         <select
           name="enrollmentMode"
@@ -388,12 +388,16 @@ function CourseForm({
           </option>
         </select>
         <span className="muted block text-sm">
-          {ar
-            ? 'في الوضع التلقائي، يُسجّل الطالب عند حفظ أول سجل له في الدورة.'
-            : 'Automatically enroll a student when their first course record is saved.'}
+          {requiresEnrollment
+            ? ar
+              ? 'يجب أن يسجّل المسؤول الطالب في الدورة قبل إضافة أي سجل له.'
+              : 'An administrator must enroll the student before you can add course records.'
+            : ar
+              ? 'يُسجّل الطالب تلقائيًا عند حفظ أول سجل له في الدورة.'
+              : 'Saving the first course record automatically enrolls the student.'}
         </span>
       </label>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="col-span-full flex flex-wrap items-center justify-between gap-3 border-t border-[#e8e4d4] pt-4">
         <Switch.Root
           aria-label={pointsLabel}
           checked={pointsEnabled}
@@ -406,7 +410,7 @@ function CourseForm({
           </span>
           {pointsLabel}
         </Switch.Root>
-        <button className="primary" disabled={busy}>
+        <button className="primary max-sm:w-full" disabled={busy}>
           {ar ? 'حفظ الدورة' : 'Save course'}
         </button>
       </div>
@@ -1038,7 +1042,13 @@ export function Courses({
     ) : null
   const dawnHeader = course?.name === dawnCourseName ? courseHeader : null
   const panel = (
-    <section className="panel space-y-5">
+    <section
+      className={`panel space-y-5 ${
+        query.courseView === 'create' || query.courseView === 'edit'
+          ? 'mx-auto w-full max-w-xl'
+          : ''
+      }`}
+    >
       <div className="course-save-status" role="status">
         {saved && savedEntry?.state !== 'review' && (
           <span className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium text-white shadow-lg">
