@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
-import type { Enrollment, neonAdminBoardSchema } from '../shared/neon'
+import type { Enrollment } from '../shared/neon'
 import { NeonRequestError, request } from './neon'
 import { communityDiff } from './communityDiff'
 import { internationalPhone } from './phoneFormat'
@@ -48,11 +48,23 @@ type Props = {
   ar: boolean
   courseId: string
   userId: string
-  students: z.infer<typeof neonAdminBoardSchema>['students']
-  entries: Enrollment[]
+  students: Parameters<typeof communityDiff>[0]
+  entries: Pick<Enrollment, 'active' | 'studentId' | 'groupId'>[]
+  navigate?: (page: Props['page']) => void
+  invite?: (student: string, group: string, generation: number, name: string) => void
   catalog: Map<string, string>
 }
-export function Community({ page, ar, courseId, userId, students, entries, catalog }: Props) {
+export function Community({
+  page,
+  ar,
+  courseId,
+  userId,
+  students,
+  entries,
+  catalog,
+  navigate,
+  invite,
+}: Props) {
   const [data, setData] = useState<z.infer<typeof state>>()
   const [selected, select] = useState('')
   const [notice, setNotice] = useState('')
@@ -216,7 +228,8 @@ export function Community({ page, ar, courseId, userId, students, entries, catal
               aria-current={page === destination ? 'page' : undefined}
               onClick={() => {
                 setNotice('')
-                setQuery({ courseView: destination })
+                if (navigate) navigate(destination)
+                else setQuery({ courseView: destination })
               }}
             >
               {label}
@@ -557,16 +570,30 @@ export function Community({ page, ar, courseId, userId, students, entries, catal
                       className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
                     >
                       {s.name}
-                      {invites && current.code && data?.fresh && (
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={() => void copy(s.name)}
-                        >
-                          <Copy size={16} />
-                          {t('Copy invitation', 'نسخ الدعوة')}
-                        </button>
-                      )}
+                      {invites &&
+                        current.code &&
+                        data?.fresh &&
+                        (!invite || current.hidden === 0) && (
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() =>
+                              invite
+                                ? invite(
+                                    s.studentId,
+                                    current.id,
+                                    data.generation ?? 0,
+                                    current.name,
+                                  )
+                                : void copy(s.name)
+                            }
+                          >
+                            <Copy size={16} />
+                            {invite
+                              ? t('Review invitation', 'مراجعة الدعوة')
+                              : t('Copy invitation', 'نسخ الدعوة')}
+                          </button>
+                        )}
                     </div>
                   ))}
                 </section>

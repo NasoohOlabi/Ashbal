@@ -66,7 +66,13 @@ export function useQueryState() {
     page: z.enum(['home', 'app']).safeParse(query.get('page')).data ?? 'home',
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
     messagePeer: query.get('messagePeer') ?? '',
-    messageView: query.get('messageView') === 'new' ? 'new' : '',
+    messageView:
+      z.enum(['new', 'whatsapp']).safeParse(query.get('messageView') ?? undefined).data ?? '',
+    waPage: waPages.safeParse(query.get('waPage')).data ?? '',
+    waStudent: z.uuid().safeParse(query.get('waStudent')).data ?? '',
+    waCourse: z.uuid().safeParse(query.get('waCourse')).data ?? '',
+    waDate: z.iso.date().safeParse(query.get('waDate')).data ?? '',
+    waTask: query.get('waTask') ?? '',
     telegramConversation: query.get('telegramConversation') ?? '',
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
     settingsHub: isSettingsHub(query),
@@ -160,6 +166,17 @@ export function useQueryState() {
 }
 const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login', 'dawnPeriod'])
 const dawnPeriodSchema = z.union([z.literal('all'), z.string().regex(/^[1-9]\d{0,5}$/)])
+const waKeys = ['waPage', 'waTask', 'waStudent', 'waCourse', 'waDate']
+const waPages = z.enum([
+  'new',
+  'contact',
+  'absences',
+  'history',
+  'tasks',
+  'announcement',
+  'community',
+  'conversations',
+])
 const messageKeys = new Set(['page', 'view', 'login', 'messagePeer', 'messageView', 'q'])
 
 export const messagesInbox = { view: 'messages', messagePeer: '', messageView: '', q: '' }
@@ -170,6 +187,26 @@ function sanitizeMessageNavigation(query: URLSearchParams) {
     !telegramConversationIdSchema.safeParse(query.get('telegramConversation')).success
   )
     query.delete('telegramConversation')
+  if (
+    query.get('view') === 'messages' &&
+    query.get('messageView') === 'whatsapp' &&
+    !query.has('messagePeer')
+  ) {
+    for (const key of [...query.keys()])
+      if (!['page', 'view', 'login', 'messageView', ...waKeys].includes(key)) query.delete(key)
+    for (const key of ['waStudent', 'waCourse'])
+      if (!z.uuid().safeParse(query.get(key)).success) query.delete(key)
+    if (!waPages.safeParse(query.get('waPage')).success) query.delete('waPage')
+    if (!z.iso.date().safeParse(query.get('waDate')).success) query.delete('waDate')
+    if (
+      !z
+        .union([z.iso.date(), z.enum(['general', 'invite', 'announcement'])])
+        .safeParse(query.get('waTask')).success
+    )
+      query.delete('waTask')
+    return
+  }
+  for (const key of waKeys) query.delete(key)
   if (query.get('view') === 'messages') {
     for (const key of [...query.keys()]) if (!messageKeys.has(key)) query.delete(key)
     const peer = z.uuid().safeParse(query.get('messagePeer')).data
@@ -339,6 +376,7 @@ function workspaceParent(query: URLSearchParams): URLSearchParams | undefined {
     case 'points':
       return query.get('pointsAction') === 'add' ? parent({ pointsAction: '' }) : notebook()
     case 'messages':
+      if (query.has('waPage')) return parent({ waPage: '', waStudent: '', waTask: '' })
       return query.has('messagePeer') || query.has('messageView')
         ? parent(messagesInbox)
         : notebook()

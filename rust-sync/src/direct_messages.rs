@@ -17,6 +17,8 @@ use tokio_postgres::{IsolationLevel, Row, Transaction};
 
 use crate::{ledger, session_identity};
 
+mod managed;
+mod outreach;
 #[cfg(test)]
 mod tests;
 
@@ -37,18 +39,21 @@ struct AppState {
 }
 
 pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
+    let app = AppState {
+        pool,
+        origin,
+        secret,
+    };
     Router::new()
+        .merge(managed::routes(app.clone()))
+        .route("/api/messages/whatsapp", post(outreach::handle))
         .route("/api/messages/direct/rooms", get(rooms))
         .route("/api/messages/direct/contacts", get(contacts))
         .route("/api/messages/direct/room", get(room))
         .route("/api/messages/direct/history", get(history))
         .route("/api/messages/direct/send", post(send))
         .layer(middleware::from_fn(private_response))
-        .with_state(AppState {
-            pool,
-            origin,
-            secret,
-        })
+        .with_state(app)
 }
 
 async fn private_response(request: Request, next: Next) -> Response {

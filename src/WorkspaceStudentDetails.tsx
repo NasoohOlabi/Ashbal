@@ -247,6 +247,28 @@ export function StudentDetails({
               </bdi>
             )}
             {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
+            {canWrite && !offline && (
+              <button
+                className="secondary"
+                onClick={() =>
+                  openChildView({
+                    view: 'messages',
+                    messageView: 'whatsapp',
+                    messagePeer: '',
+                    waPage: 'contact',
+                    waStudent: student.studentId,
+                    waCourse:
+                      courseId ||
+                      memberships.find(
+                        (m) => m.active && courses.some((c) => c.id === m.courseId && c.open),
+                      )?.courseId ||
+                      '',
+                  })
+                }
+              >
+                {ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp'}
+              </button>
+            )}
           </div>
           {fatherName && (
             <dl className="mb-1 flex flex-wrap gap-x-1.5 text-sm">

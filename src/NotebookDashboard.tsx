@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
 import { useLanguage } from './useLanguage'
-import { setQuery } from './queryState'
+import { openChildView, useQueryState, setQuery } from './queryState'
 import { studentDisplayName } from './studentSearch'
 import {
   TeacherHomeActions,
@@ -39,6 +39,7 @@ export function NotebookDashboard({
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
+  const { course } = useQueryState()
   const addStudentLabel = t('Add student')
   const [showAll, setShowAll] = useState(false)
   const students = projected.students.filter((student) => student.active)
@@ -154,6 +155,22 @@ export function NotebookDashboard({
               ? 'أكثر الغيابات في آخر ست جلسات حتى التاريخ المحدد.'
               : 'Most absences in the last six sessions through this date.'}
           </p>
+          {canRecord && dates.length > 0 && (
+            <button
+              className="secondary"
+              onClick={() =>
+                openChildView({
+                  view: 'messages',
+                  messageView: 'whatsapp',
+                  waPage: 'absences',
+                  waDate: date,
+                  waCourse: course,
+                })
+              }
+            >
+              {ar ? 'مراجعة الغياب عبر واتساب' : 'Review absences in WhatsApp'}
+            </button>
+          )}
           {teacherActions && <TeacherHomeStudentSearch students={students} />}
         </div>
         {!dates.length ? (
