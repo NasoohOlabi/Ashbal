@@ -6,7 +6,7 @@ const site = process.env.ASHBAL_SITE
 if (!site) process.exit(0)
 if (site !== 'sayyid-alkawnain') throw new Error('Unknown ASHBAL_SITE')
 
-for (const file of [
+const webFiles = [
   'index.html',
   'src/brand/names.ts',
   'src/App.tsx',
@@ -15,7 +15,10 @@ for (const file of [
   'public/station.webmanifest',
   'rust-sync/src/mcp_http.rs',
   'rust-sync/src/mcp_consent.html',
-]) {
+]
+const telegram = process.argv[2] === 'telegram'
+const telegramFiles = ['rust-telegram/src/auth.rs', 'rust-telegram/src/link.html']
+for (const file of telegram ? telegramFiles : webFiles) {
   const original = readFileSync(file, 'utf8')
   const branded = original
     .replaceAll('جامع البوطي', 'مسجد سيد الكونين')
@@ -26,6 +29,8 @@ for (const file of [
     throw new Error(`Review site branding in ${file}`)
   writeFileSync(file, branded)
 }
+
+if (telegram) process.exit(0)
 
 for (const [size, files] of Object.entries({
   16: ['favicon-16x16'],
