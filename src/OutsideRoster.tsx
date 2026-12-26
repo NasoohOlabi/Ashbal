@@ -1,4 +1,4 @@
-import { UserRoundPlus } from 'lucide-react'
+import { Check, Copy, UserRoundPlus } from 'lucide-react'
 import { useState } from 'react'
 import {
   offlineProfileOperationSchema,
@@ -7,6 +7,7 @@ import {
 import { rankStudents, studentDisplayName } from '../shared/studentSearch'
 import type { Contact } from './communityDiff'
 import { request } from './neon'
+import { PhoneNumber } from './PhoneNumber'
 import { internationalPhone } from './phoneFormat'
 
 type Props = {
@@ -15,6 +16,43 @@ type Props = {
   refresh?: () => void
   userId: string
   t: (en: string, ar: string) => string
+}
+
+function CopyPhone({ number, t }: { number: string; t: Props['t'] }) {
+  const [result, setResult] = useState('')
+  const copied = t('Copied', 'تم النسخ')
+  const label = t('Copy number', 'نسخ الرقم')
+  return (
+    <>
+      <button
+        type="button"
+        className="secondary"
+        title={result || label}
+        aria-label={label + ' ' + number}
+        onBlur={() => setResult('')}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(number)
+            setResult(copied)
+          } catch {
+            setResult(t('Select the number to copy it manually.', 'حدّد الرقم لنسخه يدويًا.'))
+          }
+        }}
+      >
+        {result === copied ? (
+          <Check size={18} aria-hidden="true" />
+        ) : (
+          <Copy size={18} aria-hidden="true" />
+        )}
+      </button>
+      <span
+        role="status"
+        className={result === copied || !result ? 'sr-only' : 'order-last w-full'}
+      >
+        {result}
+      </span>
+    </>
+  )
 }
 
 export function OutsideRoster({ extra, candidates, refresh, userId, t }: Props) {
@@ -32,10 +70,13 @@ export function OutsideRoster({ extra, candidates, refresh, userId, t }: Props) 
       {extra.map(({ number, names }) => (
         <div key={number} className="border-b py-2">
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <span>
-              <bdi dir="ltr">{number}</bdi> ·{' '}
-              {names.join('، ') || t('Unknown number', 'رقم غير مسجل')}
-            </span>
+            <div className="min-w-0 flex-1 basis-40">
+              <PhoneNumber value={number} part="dial" />
+              <div className="text-sm">
+                {names.join('، ') || t('Unknown number', 'رقم غير مسجل')}
+              </div>
+            </div>
+            <CopyPhone number={number} t={t} />
             {!names.length && refresh && candidates.length > 0 && internationalPhone(number) && (
               <button
                 type="button"
