@@ -1,9 +1,10 @@
-﻿import { expect, test } from '@playwright/test'
+import { offlineCheckpoint, expectQueued } from './offlineCheckpoint'
+import { expect, test } from '@playwright/test'
 import { makeEvent } from '../shared/ledger'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 for (const language of ['en', 'ar']) {
-  test(`absence reminder in ${language} @landscape`, async ({ page }) => {
+  test(`absence reminder in ${language} @landscape`, { tag: '@offline' }, async ({ page }) => {
     await page.addInitScript(
       (locale) => localStorage.setItem('halaqa-language-preference', locale),
       language,
@@ -24,6 +25,7 @@ for (const language of ['en', 'ar']) {
       )
     }
     await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
+    const offline = await offlineCheckpoint(page)
     const row = page.locator('tbody tr').filter({ hasText: 'Sample Two' })
     const hint = row.getByText(language === 'ar' ? /هل غبت/ : /Were you away/)
     await expect(hint).toBeVisible()
@@ -31,5 +33,6 @@ for (const language of ['en', 'ar']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await row.locator('button[aria-pressed]').first().click()
     await expect(hint).toHaveCount(0)
+    if (offline) await expectQueued(page, 1)
   })
 }
