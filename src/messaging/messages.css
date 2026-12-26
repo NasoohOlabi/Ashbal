@@ -88,7 +88,7 @@
   .workspace:has(.direct-chat) .workspace-brand {
     padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
       max(16px, env(safe-area-inset-left));
-    background: var(--dark-navigation, #393d28);
+    background: var(--dark-navigation, var(--site-nav));
   }
 
   .workspace:has(.direct-chat) .workspace-rail nav {

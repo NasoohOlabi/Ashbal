@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "imports": {
+    "#site-profile": "./sites/al-bouti/site.json"
+  },
   "packageManager": "bun@1.4.5",
   "engines": {
     "node": "^24.2.0"

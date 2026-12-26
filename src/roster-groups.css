@@ -92,7 +92,7 @@
 }
 @media (hover: hover) {
   .roster-groups tbody tr:hover {
-    background: var(--table-row-hover, #faf8ef);
+    background: var(--table-row-hover, var(--site-page));
   }
 }
 @media (max-width: 700px) {

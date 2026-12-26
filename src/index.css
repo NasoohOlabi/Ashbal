@@ -1,13 +1,14 @@
 @import 'tailwindcss';
 @import './brand/index.css';
+@import './brand/palettes.css';
 @theme {
   --font-sans: 'Ashbal Plex Arabic', 'Ashbal Plex', sans-serif;
 }
 @layer base {
   body {
     @apply m-0 antialiased;
-    background: #faf8ef;
-    color: #343a28;
+    background: var(--site-page);
+    color: var(--site-ink);
     overflow-wrap: anywhere;
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
@@ -34,7 +35,7 @@
   }
   input[type='checkbox']:not([role='switch']) {
     @apply size-5 shrink-0;
-    accent-color: #625d30;
+    accent-color: var(--site-primary);
   }
   input[type='checkbox']:enabled,
   label:has(> input[type='checkbox']:enabled) {
@@ -55,7 +56,7 @@
     cursor: pointer;
   }
   :focus-visible {
-    outline: 3px solid #625d30;
+    outline: 3px solid var(--site-primary);
     outline-offset: 3px;
   }
   label {
@@ -87,7 +88,7 @@ div[role='region'][tabindex]:focus-visible {
     z-index: 50;
     padding: 0.75rem;
     background: white;
-    color: #393d28;
+    color: var(--site-nav);
   }
   .skip-link:focus {
     transform: none;
@@ -108,10 +109,10 @@ div[role='region'][tabindex]:focus-visible {
     @apply inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2;
     border: 0;
     background: transparent;
-    color: #4c5135;
+    color: var(--site-icon);
   }
   .icon-button:hover:not(:disabled) {
-    background: #efeedf;
+    background: var(--site-subtle);
   }
   [dir='rtl'] .icon-directional {
     transform: scaleX(-1);
@@ -130,28 +131,28 @@ div[role='region'][tabindex]:focus-visible {
 @layer components {
   .primary {
     @apply rounded-lg px-4 py-2.5 font-semibold text-white;
-    background: #625d30;
+    background: var(--site-primary);
   }
   .primary:hover {
-    background: #484728;
+    background: var(--site-hover);
   }
   .secondary {
     @apply rounded-lg border bg-white px-4 py-2.5 font-medium;
-    border-color: #d5d0b8;
-    color: #43472d;
+    border-color: var(--site-line);
+    color: var(--site-secondary);
   }
   .secondary:hover {
-    background: #f1efdf;
+    background: var(--site-strip);
   }
   .panel {
     @apply min-w-0 rounded-xl border bg-white p-5 sm:p-7;
-    border-color: #e6e2d2;
+    border-color: var(--site-border);
   }
   .title {
     @apply text-2xl font-semibold tracking-tight;
   }
   .muted {
     @apply text-sm leading-relaxed;
-    color: #696d59;
+    color: var(--site-muted);
   }
 }

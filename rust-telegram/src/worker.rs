@@ -890,7 +890,8 @@ impl Worker {
         {
             return self.unlinked(chat, lang, false).await;
         }
-        let reference = ashbal_agent::student_reference(text);
+        let reference =
+            ashbal_agent::student_reference(text, &self.auth.origin.origin().ascii_serialization());
         let text = reference.as_deref().unwrap_or(text);
         if message.forward_origin().is_some()
             || text.is_empty()
@@ -1344,8 +1345,9 @@ async fn callback(
     if let Ok(Query(query)) = query
         && let Ok(code) = state.auth.callback(&query.state, &query.code).await
     {
+        let link_page = ashbal_common::site_html(LINK_PAGE);
         let hash = |start, end| {
-            let (_, contents) = LINK_PAGE
+            let (_, contents) = link_page
                 .split_once(start)
                 .expect("link page template start");
             let (contents, _) = contents.split_once(end).expect("link page template end");
@@ -1363,7 +1365,7 @@ async fn callback(
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
                 (header::CONTENT_SECURITY_POLICY, &policy),
             ],
-            LINK_PAGE
+            link_page
                 .replace("ASHBAL_CONFIRMATION_CODE", &code)
                 .replace("TELEGRAM_LINK_USERNAME", &state.bot_username),
         )

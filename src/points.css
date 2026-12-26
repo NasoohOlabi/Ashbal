@@ -82,7 +82,7 @@
   cursor: pointer;
 }
 .points-entry-mode [data-checked] {
-  background: var(--dark-accent, #625d30);
+  background: var(--dark-accent, var(--site-primary));
   color: var(--dark-page, white);
 }
 .points-entry-mode [data-disabled] {
@@ -103,7 +103,7 @@
   min-width: 0;
 }
 .points-pages label {
-  color: var(--dark-muted, #4c5135);
+  color: var(--dark-muted, var(--site-icon));
   font-weight: 600;
   line-height: 1.25;
 }
@@ -318,7 +318,7 @@
 }
 @media (hover: hover) {
   .points-records tbody tr:hover {
-    background: var(--table-row-hover, #faf8ef);
+    background: var(--table-row-hover, var(--site-page));
   }
 }
 .points-records .points-record-value {
@@ -375,14 +375,14 @@
     font-weight: 700;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
-    background: var(--table-pill-bg, #efeedf);
-    color: var(--table-pill-text, #4c5135);
+    background: var(--table-pill-bg, var(--site-subtle));
+    color: var(--table-pill-text, var(--site-icon));
     font-size: 0.875rem;
   }
   .points-record-date,
   .points-record-meta {
     font-size: 0.8125rem;
-    color: var(--table-muted, #696d59);
+    color: var(--table-muted, var(--site-muted));
   }
   .points-record-date {
     order: 3;
@@ -396,6 +396,6 @@
     order: 5;
     flex: 1 0 100%;
     font-size: 0.875rem;
-    color: var(--table-muted, #696d59);
+    color: var(--table-muted, var(--site-muted));
   }
 }

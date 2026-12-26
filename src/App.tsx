@@ -7,6 +7,7 @@ import { NeonAuth } from './NeonAuth'
 import { DownloadRecovery, PageLoading, WorkspaceLoading } from './WorkspaceLoading'
 import { WorkspaceToastProvider } from './WorkspaceToasts'
 import { courseNameAr, courseNameEn } from './brand/names'
+import { siteDescription } from '../shared/site'
 import { InvitationSignIn } from './InvitationSignIn'
 import { WorkspacePeers } from './peers/PeerAccess'
 import {
@@ -108,12 +109,7 @@ function AppContent({
     document.title = ar ? courseNameAr : courseNameEn
     document
       .querySelector('meta[name="description"]')
-      ?.setAttribute(
-        'content',
-        ar
-          ? 'تعرّف على دورة الناشئة في جامع البوطي لتلاوة القرآن ومحاورها. يمكن للطلاب والمعلمين تسجيل الدخول إلى التطبيق.'
-          : 'Learn about the Al-Bouti Mosque Youth Course and its outline. Students and teachers can sign in to the app.',
-      )
+      ?.setAttribute('content', siteDescription(document.title, ar))
   }, [language])
   if (query.page === 'home')
     return (

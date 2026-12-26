@@ -51,6 +51,7 @@ export default defineConfig({
         '**/neon.spec.ts',
         '**/startup-recovery.spec.ts',
         '**/home.spec.ts',
+        '**/site.spec.ts',
         '**/course-export.spec.ts',
         '**/community.spec.ts',
         '**/whatsapp.spec.ts',

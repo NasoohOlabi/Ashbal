@@ -9,7 +9,7 @@
   --dark-control-border: #918d79;
   --dark-text: #f5f2e8;
   --dark-muted: #c3bfaf;
-  --dark-primary: #625d30;
+  --dark-primary: var(--site-primary);
   --dark-accent: #e0c879;
   --dark-present: #9ed3ae;
   --dark-absent: #ef7777;
@@ -84,7 +84,7 @@
   background: var(--dark-primary);
 }
 :root[data-theme='dark'] .primary:hover {
-  background: #484728;
+  background: var(--site-hover);
 }
 :root[data-theme='dark'] input[type='checkbox'] {
   accent-color: var(--dark-primary);
@@ -224,7 +224,7 @@
   padding-inline-start: 2rem;
 }
 .home-footer .theme-select select {
-  background: #393d28;
+  background: var(--site-nav);
   border-color: #d3c9a0;
   color: white;
 }
@@ -256,14 +256,14 @@
 
 /* The inbox, workspace chat and standalone settings share the workspace palette. */
 :where(.messages-main, .site-assistant-dialog, .assistant-settings) {
-  --assistant-surface: var(--dark-page, #faf8ef);
+  --assistant-surface: var(--dark-page, var(--site-page));
   --assistant-raised: var(--dark-card, #fff);
   --assistant-soft: var(--dark-raised, #f3f0e2);
   --assistant-border: var(--dark-border, #dedbc7);
   --assistant-input-border: var(--dark-control-border, #918d79);
   --assistant-question: var(--dark-active, #e8ebd9);
-  --assistant-text: var(--dark-text, #343a28);
+  --assistant-text: var(--dark-text, var(--site-ink));
   --assistant-muted: var(--dark-muted, #595e47);
-  --assistant-accent: var(--dark-accent, #625d30);
+  --assistant-accent: var(--dark-accent, var(--site-primary));
   --assistant-error: var(--dark-absent, #a3373f);
 }

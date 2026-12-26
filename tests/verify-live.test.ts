@@ -8,6 +8,17 @@ import {
 } from '../scripts/verify-live.ts'
 
 describe('verify-live helpers', () => {
+  it('pins the origin, project and workers together for named sites', () => {
+    expect(parseArgs(['--site', 'sayyid-alkawnain'])).toMatchObject({
+      project: '14d94e41-bf94-4b23-8f5f-4b2e99b7a429',
+      origin: 'https://sayyid-alkawnain.up.railway.app',
+      services: ['sayyid-alkawnain', 'kawnain-telegram'],
+    })
+    expect(() => parseArgs(['--project', 'other', '--site', 'al-bouti'])).toThrow(
+      'target overrides',
+    )
+    expect(() => parseArgs(['--site'])).toThrow('one --site')
+  })
   it('uses the named services for an independent Railway project', () => {
     expect(
       parseArgs(['--service', 'web', '--project', 'other', '--service', 'bot']).services,

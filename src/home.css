@@ -26,7 +26,7 @@
 }
 .home-header,
 .home-footer {
-  background: #393d28;
+  background: var(--site-nav);
   color: #f5f0df;
 }
 :root[data-theme='dark'] :is(.home-header, .home-footer) {

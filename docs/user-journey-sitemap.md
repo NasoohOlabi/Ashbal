@@ -1,6 +1,6 @@
 # Ashbal user journey sitemap
 
-Verify [public sign-in](journeys/public-and-access.md) separately for each deployed mosque.
+Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
 
 Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control.
 

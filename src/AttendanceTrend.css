@@ -1,5 +1,5 @@
 .summary-trend {
-  --trend-control: #625d30;
+  --trend-control: var(--site-primary);
   --trend-border: #dedac9;
   --trend-surface: var(--attendance-trend-surface, #fff);
   --trend-streak: #166534;
@@ -62,7 +62,7 @@
 }
 
 .summary-trend-label {
-  color: var(--attendance-trend-muted, var(--dark-muted, #696d59));
+  color: var(--attendance-trend-muted, var(--dark-muted, var(--site-muted)));
 }
 
 .summary-trend-count > span:last-child {

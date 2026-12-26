@@ -43,7 +43,7 @@ jobs:
           image=true
           tests=true
           if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
-            rust-telegram rust-common rust-agent telegram/Dockerfile telegram/Dockerfile.dockerignore \
+            rust-telegram rust-common rust-agent sites telegram/Dockerfile telegram/Dockerfile.dockerignore \
             .dockerignore .github/workflows/ci.yml; then
             image=false
             if git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
@@ -101,6 +101,15 @@ jobs:
         env:
           TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
         run: bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off
+
+      - name: Check alternate masjid branding and installation assets
+        run: |
+          for site in sites/*/site.json; do
+            export ASHBAL_SITE=$(basename "$(dirname "$site")")
+            if [ "$ASHBAL_SITE" = al-bouti ]; then continue; fi
+            bun run verify:ui e2e/site.spec.ts
+            bun run check:artifact
+          done
 
   native-checks:
     name: Native web and ledger checks

@@ -1024,7 +1024,7 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
 
 /// Accept only the application's own student page. Never fetch the URL or
 /// forward unrelated query parameters (including search terms) to inference.
-pub fn student_reference(question: &str) -> Option<String> {
+pub fn student_reference(question: &str, origin: &str) -> Option<String> {
     if question.encode_utf16().count() > MAX_QUESTION {
         return None;
     }
@@ -1034,7 +1034,7 @@ pub fn student_reference(question: &str) -> Option<String> {
         if word.starts_with("https://") {
             let url = url::Url::parse(word).ok()?;
             if found
-                || url.origin().ascii_serialization() != "https://youth.masjid-albouti.net"
+                || url.origin().ascii_serialization() != origin
                 || url.path() != "/"
                 || !url.username().is_empty()
                 || url.password().is_some()

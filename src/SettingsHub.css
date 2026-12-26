@@ -1,9 +1,9 @@
 .settings-hub {
-  --settings-line: var(--dark-border, #e6e2d2);
-  --settings-ink: var(--dark-text, #393d28);
-  --settings-muted: var(--dark-muted, #696d59);
-  --settings-tint: var(--dark-raised, #f3f0e2);
-  --settings-accent: var(--dark-accent, #625d30);
+  --settings-line: var(--dark-border, var(--site-border));
+  --settings-ink: var(--dark-text, var(--site-nav));
+  --settings-muted: var(--dark-muted, var(--site-muted));
+  --settings-tint: var(--dark-raised, var(--site-tint, #f3f0e2));
+  --settings-accent: var(--dark-accent, var(--site-primary));
   max-inline-size: 80rem;
   container: settings-hub / inline-size;
   color: var(--settings-ink);
@@ -79,13 +79,13 @@
   gap: 0.875rem;
   overflow: hidden;
   padding: clamp(1rem, 2.5cqi, 1.75rem);
-  border-color: var(--dark-border, #545537);
-  background: linear-gradient(125deg, #363b26, #505233);
+  border-color: var(--dark-border, var(--site-feature-line, #545537));
+  background: var(--site-feature, linear-gradient(125deg, #363b26, #505233));
   color: #fffdf4;
 }
 
 :root[data-theme='dark'] .settings-hub .settings-hub-course {
-  background: linear-gradient(125deg, #35351e, #44412a);
+  background: var(--site-feature, linear-gradient(125deg, #35351e, #44412a));
 }
 
 .settings-hub-course::before {
@@ -128,7 +128,7 @@
   padding-inline: 0.75rem 2.5rem;
   border-color: #e8d49a75;
   border-radius: 0.625rem;
-  background: #303522;
+  background: var(--site-feature-select, #303522);
   color: #fffdf4;
   font-size: 1rem;
   font-weight: 600;

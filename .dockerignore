@@ -15,10 +15,14 @@
 !scripts/
 !scripts/precompress-assets.mjs
 !scripts/build-qr-card-pdf.mjs
-!scripts/prepare-site.mjs
+!scripts/site.ts
 !sites/
-!sites/sayyid-alkawnain/
-!sites/sayyid-alkawnain/*.png
+!sites/*/
+!sites/*/*.png
+!sites/*/site.json
+!sites/*/favicon.ico
+!sites/*/favicon.svg
+sites/*/railway.json
 !Dockerfile
 !rust-sync/
 !rust-sync/Cargo.toml
@@ -27,6 +31,7 @@
 !rust-sync/src/**
 !rust-common/
 !rust-common/Cargo.toml
+!rust-common/build.rs
 !rust-common/src/
 !rust-common/src/lib.rs
 !rust-agent/

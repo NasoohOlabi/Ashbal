@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { site } from './site'
 
 export const phoneSchema = z
   .string()
@@ -86,6 +87,6 @@ export function invitationMessage(code: string, ar: boolean, origin: string, cou
   const course = courseId ? `&course=${encodeURIComponent(courseId)}` : ''
   const url = `${origin}/?page=app#invite=${code}${course}`
   return ar
-    ? `استخدم هذا الرابط للدخول إلى حسابك في دورة الناشئة في جامع البوطي.\n${url}`
-    : `Use this link to sign in to your Al-Bouti Mosque Youth Course account.\n${url}`
+    ? `استخدم هذا الرابط للدخول إلى حسابك في ${site.nameAr}.\n${url}`
+    : `Use this link to sign in to your ${site.nameEn} account.\n${url}`
 }

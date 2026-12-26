@@ -1,9 +1,11 @@
+import { loadSite } from '../scripts/site'
 import { readFileSync } from 'node:fs'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 
 const template = readFileSync(new URL('../rust-sync/src/mcp_consent.html', import.meta.url), 'utf8')
 
 export function consentPage(path: string) {
+  const { profile } = loadSite()
   return {
     contentType: 'text/html; charset=utf-8',
     headers: {
@@ -11,6 +13,9 @@ export function consentPage(path: string) {
         "default-src 'none'; script-src 'nonce-synthetic'; style-src 'nonce-synthetic'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     },
     body: template
+      .replaceAll('__SITE_NAME_AR__', profile.nameAr)
+      .replaceAll('__SITE_NAME_EN__', profile.nameEn)
+      .replaceAll('__SITE_PALETTE__', profile.palette)
       .replaceAll('__ASHBAL_CSP_NONCE__', 'synthetic')
       .replaceAll('__ASHBAL_IS_CONSENT__', String(path === '/mcp/consent')),
   }

@@ -1,8 +1,8 @@
 .workspace {
   display: flex;
   min-height: 100svh;
-  background: #faf8ef;
-  color: #343a28;
+  background: var(--site-page);
+  color: var(--site-ink);
 }
 .workspace-rail {
   flex: 0 0 218px;
@@ -14,7 +14,7 @@
   display: flex;
   flex-direction: column;
   padding: 30px 18px;
-  background: #393d28;
+  background: var(--site-nav);
   color: white;
 }
 .workspace-brand {
@@ -82,7 +82,7 @@
   text-decoration: none;
 }
 .workspace-rail nav :is(button, a).active {
-  background: #555a39;
+  background: var(--site-active);
   color: white;
   box-shadow: inset 4px 0 #d5b85f;
   font-weight: 700;
@@ -127,7 +127,7 @@
 }
 .workspace-welcome h1 {
   margin: 0;
-  color: #393d28;
+  color: var(--site-nav);
   font-size: clamp(25px, 2.4vw, 34px);
   line-height: 1.3;
 }
@@ -149,7 +149,7 @@
   display: none;
 }
 .workspace-count strong {
-  color: #393d28;
+  color: var(--site-nav);
   font-size: 24px;
 }
 .roster-sections {
@@ -200,13 +200,13 @@
 .workspace-loading {
   display: flex;
   min-height: 100svh;
-  background: #faf8ef;
+  background: var(--site-page);
   color: #626553;
 }
 .workspace-loading aside {
   flex: 0 0 218px;
   padding: 30px 18px;
-  background: #393d28;
+  background: var(--site-nav);
 }
 .workspace-loading aside div,
 .loading-line,
@@ -277,7 +277,7 @@
   }
   .loading-mobile-brand {
     display: block;
-    color: #393d28;
+    color: var(--site-nav);
     padding-top: 20px;
   }
   .loading-mobile-nav {
@@ -286,7 +286,7 @@
     bottom: 0;
     inset-inline: 0;
     height: 64px;
-    background: #393d28;
+    background: var(--site-nav);
   }
 }
 .workspace-auth-header {
@@ -402,7 +402,7 @@
   min-width: 0;
 }
 .workspace-context h2 {
-  color: #43472d;
+  color: var(--site-secondary);
   font-size: 16px;
   font-weight: 700;
 }
@@ -420,7 +420,7 @@
 }
 .workspace-metrics strong {
   font-size: 22px;
-  color: #393d28;
+  color: var(--site-nav);
 }
 .workspace-metrics span {
   color: #737663;
@@ -443,7 +443,7 @@
     inset-inline: 0;
     bottom: 0;
     z-index: 30;
-    background: #393d28;
+    background: var(--site-nav);
     border-top: 1px solid #737755;
     padding: 5px max(8px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom))
       max(8px, env(safe-area-inset-left));
@@ -504,10 +504,10 @@
   gap: 12px;
   padding: 16px;
   border-radius: 16px;
-  background: #efeedf;
+  background: var(--site-subtle);
 }
 .dashboard-actions h2 {
-  color: #393d28;
+  color: var(--site-nav);
   font-size: 1.2rem;
   font-weight: 700;
 }
@@ -527,7 +527,7 @@
   min-height: 48px;
   padding: 12px 0;
   cursor: pointer;
-  color: #393d28;
+  color: var(--site-nav);
   font-weight: 700;
 }
 .settings-action {
@@ -601,7 +601,7 @@
   margin: 0.15rem;
   padding: 0.15rem 0.5rem;
   border-radius: 999px;
-  background: #efeedf;
+  background: var(--site-subtle);
   overflow-wrap: anywhere;
 }
 @media (max-width: 64rem) {
@@ -701,7 +701,7 @@
   height: 44px;
   border: 1px solid #a9a176;
   border-radius: 50%;
-  background: #555a39;
+  background: var(--site-active);
   color: white;
   overflow: hidden;
 }
@@ -724,7 +724,7 @@
   padding: 7px;
   border: 1px solid #484d35;
   border-radius: 14px;
-  background: #2e3121;
+  background: var(--site-popover);
   color: #f4f1e6;
   color-scheme: dark;
   box-shadow:
@@ -734,7 +734,7 @@
   line-height: 1.35;
 }
 :root[data-theme='dark'] .profile-panel {
-  background: #27251d;
+  background: var(--site-popover-dark);
   border-color: #464336;
 }
 .profile-panel button,
@@ -934,7 +934,7 @@
   border-radius: 50%;
   overflow: hidden;
   background: #ece9d2;
-  color: #555a39;
+  color: var(--site-active);
   flex: none;
 }
 .profile-photo img {
@@ -1032,21 +1032,21 @@
   width: 100%;
   height: 6px;
   border-radius: 1rem;
-  background: var(--dark-control-border, #d5d0b8);
+  background: var(--dark-control-border, var(--site-line));
 }
 .profile-photo-zoom-indicator {
   height: 100%;
   border-radius: inherit;
-  background: var(--dark-accent, #625d30);
+  background: var(--dark-accent, var(--site-primary));
 }
 .profile-photo-zoom-thumb {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--dark-accent, #625d30);
+  background: var(--dark-accent, var(--site-primary));
 }
 .profile-photo-zoom-thumb:has(:focus-visible) {
-  outline: 3px solid var(--dark-accent, #625d30);
+  outline: 3px solid var(--dark-accent, var(--site-primary));
   outline-offset: 3px;
 }
 .profile-photo-editor-actions {
@@ -1284,10 +1284,10 @@
   font-weight: 650;
 }
 .student-calendar {
-  --calendar-surface: var(--dark-raised, #faf8ef);
-  --calendar-selection: var(--dark-active, #efeedf);
-  --calendar-accent: var(--dark-accent, #625d30);
-  --calendar-muted: var(--dark-muted, #696d59);
+  --calendar-surface: var(--dark-raised, var(--site-page));
+  --calendar-selection: var(--dark-active, var(--site-subtle));
+  --calendar-accent: var(--dark-accent, var(--site-primary));
+  --calendar-muted: var(--dark-muted, var(--site-muted));
 }
 .student-calendar-month {
   display: grid;
@@ -1600,7 +1600,7 @@ button.student-calendar-day {
   padding: 2px 8px;
   border-radius: 999px;
   background: #ece9d2;
-  color: #393d28;
+  color: var(--site-nav);
   font-size: 16px;
 }
 .workspace-course-switcher summary::after {
@@ -1617,7 +1617,7 @@ button.student-calendar-day {
   padding: 0.35rem;
   border-radius: 0.5rem;
   background: white;
-  color: #343a28;
+  color: var(--site-ink);
   box-shadow: 0 8px 24px #393d2833;
 }
 .workspace-course-menu button {
@@ -1723,7 +1723,7 @@ button.student-calendar-day {
 }
 .workspace-page-title h1 {
   margin: 0;
-  color: var(--dark-text, #393d28);
+  color: var(--dark-text, var(--site-nav));
   font-size: clamp(25px, 2.4vw, 34px);
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -1874,7 +1874,7 @@ button.student-calendar-day {
     margin: 0;
     padding-block: max(4px, env(safe-area-inset-top)) 4px;
     padding-inline: 12px max(12px, var(--landscape-trailing-inset));
-    background: var(--dark-navigation, #393d28);
+    background: var(--dark-navigation, var(--site-nav));
     z-index: 36;
   }
   .workspace-brand .ashbal-mark,
@@ -1925,7 +1925,7 @@ button.student-calendar-day {
     overscroll-behavior: contain;
     padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
     padding-inline: calc(4px + var(--landscape-leading-inset)) 4px;
-    background: var(--dark-navigation, #393d28);
+    background: var(--dark-navigation, var(--site-nav));
     border: 0;
   }
   .workspace-rail > nav :is(button, a) {
@@ -2035,17 +2035,17 @@ button.student-calendar-day {
   min-height: 44px;
   max-width: 100%;
   padding-inline: 0.75rem;
-  border: 1px solid var(--dark-border, #d5d0b8);
+  border: 1px solid var(--dark-border, var(--site-line));
   border-radius: 999px;
   background: var(--dark-card, #fff);
-  color: var(--dark-text, #43472d);
+  color: var(--dark-text, var(--site-secondary));
   font-size: 0.875rem;
   font-weight: 600;
 }
 
 .summary-filter-chip:is(:hover, [aria-pressed='true'], .summary-filter-chip-active) {
   border-color: var(--dark-control-border, #8a855d);
-  background: var(--dark-active, #f1efdf);
+  background: var(--dark-active, var(--site-strip));
 }
 
 .summary-student-group {

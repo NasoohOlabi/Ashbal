@@ -26,7 +26,7 @@
   height: 1.5rem;
   padding: 0.25rem;
   color: white;
-  background: #625d30;
+  background: var(--site-primary);
   border: 2px solid var(--dark-card, white);
   border-radius: 50%;
 }
@@ -122,10 +122,10 @@
 .roster-photo-dialog:not(:has(canvas)) .roster-photo-sources button:not(.roster-photo-remove) svg {
   width: 1.5rem;
   height: 1.5rem;
-  color: var(--dark-accent, #625d30);
+  color: var(--dark-accent, var(--site-primary));
 }
 .roster-photo-dialog:not(:has(canvas)) .roster-photo-sources button:hover {
-  border-color: var(--dark-accent, #625d30);
+  border-color: var(--dark-accent, var(--site-primary));
 }
 .roster-photo-sources .roster-photo-remove {
   color: var(--dark-absent, #9f3434);

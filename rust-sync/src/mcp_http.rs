@@ -414,7 +414,7 @@ async fn dispatch(
             if has_resource {
                 capabilities["resources"] = json!({"listChanged":true});
             }
-            json!({"protocolVersion":version, "capabilities":capabilities, "serverInfo":{"name":"Ashbal","title":"Al-Bouti Mosque Youth Course","version":"0.1.0","websiteUrl":origin}, "instructions":INSTRUCTIONS})
+            json!({"protocolVersion":version, "capabilities":capabilities, "serverInfo":{"name":"Ashbal","title":ashbal_common::SITE_NAME_EN,"version":"0.1.0","websiteUrl":origin}, "instructions":INSTRUCTIONS})
         }
         "ping" => json!({}),
         "tools/list" => {

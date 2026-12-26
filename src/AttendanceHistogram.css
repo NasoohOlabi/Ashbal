@@ -1,5 +1,5 @@
 .attendance-histogram-axis {
-  color: var(--attendance-trend-muted, var(--dark-muted, #696d59));
+  color: var(--attendance-trend-muted, var(--dark-muted, var(--site-muted)));
 }
 
 .attendance-histogram-gridline {
@@ -40,7 +40,7 @@
 
 .attendance-histogram-target[aria-pressed='true'] .attendance-histogram-bar,
 .attendance-histogram-target:focus-visible {
-  outline: 2px solid var(--dark-accent, #625d30);
+  outline: 2px solid var(--dark-accent, var(--site-primary));
   outline-offset: -2px;
 }
 

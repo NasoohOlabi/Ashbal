@@ -4,7 +4,7 @@
   --competition-surface: #fff;
   --competition-track: #eeede2;
   --competition-fill: #87966a;
-  --competition-leader: #625d30;
+  --competition-leader: var(--site-primary);
 }
 :root[data-theme='dark'] .station-competition {
   --competition-line: var(--dark-border);

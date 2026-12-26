@@ -36,7 +36,7 @@ if (themeColor) {
   const lightThemeColor = themeColor.content
   const syncThemeColor = () => {
     themeColor.content =
-      document.documentElement.dataset.theme === 'dark' ? '#211f1a' : lightThemeColor
+      document.documentElement.dataset.theme === 'dark' ? themeColor.dataset.dark : lightThemeColor
   }
   syncThemeColor()
   new MutationObserver(syncThemeColor).observe(document.documentElement, {
