@@ -4,6 +4,10 @@
 
 Community had its own green controls. Messages and Courses now use the same section navigation, actions, panels and palette-aware progress bar. The 48 synthetic Playwright cases for Community, WhatsApp, Messages and themes passed. Checked both palettes in light and dark mode in English and Arabic on desktop, portrait and 800 × 360 landscape. No live WhatsApp account or physical phone was used.
 
+## 2026-12-26 Asia/Damascus - Cache repeat formatting checks
+
+The compute audit found that verification reparsed unchanged files on every push. With one CPU, Prettier used 26.27 CPU seconds to populate its content cache and 2.39 seconds on a repeat run. Peak RSS fell from 299 to 129 MiB. A same-size edit with the old timestamp and a change to formatting options both failed as expected. Formatting the fixture restored a passing check. Fresh CI checkouts still scan all files.
+
 ## 2026-12-26 Asia/Damascus - Shorter browser checks
 
 To reduce CI wait time, distribute the existing online and offline Playwright suites across ten runners. The Firefox and WebKit recovery checks still run once each. Checked the workflow with actionlint and compared Playwright listings across all ten shards with each full suite (961 regular and 386 offline tests). Hosted timings depend on available runner slots.

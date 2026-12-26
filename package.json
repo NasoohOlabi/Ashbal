@@ -17,7 +17,7 @@
     "test": "node ./node_modules/vitest-runner/vitest.mjs run",
     "typecheck": "tsc -b --pretty false",
     "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format:check": "prettier --check --cache --cache-strategy content --cache-location .artifacts/prettier-check.cache .",
     "verify": "bun run format:check && bun run test && bun run lint && bun run build && bun run check:artifact",
     "verify:ui": "vite build --mode verification && playwright test",
     "verify:recovery": "vite build --mode verification && playwright test --config playwright.recovery.config.ts",
