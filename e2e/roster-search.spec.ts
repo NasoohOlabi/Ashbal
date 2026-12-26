@@ -1,6 +1,35 @@
 import { disconnect, offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+import { clickAccountAction } from './profileActions'
+
+test(
+  'sorted roster follows language changes and keeps numeric name order',
+  { tag: ['@offline', '@landscape'] },
+  async ({ page }) => {
+    const names = ['Learner 10', 'طالب 10', 'learner 2', 'طالب 2']
+    const { students } = await mockSyntheticNotebook(page, { names })
+    const query = new URLSearchParams({
+      page: 'app',
+      tab: 'roster',
+      tables: JSON.stringify({ roster: { sorting: [{ id: 'first', desc: false }], filters: [] } }),
+    })
+    await page.goto(`/?${query}`)
+    await offlineCheckpoint(page)
+    const rows = page.locator('.roster-students-table tbody tr[data-student-id]')
+    for (const language of ['en', 'ar']) {
+      if (language === 'ar') await clickAccountAction(page, 'العربية')
+      const expected = [...students].sort((a, b) =>
+        a.name.localeCompare(b.name, language, { numeric: true, sensitivity: 'base' }),
+      )
+      await expect
+        .poll(() =>
+          rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-student-id'))),
+        )
+        .toEqual(expected.map((student) => student.studentId))
+    }
+  },
+)
 
 for (const language of ['en', 'ar']) {
   test(

@@ -4,6 +4,10 @@
 
 Community had its own green controls. Messages and Courses now use the same section navigation, actions, panels and palette-aware progress bar. The 48 synthetic Playwright cases for Community, WhatsApp, Messages and themes passed. Checked both palettes in light and dark mode in English and Arabic on desktop, portrait and 800 × 360 landscape. No live WhatsApp account or physical phone was used.
 
+## 2026-12-26 Asia/Damascus - Shared table sorting
+
+The runtime hunt found repeated locale setup during text sorts. Each table now reuses a collator until its language changes. On Chromium with 4× CPU throttling, a 480-row sorted table hook took 194 to 20 ms in English and 214 to 17 ms in Arabic. The full roster interaction improved much less, from a pooled median of 2,088 to 2,009 ms. The synthetic desktop, phone and landscape checks passed, including switching languages with an active sort. Desktop and phone also passed disconnected. These local runs do not establish physical-device latency.
+
 ## 2026-12-26 Asia/Damascus - Reviewed audit findings
 
 Consolidated route checks, student links, operation validation, attendance labels, enrollment locks and synthetic fixtures. Both enrollment APIs retain their own writes and reject conflicting identities. The standalone image now reuses the root Rust build. Plain web test runs report database cases as ignored. CI and the full benchmark explicitly run those cases with separate migrated databases for the session outage.
