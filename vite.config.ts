@@ -124,6 +124,7 @@ const backend = process.env.ASHBAL_DEV_BACKEND
 
 export default defineConfig(({ mode }) => ({
   base: './',
+  build: { reportCompressedSize: mode !== 'verification' },
   plugins: [
     branding(),
     pwa(),
@@ -132,8 +133,13 @@ export default defineConfig(({ mode }) => ({
     ...(mode === 'verification'
       ? [
           {
-            name: 'verification-api-boundary',
+            name: 'verification-preview',
             configurePreviewServer(server) {
+              // Avoid a gzip stream per asset on loopback. CI checks compression on the Rust image.
+              server.middlewares.use('/assets', (request, _response, next) => {
+                request.headers['accept-encoding'] = 'identity'
+                next()
+              })
               server.middlewares.use('/api', (request, response) => {
                 const path = request.url?.split('?')[0]
                 if (request.method === 'GET' && path === '/assistant/widget') {
