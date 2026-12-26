@@ -1,4 +1,9 @@
-import { expectQueued, offlineCheckpoint, prepareOfflineShell } from './offlineCheckpoint'
+import {
+  expectQueued,
+  offlineCheckpoint,
+  pendingAttendance,
+  prepareOfflineShell,
+} from './offlineCheckpoint'
 import { createNotebookOrigin } from './notebookOrigin'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
@@ -253,6 +258,8 @@ test(
       device.disconnected = false
       await reopened.evaluate(() => window.dispatchEvent(new Event('online')))
       await expect.poll(() => device.snapshot.events.length, { timeout: 15_000 }).toBe(before + 1)
+      // Reloading before the reply commits locally can legitimately retry the same event.
+      await expect.poll(() => pendingAttendance(reopened, device.snapshot.teacher.id)).toEqual([])
       await expect(reopened.getByText('Offline', { exact: true })).toHaveCount(0)
       await reopened.reload()
       await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
@@ -310,6 +317,8 @@ for (const language of ['ar', 'en'] as const) {
         device.disconnected = false
         await context.setOffline(false)
         await expect.poll(() => device.snapshot.events.length, { timeout: 15_000 }).toBe(before + 1)
+        // Reloading before the reply commits locally can legitimately retry the same event.
+        await expect.poll(() => pendingAttendance(reopened, device.snapshot.teacher.id)).toEqual([])
         await reopened.reload()
         await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
         expect(device.uploads).toBe(1)

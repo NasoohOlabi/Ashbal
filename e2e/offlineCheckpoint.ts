@@ -54,3 +54,21 @@ export async function expectQueued(page: Page, count: number) {
     }),
   ).toBeVisible()
 }
+
+export function pendingAttendance(page: Page, userId: string) {
+  return page.evaluate(
+    (userId) =>
+      new Promise<unknown>((resolve, reject) => {
+        const open = indexedDB.open('halaqa-offline-attendance')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const get = db.transaction('pending').objectStore('pending').get(userId)
+          get.onsuccess = () => resolve(get.result)
+          get.onerror = () => reject(get.error)
+          db.close()
+        }
+      }),
+    userId,
+  )
+}

@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { offlineAttendanceSyncSchema } from '../shared/offlineAttendance'
-import { disconnect, expectQueued, prepareOfflineShell, reconnect } from './offlineCheckpoint'
+import {
+  disconnect,
+  expectQueued,
+  pendingAttendance,
+  prepareOfflineShell,
+  reconnect,
+} from './offlineCheckpoint'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 
 for (const language of ['en', 'ar']) {
@@ -269,21 +275,7 @@ for (const language of ['en', 'ar']) {
         await reconnect(page)
         await followUp.promise
         await expect(page.locator('body')).toHaveAttribute('data-queue-changes', '1')
-        const queued = await page.evaluate(
-          (userId) =>
-            new Promise<unknown>((resolve, reject) => {
-              const open = indexedDB.open('halaqa-offline-attendance')
-              open.onerror = () => reject(open.error)
-              open.onsuccess = () => {
-                const db = open.result
-                const get = db.transaction('pending').objectStore('pending').get(userId)
-                get.onsuccess = () => resolve(get.result)
-                get.onerror = () => reject(get.error)
-                db.close()
-              }
-            }),
-          teacher.id,
-        )
+        const queued = await pendingAttendance(page, teacher.id)
         expect(queued).toMatchObject([
           { event: { id: posted[0][2] }, outcome: { kind: 'conflict' } },
           { event: { id: posted[1][0] }, expectedEventId: confirmedId, outcome: null },
