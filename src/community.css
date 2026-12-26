@@ -1,3 +1,30 @@
+.wa-assign {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  background: var(--wa-soft);
+  border-radius: 12px;
+  margin-top: 0.75rem;
+}
+.wa-assign legend {
+  font-weight: 700;
+  color: var(--wa-accent);
+}
+.wa-candidates {
+  display: grid;
+  gap: 0.25rem;
+  max-height: min(36dvh, 15rem);
+  overflow: auto;
+}
+.wa-page .wa-assign button {
+  white-space: normal;
+  flex-wrap: wrap;
+  min-height: 44px;
+}
+.wa-page .wa-candidates button {
+  justify-content: space-between;
+}
 .wa-page {
   --wa-line: var(--dark-border, #dce4de);
   --wa-muted: var(--dark-muted, #555e59);

@@ -3,6 +3,88 @@ import { mockSiteMessages } from './siteMessagesFixture'
 
 test.use({ trace: 'off' })
 for (const lang of ['en', 'ar'] as const) {
+  test('Link a WhatsApp number from Messages ' + lang, { tag: '@landscape' }, async ({ page }) => {
+    const ar = lang === 'ar'
+    const { learner } = await mockSiteMessages(page, lang, 'administrator')
+    const course = '00000000-0000-4000-8000-000000000033'
+    const phone = '+12025550129'
+    let saved = false
+    await page.route('**/api/messages/whatsapp', (route) =>
+      route.fulfill({
+        json: {
+          course,
+          courses: [{ id: course, name: 'Winter' }],
+          activity: [],
+          absent: [],
+          people: [
+            {
+              studentId: learner.peerId,
+              name: learner.peerName,
+              roster: 'Al Fajr',
+              groupId: null,
+              groupName: '',
+              contacts: saved
+                ? [
+                    {
+                      field: 'primary',
+                      phone,
+                      language: lang,
+                      shared: false,
+                      blocked: false,
+                      revision: course,
+                      purposes: [],
+                    },
+                  ]
+                : [],
+            },
+          ],
+        },
+      }),
+    )
+    await page.route('**/api/admin/whatsapp', (route) =>
+      route.fulfill({
+        json: {
+          phase: 'ready',
+          fresh: true,
+          snapshot: { groups: [{ id: 'one', name: 'Community', phones: [phone], hidden: 0 }] },
+        },
+      }),
+    )
+    await page.route('**/api/student/sync', (route) => {
+      const { operation } = route.request().postDataJSON()
+      expect(operation.studentId).toBe(learner.peerId)
+      expect(operation.changes).toEqual({ whatsapp: phone })
+      expect(operation.expected).toEqual({ whatsapp: null })
+      saved = true
+      return route.fulfill({
+        json: {
+          id: operation.id,
+          kind: 'saved',
+          currentWhatsapp: phone,
+          profile: {
+            firstName: learner.peerName,
+            lastName: '',
+            whatsapp: phone,
+            location: null,
+            birthYear: null,
+          },
+        },
+      })
+    })
+    await page.goto('/?page=app&view=messages&messageView=whatsapp')
+    const ui = page.locator('.outreach')
+    await ui.getByText(ar ? 'المجتمع' : 'Community', { exact: true }).click()
+    const assign = ui.getByRole('button', { name: ar ? /ربط بطالب/ : /Assign to student/ })
+    await assign.click()
+    await ui.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel', exact: true }).click()
+    expect(saved).toBe(false)
+    await assign.click()
+    await ui.getByRole('button', { name: /Al Fajr/ }).click()
+    await ui.getByRole('group').getByRole('combobox').selectOption('whatsapp')
+    await ui.getByRole('button', { name: ar ? 'حفظ الرقم' : 'Save number' }).click()
+    await expect(ui.getByRole('progressbar')).toHaveAttribute('value', '1')
+    await expect(assign).toHaveCount(0)
+  })
   test(
     'WhatsApp reviewed organization batch ' + lang,
     { tag: ['@landscape', '@offline'] },

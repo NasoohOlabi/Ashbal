@@ -1,8 +1,11 @@
 import { internationalPhone } from './phoneFormat'
 import { phoneFields, type StudentContactPhoneValues } from './studentContactPhoneValues'
-type Contact = StudentContactPhoneValues & {
+export type Contact = StudentContactPhoneValues & {
   studentId: string
   name: string
+  nameQualifier?: string | null
+  groupName?: string
+  active?: boolean
   whatsapp?: string | null
 }
 export function communityDiff(students: Contact[], expected: Set<string>, phones: string[]) {
