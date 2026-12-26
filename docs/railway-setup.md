@@ -208,3 +208,9 @@ node --import tsx scripts/import-enrollment-teachers.ts apply <validated-plan.js
 Store the desktop OAuth client JSON in `GOOGLE_CONTACTS_CLIENT_JSON` on the production `ashbal` service only. Supply it via Railway CLI stdin. Never use a Vite variable. From a trusted checkout with the variable in the environment, run `node scripts/google-contacts-client.mjs` with Node 24.2 or newer to validate it offline. This helper is for maintenance scripts and is outside the runtime image. The web service requires no Google credentials to start.
 
 The client identifies the application. Access to contacts still requires user consent and verification of the selected Google account. No user tokens are stored by this helper.
+
+### Sayyid Al Kawnain
+
+The independent [workspace 2 project](https://railway.com/project/14d94e41-bf94-4b23-8f5f-4b2e99b7a429) uses the root Dockerfile with `ASHBAL_SITE=sayyid-alkawnain`. Set `BETTER_AUTH_URL` to https://sayyid-alkawnain.up.railway.app and use the project's own private Postgres and signing secret. Leave the site selector unset for Al-Bouti. The build prepares names, invitations, install metadata, icons, QR assets and MCP branding in its disposable source tree. Never run the preparation script directly in a checkout.
+
+Apply migrations to each database before rolling out dependent code. Verify each origin independently with `bun run verify:live -- --sha <sha> --project 14d94e41-bf94-4b23-8f5f-4b2e99b7a429 --service sayyid-alkawnain --origin https://sayyid-alkawnain.up.railway.app` for the second site.

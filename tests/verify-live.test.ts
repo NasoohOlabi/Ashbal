@@ -8,6 +8,11 @@ import {
 } from '../scripts/verify-live.ts'
 
 describe('verify-live helpers', () => {
+  it('uses the named services for an independent Railway project', () => {
+    expect(
+      parseArgs(['--service', 'web', '--project', 'other', '--service', 'bot']).services,
+    ).toEqual(['web', 'bot'])
+  })
   it('checks both services when Telegram is added', () => {
     expect(parseArgs(['--service', 'ashbal-telegram']).services).toEqual([
       'ashbal',

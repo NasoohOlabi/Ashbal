@@ -15,6 +15,10 @@
 !scripts/
 !scripts/precompress-assets.mjs
 !scripts/build-qr-card-pdf.mjs
+!scripts/prepare-site.mjs
+!sites/
+!sites/sayyid-alkawnain/
+!sites/sayyid-alkawnain/*.png
 !Dockerfile
 !rust-sync/
 !rust-sync/Cargo.toml
