@@ -10,7 +10,7 @@ For J41 and the staff main navigation, switching between Dashboard, Attendance, 
 
 ## WhatsApp in Messages
 
-On J41 open Messages → WhatsApp with a live staff session. New message searches current enrollments by name or number. Teachers see students assigned to them. On the [dashboard](../../e2e/mobile-landscape.spec.ts), select the WhatsApp icon beside Take attendance to review absences. For one student, choose Follow up in WhatsApp below the [profile contact details](../../e2e/table-pages.spec.ts). Only saved, effective Absent marks qualify on the selected date. A student with no eligible enrollment is unavailable.
+On J41 open Messages → WhatsApp with a live staff session. New message searches current enrollments by name or number. Teachers see students assigned to them. On the [dashboard](../../e2e/mobile-landscape.spec.ts), select the WhatsApp icon beside Take attendance to review absences. For one student, choose Follow up in WhatsApp in the [student profile](../../e2e/table-pages.spec.ts). The button sits beside the name on wide screens and below the contact details on phones. Only saved, effective Absent marks qualify on the selected date. A student with no eligible enrollment is unavailable.
 
 An administrator selects a contact, records the verification source, language and permitted purposes and confirms the relationship. A shared family phone needs separate approval for each student. Stop WhatsApp contact or Wrong number blocks that destination across students. A fresh opt-in needs administrator confirmation. A changed phone invalidates prior approvals. Changing a preference leaves sign-in untouched.
 

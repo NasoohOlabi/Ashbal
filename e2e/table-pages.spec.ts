@@ -533,6 +533,10 @@ test(
       )
       const profile = details.locator('.student-detail-profile')
       await expect(profile.locator('.student-detail-name')).toHaveText('Zulu Family')
+      const followUp = profile.getByRole('button', {
+        name: ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp',
+      })
+      if (offline) await expect(followUp).toHaveCount(0)
       const flagsHeading = ar ? 'علامات الطالب' : 'Student flags'
       const flagsPanel = details.getByRole('region', { name: flagsHeading })
       const printedLabel = ar ? 'طُبعت البطاقة' : 'Card printed'
@@ -583,6 +587,7 @@ test(
         await page.setViewportSize({ width, height: 560 })
         await page.evaluate(() => window.scrollTo(0, 0))
         await expect(excused).toBeInViewport({ ratio: 1 })
+        if (!offline) await expect(followUp).toBeInViewport({ ratio: 1 })
         await expect(results.locator('tbody tr').first()).toBeVisible()
         const profileBounds = await details.locator('.student-details-overview').boundingBox()
         const memorization = details.locator('.student-details-memorization')

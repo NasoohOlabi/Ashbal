@@ -297,7 +297,7 @@ export function StudentDetails({
           <StudentContactPhoneList student={student} ar={ar} />
           {canWrite && !offline && (
             <button
-              className="secondary mt-2"
+              className="secondary student-detail-follow-up"
               onClick={() =>
                 openChildView({
                   view: 'messages',
