@@ -54,6 +54,8 @@ In J12 and J41, tap Attendance while the first notebook read is pending, includi
 
 In J12 and J19, the [notebook client](../../tests/notebook-delta.test.ts) and [server](../../rust-sync/src/staff_reads.rs) check full and incremental reads, fallback and access changes. The [HTTP tests](../../tests/rust-backend-parity.test.ts) check that a 304 preserves the response selection headers. The [offline notebook test](../../e2e/offline-attendance.spec.ts) delays a successful read across a simulated disconnect. The cached attendance controls stay usable and Offline remains visible until a fresh read succeeds. The test also holds a foreground read while the user selects **Sync now**. After access returns, the manual retry sends the blocked mark even when automatic sync shares that read. Background refresh keeps the current document and defers PWA updates while delivery is pending.
 
+J12. An [unmarked row](../../e2e/absence-hints.spec.ts) prompts staff to check two consecutive absences or one absence after four straight check-ins. [Reminder tests](../../tests/absence-hints.test.ts) cover prior sessions only. Marking attendance clears the hint and leaves history unchanged. On a prepared offline device, the new mark queues for sync.
+
 ### Offline saves and recovery
 
 In J14, reopen a [120-day summary](../../e2e/summary.spec.ts) offline. With device sharing blocked, the PNG action still appears above the preview. Check the downloaded image, dates at both ends of the graph and keyboard selection of a date in the middle. Reload and verify that the recording day is still selected. Filtering a saved [student history](../../e2e/role-replica.spec.ts), selecting a chart date and exporting an image keep the current PWA build.

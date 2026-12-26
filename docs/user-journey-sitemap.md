@@ -46,7 +46,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 [Outcomes and verification](journeys/notebook-and-courses.md) cover [offline saves and recovery](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [large notebook response and memory checks](../scripts/performance/README.md#notebook-memory) for J12, J14 and J17. [J14 PDF checks](journeys/verification-limits.md) cover a 27-day Dawn histogram on one axis. [Large list checks](../e2e/roster-search.spec.ts) cover offline search and return to the same student in both languages and all three screen sizes. Loading more rows, searching, reading a saved session, opening a profile and Back keep the current PWA build.
 
 - **J11** App → Dashboard → open a date
-- **J12** App → Attendance → date, search, group and filters
+- **J12** App → Attendance → date, search, group, filters and absence reminders
 - **J13** Attendance or student quick actions → mark/clear
 - **J14** Attendance → Course summary, ranking and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile → attendance history → edit a selected day

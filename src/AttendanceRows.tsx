@@ -71,6 +71,7 @@ export function AttendanceRows({
   rows: {
     id: string
     name: string
+    checkDates?: string[]
     groupName: string
     teacherName: string
     peerLabel?: string
@@ -146,6 +147,16 @@ export function AttendanceRows({
                           </span>
                         )}
                       </div>
+                      {row.checkDates && !row.status && !row.peerLabel && (
+                        <small className="block text-muted-foreground">
+                          {language === 'ar'
+                            ? 'اسأله: هل غبت أم فاتنا تسجيل حضورك؟'
+                            : 'Ask: Were you away, or did we miss your check-in?'}{' '}
+                          <bdi dir="ltr">
+                            {row.checkDates.join(language === 'ar' ? '، ' : ', ')}
+                          </bdi>
+                        </small>
+                      )}
                     </div>
                   </div>
                 </td>
