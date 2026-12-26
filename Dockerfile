@@ -11,6 +11,11 @@ COPY src ./src
 COPY shared ./shared
 COPY public ./public
 COPY scripts/precompress-assets.mjs scripts/build-qr-card-pdf.mjs ./scripts/
+COPY scripts/prepare-site.mjs ./scripts/
+COPY sites ./sites
+COPY rust-sync/src/mcp_http.rs rust-sync/src/mcp_consent.html ./rust-sync/src/
+ARG ASHBAL_SITE
+RUN node scripts/prepare-site.mjs
 RUN bun x --no-install vite build && node scripts/precompress-assets.mjs
 RUN bun scripts/build-qr-card-pdf.mjs /app
 
@@ -30,6 +35,7 @@ COPY rust-agent/src /app/rust-agent/src
 COPY shared/verseCounts.json /app/shared/verseCounts.json
 COPY shared/mushaf.json /app/shared/mushaf.json
 COPY rust-sync/src ./src
+COPY --from=build /app/rust-sync/src/ ./src/
 RUN cargo build --release --locked
 
 FROM debian:bookworm-slim
