@@ -2,7 +2,7 @@
 
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
 
-Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership, assign unknown numbers, enroll students, choose course groups, create shared Google contacts and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control.
+Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership, assign unknown numbers, enroll students, choose course groups, create shared Google contacts and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control. Outside-roster numbers are grouped for reading. Tap to call or copy the compact international number.
 
 Staff open [Messages → WhatsApp](journeys/messages-and-assistant.md#whatsapp-in-messages) from Messages, the dashboard or a [student profile on desktop or phone](../e2e/table-pages.spec.ts) to check a family contact, act on recorded absences and keep follow-up outcomes. Administrators can review the Community and assign numbers while online, prepare announcements and schedule approved templates when an organization sender is available.
 
