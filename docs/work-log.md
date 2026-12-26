@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-26 Asia/Damascus - Shorter browser checks
+
+To reduce CI wait time, distribute the existing online and offline Playwright suites across ten runners. The Firefox and WebKit recovery checks still run once each. Checked the workflow with actionlint and compared Playwright listings across all ten shards with each full suite (961 regular and 386 offline tests). Hosted timings depend on available runner slots.
+
 ## 2026-12-26 Asia/Damascus - Independent masjid profiles
 
 The second mosque needed a circular seal and blue palette while Al-Bouti retained its original identity. Replaced source substitutions with build profiles for the web app, install assets, invitations, print, MCP and Telegram. The assistant checks student links against its own configured web origin. Added customization and onboarding skills, a [decision guide](masjid-customization.md) and project-specific live checks. No database changes, data seeds or role grants.
