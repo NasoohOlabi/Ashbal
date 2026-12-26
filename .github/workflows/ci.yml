@@ -162,6 +162,12 @@ jobs:
           --health-timeout 3s
           --health-retries 15
     env:
+      # Reuse compatible dependencies across the three manifests on this runner only.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      # Disposable CI builds have no subsequent editing cycle.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
       TEST_SESSION_OUTAGE_DATABASE_URL: postgres://postgres@127.0.0.1:5432/session_outage_test
     steps:
