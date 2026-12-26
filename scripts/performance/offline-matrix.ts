@@ -43,6 +43,35 @@ export function partitionCases<T extends { id: string }>(
   return { isolated: isolated.flat(), parallel }
 }
 
+// Assign whole scenarios so all three modes share the same worker. Spread
+// the timing-sensitive group separately to keep the serial work balanced.
+export function gateShard(
+  scenarios: { id: string }[],
+  shard: string,
+  baseline: Record<string, string>,
+) {
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard)
+  const part = Number(match?.[1])
+  const total = Number(match?.[2])
+  if (!match || part > total || total > scenarios.length) throw Error('Invalid offline gate shard')
+
+  const all = partitionCases(scenarios, 1, /./).parallel[0]
+  const ids = new Set(all.map(({ id }) => id))
+  for (const id of Object.keys(baseline)) {
+    if (!ids.has(id)) throw Error('Unknown offline baseline case: ' + id)
+  }
+  const groups = Object.groupBy(scenarios, ({ id }) => (runAlone.has(id) ? 'isolated' : 'shared'))
+  const assigned = new Set(
+    Object.values(groups).flatMap((group) => group.filter((_, i) => i % total === part - 1)),
+  )
+  const selected = all.filter(({ scenario }) => assigned.has(scenario)).map(({ id }) => id)
+  if (!selected.length) throw Error('Empty offline gate shard')
+  return {
+    selected,
+    baseline: Object.fromEntries(Object.entries(baseline).filter(([id]) => selected.includes(id))),
+  }
+}
+
 const resultSchema = z.looseObject({
   id: z.string(),
   passed: z.boolean(),

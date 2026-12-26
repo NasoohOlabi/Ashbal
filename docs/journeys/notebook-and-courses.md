@@ -2,6 +2,8 @@
 
 ## WhatsApp Community
 
+The [Messages assignment flow](messages-and-assistant.md) also supports searching all active students, course enrollment, group selection and optional shared Google contact creation.
+
 Open Settings → WhatsApp → Phone connection and check the course selector. Phone number is selected by default. Enter the number and request a code. Enter the eight characters in WhatsApp under Linked devices → Link a device → Link with phone number instead. Only the requesting administrator sees the code. After a failed attempt choose Reset and try again, or retry membership if already linked. The bilingual browser test checks recovery, phone linking with a synthetic code, the QR alternative and the course shortcut.
 
 The [offline course administration check](../../e2e/offline-contracts.spec.ts) verifies that the WhatsApp control is visible online and absent when the administrator reopens a cached roster offline.

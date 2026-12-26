@@ -2,7 +2,7 @@
 
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
 
-Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership, assign unknown numbers to students and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control. Outside-roster numbers are grouped for reading. Tap to call or copy the compact international number.
+Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership, assign unknown numbers, enroll students, choose course groups, create shared Google contacts and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control. Outside-roster numbers are grouped for reading. Tap to call or copy the compact international number.
 
 Staff open [Messages → WhatsApp](journeys/messages-and-assistant.md#whatsapp-in-messages) from Messages, the dashboard or a [student profile on desktop or phone](../e2e/table-pages.spec.ts) to check a family contact, act on recorded absences and keep follow-up outcomes. Administrators can review the Community and assign numbers while online, prepare announcements and schedule approved templates when an organization sender is available.
 
@@ -14,7 +14,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
 - [Messages and assistant (J41–J44, including duplicate enrollment consolidation, bilingual confirmations, student profile recovery, independent decision and report ratings, collector throttling)](journeys/messages-and-assistant.md)
-- [Verification notes and coverage limits](journeys/verification-limits.md) · [147 required outage checks and worker recovery](../scripts/performance/README.md#offline-user-journeys) · [Offline permissions and updates](pwa.md#offline-and-updates)
+- [Verification notes and coverage limits](journeys/verification-limits.md) · [147 required outage checks across four CI shards and worker recovery](../scripts/performance/README.md#offline-user-journeys) · [Offline permissions and updates](pwa.md#offline-and-updates)
 - [Docker staff navigation checks](../scripts/performance/README.md#staff-tab-switching) · [J17–J18 desktop search, separate name columns and saved student fields](../scripts/performance/README.md#browser-audit-and-fixture-maintenance)
 - [Halaqa verification feature map](../.agents/skills/verify-halaqa/features/README.md)
 

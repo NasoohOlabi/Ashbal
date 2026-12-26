@@ -211,6 +211,8 @@ Store the desktop OAuth client JSON in `GOOGLE_CONTACTS_CLIENT_JSON` on the prod
 
 The client identifies the application. Access to contacts still requires user consent and verification of the selected Google account. No user tokens are stored by this helper.
 
+For the initial Al-Bouti connection, enable People API on the OAuth project and run `node scripts/connect-google-contacts.mjs` on a trusted workstation with Railway CLI access. On Windows with the npm shim, set `RAILWAY_CLI` to the absolute path of the installed Railway executable. Open the local consent link on that computer and choose the shared mosque account. This connects the chosen account for all authorized administrators. The helper checks the production target, refuses to replace an existing grant, and sets `GOOGLE_CONTACTS_EMAIL` and `GOOGLE_CONTACTS_REFRESH_TOKEN` through stdin. The web service checks the verified Google email before creating each contact. Remove the refresh token and revoke the grant to disconnect. Never paste the callback URL or token into chat.
+
 ### Sayyid Al Kawnain
 
 The independent [workspace 2 project](https://railway.com/project/14d94e41-bf94-4b23-8f5f-4b2e99b7a429) uses the root Dockerfile with `ASHBAL_SITE=sayyid-alkawnain`. Set `BETTER_AUTH_URL` to https://sayyid-alkawnain.up.railway.app and use the project's own private Postgres and signing secret. Leave the site selector unset for Al-Bouti. Set the same selector on `kawnain-telegram`. The builds consume the selected public profile directly.

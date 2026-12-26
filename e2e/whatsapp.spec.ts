@@ -12,7 +12,30 @@ for (const lang of ['en', 'ar'] as const) {
       const course = '00000000-0000-4000-8000-000000000033'
       const phone = '+12025550129'
       const second = '+12025550128'
+      const newcomer = '00000000-0000-4000-8000-000000000044'
+      const group = '00000000-0000-4000-8000-000000000055'
+      const writes: string[] = []
       let saved = false
+      for (const path of [
+        'admin/enrollments/membership',
+        'groups/enrollments',
+        'admin/google-contact',
+      ]) {
+        await page.route('**/api/' + path, (route) => {
+          const body = route.request().postDataJSON()
+          if (path === 'groups/enrollments')
+            expect(body).toEqual({ courseId: course, studentIds: [newcomer], groupId: group })
+          else if (path === 'admin/google-contact')
+            expect(body).toEqual({
+              studentId: newcomer,
+              phone: second,
+              account: 'office@example.org',
+            })
+          else expect(body).toMatchObject({ courseId: course, studentId: newcomer, active: true })
+          writes.push(path)
+          return route.fulfill({ json: { saved: true } })
+        })
+      }
       await page.route('**/api/messages/whatsapp', (route) =>
         route.fulfill({
           json: {
@@ -48,6 +71,20 @@ for (const lang of ['en', 'ar'] as const) {
       await page.route('**/api/admin/whatsapp', (route) =>
         route.fulfill({
           json: {
+            account: 'office@example.org',
+            students: [
+              {
+                studentId: newcomer,
+                name: 'New Student',
+                nameQualifier: null,
+                groupName: 'Morning',
+                whatsapp: null,
+                enrollmentId: null,
+                enrolled: false,
+                groupId: null,
+              },
+            ],
+            groups: [{ id: group, name: 'Evening' }],
             phase: 'ready',
             fresh: true,
             snapshot: {
@@ -58,6 +95,23 @@ for (const lang of ['en', 'ar'] as const) {
       )
       await page.route('**/api/student/sync', (route) => {
         const { operation } = route.request().postDataJSON()
+        if (operation.studentId === newcomer) {
+          expect(operation.changes).toEqual({ whatsapp: second })
+          return route.fulfill({
+            json: {
+              id: operation.id,
+              kind: 'saved',
+              currentWhatsapp: second,
+              profile: {
+                firstName: 'New',
+                lastName: 'Student',
+                whatsapp: second,
+                location: null,
+                birthYear: null,
+              },
+            },
+          })
+        }
         expect(operation.studentId).toBe(learner.peerId)
         expect(operation.changes).toEqual({ whatsapp: phone })
         expect(operation.expected).toEqual({ whatsapp: null })
@@ -92,6 +146,31 @@ for (const lang of ['en', 'ar'] as const) {
       await ui.getByRole('button', { name: ar ? 'حفظ الرقم' : 'Save number' }).click()
       await expect(ui.getByRole('progressbar')).toHaveAttribute('value', '1')
       await expect(assign).toHaveCount(0)
+      expect(writes).toEqual([])
+      const add = ui.getByRole('button', {
+        name: (ar ? 'ربط بطالب ' : 'Assign to student ') + second,
+      })
+      await add.click()
+      await ui
+        .getByRole('button', {
+          name: ar ? 'البحث في جميع الطلاب النشطين' : 'Search all active students',
+        })
+        .click()
+      await ui.getByRole('button', { name: /New Student/ }).click()
+      await ui
+        .getByRole('combobox', { name: ar ? 'مجموعة الدورة' : 'Course group', exact: true })
+        .selectOption(group)
+      await ui
+        .getByRole('combobox', { name: ar ? 'حفظ الرقم بصفة' : 'Save number as' })
+        .selectOption('whatsapp')
+      await ui.getByRole('checkbox', { name: /Google/ }).check()
+      await ui.getByRole('button', { name: ar ? 'حفظ وتسجيل' : 'Save and enroll' }).click()
+      await expect(ui.getByText(/Google contact created|تم إنشاء جهة اتصال Google/)).toBeVisible()
+      expect(writes).toEqual([
+        'admin/enrollments/membership',
+        'groups/enrollments',
+        'admin/google-contact',
+      ])
       await ui
         .getByRole('button', { name: (ar ? 'ربط بطالب ' : 'Assign to student ') + second })
         .click()

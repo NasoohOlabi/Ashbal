@@ -16,6 +16,11 @@ async fn whatsapp_switch_isolates_sessions() {
     let tx = client.transaction().await.unwrap();
     tx.batch_execute("CREATE TEMP TABLE whatsapp_bridge (LIKE public.whatsapp_bridge INCLUDING ALL); INSERT INTO whatsapp_bridge(singleton) VALUES(true)").await.unwrap();
     let command = |action: &str, generation: i32| json!({"action":action,"courseId":"11111111-1111-4111-8111-111111111111","generation":generation});
+    let directory = apply(&tx, "operator", command("directory", 0))
+        .await
+        .unwrap();
+    assert!(directory["students"].is_array());
+    assert!(directory["groups"].is_array());
     let pairing = apply(&tx, "operator", command("pair", 0)).await.unwrap();
     assert_eq!(pairing["generation"], 1);
     tx.execute(
@@ -86,6 +91,19 @@ pub(crate) async fn apply(
     } = serde_json::from_value(input).map_err(|_| Error::Invalid)?;
     if !valid_uuid(&course_id) {
         return Err(Error::Invalid);
+    }
+    if action == "directory" {
+        let directory:Value=tx.query_one(r#"
+        SELECT jsonb_build_object('students',coalesce(jsonb_agg(jsonb_build_object(
+            'studentId',s.id,'name',s.name,'nameQualifier',public.ashbal_student_name_qualifier(s.id,s.name,s.first_name,s.last_name,s.father_name,s.birth_year),
+            'groupName',coalesce(g.name,s.group_name,''),'whatsapp',s.whatsapp,'personalPhone',s.personal_phone,
+            'fatherPhone',s.father_phone,'motherPhone',s.mother_phone,'otherPhone',s.other_phone,
+            'enrollmentId',e.id,'enrolled',coalesce(e.active,false),'groupId',e.group_id
+        ) ORDER BY s.name,s.id),'[]'),'groups',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id),'[]') FROM groups WHERE course_id=$1::text::uuid),
+        'account',$2::text)
+        FROM students s LEFT JOIN groups g ON g.id=s.group_id LEFT JOIN course_enrollments e ON e.student_id=s.id AND e.course_id=$1::text::uuid
+        WHERE s.active AND s.deleted_at IS NULL"#,&[&course_id,&crate::google_contacts::account()]).await?.get(0);
+        return Ok(directory);
     }
     let row=tx.query_one("SELECT course_id::text,operator_id,generation,phase,command,snapshot,requested_at < now()-interval '5 minutes', coalesce(refreshed_at > now()-interval '12 hours',false) FROM whatsapp_bridge WHERE singleton FOR UPDATE",&[]).await?;
     let bound = row.get::<_, Option<String>>(0);

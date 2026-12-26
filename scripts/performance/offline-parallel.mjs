@@ -2,14 +2,27 @@ import { spawn, execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { appendFile, readFile, writeFile, rm } from 'node:fs/promises'
 import { scenarios } from './offline-scenarios.mjs'
-import { compareFailures, gateSummary, partitionCases, readShard } from './offline-matrix.ts'
+import {
+  compareFailures,
+  gateShard,
+  gateSummary,
+  partitionCases,
+  readShard,
+} from './offline-matrix.ts'
 import baseline from './offline-baseline.json' with { type: 'json' }
 
-const [image, label, workers = '3', prefix = 'ashbal-perf', port = '48617', policy = 'strict'] =
-  process.argv.slice(2)
+const [
+  image,
+  label,
+  workers = '3',
+  prefix = 'ashbal-perf',
+  port = '48617',
+  policy = 'strict',
+  shard,
+] = process.argv.slice(2)
 const count = Number(workers)
 const filter = new RegExp(process.env.ASHBAL_PERF_OFFLINE_FILTER ?? '.')
-const gate = policy === 'gate'
+const gate = policy === 'gate' || policy === 'gate-shard'
 if (
   !image ||
   !/^[a-z0-9-]+$/.test(label ?? '') ||
@@ -17,9 +30,10 @@ if (
   !Number.isInteger(Number(port)) ||
   Number(port) < 1024 ||
   Number(port) + count * 2 > 65536 ||
-  !['strict', 'gate'].includes(policy)
+  !['strict', 'gate', 'gate-shard'].includes(policy) ||
+  (policy === 'gate-shard') !== (shard !== undefined)
 )
-  throw Error('Expected IMAGE LABEL [WORKERS PREFIX PORT strict|gate]')
+  throw Error('Expected IMAGE LABEL [WORKERS PREFIX PORT strict|gate|gate-shard PART/TOTAL]')
 if (
   gate &&
   (filter.source !== '.' ||
@@ -27,7 +41,12 @@ if (
     (process.env.ASHBAL_PERF_OFFLINE_DEVICE ?? 'phone') !== 'phone')
 )
   throw Error('Gate requires the complete phone Chromium matrix')
-const { isolated, parallel } = partitionCases(scenarios, count, filter)
+const pool = policy === 'gate-shard' ? gateShard(scenarios, shard, baseline) : undefined
+const expected = pool?.baseline ?? (gate ? baseline : {})
+const selection = pool
+  ? new RegExp('^(?:' + pool.selected.map((id) => RegExp.escape(id)).join('|') + ')$')
+  : filter
+const { isolated, parallel } = partitionCases(scenarios, count, selection)
 const root = '.artifacts/performance/' + label
 const marker = root + '.pending'
 const hash = createHash('sha256')
@@ -88,6 +107,7 @@ async function runWorker(cases, index) {
         env: {
           ...process.env,
           ASHBAL_PERF_RUN: run,
+          ASHBAL_PERF_OFFLINE_FILTER: selection.source,
           ASHBAL_PERF_SHARD: String(index),
           ASHBAL_PERF_WORKERS: workers,
         },
@@ -113,13 +133,13 @@ if (errors.length)
     'Offline workers failed',
   )
 const results = first.concat(shards.flatMap((shard) => shard.value))
-const comparison = compareFailures(results, gate ? baseline : {})
+const comparison = compareFailures(results, expected)
 const { failures, changes } = comparison
 await writeFile(root + '-summary.json', JSON.stringify({ ...comparison, results }, null, 2))
 if (gate && process.env.GITHUB_STEP_SUMMARY)
   await appendFile(
     process.env.GITHUB_STEP_SUMMARY,
-    gateSummary(results.length, baseline, comparison),
+    gateSummary(results.length, expected, comparison),
   )
 await rm(marker)
 console.log(results.length + ' checked, ' + Object.keys(failures).length + ' failed')

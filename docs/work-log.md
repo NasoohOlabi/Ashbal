@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-26 Asia/Damascus - Shorter browser checks
+
+To reduce CI wait time, distribute the existing online and offline Playwright suites across ten runners. The Firefox and WebKit recovery checks still run once each. Checked the workflow with actionlint and compared Playwright listings across all ten shards with each full suite (961 regular and 386 offline tests). Hosted timings depend on available runner slots.
+
 ## 2026-12-26 Asia/Damascus - Independent masjid profiles
 
 The second mosque needed a circular seal and blue palette while Al-Bouti retained its original identity. Replaced source substitutions with build profiles for the web app, install assets, invitations, print, MCP and Telegram. The assistant checks student links against its own configured web origin. Added customization and onboarding skills, a [decision guide](masjid-customization.md) and project-specific live checks. No database changes, data seeds or role grants.
@@ -21,6 +25,10 @@ To remove duplicate release builds, distribute one Docker image to parity and of
 Administrators can start with attendees who have no recorded print, add a limited number of names and include replacement copies on the same PDF. The picker carries over the Settings course, shows the last sheet and keeps pending PDF reminders for the same account on this browser. Confirmation checks the original student IDs and QR revisions before setting the shared `card-printed` flag in one transaction. Downloading and dismissing leave the flag alone.
 
 Local checks covered English and Arabic synthetic PDFs on desktop, narrow phones and Android landscape, 120 Rust tests on disposable PostgreSQL, Clippy and four Rust HTTP parity cases. The HTTP checks include access denial, stale codes and safe retries. Physical printing and live student records were outside these checks.
+
+## 2026-12-26 Asia/Damascus - Distribute the outage audit
+
+To shorten CI, assign each offline scenario to one of four runners. Keep the three modes together, spread isolated work evenly, preserve fixture indices and reject stale baseline IDs. Checked the full catalogue partition and shard unit tests. Hosted runs must verify timing budgets under load.
 
 ## 2026-12-25 Asia/Damascus - Edit attendance from the student calendar
 

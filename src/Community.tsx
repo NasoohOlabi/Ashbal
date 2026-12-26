@@ -604,6 +604,7 @@ export function Community({
                   <OutsideRoster
                     key={JSON.stringify([current.id, mapping, data?.generation])}
                     extra={diff.extra}
+                    courseId={courseId}
                     candidates={students.filter(
                       (s) => expected.has(s.studentId) && s.active !== false,
                     )}
