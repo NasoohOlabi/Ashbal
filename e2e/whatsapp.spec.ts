@@ -1,0 +1,162 @@
+import { expect, test } from '@playwright/test'
+import { mockSiteMessages } from './siteMessagesFixture'
+
+test.use({ trace: 'off' })
+for (const lang of ['en', 'ar'] as const) {
+  test(
+    'WhatsApp reviewed organization batch ' + lang,
+    { tag: ['@landscape', '@offline'] },
+    async ({ page, context }) => {
+      const ar = lang === 'ar'
+      const { learner } = await mockSiteMessages(page, lang, 'administrator')
+      const course = '00000000-0000-4000-8000-000000000033'
+      const messages: unknown[] = []
+      await page.route('**/api/messages/whatsapp', (route) =>
+        route.fulfill({
+          json: {
+            managed: true,
+            course,
+            courses: [{ id: course, name: 'Winter' }],
+            activity: [],
+            absent: [],
+            people: [],
+          },
+        }),
+      )
+      await page.route('**/api/messages/organization', (route) => {
+        const input = route.request().postDataJSON()
+        if (input.action === 'queue') {
+          expect(input.recipients).toEqual([learner.peerId])
+          messages.push({
+            id: course,
+            phone: '+12025550129',
+            body: 'Test',
+            batch: input.batch,
+            at: new Date().toISOString(),
+            due: new Date().toISOString(),
+            unread: false,
+            closed: false,
+            mine: true,
+            state: 'queued',
+          })
+        }
+        if (input.action === 'cancel') messages.pop()
+        return route.fulfill({
+          json: {
+            messages,
+            sender: 'Test',
+            enabled: true,
+            cap: 5000,
+            templates: [{ name: 'reminder', language: lang, body: 'Test', cost_micros: 500 }],
+            contacts: [
+              {
+                name: learner.peerName,
+                language: lang,
+                phone: '+12025550129',
+                revision: learner.peerId,
+                announce: true,
+              },
+            ],
+          },
+        })
+      })
+      await page.goto('/?page=app&view=messages&messageView=whatsapp')
+      const ui = page.locator('.outreach')
+      await ui.getByText(ar ? 'محادثات المؤسسة' : 'Organization conversations').click()
+      await ui.getByText(ar ? 'جدولة قالب معتمد' : 'Schedule an approved template').click()
+      await ui
+        .getByLabel(ar ? 'القالب' : 'Template', { exact: true })
+        .selectOption('reminder-' + lang)
+      const submit = ui.getByRole('button', { name: ar ? /جدولة الرسائل/ : /Schedule messages/ })
+      await expect(submit).toBeDisabled()
+      await ui.getByRole('checkbox').check()
+      page.once('dialog', (d) => d.accept())
+      await submit.click()
+      const cancel = ui.getByRole('button', { name: ar ? /إلغاء المتبقي/ : /Cancel remaining/ })
+      await cancel.click()
+      await expect(cancel).toHaveCount(0)
+      expect(messages).toHaveLength(0)
+      await context.setOffline(true)
+      await expect(ui).toHaveCount(0)
+    },
+  )
+  test(
+    'WhatsApp handoff and outcome ' + lang,
+    { tag: ['@landscape', '@offline'] },
+    async ({ page, context }, info) => {
+      const ar = lang === 'ar'
+      const { learner } = await mockSiteMessages(page, lang)
+      const course = '00000000-0000-4000-8000-000000000033'
+      const actions: unknown[] = []
+      await page.route('**/api/messages/whatsapp', (route) => {
+        const input = route.request().postDataJSON()
+        if (input.action === 'list')
+          return route.fulfill({
+            json: {
+              course,
+              courses: [{ id: course, name: 'Winter' }],
+              activity: actions,
+              absent: [learner.peerId],
+              people: [
+                {
+                  studentId: learner.peerId,
+                  name: learner.peerName,
+                  roster: 'Al Fajr',
+                  groupId: null,
+                  groupName: '',
+                  contacts: [
+                    {
+                      field: 'mother',
+                      phone: '+12025550123',
+                      language: lang,
+                      shared: false,
+                      blocked: false,
+                      revision: course,
+                      purposes: ['absence'],
+                    },
+                  ],
+                },
+              ],
+            },
+          })
+        expect(input).not.toHaveProperty('body')
+        actions.unshift({
+          id: input.id,
+          student: input.student,
+          action: input.action,
+          topic: input.topic,
+          owner: 'Test',
+          at: new Date().toISOString(),
+          field: input.field,
+          due: null,
+          mine: true,
+        })
+        return route.fulfill({ json: { link: null } })
+      })
+      await page.goto('/?page=app&view=messages')
+      await page.getByRole('button', { name: ar ? 'واتساب' : 'WhatsApp', exact: true }).click()
+      const ui = page.locator('.outreach')
+      await expect(ui).toBeVisible()
+      await expect(ui.getByText(ar ? 'المجتمع' : 'Community', { exact: true })).toHaveCount(0)
+      await ui.getByText(ar ? 'مراجعة الغياب' : 'Review absences', { exact: true }).click()
+      await ui.getByText(learner.peerName, { exact: true }).click()
+      await expect(ui.locator('textarea')).toContainText(learner.peerName)
+      await info.attach('recipient', {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await ui.getByText(ar ? 'نسخ الرسالة للإرسال' : 'Copy message to send').click()
+      await expect(ui.getByRole('link')).toHaveAttribute('href', 'https://wa.me/12025550123')
+      expect(actions).toHaveLength(1)
+      await ui.getByText(ar ? 'أرسلت الرسالة' : 'I sent it', { exact: true }).click()
+      await expect(ui.getByRole('link')).toHaveCount(0)
+      expect(actions).toHaveLength(2)
+      expect(page.url()).not.toContain('12025550123')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await context.setOffline(true)
+      await expect(ui).toHaveCount(0)
+    },
+  )
+}

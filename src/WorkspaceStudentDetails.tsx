@@ -295,6 +295,28 @@ export function StudentDetails({
             />
           </div>
           <StudentContactPhoneList student={student} ar={ar} />
+          {canWrite && !offline && (
+            <button
+              className="secondary student-detail-follow-up"
+              onClick={() =>
+                openChildView({
+                  view: 'messages',
+                  messageView: 'whatsapp',
+                  messagePeer: '',
+                  waPage: 'contact',
+                  waStudent: student.studentId,
+                  waCourse:
+                    courseId ||
+                    memberships.find(
+                      (m) => m.active && courses.some((c) => c.id === m.courseId && c.open),
+                    )?.courseId ||
+                    '',
+                })
+              }
+            >
+              {ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp'}
+            </button>
+          )}
         </div>
       </section>
       <div className="student-details-sections">

@@ -116,9 +116,13 @@ export function WorkspaceNavigation({
     }
     navigateWorkspaceTab(destination)
   }
+  const messageTarget =
+    messages && query.messageView === 'whatsapp'
+      ? { ...messagesInbox, messageView: 'whatsapp', waPage: '', waTask: '', waStudent: '' }
+      : messagesInbox
   const messagesLink = (
     <a
-      href={queryHref(messagesInbox)}
+      href={queryHref(messageTarget)}
       className={messages ? 'active' : ''}
       aria-current={messages ? 'page' : undefined}
       onClick={(event) => {
@@ -126,7 +130,7 @@ export function WorkspaceNavigation({
           return
         event.preventDefault()
         onMessages?.()
-        switchSection(messagesInbox, messages)
+        switchSection(messageTarget, messages)
       }}
     >
       <MessagesSquare size={20} strokeWidth={1.6} aria-hidden="true" />

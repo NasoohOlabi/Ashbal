@@ -1,4 +1,4 @@
-﻿import { defineConfig, devices } from '@playwright/test'
+import { defineConfig, devices } from '@playwright/test'
 
 import { z } from 'zod'
 
@@ -53,6 +53,7 @@ export default defineConfig({
         '**/home.spec.ts',
         '**/course-export.spec.ts',
         '**/community.spec.ts',
+        '**/whatsapp.spec.ts',
         '**/roster-search.spec.ts',
         '**/role-replica.spec.ts',
         '**/summary.spec.ts',

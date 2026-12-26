@@ -4,7 +4,8 @@ import { useState } from 'react'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
 import { useLanguage } from './useLanguage'
-import { setQuery } from './queryState'
+import { openChildView, useQueryState, setQuery } from './queryState'
+import { WhatsAppIcon } from './PhoneNumber'
 import { studentDisplayName } from './studentSearch'
 import {
   TeacherHomeActions,
@@ -39,6 +40,8 @@ export function NotebookDashboard({
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
+  const { course } = useQueryState()
+  const reviewLabel = ar ? 'مراجعة الغياب عبر واتساب' : 'Review absences in WhatsApp'
   const addStudentLabel = t('Add student')
   const [showAll, setShowAll] = useState(false)
   const students = projected.students.filter((student) => student.active)
@@ -132,6 +135,24 @@ export function NotebookDashboard({
           >
             {ar ? 'تسجيل الحضور' : 'Take attendance'}
           </button>
+          {canRecord && dates.length > 0 && (
+            <button
+              className="secondary inline-flex size-11 shrink-0 items-center justify-center p-0"
+              aria-label={reviewLabel}
+              title={reviewLabel}
+              onClick={() =>
+                openChildView({
+                  view: 'messages',
+                  messageView: 'whatsapp',
+                  waPage: 'absences',
+                  waDate: date,
+                  waCourse: course,
+                })
+              }
+            >
+              <WhatsAppIcon />
+            </button>
+          )}
           {canAdd && (
             <button
               className="secondary inline-flex size-11 shrink-0 items-center justify-center p-0"

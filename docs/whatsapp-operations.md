@@ -1,0 +1,17 @@
+# WhatsApp operations
+
+Apply [060](../neon/060-whatsapp-outreach.sql) and [061](../neon/061-whatsapp-managed.sql) in order on the private Railway database before deploying the web image. Leave both migrations on rollback. Use the existing [Community worker](railway-setup.md#whatsapp-worker) only for linking and membership. Manual handoffs work without it. See [staff journeys](journeys/messages-and-assistant.md#whatsapp-in-messages).
+
+## Optional organization channel
+
+The web server registers the organization endpoints only when the private settings below are complete. Leave them unset until sender eligibility, destination support, guardian verification, data retention and provider costs have been reviewed. The current implementation rejects managed delivery to +963 numbers. Do not substitute another sender for a restricted destination. Confirm two-way traffic with approved test contacts before expanding access.
+
+- Set WA_BUSINESS_ID to the WhatsApp Business Account ID and WA_SENDER_ID to its phone number ID. Keep WA_VERIFY_TOKEN, WA_APP_SECRET and WA_ACCESS_TOKEN in server secrets. Configure Meta's messages subscription at `/api/messages/whatsapp/webhook`. Exclude the verification query and all payloads from logs and traces.
+- WA_ELIGIBLE_CONTACTS is a private JSON array of individually approved international phone strings. WA_APPROVED_TEMPLATES is a JSON array with name, language, body and positive integer cost_micros per entry. Use only approved, static, parameter-free templates. Keep the approved copy, language code and conservative USD estimate synchronized with Meta. Remove paused templates and restart the web service. WA_DAILY_USD_MICROS is the positive rolling 24-hour estimated spend cap. Prices are estimates, not an invoice.
+- Keep WA_DISPATCH unset to pause sends. Set it to `approved` only for an authorized rollout. Enable one web replica for the pilot. Review scheduled work and cancel stale batches before resuming. Each worker considers one due recipient every five seconds. Uncertain requests stay unknown. Reconcile with the provider before any further attempt.
+- Organization replies require a unique active verified match and current general permission. A teacher must still own the roster assignment. Templates require announcement permission as well. Ambiguous and unknown contacts remain visible to administrators for review. Unsupported content is not downloaded. Review natural-language stop requests and record them immediately. Recognized STOP commands suppress the number directly.
+- The organization inbox shows the newest 300 messages. The configured worker removes organization messages and receipts older than 30 days hourly. Keep schedules within that period. If the integration is removed, arrange equivalent private database cleanup and review backup retention. Manual history displays the last 90 days plus latest task states. Permission, suppression and manual action records persist separately. Keep them out of public exports.
+
+## Verification
+
+Run the Rust web suite against a migrated disposable database. The local HTTP provider test exercises queueing, authenticated submission to a loopback mock and cancellation. The signed webhook test checks duplicate receipts and a stop request. These checks do not prove account eligibility or delivery. Test the actual sender, both reply directions, opt-out and provider receipts separately with synthetic contacts and recording disabled.
