@@ -1,10 +1,11 @@
 import { Check, Copy, UserRoundPlus } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   offlineProfileOperationSchema,
   offlineStudentOutcomeSchema,
 } from '../shared/offlineStudent'
 import { rankStudents, studentDisplayName } from '../shared/studentSearch'
+import { writeClipboard } from './clipboard'
 import type { Contact } from './communityDiff'
 import { request } from './neon'
 import { PhoneNumber } from './PhoneNumber'
@@ -44,17 +45,22 @@ function CopyPhone({ number, t }: { number: string; t: Props['t'] }) {
   const [result, setResult] = useState('')
   const copied = t('Copied', 'تم النسخ')
   const label = t('Copy number', 'نسخ الرقم')
+  useEffect(() => {
+    if (result !== copied) return
+    const timer = window.setTimeout(() => setResult(''), 2000)
+    return () => window.clearTimeout(timer)
+  }, [result, copied])
   return (
     <>
       <button
         type="button"
-        className="secondary"
+        className="wa-copy-phone"
         title={result || label}
         aria-label={label + ' ' + number}
         onBlur={() => setResult('')}
         onClick={async () => {
           try {
-            await navigator.clipboard.writeText(number)
+            await writeClipboard(number)
             setResult(copied)
           } catch {
             setResult(t('Select the number to copy it manually.', 'حدّد الرقم لنسخه يدويًا.'))
@@ -62,9 +68,9 @@ function CopyPhone({ number, t }: { number: string; t: Props['t'] }) {
         }}
       >
         {result === copied ? (
-          <Check size={18} aria-hidden="true" />
+          <Check size={16} aria-hidden="true" />
         ) : (
-          <Copy size={18} aria-hidden="true" />
+          <Copy size={16} aria-hidden="true" />
         )}
       </button>
       <span
@@ -93,12 +99,14 @@ export function OutsideRoster({ courseId, extra, candidates, refresh, userId, t 
         <div key={number} className="border-b py-2">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <div className="min-w-0 flex-1 basis-40">
-              <PhoneNumber value={number} part="dial" />
+              <div className="flex flex-wrap items-center">
+                <PhoneNumber value={number} part="dial" />
+                <CopyPhone number={number} t={t} />
+              </div>
               <div className="text-sm">
                 {names.join('، ') || t('Unknown number', 'رقم غير مسجل')}
               </div>
             </div>
-            <CopyPhone number={number} t={t} />
             {!names.length && refresh && internationalPhone(number) && (
               <button
                 type="button"

@@ -163,7 +163,14 @@ for (const language of ['ar', 'en']) {
       'tel:+963999444444',
     )
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-    await screen.getByRole('button', { name: ar ? /نسخ الرقم/ : /Copy number/ }).click()
+    const copy = screen.getByRole('button', { name: ar ? /نسخ الرقم/ : /Copy number/ })
+    await expect(copy).toHaveCSS('box-shadow', 'none')
+    await expect(copy).toHaveCSS('width', '44px')
+    await info.attach('phone-row', {
+      body: await copy.locator('xpath=ancestor::section[1]').screenshot(),
+      contentType: 'image/png',
+    })
+    await copy.click()
     await expect(screen.getByText(ar ? 'تم النسخ' : 'Copied', { exact: true })).toBeAttached()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('+963999444444')
     expect(interrupted).toBe(ar ? 3 : 2)
