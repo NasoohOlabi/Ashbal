@@ -39,6 +39,12 @@
 .outreach .wa-bar > label {
   flex: 1;
 }
+.outreach .wa-bar > button.primary {
+  align-self: flex-end;
+  min-height: 44px;
+  width: 44px;
+  padding: 0;
+}
 .outreach :is(select, input:not([type='checkbox']), textarea) {
   display: block;
   width: 100%;
@@ -123,8 +129,5 @@
 @media (max-width: 480px) {
   .wa-channels button {
     flex: 1;
-  }
-  .outreach .wa-bar > label {
-    flex-basis: 100%;
   }
 }

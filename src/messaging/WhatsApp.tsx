@@ -6,7 +6,7 @@ import {
   CalendarDays,
   Megaphone,
   ChevronRight,
-  Plus,
+  MessageSquarePlus,
   RefreshCw,
 } from 'lucide-react'
 import { attendanceToday, openChildView, setQuery, useQueryState } from '../queryState'
@@ -293,9 +293,13 @@ export default function WhatsApp({ userId, admin, preferred, ar }: Props) {
           </label>
         )}
         {!page && selected && (
-          <button className="primary" onClick={() => go('new')}>
-            <Plus size={18} />
-            {titles.new}
+          <button
+            className="primary"
+            aria-label={titles.new}
+            title={titles.new}
+            onClick={() => go('new')}
+          >
+            <MessageSquarePlus size={22} aria-hidden="true" />
           </button>
         )}
         {page && <small>{courses.find((c) => c.id === selected)?.name}</small>}
