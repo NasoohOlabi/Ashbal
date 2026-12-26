@@ -4,6 +4,8 @@ const modes = ['offline', 'stalled', 'reconnect'] as const
 // These one-second actions missed their budgets under parallel browser load.
 // Measure them before the worker pool starts, with the original fixture size.
 const runAlone = new Set([
+  'dashboard',
+  'attendance-filters',
   'roster-search',
   'attendance-chart-download',
   'local-language-theme',

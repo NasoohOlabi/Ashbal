@@ -20,6 +20,12 @@ Production reports showed account-only discovery and unanswered WebRTC checks du
 
 The summary separates network and account reports. Bounded counters distinguish filtered host candidates, missing candidate pairs and explicit zero replies without logging addresses. Two Chromium processes exchanged test data using mDNS and private IPv4. An unreachable port produced `iceNoReply` on both sides. Local checks covered the peer tests, 124 Rust web tests on disposable PostgreSQL, the shared crate, attendance rollback and Clippy. A physical hotspot and successful production peer updates still need live evidence.
 
+## 2026-12-26 Asia/Damascus - Reuse the production image in CI
+
+To remove duplicate release builds, distribute one Docker image to parity and offline jobs. Reuse intermediate layers from main. The image stays within the workflow and no registry credentials are required. Checked actionlint and the pinned action inputs. Cold builds and artifact transfer can increase elapsed time until main populates the cache.
+
+With stalled requests, the dashboard and attendance filters exceeded one second under parallel load. Filters missed the budget again on retry. Both passed on a single worker using the same CI image and Chromium version (340 ms and 409 ms). Schedule these workflows alongside the other isolated cases before each shard starts parallel work. The original fixture, budgets, assertions and complete 147-case gate still apply.
+
 ## 2026-12-26 Asia/Damascus - Print and track student cards in batches
 
 Administrators can start with attendees who have no recorded print, add a limited number of names and include replacement copies on the same PDF. The picker carries over the Settings course, shows the last sheet and keeps pending PDF reminders for the same account on this browser. Confirmation checks the original student IDs and QR revisions before setting the shared `card-printed` flag in one transaction. Downloading and dismissing leave the flag alone.

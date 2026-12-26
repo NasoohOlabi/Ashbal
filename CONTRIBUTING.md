@@ -23,6 +23,8 @@ The native job runs `cargo test --locked --manifest-path rust-sync/Cargo.toml` w
 
 The WhatsApp job checks formatting and runs its locked tests on Rust 1.95.0 alongside the native web job. A separate Telegram job builds the worker image and runs its Rust tests when the worker, shared crate, Docker build inputs or validation workflow change. Changes to the MCP tool catalog, Node storage compatibility fixture or its tooling also run the Rust tests. A manual Validation run forces both steps. Update the path lists in `.github/workflows/ci.yml` when adding build or test inputs outside the two crates.
 
+CI builds the production web image once. The parity and offline checks load the same compressed image by artifact ID. Only main pushes populate the BuildKit layer cache. If the image expires after one day, rerun the full workflow to rebuild it.
+
 The web Dockerfile builds locked third-party Cargo dependencies in a layer keyed by the manifests and lockfile. It removes the temporary local crate outputs before compiling the application sources. Source-only edits can reuse the dependency layer on Railway and local Docker builds.
 
 CI checks all three Rust lockfiles with `cargo audit`. The shared crate uses the web lockfile. To reproduce a finding, run `cargo audit --file rust-sync/Cargo.lock` with the affected lockfile path. Advisory warnings remain visible and vulnerabilities fail the job.
