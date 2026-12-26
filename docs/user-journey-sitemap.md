@@ -98,7 +98,7 @@ Assistant quality includes estimated spend, cache coverage and expandable daily 
 
 [Outcomes and verification](journeys/messages-and-assistant.md)
 
-- **J41** Messages and conversation history
+- **J41** Messages and conversation history, including [WhatsApp course switching and offline recovery](journeys/messages-and-assistant.md#whatsapp-in-messages)
 - **J42** Site assistant, borderless inline reports, authorized student lookups and duplicate student approvals
 - **J43** Answer ratings, quality and model settings
 - **J44** Shared assistant on the web and Telegram

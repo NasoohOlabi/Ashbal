@@ -5,8 +5,8 @@ test.use({ trace: 'off' })
 for (const lang of ['en', 'ar'] as const) {
   test(
     'Switch courses inside WhatsApp Community ' + lang,
-    { tag: '@landscape' },
-    async ({ page }) => {
+    { tag: ['@landscape', '@offline'] },
+    async ({ page, context }) => {
       const ar = lang === 'ar'
       await mockSiteMessages(page, lang, 'administrator')
       const first = '00000000-0000-4000-8000-000000000033'
@@ -42,6 +42,8 @@ for (const lang of ['en', 'ar'] as const) {
       await ui.getByRole('combobox', { name: ar ? 'الدورة' : 'Course' }).selectOption(linked)
       await expect(ui.locator('.wa-nav')).toBeVisible()
       await expect(page).toHaveURL(new RegExp('waCourse=' + linked))
+      await context.setOffline(true)
+      await expect(ui).toHaveCount(0)
     },
   )
   test(

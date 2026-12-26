@@ -10,7 +10,7 @@ For J41 and the staff main navigation, switching between Dashboard, Attendance, 
 
 ## WhatsApp in Messages
 
-In Community, select another available course to check its WhatsApp groups without leaving Messages. If only one course is available and the link belongs elsewhere, check Courses.
+In Community, select another available course to check its WhatsApp groups without leaving Messages. Disconnect and verify that the WhatsApp controls disappear. If only one course is available and the link belongs elsewhere, check Courses.
 
 On J41 open Messages → WhatsApp with a live staff session. New message searches current enrollments by name or number. Teachers see students assigned to them. On the [dashboard](../../e2e/mobile-landscape.spec.ts), select the WhatsApp icon beside Take attendance to review absences. For one student, choose Follow up in WhatsApp in the [student profile](../../e2e/table-pages.spec.ts). The button sits beside the name on wide screens and below the contact details on phones. Only saved, effective Absent marks qualify on the selected date. A student with no eligible enrollment is unavailable.
 
