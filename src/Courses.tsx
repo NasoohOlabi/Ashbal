@@ -1335,6 +1335,7 @@ export function Courses({
                   userId={userId}
                   entries={courseEntries}
                   students={board.students}
+                  refreshContacts={canWrite && !offline ? refreshBoard : undefined}
                   catalog={courseGroupsById}
                 />
               )}

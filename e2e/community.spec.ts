@@ -4,6 +4,42 @@ for (const language of ['ar', 'en']) {
   test('WhatsApp comparison ' + language, { tag: '@landscape' }, async ({ page }, info) => {
     const ar = language === 'ar'
     const { students } = await mockSyntheticNotebook(page)
+    let fatherPhone: string | null = null
+    let attempts = 0
+    await page.route('**/api/student/sync', (route) => {
+      const { operation } = route.request().postDataJSON()
+      expect(operation).toMatchObject({
+        kind: 'profile-v1',
+        studentId: students[1].studentId,
+        expected: { fatherPhone: null },
+      })
+      expect(operation.changes).toEqual({ fatherPhone: '+963999444444' })
+      if (++attempts === 1)
+        return route.fulfill({
+          json: {
+            id: operation.id,
+            kind: 'conflict',
+            currentWhatsapp: '0999123451',
+            profileConflicts: ['fatherPhone'],
+          },
+        })
+      fatherPhone = operation.changes.fatherPhone
+      return route.fulfill({
+        json: {
+          id: operation.id,
+          kind: 'saved',
+          currentWhatsapp: '0999123451',
+          profile: {
+            firstName: students[1].name,
+            lastName: '',
+            whatsapp: '0999123451',
+            location: null,
+            birthYear: null,
+            fatherPhone,
+          },
+        },
+      })
+    })
     await page.addInitScript(
       (lang) => localStorage.setItem('halaqa-language-preference', lang),
       language,
@@ -19,6 +55,7 @@ for (const language of ['ar', 'en']) {
             lastName: '',
             teacherId: null,
             whatsapp: '099912345' + i,
+            fatherPhone: i === 1 ? fatherPhone : null,
           })),
         },
       }),
@@ -120,6 +157,23 @@ for (const language of ['ar', 'en']) {
     await expect(screen.getByText('+963999444444')).toBeVisible({ timeout: 10000 })
     await expect(screen.getByRole('alert')).toHaveCount(0)
     expect(interrupted).toBe(ar ? 3 : 2)
+    await screen.getByRole('button', { name: ar ? /ربط بطالب/ : /Assign to student/ }).click()
+    const form = screen.getByRole('group', { name: ar ? 'ربط بطالب' : 'Assign to student' })
+    await form.getByRole('searchbox').fill('Omar')
+    await form.getByRole('button', { name: /Omar/ }).click()
+    await expect(form.locator('option[value="whatsapp"]')).toHaveCount(0)
+    await form.getByRole('combobox').selectOption('fatherPhone')
+    expect(await screen.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    const save = form.getByRole('button', { name: ar ? 'حفظ الرقم' : 'Save number' })
+    await save.scrollIntoViewIfNeeded()
+    await info.attach('assign-contact', { body: await page.screenshot(), contentType: 'image/png' })
+    await save.click()
+    await expect(form.getByRole('alert')).toBeVisible()
+    await expect(save).toBeDisabled()
+    await form.getByRole('combobox').selectOption('fatherPhone')
+    await save.click()
+    await expect(screen.getByText('+963999444444')).toHaveCount(0)
+    await expect(screen.getByRole('progressbar')).toHaveAttribute('value', '1')
     await screen.getByRole('button', { name: ar ? 'مجموعات المجتمع' : 'Community groups' }).click()
     await expect(screen.getByText('+963999444444')).toHaveCount(0)
     await expect(screen.getByRole('combobox')).toHaveCount(2)
@@ -136,7 +190,8 @@ for (const language of ['ar', 'en']) {
     await page.goto('/?page=app&view=courses&courseView=students&course=' + courseId)
     await page.getByRole('button', { name: ar ? 'واتساب' : 'WhatsApp', exact: true }).click()
     await expect(screen.getByText('TEST–1234')).toHaveCount(0)
-    await expect(screen.getByText('+963999444444')).toBeVisible()
+    await expect(screen.getByRole('progressbar')).toHaveAttribute('value', '1')
+    await expect(screen.getByText('+963999444444')).toHaveCount(0)
     await screen.getByRole('combobox').first().selectOption('two')
     await info.attach('membership', { body: await page.screenshot(), contentType: 'image/png' })
     await screen.getByRole('button', { name: ar ? 'دعوات المجموعات' : 'Group invitations' }).click()

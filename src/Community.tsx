@@ -17,6 +17,7 @@ import { z } from 'zod'
 import type { Enrollment } from '../shared/neon'
 import { NeonRequestError, request } from './neon'
 import { communityDiff } from './communityDiff'
+import { OutsideRoster } from './OutsideRoster'
 import { internationalPhone } from './phoneFormat'
 
 const group = z.object({
@@ -53,6 +54,7 @@ type Props = {
   navigate?: (page: Props['page']) => void
   invite?: (student: string, group: string, generation: number, name: string) => void
   catalog: Map<string, string>
+  refreshContacts?: () => void
 }
 export function Community({
   page,
@@ -62,6 +64,7 @@ export function Community({
   students,
   entries,
   catalog,
+  refreshContacts,
   navigate,
   invite,
 }: Props) {
@@ -598,18 +601,16 @@ export function Community({
                   ))}
                 </section>
                 {!invites && (
-                  <section>
-                    <h3>
-                      {t('Outside this roster', 'خارج هذه القائمة')} · {diff.extra.length}
-                    </h3>
-                    {!diff.extra.length && <p>{t('No extra numbers', 'لا توجد أرقام إضافية')}</p>}
-                    {diff.extra.map((item) => (
-                      <div key={item.number} className="border-b py-2">
-                        <bdi dir="ltr">{item.number}</bdi> ·{' '}
-                        {item.names.join('، ') || t('Unknown number', 'رقم غير مسجل')}
-                      </div>
-                    ))}
-                  </section>
+                  <OutsideRoster
+                    key={JSON.stringify([current.id, mapping, data?.generation])}
+                    extra={diff.extra}
+                    candidates={students.filter(
+                      (s) => expected.has(s.studentId) && s.active !== false,
+                    )}
+                    refresh={refreshContacts}
+                    userId={userId}
+                    t={t}
+                  />
                 )}
               </div>
               {!invites && (

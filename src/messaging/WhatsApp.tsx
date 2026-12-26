@@ -347,6 +347,7 @@ export default function WhatsApp({ userId, admin, preferred, ar }: Props) {
             courseId={selected}
             userId={userId}
             navigate={navigate}
+            refreshContacts={retry}
             invite={(id, g, generation, name) => {
               invite({ group: g, generation, name })
               go('contact', id, 'invite')
@@ -354,6 +355,7 @@ export default function WhatsApp({ userId, admin, preferred, ar }: Props) {
             students={people.map((p) => ({
               studentId: p.studentId,
               name: p.name,
+              groupName: p.roster,
               whatsapp: p.contacts.find((c) => c.field === 'primary')?.phone,
               ...Object.fromEntries(p.contacts.map((c) => [c.field + 'Phone', c.phone])),
             }))}
