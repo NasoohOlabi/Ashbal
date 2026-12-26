@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-26 Asia/Damascus - Batch project reads
+
+The tool-call audit found repeated shell startup costs when agents read project context. The recovered guidance groups independent reads and keeps a fresh check for mutable state. Reading 16 project files in separate Windows PowerShell processes took 134.7 seconds. One process took 17.6 seconds in the same comparison and 10.5 seconds on a repeat. These local timings include startup under load and do not predict whole-task savings.
+
 ## 2026-12-26 Asia/Damascus - WhatsApp Community appearance
 
 Community had its own green controls. Messages and Courses now use the same section navigation, actions, panels and palette-aware progress bar. The 48 synthetic Playwright cases for Community, WhatsApp, Messages and themes passed. Checked both palettes in light and dark mode in English and Arabic on desktop, portrait and 800 × 360 landscape. No live WhatsApp account or physical phone was used.
