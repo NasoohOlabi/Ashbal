@@ -30,7 +30,9 @@
   --wa-muted: var(--dark-muted, #555e59);
   --wa-accent: var(--dark-accent, #066549);
   --wa-soft: var(--dark-raised, #edf7f1);
+  width: 100%;
   max-width: 64rem;
+  container-type: inline-size;
   margin-inline: auto;
   overflow-wrap: anywhere;
 }
@@ -46,7 +48,7 @@
   gap: 1rem;
 }
 .wa-flow {
-  margin-top: 0.85rem;
+  margin-top: 0.5rem;
 }
 .wa-flow [role='status']:empty {
   display: none;
@@ -235,10 +237,17 @@
   color: var(--wa-accent);
 }
 .wa-connected {
-  border-block-end: 1px solid var(--wa-line);
-  padding-block-end: 1rem;
+  background: var(--wa-soft);
+  border-radius: 12px;
+  padding: 0.65rem 1rem;
   color: var(--wa-accent);
   flex-wrap: wrap;
+}
+.wa-connected h2 {
+  font-size: 1rem;
+}
+.wa-connected p {
+  font-size: 0.875rem;
 }
 .wa-connected > div,
 .wa-retry > div {
@@ -252,9 +261,28 @@
   padding: 1rem;
   min-width: 0;
 }
+.wa-lists {
+  align-items: start;
+}
+.wa-lists > section {
+  background: var(--dark-card, white);
+  padding-block: 0;
+}
 .wa-lists h3 {
-  padding-bottom: 0.6rem;
+  padding-block: 0.8rem;
+  border-block-end: 1px solid var(--wa-line);
   color: var(--wa-accent);
+}
+.wa-lists section > p {
+  padding-block: 1rem;
+}
+.wa-lists .wa-result + .wa-result {
+  border-block-start: 1px solid var(--wa-line);
+}
+.wa-flow .wa-result button.secondary[aria-expanded] {
+  width: 44px;
+  padding: 0;
+  box-shadow: none;
 }
 .wa-matched {
   display: grid;
@@ -266,8 +294,21 @@
 .wa-matched progress {
   grid-column: 1/-1;
   width: 100%;
-  height: 0.65rem;
-  accent-color: #087456;
+  height: 0.45rem;
+  appearance: none;
+  border: none;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--wa-line);
+}
+.wa-matched progress::-webkit-progress-bar {
+  background: var(--wa-line);
+}
+.wa-matched progress::-webkit-progress-value {
+  background: var(--wa-accent);
+}
+.wa-matched progress::-moz-progress-bar {
+  background: var(--wa-accent);
 }
 .wa-flow [role='status']:not(:empty):not(.sr-only) {
   padding: 0.8rem;
@@ -287,7 +328,7 @@
   color: var(--dark-text, #85442d);
   border-color: var(--dark-border, #dabbae);
 }
-@media (max-width: 640px) {
+@container (max-width: 40rem) {
   .wa-selectors,
   .wa-lists {
     grid-template-columns: minmax(0, 1fr);
@@ -337,10 +378,27 @@
 
 .wa-nav {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  gap: 0.5rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--wa-line);
 }
-@media (max-width: 40rem) {
+.wa-flow .wa-nav button {
+  min-height: 44px;
+  padding: 0.5rem 0.25rem;
+  white-space: normal;
+  background: transparent;
+  color: var(--wa-muted);
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.wa-flow .wa-nav button[aria-current],
+.wa-flow .wa-nav button:hover:enabled {
+  background: var(--wa-soft);
+  color: var(--wa-accent);
+  border-color: var(--wa-accent);
+}
+@container (max-width: 40rem) {
   .wa-nav {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -137,6 +137,12 @@ for (const lang of ['en', 'ar'] as const) {
       const assign = ui.getByRole('button', {
         name: (ar ? 'ربط بطالب ' : 'Assign to student ') + phone,
       })
+      await expect(assign).toBeVisible()
+      const lists = ui.locator('.wa-lists')
+      const width = await page.locator('.messages-main').evaluate((el) => el.clientWidth)
+      expect(await lists.evaluate((el) => el.clientWidth)).toBeGreaterThan(width * 0.9)
+      expect(await ui.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await info.attach('comparison', { body: await page.screenshot(), contentType: 'image/png' })
       await assign.click()
       await ui.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel', exact: true }).click()
       expect(saved).toBe(false)
