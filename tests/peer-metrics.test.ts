@@ -24,8 +24,12 @@ test('only sends bounded integer counters, at most once per 30 seconds', () => {
   expect(metricsHeader(30_499)).toEqual({})
   const raw = metricsHeader(30_500)['x-ashbal-metrics']
   expect(raw.length).toBeLessThanOrEqual(1024)
-  expect(Object.values(JSON.parse(raw))).toEqual(counters.map(() => 0xffffffff))
-  expect(metricsHeader(70_000)).toEqual({})
+  expect(metricsHeader(60_499)).toEqual({})
+  const rest = metricsHeader(60_500)['x-ashbal-metrics']
+  expect(rest.length).toBeLessThanOrEqual(1024)
+  const entries = [...Object.entries(JSON.parse(raw)), ...Object.entries(JSON.parse(rest))]
+  expect(entries).toEqual(counters.map((key) => [key, 0xffffffff]))
+  expect(metricsHeader(90_500)).toEqual({})
 })
 
 test('serialization failure cannot interrupt discovery or replay the batch', () => {
@@ -70,6 +74,9 @@ test('the operational summary separates endpoints, ignores private fields and om
       cloudWrites: 2,
       cloudMs: 610,
       iceFailed: 1,
+      hostFiltered: 1,
+      iceNoPair: 2,
+      iceNoReply: 3,
     }),
   ]
   const result = await summarize(lines)
@@ -77,6 +84,7 @@ test('the operational summary separates endpoints, ignores private fields and om
     {
       role: 'staff',
       reports: 2,
+      networkReports: 2,
       coordinatorReports: 2,
       sameAccountOnlyReports: 0,
       meanSetupMs: 50,
@@ -85,10 +93,11 @@ test('the operational summary separates endpoints, ignores private fields and om
     {
       role: 'station',
       reports: 1,
+      networkReports: 0,
       coordinatorReports: 0,
       sameAccountOnlyReports: 1,
       meanCloudReceiptMs: 305,
-      totals: { iceFailed: 1 },
+      totals: { iceFailed: 1, hostFiltered: 1, iceNoPair: 2, iceNoReply: 3 },
     },
   ])
   expect(result[1].estimatedNotebookBytesAvoided).toBeUndefined()

@@ -254,6 +254,10 @@ test('counts a missing LAN candidate separately from an invalid incoming signal'
   const participant = createParticipant(callbacks())
   Peer.candidates = [candidates[1]]
   await expect(coordinator.offer(1)).rejects.toThrow('Peer pairing failed')
+  expect(readMetrics()).toEqual({ noCandidate: 1, hostFiltered: 1, signalFailed: 1 })
+
+  Peer.candidates = []
+  await expect(coordinator.offer(1)).rejects.toThrow('Peer pairing failed')
   expect(readMetrics()).toEqual({ noCandidate: 1, signalFailed: 1 })
 
   await expect(participant.join('invalid')).rejects.toThrow('Peer pairing failed')
@@ -496,6 +500,7 @@ test('allows an interrupted ICE check to recover on both phones before the pairi
     iceInbound: 1,
   })
   expect(counts.iceReplied).toBeUndefined()
+  expect(counts.iceNoReply).toBeUndefined()
   expect(JSON.stringify(counts)).not.toContain('private')
   coordinator.close()
   participant.close()
@@ -518,10 +523,32 @@ test('samples slow ICE checks before a terminal connection failure with disconne
   sender.connectionState = 'failed'
   sender.onconnectionstatechange?.()
   expect(host.phase).toHaveBeenLastCalledWith(1, 'failed')
-  expect(readMetrics()).toEqual({ iceProbed: 1, iceDisconnected: 1 })
+  expect(readMetrics()).toEqual({ iceProbed: 1, iceNoReply: 1, iceDisconnected: 1 })
   coordinator.close()
   participant.close()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+test('distinguishes missing candidate pairs and unavailable reply counts from explicit zeros', async () => {
+  const coordinator = createCoordinator(callbacks())
+  const participant = createParticipant(callbacks())
+  const answer = await participant.join(await coordinator.offer(1))
+  await coordinator.answer(1, answer.code)
+  const [sender, receiver] = Peer.instances
+  Object.assign(sender, {
+    getStats: async () => [
+      { type: 'candidate-pair', requestsSent: 3, responsesReceived: 0 },
+      { type: 'candidate-pair', requestsSent: 1 },
+    ],
+  })
+  Object.assign(receiver, {
+    getStats: async () => [{ type: 'local-candidate', address: 'private' }],
+  })
+  resetMetrics()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(readMetrics()).toEqual({ iceProbed: 1, iceNoPair: 1 })
+  coordinator.close()
+  participant.close()
 })
 
 test('bounds disconnect recovery and cleans up interrupted links on removal', async () => {

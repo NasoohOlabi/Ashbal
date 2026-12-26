@@ -159,16 +159,20 @@ pub(crate) fn client_ip(headers: &HeaderMap) -> Option<String> {
             }
         }
     }
-    match ip? {
-        IpAddr::V4(ip) => Some(ip.to_string()),
+    ip.map(ip_group)
+}
+
+pub(crate) fn ip_group(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(ip) => ip.to_string(),
         IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
-            Some(ip) => Some(ip.to_string()),
+            Some(ip) => ip.to_string(),
             None => {
                 let segments = ip.segments();
-                Some(format!(
+                format!(
                     "{:04x}:{:04x}:{:04x}:{:04x}:0000:0000:0000:0000",
                     segments[0], segments[1], segments[2], segments[3]
-                ))
+                )
             }
         },
     }

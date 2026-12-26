@@ -138,7 +138,10 @@ export function createSignalCodec<Slot extends number>(
   ) {
     const transport = localTransport(description)
     if (!transport) throw pairingError()
-    if (metric && !transport.fields[6].length) metric('noCandidate')
+    if (metric && !transport.fields[6].length) {
+      metric('noCandidate')
+      if (/^a=candidate:.* typ host(?: |$)/im.test(description.sdp)) metric('hostFiltered')
+    }
     const result = signalSchema.safeParse([
       description.type,
       slot,
@@ -230,17 +233,25 @@ async function reportChecks(
 ) {
   const stats = await connection.getStats()
   if (signal.aborted) return
+  let hasPair = false
   let sent = false
+  let missingReplyCount = false
   let inbound = false
   let replied = false
   stats.forEach((value: unknown) => {
     const pair = checkStats.safeParse(value)
     if (!pair.success) return
-    sent ||= (pair.data.requestsSent ?? 0) > 0
+    hasPair = true
+    if ((pair.data.requestsSent ?? 0) > 0) {
+      sent = true
+      missingReplyCount ||= pair.data.responsesReceived === undefined
+    }
     inbound ||= (pair.data.requestsReceived ?? 0) > 0
     replied ||= (pair.data.responsesReceived ?? 0) > 0
   })
+  if (!hasPair) metric('iceNoPair')
   if (sent) metric('iceProbed')
+  if (sent && !replied && !missingReplyCount) metric('iceNoReply')
   if (inbound) metric('iceInbound')
   if (replied) metric('iceReplied')
 }

@@ -14,6 +14,10 @@ In J12, J13 and J34, [automatic sharing](../local-network.md) starts in the back
 
 In J34, [pair a fresh station](../../e2e/qr-camera.spec.ts) in a separate browser from the administrator. Disconnect before starting the camera while the first page still has no controlling service worker. The QR decoder loads with the scanner so both cards can be captured offline. Reload with two queued scans. Startup removes obsolete device keys and provisional copies. The original queue survives and both scans are accepted once on reconnect despite retries. A fresh launch can take a ready PWA update because the queue is durable. Defer updates during active scanning. This uses a simulated camera and network.
 
+## Station discovery
+
+For J34, check [discovery and connectivity counters](../local-network.md#diagnosing-a-session) on both endpoints. The [server tests](../../rust-sync/src/qr_sessions/peers/rendezvous.rs) check Railway addresses and account fallback. [Transport tests](../../tests/peer-transport.test.ts) distinguish filtered host addresses, missing candidate pairs and unanswered checks. A successful cloud upload can occur in all three cases. Confirm local sharing through verified links and accepted peer updates.
+
 ## QR and connected clients checks
 
 | ID  | Entry and use case                                                    | Observable outcome and executable proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
