@@ -28,6 +28,7 @@ export function phoneNumber(value: string) {
   const dial = prefix || international || text.startsWith('+') ? `+${number}` : number
   const display = prefix ? dial : international ? `+${text}` : text
   const spaced = dial
+    .replace(/^(\+1|\+90)(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3 $4')
     .replace(/^(09\d{2})(\d{3})(\d{3})$/, '$1 $2 $3')
     .replace(/^(\+963)(9\d{2})(\d{3})(\d{3})$/, '$1 $2 $3 $4')
   return { display: spaced === dial ? display : spaced, href: `tel:${dial}` }
