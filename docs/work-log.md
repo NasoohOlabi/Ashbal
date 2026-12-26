@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-26 Asia/Damascus - Print and track student cards in batches
+
+Administrators can start with attendees who have no recorded print, add a limited number of names and include replacement copies on the same PDF. The picker carries over the Settings course, shows the last sheet and keeps pending PDF reminders for the same account on this browser. Confirmation checks the original student IDs and QR revisions before setting the shared `card-printed` flag in one transaction. Downloading and dismissing leave the flag alone.
+
+Local checks covered English and Arabic synthetic PDFs on desktop, narrow phones and Android landscape, 120 Rust tests on disposable PostgreSQL, Clippy and four Rust HTTP parity cases. The HTTP checks include access denial, stale codes and safe retries. Physical printing and live student records were outside these checks.
+
 ## 2026-12-25 Asia/Damascus - Edit attendance from the student calendar
 
 Selecting a marked day shows Present, Absent and Excused for editable course records directly below the calendar. Choosing a status uses the existing attendance sync with the observed event revision. The selected history date determines the write and the session date stays in place. Closed courses, withdrawn enrollments and legacy unscoped records remain readable.

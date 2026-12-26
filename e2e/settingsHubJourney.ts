@@ -104,6 +104,9 @@ export async function verifySettingsHub(page: Page, info: TestInfo, language: 'e
     expect(Math.min(box?.height ?? 0, box?.width ?? 0)).toBeGreaterThanOrEqual(44)
   }
   await expect(course).toHaveValue(courseId)
+  await expect(
+    directory.getByRole('link', { name: t('Manage QR Codes', 'إدارة رموز QR') }),
+  ).toHaveAttribute('href', new RegExp(`qrCourse=${courseId}`))
   await capture('settings-hub')
   if (info.project.name !== 'mobile-landscape') {
     await clickAccountAction(page, t('Dark', 'داكن'))

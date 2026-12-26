@@ -40,6 +40,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/groups/enrollments",
     "/api/groups/remove",
     "/api/admin/qr-cards/export",
+    "/api/admin/qr-cards/printed",
     "/api/admin/qr-cards/status",
     "/api/admin/whatsapp",
     "/api/admin/qr-cards/lookup",

@@ -163,9 +163,12 @@ export function SettingsHub({
       items: [
         {
           destination: 'qr-cards',
+          courseId: course?.id,
           Icon: QrCode,
           label: ar ? 'إدارة رموز QR' : 'Manage QR Codes',
-          description: ar ? 'إصدار بطاقات الطلاب وتصديرها' : 'Issue and export student cards',
+          description: ar
+            ? 'طباعة بطاقات الطلاب وتتبع المطبوع وإصدار بدل فاقد'
+            : 'Print student cards, track printing and replace lost cards',
         },
         {
           destination: 'telegram',

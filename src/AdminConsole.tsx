@@ -635,7 +635,7 @@ export function AdminConsole({
                 </section>
               ))}
             {!directAccountId && selectedSection === 'qr-cards' && !offline && (
-              <QrCards students={board.students} userId={userId} ar={ar} />
+              <QrCards key={userId} students={board.students} userId={userId} ar={ar} />
             )}
             {!directAccountId && selectedSection === 'qr-cards' && offline && (
               <p role="status">{connectionRequired}</p>

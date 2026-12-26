@@ -1556,11 +1556,12 @@ for (const language of ['en', 'ar'] as const) {
       await page.goto('/?page=app&view=settings&settingsSection=qr-cards')
       await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr')
       const scope = page.getByRole('combobox', { name: ar ? 'الطلاب' : 'Students', exact: true })
-      await scope.selectOption('selection')
+      await expect(scope).toHaveValue('selection')
       const course = page.getByRole('combobox', { name: ar ? 'الدورة' : 'Course', exact: true })
       await course.scrollIntoViewIfNeeded()
       await touchTarget(course)
       await capture(page, testInfo, `qr-card-filters-${language}`)
+      await page.getByRole('button', { name: ar ? /^الكل/ : /^All \d/ }).tap()
       const selectAll = page.getByRole('button', {
         name: ar ? 'تحديد كل النتائج' : 'Select all filtered',
       })
@@ -1593,7 +1594,11 @@ for (const language of ['en', 'ar'] as const) {
       await layout.selectOption('card')
       await download.scrollIntoViewIfNeeded()
       const [file] = await Promise.all([page.waitForEvent('download'), download.tap()])
-      await testInfo.attach(`synthetic-economy-card-${language}`, {
+      const confirm = page.getByRole('button', { name: ar ? 'تأكيد الطباعة' : 'Mark as printed' })
+      await confirm.scrollIntoViewIfNeeded()
+      await touchTarget(confirm)
+      await capture(page, testInfo, `qr-print-confirmation-${language}`)
+      await testInfo.attach(`synthetic-wallet-card-${language}`, {
         path: await file.path(),
         contentType: 'application/pdf',
       })
