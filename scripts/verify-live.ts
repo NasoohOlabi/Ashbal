@@ -50,7 +50,7 @@ export function parseArgs(argv: string[]): VerifyLiveOptions {
     origin: DEFAULT_ORIGIN,
     project: DEFAULT_PROJECT,
     sha: null,
-    services: [...DEFAULT_SERVICES],
+    services: [],
     environment: 'production',
     skipRailway: false,
     waitSeconds: 0,
@@ -97,6 +97,8 @@ export function parseArgs(argv: string[]): VerifyLiveOptions {
   )
     throw new Error('Expected a plain HTTP(S) origin')
   options.origin = origin.origin
+  if (options.project === DEFAULT_PROJECT || !options.services.length)
+    options.services = [...new Set([...DEFAULT_SERVICES, ...options.services])]
   return options
 }
 

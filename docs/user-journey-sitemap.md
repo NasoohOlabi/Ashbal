@@ -1,5 +1,7 @@
 # Ashbal user journey sitemap
 
+Verify [public sign-in](journeys/public-and-access.md) separately for each deployed mosque.
+
 Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control.
 
 Staff open [Messages → WhatsApp](journeys/messages-and-assistant.md#whatsapp-in-messages) from Messages, the dashboard or a [student profile on desktop or phone](../e2e/table-pages.spec.ts) to check a family contact, act on recorded absences and keep follow-up outcomes. Administrators can review the Community, prepare announcements and schedule approved templates when an organization sender is available.
