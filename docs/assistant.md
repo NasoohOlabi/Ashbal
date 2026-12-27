@@ -12,7 +12,9 @@ On the site, select a suggested question to edit it before sending. Press Enter 
 
 Ask to correct a student's given name, including a compound name, after a lookup. The assistant checks the current profile before offering a correction. Review the registered name and the proposed change before confirming.
 
-For **سبر الأوقاف**, give the open course, student names, assessments, marks and full date (YYYY-MM-DD). A mark may be blank. If you have only a month and year, give the day when asked. Review up to 20 students at once, one entry per student. Confirm to save the batch in **Points → Awqaf assessment**. If a student's assignment or enrollment is no longer eligible, the entire batch is rejected.
+For **سبر الأوقاف**, give the open course, student names, assessments, marks and full date (YYYY-MM-DD). A mark may be blank. If the rows give only a month and year, you can reply with one date for everyone. For example, after a list marked **الثاني عشر 2026**, reply **كلهم 26 كانون الأول**. Check the date on each row before confirming.
+
+Review up to 20 students at once, one entry per student. Confirm to save the batch in **Points → Awqaf assessment**. If a student's assignment or enrollment is no longer eligible, the entire batch is rejected.
 
 ## Duplicate students
 

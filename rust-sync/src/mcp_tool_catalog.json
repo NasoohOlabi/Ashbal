@@ -35,7 +35,7 @@
   },
   "record_awqaf_assessments": {
     "name": "record_awqaf_assessments",
-    "description": "Record Awqaf assessments (سبر الأوقاف) in Points for an open course. Use one batch, one row per student. Copy studentId and enrollmentId from find_students. sabr describes the assessment, mark is its score as text or an empty string. Ask for the exact date if only month/year is known.",
+    "description": "Record Awqaf assessments (سبر الأوقاف, علامات السبر) in Points for an open course. Use one batch, one row per student. Copy studentId and enrollmentId from a fresh find_students lookup. sabr describes the assessment, mark is its score as text or an empty string. Ask for the day if only month/year is known. When the user supplies a shared date, put that date in YYYY-MM-DD format on every row.",
     "inputSchema": {
       "type": "object",
       "properties": {

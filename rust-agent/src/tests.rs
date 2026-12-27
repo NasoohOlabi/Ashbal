@@ -40,6 +40,20 @@ fn catalog() -> Value {
     serde_json::from_str(include_str!("../../rust-sync/src/mcp_tool_catalog.json")).unwrap()
 }
 
+fn assert_prompt_uses_available_tools(request: &Value) {
+    let tools = request["tools"].as_array().unwrap();
+    let catalog = catalog();
+    let prompt = request["input"][0]["content"].as_str().unwrap();
+    for word in prompt.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+        if catalog.get(word).is_some() {
+            assert!(
+                tools.iter().any(|tool| tool["name"] == word),
+                "unavailable tool in prompt: {word}"
+            );
+        }
+    }
+}
+
 const STUDENT: &str = "10000000-0000-4000-8000-000000000002";
 const ENROLLMENT: &str = "10000000-0000-4000-8000-000000000003";
 
@@ -269,10 +283,12 @@ async fn arabic_name_correction_uses_live_profile_and_redacted_receipt() -> Resu
     Ok(())
 }
 
+const ASSESSMENT_DATE: &str = "2026-12-26";
+
 fn awqaf_rows() -> Value {
     json!({"records":[
-        {"studentId":STUDENT,"enrollmentId":ENROLLMENT,"date":DATE,"sabr":"الجزء ٧","mark":"٨٧"},
-        {"studentId":SECOND_STUDENT,"enrollmentId":SECOND_ENROLLMENT,"date":DATE,"sabr":"الجزء ٨","mark":"91"}
+        {"studentId":STUDENT,"enrollmentId":ENROLLMENT,"date":ASSESSMENT_DATE,"sabr":"الجزء ٧","mark":"٨٧"},
+        {"studentId":SECOND_STUDENT,"enrollmentId":SECOND_ENROLLMENT,"date":ASSESSMENT_DATE,"sabr":"الجزء ٨","mark":"91"}
     ]})
 }
 
@@ -286,17 +302,47 @@ async fn awqaf_needs_exact_date_and_verified_enrollments_before_one_review() -> 
             rows["records"][0]["enrollmentId"] = json!(SECOND_ENROLLMENT);
             proposal("record_awqaf_assessments", rows)
         }
+        5 => {
+            let mut rows = awqaf_rows();
+            rows["records"][1]["date"] = json!("2026-12-25");
+            proposal("record_awqaf_assessments", rows)
+        }
         _ => proposal("record_awqaf_assessments", awqaf_rows()),
     })
     .await?;
     let backend = FakeBackend::new(&["find_students", "record_awqaf_assessments", "save_grades"]);
     let mut context = Context::default();
-    let first = agent.respond(&backend,"ضيف علامات سبر الأوقاف للدورة التجريبية\nسليم مثال الجزء ٧ ٨٧ تشرين الثاني ٢٠٢٦\nأنس اختبار الجزء ٨ 91 تشرين الثاني ٢٠٢٦",Language::Ar,&mut context).await?;
+    let first = agent
+        .respond(
+            &backend,
+            concat!(
+                "ضيف علامات السبر للدورة التجريبية\n",
+                "١ سليم مثال ٢٠١٢ الجزء ٧ ٨٧ جيد الثاني عشر ٢٠٢٦\n",
+                "٢ أنس اختبار 2013 الجزء ٨ 91 جيد جدا الثاني عشر 2026",
+            ),
+            Language::Ar,
+            &mut context,
+        )
+        .await?;
     assert!(matches!(first, Reply::Answer(answer) if answer.contains("اليوم")));
     let reply = agent
-        .respond(&backend, "التاريخ ٢٠٢٦-١١-٢٣", Language::Ar, &mut context)
+        .respond(&backend, "كلهم 26 كانون الأول", Language::Ar, &mut context)
         .await?;
     server.abort();
+    for (index, request) in requests.lock().unwrap().iter().enumerate() {
+        assert_prompt_uses_available_tools(request);
+        let tools = request["tools"].as_array().unwrap();
+        assert!(!tools.iter().any(|tool| tool["name"] == "save_grades"));
+        let batch = tools
+            .iter()
+            .find(|tool| tool["name"] == "record_awqaf_assessments")
+            .unwrap();
+        let row = &batch["parameters"]["properties"]["records"]["items"];
+        assert!(row["properties"].get("id").is_none());
+        if index >= 3 {
+            assert_eq!(row["properties"]["date"]["enum"], json!([ASSESSMENT_DATE]));
+        }
+    }
     let Reply::Approval { text, draft } = reply else {
         panic!("expected batch review")
     };
@@ -307,10 +353,17 @@ async fn awqaf_needs_exact_date_and_verified_enrollments_before_one_review() -> 
         "الجزء ٧",
         "٨٧",
         "91",
-        DATE,
+        ASSESSMENT_DATE,
     ] {
         assert!(text.contains(label), "{label}");
     }
+    assert!(
+        draft.args["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["date"] == ASSESSMENT_DATE)
+    );
     assert!(!text.contains(STUDENT));
     assert_ne!(
         draft.args["records"][0]["id"],
@@ -318,11 +371,6 @@ async fn awqaf_needs_exact_date_and_verified_enrollments_before_one_review() -> 
     );
     assert_eq!(outcome(draft.name, &draft.args, &json!({"saved":1})), None);
     assert_eq!(backend.calls(), ["find_students", "find_students"]);
-    assert!(
-        !requests.lock().unwrap()[0]["tools"]
-            .to_string()
-            .contains("save_grades")
-    );
     assert!(matches!(
         agent
             .confirm_with_receipt(&backend, draft, || Ok(()))
@@ -331,6 +379,49 @@ async fn awqaf_needs_exact_date_and_verified_enrollments_before_one_review() -> 
     ));
     assert_eq!(backend.calls().last().unwrap(), "record_awqaf_assessments");
     Ok(())
+}
+
+#[test]
+fn awqaf_date_reply_uses_only_an_unambiguous_batch_month_and_year() {
+    let today = chrono::NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+    let reply = |question, batch: &str| match intent::assessment_reply(
+        question,
+        today,
+        Some(&intent::words(batch)),
+    ) {
+        intent::Day::Exact(day) => Some(day.to_string()),
+        _ => None,
+    };
+    for (question, batch, expected) in [
+        ("كلهم ٢٣ تشرين الثاني", "سبر الأوقاف تشرين الثاني ٢٠٢٦", DATE),
+        ("التاريخ ٢٠٢٦-١١-٢٣", "سبر الأوقاف", DATE),
+        (
+            "all of them on February 29",
+            "Awqaf February 2024",
+            "2024-02-29",
+        ),
+        (
+            "26 كانون الأول للجميع",
+            "علامات السبر الثاني عشر 2026",
+            ASSESSMENT_DATE,
+        ),
+    ] {
+        assert_eq!(
+            reply(question, batch).as_deref(),
+            Some(expected),
+            "{question}"
+        );
+    }
+    for (question, batch) in [
+        ("كلهم 26 كانون الأول", "سبر الأوقاف 2012 الجزء 12 90"),
+        ("كلهم 26 كانون الأول", "الثاني عشر 2026 كانون الأول 2025"),
+        ("كلهم 26 كانون الأول", "تشرين الثاني 2026"),
+        ("كلهم 32 كانون الأول", "كانون الأول 2026"),
+        ("كلهم 25 أو 26 كانون الأول", "كانون الأول 2026"),
+        ("صحح اسم الطالب 26 كانون الأول", "كانون الأول 2026"),
+    ] {
+        assert_eq!(reply(question, batch), None, "{question}");
+    }
 }
 
 #[tokio::test]
@@ -1566,6 +1657,7 @@ async fn agent_exposes_authorized_catalog_plus_render_html() -> Result<()> {
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     for request in &*requests {
+        assert_prompt_uses_available_tools(request);
         let names: Vec<_> = request["tools"]
             .as_array()
             .unwrap()
