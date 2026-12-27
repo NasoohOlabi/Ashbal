@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { chromium, errors } from '@playwright/test'
 import { z } from 'zod'
-import { startDeploymentFixture } from '../../e2e/deploymentFixture.ts'
+import { startDeploymentFixture, waitForActivation } from '../../e2e/deploymentFixture.ts'
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -98,12 +98,7 @@ async function sample(browser, build) {
       await page.goto(fixture.origin, { waitUntil: 'commit', timeout: setupTimeoutMs })
       await oldHome.waitFor({ timeout: setupTimeoutMs })
       const coldReadyMs = Math.round(performance.now() - coldStarted)
-      await page.waitForFunction(
-        async () =>
-          (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated',
-        null,
-        { timeout: setupTimeoutMs },
-      )
+      await waitForActivation(page, setupTimeoutMs)
       recordTraffic('cold')
 
       const warmStarted = performance.now()

@@ -1,4 +1,7 @@
+import { useEffect } from 'react'
+
 let initialized = false
+let firstInstallTimeout: ReturnType<typeof setTimeout> | undefined
 let registration: ServiceWorkerRegistration | undefined
 let checking = false
 let nextNavigationCheck = 0
@@ -81,10 +84,37 @@ function trackPwaUpdates(registered: ServiceWorkerRegistration, controller: Serv
   observeRegistration()
 }
 
-export function registerPwa() {
+export function schedulePwaRegistration() {
   if (initialized || !supportsPwaUpdates()) return
   initialized = true
   const controller = navigator.serviceWorker.controller
+  if (controller) return registerPwa(controller)
+
+  // On H+ the workspace and initial records can take 14 s after the entry
+  // module runs. Still install if a request stalls or frames are suspended.
+  firstInstallTimeout = setTimeout(installOnce, 16_000)
+}
+
+function installOnce() {
+  if (firstInstallTimeout === undefined) return
+  clearTimeout(firstInstallTimeout)
+  firstInstallTimeout = undefined
+  registerPwa(null)
+}
+
+export function foregroundReady() {
+  // Give the committed screen a paint before starting the atomic precache.
+  if (firstInstallTimeout !== undefined)
+    requestAnimationFrame(() => requestAnimationFrame(installOnce))
+}
+
+export function usePwaRegistration(ready = true) {
+  useEffect(() => {
+    if (ready) foregroundReady()
+  }, [ready])
+}
+
+function registerPwa(controller: ServiceWorker | null) {
   void navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}sw.js`)
     .then((registered) => {

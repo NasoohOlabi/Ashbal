@@ -33,13 +33,14 @@ import {
 } from './offlineAccess'
 import { subscribeWorkspaceChanges, subscribeWorkspaceReconnect } from './syncStream'
 import { onNetworkRecovery } from './networkRecovery'
-import { checkForPwaUpdate } from './pwa'
+import { checkForPwaUpdate, usePwaRegistration } from './pwa'
 import './auth.css'
 
 const offlineSignIn = 'Connect to the internet to sign in.'
 const deviceLimitMessage = 'Five accounts are signed in. Sign out of one to add another.'
 
 function AuthHeader() {
+  usePwaRegistration()
   const { language } = useLanguage()
   return (
     <header className="workspace-auth-header">

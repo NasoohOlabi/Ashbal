@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Keep the first PWA download out of startup
+
+10WH-10 defers registration on uncontrolled pages until the initial screen has a chance to paint. A 16-second fallback covers stalled requests and suspended frames. Controlled pages still register immediately. The deployment benchmark and browser tests now poll the resolved activation state before treating a reload as warm.
+
+On a shared synthetic 400 kbps link with 600 ms latency and 4× CPU slowdown, two alternating Chromium trials per build averaged 25.63 → 19.26 seconds for Attendance and 25.10 → 18.81 seconds for My attendance. Homepage differences were small and mixed. The candidate transferred zero worker bytes before the controls appeared. All 57 public entries installed, and both attendance screens reopened offline. Installation finished about four seconds later on those routes. The public homepage still requires a connection for fresh navigation.
+
+Local verification passed 411 unit tests with 20 skipped. After the full offline run exposed a missing signal on the verification gallery, I added it and ran the affected suites. All 76 focused desktop and phone offline cases passed, four on retry after timeouts. Another 16 online and four Android landscape checks passed. Both builds recovered all three simulated deployments with no HTTP requests in any 35-second idle window. Warm timings varied on the shared machine. These checks use synthetic data and emulated devices.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
