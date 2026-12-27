@@ -46,6 +46,17 @@ pub(super) fn words(text: &str) -> String {
     clean_words(&normalize_digits(text))
 }
 
+pub(super) fn awqaf(clean: &str) -> bool {
+    matches(r"\b(?:awqaf|سبر (?:ال)?اوقاف|علامات (?:ال)?اوقاف)\b", clean)
+}
+
+pub(super) fn name_correction(clean: &str) -> bool {
+    matches(
+        r"\b(?:صحح|عدل|غير|تصحيح) (?:ال)?اسم|\b(?:rename|(?:correct|change|fix|edit)\b.*\bname)\b",
+        clean,
+    )
+}
+
 pub(super) fn damascus_date(now: DateTime<Utc>) -> NaiveDate {
     now.with_timezone(&FixedOffset::east_opt(3 * 3_600).expect("Damascus offset"))
         .date_naive()

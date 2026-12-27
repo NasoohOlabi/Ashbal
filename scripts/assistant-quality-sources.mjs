@@ -40,6 +40,7 @@ const tools = z.enum([
   'merge_students',
   'update_profile',
   'record_teacher_memorization',
+  'record_awqaf_assessments',
   'set_student_flag',
   'clear_student_flag',
   'get_account',

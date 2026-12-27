@@ -59,7 +59,7 @@ async fn teacher_memorization_uses_course_scope_and_exact_ledger_retries() {
     let db = pool.get().await.unwrap();
     let ids: Vec<String> = db
         .query(
-            "SELECT gen_random_uuid()::text FROM generate_series(1,11)",
+            "SELECT gen_random_uuid()::text FROM generate_series(1,13)",
             &[],
         )
         .await
@@ -79,7 +79,9 @@ async fn teacher_memorization_uses_course_scope_and_exact_ledger_retries() {
         overlap,
         other_id,
         correction,
-    ] = <[String; 11]>::try_from(ids).unwrap();
+        assessment_id,
+        denied_id,
+    ] = <[String; 13]>::try_from(ids).unwrap();
     let phone = "+19990000009";
     let phone_token = user.replace('-', "").repeat(2)[..43].to_owned();
     let phone_identifier = format!("{}{user}", token_prefix(&phone_token));
@@ -224,6 +226,38 @@ async fn teacher_memorization_uses_course_scope_and_exact_ledger_retries() {
         .unwrap()
         .get(0);
     assert_eq!(events, 5);
+
+    let awqaf = "record_awqaf_assessments";
+    assert!(has_tool(
+        &result(phone_call(Value::Null).await).await,
+        awqaf
+    ));
+    assert!(!has_tool(
+        &result(oauth_call(None, Value::Null).await).await,
+        awqaf
+    ));
+    let assessment = json!({"id":assessment_id,"studentId":student,
+        "enrollmentId":enrollment,"sabr":"Part 4","mark":"87","date":DAY});
+    let denied = json!({"id":denied_id,"studentId":outside,
+        "enrollmentId":outside_enrollment,"sabr":"Part 7","mark":"","date":DAY});
+    let batch = |records: Value| json!({"name":awqaf,"arguments":{"records":records}});
+    let record_count = async || {
+        db.query_one(
+            "SELECT count(*) FROM events WHERE student_id::text=$1 AND payload->>'kind'='cst'",
+            &[&student],
+        )
+        .await
+        .unwrap()
+        .get::<_, i64>(0)
+    };
+    let blocked = result(phone_call(batch(json!([assessment, denied]))).await).await;
+    assert_eq!(text_result(&blocked), json!({"saved":0}));
+    assert_eq!(record_count().await, 0);
+    for _ in 0..2 {
+        let saved = result(phone_call(batch(json!([assessment]))).await).await;
+        assert_eq!(text_result(&saved), json!({"saved":1}));
+    }
+    assert_eq!(record_count().await, 1);
 
     // Credit moved elsewhere supersedes the earlier course hit even on the same day.
     db.execute("INSERT INTO events (id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
