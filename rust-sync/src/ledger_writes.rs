@@ -308,6 +308,36 @@ async fn has_other_mark(tx: &Transaction<'_>, event: &Value) -> Result<bool, Err
         &[&student,&enrollment,&date,&id]).await?.get(0))
 }
 
+// Probe the UUID primary key, then require the original spelling. PostgreSQL accepts
+// alternate UUID spellings that do not identify a correction target in the ledger.
+// Lock both student references (even inactive ones) in legacy snapshot order.
+const CORRECTION_LOCK_SQL: &str = "
+    WITH targets AS MATERIALIZED (
+        SELECT e.student_id,
+               wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id)->>'studentId' AS payload_id
+        FROM events e
+        WHERE e.id = ANY(ARRAY(SELECT id::uuid FROM unnest($1::text[]) ids(id) WHERE pg_input_is_valid(id,'uuid')))
+          AND e.id::text = ANY($1)
+    )
+    SELECT s.id FROM students s
+    WHERE s.id IN (SELECT student_id FROM targets)
+       OR s.id::text IN (SELECT payload_id FROM targets)
+    ORDER BY s.name,s.id FOR SHARE";
+
+const CORRECTION_READ_SQL: &str = r#"
+    SELECT e.id::text AS id, e.actor::text AS actor,
+           to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS client_time,
+           to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS received_at,
+           wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id) AS payload,
+           (s.active AND EXISTS (
+               SELECT 1 FROM students assigned
+               WHERE assigned.id::text=wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id)->>'studentId'
+                 AND assigned.active
+           )) AS student_active
+    FROM events e JOIN students s ON s.id=e.student_id
+    WHERE e.id = ANY(ARRAY(SELECT id::uuid FROM unnest($1::text[]) ids(id) WHERE pg_input_is_valid(id,'uuid')))
+      AND e.id::text = ANY($1)"#;
+
 pub(crate) async fn correct(
     tx: &Transaction<'_>,
     grant: &Grant,
@@ -336,9 +366,8 @@ pub(crate) async fn correct(
         .iter()
         .map(|e| e["payload"]["targetId"].as_str().unwrap())
         .collect();
-    // Lock target students in the same order as the legacy snapshot, including inactive rows.
-    tx.query("SELECT s.id FROM students s WHERE EXISTS (SELECT 1 FROM events e WHERE e.id::text=ANY($1) AND (e.student_id=s.id OR wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id)->>'studentId'=s.id::text)) ORDER BY s.name,s.id FOR SHARE", &[&targets]).await?;
-    let rows = tx.query("SELECT e.id::text AS id, e.actor::text AS actor, to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS client_time, to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS received_at, wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id) AS payload, (s.active AND EXISTS (SELECT 1 FROM students assigned WHERE assigned.id::text=wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id)->>'studentId' AND assigned.active)) AS student_active FROM events e JOIN students s ON s.id=e.student_id WHERE e.id::text=ANY($1)", &[&targets]).await?;
+    tx.query(CORRECTION_LOCK_SQL, &[&targets]).await?;
+    let rows = tx.query(CORRECTION_READ_SQL, &[&targets]).await?;
     let mut targets_by_id = std::collections::HashMap::new();
     for row in &rows {
         let payload: Value = row.get("payload");

@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Look up correction targets by event ID
+
+10WH-01 removes two full event scans from J18 corrections. Both queries probe the existing UUID primary key and require the original text to match. The lock query checks both student references in name and ID order, including inactive students. No migrations or new indexes.
+
+On PostgreSQL 17.12 with 613,170 synthetic events per layout, all eight plans switched from sequential scans to primary-key scans. Ordered locks, target data, replies and reversal contents matched. Median Rust handler time over five runs after warmup fell from 169.6 to 5.6 ms for one target and 359.5 to 19.8 ms for ten packed targets. Unpacked times fell from 220.3 to 6.4 ms and 401.2 to 16.5 ms. The local test rolled back each batch and excluded HTTP, authentication, commit and concurrent writers.
+
+All 183 Rust tests passed, including the PostgreSQL checks for exact target spelling, duplicate targets, mismatched student references and lock order. Rustfmt, Clippy and the attendance packing and rollback test passed.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
