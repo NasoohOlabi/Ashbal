@@ -51,7 +51,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 - **J11** App → Dashboard → open a date
 - **J12** App → Attendance → date, search, group, filters and absence reminders
-- **J13** Attendance or student quick actions → mark/clear
+- **J13** Attendance or student quick actions → mark/clear, including [updates to individual rows](../tests/attendance-rows.test.mjs)
 - **J14** Attendance → Course summary, daily attendance counts, ranking and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile → attendance history → edit a selected day
 - **J16** Student → Student notes → Add note
@@ -71,7 +71,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J25** Course → Groups and Materials
 - **J26** Course list → close/reopen, connected administrator tools → grades and readiness
 - **J27** Course → Reports/contacts and roster export, including offline workbooks
-- **J28** App → Points → Pages → Add pages
+- **J28** App → Points → Pages → Add pages, including [large downloads on slow connections](journeys/notebook-and-courses.md#administration-courses-and-points-checks)
 - **J29** Student or course → Memorization, including course credit after corrections
 - **J30** App → Points → Manual and Awqaf (including bilingual empty fields), course → Points
 
@@ -99,6 +99,6 @@ Assistant quality includes estimated spend, cache coverage and expandable daily 
 [Outcomes and verification](journeys/messages-and-assistant.md)
 
 - **J41** Messages and conversation history, including [WhatsApp course switching and offline recovery](journeys/messages-and-assistant.md#whatsapp-in-messages)
-- **J42** Site assistant, borderless inline reports, authorized student lookups and duplicate student approvals
+- **J42** Site assistant, borderless inline reports, authorized student lookups, name corrections, Awqaf marks and duplicate student approvals
 - **J43** Answer ratings, quality and model settings
-- **J44** Shared assistant on the web and Telegram
+- **J44** Shared assistant on the web and Telegram, including shared dates for Awqaf marks
