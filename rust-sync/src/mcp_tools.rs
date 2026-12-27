@@ -112,6 +112,9 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("append_events", "/api/events"),
         ]);
         if access.read_scope && access.can_read {
+            if access.teacher_workflow {
+                result.push(("record_awqaf_assessments", crate::memorization::AWQAF));
+            }
             result.extend([
                 ("sync_attendance", "/api/attendance/sync"),
                 ("sync_student", "/api/student/sync"),
@@ -307,7 +310,9 @@ pub(crate) fn operation(
     }
     if matches!(
         path,
-        crate::memorization::TELEGRAM_STATUS | crate::memorization::RECORD
+        crate::memorization::TELEGRAM_STATUS
+            | crate::memorization::RECORD
+            | crate::memorization::AWQAF
     ) {
         return Ok(Operation {
             path,
