@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Measure station connection delays
+
+Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
+
+All 107 peer unit tests and 181 Rust tests passed locally, including the migrated disposable PostgreSQL suite. Browser simulations cannot establish why a physical hotspot missed checks. The next live session is needed to measure capture coverage.
+
 ## 2026-12-27 Asia/Damascus - Parallel Rust validation
 
 Resumed the interrupted CI change after #290. Run audit, formatting and Clippy alongside the PostgreSQL tests so database feedback can arrive sooner. Both jobs reuse Cargo artifacts locally and Verify requires both to pass. Checked the workflow structure and retained the explicit database test selection. Hosted timing and queue impact remain unmeasured.

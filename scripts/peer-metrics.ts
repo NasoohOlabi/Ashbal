@@ -64,6 +64,21 @@ export async function summarize(lines: AsyncIterable<string> | Iterable<string>)
         ...counts,
         networkReports: counts.reports - counts.sameAccountOnlyReports,
         totals: t,
+        meanFirstHostMs: mean(t.firstHostMs, t.firstHosts),
+        meanFirstAttemptMs: mean(t.firstAttemptMs, t.firstAttempts),
+        meanFirstLinkMs: mean(t.firstLinkMs, t.firstLinks),
+        meanTimeToAnswerMs: mean(t.answerWaitMs, t.answersReceived),
+        meanFailedSetupMs: mean(
+          t.failedSetupMs,
+          (t.failedBeforeAnswer ?? 0) + (t.failedAfterAnswer ?? 0),
+        ),
+        captureReadyPercent:
+          t.capturesReady || t.capturesWaiting
+            ? Math.round(
+                (100 * (t.capturesReady ?? 0)) /
+                  ((t.capturesReady ?? 0) + (t.capturesWaiting ?? 0)),
+              )
+            : undefined,
         meanSetupMs: mean(t.setupMs, t.verified),
         meanLocalFrameAckMs: mean(t.pingMs, t.pingCount),
         meanCloudReceiptMs: mean(t.cloudMs, t.cloudWrites),

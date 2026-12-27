@@ -16,6 +16,8 @@ In J34, [pair a fresh station](../../e2e/qr-camera.spec.ts) in a separate browse
 
 ## Station discovery
 
+For J34, [timing tests](../../tests/peer-automatic.test.ts) separate discovery, offer wait, retry and verification without extra requests. [Capture tests](../../tests/peer-capture.test.ts) distinguish new scans from replay. Check [the report](../local-network.md#where-did-the-time-go) for actual scan and total acceptance separately from capture readiness.
+
 For J34, check [discovery and connectivity counters](../local-network.md#diagnosing-a-session) on both endpoints. The [server tests](../../rust-sync/src/qr_sessions/peers/rendezvous.rs) check Railway addresses and account fallback. [Transport tests](../../tests/peer-transport.test.ts) distinguish filtered host addresses, missing candidate pairs and unanswered checks. A successful cloud upload can occur in all three cases. Confirm local sharing through verified links and accepted peer updates.
 
 ## QR and connected clients checks

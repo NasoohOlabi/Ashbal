@@ -101,5 +101,34 @@ test('the operational summary separates endpoints, ignores private fields and om
     },
   ])
   expect(result[1].estimatedNotebookBytesAvoided).toBeUndefined()
+  expect(result[1].captureReadyPercent).toBeUndefined()
   expect(JSON.stringify(result)).not.toContain('private')
+})
+
+test('uses separate timing samples and counts new captures independently of replay and uploads', async () => {
+  const base = { event: 'peer_metrics_v1', role: 'station', networkGroup: true, coordinator: false }
+  const rows = [
+    {
+      firstHosts: 2,
+      firstHostMs: 2000,
+      firstAttempts: 2,
+      firstAttemptMs: 8000,
+      capturesWaiting: 3,
+    },
+    { failedBeforeAnswer: 1, failedSetupMs: 500, cloudWrites: 9 },
+    { failedAfterAnswer: 2, failedSetupMs: 2500, capturesReady: 1, totalsAccepted: 4 },
+    { firstLinks: 1, firstLinkMs: 9000, verified: 2, setupMs: 1200 },
+    { role: 'staff', answersReceived: 2, answerWaitMs: 3000, scansAccepted: 4 },
+  ]
+  const [staff, station] = await summarize(rows.map((row) => JSON.stringify({ ...base, ...row })))
+  expect(staff).toMatchObject({ meanTimeToAnswerMs: 1500, totals: { scansAccepted: 4 } })
+  expect(station).toMatchObject({
+    meanFirstHostMs: 1000,
+    meanFirstAttemptMs: 4000,
+    meanFirstLinkMs: 9000,
+    meanSetupMs: 600,
+    meanFailedSetupMs: 1000,
+    captureReadyPercent: 25,
+    totals: { totalsAccepted: 4 },
+  })
 })
