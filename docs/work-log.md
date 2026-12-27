@@ -10,6 +10,10 @@ On local PostgreSQL 17 with 100 synthetic students and 500 notes, all 272 paired
 
 After a preview server ran out of memory compressing responses, the compute audit targeted repeated asset requests. Verification now skips Vite's compressed size report and requests uncompressed assets on loopback. Five sequential requests for a 496,000-byte synthetic script went from five gzip responses to zero with identical decoded bodies. Normal preview still compressed all five. Checked the synthetic account endpoint and HTML response. Local verification passed with 404 tests and 20 skips. Peak memory under concurrent load was not measured.
 
+## 2026-12-26 Asia/Damascus - Batch project reads
+
+The tool-call audit found repeated shell startup costs when agents read project context. The recovered guidance groups independent reads and keeps a fresh check for mutable state. Reading 16 project files in separate Windows PowerShell processes took 134.7 seconds. One process took 17.6 seconds in the same comparison and 10.5 seconds on a repeat. These local timings include startup under load and do not predict whole-task savings.
+
 ## 2026-12-26 Asia/Damascus - WhatsApp Community appearance
 
 Community had its own green controls. Messages and Courses now use the same section navigation, actions, panels and palette-aware progress bar. The 48 synthetic Playwright cases for Community, WhatsApp, Messages and themes passed. Checked both palettes in light and dark mode in English and Arabic on desktop, portrait and 800 × 360 landscape. No live WhatsApp account or physical phone was used.
