@@ -51,7 +51,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 - **J11** App → Dashboard → open a date
 - **J12** App → Attendance → date, search, group, filters and absence reminders
-- **J13** Attendance or student quick actions → mark/clear
+- **J13** Attendance or student quick actions → mark/clear, including [updates to individual rows](../tests/attendance-rows.test.mjs)
 - **J14** Attendance → Course summary, daily attendance counts, ranking and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile → attendance history → edit a selected day
 - **J16** Student → Student notes → Add note

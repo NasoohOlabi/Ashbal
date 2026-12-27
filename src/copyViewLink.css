@@ -1,8 +1,9 @@
 .copy-view-link {
+  visibility: var(--copy-view-visibility, inherit);
   position: fixed;
   z-index: 32;
   inset-inline-end: 16px;
-  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  inset-block-end: var(--copy-view-bottom, max(16px, env(safe-area-inset-bottom)));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -100,14 +101,14 @@
 }
 
 @media (max-width: 700px) {
-  .ashbal-site:has(.workspace-rail) .copy-view-link {
-    inset-block-end: calc(72px + env(safe-area-inset-bottom));
+  .ashbal-site:has(.workspace-rail) {
+    --copy-view-bottom: calc(72px + env(safe-area-inset-bottom));
   }
 }
 
 @media (orientation: landscape) and (height < 480px) and (width >= 500px) {
-  .ashbal-site:has(.workspace-rail) .copy-view-link {
-    inset-block-end: max(8px, env(safe-area-inset-bottom));
+  .ashbal-site:has(.workspace-rail) {
+    --copy-view-bottom: max(8px, env(safe-area-inset-bottom));
   }
   .copy-view-link > button {
     width: 48px;
@@ -115,8 +116,10 @@
   }
 }
 
-body:has(dialog[open]) .copy-view-link {
-  visibility: hidden;
+/* Keep :has() on the subject. A descendant selector made Chromium restyle the
+   entire roster whenever a checkmark or correction button was inserted. */
+body:has(dialog[open]) {
+  --copy-view-visibility: hidden;
 }
 
 :root[data-theme='dark'] .copy-view-link > button {

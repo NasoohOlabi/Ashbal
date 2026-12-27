@@ -18,6 +18,14 @@ Added aggregate discovery, retry, scan readiness and accepted message counters f
 
 All 107 peer unit tests and 181 Rust tests passed locally, including the migrated disposable PostgreSQL suite. Browser simulations cannot establish why a physical hotspot missed checks. The next live session is needed to measure capture coverage.
 
+## 2026-12-27 Asia/Damascus - Keep attendance taps local to one row
+
+10WH-08 asked why a single Present tap rendered 14,000 rows. Memoized the complete row, stabilized its callbacks and skipped the table model when no column filter or sort is active. Scoped CSS rules that triggered whole-roster style recalculation when the checkmark and correction button appeared. The write queue and ledger are unchanged.
+
+On 2,000 synthetic students, separate production builds ran in alternating order with six taps per build in each English and Arabic viewport. Median feedback fell from 161 to 36 ms on desktop and from 1,318 to 256 ms across the two 4× Android viewports. Each instrumented tap rendered one row before feedback and two through refresh. Save and refresh still produced long tasks. These local focused reads do not measure physical devices or live delivery.
+
+Ran the 31 focused unit checks, `bun run verify` and 93 selected Playwright cases. All 92 applicable cases passed across the initial and serial runs. One mobile-only check skipped desktop. The initial run hit 18 timeouts, so the retries used one worker with tracing off and longer test budgets.
+
 ## 2026-12-27 Asia/Damascus - Parallel Rust validation
 
 Resumed the interrupted CI change after #290. Run audit, formatting and Clippy alongside the PostgreSQL tests so database feedback can arrive sooner. Both jobs reuse Cargo artifacts locally and Verify requires both to pass. Checked the workflow structure and retained the explicit database test selection. Hosted timing and queue impact remain unmeasured.
