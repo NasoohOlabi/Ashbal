@@ -886,6 +886,36 @@ async function studentAttendance(
   })
 }
 
+const getPaths = new Set(['/api/me', '/api/notebook', '/api/student/attendance', '/api/admin'])
+const postPaths = new Set([
+  '/api/events',
+  '/api/attendance/sync',
+  '/api/student/sync',
+  '/api/student/update',
+  '/api/me/invitation-profile',
+  '/api/admin/accounts/invite',
+  '/api/admin/accounts/reissue-invitation',
+  '/api/admin/accounts/invite-message',
+  '/api/admin/accounts/verify-phone',
+  '/api/admin/accounts/grant',
+  '/api/admin/accounts/disable',
+  '/api/admin/accounts/reset-password',
+  '/api/admin/accounts/reset-password-generated',
+  '/api/admin/students',
+  '/api/admin/courses',
+  '/api/admin/courses/status',
+  '/api/admin/courses/settings',
+  '/api/admin/enrollments',
+  '/api/admin/enrollments/assignment',
+  '/api/admin/enrollments/membership',
+  '/api/admin/enrollments/save',
+  '/api/admin/enrollments/grades',
+  '/api/admin/enrollments/decision',
+  '/api/admin/enrollments/handbook',
+  '/api/admin/enrollments/materials',
+  '/api/admin/students/enroll',
+])
+
 export function createHandler(
   pool: Pool,
   verify: (token: string) => Promise<string>,
@@ -934,104 +964,12 @@ export function createHandler(
         },
       })
     if (path === '/health' && request.method === 'GET') return reply({ ok: true })
-    if (
-      ![
-        '/api/me',
-        '/api/mcp/profile',
-        '/api/me/invitation-profile',
-        '/api/notebook',
-        '/api/events',
-        '/api/attendance/sync',
-        '/api/student/sync',
-        '/api/student/update',
-        '/api/student/attendance',
-        '/api/admin',
-        '/api/admin/accounts/invite',
-        '/api/admin/accounts/reissue-invitation',
-        '/api/admin/accounts/invite-message',
-        '/api/admin/accounts/verify-phone',
-        '/api/admin/accounts/grant',
-        '/api/admin/accounts/disable',
-        '/api/admin/accounts/reset-password',
-        '/api/admin/accounts/reset-password-generated',
-        '/api/admin/students',
-        '/api/admin/courses',
-        '/api/admin/courses/status',
-        '/api/admin/courses/settings',
-        '/api/admin/enrollments',
-        '/api/admin/enrollments/assignment',
-        '/api/admin/enrollments/membership',
-        '/api/admin/enrollments/save',
-        '/api/admin/enrollments/grades',
-        '/api/admin/enrollments/decision',
-        '/api/admin/enrollments/handbook',
-        '/api/admin/enrollments/materials',
-        '/api/admin/students/enroll',
-      ].includes(path)
-    )
-      return reply({ error: 'Not found' }, 404)
-    if (
-      ([
-        '/api/events',
-        '/api/attendance/sync',
-        '/api/student/sync',
-        '/api/student/update',
-        '/api/me/invitation-profile',
-        '/api/admin/accounts/invite',
-        '/api/admin/accounts/reissue-invitation',
-        '/api/admin/accounts/invite-message',
-        '/api/admin/accounts/verify-phone',
-        '/api/admin/accounts/grant',
-        '/api/admin/accounts/disable',
-        '/api/admin/accounts/reset-password',
-        '/api/admin/accounts/reset-password-generated',
-        '/api/admin/students',
-        '/api/admin/courses',
-        '/api/admin/courses/status',
-        '/api/admin/courses/settings',
-        '/api/admin/enrollments',
-        '/api/admin/enrollments/assignment',
-        '/api/admin/enrollments/membership',
-        '/api/admin/enrollments/save',
-        '/api/admin/enrollments/grades',
-        '/api/admin/enrollments/decision',
-        '/api/admin/enrollments/handbook',
-        '/api/admin/enrollments/materials',
-        '/api/admin/students/enroll',
-      ].includes(path) &&
-        request.method !== 'POST') ||
-      (![
-        '/api/mcp/profile',
-        '/api/events',
-        '/api/attendance/sync',
-        '/api/student/sync',
-        '/api/student/update',
-        '/api/me/invitation-profile',
-        '/api/admin/accounts/invite',
-        '/api/admin/accounts/reissue-invitation',
-        '/api/admin/accounts/invite-message',
-        '/api/admin/accounts/verify-phone',
-        '/api/admin/accounts/grant',
-        '/api/admin/accounts/disable',
-        '/api/admin/accounts/reset-password',
-        '/api/admin/accounts/reset-password-generated',
-        '/api/admin/students',
-        '/api/admin/courses',
-        '/api/admin/courses/status',
-        '/api/admin/courses/settings',
-        '/api/admin/enrollments',
-        '/api/admin/enrollments/assignment',
-        '/api/admin/enrollments/membership',
-        '/api/admin/enrollments/save',
-        '/api/admin/enrollments/grades',
-        '/api/admin/enrollments/decision',
-        '/api/admin/enrollments/handbook',
-        '/api/admin/enrollments/materials',
-        '/api/admin/students/enroll',
-      ].includes(path) &&
-        request.method !== 'GET')
-    )
-      return reply({ error: 'Method not allowed' }, 405)
+    if (path !== '/api/mcp/profile') {
+      const isPost = postPaths.has(path)
+      if (!isPost && !getPaths.has(path)) return reply({ error: 'Not found' }, 404)
+      if (request.method !== (isPost ? 'POST' : 'GET'))
+        return reply({ error: 'Method not allowed' }, 405)
+    }
     const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)
     if (!bearer && !verifyRequest) return reply({ error: 'Unauthorized' }, 401)
     let subject: string

@@ -9,7 +9,14 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufWriter, Write};
-use tokio_postgres::{Row, Transaction};
+use tokio_postgres::{
+    Row, Transaction,
+    types::{ToSql, Type},
+};
+
+// Snapshot queries take either no parameters or a teacher ID cast from text to UUID.
+// Supplying its type lets Postgres parse and execute each stream in one trip.
+type SnapshotParam<'a> = (&'a (dyn ToSql + Sync), Type);
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -137,10 +144,10 @@ pub(crate) async fn notebook_with_base(
 ) -> Result<NotebookBody, Error> {
     let teacher_json = serde_json::to_vec(&grant.view())?;
     let teacher_id = grant.id();
-    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = if grant.all_students() {
+    let params: &[SnapshotParam<'_>] = if grant.all_students() {
         &[]
     } else {
-        &[&teacher_id]
+        &[(&teacher_id, Type::TEXT)]
     };
     let [
         (_, _, students_sql),
@@ -199,7 +206,9 @@ pub(crate) async fn notebook_with_base(
             let mut prefix_failed = false;
             let mut delta_overflow = false;
             {
-                let rows = tx.query_raw(&events_sql, params.iter().copied()).await?;
+                let rows = tx
+                    .query_typed_raw(&events_sql, params.iter().cloned())
+                    .await?;
                 futures_util::pin_mut!(rows);
                 while let Some(row) = rows.try_next().await? {
                     event_buf.clear();
@@ -306,10 +315,10 @@ pub(crate) async fn snapshot_with_locks(
 ) -> Result<Value, Error> {
     let mut snapshot = json!({"teacher":grant.view()});
     let teacher_id = grant.id();
-    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = if grant.all_students() {
+    let params: &[SnapshotParam<'_>] = if grant.all_students() {
         &[]
     } else {
-        &[&teacher_id]
+        &[(&teacher_id, Type::TEXT)]
     };
     let mode = if lock {
         SnapshotMode::Locked
@@ -339,10 +348,10 @@ enum Shape {
 async fn read_rows(
     tx: &Transaction<'_>,
     sql: &str,
-    params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    params: &[SnapshotParam<'_>],
     mut read: impl FnMut(&Row) -> Result<(), Error> + Send,
 ) -> Result<(), Error> {
-    let rows = tx.query_raw(sql, params.iter().copied()).await?;
+    let rows = tx.query_typed_raw(sql, params.iter().cloned()).await?;
     futures_util::pin_mut!(rows);
     while let Some(row) = rows.try_next().await? {
         read(&row)?;
@@ -368,7 +377,7 @@ fn read_value(row: &Row, shape: Shape) -> Result<Value, Error> {
 async fn collect_json_items(
     tx: &Transaction<'_>,
     sql: &str,
-    params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    params: &[SnapshotParam<'_>],
     shape: Shape,
 ) -> Result<Vec<u8>, Error> {
     let mut out = Vec::new();
@@ -575,7 +584,7 @@ fn encode_focus_response(
 async fn encode_full_from_meta(
     tx: &Transaction<'_>,
     events_sql: &str,
-    params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    params: &[SnapshotParam<'_>],
     teacher_json: &[u8],
     students_json: &[u8],
     enrollments_json: &[u8],
@@ -988,10 +997,9 @@ mod notebook_delta_tests {
     use std::io::Read;
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn full_ledger_delta_matches_fresh_read_and_rechecks_prior_state() {
-        let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let url = crate::test_support::database_url();
         let (mut db, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
             .await
             .unwrap();

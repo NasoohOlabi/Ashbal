@@ -110,10 +110,9 @@ async fn settings_routes_reject_invalid_transport_and_payloads() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn migrated_settings_enforce_admin_revision_usage_and_damascus_retention() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (pool, site) = app(&url);
     let mut db = pool.get().await.unwrap();
     let mut ids = Vec::new();

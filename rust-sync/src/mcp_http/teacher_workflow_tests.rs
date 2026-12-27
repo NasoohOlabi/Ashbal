@@ -50,10 +50,9 @@ fn text_result(result: &Value) -> Value {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn teacher_memorization_uses_course_scope_and_exact_ledger_retries() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let pool = Pool::builder(Manager::new(url.parse().unwrap(), NoTls))
         .build()
         .unwrap();

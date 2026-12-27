@@ -39,10 +39,9 @@ async fn quality_rejects_bad_method_origin_credentials_and_payload() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn migrated_quality_records_safe_metadata_and_enforces_scope_and_expiry() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (pool, _) = app(&url);
     let route = router(
         pool.clone(),

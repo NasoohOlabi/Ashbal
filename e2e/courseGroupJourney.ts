@@ -106,4 +106,19 @@ export async function verifyCourseGroups(page: Page, info: TestInfo, language: '
   await expect(group.locator('option')).toHaveCount(2)
   await group.scrollIntoViewIfNeeded()
   await capture('manage-course')
+  const profile = page.getByRole('link', { name: 'Synthetic', exact: true })
+  const target = `?page=app&view=student&student=${student.studentId}&course=${courseId}&courseView=students`
+  await expect(profile).toHaveAttribute('href', target)
+  await page
+    .getByRole('combobox', { name: ar ? 'عرض الطلاب' : 'Student view' })
+    .selectOption('groups')
+  await expect(page.getByRole('checkbox', { name: /Synthetic Student/ })).toBeVisible()
+  await expect(profile).toHaveAttribute('href', target)
+  await profile.click()
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get('view') === 'student' &&
+      url.searchParams.get('student') === student.studentId &&
+      url.searchParams.get('course') === courseId,
+  )
 }

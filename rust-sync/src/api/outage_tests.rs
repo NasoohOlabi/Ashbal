@@ -42,11 +42,11 @@ async fn requests_without_a_session_do_not_check_out_a_connection() {
 }
 
 #[tokio::test]
+#[ignore = "requires a separate TEST_SESSION_OUTAGE_DATABASE_URL"]
 async fn auth_outage_preserves_browser_and_mcp_sessions_and_allows_exact_write_retry() {
     // This test briefly locks the session table, so it needs a dedicated migrated test database.
-    let Ok(url) = std::env::var("TEST_SESSION_OUTAGE_DATABASE_URL") else {
-        return;
-    };
+    let url = std::env::var("TEST_SESSION_OUTAGE_DATABASE_URL")
+        .expect("set a separate migrated session outage database");
     let (mut db, connection) = tokio_postgres::connect(&url, NoTls).await.unwrap();
     tokio::spawn(async move { connection.await.unwrap() });
     let ids = db

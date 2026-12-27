@@ -109,10 +109,9 @@ mod tests {
     use axum::http::{HeaderMap, HeaderValue, header};
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn teacher_grant_is_revalidated_for_each_operation() {
-        let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let database_url = crate::test_support::database_url();
         let (mut db, connection) = tokio_postgres::connect(&database_url, tokio_postgres::NoTls)
             .await
             .unwrap();
