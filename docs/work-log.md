@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Parallel Rust validation
+
+Resumed the interrupted CI change after #290. Run audit, formatting and Clippy alongside the PostgreSQL tests so database feedback can arrive sooner. Both jobs reuse Cargo artifacts locally and Verify requires both to pass. Checked the workflow structure and retained the explicit database test selection. Hosted timing and queue impact remain unmeasured.
+
 ## 2026-12-27 Asia/Damascus - Stream notebook queries with known parameter types
 
 The notebook now sends each snapshot query and its parameter types together. This removes one prepare round trip per stream while keeping the same SQL, row order and locks. A full snapshot uses four streams and a catalog uses three.

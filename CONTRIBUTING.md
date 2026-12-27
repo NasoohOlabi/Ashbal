@@ -29,7 +29,7 @@ CI builds the production web image once. The parity and offline checks load the 
 
 The web Dockerfile builds locked third-party Cargo dependencies in a layer keyed by the manifests and lockfile. It removes the temporary local crate outputs before compiling the application sources. Source-only edits can reuse the dependency layer on Railway and local Docker builds.
 
-CI checks all three Rust lockfiles with `cargo audit`. The shared crate uses the web lockfile. To reproduce a finding, run `cargo audit --file rust-sync/Cargo.lock` with the affected lockfile path. Advisory warnings remain visible and vulnerabilities fail the job.
+CI runs the Rust audit, formatting and Clippy job alongside the native database tests. Both jobs must pass. Each runner reuses compatible Cargo artifacts across manifests within its own job. The audit checks every `rust-*/Cargo.lock`. The shared crate uses the web lockfile. To reproduce a finding, run `cargo audit --file rust-sync/Cargo.lock` with the affected lockfile path. Advisory warnings remain visible and vulnerabilities fail the job.
 
 The release audit is `bun run security:audit`. See [Security](SECURITY.md) for the pinned picomatch backport and its checked, advisory-specific exception.
 
