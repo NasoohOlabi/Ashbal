@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Keep agent instructions and Awqaf dates consistent
+
+For J42 and J44, the provider received instructions for unavailable tools. An Arabic reply giving one date for everyone also exposed course grades and failed the Awqaf date check. The web and Telegram agents now build instructions from the tools available on that turn. Awqaf proposals and their advertised date choices use the same interpretation of the reply and the previous batch's month and year.
+
+Local checks passed for `bun run verify`, 58 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests. Synthetic provider requests cover restricted tools, Arabic ordinal months, a shared date, conflicting years and rejection of incorrect dates and enrollments before confirmation. No live student records were changed. Live model selection and deployment remain separate checks.
+
 ## 2026-12-27 Asia/Damascus - Correct student names and record Awqaf marks in chat
 
 J42 and J44 addressed an Arabic follow-up that lost the name correction and suggested course grades for Awqaf marks. The assistant uses current profile values for corrections and recognizes a successful website receipt after contact details are removed. A single confirmation can now record several course-linked Awqaf assessments in Points. Missing days require clarification. The server checks every assignment and enrollment in the same transaction.
