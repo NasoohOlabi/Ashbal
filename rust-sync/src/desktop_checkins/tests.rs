@@ -258,10 +258,9 @@ async fn browser_mark(app: &Router, user: &str, origin: &str, record: Value) {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn desktop_grants_scope_profiles_and_protect_marks_and_retries() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let application_name = format!("checkins-{}", oauth::random_token().unwrap());
     let mut config: tokio_postgres::Config = url.parse().unwrap();
     config.application_name(&application_name);

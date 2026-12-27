@@ -15,7 +15,7 @@ Entry points are [Bun's HTTP server](../server/index.ts), [its relay](../server/
 
 ## Run the relay and parity test
 
-The candidate lives in `rust-sync/`, with its own Cargo lockfile and Docker build context. It serves `GET /health`, `/socket.io/` and the ported HTTP endpoints. The socket handshake checks the session and the current application grant. Rust listens on the existing Postgres channel and broadcasts the same empty hint. React keeps its local queue and existing request paths.
+The candidate lives in `rust-sync/`, with its own Cargo lockfile. The standalone image uses the repository root as its build context so it shares the production Rust build stage, sibling crates, site profiles and JSON inputs. It serves `GET /health`, `/socket.io/` and the ported HTTP endpoints. The socket handshake checks the session and the current application grant. Rust listens on the existing Postgres channel and broadcasts the same empty hint. React keeps its local queue and existing request paths.
 
 To rerun the contracts with the current npm fixtures, use a disposable local Postgres and apply `railway/*.sql` then `neon/*.sql` in filename order, as in [CI](../.github/workflows/ci.yml). With the repository's npm dependencies installed, run these PowerShell commands from the root. Use the actual port and database name for your disposable instance.
 
@@ -34,7 +34,7 @@ Raw malformed Engine.IO requests can differ. For example, Rust checks for a cook
 
 The HTTP comparison uses the same sessions and fixtures for both backends. It checks statuses, response headers and JSON for all three roles. The suite includes rejected requests, enrollment visibility, legacy marks, malformed ledger data, transactional rollback, and retries across runtimes for grades, attendance, notes, phone numbers, and profiles. Staff course sorting uses Postgres's `en-US-x-icu` collation. Canonically equivalent names and differences between Postgres and Bun's ICU versions need additional parity coverage.
 
-For a local launch, set `PORT` (defaults to `3001`), `WORKSPACE_ORIGIN` to the browser-facing origin, `DATABASE_URL` to the disposable database, and `BETTER_AUTH_SECRET` to the shared private key. Set `ASSET_DIR` to the built React `dist/` directory for same-origin asset serving. For a container build use `docker build -t ashbal-rust-sync rust-sync`. The Postgres connection uses plaintext, so use loopback or an isolated private network. An eventual trial can route individual proven paths to Rust through the same public origin and restore their Bun routes for rollback.
+For a local launch, set `PORT` (defaults to `3001`), `WORKSPACE_ORIGIN` to the browser-facing origin, `DATABASE_URL` to the disposable database, and `BETTER_AUTH_SECRET` to the shared private key. Set `ASSET_DIR` to the built React `dist/` directory for same-origin asset serving. For a container build use `docker build --target standalone -t ashbal-rust-sync .`. The Postgres connection uses plaintext, so use loopback or an isolated private network. An eventual trial can route individual proven paths to Rust through the same public origin and restore their Bun routes for rollback.
 
 ## Early local container comparison
 

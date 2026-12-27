@@ -294,6 +294,21 @@ fn optional_contact_text(value: &Value, limit: usize) -> Result<Option<&str>, Er
     Ok((!value.is_empty()).then_some(value))
 }
 
+fn validate_operation_identity(op: &Value) -> Result<(), Error> {
+    for key in ["id", "studentId"] {
+        if !op[key].as_str().is_some_and(valid_uuid) {
+            return Err(Error::Invalid);
+        }
+    }
+    if !op["clientTime"]
+        .as_str()
+        .is_some_and(crate::ledger::iso_datetime)
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
 fn contact_input(subject: &str, op: &Value) -> Result<String, Error> {
     let o = op.as_object().ok_or(Error::Invalid)?;
     let keys = [
@@ -308,17 +323,7 @@ fn contact_input(subject: &str, op: &Value) -> Result<String, Error> {
     {
         return Err(Error::Invalid);
     }
-    for key in ["id", "studentId"] {
-        if !op[key].as_str().is_some_and(valid_uuid) {
-            return Err(Error::Invalid);
-        }
-    }
-    if !op["clientTime"]
-        .as_str()
-        .is_some_and(crate::ledger::iso_datetime)
-    {
-        return Err(Error::Invalid);
-    }
+    validate_operation_identity(op)?;
     let expected = contact_string(&op["expectedWhatsapp"])?;
     let whatsapp = contact_string(&op["whatsapp"])?;
     let encode = |v: &Value| serde_json::to_string(v).unwrap();
@@ -368,13 +373,7 @@ pub(crate) async fn sync_contact(
     };
     let current: Option<String> = row.get(0);
     let current = current.as_deref().map(js_trim).filter(|s| !s.is_empty());
-    let fingerprint: String = tx
-        .query_one(
-            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')",
-            &[&serialized],
-        )
-        .await?
-        .get(0);
+    let fingerprint = crate::writes::receipt_fingerprint(&serialized);
     let payload = json!({"kind":"contact_receipt","fingerprint":fingerprint});
     if let Some(row) = tx.query_opt("SELECT teacher_id = $2::text::uuid AND student_id = $3::text::uuid AND client_time = $4::text::timestamptz AND payload = $5::jsonb FROM events WHERE id = $1::text::uuid", &[&id, &grant.id(), &student_id, &time, &payload]).await? {
         let same: Option<bool> = row.get(0);
@@ -494,17 +493,7 @@ fn profile_input(subject: &str, op: &Value, year: i32) -> Result<(Value, Value, 
     {
         return Err(Error::Invalid);
     }
-    for key in ["id", "studentId"] {
-        if !op[key].as_str().is_some_and(valid_uuid) {
-            return Err(Error::Invalid);
-        }
-    }
-    if !op["clientTime"]
-        .as_str()
-        .is_some_and(crate::ledger::iso_datetime)
-    {
-        return Err(Error::Invalid);
-    }
+    validate_operation_identity(op)?;
     if let Some(edit_time) = o.get("editTime")
         && !edit_time.as_str().is_some_and(crate::ledger::iso_datetime)
     {
@@ -582,13 +571,7 @@ pub(crate) async fn sync_profile(
     include_contact_fields(&mut raw, &row, grant);
     let current = profile_patch(&raw, false, year)?;
     let whatsapp = current["whatsapp"].clone();
-    let fingerprint: String = tx
-        .query_one(
-            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')",
-            &[&serialized],
-        )
-        .await?
-        .get(0);
+    let fingerprint = crate::writes::receipt_fingerprint(&serialized);
     let payload = json!({"kind":"contact_receipt","fingerprint":fingerprint});
     if let Some(row) = tx.query_opt("SELECT teacher_id = $2::text::uuid AND student_id = $3::text::uuid AND client_time = $4::text::timestamptz AND payload = $5::jsonb FROM events WHERE id = $1::text::uuid", &[&id, &grant.id(), &student_id, &time, &payload]).await? {
         let same: Option<bool> = row.get(0);

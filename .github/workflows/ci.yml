@@ -137,8 +137,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check standalone WhatsApp worker inputs
+        id: whatsapp
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Keep the required job green on unrelated changes. Fail open to full tests.
+          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
+            rust-whatsapp .cargo Cargo.toml Cargo.lock 'rust-toolchain*' 'rustfmt.toml' '.rustfmt.toml' \
+            .gitattributes .github/workflows/ci.yml; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Test WhatsApp cache and read limits without pairing
+        if: steps.whatsapp.outputs.unchanged != 'true'
         run: |
           rustup toolchain install 1.95.0 --profile minimal --component rustfmt
           cargo +1.95.0 fmt --manifest-path rust-whatsapp/Cargo.toml -- --check
@@ -162,6 +175,12 @@ jobs:
           --health-timeout 3s
           --health-retries 15
     env:
+      # Reuse compatible dependencies across the three manifests on this runner only.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      # Disposable CI builds have no subsequent editing cycle.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
       TEST_SESSION_OUTAGE_DATABASE_URL: postgres://postgres@127.0.0.1:5432/session_outage_test
     steps:
@@ -193,7 +212,7 @@ jobs:
           for migration in neon/05[3-6]-*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -q -f "$migration"; done
           psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE session_outage_test TEMPLATE notebook_test'
       - name: Test the Rust web crate on migrated PostgreSQL
-        run: cargo +1.93 test --locked --manifest-path rust-sync/Cargo.toml
+        run: cargo +1.93 test --locked --manifest-path rust-sync/Cargo.toml -- --include-ignored
       - name: Test the shared Rust crate using the web lockfile
         run: cargo +1.93 test --locked --lib -p ashbal-common --manifest-path rust-sync/Cargo.toml
       - name: Verify the bilingual assistant with synthetic providers

@@ -10,12 +10,12 @@ const MIDNIGHT: &str = "2026-12-15T21:00:00.000Z";
 const AUTH_EXPIRY: &str = "2026-12-15T06:00:00.000Z";
 const GRANT_EXPIRY: &str = "2026-12-15T07:00:00.000Z";
 
-fn test_pool() -> Option<Pool> {
-    let url = std::env::var("TEST_RAILWAY_DATABASE_URL").ok()?;
+fn test_pool() -> Pool {
+    let url = crate::test_support::database_url();
     let config = url
         .parse()
         .expect("invalid disposable test database configuration");
-    Some(Pool::builder(Manager::new(config, NoTls)).build().unwrap())
+    Pool::builder(Manager::new(config, NoTls)).build().unwrap()
 }
 
 fn at(sql: &str, instant: &str) -> String {
@@ -121,10 +121,9 @@ fn assert_window(row: Row, expiry: &str, active: bool) {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn session_insert_keeps_mounted_stations_until_midnight_or_earlier_expiry() {
-    let Some(pool) = test_pool() else {
-        return;
-    };
+    let pool = test_pool();
     let mut db = pool.get().await.unwrap();
     let tx = db.transaction().await.unwrap();
     let (owner, auth_id) = login(&tx).await;
@@ -183,10 +182,9 @@ async fn session_insert_keeps_mounted_stations_until_midnight_or_earlier_expiry(
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn station_activation_can_use_a_new_admin_on_the_current_open_day() {
-    let Some(pool) = test_pool() else {
-        return;
-    };
+    let pool = test_pool();
     let mut db = pool.get().await.unwrap();
     let tx = db.transaction().await.unwrap();
     let (owner, auth_id) = login(&tx).await;
@@ -287,10 +285,9 @@ fn paired_cookie_digest(cookie: Option<String>) -> String {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn both_station_pairing_methods_issue_a_durable_cookie() {
-    let Some(pool) = test_pool() else {
-        return;
-    };
+    let pool = test_pool();
     let state = QrState {
         pool: pool.clone(),
         origin: "https://station.example.test".into(),

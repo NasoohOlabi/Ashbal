@@ -113,3 +113,24 @@ pub(crate) async fn check_revisions(
     }
     Ok(())
 }
+
+// Match PostgreSQL encode(sha256(convert_to(..., 'UTF8')), 'hex') for existing receipts.
+pub(crate) fn receipt_fingerprint(serialized: &str) -> String {
+    use ring::digest::{SHA256, digest};
+    use std::fmt::Write;
+
+    let hash = digest(&SHA256, serialized.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in hash.as_ref() {
+        write!(hex, "{byte:02x}").unwrap();
+    }
+    hex
+}
+
+#[test]
+fn receipt_fingerprint_preserves_utf8_and_leading_zeroes() {
+    assert_eq!(
+        receipt_fingerprint(r#"[8,"مرحبا 🐈"]"#),
+        "05376d3036f4feef8929fd3c6dc774bcf9a66e767e7be73ae08b412fdb4ab5f3"
+    );
+}
