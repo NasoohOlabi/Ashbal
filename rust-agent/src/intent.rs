@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use super::{attendance::Status, clean_words, matches, normalize_digits, schema};
 
 mod dates;
-use dates::Day;
+pub(super) use dates::Day;
 
 const COURSE_SELECTOR: &str = r"\b(?:(?:in|for|from|of) (?:the )?(?:(?:course|class)(?: (?:number|no))? )?|(?:course|class)(?: (?:number|no))? |(?:في )?(?:بالدورة|بالحلقة|بالصف|للدورة|الدورة|الحلقة|دورة|حلقة|بصف|الصف)(?: رقم)? )(.+)$";
 
@@ -46,6 +46,36 @@ pub(super) fn words(text: &str) -> String {
     clean_words(&normalize_digits(text))
 }
 
+pub(super) fn awqaf(clean: &str) -> bool {
+    matches(
+        r"\b(?:awqaf|(?:ال)?سبر (?:ال)?اوقاف|علام(?:ات|ة) (?:ال)?(?:اوقاف|سبر))\b",
+        clean,
+    )
+}
+
+pub(super) fn assessment_reply(question: &str, today: NaiveDate, batch: Option<&str>) -> Day {
+    let parsed = dates::parse_with_batch(question, today, batch);
+    let remainder = if batch.is_some() {
+        let group = schema::regex(r"\b(?:كلهم|كلهن|للجميع|للطلاب كلهم|جميعهم|الكل|التاريخ|all of them|all students|everyone|all|the date)\b")
+            .expect("assessment date qualifier");
+        words(&group.replace_all(&parsed.remainder, " "))
+    } else {
+        parsed.remainder
+    };
+    if date_only(question, &remainder) {
+        parsed.day
+    } else {
+        Day::None
+    }
+}
+
+pub(super) fn name_correction(clean: &str) -> bool {
+    matches(
+        r"\b(?:صحح|عدل|غير|تصحيح) (?:ال)?اسم|\b(?:rename|(?:correct|change|fix|edit)\b.*\bname)\b",
+        clean,
+    )
+}
+
 pub(super) fn damascus_date(now: DateTime<Utc>) -> NaiveDate {
     now.with_timezone(&FixedOffset::east_opt(3 * 3_600).expect("Damascus offset"))
         .date_naive()
@@ -60,8 +90,11 @@ pub(super) fn exact_day(question: &str, today: NaiveDate) -> Option<String> {
 
 pub(super) fn date_followup(question: &str, today: NaiveDate) -> bool {
     let parsed = dates::parse(question, today);
-    !matches!(parsed.day, Day::None)
-        && dates::date_remainder(&parsed.remainder)
+    !matches!(parsed.day, Day::None) && date_only(question, &parsed.remainder)
+}
+
+fn date_only(question: &str, remainder: &str) -> bool {
+    dates::date_remainder(remainder)
         && !matches(
             r"^(?:(?:and|ok|okay) )?(?:what about|how about)\b",
             &words(question),

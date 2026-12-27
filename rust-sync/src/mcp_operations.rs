@@ -280,6 +280,11 @@ pub(crate) async fn call(
         {
             text(r#"{"merged":false}"#, false)
         }
+        Err(Error::Conflict | Error::Forbidden | Error::Invalid | Error::NotFound)
+            if operation.path == memorization::AWQAF =>
+        {
+            text(r#"{"saved":0}"#, false)
+        }
         Err(Error::Conflict) if operation.path == memorization::RECORD => {
             text(r#"{"kind":"conflict"}"#, false)
         }
@@ -504,6 +509,15 @@ async fn execute(
         }
         ("GET", memorization::TELEGRAM_STATUS) if classroom => {
             memorization::telegram_status(&tx, &grant, input()?).await?
+        }
+        ("POST", memorization::AWQAF)
+            if staff
+                && grant.can_read()
+                && grant.can_write()
+                && identity.has_scope("mcp:read")
+                && identity.has_scope("mcp:write") =>
+        {
+            memorization::record_awqaf(&tx, subject, &grant, input()?).await?
         }
         ("POST", memorization::RECORD)
             if classroom && grant.can_write() && identity.has_scope("mcp:write") =>
