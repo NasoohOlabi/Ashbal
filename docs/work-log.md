@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Correct student names and record Awqaf marks in chat
+
+J42 and J44 addressed an Arabic follow-up that lost the name correction and suggested course grades for Awqaf marks. The assistant uses current profile values for corrections and recognizes a successful website receipt after contact details are removed. A single confirmation can now record several course-linked Awqaf assessments in Points. Missing days require clarification. The server checks every assignment and enrollment in the same transaction.
+
+Local checks passed for 57 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests, including synthetic Arabic turns, rollback and exact retries. Model responses were simulated. No live student data was changed.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.

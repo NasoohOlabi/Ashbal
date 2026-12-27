@@ -33,6 +33,35 @@
       "additionalProperties": false
     }
   },
+  "record_awqaf_assessments": {
+    "name": "record_awqaf_assessments",
+    "description": "Record Awqaf assessments (سبر الأوقاف) in Points for an open course. Use one batch, one row per student. Copy studentId and enrollmentId from find_students. sabr describes the assessment, mark is its score as text or an empty string. Ask for the exact date if only month/year is known.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "studentId": { "type": "string", "format": "uuid" },
+              "enrollmentId": { "type": "string", "format": "uuid" },
+              "date": { "type": "string", "format": "date" },
+              "sabr": { "type": "string", "minLength": 1, "maxLength": 1000 },
+              "mark": { "type": "string", "maxLength": 1000 }
+            },
+            "required": ["id", "studentId", "enrollmentId", "date", "sabr", "mark"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["records"],
+      "additionalProperties": false
+    }
+  },
   "record_teacher_memorization": {
     "name": "record_teacher_memorization",
     "description": "Record an inclusive range of Madani mushaf pages for an assigned student with course credit.",
