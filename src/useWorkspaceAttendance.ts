@@ -29,7 +29,11 @@ export function useWorkspaceAttendance({
   unenrolledStudents?: NeonRosterStudent[]
   activeEnrollments: Enrollment[]
   attendanceVersions: ReturnType<typeof projectEvents>['attendanceVersions']
-  save: (payloads: Payload[], observedMark?: string | null) => Promise<boolean>
+  save: (
+    payloads: Payload[],
+    observedMark?: string | null,
+    presentAfter?: Promise<void>,
+  ) => Promise<boolean>
   refreshAfterWrite: () => Promise<boolean>
 }) {
   const { t } = useLanguage()
@@ -37,6 +41,7 @@ export function useWorkspaceAttendance({
   const [sessionMarks, setSessionMarks] = useState<Record<string, AttendanceMarks>>({})
   const sessionKey = `${courseScope}:${date}`
   const attendanceSaves = useRef<Promise<void>>(Promise.resolve())
+  const presentation = useRef<Promise<void> | undefined>(undefined)
   const enrollmentAttempts = useRef(new Map<string, EnrollPresentAttempt>())
   const [enrollmentStatuses, setEnrollmentStatuses] = useState(
     () => new Map<string, EnrollmentStatus>(),
@@ -96,6 +101,15 @@ export function useWorkspaceAttendance({
     }))
     // Keep local commits in tap order, including taps across sessions.
     const save = attendanceSaves.current.then(async () => {
+      // Keep the immediate marks visible through the taps already waiting.
+      // Only presentation joins this promise, never a write in the chain.
+      if (!presentation.current) {
+        presentation.current = attendanceSaves.current
+        void presentation.current.then(() => {
+          presentation.current = undefined
+        })
+      }
+      const presentAfter = presentation.current
       const saved = await saveAttendance(
         [
           {
@@ -107,14 +121,17 @@ export function useWorkspaceAttendance({
           },
         ],
         observed,
+        presentAfter,
       )
-      setSessionMarks((previous) => {
-        const marks = previous[sessionKey]
-        if (marks?.[studentId] !== mark) return previous
-        const remaining = { ...marks }
-        delete remaining[studentId]
-        return { ...previous, [sessionKey]: remaining }
-      })
+      void presentAfter.then(() =>
+        setSessionMarks((previous) => {
+          const marks = previous[sessionKey]
+          if (marks?.[studentId] !== mark) return previous
+          const remaining = { ...marks }
+          delete remaining[studentId]
+          return { ...previous, [sessionKey]: remaining }
+        }),
+      )
       return saved
     })
     attendanceSaves.current = save.then(() => undefined)

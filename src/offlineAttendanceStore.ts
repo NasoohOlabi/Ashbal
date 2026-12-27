@@ -77,8 +77,8 @@ function queueKey(userId: string) {
 
 const queueChangeEvent = 'halaqa-offline-queue-change'
 
-function notifyQueueChanged() {
-  window.dispatchEvent(new Event(queueChangeEvent))
+function notifyQueueChanged(appendKey?: string) {
+  window.dispatchEvent(new CustomEvent(queueChangeEvent, { detail: appendKey }))
   try {
     localStorage.setItem(queueChangeEvent, crypto.randomUUID())
   } catch {
@@ -86,14 +86,18 @@ function notifyQueueChanged() {
   }
 }
 
-export function subscribeOfflineQueue(refresh: () => void) {
+export function subscribeOfflineQueue(refresh: (appendKey?: string) => void) {
+  const onChange = (event: Event) =>
+    refresh(
+      event instanceof CustomEvent && typeof event.detail === 'string' ? event.detail : undefined,
+    )
   const onStorage = (event: StorageEvent) => {
     if (event.key === queueChangeEvent) refresh()
   }
-  window.addEventListener(queueChangeEvent, refresh)
+  window.addEventListener(queueChangeEvent, onChange)
   window.addEventListener('storage', onStorage)
   return () => {
-    window.removeEventListener(queueChangeEvent, refresh)
+    window.removeEventListener(queueChangeEvent, onChange)
     window.removeEventListener('storage', onStorage)
   }
 }
@@ -110,6 +114,19 @@ export async function listPendingAttendance(userId: string): Promise<PendingAtte
 const viewsKey = (key: string) => ['views', key]
 const pageKey = (key: string, scope: NotebookFocus) => [...viewsKey(key), scopeKey(scope)]
 
+function matchesGrant(
+  teacher: NeonSnapshot['teacher'],
+  grant: NonNullable<ReturnType<typeof localGrant>>,
+) {
+  return (
+    teacher.canRead &&
+    teacher.id === grant.account.id &&
+    teacher.role === grant.account.role &&
+    teacher.canWrite === grant.account.canWrite &&
+    teacher.expiresAt === grant.account.expiresAt
+  )
+}
+
 export async function getSavedViews(
   userId: string,
   key: string,
@@ -123,16 +140,7 @@ export async function getSavedViews(
     const request = store.get(viewsKey(key))
     request.onsuccess = () => {
       const saved = savedViewsSchema.safeParse(request.result).data
-      const teacher = saved?.catalog.teacher
-      if (
-        !saved ||
-        !teacher?.canRead ||
-        teacher.id !== grant.account.id ||
-        teacher.role !== grant.account.role ||
-        teacher.canWrite !== grant.account.canWrite ||
-        teacher.expiresAt !== grant.account.expiresAt ||
-        snapshotKey(userId) !== key
-      )
+      if (!saved || !matchesGrant(saved.catalog.teacher, grant) || snapshotKey(userId) !== key)
         return done(null)
       const selected = scope && selectView(saved, scope, preference)
       if (!selected) return done(saved)
@@ -163,20 +171,28 @@ export async function cacheNotebookView(key: string, scope: NotebookFocus, view:
         for (const entry of previous.slices)
           if (!kept.has(scopeKey(entry.scope))) store.delete(pageKey(key, entry.scope))
       }
-      store.put(saved, viewsKey(key))
+      store.put({ ...saved, baseRevision: undefined }, viewsKey(key))
       done()
     }
   })
 }
 
-function updateSavedViews(store: IDBObjectStore, key: string, update: (saved: SavedViews) => void) {
+// A new commit ID, even for an unchanged event count. Write it on both
+// records in the same transaction so a racing restore cannot pair two bases.
+function updateSavedViews(
+  store: IDBObjectStore,
+  key: string,
+  update?: (saved: SavedViews) => void,
+) {
+  const baseRevision = crypto.randomUUID()
   const request = store.get(viewsKey(key))
   request.onsuccess = () => {
     const saved = savedViewsSchema.safeParse(request.result).data
     if (!saved) return
-    update(saved)
-    store.put(saved, viewsKey(key))
+    update?.(saved)
+    store.put({ ...saved, baseRevision }, viewsKey(key))
   }
+  return baseRevision
 }
 
 function updateViewProfile(saved: SavedViews, studentId: string, patch: Partial<EditableProfile>) {
@@ -206,10 +222,9 @@ function updateAttendanceCaches(
     .filter(({ event, current }) => current?.eventId === event.id)
     .map(({ event }) => event)
   const snapshots = tx.objectStore('snapshots')
-  if (events.length)
-    updateSavedViews(snapshots, cacheKey, (saved) => {
-      for (const event of events) recordViewEvent(saved, event)
-    })
+  const baseRevision = updateSavedViews(snapshots, cacheKey, (saved) => {
+    for (const event of events) recordViewEvent(saved, event)
+  })
   const request = snapshots.get(cacheKey)
   request.onsuccess = () => {
     if (request.result === undefined) return
@@ -233,7 +248,7 @@ function updateAttendanceCaches(
       for (const event of snapshot.notebook.events) additions.delete(event.id)
       snapshot.notebook.events.push(...additions.values())
     }
-    snapshots.put(snapshot, cacheKey)
+    snapshots.put({ ...snapshot, baseRevision }, cacheKey)
   }
 
   const cursorRequest = tx.objectStore('rosters').openCursor()
@@ -380,7 +395,9 @@ export async function resolveAttendanceConflict(
                 eventId: current.eventId,
                 status: current.status,
               })
-            tx.objectStore('snapshots').put(snapshot, cacheKey)
+            const snapshots = tx.objectStore('snapshots')
+            const baseRevision = updateSavedViews(snapshots, cacheKey)
+            snapshots.put({ ...snapshot, baseRevision }, cacheKey)
           }
           const cursorRequest = tx.objectStore('rosters').openCursor()
           cursorRequest.onsuccess = () => {
@@ -482,8 +499,12 @@ export async function getOfflineSnapshot(userId: string, key = snapshotKey(userI
 // and attendance. Validate only the representation the workspace will render.
 const storedNotebookHeader = z.object({
   notebook: neonSnapshotSchema.extend({ events: z.array(z.unknown()) }),
+  baseRevision: z.uuid().optional().catch(undefined),
 })
-export type StoredNotebook = { notebook: NeonSnapshot } | OfflineSnapshot
+export type StoredNotebook = ({ notebook: NeonSnapshot } | OfflineSnapshot) & {
+  baseRevision?: string
+}
+export type CommittedNotebook = { key: string; baseRevision: string; notebook: NeonSnapshot }
 
 // A large notebook can contain over 100,000 events. Let input and navigation
 // run between batches, even when timers are suspended. Only publish a complete,
@@ -511,7 +532,7 @@ export async function parseStoredNotebook(raw: unknown): Promise<StoredNotebook 
     if (!batch.success) return null
     validated.push(...batch.data)
   }
-  return { notebook: { ...header, events: validated } }
+  return { notebook: { ...header, events: validated }, baseRevision: stored.baseRevision }
 }
 
 const workerMessage = z.discriminatedUnion('kind', [
@@ -523,6 +544,7 @@ const workerMessage = z.discriminatedUnion('kind', [
     kind: z.literal('complete'),
     total: z.number().int().nonnegative(),
     header: neonSnapshotSchema.omit({ events: true }),
+    baseRevision: z.uuid().optional().catch(undefined),
   }),
   z.object({ kind: z.literal('unavailable') }),
 ])
@@ -548,7 +570,10 @@ async function readLargeNotebook(key: string, signal?: AbortSignal) {
         if (!part.success || part.data.kind === 'unavailable') return unavailable()
         if (part.data.kind === 'batch') events.push(...part.data.events)
         else if (part.data.total === events.length)
-          resolve({ notebook: { ...part.data.header, events } })
+          resolve({
+            notebook: { ...part.data.header, events },
+            baseRevision: part.data.baseRevision,
+          })
         else unavailable()
       }
       worker.postMessage(key)
@@ -616,16 +641,17 @@ export async function cacheOfflineRoster(
       .filter(({ value }) => studentIds.has(value.studentId))
       .map(({ event, value }) => ({ ...value, id: event.id })),
   })
-  const snapshot: OfflineSnapshot = {
+  const snapshot = {
     ...projection,
     notebook: { ...input, teacher: { ...input.teacher, invitationProfile: undefined } },
   }
+  const baseRevision = crypto.randomUUID()
   const db = await openDatabase()
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(['snapshots', 'rosters'], 'readwrite')
       const snapshots = tx.objectStore('snapshots')
-      snapshots.put(snapshot, key)
+      snapshots.put({ ...snapshot, baseRevision }, key)
       // Replace the superseded pages with a small catalog in the same commit.
       // Editors can now restore memberships without cloning every event.
       snapshots.delete(IDBKeyRange.bound(viewsKey(key), [...viewsKey(key), []]))
@@ -633,6 +659,7 @@ export async function cacheOfflineRoster(
         {
           ...rememberView(null, { kind: 'catalog' }, input),
           largeNotebook: input.events.length > 8000,
+          baseRevision,
         },
         viewsKey(key),
       )
@@ -652,6 +679,7 @@ export async function cacheOfflineRoster(
       tx.onabort = () => reject(tx.error ?? new Error('Offline storage transaction aborted.'))
     })
     window.dispatchEvent(new CustomEvent(rosterCachedEvent, { detail: key }))
+    return { key, baseRevision, notebook: snapshot.notebook }
   } finally {
     db.close()
   }
@@ -662,6 +690,47 @@ const pendingStudentSchema = z.object({
   outcome: offlineStudentOutcomeSchema.nullable(),
 })
 export type PendingStudent = z.infer<typeof pendingStudentSchema>
+
+// Read the revision and both queues at one point in DB order. An
+// acknowledgement must not remove a pending event under an older base.
+export async function readCommittedOverlay(userId: string, base: CommittedNotebook) {
+  const { key } = base
+  if (snapshotKey(userId) !== key) return null
+  const db = await openDatabase()
+  try {
+    const tx = db.transaction(['snapshots', 'pending', 'studentPending'], 'readonly')
+    const snapshots = tx.objectStore('snapshots')
+    const present = snapshots.getKey(key)
+    const index = snapshots.get(viewsKey(key))
+    const marks = tx.objectStore('pending').get(queueKey(userId))
+    const operations = tx.objectStore('studentPending').get(userId)
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+    const grant = localGrant(userId)
+    const saved = savedViewsSchema.safeParse(index.result).data
+    if (
+      !grant ||
+      snapshotKey(userId) !== key ||
+      present.result !== key ||
+      !saved?.baseRevision ||
+      saved.baseRevision !== base.baseRevision ||
+      saved.slices.length ||
+      !matchesGrant(base.notebook.teacher, grant) ||
+      !matchesGrant(saved.catalog.teacher, grant)
+    )
+      return null
+    return [
+      { ...saved, view: undefined },
+      z.array(pendingSchema).parse(marks.result ?? []),
+      z.array(pendingStudentSchema).parse(operations.result ?? []),
+    ] as const
+  } finally {
+    db.close()
+  }
+}
+
 export type StudentOperation = z.infer<typeof offlineStudentOperationSchema>
 export type StudentOutcome = z.infer<typeof offlineStudentOutcomeSchema>
 export function studentOperationId(operation: StudentOperation) {
@@ -744,7 +813,7 @@ export async function recordStudentOutcome(
           userId,
         )
         if (outcome.kind !== 'saved') return
-        updateSavedViews(tx.objectStore('snapshots'), cacheKey, (saved) => {
+        const baseRevision = updateSavedViews(tx.objectStore('snapshots'), cacheKey, (saved) => {
           const operation = item.operation
           if (operation.kind === 'note') recordViewEvent(saved, operation.event)
           else if (operation.kind === 'contact')
@@ -771,7 +840,7 @@ export async function recordStudentOutcome(
             )
               snapshot.notebook.events.push(operation.event)
           }
-          tx.objectStore('snapshots').put(snapshot, cacheKey)
+          tx.objectStore('snapshots').put({ ...snapshot, baseRevision }, cacheKey)
         }
       }
       tx.oncomplete = () => resolve()
@@ -813,7 +882,7 @@ export async function resolveStudentConflict(
           const studentId = item.operation.studentId
           const saveCurrent = (patch: Partial<EditableProfile>) => {
             const snapshots = tx.objectStore('snapshots')
-            updateSavedViews(snapshots, cacheKey, (saved) =>
+            const baseRevision = updateSavedViews(snapshots, cacheKey, (saved) =>
               updateViewProfile(saved, studentId, patch),
             )
             const request = snapshots.get(cacheKey)
@@ -821,7 +890,7 @@ export async function resolveStudentConflict(
               if (request.result === undefined) return
               const snapshot = offlineSnapshotSchema.parse(request.result)
               updateSavedStudent(snapshot, studentId, patch)
-              snapshots.put(snapshot, cacheKey)
+              snapshots.put({ ...snapshot, baseRevision }, cacheKey)
             }
           }
           if (item.operation.kind === 'profile-v1') {
@@ -916,6 +985,7 @@ export async function queueNotebookOperations(
   previousTapSnapshotKey?: string,
 ) {
   const marks = attendance.map((entry) => pendingSchema.parse({ ...entry, outcome: null }))
+  const appendKey = snapshotKey(userId)
   const operations = students.map((operation) =>
     pendingStudentSchema.parse({ operation, outcome: null }),
   )
@@ -973,5 +1043,5 @@ export async function queueNotebookOperations(
   } finally {
     db.close()
   }
-  notifyQueueChanged()
+  notifyQueueChanged(appendKey)
 }
