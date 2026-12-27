@@ -10,6 +10,10 @@ On local PostgreSQL 17 with 100 synthetic students and 500 notes, all 272 paired
 
 After a preview server ran out of memory compressing responses, the compute audit targeted repeated asset requests. Verification now skips Vite's compressed size report and requests uncompressed assets on loopback. Five sequential requests for a 496,000-byte synthetic script went from five gzip responses to zero with identical decoded bodies. Normal preview still compressed all five. Checked the synthetic account endpoint and HTML response. Local verification passed with 404 tests and 20 skips. Peak memory under concurrent load was not measured.
 
+## 2026-12-26 Asia/Damascus - Batch project reads
+
+The tool-call audit found repeated shell startup costs when agents read project context. The recovered guidance groups independent reads and keeps a fresh check for mutable state. Reading 16 project files in separate Windows PowerShell processes took 134.7 seconds. One process took 17.6 seconds in the same comparison and 10.5 seconds on a repeat. These local timings include startup under load and do not predict whole-task savings.
+
 ## 2026-12-26 Asia/Damascus - Offline attendance reconnect
 
 The runtime hunt found one IndexedDB commit and queue notification per mark. The client now commits a validated response together, preserving queued successors and conflicts. Five alternating local Chromium samples with synthetic replies and a prepared roster gave median sync times of 2,563 to 39 ms for 480 marks and 98 to 13 ms for 48. With 96 marks, 4× CPU throttling, 600 ms per attempt and a lost first reply, times were 2,712 to 1,843 ms. These timings exclude the real backend and physical phones. All 14 focused unit cases and 18 browser cases passed, including English and Arabic reconnects on desktop, portrait and landscape.
