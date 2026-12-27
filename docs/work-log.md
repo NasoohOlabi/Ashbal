@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Keep History at 100 rows after hydration
+
+10WH-05 keeps J18 bounded when the full notebook replaces the focused History page or reopens offline. History still projects the authorized ledger in sequence order and filters before paging. The client tracks the end of each older page independently of the server cursor so an appended correction leaves that page in place.
+
+On separate production Vite builds with 1,500 synthetic students and 151,000 events, the 393×852 Chromium run at 4× CPU slowdown went from 16,000 rendered rows to 100. After hydration, DOM nodes fell from 320,224 to 2,227, listeners from 64,541 to 941, sampled peak JS heap from 225.77 to 167.44 MiB and post-GC heap from 157.16 to 85.80 MiB. Opening History from Attendance took 30,189 ms before and 205 ms after. Older records took 216 ms and returning to newest took 134 ms. The previous full view had no page controls. These single-run timings depend on machine load and heap sampling excludes worker and native DOM memory.
+
+The offline coverage audit and 32 focused Playwright cases passed. The six pagination cases passed again with localized titles and 44px targets in English and Arabic on desktop, 390×844 portrait and 800×360 Android landscape. The test waits for service worker activation before opening History so offline preparation does not trigger an online reload. After two benchmark-report timeouts under load, `bun run verify` passed with Node's compile cache enabled and unchanged timeouts (407 passed, 20 skipped). Browser fixtures use synthetic data. Physical devices and live providers remain untested.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.

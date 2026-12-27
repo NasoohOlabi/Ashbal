@@ -166,6 +166,7 @@ export function useQueryState() {
         .string()
         .regex(/^[1-9]\d{0,18}$/)
         .safeParse(query.get('before')).data ?? '',
+    historyEnd: z.coerce.number().int().positive().safeParse(query.get('historyEnd')).data,
   }
 }
 const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login', 'dawnPeriod'])
@@ -294,6 +295,7 @@ function workspaceParent(query: URLSearchParams): URLSearchParams | undefined {
   const fromHub = section === 'hub'
   function parent(values: Record<string, string>) {
     const next = new URLSearchParams(query)
+    next.delete('historyEnd')
     for (const [key, value] of Object.entries(values)) {
       if (value) next.set(key, value)
       else next.delete(key)
@@ -466,8 +468,10 @@ export function queryHref(values: Record<string, string>) {
     ['view', 'tab', 'course', 'courseView', 'student', 'q', 'group'].some(
       (key) => key in values && (query.get(key) ?? '') !== values[key],
     )
-  )
+  ) {
     query.delete('before')
+    query.delete('historyEnd')
+  }
   if (
     ['view', 'course', 'courseView'].some(
       (key) => key in values && (query.get(key) ?? '') !== values[key],
