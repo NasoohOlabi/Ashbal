@@ -1,5 +1,15 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Stream notebook queries with known parameter types
+
+The notebook now sends each snapshot query and its parameter types together. This removes one prepare round trip per stream while keeping the same SQL, row order and locks. A full snapshot uses four streams and a catalog uses three.
+
+On local PostgreSQL 17 with 100 synthetic students and 500 notes, all 272 paired responses matched across two teacher scopes and four response modes. After four warmups per case, 30 alternating pairs in a single-worker debug build gave browser medians of 4.18 → 3.90 ms for the catalog, 13.48 → 13.31 ms for full reads, 13.71 → 13.21 ms for unchanged deltas and 24.60 → 23.76 ms for gzip. Assigned-roster catalog and gzip p95 rose by 0.18 and 0.41 ms. Production latency and Railway savings remain unmeasured.
+
+## 2026-12-26 Asia/Damascus - Reduce compression during browser verification
+
+After a preview server ran out of memory compressing responses, the compute audit targeted repeated asset requests. Verification now skips Vite's compressed size report and requests uncompressed assets on loopback. Five sequential requests for a 496,000-byte synthetic script went from five gzip responses to zero with identical decoded bodies. Normal preview still compressed all five. Checked the synthetic account endpoint and HTML response. Local verification passed with 404 tests and 20 skips. Peak memory under concurrent load was not measured.
+
 ## 2026-12-26 Asia/Damascus - Batch project reads
 
 The tool-call audit found repeated shell startup costs when agents read project context. The recovered guidance groups independent reads and keeps a fresh check for mutable state. Reading 16 project files in separate Windows PowerShell processes took 134.7 seconds. One process took 17.6 seconds in the same comparison and 10.5 seconds on a repeat. These local timings include startup under load and do not predict whole-task savings.
@@ -8,11 +18,19 @@ The tool-call audit found repeated shell startup costs when agents read project 
 
 Community had its own green controls. Messages and Courses now use the same section navigation, actions, panels and palette-aware progress bar. The 48 synthetic Playwright cases for Community, WhatsApp, Messages and themes passed. Checked both palettes in light and dark mode in English and Arabic on desktop, portrait and 800 × 360 landscape. No live WhatsApp account or physical phone was used.
 
+## 2026-12-26 Asia/Damascus - Wait for tool results
+
+The tool-call audit counted 27 explicit sleeps totaling 85 minutes. The recovered guidance favors check notifications, existing process results and bounded deployment waits. Reviewed the live verifier's argument handling and polling loop. A site selects its configured services and cannot be combined with service overrides. No live deployment was run. The logs do not establish how much of each sleep was avoidable.
+
 ## 2026-12-26 Asia/Damascus - Reviewed audit findings
 
 Consolidated route checks, student links, operation validation, attendance labels, enrollment locks and synthetic fixtures. Both enrollment APIs retain their own writes and reject conflicting identities. The standalone image now reuses the root Rust build. Plain web test runs report database cases as ignored. CI and the full benchmark explicitly run those cases with separate migrated databases for the session outage.
 
 Verified 124 web tests with PostgreSQL 17, 86 passed and 38 ignored without it, and an expected configuration failure when explicitly selecting a database case without its URL. The rollback SQL, 55 agent tests, shared crate test, Clippy, 19 focused API and Telegram tests, offline coverage audit and 26 English and Arabic browser cases passed. Built the standalone target and checked local health. The browser cases used desktop and emulated phones, including 800 × 360 landscape. No live accounts or full performance benchmark were used.
+
+## 2026-12-26 Asia/Damascus - Cache repeat formatting checks
+
+The compute audit found that verification reparsed unchanged files on every push. With one CPU, Prettier used 26.27 CPU seconds to populate its content cache and 2.39 seconds on a repeat run. Peak RSS fell from 299 to 129 MiB. A same-size edit with the old timestamp and a change to formatting options both failed as expected. Formatting the fixture restored a passing check. Fresh CI checkouts still scan all files.
 
 ## 2026-12-26 Asia/Damascus - Shorter browser checks
 
