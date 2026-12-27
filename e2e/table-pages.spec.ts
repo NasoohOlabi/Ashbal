@@ -533,7 +533,7 @@ test(
       )
       const profile = details.locator('.student-detail-profile')
       await expect(profile.locator('.student-detail-name')).toHaveText('Zulu Family')
-      const followUp = profile.getByRole('button', {
+      const followUp = profile.getByRole('link', {
         name: ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp',
       })
       if (offline) await expect(followUp).toHaveCount(0)
@@ -600,8 +600,10 @@ test(
         else {
           const bounds = await memorization.boundingBox()
           if (!bounds) throw new Error('Student memorization is hidden')
-          expect(bounds.y).toBe((await flagsPanel.boundingBox())?.y)
-          expect(bounds.y - profileBounds.y - profileBounds.height).toBeGreaterThanOrEqual(16)
+          expect(bounds.y + bounds.height).toBeLessThanOrEqual(
+            profileBounds.y + profileBounds.height,
+          )
+          await expect(details.locator(':scope > :last-child')).toHaveAccessibleName(flagsHeading)
         }
         expect(attendanceBounds.y).toBeGreaterThan(profileBounds.y + profileBounds.height)
         expect(notesBounds.y).toBe(attendanceBounds.y)
@@ -814,7 +816,7 @@ test(
       const name = profile.locator('.student-detail-name')
       const level = profile.locator('.student-detail-group')
       const chat = profile.getByRole('link', { name: ar ? /محادثة واتساب/ : /WhatsApp chat/ })
-      const followUp = profile.getByRole('button', {
+      const followUp = profile.getByRole('link', {
         name: ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp',
       })
       if (offline) await expect(followUp).toHaveCount(0)
@@ -913,10 +915,15 @@ test(
         if (!offline) {
           await expect(followUp).toBeInViewport({ ratio: 1 })
           const bounds = await followUp.boundingBox()
+          const book = profile.locator('.student-details-memorization')
+          await expect(book).toBeInViewport()
+          await expect(followUp).toHaveAttribute('href', /waPage=contact/)
+          await expect(details.locator('.student-details-attendance h2').first()).toBeInViewport()
           expect(bounds?.height).toBeGreaterThanOrEqual(44)
-          expect(bounds?.y).toBeGreaterThanOrEqual(dialBounds.y + dialBounds.height)
+          expect(bounds?.y).toBeCloseTo(dialBounds.y, 0)
         }
-        for (const item of [location, birthYear, course]) {
+        await expect(course).toBeInViewport()
+        for (const item of [location, birthYear]) {
           const bounds = await item.boundingBox()
           if (!bounds) throw new Error('A profile detail is hidden')
           expect(bounds.y).toBeLessThan(dialBounds.y + dialBounds.height)

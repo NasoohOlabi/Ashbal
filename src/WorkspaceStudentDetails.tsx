@@ -26,7 +26,7 @@ import {
   type Payload,
   type Status,
 } from '../shared/ledger'
-import { navigateNotebook, openChildView, setQuery } from './queryState'
+import { navigateNotebook, openChildView, queryHref, setQuery } from './queryState'
 import { courseAttendance } from '../shared/courseGrading'
 import type { SaveStudentProfile } from './useLedger'
 import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
@@ -149,6 +149,18 @@ export function StudentDetails({
   const editInSettings = administrator && !offline && !student.deleted
   const editLabel = ar ? 'تعديل الطالب' : 'Edit student'
   const historyLabel = ar ? 'سجل الحضور' : 'Attendance history'
+  const followUp = {
+    view: 'messages',
+    messageView: 'whatsapp',
+    messagePeer: '',
+    waPage: 'contact',
+    waStudent: student.studentId,
+    waCourse:
+      courseId ||
+      memberships.find((m) => m.active && courses.some((c) => c.id === m.courseId && c.open))
+        ?.courseId ||
+      '',
+  }
   const fatherName = student.fatherName?.trim()
   return (
     <div className="student-details">
@@ -269,6 +281,21 @@ export function StudentDetails({
                 'Not provided'
               )}
             </span>
+            {canWrite && !offline && (
+              <a
+                className="course-name-link inline-flex min-h-11 min-w-11 items-center"
+                aria-label={ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp'}
+                title={ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp'}
+                href={queryHref(followUp)}
+                onClick={(event) => {
+                  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                  event.preventDefault()
+                  openChildView(followUp)
+                }}
+              >
+                {ar ? 'متابعة' : 'Follow up'}
+              </a>
+            )}
             <span className="student-detail-meta-item">
               <MapPin size={14} aria-hidden="true" />
               <span className="sr-only">
@@ -286,70 +313,40 @@ export function StudentDetails({
               </span>
               <bdi>{student.birthYear ?? '\u2014'}</bdi>
             </span>
-            <StudentCourseMemberships
-              key={student.studentId}
-              studentId={student.studentId}
-              courses={courses}
-              enrollments={memberships}
-              administrator={administrator}
-            />
+            <div className="flex min-w-0 flex-auto items-center justify-between gap-2">
+              <StudentCourseMemberships
+                key={student.studentId}
+                studentId={student.studentId}
+                courses={courses}
+                enrollments={memberships}
+                administrator={administrator}
+              />
+              {userId && (!offline || savedMemorization) && (
+                <button
+                  className="student-details-memorization inline-flex min-h-11 shrink-0 items-center gap-1 font-semibold"
+                  aria-label={
+                    ar
+                      ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                      : 'Open memorization'
+                  }
+                  title={
+                    ar
+                      ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                      : 'Open memorization'
+                  }
+                  onClick={() =>
+                    openChildView({ view: 'memorization', student: student.studentId })
+                  }
+                >
+                  <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                  {ar ? 'الحفظ' : 'Memorization'}
+                </button>
+              )}
+            </div>
           </div>
           <StudentContactPhoneList student={student} ar={ar} />
-          {canWrite && !offline && (
-            <button
-              className="secondary student-detail-follow-up"
-              onClick={() =>
-                openChildView({
-                  view: 'messages',
-                  messageView: 'whatsapp',
-                  messagePeer: '',
-                  waPage: 'contact',
-                  waStudent: student.studentId,
-                  waCourse:
-                    courseId ||
-                    memberships.find(
-                      (m) => m.active && courses.some((c) => c.id === m.courseId && c.open),
-                    )?.courseId ||
-                    '',
-                })
-              }
-            >
-              {ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp'}
-            </button>
-          )}
         </div>
       </section>
-      <div className="student-details-sections">
-        {flagsUserId && (
-          <StudentFlags
-            key={`${flagsUserId}:${student.studentId}:${profileRefresh}`}
-            studentId={student.studentId}
-            userId={flagsUserId}
-            ar={ar}
-          />
-        )}
-        {userId && (!offline || savedMemorization) && (
-          <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
-            <button
-              className="icon-button"
-              aria-label={
-                ar
-                  ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
-                  : 'Open memorization'
-              }
-              title={
-                ar
-                  ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
-                  : 'Open memorization'
-              }
-              onClick={() => openChildView({ view: 'memorization', student: student.studentId })}
-            >
-              <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-            </button>
-          </section>
-        )}
-      </div>
       <div className="student-details-activity">
         <section
           className="panel student-details-attendance"
@@ -609,6 +606,14 @@ export function StudentDetails({
           <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
         )}
       </section>
+      {flagsUserId && (
+        <StudentFlags
+          key={`${flagsUserId}:${student.studentId}:${profileRefresh}`}
+          studentId={student.studentId}
+          userId={flagsUserId}
+          ar={ar}
+        />
+      )}
     </div>
   )
 }
