@@ -105,6 +105,10 @@ export function autoConnect({
   let waitForOfferUntil = 0
   let measuredAt = performance.now()
   let startedAt = measuredAt
+  let discoveryAt = measuredAt
+  let sawHost = false
+  let attempted = false
+  let linked = false
 
   function measureLinks() {
     const now = performance.now()
@@ -168,6 +172,9 @@ export function autoConnect({
   }
 
   function retry(pending: Attempt, cancel: boolean) {
+    const answered = pending.mode === 'host' ? pending.answered : pending.sent
+    metric(answered ? 'failedAfterAnswer' : 'failedBeforeAnswer')
+    metric('failedSetupMs', Math.max(1, performance.now() - startedAt))
     if (pending.mode === 'host') {
       // Cool down this unreachable device without delaying a new station.
       const delay = Math.min(180_000, (retryAfter.get(pending.key)?.delay ?? idlePoll / 2) * 2)
@@ -194,6 +201,11 @@ export function autoConnect({
       measureLinks()
       verified.set(pending.slot, pending.key)
       metric('verified')
+      if (!linked) {
+        linked = true
+        metric('firstLinks')
+        metric('firstLinkMs', Math.max(1, measuredAt - discoveryAt))
+      }
       metric('setupMs', measuredAt - startedAt)
       retryAfter.delete(pending.key)
       finishAttempt(pending, false)
@@ -247,6 +259,11 @@ export function autoConnect({
   function beginAttempt(pending: Attempt) {
     metric('attempts')
     startedAt = performance.now()
+    if (!attempted) {
+      attempted = true
+      metric('firstAttempts')
+      metric('firstAttemptMs', Math.max(1, startedAt - discoveryAt))
+    }
     attempt = pending
     pending.timer = setTimeout(() => {
       if (signal.aborted || attempt !== pending) return
@@ -268,6 +285,14 @@ export function autoConnect({
 
     observe()
     const active = attempt
+    if (station && !verified.size) {
+      if (!host) metric('noHostPolls')
+      else if (!sawHost) {
+        sawHost = true
+        metric('firstHosts')
+        metric('firstHostMs', Math.max(1, performance.now() - discoveryAt))
+      }
+    }
     if (active?.mode === 'join' && host !== active.key) retry(active, true)
     if (active?.mode === 'host') {
       if (!hosting || !otherPeers.has(active.key)) {
@@ -281,10 +306,22 @@ export function autoConnect({
           return value?.[0] === 'answer' && value[1] === active.slot && value[2] === active.nonce
         })
         if (answer) {
+          metric('answersReceived')
+          metric('answerWaitMs', Math.max(1, performance.now() - startedAt))
           active.answered = true
           actions.receive(answer.code)
         }
       }
+      const connectedKeys = new Set(verified.values())
+      if (
+        [...otherPeers].some(
+          (peer) =>
+            peer !== active.key &&
+            !connectedKeys.has(peer) &&
+            (retryAfter.get(peer)?.until ?? 0) <= now,
+        )
+      )
+        metric('busyPolls')
       return
     }
 
@@ -301,6 +338,7 @@ export function autoConnect({
       const peer = [...otherPeers]
         .filter((key) => deadline(key) <= now && !connectedKeys.has(key))
         .sort((a, b) => deadline(a) - deadline(b))[0]
+      if (!peer && [...otherPeers].some((key) => !connectedKeys.has(key))) metric('cooldownPolls')
       if (
         !peer ||
         view.pairing ||
@@ -336,7 +374,10 @@ export function autoConnect({
       seenOffers.set(id, now + rendezvousLifetime)
       latest = { code, slot: offer[1], nonce: offer[2] }
     }
-    if (!latest) return
+    if (!latest) {
+      if (station && !attempt) metric('waitingOfferPolls')
+      return
+    }
     if (attempt) {
       metric('offerReplaced')
       retry(attempt, true)
@@ -431,6 +472,7 @@ export function autoConnect({
   }
 
   function discover() {
+    discoveryAt = performance.now()
     ownsDiscovery = true
     window.addEventListener('online', wake, { signal })
     window.addEventListener(

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest-runner'
 import type { Claims, IdentityScope } from '../src/peers/identity'
 import { idleView, type PeerView } from '../src/peers/model'
-import { metric } from '../src/peers/metrics'
+import { metric, metricsHeader } from '../src/peers/metrics'
 
 vi.doMock('../src/peers/identity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/peers/identity')>()),
@@ -171,7 +171,32 @@ describe('automatic peer rendezvous', () => {
       const value = new Headers(init.headers).get('x-ashbal-metrics')
       return value ? [JSON.parse(value)] : []
     })
-    expect(reports).toEqual([{ discoveryFailed: 1, updates: 6, polls: 2 }])
+    expect(reports).toEqual([{ discoveryFailed: 1, updates: 6, polls: 2, noHostPolls: 2 }])
+  })
+
+  it('separates waiting for discovery and an offer from verified setup without extra requests', async () => {
+    const offer = code('offer', 1, 1)
+    http
+      .mockImplementationOnce(async () => reply(null))
+      .mockImplementationOnce(async () => reply(hostKey))
+      .mockImplementation(async () => reply(hostKey, [], [{ from: hostKey, code: offer }]))
+    const { verify } = create(station)
+    await advance(14_000)
+    expect(http).toHaveBeenCalledTimes(3)
+    expect(verify(1, hostKey)).toBe(true)
+    await advance()
+    const report = new Headers(http.mock.calls[3][1].headers).get('x-ashbal-metrics')
+    expect(JSON.parse(report!)).toMatchObject({
+      noHostPolls: 1,
+      waitingOfferPolls: 1,
+      firstHosts: 1,
+      firstHostMs: 12000,
+      firstAttempts: 1,
+      firstAttemptMs: 13500,
+      firstLinks: 1,
+      firstLinkMs: 14000,
+      setupMs: 500,
+    })
   })
 
   it('backs off repeated failures for one host slot', async () => {
@@ -185,6 +210,13 @@ describe('automatic peer rendezvous', () => {
       await advance(1)
       expect(actions.add).toHaveBeenCalledTimes(index + 2)
     }
+    const reports = http.mock.calls.map(([, init]) =>
+      JSON.parse(new Headers(init.headers).get('x-ashbal-metrics') ?? '{}'),
+    )
+    reports.push(JSON.parse(metricsHeader(200_000)['x-ashbal-metrics'] ?? '{}'))
+    expect(reports.reduce((sum, r) => sum + (r.failedBeforeAnswer ?? 0), 0)).toBe(3)
+    expect(reports.reduce((sum, r) => sum + (r.firstAttempts ?? 0), 0)).toBe(1)
+    expect(reports.some((r) => r.cooldownPolls)).toBe(true)
   })
 
   it('tries the third device before retrying two slow unreachable peers', async () => {
@@ -316,6 +348,15 @@ describe('automatic peer rendezvous', () => {
     await advance(21_000)
     expect(actions.receive).toHaveBeenCalledTimes(2)
     expect(actions.end).toHaveBeenCalledTimes(1)
+    const report = http.mock.calls
+      .map(([, init]) => new Headers(init.headers).get('x-ashbal-metrics'))
+      .find(Boolean)
+    expect(JSON.parse(report!)).toMatchObject({
+      failedAfterAnswer: 1,
+      failedSetupMs: 3000,
+      firstAttempts: 1,
+      firstLinks: 1,
+    })
   })
 
   it('serializes host slots and accepts only answers from the invited key and matching nonce', async () => {
@@ -350,6 +391,12 @@ describe('automatic peer rendezvous', () => {
     await advance()
     expect(actions.add).toHaveBeenCalledTimes(2)
     expect(verify(2, hostKey)).toBe(false)
+    const report = new Headers(http.mock.calls[3][1].headers).get('x-ashbal-metrics')
+    expect(JSON.parse(report!)).toMatchObject({
+      answersReceived: 1,
+      answerWaitMs: 1500,
+      busyPolls: 2,
+    })
 
     automatic.close()
     expect(actions.remove).not.toHaveBeenCalled()
