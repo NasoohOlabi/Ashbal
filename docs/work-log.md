@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Mount roster tables on expansion
+
+For 10WH-03, keep the course group names and filtered counts in native disclosures and render rows only for the open group. A new search opens the first matching group without moving focus. Added J17 coverage for keyboard toggles, nested course details, changing groups, search, cancelling a move and returning from a profile.
+
+Compared production builds with 2,000 synthetic students in 20 groups. With every group closed, the document shrank from 73,465 elements on desktop and 99,465 on mobile to 305 on both. Opening a group now includes rendering its 100 rows. Chromium emulation on a shared host does not establish physical device latency.
+
+All 35 selected Playwright cases passed across desktop, portrait and landscape, including six timeouts that passed on a separate run with tracing off and a longer timeout. All eight grouped roster offline cases and the offline coverage audit passed. Switching between 100-row groups revealed that collapsing a tall table above the next summary could leave focus off screen. Keep the focused summary in view after expansion and check this with two long groups. Pause the test clock during the mocked conflict to exercise a fast rejection even when the host is busy.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
