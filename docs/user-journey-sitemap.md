@@ -32,7 +32,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 ## Public, access and student
 
-[Outcomes and verification](journeys/public-and-access.md) include [paired invitation checks](../scripts/performance/pair.mjs) for J06.
+[Outcomes and verification](journeys/public-and-access.md) include [Dawn attendance checks](../rust-sync/src/public_attendance.rs) for J02–J03 and [paired invitation checks](../scripts/performance/pair.mjs) for J06.
 
 - **J01** `/` → saved appearance before first paint, course introduction, outline, callouts and Go to app
 - **J02** `/` → Dawn attendance journey
