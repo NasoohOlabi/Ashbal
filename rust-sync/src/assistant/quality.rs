@@ -206,6 +206,7 @@ pub(super) async fn observe(
                     | "list_qr_card_status"
                     | "update_profile"
                     | "record_teacher_memorization"
+                    | "record_awqaf_assessments"
                     | "set_student_flag"
                     | "clear_student_flag"
             )

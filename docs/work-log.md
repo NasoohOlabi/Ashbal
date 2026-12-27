@@ -1,16 +1,32 @@
 # Work log
 
-## 2026-12-27 Asia/Damascus - Keep Dawn attendance within query timeouts
+## 2026-12-27 Asia/Damascus - Keep agent instructions and Awqaf dates consistent
 
-10WH-06 replaces the arrival self-join with a filtered window over surviving marks. Dawn queries read reversals with each roster member's marks, select the latest status by sequence and number valid mornings in groups of ten. Journey patterns use only the selected dates. No migration or timeout change.
+For J42 and J44, the provider received instructions for unavailable tools. An Arabic reply giving one date for everyone also exposed course grades and failed the Awqaf date check. The web and Telegram agents now build instructions from the tools available on that turn. Awqaf proposals and their advertised date choices use the same interpretation of the reply and the previous batch's month and year.
 
-On PostgreSQL 17.12 with 613,170 synthetic events per layout and the existing indexes, ranking for 375 enrollments went from a 4-second timeout to median execution times of 311 ms packed and 296 ms unpacked. Milestones, periods and both staff reports also finished in under a second. Ordered results matched across ten query shapes, two roster sizes and both layouts, including a repeat with a temporary reversal index. For timed-out originals, the comparison disabled nested loops locally. These measurements exclude HTTP overhead and production traffic.
+Local checks passed for `bun run verify`, 58 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests. Synthetic provider requests cover restricted tools, Arabic ordinal months, a shared date, conflicting years and rejection of incorrect dates and enrollments before confirmation. No live student records were changed. Live model selection and deployment remain separate checks.
+
+## 2026-12-27 Asia/Damascus - Correct student names and record Awqaf marks in chat
+
+J42 and J44 addressed an Arabic follow-up that lost the name correction and suggested course grades for Awqaf marks. The assistant uses current profile values for corrections and recognizes a successful website receipt after contact details are removed. A single confirmation can now record several course-linked Awqaf assessments in Points. Missing days require clarification. The server checks every assignment and enrollment in the same transaction.
+
+Local checks passed for 57 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests, including synthetic Arabic turns, rollback and exact retries. Model responses were simulated. No live student data was changed.
+
+## 2026-12-27 Asia/Damascus - Keep Dawn attendance within query timeouts 10WH-06 replaces the arrival self-join with a filtered window over surviving marks. Dawn queries read reversals with each roster member's marks, select the latest status by sequence and number valid mornings in groups of ten. Journey patterns use only the selected dates. No migration or timeout change. On PostgreSQL 17.12 with 613,170 synthetic events per layout and the existing indexes, ranking for 375 enrollments went from a 4-second timeout to median execution times of 311 ms packed and 296 ms unpacked. Milestones, periods and both staff reports also finished in under a second. Ordered results matched across ten query shapes, two roster sizes and both layouts, including a repeat with a temporary reversal index. For timed-out originals, the comparison disabled nested loops locally. These measurements exclude HTTP overhead and production traffic.
 
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
 
 All 107 peer unit tests and 181 Rust tests passed locally, including the migrated disposable PostgreSQL suite. Browser simulations cannot establish why a physical hotspot missed checks. The next live session is needed to measure capture coverage.
+
+## 2026-12-27 Asia/Damascus - Keep attendance taps local to one row
+
+10WH-08 asked why a single Present tap rendered 14,000 rows. Memoized the complete row, stabilized its callbacks and skipped the table model when no column filter or sort is active. Scoped CSS rules that triggered whole-roster style recalculation when the checkmark and correction button appeared. The write queue and ledger are unchanged.
+
+On 2,000 synthetic students, separate production builds ran in alternating order with six taps per build in each English and Arabic viewport. Median feedback fell from 161 to 36 ms on desktop and from 1,318 to 256 ms across the two 4× Android viewports. Each instrumented tap rendered one row before feedback and two through refresh. Save and refresh still produced long tasks. These local focused reads do not measure physical devices or live delivery.
+
+Ran the 31 focused unit checks, `bun run verify` and 93 selected Playwright cases. All 92 applicable cases passed across the initial and serial runs. One mobile-only check skipped desktop. The initial run hit 18 timeouts, so the retries used one worker with tracing off and longer test budgets.
 
 ## 2026-12-27 Asia/Damascus - Parallel Rust validation
 

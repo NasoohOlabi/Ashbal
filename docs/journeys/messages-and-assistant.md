@@ -1,5 +1,9 @@
 # Messages and assistant journey details (J41–J44)
 
+For J42 and J44, ask to add **علامات السبر** and paste synthetic Arabic results with **الثاني عشر 2026** on each row. Reply **كلهم 26 كانون الأول** when asked for the day. Verify the assistant offers only the Awqaf write tool on both turns and advertises 2026-12-26 for every row on the second turn. A conflicting year or a mismatched proposal must not reach approval. Verify the review pairs every student with the correct course, assessment, date and mark. Confirm once and check Points → Awqaf assessment. A revoked assignment must leave the entire batch unsaved.
+
+In another chat, follow the lookup with a correction to one student's given name. Verify the existing student, compound first name and unchanged family name. Confirm and check the profile. The correction must leave the assessments untouched. See the [agent fixtures](../../rust-agent/src/tests.rs) and [database workflow test](../../rust-sync/src/mcp_http/teacher_workflow_tests.rs).
+
 Ask in English with an Arabic student name while the site is in Arabic. Verify the proposal and its decision receipt stay in English. Confirm or cancel a proposal and rate the result. Rate the confirmation negatively and the following attendance report positively. Reopen the chat within seven days to verify both ratings. A rejected duplicate merge leaves both records unchanged.
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).

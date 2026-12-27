@@ -8,6 +8,14 @@ Chat opens beside the workspace sidebar. On narrow phones the navigation stays b
 
 On the site, select a suggested question to edit it before sending. Press Enter to send on desktop or Shift+Enter to start a new line. On a phone, tap the round arrow to send. The **Assistant** tab shows **Thinking…** while you wait for a reply. **Jump to latest** returns to the end of a long reply. **Copy answer** copies the original text, including collapsed rows.
 
+## Student corrections and Awqaf marks
+
+Ask to correct a student's given name, including a compound name, after a lookup. The assistant checks the current profile before offering a correction. Review the registered name and the proposed change before confirming.
+
+For **سبر الأوقاف**, give the open course, student names, assessments, marks and full date (YYYY-MM-DD). A mark may be blank. If the rows give only a month and year, you can reply with one date for everyone. For example, after a list marked **الثاني عشر 2026**, reply **كلهم 26 كانون الأول**. Check the date on each row before confirming.
+
+Review up to 20 students at once, one entry per student. Confirm to save the batch in **Points → Awqaf assessment**. If a student's assignment or enrollment is no longer eligible, the entire batch is rejected.
+
 ## Duplicate students
 
 Administrators can ask the assistant to merge an inactive duplicate into an active student. Check the names and active status before confirming. The [merge requirements](mcp.md#duplicate-students) protect linked history.

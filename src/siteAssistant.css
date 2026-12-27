@@ -3,7 +3,7 @@
 }
 
 /* Let the workspace lay out its own navigation, including the compact landscape rail. */
-.workspace:has(.site-assistant-dialog[open]) {
+.messages-workspace:has(.site-assistant-dialog[open]) {
   position: fixed;
   inset: 0;
   min-height: 0;
@@ -21,27 +21,27 @@
 }
 
 @media (orientation: landscape) and (height < 480px) and (width >= 500px) {
-  .workspace:has(.site-assistant-dialog[open]) .workspace-brand {
+  .messages-workspace:has(.site-assistant-dialog[open]) .workspace-brand {
     display: none;
   }
 }
 
 @media (width <= 700px) and ((orientation: portrait) or (height >= 480px) or (width < 500px)) {
-  .workspace:has(.site-assistant-dialog[open]) {
+  .messages-workspace:has(.site-assistant-dialog[open]) {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .workspace:has(.site-assistant-dialog[open]) .workspace-rail {
+  .messages-workspace:has(.site-assistant-dialog[open]) .workspace-rail {
     display: contents;
   }
 
-  .workspace:has(.site-assistant-dialog[open]) .workspace-brand {
+  .messages-workspace:has(.site-assistant-dialog[open]) .workspace-brand {
     display: none;
   }
 
-  .workspace:has(.site-assistant-dialog[open]) .workspace-rail nav {
+  .messages-workspace:has(.site-assistant-dialog[open]) .workspace-rail nav {
     position: static;
     grid-row: 2;
   }

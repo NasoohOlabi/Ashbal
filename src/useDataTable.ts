@@ -112,7 +112,11 @@ export function useDataTable<T>(
   })
   return {
     table,
-    rows: table.getRowModel().rows.map((row) => row.original),
+    // With no active transforms TanStack would just wrap and unwrap every input row.
+    rows:
+      state.sorting.length || state.filters.length
+        ? table.getRowModel().rows.map((row) => row.original)
+        : data,
     columns,
     filtersEnabled,
     reset: () => setTableQuery(id, { sorting: [], filters: [] }),
