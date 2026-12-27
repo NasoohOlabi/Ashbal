@@ -4,7 +4,9 @@ use serde_json::json;
 use tokio::time::timeout;
 use tokio_postgres::{Client, NoTls, Transaction};
 
-use super::{apply, correct, lock_event_ids, lock_students};
+use super::{
+    CORRECTION_LOCK_SQL, CORRECTION_READ_SQL, apply, correct, lock_event_ids, lock_students,
+};
 use crate::{access, qr_scan, writes::Error};
 
 async fn connect(url: &str) -> Client {
@@ -17,6 +19,128 @@ async fn lock_batch_in_order(tx: Transaction<'_>, students: &[&str]) {
     lock_event_ids(&tx, students).await.unwrap();
     lock_students(&tx, students).await.unwrap();
     tx.commit().await.unwrap();
+}
+
+fn reversal(id: &str, target: &str) -> serde_json::Value {
+    let time = "2026-03-11T04:00:00.000Z";
+    json!({"id":id,"actor":"Reviewer","clientTime":time,"receivedAt":time,
+           "payload":{"kind":"reversal","targetId":target,"reason":"Correction"}})
+}
+
+#[test]
+fn correction_input_validates_uuid_shape_without_normalizing_case() {
+    let id = "11bde415-fbf1-4d4a-9c44-8d1797d720ab";
+    for target in [id.to_owned(), id.to_uppercase(), id.replacen('b', "B", 1)] {
+        let event = crate::ledger::decode_input(&reversal(id, &target)).unwrap();
+        assert_eq!(event["payload"]["targetId"], target);
+    }
+    for target in ["not-a-uuid", &id.replace('-', ""), &format!("{{{id}}}")] {
+        assert!(crate::ledger::decode_input(&reversal(id, target)).is_err());
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
+async fn corrections_match_exact_targets_and_lock_both_student_references_in_order() {
+    let mut client = connect(&crate::test_support::database_url()).await;
+    let tx = client.transaction().await.unwrap();
+    let ids: Vec<String> = tx.query_one(
+        "SELECT array_agg(id::text ORDER BY id) FROM (SELECT gen_random_uuid() id FROM generate_series(1,7)) ids",
+        &[],
+    ).await.unwrap().get(0);
+    let [admin, last, first, second, other_mark, undo, other_undo] = ids.as_slice() else {
+        unreachable!()
+    };
+    tx.execute(
+        "INSERT INTO teachers (id,auth_user_id,name,access_mode) VALUES ($1::text::uuid,$1,'Reviewer','read_write')",
+        &[admin],
+    ).await.unwrap();
+    tx.execute(
+        "INSERT INTO app_accounts (auth_user_id,role,teacher_id) VALUES ($1,'administrator',$1::text::uuid)",
+        &[admin],
+    ).await.unwrap();
+    let grant = access::load(&tx, admin).await.unwrap().unwrap();
+    // Insert tied names out of UUID order. The inactive row is only in a legacy payload.
+    tx.execute(
+        "INSERT INTO students (id,name,active) VALUES
+         ($1::text::uuid,'Z',true),($2::text::uuid,'A',true),($3::text::uuid,'A',false)",
+        &[last, second, first],
+    )
+    .await
+    .unwrap();
+    let mark = "a41b4ad2-70ca-4c84-9244-32f24ee6de33";
+    for (id, fk, student) in [(mark, last, first), (other_mark.as_str(), second, second)] {
+        let payload =
+            json!({"kind":"attendance","studentId":student,"date":"2026-03-11","status":"present"});
+        tx.execute(
+            "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload)
+             VALUES ($1::text::uuid,$2::text::uuid,$3::text::uuid,'Reviewer',now(),$4)",
+            &[&id, admin, fk, &payload],
+        )
+        .await
+        .unwrap();
+    }
+
+    let lock_sql = format!("SELECT id::text FROM ({CORRECTION_LOCK_SQL}) locked");
+    let upper = mark.to_uppercase();
+    let compact = mark.replace('-', "");
+    let misses = vec!["invalid", &upper, &compact, admin.as_str()];
+    for sql in [lock_sql.as_str(), CORRECTION_READ_SQL] {
+        assert!(tx.query(sql, &[&misses]).await.unwrap().is_empty());
+    }
+    let targets = vec![other_mark.as_str(), mark, mark, "invalid"];
+    let locked: Vec<String> = tx
+        .query(&lock_sql, &[&targets])
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(locked, [first, second, last].map(String::as_str));
+    let rows = tx.query(CORRECTION_READ_SQL, &[&targets]).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(
+            row.get::<_, bool>("student_active"),
+            row.get::<_, &str>("id") == other_mark
+        );
+    }
+
+    for target in ["invalid", &compact] {
+        let input = json!({"events":[reversal(undo,target)]});
+        assert!(matches!(
+            correct(&tx, &grant, input).await,
+            Err(Error::Invalid)
+        ));
+    }
+    for target in [upper.as_str(), admin, mark] {
+        let input = json!({"events":[reversal(undo,target)]});
+        assert!(matches!(
+            correct(&tx, &grant, input).await,
+            Err(Error::Forbidden)
+        ));
+    }
+    // Both the payload student and the foreign-key student must be active.
+    tx.execute(
+        "UPDATE students SET active = (id=$1::text::uuid) WHERE id IN ($1::text::uuid,$2::text::uuid)",
+        &[first, last],
+    ).await.unwrap();
+    let input = json!({"events":[reversal(undo,mark),reversal(other_undo,other_mark)]});
+    assert!(matches!(
+        correct(&tx, &grant, input.clone()).await,
+        Err(Error::Forbidden)
+    ));
+    tx.execute(
+        "UPDATE students SET active=true WHERE id=$1::text::uuid",
+        &[last],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        correct(&tx, &grant, input).await.unwrap(),
+        json!({"saved":2})
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
