@@ -137,8 +137,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check standalone WhatsApp worker inputs
+        id: whatsapp
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Keep the required job green on unrelated changes. Fail open to full tests.
+          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
+            rust-whatsapp .cargo Cargo.toml Cargo.lock 'rust-toolchain*' 'rustfmt.toml' '.rustfmt.toml' \
+            .gitattributes .github/workflows/ci.yml; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Test WhatsApp cache and read limits without pairing
+        if: steps.whatsapp.outputs.unchanged != 'true'
         run: |
           rustup toolchain install 1.95.0 --profile minimal --component rustfmt
           cargo +1.95.0 fmt --manifest-path rust-whatsapp/Cargo.toml -- --check
