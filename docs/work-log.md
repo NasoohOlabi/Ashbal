@@ -1,5 +1,7 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Index reversal targets, memorization and points Migration 062 speeds up QR eligibility, memorization and points reads without changing the queries. PostgreSQL 17.12 used the new indexes on both packed and unpacked fixtures of 613,170 events. All six result digests matched before and after in each layout. Reapplying the migration preserved both indexes, and dropping and rebuilding them succeeded. The third QR execution fell from 6,227 to 488 ms packed and 4,716 to 417 ms unpacked. These synthetic database timings exclude application latency and production lock contention. Schedule the builds during low traffic because they block event writes until commit.
+
 ## 2026-12-27 Asia/Damascus - Keep agent instructions and Awqaf dates consistent
 
 For J42 and J44, the provider received instructions for unavailable tools. An Arabic reply giving one date for everyone also exposed course grades and failed the Awqaf date check. The web and Telegram agents now build instructions from the tools available on that turn. Awqaf proposals and their advertised date choices use the same interpretation of the reply and the previous batch's month and year.

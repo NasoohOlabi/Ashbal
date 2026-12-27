@@ -1,5 +1,11 @@
 # Ashbal on Railway
 
+### Event lookup indexes
+
+Before [migration 062](../neon/062-event-lookup-indexes.sql), check that `SELECT count(*) FROM public.events WHERE payload ->> 'kind' = 'reversal' AND octet_length(payload ->> 'targetId') > 36` returns zero. Investigate longer values before indexing. Valid targets are UUID strings, but oversized legacy keys can prevent a B-tree build.
+
+Apply 062 after 061 through private Railway SSH with `psql -X -1 -v ON_ERROR_STOP=1` during low traffic. Both builds block event writes until commit. Then run `ANALYZE public.events`. Older web and Telegram images can keep both indexes. To undo only this migration, run `DROP INDEX IF EXISTS public.events_reversal_target_idx, public.events_memorization_points_idx`.
+
 ### WhatsApp worker
 
 Apply `neon/059-whatsapp-pairing.sql` before updating either service for phone pairing. Keep phone numbers, QR images and pairing codes out of traces, screenshots and logs. A phone request is consumed once. Disconnect to cancel an outstanding attempt.
