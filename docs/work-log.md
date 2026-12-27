@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Index reversal targets, memorization and points
+
+Migration 062 speeds up QR eligibility, memorization and points reads without changing the queries. PostgreSQL 17.12 used the new indexes on both packed and unpacked fixtures of 613,170 events. All six result digests matched before and after in each layout. Reapplying the migration preserved both indexes, and dropping and rebuilding them succeeded.
+
+The third QR execution fell from 6,227 to 488 ms packed and 4,716 to 417 ms unpacked. These synthetic database timings exclude application latency and production lock contention. Schedule the builds during low traffic because they block event writes until commit.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
