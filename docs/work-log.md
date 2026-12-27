@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Measure station connection delays
+
+Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
+
+All 107 peer unit tests and 181 Rust tests passed locally, including the migrated disposable PostgreSQL suite. Browser simulations cannot establish why a physical hotspot missed checks. The next live session is needed to measure capture coverage.
+
 ## 2026-12-27 Asia/Damascus - Reuse the committed offline notebook (10WH-09)
 
 Each local mark and note still commits under Web Locks. A matching grant and revision let the tab read both queues and the catalog together without transferring the full history again. Already queued taps share a final projection, including when the last write fails. Acknowledgements and replacements change the revision. Other tabs and cold starts still restore from storage.
@@ -7,12 +13,6 @@ Each local mark and note still commits under Web Locks. A matching grant and rev
 On a shared Windows host, Chromium 159 at 4× CPU slowdown took 313.53 s before and 17.54 s after for 50 individual Present commits against a production build with 1,500 synthetic students and 150,000 events. Worker restores fell from 50 to zero and blocking time from 148.06 s to 8.48 s. Both runs restored the exact queue offline and drained it after a dropped response with a byte-identical retry. These single runs measure a burst of taps. Physical Android performance remains unverified.
 
 Local verification passed with 412 unit tests and 20 skipped. All 146 selected offline cases passed across runs after fixing two test races and rerunning timeouts. Desktop restart and reconciliation took 46.1 s on the final run with its original 60 s limit. Eight focused UI checks passed, including English and Arabic reconnects on desktop, phone portrait and Android landscape.
-
-## 2026-12-27 Asia/Damascus - Measure station connection delays
-
-Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
-
-All 107 peer unit tests and 181 Rust tests passed locally, including the migrated disposable PostgreSQL suite. Browser simulations cannot establish why a physical hotspot missed checks. The next live session is needed to measure capture coverage.
 
 ## 2026-12-27 Asia/Damascus - Parallel Rust validation
 
