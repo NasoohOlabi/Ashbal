@@ -64,6 +64,8 @@ J12. An [unmarked row](../../e2e/absence-hints.spec.ts) prompts staff to check t
 
 ### Offline saves and recovery
 
+For J19 and J26, retry a contact, profile or grade edit after losing the server reply. The original edit should succeed once. Reusing the same ID with different content must still fail. The [receipt fingerprint test](../../rust-sync/src/writes.rs) checks that Arabic text, emoji and leading zeros retain the stored representation.
+
 In J14, reopen a [120-day summary](../../e2e/summary.spec.ts) offline. With device sharing blocked, the PNG action still appears above the preview. Check the downloaded image, dates at both ends of the graph and keyboard selection of a date in the middle. Reload and verify that the recording day is still selected. Filtering a saved [student history](../../e2e/role-replica.spec.ts), selecting a chart date and exporting an image keep the current PWA build.
 
 J09, J12, J18–J19 and J22–J29. On a prepared device, save a staff display name, a course, a teacher or student, a course membership or group, a dated material receipt, a memorization record or an attendance reversal. Include **Add student** from the register, a course and attendance. Close the tab, reopen the same page offline, then reconnect and read the change from an independent session. An offline workbook uses the prepared catalog. Selecting daily attendance also requires saved attendance for the course. [Production journeys](../../scripts/performance/offline-scenarios.mjs) exercise real disconnection, a stalled connection and reconnect separately.
@@ -81,6 +83,8 @@ For J24, [move a student between course groups](../../e2e/grouped-roster.spec.ts
 PWA safety for these paths follows the [major repaint rules](../pwa.md#major-repaint-criteria). Editing in place, local save and return, resolving a conflict, and reconnecting keep the current build. An eligible top-level navigation can take a ready update once the workspace is online, the edit queue can be read, the dialog or draft is closed and no save, pending change or review remains.
 
 ## Administration, courses, and points (J21–J30)
+
+For J29, [check the course report after each correction](../../rust-sync/src/memorization/coverage_tests.rs). A completed page counts only while its latest record credits that course. Undoing a portion or clearing credit removes the page from the report and keeps the student visible. Restoring full credit counts the page once.
 
 J28–J30 also cover a stalled tally refresh and failed read after opening cached data. [Points browser regressions](../../e2e/points.spec.ts) hold a save open, close the tab, restart offline and replay the same operation. Check a connection reset while the phone still reports it is online. Confirm local storage before clearing the form. A late successful reply in an open tab must settle without another POST. A saved point entry stays visible under its course and category after an offline restart and leaves the pending list once confirmed. [Points offline journey](../../e2e/offlinePointsJourney.ts) and [tally recovery](../../e2e/course-points.spec.ts) cover these paths. The [Docker offline journeys](../../scripts/performance/offline-scenarios.mjs) check the visible course link, wait for an exportable tally and validate PNG downloads from single and multi-page attendance charts.
 

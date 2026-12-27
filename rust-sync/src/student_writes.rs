@@ -373,13 +373,7 @@ pub(crate) async fn sync_contact(
     };
     let current: Option<String> = row.get(0);
     let current = current.as_deref().map(js_trim).filter(|s| !s.is_empty());
-    let fingerprint: String = tx
-        .query_one(
-            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')",
-            &[&serialized],
-        )
-        .await?
-        .get(0);
+    let fingerprint = crate::writes::receipt_fingerprint(&serialized);
     let payload = json!({"kind":"contact_receipt","fingerprint":fingerprint});
     if let Some(row) = tx.query_opt("SELECT teacher_id = $2::text::uuid AND student_id = $3::text::uuid AND client_time = $4::text::timestamptz AND payload = $5::jsonb FROM events WHERE id = $1::text::uuid", &[&id, &grant.id(), &student_id, &time, &payload]).await? {
         let same: Option<bool> = row.get(0);
@@ -577,13 +571,7 @@ pub(crate) async fn sync_profile(
     include_contact_fields(&mut raw, &row, grant);
     let current = profile_patch(&raw, false, year)?;
     let whatsapp = current["whatsapp"].clone();
-    let fingerprint: String = tx
-        .query_one(
-            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')",
-            &[&serialized],
-        )
-        .await?
-        .get(0);
+    let fingerprint = crate::writes::receipt_fingerprint(&serialized);
     let payload = json!({"kind":"contact_receipt","fingerprint":fingerprint});
     if let Some(row) = tx.query_opt("SELECT teacher_id = $2::text::uuid AND student_id = $3::text::uuid AND client_time = $4::text::timestamptz AND payload = $5::jsonb FROM events WHERE id = $1::text::uuid", &[&id, &grant.id(), &student_id, &time, &payload]).await? {
         let same: Option<bool> = row.get(0);
