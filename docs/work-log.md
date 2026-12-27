@@ -6,6 +6,10 @@ The notebook now sends each snapshot query and its parameter types together. Thi
 
 On local PostgreSQL 17 with 100 synthetic students and 500 notes, all 272 paired responses matched across two teacher scopes and four response modes. After four warmups per case, 30 alternating pairs in a single-worker debug build gave browser medians of 4.18 → 3.90 ms for the catalog, 13.48 → 13.31 ms for full reads, 13.71 → 13.21 ms for unchanged deltas and 24.60 → 23.76 ms for gzip. Assigned-roster catalog and gzip p95 rose by 0.18 and 0.41 ms. Production latency and Railway savings remain unmeasured.
 
+## 2026-12-26 Asia/Damascus - Reduce compression during browser verification
+
+After a preview server ran out of memory compressing responses, the compute audit targeted repeated asset requests. Verification now skips Vite's compressed size report and requests uncompressed assets on loopback. Five sequential requests for a 496,000-byte synthetic script went from five gzip responses to zero with identical decoded bodies. Normal preview still compressed all five. Checked the synthetic account endpoint and HTML response. Local verification passed with 404 tests and 20 skips. Peak memory under concurrent load was not measured.
+
 ## 2026-12-26 Asia/Damascus - WhatsApp Community appearance
 
 Community had its own green controls. Messages and Courses now use the same section navigation, actions, panels and palette-aware progress bar. The 48 synthetic Playwright cases for Community, WhatsApp, Messages and themes passed. Checked both palettes in light and dark mode in English and Arabic on desktop, portrait and 800 × 360 landscape. No live WhatsApp account or physical phone was used.
