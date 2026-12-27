@@ -54,6 +54,7 @@ export default defineConfig({
         '**/site.spec.ts',
         '**/course-export.spec.ts',
         '**/community.spec.ts',
+        '**/grouped-roster.spec.ts',
         '**/whatsapp.spec.ts',
         '**/roster-search.spec.ts',
         '**/role-replica.spec.ts',

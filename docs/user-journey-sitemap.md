@@ -55,8 +55,15 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J14** Attendance → Course summary, daily attendance counts, ranking and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile → attendance history → edit a selected day
 - **J16** Student → Student notes → Add note
+  <<<<<<< HEAD
+- **J17** Assigned Students → My, All, inactive and [grouped roster search and keyboard navigation](../e2e/grouped-roster.spec.ts), [compact rows and status](journeys/notebook-and-courses.md)
+- **J18** Settings/course → History → details, correction and [offline history pages](journeys/notebook-and-courses.md#offline-saves-and-recovery)
+  \=======
 - **J17** Assigned Students → My, All, inactive and grouped roster, [compact rows and status](journeys/notebook-and-courses.md)
 - **J18** Settings/course → History → details, [correction target checks](../rust-sync/src/ledger_writes/lock_tests.rs) and [offline history pages](journeys/notebook-and-courses.md#offline-saves-and-recovery)
+
+> > > > > > > origin/main
+
 - **J19** App → My changes and reconnect, including retries of previously saved edits and [mixed attendance replies](journeys/notebook-and-courses.md#offline-saves-and-recovery)
 - **J20** Open workspace across devices → live delivery and access changes
 

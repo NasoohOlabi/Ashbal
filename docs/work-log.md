@@ -1,5 +1,16 @@
 # Work log
 
+<<<<<<< HEAD
+
+## 2026-12-27 Asia/Damascus - Mount roster tables on expansion
+
+For 10WH-03, keep the course group names and filtered counts in native disclosures and render rows only for the open group. A new search opens the first matching group without moving focus. Added J17 coverage for keyboard toggles, nested course details, changing groups, search, cancelling a move and returning from a profile.
+
+Compared production builds with 2,000 synthetic students in 20 groups. With every group closed, the document shrank from 73,465 elements on desktop and 99,465 on mobile to 305 on both. Opening a group now includes rendering its 100 rows. Chromium emulation on a shared host does not establish physical device latency.
+
+All 35 selected Playwright cases passed across desktop, portrait and landscape, including six timeouts that passed on a separate run with tracing off and a longer timeout. All eight grouped roster offline cases and the offline coverage audit passed. Switching between 100-row groups revealed that collapsing a tall table above the next summary could leave focus off screen. Keep the focused summary in view after expansion and check this with two long groups. Pause the test clock during the mocked conflict to exercise a fast rejection even when the host is busy.
+=======
+
 ## 2026-12-27 Asia/Damascus - Index reversal targets, memorization and points Migration 062 speeds up QR eligibility, memorization and points reads without changing the queries. PostgreSQL 17.12 used the new indexes on both packed and unpacked fixtures of 613,170 events. All six result digests matched before and after in each layout. Reapplying the migration preserved both indexes, and dropping and rebuilding them succeeded. The third QR execution fell from 6,227 to 488 ms packed and 4,716 to 417 ms unpacked. These synthetic database timings exclude application latency and production lock contention. Schedule the builds during low traffic because they block event writes until commit.
 
 ## 2026-12-27 Asia/Damascus - Keep agent instructions and Awqaf dates consistent
@@ -17,6 +28,8 @@ J42 and J44 addressed an Arabic follow-up that lost the name correction and sugg
 Local checks passed for 57 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests, including synthetic Arabic turns, rollback and exact retries. Model responses were simulated. No live student data was changed.
 
 ## 2026-12-27 Asia/Damascus - Keep Dawn attendance within query timeouts 10WH-06 replaces the arrival self-join with a filtered window over surviving marks. Dawn queries read reversals with each roster member's marks, select the latest status by sequence and number valid mornings in groups of ten. Journey patterns use only the selected dates. No migration or timeout change. On PostgreSQL 17.12 with 613,170 synthetic events per layout and the existing indexes, ranking for 375 enrollments went from a 4-second timeout to median execution times of 311 ms packed and 296 ms unpacked. Milestones, periods and both staff reports also finished in under a second. Ordered results matched across ten query shapes, two roster sizes and both layouts, including a repeat with a temporary reversal index. For timed-out originals, the comparison disabled nested loops locally. These measurements exclude HTTP overhead and production traffic.
+
+> > > > > > > origin/main
 
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
