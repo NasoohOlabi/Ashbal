@@ -1647,6 +1647,7 @@ function Notebook({
             {tab === 'history' && (
               <History
                 key={query.course}
+                query={query}
                 projected={projected}
                 students={students}
                 allStudents={projected.students}

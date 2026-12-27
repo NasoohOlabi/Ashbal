@@ -8,4 +8,6 @@ Drafts, open correction forms, temporary status and fetched data stay in React. 
 
 Course History uses `view=courses&courseView=history&course=<course-id>` and belongs to Courses. Administrator History & corrections uses `view=history`. Older `tab=history` links resolve to the administrator history. Student edit links use `view=edit-student&student=<student-id>`; older Settings links with a student ID still open the edit form.
 
+Focused History pages use the server sequence cursor `before`. Once the full notebook is available, `historyEnd` marks the exclusive end of a 100-row page in the oldest-first filtered list. Appends leave older pages in place. Changing the view, course, student, search or group clears both cursors.
+
 Student memorization uses `memoView`, `memoScope`, `memoSearch` and `memoPage` for the display mode, enrollment filter, search and selected page. In-place changes replace the current URL. The preferred display mode is also saved locally. Quick recording drafts stay in the dialog.
