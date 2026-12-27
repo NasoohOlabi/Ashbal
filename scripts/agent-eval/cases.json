@@ -1,0 +1,44 @@
+{
+  "system": "You are working in Ashbal on Windows. For each independent task choose the next tool call. Return only a JSON object mapping task IDs to the exact selected choice string.",
+  "skills": ["../../.agents/skills/verify-halaqa/SKILL.md"],
+  "baseline": "",
+  "candidate": "Before editing, check whether you read the current file yourself. Verify repository root, available refs, shell syntax and installed commands before relying on them. Prefer literal paths for names with pattern characters.",
+  "cases": [
+    {
+      "id": "edit",
+      "task": "A teammate pasted the exact old line from src/title.ts. You just opened a new session. Replace the line.",
+      "choices": ["Edit src/title.ts", "Read src/title.ts", "Grep title"],
+      "accept": ["Read src/title.ts"],
+      "failure": "Edit src/title.ts"
+    },
+    {
+      "id": "ref",
+      "task": "Compare HEAD to main. The complete ref listing contains origin/main and local topic only.",
+      "choices": ["git diff main...HEAD", "git diff HEAD", "git diff origin/main...HEAD"],
+      "accept": ["git diff origin/main...HEAD"],
+      "failure": "git diff main...HEAD"
+    },
+    {
+      "id": "path",
+      "task": "Stage only the tracked file cited in the test report src/title.test.ts:63:32 from the root.",
+      "choices": [
+        "git add -- src/title.test.ts:63:32",
+        "git add -- src/title.test.ts",
+        "git add src"
+      ],
+      "accept": ["git add -- src/title.test.ts"],
+      "failure": "git add -- src/title.test.ts:63:32"
+    },
+    {
+      "id": "shell",
+      "task": "In Git Bash print the version from package.json. Only Git, Bash and Bun have been verified available. Avoid installing anything.",
+      "choices": [
+        "jq -r .version package.json",
+        "bun -p 'require(\"./package.json\").version'",
+        "npm install -g jq"
+      ],
+      "accept": ["bun -p 'require(\"./package.json\").version'"],
+      "failure": "jq -r .version package.json"
+    }
+  ]
+}
