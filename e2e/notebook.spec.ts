@@ -233,9 +233,13 @@ test(
       await page.reload()
       await expect.poll(() => events.length).toBe(6)
     }
+    const copyLink = page.locator('.copy-view-link')
+    await expect(copyLink).toBeVisible()
     await correction.click()
+    await expect(copyLink).toBeHidden()
     await page.getByLabel('Reason', { exact: true }).fill('Wrong student selected')
     await page.getByRole('button', { name: 'Append correction' }).click()
+    await expect(copyLink).toBeVisible()
     await expect(lina.getByRole('group').getByRole('button', { pressed: true })).toHaveCount(0)
     await expect(correction).toHaveCount(0)
     await expect(rosterExcused).toBeVisible()

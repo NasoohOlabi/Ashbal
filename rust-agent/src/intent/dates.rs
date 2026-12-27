@@ -12,7 +12,7 @@ const COURSE_PREFIX: &str = r"\b(?:course|class|بالدورة|بالحلقة|ب
 const DAY_NUMBER: &str = r"[0-9]+(?:st|nd|rd|th)?";
 
 #[derive(Clone, Copy)]
-pub(super) enum Day {
+pub(crate) enum Day {
     None,
     Exact(NaiveDate),
     Unclear,
@@ -141,7 +141,55 @@ fn overlaps(left: &Range<usize>, right: &Range<usize>) -> bool {
     left.start < right.end && right.start < left.end
 }
 
-fn named_dates(clean: &str, today: NaiveDate, facts: &mut Vec<(Range<usize>, Fact)>) {
+// A batch can contain row numbers, birth years and scores. Only an explicit
+// month/year pair can supply a missing year for a named day in the next reply.
+fn batch_year(batch: &str, month: &str) -> Option<i32> {
+    // Awqaf lists also use ordinal month labels, e.g. الثاني عشر 2026.
+    const ORDINALS: [&str; 12] = [
+        "الاول",
+        "الثاني",
+        "الثالث",
+        "الرابع",
+        "الخامس",
+        "السادس",
+        "السابع",
+        "الثامن",
+        "التاسع",
+        "العاشر",
+        "الحادي عشر",
+        "الثاني عشر",
+    ];
+    let pattern = schema::regex(&format!(
+        r"\b({}|{}) (?:عام |سنة )?([0-9]{{4}})\b",
+        MONTHS.join("|"),
+        ORDINALS.join("|")
+    ))?;
+    let index = month_index(month)?;
+    let mut year = None;
+    for pair in pattern.captures_iter(batch) {
+        let value = pair[2].parse().ok()?;
+        if (pair[1] != *ORDINALS[index] && month_index(&pair[1]) != Some(index))
+            || year.is_some_and(|prior| prior != value)
+        {
+            return None;
+        }
+        year = Some(value);
+    }
+    year
+}
+
+fn month_index(month: &str) -> Option<usize> {
+    MONTHS
+        .iter()
+        .position(|names| names.split('|').any(|name| name == month))
+}
+
+fn named_dates(
+    clean: &str,
+    today: NaiveDate,
+    batch: Option<&str>,
+    facts: &mut Vec<(Range<usize>, Fact)>,
+) {
     let months = schema::regex(&format!(r"\b(?:{})\b", MONTHS.join("|"))).expect("month pattern");
     let before_day = schema::regex(&format!(r"\b{DAY_NUMBER} $")).expect("day before month");
     let after_day = schema::regex(&format!(r"^ {DAY_NUMBER}\b")).expect("day after month");
@@ -193,19 +241,22 @@ fn named_dates(clean: &str, today: NaiveDate, facts: &mut Vec<(Range<usize>, Fac
                 .any(|(range, _)| overlaps(&(end..end + year.end()), range))
         });
         let span = start..end + year.as_ref().map_or(0, |year| year.end());
-        let year = year.map_or(Some(today.year()), |year| {
-            let year = year.as_str().split_whitespace().last()?;
-            (year.len() == 4)
-                .then(|| year.parse::<i32>().ok())
-                .flatten()
-        });
+        let year = year.map_or_else(
+            || match batch {
+                Some(batch) => batch_year(batch, month.as_str()),
+                None => Some(today.year()),
+            },
+            |year| {
+                let year = year.as_str().split_whitespace().last()?;
+                (year.len() == 4)
+                    .then(|| year.parse::<i32>().ok())
+                    .flatten()
+            },
+        );
         let day = number
             .trim()
             .trim_end_matches(|c: char| c.is_ascii_alphabetic());
-        let month = MONTHS
-            .iter()
-            .position(|aliases| aliases.split('|').any(|alias| alias == month.as_str()))
-            .expect("matched month alias");
+        let month = month_index(month.as_str()).expect("matched month alias");
         let date = if conflicting || day.len() > 2 {
             None
         } else {
@@ -243,6 +294,10 @@ pub(super) fn date_remainder(remainder: &str) -> bool {
 }
 
 pub(super) fn parse(question: &str, today: NaiveDate) -> Parsed {
+    parse_with_batch(question, today, None)
+}
+
+pub(super) fn parse_with_batch(question: &str, today: NaiveDate, batch: Option<&str>) -> Parsed {
     let digits = normalize_digits(question);
     let numeric = schema::regex(
         r"\b(?:[0-9]+(?:\s*[-/.–—]\s*[0-9]+){1,2}|[0-9]{4}\s+[0-9]{1,2}\s+[0-9]{1,2})\b",
@@ -277,7 +332,7 @@ pub(super) fn parse(question: &str, today: NaiveDate) -> Parsed {
             .map(|found| (found.range(), Fact::Date(relative(found.as_str(), today)))),
     );
     facts.extend(weekday_facts(&clean, today));
-    named_dates(&clean, today, &mut facts);
+    named_dates(&clean, today, batch, &mut facts);
     let partial = schema::regex(
         r"\b(?:on(?: the)?|day|date|بتاريخ|تاريخ|ويوم|ليوم|بيوم|يوم) [0-9]+(?:st|nd|rd|th)?\b",
     )

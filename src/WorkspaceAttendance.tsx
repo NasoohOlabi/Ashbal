@@ -275,7 +275,6 @@ export function AttendanceView({
       holds.clear()
     }
   }, [query.attendanceRecords])
-  const exitingRows = new Set(Object.keys(retainedRows).filter((id) => retainedRows[id]?.exiting))
   const orderedRows =
     searching && walkInIds.size
       ? [
@@ -313,7 +312,8 @@ export function AttendanceView({
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
     name: attendanceStudentName(student),
-    checkDates: hints.get(student.studentId),
+    checkDates: hints.get(student.studentId)?.join(language === 'ar' ? '، ' : ', '),
+    exiting: retainedRows[student.studentId]?.exiting ?? false,
     groupName: studentGroup(student),
     teacherName: teacherName(student),
     peerLabel: peerMarks.has(student.studentId)
@@ -478,7 +478,6 @@ export function AttendanceView({
           {query.q && !visible.length && <p role="status">{noMatchingStudents}</p>}
           <AttendanceRows
             rows={attendanceRows}
-            exitingRows={exitingRows}
             header={<TableHeader model={attendanceTable} />}
             showGroupName={showGroupName}
             showTeacher={showTeacher}
