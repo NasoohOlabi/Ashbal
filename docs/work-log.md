@@ -16,6 +16,8 @@ J42 and J44 addressed an Arabic follow-up that lost the name correction and sugg
 
 Local checks passed for 57 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests, including synthetic Arabic turns, rollback and exact retries. Model responses were simulated. No live student data was changed.
 
+## 2026-12-27 Asia/Damascus - Keep Dawn attendance within query timeouts 10WH-06 replaces the arrival self-join with a filtered window over surviving marks. Dawn queries read reversals with each roster member's marks, select the latest status by sequence and number valid mornings in groups of ten. Journey patterns use only the selected dates. No migration or timeout change. On PostgreSQL 17.12 with 613,170 synthetic events per layout and the existing indexes, ranking for 375 enrollments went from a 4-second timeout to median execution times of 311 ms packed and 296 ms unpacked. Milestones, periods and both staff reports also finished in under a second. Ordered results matched across ten query shapes, two roster sizes and both layouts, including a repeat with a temporary reversal index. For timed-out originals, the comparison disabled nested loops locally. These measurements exclude HTTP overhead and production traffic.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
