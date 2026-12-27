@@ -52,4 +52,5 @@ export const appViewQueryKeys = [
   'attendanceRecords',
   'tables',
   'before',
+  'historyEnd',
 ]

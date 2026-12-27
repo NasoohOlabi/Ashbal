@@ -3,7 +3,7 @@ import { makeEvent } from '../shared/ledger'
 import { courseSchema } from '../shared/neon'
 import { memorizationRecordSchema } from '../shared/workspaceEdits'
 import { disconnect, expectQueued, reconnect } from './offlineCheckpoint'
-import { clickRecordAction } from './recordActions'
+import { clickRecordAction, recordActions } from './recordActions'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const list = '/?page=app&view=courses'
@@ -483,6 +483,138 @@ test.describe('Local workspace delivery', { tag: '@offline' }, () => {
 })
 
 for (const language of ['en', 'ar'] as const) {
+  test(
+    `hydrated history pages the full ledger and offline corrections in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page }, info) => {
+      const ar = language === 'ar'
+      if (info.project.name === 'mobile') await page.setViewportSize({ width: 390, height: 844 })
+      await page.addInitScript((locale) => {
+        localStorage.setItem('halaqa-language-preference', locale)
+        window.addEventListener('ashbal-roster-cached', () => {
+          document.documentElement.dataset.fullNotebook = 'cached'
+        })
+      }, language)
+      const notebook = await mockSyntheticNotebook(page, { names: ['Rana', 'Omar'] })
+      const { students, events, teacher } = notebook
+      students[1].groupName = 'Second'
+      for (let i = 1; i <= 202; i++) {
+        events.push(
+          makeEvent(teacher.name, {
+            kind: 'note',
+            studentId: students[1].studentId,
+            date: '2025-11-18',
+            tags: ['reading'],
+            text: `Lesson ${i}.`,
+          }),
+        )
+      }
+      events.push(
+        makeEvent(teacher.name, {
+          kind: 'reversal',
+          targetId: events[1].id,
+          reason: 'Earlier correction',
+        }),
+      )
+      await page.route('**/api/notebook*', (route) => {
+        if (!new URL(route.request().url()).searchParams.has('focusView')) return route.fallback()
+        return route.fulfill({
+          json: {
+            ...notebook,
+            events: events.slice(-100),
+            focus: { kind: 'history', nextBefore: '106', reversedIds: [] },
+          },
+        })
+      })
+      const history = '/?page=app&view=history&course=' + courseId
+      const records = page.locator('section.panel ol')
+      const rows = records.getByRole('listitem')
+      const older = page.getByRole('button', { name: ar ? 'سجلات أقدم' : 'Older records' })
+      const newest = page.getByRole('button', { name: ar ? 'أحدث السجلات' : 'Newest records' })
+      const undo = ar ? 'تراجع' : 'Undo'
+      const undone = ar ? 'تم التراجع' : 'Undone'
+      // Activate the service worker before History so disconnect won't reload
+      // online and cache a new focused page just before the offline restart.
+      await page.goto('/')
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready
+      })
+      await page.goto(history)
+      await expect(rows).toHaveCount(100)
+      await expect(page.locator('html')).toHaveAttribute('data-full-notebook', 'cached', {
+        timeout: 15000,
+      })
+      await expect(rows).toHaveCount(100)
+      await expect(rows.first()).toContainText('Earlier correction')
+      await expect(rows.last()).toContainText('Lesson 104.')
+      await older.click()
+      await expect(rows.first()).toContainText('Lesson 103.')
+      await expect(rows.last()).toContainText('Lesson 4.')
+      await expect(rows).toHaveCount(100)
+      await expect(records).toBeFocused()
+      await expect(page).toHaveURL(/historyEnd=105/)
+      await expect(page).not.toHaveURL(/before=/)
+      await older.scrollIntoViewIfNeeded()
+      for (const button of [newest, older]) {
+        await expect(button).toBeInViewport()
+        await expect(button).toHaveAttribute('title', await button.innerText())
+        expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await info.attach('history-pages-' + language, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
+      await search.fill('Rana')
+      await expect(rows).toHaveCount(3)
+      await expect(page).not.toHaveURL(/historyEnd=/)
+      await expect(newest).toHaveCount(0)
+      await search.clear()
+      await expect(rows.first()).toContainText('Earlier correction')
+      await older.click()
+      const group = page.getByRole('combobox', { name: ar ? 'المجموعة' : 'Group', exact: true })
+      await group.selectOption('الحلقة الأولى')
+      await expect(rows).toHaveCount(3)
+      await group.selectOption('')
+      await expect(rows.last()).toContainText('Lesson 104.')
+
+      await disconnect(page, 'signed-in')
+      await page.reload()
+      await expect(rows).toHaveCount(100)
+      await older.click()
+      await expect(rows.first()).toContainText('Lesson 103.')
+      await older.click()
+      await expect(rows).toHaveCount(5)
+      await page.reload()
+      await expect(rows).toHaveCount(5)
+      await expect(older).toHaveCount(0)
+      const original = rows.filter({ hasText: 'Review the last two pages' })
+      await expect(original).toContainText(undone)
+      await recordActions(original).click()
+      await expect(original.getByRole('button', { name: undo, exact: true })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(recordActions(original)).toBeFocused()
+      const target = rows.filter({ hasText: 'Lesson 3.' })
+      await clickRecordAction(target, undo)
+      await page.getByLabel(ar ? 'السبب' : 'Reason', { exact: true }).fill('Offline correction')
+      await page.getByRole('button', { name: ar ? 'إضافة تصحيح' : 'Append correction' }).click()
+      await expectQueued(page, 1)
+      await expect(target).toContainText(undone)
+      await expect(rows).toHaveCount(5)
+      await newest.click()
+      await expect(rows).toHaveCount(100)
+      await expect(rows.first()).toContainText('Offline correction')
+      await page.goto(history + '&student=' + students[0].studentId)
+      await expect(rows).toHaveCount(3)
+      await expect(rows.first()).toContainText('Earlier correction')
+      await expect(original).toContainText(undone)
+      expect(events).toHaveLength(205)
+    },
+  )
+
   test(
     `a local correction stays on its history page and student across restart in ${language}`,
     { tag: ['@offline', '@landscape'] },

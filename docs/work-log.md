@@ -1,7 +1,5 @@
 # Work log
 
-<<<<<<< HEAD
-
 ## 2026-12-27 Asia/Damascus - Mount roster tables on expansion
 
 For 10WH-03, keep the course group names and filtered counts in native disclosures and render rows only for the open group. A new search opens the first matching group without moving focus. Added J17 coverage for keyboard toggles, nested course details, changing groups, search, cancelling a move and returning from a profile.
@@ -9,7 +7,6 @@ For 10WH-03, keep the course group names and filtered counts in native disclosur
 Compared production builds with 2,000 synthetic students in 20 groups. With every group closed, the document shrank from 73,465 elements on desktop and 99,465 on mobile to 305 on both. Opening a group now includes rendering its 100 rows. Chromium emulation on a shared host does not establish physical device latency.
 
 All 35 selected Playwright cases passed across desktop, portrait and landscape, including six timeouts that passed on a separate run with tracing off and a longer timeout. All eight grouped roster offline cases and the offline coverage audit passed. Switching between 100-row groups revealed that collapsing a tall table above the next summary could leave focus off screen. Keep the focused summary in view after expansion and check this with two long groups. Pause the test clock during the mocked conflict to exercise a fast rejection even when the host is busy.
-=======
 
 ## 2026-12-27 Asia/Damascus - Index reversal targets, memorization and points Migration 062 speeds up QR eligibility, memorization and points reads without changing the queries. PostgreSQL 17.12 used the new indexes on both packed and unpacked fixtures of 613,170 events. All six result digests matched before and after in each layout. Reapplying the migration preserved both indexes, and dropping and rebuilding them succeeded. The third QR execution fell from 6,227 to 488 ms packed and 4,716 to 417 ms unpacked. These synthetic database timings exclude application latency and production lock contention. Schedule the builds during low traffic because they block event writes until commit.
 
@@ -29,7 +26,13 @@ Local checks passed for 57 agent tests, 125 web tests on disposable PostgreSQL 1
 
 ## 2026-12-27 Asia/Damascus - Keep Dawn attendance within query timeouts 10WH-06 replaces the arrival self-join with a filtered window over surviving marks. Dawn queries read reversals with each roster member's marks, select the latest status by sequence and number valid mornings in groups of ten. Journey patterns use only the selected dates. No migration or timeout change. On PostgreSQL 17.12 with 613,170 synthetic events per layout and the existing indexes, ranking for 375 enrollments went from a 4-second timeout to median execution times of 311 ms packed and 296 ms unpacked. Milestones, periods and both staff reports also finished in under a second. Ordered results matched across ten query shapes, two roster sizes and both layouts, including a repeat with a temporary reversal index. For timed-out originals, the comparison disabled nested loops locally. These measurements exclude HTTP overhead and production traffic.
 
-> > > > > > > origin/main
+## 2026-12-27 Asia/Damascus - Keep History at 100 rows after hydration
+
+10WH-05 keeps J18 bounded when the full notebook replaces the focused History page or reopens offline. History still projects the authorized ledger in sequence order and filters before paging. The client tracks the end of each older page independently of the server cursor so an appended correction leaves that page in place.
+
+On separate production Vite builds with 1,500 synthetic students and 151,000 events, the 393×852 Chromium run at 4× CPU slowdown went from 16,000 rendered rows to 100. After hydration, DOM nodes fell from 320,224 to 2,227, listeners from 64,541 to 941, sampled peak JS heap from 225.77 to 167.44 MiB and post-GC heap from 157.16 to 85.80 MiB. Opening History from Attendance took 30,189 ms before and 205 ms after. Older records took 216 ms and returning to newest took 134 ms. The previous full view had no page controls. These single-run timings depend on machine load and heap sampling excludes worker and native DOM memory.
+
+The offline coverage audit and 32 focused Playwright cases passed. The six pagination cases passed again with localized titles and 44px targets in English and Arabic on desktop, 390×844 portrait and 800×360 Android landscape. The test waits for service worker activation before opening History so offline preparation does not trigger an online reload. After two benchmark-report timeouts under load, `bun run verify` passed with Node's compile cache enabled and unchanged timeouts (407 passed, 20 skipped). Browser fixtures use synthetic data. Physical devices and live providers remain untested.
 
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
