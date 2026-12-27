@@ -124,6 +124,21 @@ impl Backend for FakeBackend {
                 }],
             })),
             "sync_attendance" => Err("response lost after dispatch".into()),
+            "find_students" => Ok(json!({"total":2, "students":[
+                {"studentId":STUDENT,"active":true,"name":"سليم مثال","courses":[
+                    {"enrollmentId":ENROLLMENT,"name":"دورة تجريبية","active":true,"open":true}
+                ]},
+                {"studentId":SECOND_STUDENT,"active":true,"name":"أنس اختبار","courses":[
+                    {"enrollmentId":SECOND_ENROLLMENT,"name":"دورة تجريبية","active":true,"open":true}
+                ]}
+            ]})),
+            "get_student_details" => Ok(json!({"student":{
+                "studentId":STUDENT, "firstName":"سليم", "lastName":"مثال", "name":"سليم مثال", "active":true
+            }})),
+            "sync_student" => Ok(json!({"kind":"saved","id":args["operation"]["id"]})),
+            "record_awqaf_assessments" => {
+                Ok(json!({"saved":args["records"].as_array().unwrap().len()}))
+            }
             _ => panic!("unexpected backend call: {name}"),
         }
     }
@@ -171,6 +186,151 @@ async fn model_fixture(
 
 fn no_provider_call(_: usize, _: &Value) -> Value {
     panic!("expected a deterministic reply")
+}
+
+const SECOND_STUDENT: &str = "10000000-0000-4000-8000-000000000005";
+const SECOND_ENROLLMENT: &str = "10000000-0000-4000-8000-000000000006";
+
+#[tokio::test]
+async fn arabic_name_correction_uses_live_profile_and_redacted_receipt() -> Result<()> {
+    let (agent, requests, server) = model_fixture(|index, _| match index {
+        0 => proposal("find_students", json!({"query":"سليم"})),
+        1 => proposal_text("الاسم المسجل هو سليم مثال. ما تاريخ السبر؟"),
+        3 => proposal("get_student_details", json!({"studentId":STUDENT})),
+        _ => proposal(
+            "sync_student",
+            json!({"operation":{
+                "kind":"profile-v1","studentId":STUDENT,"changes":{"firstName":"محمد سليم"}
+            }}),
+        ),
+    })
+    .await?;
+    let backend = FakeBackend::new(&[
+        "find_students",
+        "get_student_details",
+        "sync_student",
+        "save_student",
+    ]);
+    let mut context = Context::default();
+    agent
+        .respond(
+            &backend,
+            "أضف علامات سبر الأوقاف لسليم",
+            Language::Ar,
+            &mut context,
+        )
+        .await?;
+    let reply = agent
+        .respond(
+            &backend,
+            "صحح إسم سليم إسمه الصحيح محمد سليم",
+            Language::Ar,
+            &mut context,
+        )
+        .await?;
+    server.abort();
+    let Reply::Approval { text, draft } = reply else {
+        panic!("expected name review")
+    };
+    assert!(text.contains("سليم مثال") && text.contains("محمد سليم"));
+    assert_eq!(
+        draft.args["operation"]["expected"],
+        json!({"firstName":"سليم"})
+    );
+    assert_eq!(
+        draft.args["operation"]["changes"],
+        json!({"firstName":"محمد سليم"})
+    );
+    assert_eq!(backend.calls(), ["find_students", "get_student_details"]);
+    assert!(
+        !requests.lock().unwrap()[2]["tools"]
+            .to_string()
+            .contains("save_student")
+    );
+    let id = &draft.args["operation"]["id"];
+    assert_eq!(
+        outcome(draft.name, &draft.args, &json!({"id":id,"kind":"conflict"})),
+        Some(false)
+    );
+    assert_eq!(
+        outcome(
+            draft.name,
+            &draft.args,
+            &json!({"id":STUDENT,"kind":"saved"})
+        ),
+        None
+    );
+    assert!(matches!(
+        agent
+            .confirm_with_receipt(&backend, draft, || Ok(()))
+            .await?,
+        Confirmation::Saved
+    ));
+    Ok(())
+}
+
+fn awqaf_rows() -> Value {
+    json!({"records":[
+        {"studentId":STUDENT,"enrollmentId":ENROLLMENT,"date":DATE,"sabr":"الجزء ٧","mark":"٨٧"},
+        {"studentId":SECOND_STUDENT,"enrollmentId":SECOND_ENROLLMENT,"date":DATE,"sabr":"الجزء ٨","mark":"91"}
+    ]})
+}
+
+#[tokio::test]
+async fn awqaf_needs_exact_date_and_verified_enrollments_before_one_review() -> Result<()> {
+    let (agent, requests, server) = model_fixture(|index, _| match index {
+        0 | 3 => proposal("find_students", json!({"query":"تجريبي"})),
+        2 => proposal_text("ما اليوم بالضبط؟"),
+        4 => {
+            let mut rows = awqaf_rows();
+            rows["records"][0]["enrollmentId"] = json!(SECOND_ENROLLMENT);
+            proposal("record_awqaf_assessments", rows)
+        }
+        _ => proposal("record_awqaf_assessments", awqaf_rows()),
+    })
+    .await?;
+    let backend = FakeBackend::new(&["find_students", "record_awqaf_assessments", "save_grades"]);
+    let mut context = Context::default();
+    let first = agent.respond(&backend,"ضيف علامات سبر الأوقاف للدورة التجريبية\nسليم مثال الجزء ٧ ٨٧ تشرين الثاني ٢٠٢٦\nأنس اختبار الجزء ٨ 91 تشرين الثاني ٢٠٢٦",Language::Ar,&mut context).await?;
+    assert!(matches!(first, Reply::Answer(answer) if answer.contains("اليوم")));
+    let reply = agent
+        .respond(&backend, "التاريخ ٢٠٢٦-١١-٢٣", Language::Ar, &mut context)
+        .await?;
+    server.abort();
+    let Reply::Approval { text, draft } = reply else {
+        panic!("expected batch review")
+    };
+    for label in [
+        "سليم مثال",
+        "أنس اختبار",
+        "دورة تجريبية",
+        "الجزء ٧",
+        "٨٧",
+        "91",
+        DATE,
+    ] {
+        assert!(text.contains(label), "{label}");
+    }
+    assert!(!text.contains(STUDENT));
+    assert_ne!(
+        draft.args["records"][0]["id"],
+        draft.args["records"][1]["id"]
+    );
+    assert_eq!(outcome(draft.name, &draft.args, &json!({"saved":1})), None);
+    assert_eq!(backend.calls(), ["find_students", "find_students"]);
+    assert!(
+        !requests.lock().unwrap()[0]["tools"]
+            .to_string()
+            .contains("save_grades")
+    );
+    assert!(matches!(
+        agent
+            .confirm_with_receipt(&backend, draft, || Ok(()))
+            .await?,
+        Confirmation::Saved
+    ));
+    assert_eq!(backend.calls().last().unwrap(), "record_awqaf_assessments");
+    Ok(())
 }
 
 #[tokio::test]

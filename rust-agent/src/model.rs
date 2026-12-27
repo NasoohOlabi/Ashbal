@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{Datelike, NaiveDate, Weekday};
 use reqwest::StatusCode;
@@ -109,6 +111,8 @@ fn system_prompt(today: NaiveDate, lang: Language, has_write_tools: bool) -> Str
             "\n\nWrites & confirmations:\n",
             "- Only call a write tool when the user explicitly asks to save, mark, add, edit, enroll, grade, flag, merge, or correct something. Questions about whether a previous change was approved or saved are read-only. Explain that approval and successful execution are separate, and never repeat a proposal in response to a status question. For merge_students first resolve both IDs via find_students and verify the active target and inactive duplicate.\n",
             "- Before calling sync_attendance, read the target session with get_course_attendance_view(view='session') so studentId, enrollmentId, and expectedEventId match live state.\n",
+            "- For a student name correction, resolve the existing name from the conversation with find_students, then get_student_details. Use sync_student with operation {kind:'profile-v1', studentId, changes:{firstName:...}}. Preserve the family name unless explicitly changed. A compound given name belongs in firstName. Never create a student or change the signed-in profile for this.\n",
+            "- Awqaf marks (سبر الأوقاف) belong in Points. Use only record_awqaf_assessments if available. Never substitute grades, notes or memorization pages. Resolve the open course and all students with find_students, using parallel searches. Put all rows in a single call, preserving the assessment (e.g. الجزء ٥) separately from the mark. Ask for the exact day if missing, never infer it from row numbers, birth years, scores or month/year. Retain the list for the reply. A separate name correction must not resume a pending batch.\n",
             "- Calling a write tool automatically generates a confirmation card for the user. Never claim a change has already been saved."
         )
     } else {
@@ -144,7 +148,7 @@ Inline HTML widgets (render_html):\n\
 }
 
 fn tool_definition(tool: &Allowed) -> Value {
-    let description = if tool.description.is_empty() {
+    let description = if tool.description.is_empty() || tool.name == Name::SyncStudent {
         default_description(tool.name)
     } else {
         tool.description.as_str()
@@ -215,7 +219,7 @@ fn default_description(name: Name) -> &'static str {
             "Propose an attendance update using studentId, enrollmentId, date, status, and expectedEventId from a fresh session read."
         }
         SyncStudent => {
-            "Propose a note or basic profile update (firstName, lastName, location, birthYear) for a student."
+            "Propose a note or correct an existing student's firstName, lastName, location or birthYear. Read get_student_details first. For profile-v1 provide only changed fields in changes. The server supplies expected values."
         }
         AppendEvents => "Propose a notebook note or correction reversal.",
         SaveCourse => "Propose creating or renaming a course.",
@@ -239,6 +243,7 @@ fn default_description(name: Name) -> &'static str {
         }
         UpdateProfile => "Propose changing your own display name.",
         RecordTeacherMemorization => "Propose recording memorized pages for an assigned student.",
+        RecordAwqafAssessments => "Propose a batch of Awqaf assessments in Points.",
         SetStudentFlag => "Propose adding or removing a flag for selected students.",
         ClearStudentFlag => "Propose removing a flag from every student.",
         SetHandbookReceived => "Propose updating handbook receipt status.",
@@ -316,10 +321,34 @@ impl Model {
         turn: &mut Turn<'_, impl Backend>,
     ) -> Option<Reply> {
         let profile = profile_request(question);
+        let subject = super::intent::words(question);
+        let correction = super::intent::name_correction(&subject);
+        let awqaf = !correction
+            && (super::intent::awqaf(&subject)
+                || (context
+                    .turns
+                    .last()
+                    .is_some_and(|last| super::intent::awqaf(&super::intent::words(last)))
+                    && super::intent::date_followup(
+                        question.trim_start_matches("التاريخ "),
+                        today,
+                    )));
         let scoped: Vec<_> = available
             .iter()
             .copied()
             .filter(|tool| !profile || tool.name != Name::ExportCourseReport)
+            .filter(|tool| {
+                !awqaf || !tool.name.write() || tool.name == Name::RecordAwqafAssessments
+            })
+            .filter(|tool| {
+                !correction
+                    || !matches!(
+                        tool.name,
+                        Name::SaveStudent
+                            | Name::CreateStudentInCourse
+                            | Name::RecordAwqafAssessments
+                    )
+            })
             .collect();
         let available = scoped.as_slice();
         let has_write_tools = available.iter().any(|tool| tool.name.write());
@@ -351,7 +380,7 @@ impl Model {
         for (id, label) in &context.labels {
             current_labels.insert(id.clone(), label.clone());
         }
-        let mut session_reads: Vec<Value> = Vec::new();
+        let mut sources = WriteSources::default();
         let mut replay = Replay::new();
         let mut reads = 0usize;
         let mut tool_errors = 0usize;
@@ -433,7 +462,17 @@ impl Model {
 
             let mut tool_outputs: Vec<(String, String)> = Vec::new();
             let single_call = message.tool_calls.len() == 1;
+            let split_batch = message
+                .tool_calls
+                .iter()
+                .filter(|call| call.function.name == Name::RecordAwqafAssessments.wire())
+                .count()
+                > 1;
             for mut call in message.tool_calls {
+                if split_batch && call.function.name == Name::RecordAwqafAssessments.wire() {
+                    tool_outputs.push((call.id, json!({"error":"Combine all assessment records into one call for one review."}).to_string()));
+                    continue;
+                }
                 call.function.arguments = contacts.resolve(&call.function.arguments);
                 if call.function.name == RENDER_HTML {
                     match serde_json::from_str::<RenderHtmlArgs>(&call.function.arguments) {
@@ -495,7 +534,7 @@ impl Model {
                     tool,
                     &call.function.arguments,
                     &mut current_labels,
-                    &session_reads,
+                    &sources,
                     turn,
                 )
                 .await;
@@ -504,8 +543,9 @@ impl Model {
                     Ok(CallResult::Read(read)) => {
                         reads += 1;
                         if read.session {
-                            session_reads.push(read.data.clone());
+                            sources.sessions.push(read.data.clone());
                         }
+                        sources.remember(tool.name, &read.data);
                         tools::collect_labels(&read.data, &mut current_labels, 0, "");
                         tools::collect_labels(&read.data, &mut context.labels, 0, "");
                         if profile
@@ -566,6 +606,113 @@ enum CallError {
     Fatal,
 }
 
+// Only reads from this turn can supply a profile version or a course credit.
+#[derive(Default)]
+struct WriteSources {
+    sessions: Vec<Value>,
+    profiles: HashMap<String, Value>,
+    enrollments: HashMap<String, (String, String, String)>,
+}
+
+impl WriteSources {
+    fn remember(&mut self, name: Name, data: &Value) {
+        if name == Name::GetStudentDetails {
+            let student = &data["student"];
+            if let Some(id) = student["studentId"].as_str() {
+                let mut profile = json!({"active":student["active"],"name":student["name"]});
+                for &field in tools::STUDENT_PROFILE_FIELDS {
+                    if let Some(value) = student.get(field) {
+                        profile[field] = value.clone();
+                    }
+                }
+                self.profiles.insert(id.to_owned(), profile);
+            }
+        }
+        if name != Name::FindStudents {
+            return;
+        }
+        for student in data["students"].as_array().into_iter().flatten() {
+            let (Some(id), Some(name)) = (student["studentId"].as_str(), student["name"].as_str())
+            else {
+                continue;
+            };
+            if student["active"] != true || !tools::safe_label(name) {
+                continue;
+            }
+            for course in student["courses"].as_array().into_iter().flatten() {
+                if course["open"] == true
+                    && course["active"] == true
+                    && let Some(enrollment) = course["enrollmentId"].as_str()
+                    && let Some(title) = course["name"].as_str().filter(|s| tools::safe_label(s))
+                {
+                    self.enrollments
+                        .insert(enrollment.into(), (id.into(), name.into(), title.into()));
+                }
+            }
+        }
+    }
+
+    fn bind_profile(&self, operation: &mut Value, labels: &mut Labels) -> Result<()> {
+        let id = operation["studentId"].as_str().ok_or("Missing studentId")?;
+        let student = self.profiles.get(id)
+            .filter(|student| student["active"] == true)
+            .ok_or("Resolve the current name with find_students and read get_student_details for that active student before correcting their name or profile.")?;
+        let name = student["name"]
+            .as_str()
+            .filter(|name| tools::safe_label(name))
+            .ok_or("Missing student name")?;
+        let changes = operation["changes"]
+            .as_object()
+            .ok_or("Supply profile changes")?;
+        let mut expected = json!({});
+        for key in changes.keys() {
+            expected[key] = student.get(key).ok_or("Profile field unavailable")?.clone();
+        }
+        if operation
+            .get("expected")
+            .is_some_and(|value| *value != expected)
+        {
+            return Err("Omit expected. Use only the fields to change.".into());
+        }
+        labels.insert(id.into(), name.into());
+        operation["expected"] = expected;
+        Ok(())
+    }
+
+    fn bind_assessments(&self, args: &Value, question: &str, labels: &mut Labels) -> Result<()> {
+        let digits = super::normalize_digits(question);
+        let dates = super::date_spans(&digits);
+        let today = super::intent::damascus_date(chrono::Utc::now());
+        let day = super::intent::date_followup(question, today)
+            .then(|| super::intent::exact_day(question, today))
+            .flatten();
+        let mut seen = std::collections::HashSet::new();
+        for row in args["records"].as_array().ok_or("Missing assessments")? {
+            let date = row["date"].as_str().ok_or("Missing assessment date")?;
+            if !dates
+                .iter()
+                .any(|&(start, end)| &digits[start..end] == date)
+                && day.as_deref() != Some(date)
+            {
+                return Err(
+                    "Ask for the exact assessment date (YYYY-MM-DD) before proposing a batch."
+                        .into(),
+                );
+            }
+            let enrollment = row["enrollmentId"].as_str().ok_or("Missing enrollment")?;
+            let (id, name, course) = self.enrollments.get(enrollment)
+                .filter(|(id, _, _)| row["studentId"] == *id)
+                .ok_or("Use find_students to verify each active student and their enrollment in the open course.")?;
+            if !seen.insert(id) || row["sabr"].as_str().is_none_or(|s| s.trim().is_empty()) {
+                return Err("Provide one assessment per student with a non-empty sabr.".into());
+            }
+            labels.insert(id.clone(), name.clone());
+            labels.insert(enrollment.into(), course.clone());
+        }
+        Ok(())
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn process_call(
     question: &str,
@@ -573,7 +720,7 @@ async fn process_call(
     tool: &Allowed,
     proposal: &str,
     labels: &mut Labels,
-    session_reads: &[Value],
+    sources: &WriteSources,
     turn: &mut Turn<'_, impl Backend>,
 ) -> std::result::Result<CallResult, CallError> {
     let args: Value = serde_json::from_str(proposal)
@@ -584,12 +731,23 @@ async fn process_call(
         ));
     }
     if tool.name.write() {
-        let prepared = tools::prepare_proposal(question, tool.name, args, labels)
+        let mut prepared = tools::prepare_proposal(question, tool.name, args, labels)
             .map_err(|err| CallError::Recoverable(err.to_string()))?;
+        if tool.name == Name::SyncStudent && prepared["operation"]["kind"] == "profile-v1" {
+            sources
+                .bind_profile(&mut prepared["operation"], labels)
+                .map_err(|err| CallError::Recoverable(err.to_string()))?;
+        }
         tool.validate(&prepared)
             .map_err(|err| CallError::Recoverable(err.to_string()))?;
+        if tool.name == Name::RecordAwqafAssessments {
+            sources
+                .bind_assessments(&prepared, question, labels)
+                .map_err(|err| CallError::Recoverable(err.to_string()))?;
+        }
         if tool.name == Name::SyncAttendance
-            && !session_reads
+            && !sources
+                .sessions
                 .iter()
                 .any(|raw| attendance::matches_source(&prepared, raw))
         {
