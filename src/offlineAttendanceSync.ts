@@ -7,7 +7,7 @@ import {
   listPendingStudent,
   recordStudentOutcome,
   studentOperationId,
-  recordAttendanceOutcome,
+  recordAttendanceOutcomes,
   snapshotKey,
   syncResponseSchema,
   type AttendanceOutcome,
@@ -111,9 +111,9 @@ export async function syncOfflineAttendance(
         metric('cloudMs', performance.now() - started)
       }
 
+      await recordAttendanceOutcomes(userId, response.outcomes, cacheKey)
+      if (!isCurrent()) break
       for (const [index, outcome] of response.outcomes.entries()) {
-        if (!isCurrent()) return outcomes
-        await recordAttendanceOutcome(userId, outcome, cacheKey)
         outcomes.push(outcome)
         if (outcome.kind === 'unchanged') accepted.set(outcome.id, outcome.current?.eventId ?? null)
         if (outcome.kind === 'saved' || outcome.kind === 'unchanged') {

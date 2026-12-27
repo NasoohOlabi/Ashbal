@@ -14,6 +14,12 @@ After a preview server ran out of memory compressing responses, the compute audi
 
 The tool-call audit found repeated shell startup costs when agents read project context. The recovered guidance groups independent reads and keeps a fresh check for mutable state. Reading 16 project files in separate Windows PowerShell processes took 134.7 seconds. One process took 17.6 seconds in the same comparison and 10.5 seconds on a repeat. These local timings include startup under load and do not predict whole-task savings.
 
+## 2026-12-26 Asia/Damascus - Offline attendance reconnect
+
+The runtime hunt found one IndexedDB commit and queue notification per mark. The client now commits a validated response together, preserving queued successors and conflicts. Five alternating local Chromium samples with synthetic replies and a prepared roster gave median sync times of 2,563 to 39 ms for 480 marks and 98 to 13 ms for 48. With 96 marks, 4× CPU throttling, 600 ms per attempt and a lost first reply, times were 2,712 to 1,843 ms. These timings exclude the real backend and physical phones. All 14 focused unit cases and 18 browser cases passed, including English and Arabic reconnects on desktop, portrait and landscape.
+
+On WebKit, delaying the first acknowledgement by 1.5 seconds and reloading after server acceptance produced two identical receipts and one event on both revisions. Recovery tests now check the local commit before reloading and asserting a single upload.
+
 ## 2026-12-26 Asia/Damascus - WhatsApp Community appearance
 
 Community had its own green controls. Messages and Courses now use the same section navigation, actions, panels and palette-aware progress bar. The 48 synthetic Playwright cases for Community, WhatsApp, Messages and themes passed. Checked both palettes in light and dark mode in English and Arabic on desktop, portrait and 800 × 360 landscape. No live WhatsApp account or physical phone was used.
