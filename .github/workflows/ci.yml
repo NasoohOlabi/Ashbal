@@ -157,32 +157,16 @@ jobs:
           cargo +1.95.0 fmt --manifest-path rust-whatsapp/Cargo.toml -- --check
           cargo +1.95.0 test --locked --manifest-path rust-whatsapp/Cargo.toml
 
-  native-checks:
-    name: Native web and ledger checks
+  rust-lint:
+    name: Rust audit, formatting and Clippy
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: notebook_test
-        ports:
-          - 127.0.0.1:5432:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d notebook_test"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 15
     env:
-      # Reuse compatible dependencies across the three manifests on this runner only.
+      # Match native-checks. Each runner reuses its own compatible artifacts.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      # Disposable CI builds have no subsequent editing cycle.
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
-      TEST_SESSION_OUTAGE_DATABASE_URL: postgres://postgres@127.0.0.1:5432/session_outage_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -206,6 +190,39 @@ jobs:
           cargo +1.93 clippy --locked --all-targets --manifest-path rust-sync/Cargo.toml -- -D warnings
           cargo +1.93 clippy --locked --all-targets -p ashbal-common --manifest-path rust-sync/Cargo.toml -- -D warnings
           cargo +1.93 clippy --locked --all-targets --manifest-path rust-telegram/Cargo.toml -- -D warnings
+
+  native-checks:
+    name: Native web and ledger checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: notebook_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d notebook_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      # Match rust-lint for the web and agent test builds.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      # Disposable CI builds have no subsequent editing cycle.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
+      TEST_SESSION_OUTAGE_DATABASE_URL: postgres://postgres@127.0.0.1:5432/session_outage_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the web image's Rust toolchain
+        run: rustup toolchain install 1.93 --profile minimal
       - name: Apply Auth and application migrations
         run: |
           for migration in railway/*.sql neon/*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$migration"; done
@@ -433,7 +450,7 @@ jobs:
     name: Verify
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    needs: [core, telegram, whatsapp, browser, web-image, native-checks, strict-offline]
+    needs: [core, telegram, whatsapp, browser, web-image, rust-lint, native-checks, strict-offline]
     if: ${{ always() }}
     steps:
       - name: Require all verification jobs
@@ -444,9 +461,11 @@ jobs:
           CORE_RESULT: ${{ needs.core.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           WEB_IMAGE_RESULT: ${{ needs['web-image'].result }}
+          RUST_LINT_RESULT: ${{ needs['rust-lint'].result }}
           NATIVE_CHECKS_RESULT: ${{ needs['native-checks'].result }}
         run: |
           printf 'Offline capability audit: %s\n' "$OFFLINE_RESULT"
+          printf 'Rust audit, formatting and Clippy: %s\n' "$RUST_LINT_RESULT"
           printf 'Core checks: %s\nBrowser tests: %s\nProduction web image: %s\nNative web and ledger checks: %s\n' "$CORE_RESULT" "$BROWSER_RESULT" "$WEB_IMAGE_RESULT" "$NATIVE_CHECKS_RESULT"
           test "$OFFLINE_RESULT" = success
           printf 'Telegram: %s\nWhatsApp: %s\n' "$TELEGRAM_RESULT" "$WHATSAPP_RESULT"
@@ -455,4 +474,5 @@ jobs:
           test "$CORE_RESULT" = success
           test "$BROWSER_RESULT" = success
           test "$WEB_IMAGE_RESULT" = success
+          test "$RUST_LINT_RESULT" = success
           test "$NATIVE_CHECKS_RESULT" = success
