@@ -20,6 +20,10 @@ Consolidated route checks, student links, operation validation, attendance label
 
 Verified 124 web tests with PostgreSQL 17, 86 passed and 38 ignored without it, and an expected configuration failure when explicitly selecting a database case without its URL. The rollback SQL, 55 agent tests, shared crate test, Clippy, 19 focused API and Telegram tests, offline coverage audit and 26 English and Arabic browser cases passed. Built the standalone target and checked local health. The browser cases used desktop and emulated phones, including 800 × 360 landscape. No live accounts or full performance benchmark were used.
 
+## 2026-12-26 Asia/Damascus - Cache repeat formatting checks
+
+The compute audit found that verification reparsed unchanged files on every push. With one CPU, Prettier used 26.27 CPU seconds to populate its content cache and 2.39 seconds on a repeat run. Peak RSS fell from 299 to 129 MiB. A same-size edit with the old timestamp and a change to formatting options both failed as expected. Formatting the fixture restored a passing check. Fresh CI checkouts still scan all files.
+
 ## 2026-12-26 Asia/Damascus - Shorter browser checks
 
 To reduce CI wait time, distribute the existing online and offline Playwright suites across ten runners. The Firefox and WebKit recovery checks still run once each. Checked the workflow with actionlint and compared Playwright listings across all ten shards with each full suite (961 regular and 386 offline tests). Hosted timings depend on available runner slots.
