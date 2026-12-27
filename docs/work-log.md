@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Keep focused validators across navigation (10WH-07)
+
+Returning to a course or Attendance used to redownload the session after another view displaced its validators. Keep up to four exact URLs per active grant, bounded by 24,000 events and 225,000 expanded marks. Every read still checks the server. Denial, sign-out or a grant change clears all entries.
+
+Two Playwright runs per build and network profile used production Vite assets and synthetic HTTP responses for 1,500 students and 201,750 events. Both unchanged return paths went from 835,193 gzip body bytes to a bodyless 304. With 600 ms latency and 400 kbps download, the baseline exceeded the 15 s deadline and the new requests completed in 708–749 ms. In separate completed-transfer runs with the browser deadline extended, mean whole-page heap after collection rose by 0.71 MiB for the course return and 0.20 MiB for the tab return. These local runs exclude live database and provider behavior.
+
+`bun run verify` passed (423 tests passed, 20 skipped). After an initial run hit timeouts, 32 of 34 targeted Playwright cases passed with one worker, including offline restart, denial and focused recovery. The account-switch label check at `e2e/course-preference.spec.ts:265` failed on desktop and phone. The same failure reproduced on desktop with the untouched 0e088477 build.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
