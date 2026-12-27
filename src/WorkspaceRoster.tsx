@@ -581,6 +581,7 @@ export function RosterView({
             refresh={refresh}
             enrollments={movableStudents}
             rows={rosterTable.rows}
+            search={query.q.trim()}
             renderTable={table}
             ar={ar}
           />

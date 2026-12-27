@@ -20,6 +20,8 @@ mod direct_messages;
 mod fingerprints;
 mod google_contacts;
 mod grade_sync;
+#[cfg(test)]
+mod json_compression_tests;
 mod ledger;
 mod ledger_writes;
 mod mcp_consent;
@@ -89,19 +91,57 @@ use tower_http::compression::{
 };
 
 #[derive(Clone)]
-struct PrivateProjection;
+struct JsonProjection;
 
-async fn mark_private_projection(req: Request, next: Next) -> Response {
+async fn mark_json_projection(req: Request, next: Next) -> Response {
+    // Opt in exact read projections only. In particular, keep credentials, pairing
+    // codes, invitation links and message bodies out of the compression context.
     let projection = req.method() == axum::http::Method::GET
         && matches!(
             req.uri().path(),
-            "/api/notebook" | "/api/admin" | "/api/student/attendance"
+            "/api/notebook"
+                | "/api/admin"
+                | "/api/student/attendance"
+                | "/api/groups"
+                | "/api/memorization"
+                | "/api/points/options"
+                | "/api/points/records"
+                | "/api/admin/courses/points"
+                | "/api/messages/direct/contacts"
+                | "/api/messages/direct/rooms"
+                | "/api/dawn-attendance"
+                | "/api/dawn-report"
+                | "/api/admin/dawn-attendance-journey"
+                | "/api/public/dawn-attendance"
+                | "/api/public/dawn-attendance-trend"
+                | "/api/public/dawn-attendance-journey"
+                | "/api/public/dawn-milestones"
         );
     let mut response = next.run(req).await;
-    if projection && response.status() == StatusCode::OK {
-        response.extensions_mut().insert(PrivateProjection);
+    if projection
+        && response.status() == StatusCode::OK
+        && !response.headers().contains_key(header::SET_COOKIE)
+        && response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.split(';').next() == Some("application/json"))
+    {
+        response.extensions_mut().insert(JsonProjection);
     }
     response
+}
+
+fn compress_json(app: Router) -> Router {
+    app.layer(middleware::from_fn(mark_json_projection)).layer(
+        CompressionLayer::new()
+            .quality(CompressionLevel::Fastest)
+            .compress_when(SizeAbove::new(1024).and(
+                |_: StatusCode, _: Version, _: &HeaderMap, extensions: &Extensions| {
+                    extensions.get::<JsonProjection>().is_some()
+                },
+            )),
+    )
 }
 
 #[derive(Deserialize)]
@@ -497,17 +537,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             result
         }
     }));
-    app = app
-        .layer(middleware::from_fn(mark_private_projection))
-        .layer(
-            CompressionLayer::new()
-                .quality(CompressionLevel::Fastest)
-                .compress_when(SizeAbove::new(1024).and(
-                    |_: StatusCode, _: Version, _: &HeaderMap, extensions: &Extensions| {
-                        extensions.get::<PrivateProjection>().is_some()
-                    },
-                )),
-        );
+    app = compress_json(app);
     let (stop_polls, shutdown) = tokio::sync::watch::channel(());
     let app = app
         .route_service("/socket.io/", socket_service)

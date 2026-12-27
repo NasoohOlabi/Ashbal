@@ -8,6 +8,7 @@ use tokio_postgres::Transaction;
 
 pub(crate) const RECORD: &str = "/api/memorization/record";
 pub(crate) const TELEGRAM_STATUS: &str = "/mcp/teacher-memorization";
+pub(crate) const AWQAF: &str = "/mcp/awqaf-assessments";
 
 // Course Points starts at 10 per page. Its editable factors apply only to that view and export.
 const DEFAULT_POINTS_PER_PAGE: u32 = 10;
@@ -645,6 +646,32 @@ pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Resul
         })
         .collect();
     Ok(json!({"students":students,"teachers":teachers,"enrollments":enrollments}))
+}
+
+pub(crate) async fn record_awqaf(
+    tx: &Transaction<'_>,
+    actor: &str,
+    grant: &Grant,
+    input: &Value,
+) -> Result<Value, Error> {
+    strict(input, &["records"])?;
+    let records = input["records"]
+        .as_array()
+        .filter(|rows| (1..=20).contains(&rows.len()))
+        .ok_or(Error::Invalid)?;
+    // Take student locks in a consistent order across concurrent batches.
+    let mut students = std::collections::BTreeMap::new();
+    for record in records {
+        uuid(record, "enrollmentId")?;
+        let student = uuid(record, "studentId")?.to_ascii_lowercase();
+        if students.insert(student, record).is_some() {
+            return Err(Error::Invalid);
+        }
+    }
+    for record in students.values() {
+        points_write(tx, "/api/points/cst", actor, grant, record).await?;
+    }
+    Ok(json!({"saved":records.len()}))
 }
 
 pub(crate) async fn points_write(

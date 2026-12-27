@@ -1,9 +1,50 @@
-﻿import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Enrollment, NeonRosterStudent } from '../shared/neon'
 import { saveEnrollmentGroups } from './rosterGroupCatalog'
 import { useCourseGroups, groupEditOptions } from './useCourseGroups'
 import { useWorkspaceEdits } from './useWorkspaceEdits'
 import { studentDisplayName } from './studentSearch'
+
+function RosterGroup({
+  name,
+  count,
+  search,
+  renderTable,
+}: {
+  name: string
+  count: number
+  search: string
+  renderTable: () => React.ReactNode
+}) {
+  const details = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
+  // Reveal the first match once per query, then let the native accordion handle switches.
+  useEffect(() => {
+    if (search && details.current) details.current.open = true
+  }, [search])
+  // Closing a long group above this one can move the focused summary off screen.
+  useLayoutEffect(() => {
+    const summary = details.current?.firstElementChild
+    if (open && summary && summary === document.activeElement) {
+      summary.scrollIntoView({ block: 'nearest' })
+    }
+  }, [open])
+  return (
+    <details
+      ref={details}
+      name="roster-groups"
+      className="rounded-lg border border-[var(--dark-border,#cde1df)] px-3"
+      onToggle={(event) => {
+        if (event.target === event.currentTarget) setOpen(event.currentTarget.open)
+      }}
+    >
+      <summary className="min-h-11 cursor-pointer py-2.5 font-medium">
+        <bdi>{name}</bdi> ({count})
+      </summary>
+      {open && renderTable()}
+    </details>
+  )
+}
 
 export function GroupedRoster({
   courseId,
@@ -12,6 +53,7 @@ export function GroupedRoster({
   disabled,
   refresh,
   rows,
+  search,
   enrollments,
   renderTable,
   ar,
@@ -22,6 +64,7 @@ export function GroupedRoster({
   disabled: boolean
   refresh: () => Promise<boolean>
   rows: NeonRosterStudent[]
+  search: string
   enrollments: ReadonlyMap<string, Enrollment>
   renderTable: (
     rows: NeonRosterStudent[],
@@ -139,23 +182,22 @@ export function GroupedRoster({
       ) : !error ? (
         sections
           .filter((section) => section.rows.length)
-          .map((section) => (
-            <details
+          .map((section, index) => (
+            <RosterGroup
               key={section.id || 'unassigned'}
-              name="roster-groups"
-              className="rounded-lg border border-[var(--dark-border,#cde1df)] px-3"
-            >
-              <summary className="min-h-11 cursor-pointer py-2.5 font-medium">
-                <bdi>{section.name}</bdi> ({section.rows.length})
-              </summary>
-              {renderTable(
-                section.rows,
-                administrator && groups.length > 0
-                  ? (student) => setSelection({ student, groups })
-                  : undefined,
-                disabled || busy,
-              )}
-            </details>
+              name={section.name}
+              count={section.rows.length}
+              search={index === 0 ? search : ''}
+              renderTable={() =>
+                renderTable(
+                  section.rows,
+                  administrator && groups.length > 0
+                    ? (student) => setSelection({ student, groups })
+                    : undefined,
+                  disabled || busy,
+                )
+              }
+            />
           ))
       ) : null}
       {student && (

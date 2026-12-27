@@ -62,7 +62,7 @@
 }
 
 /* Keep the room header and composer in view while the conversation scrolls. */
-.workspace:has(.direct-chat) {
+.messages-workspace:has(.direct-chat) {
   position: fixed;
   inset: 0;
   min-height: 0;
@@ -75,23 +75,23 @@
 }
 
 @media (width <= 700px) and ((orientation: portrait) or (height >= 480px) or (width < 500px)) {
-  .workspace:has(.direct-chat) {
+  .messages-workspace:has(.direct-chat) {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .workspace:has(.direct-chat) .workspace-rail {
+  .messages-workspace:has(.direct-chat) .workspace-rail {
     display: contents;
   }
 
-  .workspace:has(.direct-chat) .workspace-brand {
+  .messages-workspace:has(.direct-chat) .workspace-brand {
     padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
       max(16px, env(safe-area-inset-left));
     background: var(--dark-navigation, var(--site-nav));
   }
 
-  .workspace:has(.direct-chat) .workspace-rail nav {
+  .messages-workspace:has(.direct-chat) .workspace-rail nav {
     position: static;
     grid-row: 3;
   }

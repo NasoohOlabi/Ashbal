@@ -1902,7 +1902,7 @@ button.student-calendar-day {
   .workspace-up {
     display: inline-flex;
   }
-  .workspace:has(.workspace-up) .workspace-page-back {
+  .workspace-rail:has(.workspace-up) ~ main .workspace-page-back {
     display: none;
   }
   .workspace-course-switcher {
