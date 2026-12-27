@@ -99,14 +99,48 @@ let privateReadScope = ''
 let privateReadSequence = 0
 let notebookRequestSeq = 0
 let notebookFullBase: NotebookBaseEntry | undefined
-let notebookFocusBase: NotebookBaseEntry | undefined
+type FocusedRead = {
+  validator?: string
+  value: NotebookView
+  base?: NotebookBaseEntry
+}
+// Map order is least to most recently validated. Summary marks are expanded
+// objects even when the event slice is empty, so budget them separately.
+const focusedReads = new Map<string, FocusedRead>()
+const latestFocusRequest = new Map<string, number>()
+const maxFocusedViews = 4
+const maxFocusedEvents = 24_000
+const maxFocusedMarks = 225_000
+function rememberFocus(path: string, entry: FocusedRead) {
+  focusedReads.delete(path)
+  if (!entry.validator && !entry.base) return
+  let events = 0
+  let marks = 0
+  const count = ({ value }: FocusedRead) => {
+    events += value.events.length
+    const focus = value.focus
+    if (focus?.kind === 'summary' || focus?.kind === 'register')
+      marks += focus.summary.attendance.length
+  }
+  count(entry)
+  if (events > maxFocusedEvents || marks > maxFocusedMarks) return
+  // Keep the newest prefix that fits. An oversized response is still usable
+  // by its caller without evicting other views or retaining its validators.
+  for (const [key, previous] of [...focusedReads].reverse()) {
+    count(previous)
+    if (events > maxFocusedEvents || marks > maxFocusedMarks) focusedReads.delete(key)
+  }
+  if (focusedReads.size === maxFocusedViews) focusedReads.delete(focusedReads.keys().next().value!)
+  focusedReads.set(path, entry)
+}
 const privateReads = new Map<string, { path: string; validator: string; value: unknown }>()
 const privateReadVersions = new Map<string, number>()
 function clearPrivateReads() {
   privateReads.clear()
   privateReadVersions.clear()
   notebookFullBase = undefined
-  notebookFocusBase = undefined
+  focusedReads.clear()
+  latestFocusRequest.clear()
   privateReadScope = ''
   privateReadSequence++
 }
@@ -129,8 +163,10 @@ function encodedBodyBytes(response: Response) {
   if (Number.isSafeInteger(bytes) && bytes > 0) return bytes
 }
 window.addEventListener(grantChangeEvent, clearPrivateReads)
+window.addEventListener(sessionChangeEvent, clearPrivateReads)
 window.addEventListener('storage', (event) => {
-  if (event.key === grantStorageKey || event.key === null) clearPrivateReads()
+  if (event.key === grantStorageKey || event.key === sessionChangeEvent || event.key === null)
+    clearPrivateReads()
 })
 
 export async function request(
@@ -226,32 +262,31 @@ async function fetchNotebookView(
   path: string,
   userId: string,
   focus: NotebookFocus | undefined,
+  seq: number,
   signal?: AbortSignal,
 ): Promise<NotebookView> {
   const { generation, scope } = syncPrivateReadScope(userId)
-  const cacheKey = privateReadCacheKey(path, '/api/notebook')
+  const cacheKey = '/api/notebook'
   const cacheable = !!scope
-  const entry = cacheable ? privateReads.get(cacheKey) : undefined
-  const cached = entry?.path === path ? entry : undefined
-  const sentBase = cacheable
-    ? focus
-      ? notebookFocusBase?.path === path
-        ? notebookFocusBase
-        : notebookFullBase?.path === path
-          ? notebookFullBase
-          : undefined
-      : notebookFullBase
-    : undefined
+  const focused = cacheable && focus ? focusedReads.get(path) : undefined
+  const full = cacheable ? privateReads.get(cacheKey) : undefined
+  const cached = focused ?? (full?.path === path ? full : undefined)
   const epoch = privateReadSequence
-  const seq = ++notebookRequestSeq
-  const version = cacheable ? (privateReadVersions.get(cacheKey) ?? 0) + 1 : 0
-  if (cacheable) privateReadVersions.set(cacheKey, version)
+  const version = (privateReadVersions.get(cacheKey) ?? 0) + 1
+  if (cacheable) {
+    if (focus) latestFocusRequest.set(path, seq)
+    else privateReadVersions.set(cacheKey, version)
+  }
   const deny = (status: 401 | 403) => {
     if (privateReadScope === scope) clearPrivateReads()
     if (localGrant(userId)?.generation === generation)
       window.dispatchEvent(new AccessDeniedEvent(userId, status))
   }
-  let activeBase = sentBase
+  let activeBase = focused
+    ? focused.base
+    : cacheable && (!focus || notebookFullBase?.path === path)
+      ? notebookFullBase
+      : undefined
   const started = performance.now()
   let response = await accountFetch(
     path,
@@ -264,11 +299,11 @@ async function fetchNotebookView(
   )
   if (response.status === 304) {
     if (
-      cached &&
+      cached?.validator &&
       privateReadScope === scope &&
       localGrant(userId)?.generation === generation &&
       epoch === privateReadSequence &&
-      privateReads.get(cacheKey) === cached
+      (focused ? focusedReads.get(path) : privateReads.get(cacheKey)) === cached
     ) {
       const key =
         cached.value !== null && typeof cached.value === 'object' ? cached.value : undefined
@@ -278,6 +313,10 @@ async function fetchNotebookView(
         throw new InvalidNotebookSnapshotError()
       if (key) parsedNotebookViews.set(key, snapshot)
       if (!signal?.aborted) {
+        if (focused) {
+          focusedReads.delete(path)
+          focusedReads.set(path, focused)
+        }
         const elapsed = performance.now() - started
         metric('notebookUnchanged')
         metric('notebookMs', elapsed)
@@ -338,34 +377,31 @@ async function fetchNotebookView(
     privateReadScope === scope &&
     localGrant(userId)?.generation === generation &&
     epoch === privateReadSequence
-  const canCache = cacheable && currentScope
-  if (canCache && validator && version === privateReadVersions.get(cacheKey)) {
-    privateReads.set(cacheKey, { path, validator, value: snapshot })
-  }
-  if (canCache) {
+  const latest = focus
+    ? latestFocusRequest.get(path) === seq
+    : version === privateReadVersions.get(cacheKey)
+  if (cacheable && currentScope && latest && !signal?.aborted) {
     const actualMode = snapshot.focus ? 'focus' : 'full'
-    if (baseToken && baseToken.mode === actualMode) {
-      const nextEntry: NotebookBaseEntry = {
-        path,
-        mode: actualMode,
-        token: baseToken.token,
-        snapshot,
-        seq,
-        fullBodyBytes: isDelta ? baselineBytes : responseBytes,
-      }
-      if (actualMode === 'full') {
-        if (!notebookFullBase || seq >= notebookFullBase.seq) {
-          notebookFullBase = nextEntry
-          if (!focus && notebookFocusBase && seq >= notebookFocusBase.seq)
-            notebookFocusBase = undefined
-        }
-      } else if (!notebookFocusBase || seq >= notebookFocusBase.seq) {
-        notebookFocusBase = nextEntry
-      }
-    } else if (actualMode === 'full') {
-      if (notebookFullBase && seq >= notebookFullBase.seq) notebookFullBase = undefined
-    } else if (notebookFocusBase && seq >= notebookFocusBase.seq) {
-      notebookFocusBase = undefined
+    const base: NotebookBaseEntry | undefined =
+      baseToken?.mode === actualMode
+        ? {
+            path,
+            mode: actualMode,
+            token: baseToken.token,
+            snapshot,
+            seq,
+            fullBodyBytes: isDelta ? baselineBytes : responseBytes,
+          }
+        : undefined
+    if (snapshot.focus) {
+      rememberFocus(path, { validator: validator ?? undefined, value: snapshot, base })
+    } else if (!notebookFullBase || seq >= notebookFullBase.seq) {
+      // Small notebooks can arrive through a focused URL. Keep just one full
+      // snapshot and only send its ETag back to the exact URL that issued it.
+      focusedReads.delete(path)
+      notebookFullBase = base
+      if (validator) privateReads.set(cacheKey, { path, validator, value: snapshot })
+      else privateReads.delete(cacheKey)
     }
   }
   if (currentScope && !signal?.aborted) {
@@ -397,9 +433,10 @@ export async function getNotebookView(userId: string, focus?: NotebookFocus, sig
       if (focus.course) query.set('focusCourse', focus.course)
     }
   }
+  const path = focus ? `/api/notebook?${query}` : '/api/notebook'
+  const seq = ++notebookRequestSeq
   try {
-    const path = focus ? `/api/notebook?${query}` : '/api/notebook'
-    return await fetchNotebookView(path, userId, focus, signal)
+    return await fetchNotebookView(path, userId, focus, seq, signal)
   } catch (cause) {
     if (cause instanceof NeonRequestError || cause instanceof InvalidNotebookSnapshotError)
       throw cause
@@ -410,6 +447,8 @@ export async function getNotebookView(userId: string, focus?: NotebookFocus, sig
     )
       throw new InvalidNotebookSnapshotError()
     throw new Error('The request failed. Please try again.')
+  } finally {
+    if (latestFocusRequest.get(path) === seq) latestFocusRequest.delete(path)
   }
 }
 export async function postEvents(userId: string, events: LedgerEvent[]) {

@@ -1,10 +1,50 @@
 # Work log
 
+## 2026-12-27 Asia/Damascus - Mount roster tables on expansion
+
+For 10WH-03, keep the course group names and filtered counts in native disclosures and render rows only for the open group. A new search opens the first matching group without moving focus. Added J17 coverage for keyboard toggles, nested course details, changing groups, search, cancelling a move and returning from a profile.
+
+Compared production builds with 2,000 synthetic students in 20 groups. With every group closed, the document shrank from 73,465 elements on desktop and 99,465 on mobile to 305 on both. Opening a group now includes rendering its 100 rows. Chromium emulation on a shared host does not establish physical device latency.
+
+All 35 selected Playwright cases passed across desktop, portrait and landscape, including six timeouts that passed on a separate run with tracing off and a longer timeout. All eight grouped roster offline cases and the offline coverage audit passed. Switching between 100-row groups revealed that collapsing a tall table above the next summary could leave focus off screen. Keep the focused summary in view after expansion and check this with two long groups. Pause the test clock during the mocked conflict to exercise a fast rejection even when the host is busy.
+
+## 2026-12-27 Asia/Damascus - Index reversal targets, memorization and points Migration 062 speeds up QR eligibility, memorization and points reads without changing the queries. PostgreSQL 17.12 used the new indexes on both packed and unpacked fixtures of 613,170 events. All six result digests matched before and after in each layout. Reapplying the migration preserved both indexes, and dropping and rebuilding them succeeded. The third QR execution fell from 6,227 to 488 ms packed and 4,716 to 417 ms unpacked. These synthetic database timings exclude application latency and production lock contention. Schedule the builds during low traffic because they block event writes until commit.
+
+## 2026-12-27 Asia/Damascus - Keep agent instructions and Awqaf dates consistent
+
+For J42 and J44, the provider received instructions for unavailable tools. An Arabic reply giving one date for everyone also exposed course grades and failed the Awqaf date check. The web and Telegram agents now build instructions from the tools available on that turn. Awqaf proposals and their advertised date choices use the same interpretation of the reply and the previous batch's month and year.
+
+Local checks passed for `bun run verify`, 58 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests. Synthetic provider requests cover restricted tools, Arabic ordinal months, a shared date, conflicting years and rejection of incorrect dates and enrollments before confirmation. No live student records were changed. Live model selection and deployment remain separate checks.
+
+## 2026-12-27 Asia/Damascus - Look up correction targets by event ID 10WH-01 removes two full event scans from J18 corrections. Both queries probe the existing UUID primary key and require the original text to match. The lock query checks both student references in name and ID order, including inactive students. No migrations or new indexes. On PostgreSQL 17.12 with 613,170 synthetic events per layout, all eight plans switched from sequential scans to primary-key scans. Ordered locks, target data, replies and reversal contents matched. Median Rust handler time over five runs after warmup fell from 169.6 to 5.6 ms for one target and 359.5 to 19.8 ms for ten packed targets. Unpacked times fell from 220.3 to 6.4 ms and 401.2 to 16.5 ms. The local test rolled back each batch and excluded HTTP, authentication, commit and concurrent writers. All 183 Rust tests passed, including the PostgreSQL checks for exact target spelling, duplicate targets, mismatched student references and lock order. Rustfmt, Clippy and the attendance packing and rollback test passed.
+
+## 2026-12-27 Asia/Damascus - Correct student names and record Awqaf marks in chat
+
+J42 and J44 addressed an Arabic follow-up that lost the name correction and suggested course grades for Awqaf marks. The assistant uses current profile values for corrections and recognizes a successful website receipt after contact details are removed. A single confirmation can now record several course-linked Awqaf assessments in Points. Missing days require clarification. The server checks every assignment and enrollment in the same transaction.
+
+Local checks passed for 57 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests, including synthetic Arabic turns, rollback and exact retries. Model responses were simulated. No live student data was changed.
+
+## 2026-12-27 Asia/Damascus - Keep Dawn attendance within query timeouts 10WH-06 replaces the arrival self-join with a filtered window over surviving marks. Dawn queries read reversals with each roster member's marks, select the latest status by sequence and number valid mornings in groups of ten. Journey patterns use only the selected dates. No migration or timeout change. On PostgreSQL 17.12 with 613,170 synthetic events per layout and the existing indexes, ranking for 375 enrollments went from a 4-second timeout to median execution times of 311 ms packed and 296 ms unpacked. Milestones, periods and both staff reports also finished in under a second. Ordered results matched across ten query shapes, two roster sizes and both layouts, including a repeat with a temporary reversal index. For timed-out originals, the comparison disabled nested loops locally. These measurements exclude HTTP overhead and production traffic.
+
 ## 2026-12-27 Asia/Damascus - Measure station connection delays
 
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
 
 All 107 peer unit tests and 181 Rust tests passed locally, including the migrated disposable PostgreSQL suite. Browser simulations cannot establish why a physical hotspot missed checks. The next live session is needed to measure capture coverage.
+
+## 2026-12-27 Asia/Damascus - Keep attendance taps local to one row
+
+10WH-08 asked why a single Present tap rendered 14,000 rows. Memoized the complete row, stabilized its callbacks and skipped the table model when no column filter or sort is active. Scoped CSS rules that triggered whole-roster style recalculation when the checkmark and correction button appeared. The write queue and ledger are unchanged.
+
+On 2,000 synthetic students, separate production builds ran in alternating order with six taps per build in each English and Arabic viewport. Median feedback fell from 161 to 36 ms on desktop and from 1,318 to 256 ms across the two 4× Android viewports. Each instrumented tap rendered one row before feedback and two through refresh. Save and refresh still produced long tasks. These local focused reads do not measure physical devices or live delivery.
+
+Ran the 31 focused unit checks, `bun run verify` and 93 selected Playwright cases. All 92 applicable cases passed across the initial and serial runs. One mobile-only check skipped desktop. The initial run hit 18 timeouts, so the retries used one worker with tracing off and longer test budgets.
+
+## 2026-12-27 Asia/Damascus - Keep focused validators across navigation (10WH-07) Returning to a course or Attendance used to redownload the session after another view displaced its validators. Keep up to four exact URLs per active grant, bounded by 24,000 events and 225,000 expanded marks. Every read still checks the server. Denial, sign-out or a grant change clears all entries. Two Playwright runs per build and network profile used production Vite assets and synthetic HTTP responses for 1,500 students and 201,750 events. Both unchanged return paths went from 835,193 gzip body bytes to a bodyless 304. With 600 ms latency and 400 kbps download, the baseline exceeded the 15 s deadline and the new requests completed in 708–749 ms. In separate completed-transfer runs with the browser deadline extended, mean whole-page heap after collection rose by 0.71 MiB for the course return and 0.20 MiB for the tab return. These local runs exclude live database and provider behavior. `bun run verify` passed (423 tests passed, 20 skipped). After an initial run hit timeouts, 32 of 34 targeted Playwright cases passed with one worker, including offline restart, denial and focused recovery. The account-switch label check at `e2e/course-preference.spec.ts:265` failed on desktop and phone. The same failure reproduced on desktop with the untouched 0e088477 build.
+
+## 2026-12-27 Asia/Damascus - Parallel Rust validation
+
+Resumed the interrupted CI change after #290. Run audit, formatting and Clippy alongside the PostgreSQL tests so database feedback can arrive sooner. Both jobs reuse Cargo artifacts locally and Verify requires both to pass. Checked the workflow structure and retained the explicit database test selection. Hosted timing and queue impact remain unmeasured.
 
 ## 2026-12-27 Asia/Damascus - Reuse the committed offline notebook (10WH-09)
 
@@ -13,10 +53,6 @@ Each local mark and note still commits under Web Locks. A matching grant and rev
 On a shared Windows host, Chromium 159 at 4× CPU slowdown took 313.53 s before and 17.54 s after for 50 individual Present commits against a production build with 1,500 synthetic students and 150,000 events. Worker restores fell from 50 to zero and blocking time from 148.06 s to 8.48 s. Both runs restored the exact queue offline and drained it after a dropped response with a byte-identical retry. These single runs measure a burst of taps. Physical Android performance remains unverified.
 
 Local verification passed with 412 unit tests and 20 skipped. All 146 selected offline cases passed across runs after fixing two test races and rerunning timeouts. Desktop restart and reconciliation took 46.1 s on the final run with its original 60 s limit. Eight focused UI checks passed, including English and Arabic reconnects on desktop, phone portrait and Android landscape.
-
-## 2026-12-27 Asia/Damascus - Parallel Rust validation
-
-Resumed the interrupted CI change after #290. Run audit, formatting and Clippy alongside the PostgreSQL tests so database feedback can arrive sooner. Both jobs reuse Cargo artifacts locally and Verify requires both to pass. Checked the workflow structure and retained the explicit database test selection. Hosted timing and queue impact remain unmeasured.
 
 ## 2026-12-27 Asia/Damascus - Stream notebook queries with known parameter types
 

@@ -963,8 +963,9 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
             } else {
                 &operation["id"]
             };
-            let whatsapp = result.get("currentWhatsapp")?;
-            if !whatsapp.is_null()
+            // The website strips contact details from assistant receipts.
+            if let Some(whatsapp) = result.get("currentWhatsapp")
+                && !whatsapp.is_null()
                 && whatsapp
                     .as_str()
                     .is_none_or(|phone| phone.encode_utf16().count() > 40)
@@ -1010,6 +1011,10 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
             Some(result["name"].as_str()? == args["input"]["name"].as_str()?.trim())
         }
         Name::RecordTeacherMemorization => (result["kind"] == "saved").then_some(true),
+        Name::RecordAwqafAssessments => match result["saved"].as_u64()? {
+            0 => Some(false),
+            count => (count == args["records"].as_array()?.len() as u64).then_some(true),
+        },
         Name::SetStudentFlag | Name::ClearStudentFlag => result["changed"].as_u64().map(|_| true),
         Name::SaveCourse
         | Name::SetCourseStatus

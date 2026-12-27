@@ -899,11 +899,25 @@ pub(super) async fn fallback(
 ) -> Reply {
     let clean = intent::words(question);
     let provider_issue = turn.observation.provider_issue();
-    if requests_write(question) {
+    if requests_write(question) || intent::awqaf(&clean) || intent::name_correction(&clean) {
         if let Some(issue) = provider_issue {
             return provider_reply(issue, true, lang, catalog);
         }
         turn.observation.mark(Signal::Clarification);
+        if intent::name_correction(&clean) {
+            return reply(
+                lang,
+                "No change was saved. Send the student's profile link or their full registered name so I can check the correction.",
+                "لم يُحفظ أي تغيير. أرسل رابط صفحة الطالب أو اسمه الكامل المسجّل لأتحقق من التصحيح.",
+            );
+        }
+        if intent::awqaf(&clean) {
+            return reply(
+                lang,
+                "No marks were saved. Use Points → Awqaf assessment. Each entry needs the student, assessment and exact date. The mark is optional.",
+                "لم تُحفظ العلامات. من صفحة النقاط اختر سبر أوقاف. يلزم تحديد الطالب والسبر والتاريخ الكامل، والعلامة اختيارية.",
+            );
+        }
         return reply(
             lang,
             "No change was saved. Clarify the record and change.",
