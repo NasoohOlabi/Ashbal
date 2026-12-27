@@ -109,7 +109,7 @@ export default function MessagesPage({
   }
 
   return (
-    <div className="workspace">
+    <div className="workspace messages-workspace">
       <WorkspaceNavigation
         defaultCourse={
           course?.id ??

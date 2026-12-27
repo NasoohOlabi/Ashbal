@@ -1,12 +1,10 @@
 # Work log
 
-## 2026-12-27 Asia/Damascus - Keep focused validators across navigation (10WH-07)
+## 2026-12-27 Asia/Damascus - Keep agent instructions and Awqaf dates consistent
 
-Returning to a course or Attendance used to redownload the session after another view displaced its validators. Keep up to four exact URLs per active grant, bounded by 24,000 events and 225,000 expanded marks. Every read still checks the server. Denial, sign-out or a grant change clears all entries.
+For J42 and J44, the provider received instructions for unavailable tools. An Arabic reply giving one date for everyone also exposed course grades and failed the Awqaf date check. The web and Telegram agents now build instructions from the tools available on that turn. Awqaf proposals and their advertised date choices use the same interpretation of the reply and the previous batch's month and year.
 
-Two Playwright runs per build and network profile used production Vite assets and synthetic HTTP responses for 1,500 students and 201,750 events. Both unchanged return paths went from 835,193 gzip body bytes to a bodyless 304. With 600 ms latency and 400 kbps download, the baseline exceeded the 15 s deadline and the new requests completed in 708–749 ms. In separate completed-transfer runs with the browser deadline extended, mean whole-page heap after collection rose by 0.71 MiB for the course return and 0.20 MiB for the tab return. These local runs exclude live database and provider behavior.
-
-`bun run verify` passed (423 tests passed, 20 skipped). After an initial run hit timeouts, 32 of 34 targeted Playwright cases passed with one worker, including offline restart, denial and focused recovery. The account-switch label check at `e2e/course-preference.spec.ts:265` failed on desktop and phone. The same failure reproduced on desktop with the untouched 0e088477 build.
+Local checks passed for `bun run verify`, 58 agent tests, 125 web tests on disposable PostgreSQL 17, one shared test and 28 Telegram tests. Synthetic provider requests cover restricted tools, Arabic ordinal months, a shared date, conflicting years and rejection of incorrect dates and enrollments before confirmation. No live student records were changed. Live model selection and deployment remain separate checks.
 
 ## 2026-12-27 Asia/Damascus - Correct student names and record Awqaf marks in chat
 
@@ -19,6 +17,16 @@ Local checks passed for 57 agent tests, 125 web tests on disposable PostgreSQL 1
 Added aggregate discovery, retry, scan readiness and accepted message counters for J34 before tuning P2P. A synthetic station took 14 seconds to verify while the successful attempt alone took 500 ms. The report now shows both. No changes to polling, retry timing, WebRTC, attendance delivery or storage. The existing bounded header and log budget still apply.
 
 All 107 peer unit tests and 181 Rust tests passed locally, including the migrated disposable PostgreSQL suite. Browser simulations cannot establish why a physical hotspot missed checks. The next live session is needed to measure capture coverage.
+
+## 2026-12-27 Asia/Damascus - Keep attendance taps local to one row
+
+10WH-08 asked why a single Present tap rendered 14,000 rows. Memoized the complete row, stabilized its callbacks and skipped the table model when no column filter or sort is active. Scoped CSS rules that triggered whole-roster style recalculation when the checkmark and correction button appeared. The write queue and ledger are unchanged.
+
+On 2,000 synthetic students, separate production builds ran in alternating order with six taps per build in each English and Arabic viewport. Median feedback fell from 161 to 36 ms on desktop and from 1,318 to 256 ms across the two 4× Android viewports. Each instrumented tap rendered one row before feedback and two through refresh. Save and refresh still produced long tasks. These local focused reads do not measure physical devices or live delivery.
+
+Ran the 31 focused unit checks, `bun run verify` and 93 selected Playwright cases. All 92 applicable cases passed across the initial and serial runs. One mobile-only check skipped desktop. The initial run hit 18 timeouts, so the retries used one worker with tracing off and longer test budgets.
+
+## 2026-12-27 Asia/Damascus - Keep focused validators across navigation (10WH-07) Returning to a course or Attendance used to redownload the session after another view displaced its validators. Keep up to four exact URLs per active grant, bounded by 24,000 events and 225,000 expanded marks. Every read still checks the server. Denial, sign-out or a grant change clears all entries. Two Playwright runs per build and network profile used production Vite assets and synthetic HTTP responses for 1,500 students and 201,750 events. Both unchanged return paths went from 835,193 gzip body bytes to a bodyless 304. With 600 ms latency and 400 kbps download, the baseline exceeded the 15 s deadline and the new requests completed in 708–749 ms. In separate completed-transfer runs with the browser deadline extended, mean whole-page heap after collection rose by 0.71 MiB for the course return and 0.20 MiB for the tab return. These local runs exclude live database and provider behavior. `bun run verify` passed (423 tests passed, 20 skipped). After an initial run hit timeouts, 32 of 34 targeted Playwright cases passed with one worker, including offline restart, denial and focused recovery. The account-switch label check at `e2e/course-preference.spec.ts:265` failed on desktop and phone. The same failure reproduced on desktop with the untouched 0e088477 build.
 
 ## 2026-12-27 Asia/Damascus - Parallel Rust validation
 
