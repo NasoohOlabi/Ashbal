@@ -1041,6 +1041,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn delete_account_revokes_login_and_keeps_the_student_roster() {
         use axum::{
             body::Body,
@@ -1048,9 +1049,7 @@ mod tests {
         };
         use tower::ServiceExt;
 
-        let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let database_url = crate::test_support::database_url();
         let origin = "http://127.0.0.1:3000";
         let secret = "synthetic account-deletion signing secret";
         let api =
@@ -1216,10 +1215,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn mcp_invite_creates_an_encrypted_one_use_browser_receipt() {
-        let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let database_url = crate::test_support::database_url();
         let (mut db, connection) = tokio_postgres::connect(&database_url, tokio_postgres::NoTls)
             .await
             .unwrap();

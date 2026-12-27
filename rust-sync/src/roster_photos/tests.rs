@@ -42,10 +42,9 @@ async fn result(response: Response, status: StatusCode) -> Value {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn roster_photo_routes_enforce_browser_access_and_keep_photos_separate() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let origin = "http://127.0.0.1:3000";
     let secret = "synthetic roster photo test signing secret";
     let api = crate::api::create(&url, origin, secret.into(), None).unwrap();

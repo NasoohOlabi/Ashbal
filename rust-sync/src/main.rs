@@ -58,6 +58,8 @@ mod student_writes;
 mod telegram_conversations;
 mod telegram_student;
 mod telegram_teacher;
+#[cfg(test)]
+mod test_support;
 mod whatsapp;
 mod writes;
 

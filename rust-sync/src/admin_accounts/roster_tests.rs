@@ -50,10 +50,9 @@ fn row<'a>(board: &'a Value, collection: &str, key: &str, id: &str) -> &'a Value
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn roster_accounts_keep_their_login_and_profiles_across_role_changes() {
-    let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let database_url = crate::test_support::database_url();
     let api =
         crate::api::create(&database_url, ORIGIN, SECRET.into(), Some(SECRET.into())).unwrap();
     let app = api.router();

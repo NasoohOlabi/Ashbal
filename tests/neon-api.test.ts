@@ -157,6 +157,19 @@ function setup(
   return { call, rows, handler, studentCourses, peerDates }
 }
 describe('Neon API boundary', () => {
+  test('route and method checks precede authentication', async () => {
+    const { handler } = setup()
+    const status = async (path: string, method: string) =>
+      (await handler(new Request(`https://api.example${path}`, { method }))).status
+    expect(await status('/api/admin/unknown', 'POST')).toBe(404)
+    expect(await status('/api/mcp/profile', 'OPTIONS')).toBe(404)
+    expect(await status('/api/admin', 'POST')).toBe(405)
+    expect(await status('/api/admin', 'GET')).toBe(401)
+    expect(await status('/api/admin/enrollments/save', 'GET')).toBe(405)
+    expect(await status('/api/admin/enrollments/save', 'POST')).toBe(401)
+    expect(await status('/api/admin/enrollments/save', 'OPTIONS')).toBe(204)
+  })
+
   test('sync detects conflicts and retries exact IDs after later changes', async () => {
     const { call } = setup()
     const sync = (record: { event: LedgerEvent; expectedEventId: string | null }) =>

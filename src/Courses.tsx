@@ -1696,6 +1696,22 @@ export function Courses({
                           { check: { key: draftKey, checked: active } },
                         )
                       }
+                      const studentLink = (
+                        <a
+                          className="course-name-link"
+                          aria-label={
+                            student.nameQualifier ? studentDisplayName(student) : undefined
+                          }
+                          href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            membershipLearning.select(student.studentId)
+                            openChildView({ view: 'student', student: student.studentId })
+                          }}
+                        >
+                          <bdi>{student.firstName}</bdi>
+                        </a>
+                      )
                       return (
                         <tr key={student.studentId}>
                           <td data-label={ar ? 'الاسم الأول' : 'First name'}>
@@ -1720,36 +1736,10 @@ export function Courses({
                                     })
                                   }}
                                 />
-                                <a
-                                  className="course-name-link"
-                                  aria-label={
-                                    student.nameQualifier ? studentDisplayName(student) : undefined
-                                  }
-                                  href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
-                                  onClick={(event) => {
-                                    event.preventDefault()
-                                    membershipLearning.select(student.studentId)
-                                    openChildView({ view: 'student', student: student.studentId })
-                                  }}
-                                >
-                                  <bdi>{student.firstName}</bdi>
-                                </a>
+                                {studentLink}
                               </div>
                             ) : (
-                              <a
-                                className="course-name-link"
-                                aria-label={
-                                  student.nameQualifier ? studentDisplayName(student) : undefined
-                                }
-                                href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
-                                onClick={(event) => {
-                                  event.preventDefault()
-                                  membershipLearning.select(student.studentId)
-                                  openChildView({ view: 'student', student: student.studentId })
-                                }}
-                              >
-                                <bdi>{student.firstName}</bdi>
-                              </a>
+                              studentLink
                             )}
                           </td>
                           <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>

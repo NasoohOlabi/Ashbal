@@ -1,5 +1,7 @@
 # Courses and enrollment
 
+In **Courses → Students**, verify the same student link in All columns and Groups. Open the link next to the selection checkbox and confirm the student profile keeps the course. `e2e/courseGroupJourney.ts` checks both languages on desktop, phone portrait and 800 × 360 landscape.
+
 Open **Settings** as an administrator in English and Arabic. Check the directory, course actions and Quick access side by side where space permits, then check wrapping at 320px and 800 × 360. Search for groups, select a different course and open **Manage groups** directly. Check that the selected course is correct, the settings search does not filter the group list, and Back restores the directory. Verify legacy Students bookmarks separately.
 
 In **Settings → Courses**, choose a **Global default** and reopen the bare app link on an account without a personal choice. Confirm the global course opens on the notebook and student portal. Set **My default** to a different course and verify it wins on reload. Open an explicit course or **All courses** link and verify it takes priority for that visit. Clear both settings and verify the original no-default views. Check that the student still sees only their own attendance. `e2e/course-preference.spec.ts` and `e2e/roles.spec.ts` cover the browser flow. The Android landscape journey checks the two settings in English and Arabic.

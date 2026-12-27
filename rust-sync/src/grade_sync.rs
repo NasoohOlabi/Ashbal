@@ -108,13 +108,7 @@ pub(crate) async fn apply(
     }
     let id = op["id"].as_str().unwrap();
     let serialized = fingerprint_input(subject, op);
-    let fingerprint: String = tx
-        .query_one(
-            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')",
-            &[&serialized],
-        )
-        .await?
-        .get(0);
+    let fingerprint = crate::writes::receipt_fingerprint(&serialized);
     tx.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended('grade-sync:' || $1, 0))",
         &[&request],

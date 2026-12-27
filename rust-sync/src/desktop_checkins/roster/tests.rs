@@ -33,10 +33,9 @@ async fn get(app: &Router, query: &str, bearer: Option<&str>) -> (StatusCode, Va
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn roster_requires_current_grant_and_returns_visible_active_students() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let pool = Pool::builder(Manager::new(url.parse().unwrap(), NoTls))
         .runtime(Runtime::Tokio1)
         .build()

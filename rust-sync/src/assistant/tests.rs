@@ -173,10 +173,9 @@ async fn rejects_cross_origin_missing_credentials_and_unexpected_arguments_befor
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (pool, route) = app(&url);
     let db = pool.get().await.unwrap();
     let ids: Vec<String> = db
@@ -1143,10 +1142,9 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn migrated_history_survives_switching_chats_and_rate_limits_without_eviction() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (pool, route) = app(&url);
     let db = pool.get().await.unwrap();
     let ids: Vec<String> = db

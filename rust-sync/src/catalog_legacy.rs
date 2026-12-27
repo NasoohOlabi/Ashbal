@@ -119,46 +119,7 @@ pub(crate) async fn apply(
             if let Some(v) = body.get("gradeDecisions") {
                 history(v)?;
             }
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                &[&course],
-            )
-            .await?;
-            tx.query_opt(
-                "SELECT id FROM students WHERE id = $1::text::uuid FOR UPDATE",
-                &[&student],
-            )
-            .await?
-            .ok_or(Error::Invalid)?;
-            if tx
-                .query_opt(
-                    "SELECT id FROM courses WHERE id = $1::text::uuid FOR SHARE",
-                    &[&course],
-                )
-                .await?
-                .is_none()
-            {
-                return Err(Error::Invalid);
-            }
-            let rows = tx.query("SELECT id::text, student_id::text, course_id::text FROM course_enrollments WHERE id = $1::text::uuid OR (student_id = $2::text::uuid AND course_id = $3::text::uuid) FOR UPDATE", &[&id, &student, &course]).await?;
-            if rows.iter().any(|row| {
-                row.get::<_, String>(0) != id
-                    || row.get::<_, String>(1) != student
-                    || row.get::<_, String>(2) != course
-            }) {
-                return Err(Error::Conflict);
-            }
-            if let Some(teacher) = teacher
-                && tx
-                    .query_opt(
-                        "SELECT id FROM teachers WHERE id = $1::text::uuid FOR SHARE",
-                        &[&teacher],
-                    )
-                    .await?
-                    .is_none()
-            {
-                return Err(Error::Invalid);
-            }
+            crate::catalog::lock_enrollment(tx, id, student, course, teacher).await?;
             let teacher_present = body.get("teacherId").is_some();
             tx.execute("INSERT INTO course_enrollments (id, course_id, student_id, level, practical, theory, active, teacher_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, '', $4::text::numeric, $5::text::numeric, COALESCE($6, true), $7::text::uuid) ON CONFLICT (course_id, student_id) DO UPDATE SET practical = EXCLUDED.practical, theory = EXCLUDED.theory, active = COALESCE($6, course_enrollments.active), teacher_id = CASE WHEN $8 THEN EXCLUDED.teacher_id ELSE course_enrollments.teacher_id END", &[&id, &course, &student, &practical, &theory, &active, &teacher, &teacher_present]).await?;
         }
@@ -193,10 +154,9 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn decisions_and_closure_preserve_roster_and_retries() {
-        let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let url = crate::test_support::database_url();
         let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
             .await
             .unwrap();
@@ -226,6 +186,26 @@ mod tests {
                     .unwrap(),
                 json!({"saved":true})
             );
+        }
+        // An existing ID cannot move to another student, nor can a new ID replace the pair.
+        for (id, student_id) in [(enrollment, other), (request, student)] {
+            let legacy = json!({"id":id,"studentId":student_id,"courseId":course,"level":"","practical":null,"theory":null});
+            assert!(matches!(
+                apply(&tx, "/api/admin/enrollments", "admin", legacy).await,
+                Err(Error::Conflict)
+            ));
+            let membership =
+                json!({"id":id,"studentId":student_id,"courseId":course,"active":false});
+            assert!(matches!(
+                crate::catalog::apply(
+                    &tx,
+                    "/api/admin/enrollments/membership",
+                    "admin",
+                    membership
+                )
+                .await,
+                Err(Error::Conflict)
+            ));
         }
         let mark = json!({"kind":"attendance","studentId":student,"enrollmentId":enrollment,"date":"2026-11-20","status":"late"});
         tx.execute("INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES (gen_random_uuid(), $1::text::uuid, $2::text::uuid, 'Test teacher', now(), $3, $4::text::uuid)", &[&teacher, &student, &mark, &enrollment]).await.unwrap();

@@ -20,10 +20,9 @@ async fn lock_batch_in_order(tx: Transaction<'_>, students: &[&str]) {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn overlapping_student_batches_and_request_ids_lock_in_order() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (mut first, mut second) = tokio::join!(connect(&url), connect(&url));
     let ids: Vec<String> = first
         .query_one(
@@ -68,10 +67,9 @@ async fn overlapping_student_batches_and_request_ids_lock_in_order() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn a_pending_mark_blocks_its_correction_and_allows_an_unrelated_qr_scan() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (mut first, mut second) = tokio::join!(connect(&url), connect(&url));
     let ids: Vec<String> = first
         .query_one(

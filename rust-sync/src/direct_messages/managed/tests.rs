@@ -3,10 +3,9 @@ use crate::auth_get_session::signed_cookie;
 use axum::body::Body;
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn organization_queue_dispatch_and_cancel() {
-    let Ok(url) = env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let secret = "synthetic-outreach-test-secret-for-local-db";
     let origin = "http://127.0.0.1:3100";
     let api = crate::api::create(&url, origin, secret.into(), None).unwrap();
@@ -148,10 +147,9 @@ async fn organization_queue_dispatch_and_cancel() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn managed_webhooks_verify_sender_deduplicate_and_stop() {
-    let Ok(url) = env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let api = crate::api::create(
         &url,
         "http://127.0.0.1:3100",
