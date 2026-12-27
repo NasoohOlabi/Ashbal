@@ -60,14 +60,17 @@ async fn individual_surahs_share_a_page_without_double_counting() {
     v["fromPage"] = json!(592);
     record(&v).await.unwrap();
     let report = format!("courseId={course}");
-    assert_eq!(
-        read(&tx, &grant, &report).await.unwrap()["students"][0]["pages"],
-        json!([592])
-    );
+    let course_pages = async || {
+        let report = read(&tx, &grant, &report).await.unwrap();
+        assert_eq!(report["students"][0]["id"], json!(student));
+        report["students"][0]["pages"].clone()
+    };
+    assert_eq!(course_pages().await, json!([592]));
     let undo = json!({"id":ids[6],"kind":"undo","studentId":student,"eventId":ids[5]});
     correct(&undo).await.unwrap();
     correct(&undo).await.unwrap();
     assert_eq!(history().await.unwrap()["pages"], json!([]));
+    assert_eq!(course_pages().await, json!([]));
     v.as_object_mut().unwrap().remove("surah");
     v["id"] = json!(ids[7]);
     v["enrollmentId"] = Value::Null;
@@ -78,8 +81,10 @@ async fn individual_surahs_share_a_page_without_double_counting() {
         json!(enrollment)
     );
     assert_eq!(data["pages"][0]["enrollmentId"], Value::Null);
+    assert_eq!(course_pages().await, json!([]));
     let edit = json!({"id":ids[8],"kind":"credit","eventId":data["pages"][0]["id"],"studentId":student,"surah":88,"enrollmentId":enrollment});
     correct(&edit).await.unwrap();
+    assert_eq!(course_pages().await, json!([592]));
     assert_eq!(
         history().await.unwrap()["pages"][0]["enrollmentId"],
         json!(enrollment)
@@ -92,6 +97,7 @@ async fn individual_surahs_share_a_page_without_double_counting() {
         .await
         .unwrap();
     assert_eq!(history().await.unwrap()["pages"], json!([]));
+    assert_eq!(course_pages().await, json!([]));
     assert_eq!(
         history().await.unwrap()["partials"][1]["parts"][0]["surah"],
         88

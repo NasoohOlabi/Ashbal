@@ -72,7 +72,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J26** Course list → close/reopen, connected administrator tools → grades and readiness
 - **J27** Course → Reports/contacts and roster export, including offline workbooks
 - **J28** App → Points → Pages → Add pages
-- **J29** Student or course → Memorization
+- **J29** Student or course → Memorization, including course credit after corrections
 - **J30** App → Points → Manual and Awqaf (including bilingual empty fields), course → Points
 
 ## QR and connected clients
