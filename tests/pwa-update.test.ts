@@ -26,7 +26,7 @@ async function openPage(controller: Worker | null, active: Worker | null) {
   })
   const serviceWorker = Object.assign(new EventTarget(), {
     controller,
-    register: async () => registration,
+    register: vi.fn(async () => registration),
   })
   const document = Object.assign(new EventTarget(), {
     visibilityState: 'visible',
@@ -38,7 +38,7 @@ async function openPage(controller: Worker | null, active: Worker | null) {
   vi.stubGlobal('window', Object.assign(new EventTarget(), { setInterval: vi.fn() }))
 
   const pwa = await import('../src/pwa')
-  pwa.registerPwa()
+  pwa.schedulePwaRegistration()
   await Promise.resolve()
 
   return {
@@ -70,9 +70,70 @@ async function openPage(controller: Worker | null, active: Worker | null) {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+function mockFrames() {
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
+  return () => {
+    for (const frame of frames.splice(0)) frame(performance.now())
+  }
+}
+
+test('an uncontrolled page waits for a foreground paint and starts one install', async () => {
+  vi.useFakeTimers()
+  const paint = mockFrames()
+  const page = await openPage(null, null)
+  const { register } = page.navigator.serviceWorker
+  page.schedulePwaRegistration()
+  vi.advanceTimersByTime(14_000)
+  expect(register).not.toHaveBeenCalled()
+  page.foregroundReady()
+  page.foregroundReady()
+  paint()
+  expect(register).not.toHaveBeenCalled()
+  paint()
+  expect(register).toHaveBeenCalledExactlyOnceWith(`${import.meta.env.BASE_URL}sw.js`)
+  page.foregroundReady()
+  vi.runAllTimers()
+  expect(register).toHaveBeenCalledOnce()
+})
+
+test.each([false, true])(
+  'a stalled page installs even with a pending paint (%s)',
+  async (ready) => {
+    vi.useFakeTimers()
+    const paint = mockFrames()
+    const page = await openPage(null, null)
+    const { register } = page.navigator.serviceWorker
+    if (ready) page.foregroundReady()
+    vi.advanceTimersByTime(15_999)
+    expect(register).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(register).toHaveBeenCalledOnce()
+    page.foregroundReady()
+    paint()
+    paint()
+    expect(register).toHaveBeenCalledOnce()
+  },
+)
+
+test('a controlled page immediately registers and can check for updates', async () => {
+  vi.useFakeTimers()
+  const active = new Worker()
+  active.changeState('activated')
+  const page = await openPage(active, active)
+  expect(page.navigator.serviceWorker.register).toHaveBeenCalledOnce()
+  page.checkForPwaUpdate()
+  expect(page.registration.update).toHaveBeenCalledOnce()
+  page.foregroundReady()
+  page.schedulePwaRegistration()
+  vi.runAllTimers()
+  expect(page.navigator.serviceWorker.register).toHaveBeenCalledOnce()
 })
 
 test('only navigation checks share the one-minute cooldown', async () => {
@@ -102,7 +163,12 @@ test.each(['uncontrolled', 'controlled'] as const)(
   async (mode) => {
     const initial = mode === 'controlled' ? new Worker() : null
     initial?.changeState('activated')
+    const paint = mockFrames()
     const page = await openPage(initial, initial)
+    page.foregroundReady()
+    paint()
+    paint()
+    await Promise.resolve()
     const first = initial ?? page.registration.installing!
     if (!initial) page.activate(first)
     expect(first.postMessage).not.toHaveBeenCalled()

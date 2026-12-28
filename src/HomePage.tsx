@@ -4,7 +4,7 @@ import { courseNameAr, courseNameEn } from './brand/names'
 import { DawnAttendanceJourney } from './DawnAttendanceJourney'
 import { DawnMilestonePosters } from './DawnMilestonePosters'
 import { LanguageSwitch } from './i18n'
-import { checkForPwaUpdate, supportsPwaUpdates } from './pwa'
+import { checkForPwaUpdate, supportsPwaUpdates, usePwaRegistration } from './pwa'
 import { useLanguage } from './useLanguage'
 import './home.css'
 
@@ -112,7 +112,8 @@ const copy = {
 
 export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: string }) {
   const { language } = useLanguage()
-  const [signedIn, setSignedIn] = useState(false)
+  const [signedIn, setSignedIn] = useState<boolean>()
+  usePwaRegistration(signedIn !== undefined)
   const [adminUserId, setAdminUserId] = useState<string | null>(null)
   useEffect(() => {
     let active = true
@@ -128,7 +129,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
     }
     const refreshSession = () => {
       const currentRequest = ++request
-      setSignedIn(false)
+      setSignedIn(undefined)
       setAdminUserId(null)
       void auth
         .then(async ({ authClient, getAccount }) => {
@@ -136,8 +137,8 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
           const userId = data?.user?.id
           if (!active || request !== currentRequest) return
           if (connectedUser !== userId) disconnectSocket()
+          setSignedIn(!!userId)
           if (!userId) return
-          setSignedIn(true)
           const account = await getAccount(userId)
           if (!active || request !== currentRequest) return
           const canRead =
@@ -154,7 +155,10 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
           connectedUser = userId
         })
         .catch(() => {
-          if (active && request === currentRequest) disconnectSocket()
+          if (active && request === currentRequest) {
+            setSignedIn((current) => current ?? false)
+            disconnectSocket()
+          }
         })
     }
     const restored = (event: PageTransitionEvent) => {

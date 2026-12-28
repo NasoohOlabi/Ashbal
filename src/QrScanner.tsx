@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { InstallApp } from './InstallApp'
+import { usePwaRegistration } from './pwa'
 import { QrCamera } from './QrCamera'
 import { QrStationList } from './QrStationList'
 import { QrStationProgress } from './QrStationProgress'
@@ -106,6 +107,7 @@ export function QrScanner({
   )
 }
 export function QrStation({ connection }: { connection?: StationConnection }) {
+  usePwaRegistration()
   return <Scanner connection={connection} />
 }
 

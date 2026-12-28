@@ -10,6 +10,14 @@ All 35 selected Playwright cases passed across desktop, portrait and landscape, 
 
 ## 2026-12-27 Asia/Damascus - Index reversal targets, memorization and points Migration 062 speeds up QR eligibility, memorization and points reads without changing the queries. PostgreSQL 17.12 used the new indexes on both packed and unpacked fixtures of 613,170 events. All six result digests matched before and after in each layout. Reapplying the migration preserved both indexes, and dropping and rebuilding them succeeded. The third QR execution fell from 6,227 to 488 ms packed and 4,716 to 417 ms unpacked. These synthetic database timings exclude application latency and production lock contention. Schedule the builds during low traffic because they block event writes until commit.
 
+## 2026-12-27 Asia/Damascus - Keep the first PWA download out of startup
+
+10WH-10 defers registration on uncontrolled pages until the initial screen has a chance to paint. A 16-second fallback covers stalled requests and suspended frames. Controlled pages still register immediately. The deployment benchmark and browser tests now poll the resolved activation state before treating a reload as warm.
+
+On a shared synthetic 400 kbps link with 600 ms latency and 4× CPU slowdown, two alternating Chromium trials per build averaged 25.63 → 19.26 seconds for Attendance and 25.10 → 18.81 seconds for My attendance. Homepage differences were small and mixed. The candidate transferred zero worker bytes before the controls appeared. All 57 public entries installed, and both attendance screens reopened offline. Installation finished about four seconds later on those routes. The public homepage still requires a connection for fresh navigation.
+
+Local verification passed 411 unit tests with 20 skipped. After the full offline run exposed a missing signal on the verification gallery, I added it and ran the affected suites. All 76 focused desktop and phone offline cases passed, four on retry after timeouts. Another 16 online and four Android landscape checks passed. Both builds recovered all three simulated deployments with no HTTP requests in any 35-second idle window. Warm timings varied on the shared machine. These checks use synthetic data and emulated devices.
+
 ## 2026-12-27 Asia/Damascus - Keep agent instructions and Awqaf dates consistent
 
 For J42 and J44, the provider received instructions for unavailable tools. An Arabic reply giving one date for everyone also exposed course grades and failed the Awqaf date check. The web and Telegram agents now build instructions from the tools available on that turn. Awqaf proposals and their advertised date choices use the same interpretation of the reply and the previous batch's month and year.

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef } from 'react'
 import { StaffLedgerContext } from './staffReplicaContext'
-import { checkForPwaUpdateOnNavigation, hasReadyPwaUpdate } from './pwa'
+import { checkForPwaUpdateOnNavigation, hasReadyPwaUpdate, usePwaRegistration } from './pwa'
 import { localGrant } from './offlineAccess'
 import { readPointsQueue } from './pointsQueue'
 import { ProfileMenu, type Profile } from './ProfileMenu'
@@ -40,6 +40,7 @@ export function WorkspaceNavigation({
   leave,
   disabled,
   deferUpdate = false,
+  contentReady = true,
   back,
   onMessages,
 }: {
@@ -57,10 +58,12 @@ export function WorkspaceNavigation({
   leave: () => void
   disabled?: boolean
   deferUpdate?: boolean
+  contentReady?: boolean
   back?: WorkspaceBack
   onMessages?: () => void
 }) {
   const { t, language } = useLanguage()
+  usePwaRegistration(contentReady)
   const query = useQueryState()
   const ar = language === 'ar'
   const pointsUnavailable = pointsEnabled

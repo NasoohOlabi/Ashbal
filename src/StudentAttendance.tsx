@@ -65,6 +65,7 @@ export function StudentAttendance({
       <WorkspaceNavigation
         administrator={false}
         student
+        contentReady={!loading || !!cached?.offline}
         pointsEnabled={course?.pointsEnabled}
         courses={
           courses.length

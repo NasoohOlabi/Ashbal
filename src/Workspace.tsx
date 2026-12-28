@@ -1032,6 +1032,7 @@ function Notebook({
       leave={leave}
       disabled={ledger.busy}
       deferUpdate={unsettled || !!cached || switchingSection}
+      contentReady={!switchingSection || !!ledger.error || ledger.offline}
     />
   )
   const needsConnection = ['profile', 'invitation-message', 'telegram'].includes(query.view)
