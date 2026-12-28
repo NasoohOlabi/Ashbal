@@ -6,6 +6,12 @@ Removed the ratings notice below the assistant header and the saved-chats notice
 
 All 16 focused browser checks passed using synthetic sessions in English and Arabic across desktop, 320px phone portrait, and 800 × 360 Android landscape.
 
+## 2026-12-28 Asia/Damascus - Fix My Points in dark mode
+
+The four breakdown tiles in J10 now use the selected palette's raised dark surface. The light theme retains its existing background.
+
+Playwright reproduced the light tiles in dark mode before the fix. The regression check covers pages, assessments, manual points and homework in English and Arabic on desktop, phone portrait and emulated Android landscape. It also checks the switch back to Light.
+
 ## 2026-12-28 Asia/Damascus - Add course homework
 
 J45–J47 add Student homework, staff activity and review, course standings, and administrator programs. Homework is opt-in. Reports and notes use separate private storage, and confirmed credit appears in the existing points tally. The latest family design uses four prayer choices, a kindness slider with a star character, per-question guidance, and a static daily grade.

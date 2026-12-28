@@ -1,5 +1,7 @@
 # Points
 
+Open **My points** as a student with pages, assessments, manual points and homework credit. Switch to Dark from the profile menu. Verify that every breakdown tile has a dark surface and readable labels and values. Check English and Arabic on desktop, phone portrait and Android landscape. Switch back to Light and verify that the light surfaces return. The student journey in `e2e/roles.spec.ts` checks both themes.
+
 Before entering manual points or an Awqaf assessment, check the localized search hints and examples on desktop, phone portrait and Android landscape. Verify the search icon clears the text in both directions and the optional mark stays empty until typed. `e2e/offlinePointsJourney.ts` covers the empty forms.
 
 Open **Points** as staff on desktop and a 320px phone in English and Arabic. Verify all three tabs open saved records. Use Load more to show older records without removing the current rows. Open **Add pages** with the plus icon and search a synthetic student by name. Use Up and Down and then Enter or Tab to choose a result. Verify the group teacher appears automatically and can be overridden. Start with page 5. Click outside the fields and verify the draft is still there. Enter or Tab should fill and select 5 in the end field. Replace it with 6, advance to the date and then Save, and verify the saved inclusive range and instructor. Repeat with سورة الكهف and verify pages 293–304. Use Back and reload to check that the newly saved records are visible. Verify no horizontal overflow.

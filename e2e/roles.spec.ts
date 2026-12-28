@@ -1,5 +1,5 @@
 import { clickAccountAction, openProfile } from './profileActions'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { compactHeader } from './headerLayout'
@@ -107,7 +107,13 @@ async function utilityIcon(page: Page, name: string) {
   return button
 }
 
-test('student sees only their attendance and loses it after access is denied', async ({ page }) => {
+test(
+  'student sees only their attendance and loses it after access is denied',
+  { tag: '@landscape' },
+  verifyStudentAccess,
+)
+
+async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo) {
   await page.setViewportSize({ width: 320, height: 568 })
   await mockAuth(
     page,
@@ -138,7 +144,11 @@ test('student sees only their attendance and loses it after access is denied', a
         },
       })
     if (path === '/api/homework/mine')
-      return route.fulfill({ status: 404, headers, json: { error: 'Unavailable in this fixture' } })
+      return route.fulfill({
+        status: 404,
+        headers,
+        json: { error: 'Unavailable in this fixture' },
+      })
     if (path === '/api/me')
       return route.fulfill({
         headers,
@@ -177,7 +187,7 @@ test('student sees only their attendance and loses it after access is denied', a
             },
           ],
           nextBefore: null,
-          summary: { pages: 1, assessments: 1, manual: 7 },
+          summary: { pages: 1, assessments: 1, manual: 7, homework: 5 },
         },
       })
     }
@@ -251,10 +261,17 @@ test('student sees only their attendance and loses it after access is denied', a
   async function checkPoints(ar: boolean) {
     await studentNav.getByRole('button', { name: ar ? 'نقاطي' : 'My points' }).click()
     await expect(page.locator('tbody')).toContainText('42')
-    await expect(page.locator('.student-total strong')).toHaveText('317')
-    await expect(page.locator('.student-total > div > bdi')).toHaveText(['1 × 10', '1 × 300', '7'])
+    await expect(page.locator('.student-total strong')).toHaveText('322')
+    const tiles = page.locator('.student-total > div:has(> bdi)')
+    await expect(tiles.locator('bdi')).toHaveText(['1 × 10', '1 × 300', '7', '5'])
     await expect(page.locator('.points-record-student')).toHaveCount(0)
     await expect(page.locator('.points form, .points input, .points .primary')).toHaveCount(0)
+    const root = page.locator('html')
+    await clickAccountAction(page, ar ? 'داكن' : 'Dark')
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    const tileBlue = (await root.getAttribute('data-palette')) === 'tile-blue'
+    const darkBackground = tileBlue ? 'rgb(33, 63, 86)' : 'rgb(58, 56, 46)'
+    const darkText = tileBlue ? 'rgb(240, 247, 252)' : 'rgb(245, 242, 232)'
     for (const [width, height] of [
       [1280, 800],
       [800, 360],
@@ -264,6 +281,22 @@ test('student sees only their attendance and loses it after access is denied', a
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       ).toBe(true)
+      for (const tile of await tiles.all()) {
+        await expect(tile).toHaveCSS('background-color', darkBackground)
+        await expect(tile).toHaveCSS('color', darkText)
+      }
+      await testInfo.attach(`my-points-${ar ? 'ar' : 'en'}-${width}`, {
+        body: await page.locator('.student-total').screenshot(),
+        contentType: 'image/png',
+      })
+    }
+    await clickAccountAction(page, ar ? 'فاتح' : 'Light')
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    for (const tile of await tiles.all()) {
+      await expect(tile).toHaveCSS(
+        'background-color',
+        tileBlue ? 'rgb(245, 249, 252)' : 'rgb(250, 248, 239)',
+      )
     }
     await page.getByRole('tab', { name: ar ? 'نقاط يدوية' : 'Manual points' }).click()
     await expect(page.locator('tbody')).toContainText('Practice')
@@ -296,7 +329,10 @@ test('student sees only their attendance and loses it after access is denied', a
     true,
   )
   await mkdir('.artifacts/verification', { recursive: true })
-  await page.screenshot({ path: '.artifacts/verification/student-attendance.png', fullPage: true })
+  await page.screenshot({
+    path: '.artifacts/verification/student-attendance.png',
+    fullPage: true,
+  })
   hasGlobalCourse = true
   await page.evaluate(() => localStorage.setItem('halaqa-language-preference', 'en'))
   await page.goto(`${origin}/?page=app`)
@@ -323,7 +359,7 @@ test('student sees only their attendance and loses it after access is denied', a
       '/api/homework/mine',
     ]),
   )
-})
+}
 
 test('Settings Teachers lists imported instructors and distinguishes approved access', async ({
   page,
