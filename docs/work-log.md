@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Restore homework previews in the assistant
+
+The Al-Bouti website assistant found Winter 2026 but rejected the prayer program candidate before calling the preview dispatcher. The agent now honors the preview schema's explicit permission for candidate fields. Homework turns can also save quality feedback using the existing database allowlist, which omits individual homework tool names.
+
 ## 2026-12-28 Asia/Damascus - Add course homework
 
 J45–J47 add Student homework, staff activity and review, course standings, and administrator programs. Homework is opt-in. Reports and notes use separate private storage, and confirmed credit appears in the existing points tally. The latest family design uses four prayer choices, a kindness slider with a star character, per-question guidance, and a static daily grade.
