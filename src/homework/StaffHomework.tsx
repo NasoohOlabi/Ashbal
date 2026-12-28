@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { type RefObject, useMemo, useRef, useState } from 'react'
 import { Bell, Check, ChevronRight } from 'lucide-react'
 import { z } from 'zod'
 import {
@@ -259,12 +259,14 @@ export function HomeworkBell({ userId }: { userId: string }) {
 }
 
 export function StaffHomework({
+  assistantHost,
   userId,
   course,
   administrator,
   canWrite,
   offline,
 }: {
+  assistantHost: RefObject<HTMLElement | null>
   userId: string
   course: string
   administrator: boolean
@@ -366,7 +368,12 @@ export function StaffHomework({
             ))}
           </div>
           {view === 'programs' && administrator ? (
-            <Programs userId={userId} canWrite={canWrite} course={course} />
+            <Programs
+              assistantHost={assistantHost}
+              userId={userId}
+              canWrite={canWrite}
+              course={course}
+            />
           ) : view === 'standings' && course ? (
             <Standings userId={userId} course={course} />
           ) : (

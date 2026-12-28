@@ -316,6 +316,8 @@ for (const language of ['en', 'ar'] as const) {
     page,
   }, testInfo) => {
     const ar = language === 'ar'
+    if (testInfo.project.name === 'chromium')
+      await page.setViewportSize({ width: 1141, height: 688 })
     if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 780 })
     await page.addInitScript((value) => {
       localStorage.setItem('halaqa-language-preference', value)
@@ -365,17 +367,38 @@ for (const language of ['en', 'ar'] as const) {
         url.searchParams.get('course') === courseId,
     )
     await expect(page.getByText(label[language], { exact: true })).toBeVisible()
-    const prompt = page.locator('.site-assistant-dialog textarea')
+    const dialog = page.locator('.site-assistant-dialog')
+    const prompt = dialog.locator('textarea')
+    async function expectAssistantBesideNavigation() {
+      const nav = page.locator(
+        testInfo.project.name === 'chromium' ? '.workspace-rail' : '.workspace-rail nav',
+      )
+      await expect(nav).toBeInViewport()
+      const rail = await nav.boundingBox()
+      const chat = await dialog.boundingBox()
+      if (!rail || !chat) throw new Error('Missing workspace navigation or assistant')
+      if (testInfo.project.name === 'mobile')
+        expect(chat.y + chat.height).toBeLessThanOrEqual(rail.y + 1)
+      else if (ar) expect(chat.x + chat.width).toBeLessThanOrEqual(rail.x + 1)
+      else expect(chat.x).toBeGreaterThanOrEqual(rail.x + rail.width - 1)
+      await prompt.click({ trial: true })
+    }
     await page
       .getByRole('button', { name: ar ? 'إنشاء مع المساعد' : 'Create with assistant' })
       .click()
     await expect(prompt).toHaveValue(/Synthetic course/)
+    await expectAssistantBesideNavigation()
     await page.keyboard.press('Escape')
     await expect(prompt).toBeHidden()
     await page.getByRole('button', { name: ar ? 'استخدام القالب' : 'Use template' }).click()
     await expect(prompt).toBeVisible()
+    await expectAssistantBesideNavigation()
     expect(await prompt.inputValue()).toContain(label[language])
     expect(await prompt.inputValue()).toContain('Synthetic course')
+    await testInfo.attach(`homework-assistant-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
     expect(writes).toEqual([])
     await page.goBack()
     await expect(homework).toHaveAttribute('aria-selected', 'true')

@@ -110,7 +110,7 @@ export default function MessagesPage({
   }
 
   return (
-    <div className="workspace messages-workspace">
+    <div className="workspace messages-workspace assistant-workspace">
       <WorkspaceNavigation
         defaultCourse={
           course?.id ??
