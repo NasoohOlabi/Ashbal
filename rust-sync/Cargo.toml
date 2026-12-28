@@ -5,9 +5,9 @@ edition = "2024"
 
 [dependencies]
 axum = "0.8"
-base64 = "0.22"
-chacha20poly1305 = "0.10"
-deadpool-postgres = "0.14"
+base64 = "0.23"
+chacha20poly1305 = "0.11"
+deadpool-postgres = "0.15"
 futures-util = "0.3"
 flate2 = { version = "1", features = ["zlib-rs"] }
 httpdate = "1"
@@ -16,14 +16,14 @@ regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 ring = "0.17"
 ryu-js = "1"
-scrypt = "0.11"
+scrypt = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-socketioxide = "0.18"
+socketioxide = "0.19"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["compression-gzip"] }
+tower-http = { version = "0.7", features = ["compression-gzip"] }
 unicode-normalization = "0.1"
 url = "2"
 ashbal-agent = { path = "../rust-agent" }
