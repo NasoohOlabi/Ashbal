@@ -412,7 +412,7 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                               AND NOT COALESCE((payload->>'partial')::boolean,false)
                             ORDER BY page
                         ),
-                        public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+                        public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year), s.first_name, s.last_name
                  FROM members m JOIN students s ON s.id=m.student_id ORDER BY s.name,s.id",
                 &[&id],
             ).await?;
@@ -422,6 +422,8 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                     "id":row.get::<_,String>(0),
                     "name":row.get::<_,String>(1),
                     "pages":row.get::<_,Vec<i32>>(2),
+                    "firstName":row.get::<_,Option<String>>(4),
+                    "lastName":row.get::<_,Option<String>>(5),
                 });
                 if let Some(qualifier) = row.get::<_, Option<String>>(3) {
                     student["nameQualifier"] = json!(qualifier);

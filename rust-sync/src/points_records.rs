@@ -65,7 +65,7 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                 ON previous.id=(origin.payload->>'targetId')::uuid AND previous.student_id=e.student_id
               WHERE origin.payload->>'kind'='memorization_correction' AND origin.depth < 1000
             ) SELECT teacher_id FROM origin ORDER BY depth DESC LIMIT 1), e.teacher_id)),
-          public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+          public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year), s.first_name, s.last_name
         FROM selected e JOIN students s ON s.id=e.student_id
         LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
         LEFT JOIN courses c ON c.id=ce.course_id
@@ -97,7 +97,7 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         .and_then(Value::as_str)
         .filter(|s| ledger::date(s));
         let Some(day) = day else { continue };
-        let mut record = json!({"id":row.get::<_,String>(0),"studentId":row.get::<_,String>(1),"studentName":row.get::<_,String>(2),"date":day,"teacherName":row.get::<_,Option<String>>(5)});
+        let mut record = json!({"id":row.get::<_,String>(0),"studentId":row.get::<_,String>(1),"studentName":row.get::<_,String>(2),"date":day,"teacherName":row.get::<_,Option<String>>(5),"firstName":row.get::<_,Option<String>>(7),"lastName":row.get::<_,Option<String>>(8)});
         if let Some(qualifier) = row.get::<_, Option<String>>(6) {
             record["nameQualifier"] = json!(qualifier);
         }

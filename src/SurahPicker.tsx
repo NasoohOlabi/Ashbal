@@ -20,7 +20,7 @@ function matchingSurahs(query: string): Surah[] {
     return surah ? [surah] : []
   }
 
-  return rankStudents(surahs, term)
+  return rankStudents(surahs, term, (surah) => surah.name)
 }
 
 export function SurahPicker({

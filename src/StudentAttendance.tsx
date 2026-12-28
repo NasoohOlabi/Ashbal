@@ -1,3 +1,4 @@
+import { studentDisplayName } from '../shared/studentNames'
 import { attendanceToday, useCoursePreference, useQueryState } from './queryState'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable, useVisibleRows } from './useDataTable'
@@ -118,7 +119,7 @@ export function StudentAttendance({
                 <div>
                   <dt>{ar ? 'الطالب' : 'Student'}</dt>
                   <dd>
-                    <bdi>{data.student.name}</bdi>
+                    <bdi>{studentDisplayName(data.student)}</bdi>
                   </dd>
                 </div>
                 <div>

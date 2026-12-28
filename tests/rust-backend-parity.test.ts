@@ -426,13 +426,13 @@ parity(
         expect(response.status).toBe(200)
         expect(response.headers.get('cache-control')).toContain('no-store')
         expect(await response.json()).toEqual({
-          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic learner (Parent)' }],
+          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic Parent learner' }],
         })
         const report = await fetch(dawnReport, { headers })
         expect(report.status).toBe(200)
         expect(report.headers.get('cache-control')).toContain('no-store')
         expect(await report.json()).toEqual({
-          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic learner (Parent)' }],
+          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic Parent learner' }],
         })
       }
 
@@ -706,7 +706,7 @@ parity(
         expect(scan.status).toBe(200)
         expect(await scan.json()).toEqual({
           outcome: 'saved',
-          studentName: 'Synthetic learner (Parent)',
+          studentName: 'Synthetic Parent learner',
         })
       }
 
@@ -1016,7 +1016,7 @@ parity(
       expect(firstHallQueue.pendingCount).toBe(1)
       expect(firstHallQueue.entries[0]).toMatchObject({
         date: today,
-        studentName: 'Synthetic learner (Parent)',
+        studentName: 'Synthetic Parent learner',
       })
       const firstHallRecord = { kind: 'record', id: firstHallQueue.entries[0].id }
       expect(
@@ -1300,7 +1300,7 @@ parity(
       )
       const repeatScans = entries.filter(({ kind }) => kind === 'already_present')
       expect(repeatScans).toHaveLength(1)
-      for (const scan of repeatScans) expect(scan.studentName).toContain('Synthetic learner')
+      expect(repeatScans[0].studentName).toBe('Synthetic Parent learner')
       const hallActivity = await fetch(`${qrSessions}/${hall.sessionId}/activity`, {
         headers: nextSignIn,
       })
@@ -1495,7 +1495,7 @@ parity(
         expect.objectContaining({
           kind: 'saved',
           date: today,
-          studentName: 'Synthetic learner (Parent)',
+          studentName: 'Synthetic Parent learner',
         }),
       ])
       expect(
@@ -1556,11 +1556,11 @@ parity(
         return response.json()
       }
       expect(await exportCard(studentId)).toEqual({
-        cards: [expect.objectContaining({ studentId, name: 'Synthetic learner (Parent)', qr })],
+        cards: [expect.objectContaining({ studentId, name: 'Synthetic Parent learner', qr })],
       })
       expect(await exportCard(peerId)).toEqual({
         cards: [
-          expect.objectContaining({ studentId: peerId, name: 'Synthetic learner (Other parent)' }),
+          expect.objectContaining({ studentId: peerId, name: 'Synthetic Other parent learner' }),
         ],
       })
       const printed = (cards: unknown[], headers = admin) =>

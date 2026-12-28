@@ -347,7 +347,7 @@ pub(crate) async fn report(
             json!({
                 "rank": row.get::<_, i64>(0),
                 "presentDays": row.get::<_, i64>(1),
-                "name": crate::staff_reads::student_display_name(row.get(2), row.get(3))
+                "name": crate::student_names::qualified_student_name(row, row.get("name"))
             })
         })
         .collect();
@@ -358,13 +358,13 @@ fn report_query() -> String {
     ranking_query(
         "($1::boolean OR (s.active AND s.teacher_id::text = $2::text))",
         "SELECT r.rank, r.present_days, s.name,
-                public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+                public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year) AS qualifier, s.first_name, s.last_name
          FROM ranked r JOIN students s ON s.id = r.student_id ORDER BY r.rank, s.name, s.id",
     )
 }
 
 const NAMES_QUERY: &str = "SELECT id::text, name,
-    public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year)
+    public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) AS qualifier, first_name, last_name
     FROM students WHERE id::text = ANY($1) AND active AND ($2 OR teacher_id::text = $3)";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -404,7 +404,7 @@ pub(crate) async fn private(
         .map(|row| {
             (
                 row.get(0),
-                crate::staff_reads::student_display_name(row.get(1), row.get(2)),
+                crate::student_names::qualified_student_name(row, row.get("name")),
             )
         })
         .collect();

@@ -74,7 +74,7 @@ import {
 } from './queryState'
 import { CourseMemorization } from './Memorization'
 import { CoursePoints } from './CoursePoints'
-import { studentDisplayName, withNameQualifier } from './studentSearch'
+import { studentDisplayName, studentNameColumns } from './studentSearch'
 import { instructorLabels } from './instructorLabels'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
@@ -928,11 +928,15 @@ export function Courses({
     },
   ] as const
   const membershipColumns: Parameters<typeof useDataTable<(typeof matching)[number]>>[2] = [
-    { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
+    {
+      id: 'first',
+      label: ar ? 'الاسم الأول' : 'First name',
+      value: (s) => studentNameColumns(s).first,
+    },
     {
       id: 'last',
       label: ar ? 'اسم العائلة' : 'Last name',
-      value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
+      value: (s) => studentNameColumns(s).last,
     },
     {
       id: 'groupName',
@@ -1709,7 +1713,7 @@ export function Courses({
                             openChildView({ view: 'student', student: student.studentId })
                           }}
                         >
-                          <bdi>{student.firstName}</bdi>
+                          <bdi>{studentNameColumns(student).first}</bdi>
                         </a>
                       )
                       return (
@@ -1743,7 +1747,7 @@ export function Courses({
                             )}
                           </td>
                           <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                            {withNameQualifier(student.lastName || '—', student.nameQualifier)}
+                            {studentNameColumns(student).last || '—'}
                           </td>
                           {query.studentMode !== 'books' && (
                             <td data-label={ar ? 'مجموعة سجل الطلاب' : 'Roster group'}>

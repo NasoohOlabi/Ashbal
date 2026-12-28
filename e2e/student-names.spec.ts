@@ -1,13 +1,19 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { makeEvent } from '../shared/ledger'
 import { neonAdminStudentSchema, type StudentNameError } from '../shared/neon'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
-test('student creation preserves the draft and qualifies only colliding names', async ({
-  page,
-}, testInfo) => {
-  const ar = testInfo.project.name === 'mobile'
+for (const language of ['en', 'ar'] as const) {
+  test(`student names follow Syrian order across the notebook (${language}) @landscape`, ({
+    page,
+  }, testInfo) => checkStudentNames(page, testInfo, language))
+}
+
+async function checkStudentNames(page: Page, testInfo: TestInfo, language: 'en' | 'ar') {
+  const ar = language === 'ar'
+  const compact = testInfo.project.name !== 'chromium'
   const label = (en: string, arabic: string) => (ar ? arabic : en)
-  await page.setViewportSize({ width: ar ? 320 : 1440, height: 844 })
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
   await page.addInitScript(
     (language) => localStorage.setItem('halaqa-language-preference', language),
     label('en', 'ar'),
@@ -18,11 +24,11 @@ test('student creation preserves the draft and qualifies only colliding names', 
   const name = `${firstName} ${lastName}`
   const unique = label('Unique', 'مختلف')
   const legacyFirst = label('Legacy', 'قديم')
-  const legacyLast = label('Example', 'تجريبي')
+  const legacyLast = label('Example', 'أبو المثال')
   const legacyFather = label('Older Parent', 'والد قديم')
   const legacyName = `${legacyFirst} ${legacyLast} (${legacyFather})`
   const unshownFather = label('Unshown Parent', 'اسم أب مخفي')
-  const { students, enrollments } = await mockSyntheticNotebook(page, {
+  const { students, enrollments, events, teacher } = await mockSyntheticNotebook(page, {
     names: [name, `${unique} ${lastName}`, legacyName],
     studentDetails: [
       { firstName, lastName, birthYear: 2010 },
@@ -35,6 +41,17 @@ test('student creation preserves the draft and qualifies only colliding names', 
     [students[1].studentId, unshownFather],
   ])
   const calls: string[] = []
+  for (const index of [0, 2]) {
+    events.push(
+      makeEvent(teacher.name, {
+        kind: 'attendance',
+        studentId: students[index].studentId,
+        enrollmentId: enrollments[index].id,
+        date: '2026-10-31',
+        status: 'absent',
+      }),
+    )
+  }
   await page.route('**/api/admin', (route) =>
     route.fulfill({
       json: {
@@ -121,8 +138,20 @@ test('student creation preserves the draft and qualifies only colliding names', 
   expect(calls).toHaveLength(4)
   expect(new Set(calls).size).toBe(1)
   const studentId = calls[0]
-  const display = `${name} (${fatherName}, 2011)`
   const attendanceName = `${firstName} ${fatherName} ${lastName}`
+  const display = `${attendanceName}, 2011`
+  const legacyDisplay = `${legacyFirst} ${legacyFather} ${legacyLast}`
+  await page.goto('/?page=app&tab=dashboard&date=2026-10-31')
+  const followups = page.locator('.dashboard-followups')
+  await expect(
+    followups.getByRole('button', { name: `${attendanceName}, 2010`, exact: true }),
+  ).toBeVisible()
+  await expect(followups.getByRole('button', { name: legacyDisplay, exact: true })).toBeVisible()
+  await expect(followups.getByText(legacyName, { exact: true })).toHaveCount(0)
+  await testInfo.attach('absence-followup-names', {
+    body: await followups.screenshot(),
+    contentType: 'image/png',
+  })
   await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
   const attendance = page.getByRole('region', { name: label('Attendance list', 'قائمة الحضور') })
   const student = attendance.getByRole('button', { name: `${attendanceName}, 2011`, exact: true })
@@ -132,7 +161,7 @@ test('student creation preserves the draft and qualifies only colliding names', 
   await expect(attendance.getByText(unshownFather, { exact: false })).toHaveCount(0)
   await expect(
     attendance.getByRole('button', {
-      name: `${legacyFirst} ${legacyFather} ${legacyLast}`,
+      name: legacyDisplay,
       exact: true,
     }),
   ).toBeVisible()
@@ -141,21 +170,25 @@ test('student creation preserves the draft and qualifies only colliding names', 
   const search = page.getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
   await search.fill(`${attendanceName}, 2011`)
   await expect(attendance.getByText(`${attendanceName}, 2010`, { exact: true })).toHaveCount(0)
-  await search.fill(display)
+  await search.fill(`${name} (${fatherName}, 2011)`)
   await expect(student).toBeVisible()
   await student.click()
   await expect(page.locator('.student-detail-name')).toHaveText(display)
   await expect(page).toHaveURL(new RegExp(`student=${studentId}`))
+  await page.goto(`/?page=app&tab=summary&course=${courseId}`)
+  await expect(page.getByText(display, { exact: true })).toBeVisible()
+  await expect(page.getByText(legacyDisplay, { exact: true })).toBeVisible()
+
   await page.goto('/?page=app&tab=roster&course=all')
   const roster = page.getByRole('region', { name: label('Student list', 'قائمة الطلاب') })
   const row = roster.locator(`tr[data-student-id="${studentId}"]`)
   await expect(
-    ar
+    compact
       ? row.getByText(display, { exact: true })
-      : row.getByText(`${lastName} (${fatherName}, 2011)`, { exact: true }),
+      : row.getByText(`${fatherName} ${lastName}, 2011`, { exact: true }),
   ).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  if (ar)
+  if (compact)
     expect(await roster.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
       true,
     )
@@ -164,8 +197,11 @@ test('student creation preserves the draft and qualifies only colliding names', 
   await expect(
     membership.getByRole('switch', { name: `${label('Enrolled', 'مسجل')}: ${display}` }),
   ).toBeChecked()
+  await expect(
+    membership.getByText(`${fatherName} ${lastName}, 2011`, { exact: true }),
+  ).toBeVisible()
   await page.goto(`/?page=app&view=edit-student&student=${studentId}`)
   await expect(last).toHaveValue(lastName)
   await expect(father).toHaveValue(fatherName)
   await expect(year).toHaveValue('2011')
-})
+}

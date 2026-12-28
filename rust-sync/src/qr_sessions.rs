@@ -925,7 +925,7 @@ async fn station_activity(
                 .query(
                     r#"SELECT a.sequence::text AS id, a.session_date::text AS date, a.kind, a.auto_approved,
                         to_char(a.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
-                        s.name, public.ashbal_student_name_qualifier(
+                        s.name,s.first_name,s.last_name, public.ashbal_student_name_qualifier(
                           s.id,s.name,s.first_name,s.last_name,s.father_name,s.birth_year
                         ) AS qualifier
                        FROM qr_station_activity a LEFT JOIN students s ON s.id=a.student_id
@@ -940,7 +940,7 @@ async fn station_activity(
                 .take(ACTIVITY_PAGE_SIZE)
                 .map(|row| {
                     let name = row.get::<_, Option<String>>("name").map(|name| {
-                        crate::staff_reads::student_display_name(name, row.get("qualifier"))
+                        crate::student_names::qualified_student_name(row, name)
                     });
                     let mut entry = json!({
                         "id":row.get::<_, String>("id"),

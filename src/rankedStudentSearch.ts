@@ -101,21 +101,17 @@ function bounded(value: number | undefined) {
 // Reuse the search while its input list and default order stay the same.
 export function createStudentSearch<T extends SearchStudent>(
   students: T[],
-  { roster = false, displayName }: { roster?: boolean; displayName?: (student: T) => string } = {},
+  { roster = false }: { roster?: boolean } = {},
 ) {
   let search: ReturnType<typeof indexStudents<T>> | undefined
   return (query: string, ranking?: Ranking): T[] => {
     if (!query.trim()) return students
-    search ??= indexStudents(students, roster, displayName)
+    search ??= indexStudents(students, roster)
     return search(query, ranking)
   }
 }
 
-function indexStudents<T extends SearchStudent>(
-  students: T[],
-  roster: boolean,
-  displayName?: (student: T) => string,
-) {
+function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) {
   const labels: string[] = []
   const indexes = new Map<string, number>()
   function indexOf(label: string) {
@@ -129,10 +125,11 @@ function indexStudents<T extends SearchStudent>(
 
   const entries = students.map((student, order) => {
     const name = normalizeSearchText(student.name)
+    // Saved searches may still contain the old parenthesized label.
     const previousLabel = student.nameQualifier
-      ? normalizeSearchText(studentDisplayName(student))
+      ? normalizeSearchText(`${student.name} (${student.nameQualifier})`)
       : name
-    const label = displayName ? normalizeSearchText(displayName(student)) : previousLabel
+    const label = normalizeSearchText(studentDisplayName(student))
     const group = roster && student.groupName ? normalizeSearchText(student.groupName) : ''
     return {
       student,

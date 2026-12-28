@@ -1,3 +1,4 @@
+import { studentDisplayName } from '../shared/studentNames'
 import { Button } from '@base-ui/react/button'
 import { Dialog } from '@base-ui/react/dialog'
 import { ClipboardList, Download, RefreshCw, X } from 'lucide-react'
@@ -119,7 +120,7 @@ function downloadReport({
     }
     ctx.fillStyle = '#193f34'
     ctx.font = `600 24px ${fontFamily}`
-    ctx.fillText(student.name, nameX, y + rowHeight / 2, 460)
+    ctx.fillText(studentDisplayName(student), nameX, y + rowHeight / 2, 460)
     ctx.font = `400 22px ${fontFamily}`
     ctx.fillText(student.group ?? '—', groupX, y + rowHeight / 2, 260)
   }
@@ -244,7 +245,7 @@ function ReportBody({
           <thead className="max-sm:sr-only">
             <tr>
               <th className="w-3/5 py-2 pe-2 text-start font-semibold" scope="col">
-                {c.name}
+                {studentDisplayName(c)}
               </th>
               <th className="py-2 text-start font-semibold" scope="col">
                 {c.group}

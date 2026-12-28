@@ -4,7 +4,7 @@ import { Toggle } from '@base-ui/react/toggle'
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhoneList, StudentContactPhones } from './StudentContactPhones'
 import { studentContactPhoneValues } from './studentContactPhoneValues'
-import { attendanceStudentName, studentDisplayName } from './studentSearch'
+import { studentDisplayName } from './studentSearch'
 import {
   BookOpen,
   Cake,
@@ -359,7 +359,7 @@ export function StudentDetails({
                 className="primary inline-flex min-h-11 items-center gap-2"
                 onClick={() =>
                   navigateNotebook('attendance', courseId, {
-                    q: administrator ? '' : attendanceStudentName(student),
+                    q: administrator ? '' : studentDisplayName(student),
                     group: '',
                     student: '',
                   })

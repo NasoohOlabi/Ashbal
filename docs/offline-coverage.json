@@ -618,7 +618,8 @@
       "roster-crud.spec.ts :: teachers can view student photos without editing them",
       "roster-crud.spec.ts :: groups belong to their course (en)",
       "roster-crud.spec.ts :: groups belong to their course (ar)",
-      "student-names.spec.ts :: student creation preserves the draft and qualifies only colliding names"
+      "student-names.spec.ts :: student names follow Syrian order across the notebook (en) @landscape",
+      "student-names.spec.ts :: student names follow Syrian order across the notebook (ar) @landscape"
     ]
   },
   {
