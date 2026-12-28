@@ -29,6 +29,7 @@ export const savedViewsSchema = z.object({
   catalog: catalogSchema,
   slices: z.array(sliceSchema),
   largeNotebook: z.boolean().optional(),
+  baseRevision: z.uuid().optional(),
 })
 export type SavedViews = z.infer<typeof savedViewsSchema>
 
