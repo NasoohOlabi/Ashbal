@@ -1975,6 +1975,13 @@ parity(
           date,
         })
         const ownPoint = uuid()
+        const ownPage = uuid()
+        const peerPage = await insertPeerEvent({
+          kind: 'memorization',
+          studentId: peer,
+          page: 500,
+          memorizedOn: '2026-11-15',
+        })
         await pool.query(
           "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Instructor',now(),$4)",
           [
@@ -1984,20 +1991,31 @@ parity(
             { kind: 'manual_points', studentId, points: 7, reason: 'Practice', date },
           ],
         )
+        await pool.query(
+          "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Instructor',now(),$4)",
+          [
+            ownPage,
+            teacherId,
+            studentId,
+            { kind: 'memorization', studentId, page: 42, memorizedOn: '2026-11-14' },
+          ],
+        )
         const myPoints = rust.origin + '/api/points/records?kind=manual'
         try {
           const response = await fetch(myPoints + '&scope=self', { headers: student })
           expect(response.status).toBe(200)
           expect(await response.json()).toMatchObject({
             records: [{ studentId, points: 7, reason: 'Practice' }],
-            summary: { manual: 7 },
+            summary: { manual: 7, suggestedPage: 43 },
           })
           expect((await fetch(myPoints + '&scope=active', { headers: student })).status).toBe(403)
           expect(
             (await fetch(myPoints + '&scope=self&student=' + peer, { headers: student })).status,
           ).toBe(400)
         } finally {
-          await pool.query('DELETE FROM events WHERE id=$1', [ownPoint])
+          await pool.query('DELETE FROM events WHERE id=ANY($1::uuid[])', [
+            [ownPoint, ownPage, peerPage],
+          ])
         }
         const firstPortal = await fetch(portalUrl, { headers: student })
         const firstTag = z.string().parse(firstPortal.headers.get('etag'))

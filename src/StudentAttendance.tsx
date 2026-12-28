@@ -14,6 +14,7 @@ import { useRoleReplica } from './useRoleReplica'
 import { homeworkPath, mineSchema, useHomework } from './homework/api'
 import { StudentHomework } from './homework/StudentHomework'
 import type { Drafts } from './homework/drafts'
+import { StudentOverview } from './StudentOverview'
 export function StudentAttendance({
   userId,
   accountId,
@@ -186,6 +187,14 @@ export function StudentAttendance({
                   </dd>
                 </div>
               </dl>
+            )}
+            {data && (
+              <StudentOverview
+                userId={userId}
+                course={courseId}
+                offline={!!cached}
+                disabled={course?.pointsEnabled === false}
+              />
             )}
             {cached?.offline && <p role="status">{ar ? 'غير متصل' : 'Offline'}</p>}
             {loading && !data && !cached?.offline && (

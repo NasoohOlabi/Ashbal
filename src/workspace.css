@@ -2098,6 +2098,18 @@ button.student-calendar-day {
 .student-identity dd {
   font-weight: 600;
 }
+.student-overview {
+  margin-block-end: 1rem;
+}
+.student-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+}
+.student-overview-grid p {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
 .student-counts,
 .student-total {
   display: grid;

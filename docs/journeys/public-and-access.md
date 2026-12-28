@@ -1,5 +1,7 @@
 # Public, access, and student journey details (J01–J10)
 
+My attendance also shows a suggested next page and the selected course's points total. The suggestion follows the latest complete page by memorization date, skips already completed pages across courses and is not a teacher assignment. If no page is available, no suggestion is shown. These values require a connection; points-disabled courses hide their total.
+
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
 For J01 and J04, [open sign-in from the homepage](../../e2e/home.spec.ts) in English and Arabic. If the guest session refresh replaces the form, wait for both the phone and password fields to be visible before measuring them. Check that visible form fields use at least 16px text and that touch targets are at least 44px in both dimensions.
