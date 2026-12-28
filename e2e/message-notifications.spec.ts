@@ -6,8 +6,8 @@ test.use({ trace: 'off' })
 for (const language of ['en', 'ar'] as const) {
   test(
     `manage private message notifications in ${language}`,
-    { tag: '@landscape' },
-    async ({ page }) => {
+    { tag: ['@landscape', '@offline'] },
+    async ({ page, context }) => {
       const ar = language === 'ar'
       await mockSiteMessages(page, language)
       const endpoint = 'https://fcm.googleapis.com/fcm/send/browser-fixture'
@@ -63,9 +63,17 @@ for (const language of ['en', 'ar'] as const) {
       await expect(disable).toBeVisible()
       await dialog.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click()
       await bell.click()
+      await expect(disable).toBeVisible()
+      await context.setOffline(true)
+      await expect(dialog).toHaveCount(0)
+      await expect(bell).toHaveCount(0)
+      expect(actions).toEqual(['enable', 'status'])
+
+      await context.setOffline(false)
+      await bell.click()
       await disable.click()
       await expect(enable).toBeVisible()
-      expect(actions).toEqual(['enable', 'status', 'disable'])
+      expect(actions).toEqual(['enable', 'status', 'status', 'disable'])
     },
   )
 }
