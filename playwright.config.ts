@@ -43,6 +43,7 @@ export default defineConfig({
       name: 'mobile-landscape',
       testMatch: [
         '**/mobile-landscape.spec.ts',
+        '**/message-notifications.spec.ts',
         '**/absence-hints.spec.ts',
         '**/assistant-model.spec.ts',
         '**/assistant.spec.ts',

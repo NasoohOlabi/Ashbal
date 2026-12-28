@@ -37,6 +37,7 @@ import {
   type DirectRoom,
 } from './directMessagesApi'
 import { InboxAssistant } from './InboxAssistant'
+import { MessageNotifications } from './MessageNotifications'
 import type { InboxPreview } from './inboxPreview'
 import { messageLabels, type MessageLabels } from './messageLabels'
 import './messages.css'
@@ -132,17 +133,21 @@ export default function MessagesPage({
             actions={
               inbox &&
               connected &&
-              canStart &&
               !whatsapp && (
-                <Button
-                  type="button"
-                  className="icon-button"
-                  aria-label={labels.newMessage}
-                  title={labels.newMessage}
-                  onClick={() => openChildView({ ...messagesInbox, messageView: 'new' })}
-                >
-                  <Plus size={22} aria-hidden="true" />
-                </Button>
+                <>
+                  <MessageNotifications userId={userId} language={language} />
+                  {canStart && (
+                    <Button
+                      type="button"
+                      className="icon-button"
+                      aria-label={labels.newMessage}
+                      title={labels.newMessage}
+                      onClick={() => openChildView({ ...messagesInbox, messageView: 'new' })}
+                    >
+                      <Plus size={22} aria-hidden="true" />
+                    </Button>
+                  )}
+                </>
               )
             }
             toolbar={
