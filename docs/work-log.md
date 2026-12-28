@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Simplify direct messages
+
+For J41, Enter sends a valid draft and Shift+Enter adds a line break. Enter during text composition leaves the draft in the composer. The chat header identifies the contact and bubbles show only message text. Selecting a bubble reveals its Damascus timestamp underneath. A failed send keeps the existing retry and message ID.
+
+`bun run verify` passed with 435 tests and 20 skipped. Six focused Playwright cases passed in English and Arabic across desktop, 320px phone portrait and 800 × 360 Android landscape. They cover keyboard and touch timestamp disclosure, draft validation, line breaks, composition events, retry and offline cleanup using synthetic accounts. Native phone keyboards were emulated.
+
 ## 2026-12-28 Asia/Damascus - Display student names in Syrian order
 
 J11, J12, J14, J15, J17 and J24 now display the father's name between the given and family names whenever it is used for disambiguation. This includes the Dashboard list of students to follow up, attendance reports and QR labels. Older names with a parenthesized father name display in the same order, and saved searches still recognize the old label. The change formats names at display time and keeps the original values for roster edits and matching.

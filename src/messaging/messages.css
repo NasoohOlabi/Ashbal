@@ -37,7 +37,7 @@
 }
 
 .messages-list span,
-.direct-chat-message-meta time {
+.direct-chat-message time {
   color: var(--assistant-muted);
   font-size: 0.8rem;
 }
@@ -132,7 +132,7 @@
   flex: 1;
   flex-direction: column;
   align-items: start;
-  gap: 14px;
+  gap: 8px;
   min-height: 0;
   padding-block: 8px;
   overflow: auto;
@@ -154,22 +154,38 @@
   color: var(--assistant-muted);
 }
 
-.direct-chat-message-meta {
+.direct-chat-message {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 0.5rem;
-  font-size: 0.85rem;
+  flex-direction: column;
+  align-items: start;
+  gap: 4px;
+  max-inline-size: 94%;
 }
 
-.chat-bubble[data-outgoing='true'] time {
-  color: inherit;
+.direct-chat-message:has(> [data-outgoing='true']) {
+  align-self: end;
+  align-items: end;
 }
 
-.direct-chat-log .chat-bubble p {
-  margin: 0.2rem 0 0;
-  white-space: pre-wrap;
+.direct-chat-message .chat-bubble {
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  padding: 10px 14px;
+}
+
+.direct-chat-message .chat-bubble:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
+}
+
+.direct-chat-message .chat-bubble span {
+  display: block;
   text-align: start;
+  white-space: pre-wrap;
+}
+
+.direct-chat-message time {
+  padding-inline: 8px;
 }
 
 .direct-chat-compose > p {
