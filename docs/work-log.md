@@ -4,6 +4,14 @@
 
 The Al-Bouti website assistant found Winter 2026 but rejected the prayer program candidate before calling the preview dispatcher. The agent now honors the preview schema's explicit permission for candidate fields. Homework turns can also save quality feedback using the existing database allowlist, which omits individual homework tool names.
 
+The preview regression failed before the fix and passed afterward. All 60 agent tests and 141 web tests passed against the local test setup, including disposable PostgreSQL for the web suite. `bun run verify` passed before integrating the latest main branch.
+
+## 2026-12-28 Asia/Damascus - Fix My Points in dark mode
+
+The four breakdown tiles in J10 now use the selected palette's raised dark surface. The light theme retains its existing background.
+
+Playwright reproduced the light tiles in dark mode before the fix. The regression check covers pages, assessments, manual points and homework in English and Arabic on desktop, phone portrait and emulated Android landscape. It also checks the switch back to Light.
+
 ## 2026-12-28 Asia/Damascus - Add course homework
 
 J45–J47 add Student homework, staff activity and review, course standings, and administrator programs. Homework is opt-in. Reports and notes use separate private storage, and confirmed credit appears in the existing points tally. The latest family design uses four prayer choices, a kindness slider with a star character, per-question guidance, and a static daily grade.
