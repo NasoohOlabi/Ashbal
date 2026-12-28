@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Start homework from Points
+
+For J47, administrators could see an empty Homework tab in Points without a way to create an assignment. Online administrators with write access can now open Programs from that tab. Starting from a template or the assistant puts the selected course name in an editable draft when available. Publishing still requires confirmation.
+
+The missing button reproduced in both languages on a 320px phone. All 26 focused browser cases passed across desktop, portrait and 800 × 360 landscape, including Arabic dark mode, teacher visibility and return navigation. The offline coverage audit passed. These checks used synthetic accounts and stopped before sending a prompt or publishing an assignment.
+
 ## 2026-12-28 Asia/Damascus - Add course homework
 
 J45–J47 add Student homework, staff activity and review, course standings, and administrator programs. Homework is opt-in. Reports and notes use separate private storage, and confirmed credit appears in the existing points tally. The latest family design uses four prayer choices, a kindness slider with a star character, per-question guidance, and a static daily grade.

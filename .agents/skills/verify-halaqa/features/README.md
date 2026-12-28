@@ -90,4 +90,6 @@ Run `e2e/peer-stations.spec.ts` on desktop, phone and 800 × 360 Android landsca
 
 ## Homework verification
 
+From an empty **Points → Homework** tab, check that a writable online administrator can select **Create homework**. Both **Create with assistant** and **Use template** should open unsent drafts with the selected course name. Check Back returns to the same tab and teachers have no creation button.
+
 Use [J45–J47](../../../../docs/journeys/homework.md) to check Student reporting, staff review and administrator authoring. Run `e2e/homework.spec.ts` at desktop, 320px portrait and 800 × 360 Android landscape in both languages. Confirm that interrupted saves use the same request ID, note edits stay private and preserve the grade, guidance keeps its version, and the kindness star stays still under reduced motion. Use the disposable PostgreSQL homework tests for effective credit and exact report revisions.
