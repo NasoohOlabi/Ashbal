@@ -187,7 +187,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
             },
           ],
           nextBefore: null,
-          summary: { pages: 1, assessments: 1, manual: 7, homework: 5 },
+          summary: { pages: 1, assessments: 1, manual: 7, homework: 5, suggestedPage: 43 },
         },
       })
     }
@@ -218,6 +218,14 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   })
   await page.goto(`${origin}/?page=app&view=history`)
   await expect(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Memorization and points' })).toContainText('43')
+  await expect(page.getByRole('region', { name: 'Memorization and points' })).toContainText('322')
+  await page.getByRole('button', { name: 'Points details' }).click()
+  await expect(page.getByRole('heading', { name: 'My points' })).toBeVisible()
+  await page
+    .locator('nav[data-student=true]')
+    .getByRole('button', { name: 'My attendance' })
+    .click()
   await expect(page.getByRole('heading', { name: 'History & corrections' })).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toBeVisible()
   await expect(page.locator('dl')).toContainText('Group name')
@@ -315,6 +323,8 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await expect(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
   await clickAccountAction(page, 'العربية')
   await expect(page.getByRole('heading', { name: 'حضوري' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'الحفظ والنقاط' })).toContainText('43')
+  await expect(page.getByRole('region', { name: 'الحفظ والنقاط' })).toContainText('322')
   await checkPoints(true)
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 })

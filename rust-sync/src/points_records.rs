@@ -222,6 +222,29 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         if homework {
             result["summary"]["homework"] = json!(row.get::<_, i64>(3));
         }
+        // The suggestion follows the complete personal memorization history, including
+        // pages credited to courses that do not award points.
+        let next: Option<i32> = tx
+            .query_one(
+                "WITH effective AS (
+                SELECT DISTINCT ON ((payload->>'page')::int)
+                  (payload->>'page')::int AS page, payload
+                FROM events WHERE student_id=$1::text::uuid
+                  AND payload->>'kind' IN ('memorization','memorization_correction')
+                ORDER BY (payload->>'page')::int, sequence DESC
+              ), complete AS (
+                SELECT page, payload->>'memorizedOn' AS day FROM effective
+                WHERE payload->>'removed' IS DISTINCT FROM 'true'
+                  AND payload->>'partial' IS DISTINCT FROM 'true'
+              ), latest AS (SELECT page FROM complete ORDER BY day DESC, page DESC LIMIT 1)
+              SELECT (SELECT n FROM latest, generate_series(latest.page+1,604) n
+                      WHERE NOT EXISTS (SELECT 1 FROM complete WHERE page=n)
+                      ORDER BY n LIMIT 1)",
+                &[&grant.id()],
+            )
+            .await?
+            .get(0);
+        result["summary"]["suggestedPage"] = json!(next);
     }
     Ok(result)
 }

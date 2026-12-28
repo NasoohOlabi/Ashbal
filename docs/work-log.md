@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Show student memorization suggestion and points
+
+My attendance now shows a suggested next page from the student's latest complete memorization and the selected course's personal points total. The suggestion spans courses, skips completed pages and is identified as a suggestion rather than a teacher assignment. Points-disabled courses hide their total; offline and failed reads have explicit states.
+
+`bun run verify` passed (435 tests, 20 skipped). The student journey passed in English and Arabic on desktop, phone and Android landscape after correcting a numeral expectation. The Rust web suite passed 141 tests against migrated disposable PostgreSQL in Docker. The additional Rust HTTP parity assertion requires the production web-image harness and remains for CI. Live deployment and behavior checks follow merge.
+
 ## 2026-12-28 Asia/Damascus - Keep homework assistant clear of navigation
 
 The Homework → Programs assistant now uses the same workspace layout as the Messages assistant. The homework browser test checks dialog placement and composer access after both launch actions. The desktop assertions reproduced the overlap in English and Arabic before the fix. After the fix, 48 focused checks passed with synthetic accounts, including desktop, phone portrait and 800 × 360 Android landscape.

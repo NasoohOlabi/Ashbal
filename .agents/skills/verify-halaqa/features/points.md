@@ -1,5 +1,7 @@
 # Points
 
+On My attendance, verify the suggested next page and course points total in English and Arabic on desktop, 320px portrait and 800 × 360 landscape. The suggestion is clearly distinguished from a teacher assignment. Check the empty, disconnected and points-disabled states and open Points details. `e2e/roles.spec.ts` uses a synthetic student; the Rust HTTP test checks the student boundary.
+
 Open **My points** as a student with pages, assessments, manual points and homework credit. Switch to Dark from the profile menu. Verify that every breakdown tile has a dark surface and readable labels and values. Check English and Arabic on desktop, phone portrait and Android landscape. Switch back to Light and verify that the light surfaces return. The student journey in `e2e/roles.spec.ts` checks both themes.
 
 Before entering manual points or an Awqaf assessment, check the localized search hints and examples on desktop, phone portrait and Android landscape. Verify the search icon clears the text in both directions and the optional mark stays empty until typed. `e2e/offlinePointsJourney.ts` covers the empty forms.
