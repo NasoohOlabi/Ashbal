@@ -114,14 +114,18 @@ export function StudentAttendance({
               }
             />
             {data && (
-              <dl className="grid grid-cols-2 gap-2 break-words">
+              <dl className="student-identity grid grid-cols-2 gap-2 break-words">
                 <div>
                   <dt>{ar ? 'الطالب' : 'Student'}</dt>
-                  <dd dir="auto">{data.student.name}</dd>
+                  <dd>
+                    <bdi>{data.student.name}</bdi>
+                  </dd>
                 </div>
                 <div>
                   <dt>{ar ? 'اسم المجموعة' : 'Group name'}</dt>
-                  <dd dir="auto">{data.student.groupName || '—'}</dd>
+                  <dd>
+                    <bdi>{data.student.groupName || '—'}</bdi>
+                  </dd>
                 </div>
               </dl>
             )}
@@ -142,9 +146,21 @@ export function StudentAttendance({
               </p>
             )}
             {data && (
-              <section className="panel">
-                {!attendance.some((item) => item.date === today) && (
-                  <p>
+              <section className="panel student-history">
+                {attendance.length > 0 && (
+                  <div className="student-counts">
+                    {(['present', 'absent', 'excused'] as const).map((status) => (
+                      <div key={status} data-status={status}>
+                        <strong>
+                          {attendance.filter((item) => item.status === status).length}
+                        </strong>
+                        {t(status)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {attendance.length > 0 && !attendance.some((item) => item.date === today) && (
+                  <p className="student-today">
                     {ar
                       ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
                       : 'No attendance recorded today.'}
@@ -165,7 +181,9 @@ export function StudentAttendance({
                           <td className="tabular-nums" data-label={t('Date')}>
                             <bdi>{item.date}</bdi>
                           </td>
-                          <td data-label={ar ? 'الحالة' : 'Status'}>{t(item.status)}</td>
+                          <td data-label={ar ? 'الحالة' : 'Status'}>
+                            <span data-status={item.status}>{t(item.status)}</span>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
