@@ -19,6 +19,7 @@ use crate::{ledger, session_identity};
 
 mod managed;
 mod outreach;
+mod push;
 #[cfg(test)]
 mod tests;
 
@@ -36,14 +37,21 @@ struct AppState {
     pool: Pool,
     origin: String,
     secret: Arc<str>,
+    push: Option<Arc<push::Delivery>>,
 }
 
 pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
+    let push = push::start(&pool, &origin);
     let app = AppState {
         pool,
         origin,
         secret,
+        push,
     };
+    routes(app)
+}
+
+fn routes(app: AppState) -> Router {
     Router::new()
         .merge(managed::routes(app.clone()))
         .route("/api/messages/whatsapp", post(outreach::handle))
@@ -52,6 +60,10 @@ pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
         .route("/api/messages/direct/room", get(room))
         .route("/api/messages/direct/history", get(history))
         .route("/api/messages/direct/send", post(send))
+        .route(
+            "/api/messages/direct/push",
+            get(push::config).post(push::subscription),
+        )
         .layer(middleware::from_fn(private_response))
         .with_state(app)
 }
@@ -492,8 +504,7 @@ async fn lock_peer_access(tx: &Transaction<'_>, subject: &str, peer: &str) -> Re
     Ok(())
 }
 
-async fn send(State(app): State<AppState>, request: Request) -> Result<Json<Value>, Problem> {
-    let auth = Auth::from_headers(&app, request.headers(), true)?;
+async fn json_body<T: serde::de::DeserializeOwned>(request: Request) -> Result<T, Problem> {
     let media = single_header(request.headers(), header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
@@ -511,7 +522,12 @@ async fn send(State(app): State<AppState>, request: Request) -> Result<Json<Valu
     .await
     .map_err(|_| Problem::RequestTimeout)?
     .map_err(|_| Problem::TooLarge)?;
-    let input: SendMessage = serde_json::from_slice(&bytes).map_err(|_| Problem::Invalid)?;
+    serde_json::from_slice(&bytes).map_err(|_| Problem::Invalid)
+}
+
+async fn send(State(app): State<AppState>, request: Request) -> Result<Json<Value>, Problem> {
+    let auth = Auth::from_headers(&app, request.headers(), true)?;
+    let input: SendMessage = json_body(request).await?;
     let peer = uuid(input.peer_id)?;
     let id = uuid(input.id)?;
     let body = ledger::js_trim(&input.body);

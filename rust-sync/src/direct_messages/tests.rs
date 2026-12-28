@@ -79,6 +79,126 @@ fn history_requires_a_valid_exclusive_cursor() {
 
 #[tokio::test]
 #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
+async fn committed_messages_queue_private_push_for_the_recipient_session() {
+    let url = crate::test_support::database_url();
+    let api = crate::api::create(&url, ORIGIN, SECRET.into(), None).unwrap();
+    let delivery = Arc::new(
+        push::Delivery::new(webpush::VapidKey::generate(), "https://ashbal.example.test").unwrap(),
+    );
+    let pool = api.pool();
+    let router = routes(AppState {
+        pool: pool.clone(),
+        origin: ORIGIN.to_owned(),
+        secret: SECRET.into(),
+        push: Some(Arc::clone(&delivery)),
+    });
+    let db = pool.get().await.unwrap();
+    let ids: Vec<String> = db
+        .query_one(
+            "SELECT ARRAY(SELECT gen_random_uuid()::text FROM generate_series(1, 4))",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let [teacher, student, first, second] = ids.as_slice() else {
+        unreachable!()
+    };
+    identity(&db, teacher, "Synthetic push teacher").await;
+    staff_profile(&db, teacher, "Synthetic push teacher").await;
+    identity(&db, student, "Synthetic push student").await;
+    db.execute(
+        "INSERT INTO public.students (id, name, teacher_id)
+         VALUES ($1::text::uuid, 'Synthetic push student', $2::text::uuid)",
+        &[student, teacher],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "INSERT INTO public.app_accounts (auth_user_id, role, teacher_id, student_id) VALUES
+         ($1, 'teacher', $1::text::uuid, NULL), ($2, 'student', NULL, $2::text::uuid)",
+        &[teacher, student],
+    )
+    .await
+    .unwrap();
+
+    let browser = webpush::UserAgent::generate();
+    let subscription =
+        browser.subscription(format!("https://fcm.googleapis.com/fcm/send/{student}"));
+    let manage = |actor: &str, body| request("push", actor, actor, Some(body));
+    let enable = json!({ "action": "enable", "subscription": subscription, "language": "ar" });
+    let status = json!({ "action": "status", "endpoint": subscription.endpoint });
+    let ok = StatusCode::OK;
+    assert_eq!(
+        call(&router, manage(student, enable.clone()), ok).await,
+        json!({ "enabled": true })
+    );
+    assert_eq!(
+        call(&router, manage(teacher, status.clone()), ok).await,
+        json!({ "enabled": false })
+    );
+    let disable = json!({ "action": "disable", "endpoint": subscription.endpoint });
+    call(&router, manage(teacher, disable.clone()), ok).await;
+    assert_eq!(
+        call(&router, manage(student, status), ok).await,
+        json!({ "enabled": true })
+    );
+    let send = |id: &str| {
+        request(
+            "send",
+            teacher,
+            teacher,
+            Some(json!({ "peerId": student, "id": id, "body": "Synthetic private text" })),
+        )
+    };
+    call(&router, send(first), ok).await;
+    let claimed = push::claim(pool).await.unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].get::<_, &str>("pending_message_id"), first);
+    assert!(claimed[0].get::<_, bool>("eligible"));
+    assert_eq!(claimed[0].get::<_, &str>("endpoint"), subscription.endpoint);
+    let outbound = delivery
+        .request(&subscription, claimed[0].get("language"))
+        .unwrap();
+    assert_eq!(outbound.headers()["content-encoding"], "aes128gcm");
+    let decrypted = browser
+        .decrypt(outbound.body().unwrap().as_bytes().unwrap())
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&decrypted).unwrap(),
+        json!({ "language": "ar" })
+    );
+    call(&router, send(first), ok).await;
+    assert!(push::claim(pool).await.unwrap().is_empty());
+
+    call(&router, send(second), ok).await;
+    db.execute(
+        "UPDATE public.students SET teacher_id = NULL WHERE id = $1::text::uuid",
+        &[student],
+    )
+    .await
+    .unwrap();
+    let claimed = push::claim(pool).await.unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert!(!claimed[0].get::<_, bool>("eligible"));
+    call(&router, manage(student, disable), ok).await;
+    call(&router, manage(student, enable), ok).await;
+    db.execute("DELETE FROM neon_auth.session WHERE token = $1", &[student])
+        .await
+        .unwrap();
+    let count: i64 = db
+        .query_one(
+            "SELECT count(*) FROM public.direct_message_push_subscriptions WHERE endpoint = $1",
+            &[&subscription.endpoint],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn direct_routes_enforce_current_private_access_and_exact_retries() {
     let url = crate::test_support::database_url();
     let api = crate::api::create(&url, ORIGIN, SECRET.into(), None).unwrap();
