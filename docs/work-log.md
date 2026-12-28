@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Remove assistant chat notices
+
+Removed the ratings notice below the assistant header and the saved-chats notice below the composer. The chat history still shows its saved-chats notice.
+
+All 16 focused browser checks passed using synthetic sessions in English and Arabic across desktop, 320px phone portrait, and 800 × 360 Android landscape.
+
 ## 2026-12-28 Asia/Damascus - Start homework from Points
 
 For J47, administrators could see an empty Homework tab in Points without a way to create an assignment. Online administrators with write access can now open Programs from that tab. Starting from a template or the assistant puts the selected course name in an editable draft when available. Publishing still requires confirmation.
