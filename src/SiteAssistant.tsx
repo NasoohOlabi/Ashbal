@@ -146,7 +146,7 @@ type AnswerMessage = { kind: 'answer'; text: string; html?: string; receivedAt: 
 >
 
 type Message =
-  | { kind: 'question' | 'approval' | 'proposal' | 'past-report'; text: string }
+  | { kind: 'question' | 'approval' | 'proposal' | 'past-report'; text: string; html?: string }
   | AnswerMessage
   | { kind: 'report'; workbook: Blob }
 
@@ -157,7 +157,7 @@ function fromHistory(message: AssistantChatMessage): Message {
   const { kind, text, html, at, feedbackId, rating } = message
   if (kind === 'answer') return { kind, text, html, receivedAt: new Date(at), feedbackId, rating }
   if (kind === 'report') return { kind: 'past-report', text }
-  return { kind, text }
+  return { kind, text, html }
 }
 
 function historyProblem(error: unknown, fallback: AssistantHistoryError): AssistantHistoryError {
@@ -539,7 +539,7 @@ export function AssistantDialog({
                 feedbackId: result.feedbackId,
                 rating: result.rating,
               }
-            : { kind: 'approval', text: result.text }
+            : { kind: 'approval', text: result.text, html: result.html }
       if (result.chat) {
         setChat(result.chat)
         saveSummary(result.chat)
@@ -650,7 +650,8 @@ export function AssistantDialog({
             setMessages((previous) =>
               previous.map((message): Message => {
                 if (message.kind === 'report') return { kind: 'past-report', text: '' }
-                if (message.kind === 'approval') return { kind: 'proposal', text: message.text }
+                if (message.kind === 'approval')
+                  return { kind: 'proposal', text: message.text, html: message.html }
                 return message
               }),
             )
@@ -896,9 +897,7 @@ export function AssistantDialog({
                     {message.kind === 'approval' && (
                       <>
                         <strong>{labels.preview}</strong>
-                        <p className="site-assistant-plain" dir="auto">
-                          {message.text}
-                        </p>
+                        <AssistantAnswer text={message.text} html={message.html} />
                       </>
                     )}
                     {(message.kind === 'proposal' || message.kind === 'past-report') && (
@@ -907,9 +906,7 @@ export function AssistantDialog({
                           {message.kind === 'proposal' ? labels.savedProposal : labels.savedReport}
                         </strong>
                         {message.text && (
-                          <p className="site-assistant-plain" dir="auto">
-                            {message.text}
-                          </p>
+                          <AssistantAnswer text={message.text} html={message.html} />
                         )}
                       </>
                     )}

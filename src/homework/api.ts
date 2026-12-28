@@ -85,6 +85,7 @@ export const mineSchema = z.object({
       courseId: z.uuid(),
       courseName: z.string(),
       pointsEnabled: z.boolean(),
+      standings: z.boolean().default(false),
       label: labelSchema,
       due: z.boolean(),
       calendar: calendarSchema.optional(),
@@ -308,7 +309,9 @@ export function formatDay(date: string, language: string) {
 export function formatGrade(grade: number | null | undefined, language: string) {
   return grade == null
     ? '—'
-    : new Intl.NumberFormat(language, { maximumFractionDigits: 1, style: 'percent' }).format(
-        grade / 100,
-      )
+    : new Intl.NumberFormat(language, {
+        maximumFractionDigits: 1,
+        style: 'percent',
+        numberingSystem: language === 'ar' ? 'arab' : 'latn',
+      }).format(grade / 100)
 }

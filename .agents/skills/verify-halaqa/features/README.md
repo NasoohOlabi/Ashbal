@@ -88,6 +88,6 @@ Theme: `e2e/theme.spec.ts` checks the light default, an explicit Device choice s
 
 Run `e2e/peer-stations.spec.ts` on desktop, phone and 800 × 360 Android landscape. Check English and Arabic synthetic screenshots for local counts, readable pending marks and reachable scanner controls. With cloud replies held, verify immediate uploads and a signed preview that clears on confirmation. With HTTP blocked after automatic connection, three stations scanning the same synthetic card give one unique and two repeats. Force ICE failure and a dropped report, then reconnect and check exactly one upload. There is no manual network dialog. Physical hotspot routing and device permission behavior require a live session.
 
-# Homework verification
+## Homework verification
 
-Use [J45–J47](../../../../docs/journeys/homework.md) to check Student reporting, staff review and administrator authoring. Run `e2e/homework.spec.ts` at desktop, 320px portrait and 800 × 360 Android landscape in both languages. Confirm offline entry explains connectivity, note edits stay private and leave the grade unchanged, and the lion stays still under reduced motion. Use the disposable PostgreSQL homework tests for effective credit and exact report revisions.
+Use [J45–J47](../../../../docs/journeys/homework.md) to check Student reporting, staff review and administrator authoring. Run `e2e/homework.spec.ts` at desktop, 320px portrait and 800 × 360 Android landscape in both languages. Confirm that interrupted saves use the same request ID, note edits stay private and preserve the grade, guidance keeps its version, and the kindness star stays still under reduced motion. Use the disposable PostgreSQL homework tests for effective credit and exact report revisions.

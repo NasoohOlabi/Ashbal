@@ -721,6 +721,14 @@
   .homework-question {
     grid-template-columns: 1fr;
   }
+  .homework-question:has(.homework-prayer) {
+    grid-template-columns: minmax(5.5rem, 0.35fr) minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+  .homework-question:has(.homework-prayer) .homework-question-heading,
+  .homework-prayer .homework-choice {
+    font-size: 0.82rem;
+  }
   .homework-choice-check {
     display: none;
   }
@@ -735,6 +743,9 @@
   }
 }
 @media (max-height: 420px) {
+  .homework-podium li {
+    grid-template-rows: auto 4rem auto auto;
+  }
   .homework-bulk {
     position: static;
   }

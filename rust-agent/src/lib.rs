@@ -455,6 +455,10 @@ impl<'a, B: Backend> Turn<'a, B> {
 }
 
 impl Draft {
+    pub fn is_homework_proposal(&self) -> bool {
+        self.name == Name::ConfirmHomeworkProgram
+    }
+
     fn validate(&self, catalog: &[Allowed]) -> Result<()> {
         catalog
             .iter()

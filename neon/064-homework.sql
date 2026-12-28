@@ -74,14 +74,13 @@ CREATE INDEX IF NOT EXISTS homework_membership_dates
   ON homework_membership(enrollment_id, joined_at);
 ALTER TABLE homework_membership ADD COLUMN IF NOT EXISTS enrolled_at timestamptz NOT NULL DEFAULT statement_timestamp();
 
-INSERT INTO homework_membership(enrollment_id, group_id)
-SELECT id, group_id FROM course_enrollments WHERE active
-ON CONFLICT (enrollment_id) WHERE left_at IS NULL DO NOTHING;
-
 CREATE OR REPLACE FUNCTION homework_track_membership() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE prior_enrolled_at timestamptz;
 BEGIN
+  IF NOT EXISTS (SELECT FROM homework_assignments WHERE course_id = NEW.course_id) THEN
+    RETURN NEW;
+  END IF;
   IF TG_OP = 'UPDATE' THEN
     IF NEW.active = OLD.active AND NEW.group_id IS NOT DISTINCT FROM OLD.group_id THEN
       RETURN NEW;
@@ -182,7 +181,11 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
   SELECT day >= a.starts_on AND (a.ends_on IS NULL OR day <= a.ends_on)
     AND CASE a.cadence
           WHEN 'daily' THEN true
-          WHEN 'once' THEN day = a.starts_on
+          WHEN 'once' THEN day = a.starts_on AND NOT EXISTS (
+            SELECT FROM homework_occurrences pinned
+            WHERE pinned.assignment_id=a.id AND pinned.enrollment_id=enrollment
+              AND pinned.opportunity='once' AND pinned.report_on<>day
+          )
           ELSE extract(isodow FROM day)::smallint = ANY(a.weekdays)
         END
     AND (a.audience <> 'selected' OR enrollment = ANY(a.enrollment_ids))

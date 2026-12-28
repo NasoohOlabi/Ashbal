@@ -48,7 +48,8 @@ pub(super) async fn mine(
     }
     let rows = tx.query(&format!("
       SELECT a.id::text, c.id::text, c.name, c.points_enabled, v.rubric->'label',
-        (e.active AND c.open AND NOT a.paused AND NOT a.retired AND homework_scheduled(a,e.id,homework_today())) AS due
+        (e.active AND c.open AND NOT a.paused AND NOT a.retired AND homework_scheduled(a,e.id,homework_today())) AS due,
+        (e.active AND e.group_id IS NOT NULL AND c.points_enabled) AS standings
       {STUDENT_SCOPE}
       JOIN LATERAL (
         SELECT v.rubric FROM homework_assignment_versions av JOIN homework_versions v USING(program_id,version)
@@ -73,7 +74,8 @@ pub(super) async fn mine(
         let id: String = row.get(0);
         let points: bool = row.get(3);
         let mut entry = json!({"id":id,"courseId":row.get::<_,String>(1),"courseName":row.get::<_,String>(2),
-            "pointsEnabled":points,"label":row.get::<_,Value>(4),"due":row.get::<_,bool>(5)});
+            "pointsEnabled":points,"label":row.get::<_,Value>(4),"due":row.get::<_,bool>(5),
+            "standings":row.get::<_,bool>(6)});
         if input.through.is_some() && assignment.is_none_or(|selected| selected == id) {
             entry["calendar"] =
                 calendar(tx, grant.id(), &id, &from, &through, &today, points).await?;

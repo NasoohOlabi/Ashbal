@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
@@ -91,7 +93,7 @@ pub(super) async fn read(
     }
     let rows = tx.query("
       WITH members AS (
-        SELECT e.id, e.student_id, s.name
+        SELECT e.id, e.student_id, s.name,s.first_name,s.last_name
         FROM course_enrollments e JOIN students s ON s.id=e.student_id
         WHERE e.course_id=$1::text::uuid AND e.group_id=$2::text::uuid AND e.active AND s.active AND s.deleted_at IS NULL
       ), bounds AS (
@@ -121,19 +123,14 @@ pub(super) async fn read(
       )
       SELECT m.name,m.student_id=$7::text::uuid AND $8,coalesce(c.pages,0),coalesce(t.assessments,0),
         coalesce(t.manual,0),coalesce(h.points,0),
-        count(*) OVER(PARTITION BY m.name), row_number() OVER(PARTITION BY m.name ORDER BY m.student_id)
+        m.first_name,m.last_name,NULL::text AS qualifier
       FROM members m LEFT JOIN counts c ON c.enrollment_id=m.id LEFT JOIN other t ON t.enrollment_id=m.id
       LEFT JOIN homework h ON h.enrollment_id=m.id ORDER BY m.name,m.student_id",
       &[&course,&group,&range,&from,&through,&assignment,&grant.id(),&student]).await?;
     let mut items: Vec<_> = rows
         .into_iter()
         .map(|row| {
-            let name: String = row.get(0);
-            let name = if row.get::<_, i64>(6) > 1 {
-                format!("{name} · {}", row.get::<_, i64>(7))
-            } else {
-                name
-            };
+            let name = crate::student_names::qualified_student_name(&row, row.get(0));
             (
                 name,
                 row.get::<_, bool>(1),
@@ -141,6 +138,18 @@ pub(super) async fn read(
             )
         })
         .collect();
+    let mut duplicates = BTreeMap::new();
+    for (name, _, _) in &items {
+        *duplicates.entry(name.clone()).or_insert(0usize) += 1;
+    }
+    let mut labels = BTreeMap::new();
+    for (name, _, _) in &mut items {
+        if duplicates[name] > 1 {
+            let index = labels.entry(name.clone()).or_insert(0usize);
+            *index += 1;
+            *name = format!("{name} · {index}");
+        }
+    }
     items.sort_by(|left, right| right.2.cmp(&left.2));
     let mut last_score = None;
     let mut rank = 0;

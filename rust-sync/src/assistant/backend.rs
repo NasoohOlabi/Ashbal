@@ -134,13 +134,16 @@ impl Backend for Browser<'_> {
                 });
             }
         }
-        if session.access.role == Role::Administrator {
+        if session.access.role == Role::Administrator && session.access.can_write {
             let proposal = json!({"type":"object","properties":{"proposal":{"type":"string","format":"uuid"}},
                 "required":["proposal"],"additionalProperties":false});
             tools.extend([
                 Tool { name: HOMEWORK_TOOLS[0].into(),
-                    description: "Read example homework rubrics, current programs and assignments, and open course and group references. For homework use this instead of looking up individual students.".into(),
-                    input_schema: json!({"type":"object","additionalProperties":false}) },
+                    description: "List homework program, template, assignment and course/group references with view=overview. Read a full rubric with view=program, template, or assignment and an id from the list. The overview includes the latest open preview for follow-up edits. Use this instead of looking up student records.".into(),
+                    input_schema: json!({"type":"object","properties":{
+                        "view":{"type":"string","enum":["overview","program","template","assignment"]},
+                        "id":{"type":"string","maxLength":48},"course":{"type":"string","format":"uuid"}},
+                        "additionalProperties":false}) },
                 Tool { name: HOMEWORK_TOOLS[1].into(),
                     description: "Preview a complete candidate. Operations: create {rubric,template?}, fork/update {program,expectedRevision,rubric}, publish {program?,expectedRevision?,template?,rubric,schedule:{course,audience:{kind:course|group|selected,id?,ids?},cadence:{kind:daily|weekdays|once,days?},startsOn,endsOn?,replaces?}}, schedule {assignment,expectedRevision,rubric,effectiveOn}, pause/resume {assignment,expectedRevision}, retire {program,expectedRevision}. Use tomorrow for recurring revisions unless instructed otherwise.".into(),
                     input_schema: json!({"type":"object","properties":{"candidate":{"type":"object","additionalProperties":true}},
@@ -312,6 +315,11 @@ mod tests {
         }
         for name in ["update_student", "update_invitation_profile"] {
             assert!(!allowed(Role::Administrator, name));
+        }
+        for name in HOMEWORK_TOOLS {
+            assert!(allowed(Role::Administrator, name));
+            assert!(!allowed(Role::Teacher, name));
+            assert!(!allowed(Role::Student, name));
         }
     }
 }

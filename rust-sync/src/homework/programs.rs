@@ -78,6 +78,11 @@ pub(super) enum Candidate {
         rubric: Rubric,
         effective_on: String,
     },
+    MoveOnce {
+        assignment: String,
+        expected_revision: i32,
+        starts_on: String,
+    },
     Pause {
         assignment: String,
         expected_revision: i32,
@@ -150,6 +155,15 @@ fn shape(candidate: &Candidate) -> Result<Option<&Rubric>, Error> {
             uuid(assignment)?;
             None
         }
+        Candidate::MoveOnce {
+            assignment,
+            starts_on,
+            ..
+        } => {
+            uuid(assignment)?;
+            date(starts_on)?;
+            None
+        }
         Candidate::Retire { program, .. } => {
             uuid(program)?;
             None
@@ -158,7 +172,7 @@ fn shape(candidate: &Candidate) -> Result<Option<&Rubric>, Error> {
             program, changes, ..
         } => {
             uuid(program)?;
-            if changes.len() > 64 {
+            if changes.len() > 65 {
                 return Err(Error::Invalid);
             }
             None
@@ -252,6 +266,85 @@ pub(super) async fn list(tx: &Transaction<'_>) -> Result<Value, Error> {
     )
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CatalogFilter {
+    view: Option<String>,
+    id: Option<String>,
+    course: Option<String>,
+}
+
+pub(super) async fn assistant_catalog(
+    tx: &Transaction<'_>,
+    actor: &str,
+    filter: CatalogFilter,
+) -> Result<Value, Error> {
+    let mut catalog = list(tx).await?;
+    let course = filter.course.as_deref().map(uuid).transpose()?;
+    let view = filter.view.as_deref().unwrap_or("overview");
+    match view {
+        "overview" if filter.id.is_none() => {
+            for entry in catalog["templates"].as_array_mut().expect("templates") {
+                let label = entry["rubric"]["label"].clone();
+                entry.as_object_mut().expect("template").remove("rubric");
+                entry["label"] = label;
+            }
+            for entry in catalog["programs"].as_array_mut().expect("programs") {
+                let label = entry["draft"]["label"].clone();
+                entry.as_object_mut().expect("program").remove("draft");
+                entry["label"] = label;
+            }
+            for key in ["assignments", "courses", "groups", "programs"] {
+                let entries = catalog[key].as_array_mut().expect("catalog list");
+                if key == "assignments" {
+                    if let Some(course) = course {
+                        entries.retain(|entry| entry["course"] == course);
+                    }
+                    for entry in entries.iter_mut() {
+                        entry
+                            .as_object_mut()
+                            .expect("assignment")
+                            .remove("versions");
+                    }
+                } else if key == "groups"
+                    && let Some(course) = course
+                {
+                    entries.retain(|entry| entry["course"] == course);
+                }
+                let truncated = entries.len() > 25;
+                entries.truncate(25);
+                if truncated {
+                    catalog["truncated"] = json!(true);
+                }
+            }
+            let latest: Option<Value> = tx.query_opt(
+                "SELECT jsonb_build_object('proposal',id,'operation',candidate #> '{candidate,operation}')
+                 FROM homework_program_proposals WHERE actor=$1 AND candidate->>'assistant'='true'
+                   AND expires_at>now() AND result IS NULL ORDER BY expires_at DESC LIMIT 1",
+                &[&actor],
+            ).await?.map(|row|row.get(0));
+            catalog["latestPreview"] = json!(latest);
+            Ok(catalog)
+        }
+        "template" | "program" | "assignment" => {
+            let id = filter.id.as_deref().ok_or(Error::Invalid)?;
+            let list = match view {
+                "template" => "templates",
+                "program" => "programs",
+                _ => "assignments",
+            };
+            let item = catalog[list]
+                .as_array()
+                .expect("catalog entries")
+                .iter()
+                .find(|entry| entry["id"] == id)
+                .ok_or(Error::NotFound)?;
+            Ok(item.clone())
+        }
+        _ => Err(Error::Invalid),
+    }
+}
+
 pub(super) async fn propose(
     tx: &Transaction<'_>,
     actor: &str,
@@ -284,7 +377,13 @@ pub(super) async fn propose(
 }
 
 fn preview(candidate: &Candidate, fingerprint: &Value) -> Value {
-    let rubric = shape(candidate).expect("validated candidate");
+    let updated = fingerprint
+        .get("next")
+        .cloned()
+        .and_then(|value| serde_json::from_value::<Rubric>(value).ok());
+    let rubric = shape(candidate)
+        .expect("validated candidate")
+        .or(updated.as_ref());
     let mut preview_context = fingerprint.clone();
     if let Some(fields) = preview_context.as_object_mut() {
         fields.remove("audienceSnapshot");
@@ -440,12 +539,12 @@ async fn context(tx: &Transaction<'_>, candidate: &Candidate, lock: bool) -> Res
                 _ => return Err(Error::Invalid),
             };
             let (audience, group, ids) = schedule.audience_fields();
-            let lock = if lock { " FOR UPDATE" } else { "" };
+            let course_lock = if lock { " FOR UPDATE" } else { "" };
             let course = tx
                 .query_opt(
                     &format!(
                         "SELECT name, homework_today()::text FROM courses
-              WHERE id=$1::text::uuid AND open{lock}"
+              WHERE id=$1::text::uuid AND open{course_lock}"
                     ),
                     &[&schedule.course],
                 )
@@ -453,6 +552,10 @@ async fn context(tx: &Transaction<'_>, candidate: &Candidate, lock: bool) -> Res
                 .ok_or(Error::Conflict)?;
             if schedule.starts_on < course.get::<_, String>(1) {
                 return Err(Error::Conflict);
+            }
+            if lock {
+                tx.query("SELECT id FROM course_enrollments WHERE course_id=$1::text::uuid ORDER BY id FOR SHARE",
+                    &[&schedule.course]).await?;
             }
             if let Some(group) = group {
                 tx.query_opt(
@@ -515,6 +618,23 @@ async fn context(tx: &Transaction<'_>, candidate: &Candidate, lock: bool) -> Res
             if state["paused"] == matches!(candidate, Candidate::Pause { .. }) {
                 return Err(Error::Conflict);
             }
+            Ok(state)
+        }
+        Candidate::MoveOnce {
+            assignment,
+            expected_revision,
+            starts_on,
+        } => {
+            let mut state = assignment_context(tx, assignment, *expected_revision, lock).await?;
+            let row = tx.query_opt("SELECT a.starts_on::text AS previous,
+                 (SELECT count(*) FROM homework_occurrences o WHERE o.assignment_id=a.id) AS existing
+               FROM homework_assignments a JOIN courses c ON c.id=a.course_id
+               WHERE a.id=$1::text::uuid AND a.cadence='once' AND c.open
+                 AND $2::text::date>=homework_today() AND a.starts_on<>$2::text::date",
+                &[&assignment,&starts_on]).await?.ok_or(Error::Conflict)?;
+            state["previousDate"] = json!(row.get::<_, String>("previous"));
+            state["effectiveOn"] = json!(starts_on);
+            state["existingReports"] = json!(row.get::<_, i64>("existing"));
             Ok(state)
         }
     }
@@ -633,6 +753,13 @@ async fn apply(tx: &Transaction<'_>, actor: &str, candidate: Candidate) -> Resul
                 RETURNING id::text", &[&schedule.course,&program,&audience,&group,&ids,&cadence,&days,
                 &schedule.starts_on,&schedule.ends_on,&schedule.replaces]).await?;
             let assignment: String = row.get(0);
+            tx.execute(
+                "INSERT INTO homework_membership(enrollment_id,group_id)
+              SELECT id,group_id FROM course_enrollments WHERE course_id=$1::text::uuid AND active
+              ON CONFLICT (enrollment_id) WHERE left_at IS NULL DO NOTHING",
+                &[&schedule.course],
+            )
+            .await?;
             let version = version(tx, actor, &program, &rubric).await?;
             schedule_version(tx, &assignment, &program, version, &schedule.starts_on).await?;
             update_draft(tx, &program, &rubric).await?;
@@ -668,6 +795,26 @@ async fn apply(tx: &Transaction<'_>, actor: &str, candidate: Candidate) -> Resul
             }
             update_draft(tx, &program, &draft).await?;
             Ok(json!({"program":program,"saved":true}))
+        }
+        Candidate::MoveOnce {
+            assignment,
+            starts_on,
+            ..
+        } => {
+            let initial = tx
+                .query_one(
+                    "SELECT program_id::text,version FROM homework_assignment_versions
+               WHERE assignment_id=$1::text::uuid ORDER BY effective_on DESC,version DESC LIMIT 1",
+                    &[&assignment],
+                )
+                .await?;
+            tx.execute("UPDATE homework_assignments
+              SET starts_on=$2::text::date,ends_on=CASE WHEN ends_on IS NULL THEN NULL ELSE $2::text::date END,
+                  revision=revision+1 WHERE id=$1::text::uuid", &[&assignment,&starts_on]).await?;
+            tx.execute("INSERT INTO homework_assignment_versions(assignment_id,program_id,version,effective_on)
+               VALUES($1::text::uuid,$2::text::uuid,$3,$4::text::date) ON CONFLICT DO NOTHING",
+               &[&assignment,&initial.get::<_,String>(0),&initial.get::<_,i32>(1),&starts_on]).await?;
+            Ok(json!({"assignment":assignment,"effectiveOn":starts_on}))
         }
         Candidate::Pause { assignment, .. } => pause(tx, &assignment, true).await,
         Candidate::Resume { assignment, .. } => pause(tx, &assignment, false).await,

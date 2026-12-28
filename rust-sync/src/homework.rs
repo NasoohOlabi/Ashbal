@@ -91,9 +91,18 @@ pub(super) async fn assistant(
     args: Value,
 ) -> Result<Value, Error> {
     match name {
-        "list_homework_programs" => programs::list(tx).await,
+        "list_homework_programs" => {
+            programs::assistant_catalog(
+                tx,
+                actor,
+                serde_json::from_value(args).map_err(|_| Error::Invalid)?,
+            )
+            .await
+        }
         "preview_homework_program" => {
-            programs::propose(tx, actor, stored(args["candidate"].clone())?, true).await
+            let candidate =
+                serde_json::from_value(args["candidate"].clone()).map_err(|_| Error::Invalid)?;
+            programs::propose(tx, actor, candidate, true).await
         }
         "get_homework_preview" => {
             programs::preview_for(tx, actor, args["proposal"].as_str().ok_or(Error::Invalid)?).await

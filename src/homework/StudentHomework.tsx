@@ -158,7 +158,7 @@ export function StudentHomework({
               >
                 {ar ? 'آخر ٧ أيام' : 'Last 7 days'}
               </button>
-              {assignment.pointsEnabled && (
+              {assignment.standings && (
                 <button
                   className="secondary"
                   aria-pressed={query.homeworkView === 'standings'}
@@ -169,7 +169,7 @@ export function StudentHomework({
               )}
             </div>
           )}
-          {assignment && query.homeworkView === 'standings' && assignment.pointsEnabled ? (
+          {assignment && query.homeworkView === 'standings' && assignment.standings ? (
             <Standings userId={userId} course={assignment.courseId} student />
           ) : (
             calendar && (

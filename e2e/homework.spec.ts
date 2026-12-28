@@ -29,6 +29,10 @@ const form = {
       ].map(([id, ar, en]) => ({
         id,
         label: { ar, en },
+        guidance: {
+          ar: 'اختر قضاء إذا صُلّيت بعد خروج الوقت.',
+          en: 'Choose Late for a prayer after its time.',
+        },
         type: 'choice',
         options: [
           { id: 'mosque', label: { ar: 'في المسجد', en: 'At the mosque' }, marks: 3 },
@@ -142,6 +146,7 @@ for (const language of ['en', 'ar'] as const) {
                     courseId,
                     courseName: 'Synthetic course',
                     pointsEnabled: true,
+                    standings: true,
                     label,
                     due: true,
                     calendar: {
@@ -157,6 +162,18 @@ for (const language of ['en', 'ar'] as const) {
             })
           case '/api/homework/day':
             return route.fulfill({ json: current() })
+          case '/api/homework/standings':
+            return route.fulfill({
+              json: {
+                rows: [
+                  { name: 'Synthetic Leader A', isSelf: false, score: 20, rank: 1 },
+                  { name: 'Synthetic Leader B', isSelf: false, score: 18, rank: 2 },
+                  { name: 'Synthetic Leader C', isSelf: false, score: 16, rank: 3 },
+                  { name: 'Synthetic Student', isSelf: true, score: 16, rank: 3 },
+                  { name: 'Synthetic Classmate', isSelf: false, score: 0, rank: null },
+                ],
+              },
+            })
           case '/api/homework/submit': {
             const change = request.postDataJSON()
             if (!submissions && !interruptedRequest) {
@@ -188,6 +205,17 @@ for (const language of ['en', 'ar'] as const) {
       })
       await page.goto(`/?page=app&view=homework&course=${courseId}`)
       const prayer = page.getByRole('radiogroup', { name: ar ? 'الفجر' : 'Fajr', exact: true })
+      const guide = page.getByRole('button', {
+        name: ar ? 'إرشادات الفجر' : 'Grading guidance for Fajr',
+        exact: true,
+      })
+      await guide.focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('dialog', { name: ar ? 'الفجر' : 'Fajr' })).toContainText(
+        ar ? 'اختر قضاء إذا صُلّيت بعد خروج الوقت.' : 'Choose Late for a prayer after its time.',
+      )
+      await page.keyboard.press('Escape')
+      await expect(guide).toBeFocused()
       await expect(prayer.getByRole('radio')).toHaveCount(4)
       await expect(prayer.locator('[aria-checked=true]')).toHaveCount(0)
       await page.getByRole('button', { name: ar ? 'حفظ اليوم' : 'Save day', exact: true }).click()
@@ -223,10 +251,16 @@ for (const language of ['en', 'ar'] as const) {
       await expect(slider).toHaveAttribute('aria-valuetext', ar ? 'لم يُحدّد' : 'Not set')
       await slider.press('Home')
       await expect(slider).toHaveValue('1')
+      await expect(page.locator('.homework-star-tongue')).toBeVisible()
       for (let index = 0; index < 4; index++) await slider.press(ar ? 'ArrowLeft' : 'ArrowRight')
       await expect(slider).toHaveValue('5')
       await slider.press('End')
       await expect(slider).toHaveValue('10')
+      await expect(page.locator('.homework-star-tongue')).toHaveCount(0)
+      await testInfo.attach('kindness control', {
+        body: await page.locator('.homework-rating').screenshot(),
+        contentType: 'image/png',
+      })
       if (ar) await expect(page.locator('.homework-star-body')).toHaveCSS('animation-name', 'none')
       await page
         .getByRole('textbox', { name: ar ? 'كم صفحة؟' : 'How many pages?', exact: true })
@@ -265,6 +299,16 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.getByText('<em>private synthetic note</em>', { exact: true })).toHaveCount(
         0,
       )
+      await page
+        .getByRole('button', { name: ar ? 'ترتيب المجموعة' : 'Group standings', exact: true })
+        .click()
+      await expect(page.locator('.homework-podium-bar')).toHaveCount(3)
+      const remainder = page.locator('.homework-rank-table tbody tr')
+      await expect(remainder).toHaveCount(2)
+      await expect(remainder.first()).toContainText('Synthetic Student')
+      await expect(remainder.first()).toHaveAttribute('data-self', 'true')
+      await expect(remainder.first().locator('td').first()).toHaveText(/3|٣/)
+      await expect(remainder.last().locator('td').first()).toHaveText('—')
     },
   )
 

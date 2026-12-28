@@ -85,6 +85,7 @@ export function HomeworkBell({ userId }: { userId: string }) {
   const [pending, setPending] = useState<Decision>()
   const [hidden, setHidden] = useState('')
   const [failed, setFailed] = useState<Decision>()
+  const [undoApproval, setUndoApproval] = useState<Decision>()
   const bell = useRef<HTMLDetailsElement>(null)
   const inbox = useHomework(homeworkPath('notifications', { filter }), userId, notificationsSchema)
   const count = inbox.data?.unread ?? 0
@@ -92,11 +93,23 @@ export function HomeworkBell({ userId }: { userId: string }) {
   async function approve(input: Decision) {
     if (pending) return
     setPending(input)
-    if (filter === 'outstanding') setHidden(input.occurrence)
+    if (filter === 'outstanding' && input.operation === 'approve') setHidden(input.occurrence)
     setFailed(undefined)
     try {
       const { results } = await decide(userId, [input])
-      if (results[0]?.outcome.status !== 'ok') throw new Error('Review changed')
+      const outcome = results[0]?.outcome
+      if (outcome?.status !== 'ok') throw new Error('Review changed')
+      setUndoApproval(
+        input.operation === 'approve'
+          ? {
+              ...input,
+              operation: 'undo',
+              revision: outcome.revision,
+              requestId: crypto.randomUUID(),
+            }
+          : undefined,
+      )
+      if (input.operation === 'undo') setHidden('')
       inbox.retry()
     } catch {
       setHidden('')
@@ -162,6 +175,15 @@ export function HomeworkBell({ userId }: { userId: string }) {
           </p>
         )}
         {inbox.data?.rows.length === 0 && <p>{ar ? 'لا نشاط هنا.' : 'No activity here.'}</p>}
+        {undoApproval && (
+          <button
+            className="secondary"
+            disabled={!!pending}
+            onClick={() => void approve(undoApproval)}
+          >
+            {ar ? 'تراجع' : 'Undo'}
+          </button>
+        )}
         {inbox.data?.rows
           .filter((row) => row.id !== hidden || !row.outstanding)
           .map((row) => (
