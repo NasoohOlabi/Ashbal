@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Remove assistant chat notices
+
+Removed the ratings notice below the assistant header and the saved-chats notice below the composer. The chat history still shows its saved-chats notice.
+
+All 16 focused browser checks passed using synthetic sessions in English and Arabic across desktop, 320px phone portrait, and 800 × 360 Android landscape.
+
 ## 2026-12-28 Asia/Damascus - Fix My Points in dark mode
 
 The four breakdown tiles in J10 now use the selected palette's raised dark surface. The light theme retains its existing background.

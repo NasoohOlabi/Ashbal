@@ -236,7 +236,16 @@ for (const language of ['en', 'ar'] as const) {
           ? 'تقييمك يساعدنا على تحسين الإجابات. نراجع التقييمات ومؤشرات الجودة لمدة ٧ أيام دون مشاركة نص المحادثة.'
           : 'Your ratings help us improve answers. We review ratings and quality signals for 7 days without sharing chat text.',
       ),
-    ).toBeVisible()
+    ).toHaveCount(0)
+    await expect(
+      dialog
+        .locator('.site-assistant-shell')
+        .getByText(
+          ar
+            ? 'تُحفَظ المحادثات في حسابك على أشبال.'
+            : 'Saved chats are stored in your Ashbal account.',
+        ),
+    ).toHaveCount(0)
     await expect(
       dialog.getByRole('button', { name: ar ? 'نسخ الإجابة' : 'Copy answer' }),
     ).toBeVisible()
