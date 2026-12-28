@@ -175,10 +175,7 @@ test(
     const table = page.locator('.roster-students-table')
     // Desktop puts the two parts in separate cells. Compact rows show one name.
     const [first, ...last] = arabicName.split(' ')
-    const row = table
-      .getByRole('row')
-      .filter({ has: page.getByText(first, { exact: true }) })
-      .filter({ hasText: last.join(' ') })
+    const row = table.locator(`tr[data-student-id="${students[1].studentId}"]`)
     for (const ar of [false, true]) {
       if (ar) await clickAccountAction(page, 'العربية')
       const heading = page.getByRole('heading', {

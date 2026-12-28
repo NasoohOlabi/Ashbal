@@ -8,6 +8,8 @@ J11, J12, J14, J15, J17 and J24 now display the father's name between the given 
 
 After merging the message notifications change from main, all 12 name and notification browser cases passed, as did `bun run verify` and 135 Rust tests. The offline coverage map now points both bilingual name cases to the existing cached roster check.
 
+CI exposed tests that looked for the given name by itself in the compact roster. The export and contact test now selects the student by ID and still checks the displayed name at each width. The offline student creation benchmark checks the profile button by its accessible name after restart and reconnect. Eight focused browser checks and both offline contact cases passed.
+
 ## 2026-12-28 Asia/Damascus - Deliver private message notifications from Railway
 
 The deployed service worker had no push handler. Conversations could fetch incoming messages while open, with no path to alert users after closing Ashbal. The web service now registers opted-in browser subscriptions, queues alerts with committed messages and delivers them through standard Web Push. The alert opens the inbox and omits message content and sender identity.

@@ -269,7 +269,10 @@ function rosterCreate(inCourse) {
           await open(page, inCourse ? course('students') : `${workspace}&tab=roster&course=all`)
           await findStudent(page).fill(name)
           if (inCourse) await verify(membership(page, name)).toBeChecked()
-          else await verify(exact(page, value).first()).toBeVisible()
+          else
+            await verify(
+              button(page, `Open student: ${name}`).or(button(page, value)),
+            ).toBeVisible()
         },
       }
     },
