@@ -2114,6 +2114,9 @@ button.student-calendar-day {
   border-radius: 0.75rem;
   background: var(--site-page);
 }
+.student-total > div {
+  background: var(--dark-raised, var(--site-page));
+}
 .student-counts strong,
 .student-total > div > bdi {
   display: block;
