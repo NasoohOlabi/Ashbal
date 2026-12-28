@@ -1788,9 +1788,11 @@ button.student-calendar-day {
     padding-inline: 0.75rem;
   }
   .student-details-overview .workspace-page-actions {
+    gap: 0.25rem;
+  }
+  .student-details-overview .workspace-page-actions:has(> :nth-child(4)) {
     grid-column: 1 / -1;
     justify-self: end;
-    gap: 0.25rem;
   }
   .student-details-overview .workspace-page-title h1 {
     font-size: clamp(1.125rem, 6cqi, 1.25rem);

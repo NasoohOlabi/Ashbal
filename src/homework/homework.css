@@ -457,7 +457,9 @@
   .workspace-brand:has(> .homework-bell) {
     margin-inline: -8px;
   }
-  .workspace-brand:has(> .homework-bell) .ashbal-mark {
+  /* Only numbered courses share the first row with the mark, bell and profile. */
+  .workspace-brand:has(> .homework-bell):has(.workspace-course-controls[data-numbered='true'])
+    .ashbal-mark {
     width: 3rem;
     height: 3rem;
   }
