@@ -11,6 +11,9 @@ deadpool-postgres = "0.14"
 futures-util = "0.3"
 flate2 = { version = "1", features = ["zlib-rs"] }
 httpdate = "1"
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
 p521 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }

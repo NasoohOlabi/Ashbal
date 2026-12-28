@@ -775,7 +775,7 @@ export function Points({
           title={pointsAction === 'add' ? addLabel : tr('Points', 'نقاط')}
           parent={back ? <WorkspaceBackButton {...back} /> : undefined}
           actions={
-            pointsAction !== 'add' && canWrite ? (
+            pointsAction !== 'add' && canWrite && pointsView !== 'homework' ? (
               <Button
                 type="button"
                 className="primary icon-button"
@@ -842,18 +842,22 @@ export function Points({
             )}
           </div>
         )}
-        {canWrite && pointsAction !== 'add' && queue && queue.length > 0 && (
-          <PendingPointEntries
-            entries={queue}
-            kind={pointsView}
-            course={course}
-            teacherId={mine ? teacherId : undefined}
-            roster={roster}
-            enrollments={enrollments}
-          />
-        )}
+        {canWrite &&
+          pointsAction !== 'add' &&
+          pointsView !== 'homework' &&
+          queue &&
+          queue.length > 0 && (
+            <PendingPointEntries
+              entries={queue}
+              kind={pointsView}
+              course={course}
+              teacherId={mine ? teacherId : undefined}
+              roster={roster}
+              enrollments={enrollments}
+            />
+          )}
         <Tabs.Panel value={pointsView}>
-          {pointsAction !== 'add' ? (
+          {pointsAction !== 'add' || pointsView === 'homework' ? (
             <PointsRecords
               key={`${userId}:${pointsView}:${course}:${mine}`}
               kind={pointsView}

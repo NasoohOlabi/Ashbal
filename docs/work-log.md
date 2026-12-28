@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Add course homework
+
+J45–J47 add Student homework, staff activity and review, course standings, and administrator programs. Homework is opt-in. Reports and notes use separate private storage, and confirmed credit appears in the existing points tally. The latest family design uses four prayer choices, a kindness slider with a star character, per-question guidance, and a static daily grade.
+
+The migration has been applied repeatedly to disposable PostgreSQL. The Rust suite passed 141 tests before the final guidance revision. Final browser, database and rollout results are recorded with the pull request. Verification uses synthetic records.
+
 ## 2026-12-28 Asia/Damascus - Display student names in Syrian order
 
 J11, J12, J14, J15, J17 and J24 now display the father's name between the given and family names whenever it is used for disambiguation. This includes the Dashboard list of students to follow up, attendance reports and QR labels. Older names with a parenthesized father name display in the same order, and saved searches still recognize the old label. The change formats names at display time and keeps the original values for roster edits and matching.

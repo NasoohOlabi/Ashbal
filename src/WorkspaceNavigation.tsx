@@ -4,7 +4,15 @@ import { checkForPwaUpdateOnNavigation, hasReadyPwaUpdate, usePwaRegistration } 
 import { localGrant } from './offlineAccess'
 import { readPointsQueue } from './pointsQueue'
 import { ProfileMenu, type Profile } from './ProfileMenu'
-import { ArrowLeft, House, MessagesSquare, Settings, Star, UserRound } from 'lucide-react'
+import {
+  ArrowLeft,
+  BookOpenCheck,
+  House,
+  MessagesSquare,
+  Settings,
+  Star,
+  UserRound,
+} from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
 import {
   messagesInbox,
@@ -17,6 +25,7 @@ import {
   type Tab,
 } from './queryState'
 import { AshbalIcon, AshbalLogo } from './brand/components'
+import { HomeworkBell } from './homework/StaffHomework'
 
 const tabs: { id: Exclude<Tab, 'dashboard'>; label: TranslationKey }[] = [
   { id: 'attendance', label: 'Attendance' },
@@ -31,6 +40,7 @@ export function WorkspaceNavigation({
   offline = false,
   courseName,
   pointsEnabled = true,
+  homeworkAvailable = false,
   courses,
   currentCourse,
   chooseDefault,
@@ -49,6 +59,7 @@ export function WorkspaceNavigation({
   offline?: boolean
   courseName?: string
   pointsEnabled?: boolean
+  homeworkAvailable?: boolean
   courses?: { id: string; name: string; closed?: boolean }[]
   currentCourse?: string
   chooseDefault?: (course: string) => void
@@ -141,6 +152,7 @@ export function WorkspaceNavigation({
     </a>
   )
   const points = query.view === 'points'
+  const homework = query.view === 'homework'
   const addAttendanceStudent = query.view === 'add-attendance-student'
   const roster = query.view === 'notebook' && query.tab === 'roster'
   const inAttendance =
@@ -235,6 +247,12 @@ export function WorkspaceNavigation({
           )}
           <AshbalLogo markOnly />
         </div>
+        {!student && !offline && profile?.accounts?.currentUserId && (
+          <HomeworkBell
+            key={profile.accounts.currentUserId}
+            userId={profile.accounts.currentUserId}
+          />
+        )}
         <ProfileMenu profile={profile} offline={offline} leave={leave} disabled={disabled} />
         {courses && chooseDefault && (
           <div className="workspace-course-controls" data-numbered={courseNumber !== undefined}>
@@ -341,12 +359,21 @@ export function WorkspaceNavigation({
           </div>
         )}
       </div>
-      <nav aria-label={t('Main navigation')} data-courses={administrator} data-student={student}>
+      <nav
+        aria-label={t('Main navigation')}
+        data-courses={administrator}
+        data-student={student}
+        data-homework={student && homeworkAvailable}
+      >
         {student ? (
           <>
             <button
-              className={query.view !== 'profile' && !messages && !points ? 'active' : ''}
-              aria-current={query.view !== 'profile' && !messages && !points ? 'page' : undefined}
+              className={
+                query.view !== 'profile' && !messages && !points && !homework ? 'active' : ''
+              }
+              aria-current={
+                query.view !== 'profile' && !messages && !points && !homework ? 'page' : undefined
+              }
               onClick={() =>
                 navigateWorkspaceTab(notebookDestination('dashboard', notebookCourse, { q: '' }))
               }
@@ -354,6 +381,24 @@ export function WorkspaceNavigation({
               <AshbalIcon name="attendance" />
               <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
             </button>
+            {homeworkAvailable && (
+              <button
+                className={homework ? 'active' : ''}
+                aria-current={homework ? 'page' : undefined}
+                onClick={() =>
+                  navigateWorkspaceTab({
+                    view: 'homework',
+                    homeworkView: 'day',
+                    homeworkDate: '',
+                    homeworkAssignment: '',
+                    course: currentCourse || 'all',
+                  })
+                }
+              >
+                <BookOpenCheck size={20} aria-hidden="true" />
+                <span>{ar ? 'واجباتي' : 'My homework'}</span>
+              </button>
+            )}
             <button
               className={points ? 'active' : ''}
               aria-current={points ? 'page' : undefined}

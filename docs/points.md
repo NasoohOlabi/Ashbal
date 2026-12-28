@@ -6,6 +6,8 @@ Offline saves stay on this device until Ashbal can send them. Check the pending 
 
 Students open **My points** online for their own read-only lists. The total uses 10 per complete page, 300 per assessment and the saved manual amounts. **All points** includes uncredited entries and excludes courses with points turned off.
 
+Homework points are attributed to the assignment's course and activity date. My points uses the student's latest saved homework total. Staff points, the course Excel tally and the named standings use approved homework credit. A correction replaces the award for that day. A course with points turned off still shows the homework grade. [Homework journeys](journeys/homework.md).
+
 Staff open **Points** to browse saved pages, manual points, and **سبر أوقاف**. The records are listed newest first by save order. Each row shows its recorded date. Administrators can see the complete history. Teachers can see records for the active students assigned to them. Use the plus icon to open the section's Add page. Clicking elsewhere leaves the entry open. After saving, the form resets and returns focus to the student field for another entry. Back reloads the selected list.
 
 Use the course selector below the logo to see records credited to that course on all three tabs. With no course selected, Points opens the first open course. Choose **All points** to include earlier records without course credit. If no course is open and the link names no available course, Points opens **All points**.

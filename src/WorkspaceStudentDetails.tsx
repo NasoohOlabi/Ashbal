@@ -176,6 +176,21 @@ export function StudentDetails({
           }
           actions={
             <>
+              {courseId && !offline && (
+                <button
+                  className="secondary min-h-11"
+                  onClick={() =>
+                    openChildView({
+                      view: 'homework',
+                      homeworkView: 'summary',
+                      course: courseId,
+                      student: student.studentId,
+                    })
+                  }
+                >
+                  {ar ? 'الواجبات' : 'Homework'}
+                </button>
+              )}
               {administrator && userId && !offline && student.active && !student.deleted && (
                 <StudentQrCard
                   key={student.studentId}

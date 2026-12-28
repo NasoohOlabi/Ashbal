@@ -18,7 +18,7 @@ mod notebook_reads;
 #[cfg(test)]
 mod outage_tests;
 #[path = "points_records.rs"]
-mod points_records;
+pub(crate) mod points_records;
 #[path = "teacher_profiles.rs"]
 mod teacher_profiles;
 mod workspace_edits;
@@ -188,6 +188,12 @@ impl Api {
         for path in WRITE_PATHS.iter().chain(admin_accounts::PATHS) {
             router = router.route(path, any(handle));
         }
+        for path in crate::homework::READ_PATHS
+            .iter()
+            .chain(crate::homework::WRITE_PATHS)
+        {
+            router = router.route(path, any(handle));
+        }
         router
             .with_state(self.clone())
             .merge(auth_browser::router(
@@ -288,6 +294,7 @@ enum Route {
     PointsOptions,
     PageUsage,
     PointsRecords,
+    Homework,
     CoursePoints,
     Groups,
     Notebook,
@@ -376,6 +383,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             roster_photos::WRITE_PATH => Route::AdminRosterPhotos,
             "/api/admin" => Route::Admin,
             student_trash::PATH => Route::StudentTrash,
+            path if path.starts_with("/api/homework/") => Route::Homework,
             path if WRITE_PATHS.contains(&path) || admin_accounts::PATHS.contains(&path) => {
                 Route::Write
             }
@@ -385,6 +393,10 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             Route::Write | Route::AdminRosterPhotos | Route::PageUsage => *method == Method::POST,
             Route::StudentSearch | Route::StudentTrash => {
                 matches!(*method, Method::GET | Method::POST)
+            }
+            Route::Homework => {
+                (crate::homework::READ_PATHS.contains(&path) && *method == Method::GET)
+                    || (crate::homework::WRITE_PATHS.contains(&path) && *method == Method::POST)
             }
             _ => *method == Method::GET,
         };
@@ -767,7 +779,9 @@ async fn authorized(
         .get("x-edit-base")
         .map(|v| v.to_str().map_err(|_| Error::Invalid))
         .transpose()?;
-    let tx = if snapshot_read {
+    let read_only =
+        snapshot_read || matches!(route, Route::Homework) && parts.method == Method::GET;
+    let mut tx = if read_only {
         client
             .build_transaction()
             .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
@@ -808,7 +822,7 @@ async fn authorized(
         tx.query_one("SELECT set_config('wartaq.edit_id', $1, true)", &[&id])
             .await?;
     }
-    let Some(mut grant) = access::load_with_lock(&tx, subject, !snapshot_read).await? else {
+    let Some(mut grant) = access::load_with_lock(&tx, subject, !read_only).await? else {
         return Ok(error(StatusCode::FORBIDDEN, "Forbidden"));
     };
     grant.enable_browser_scope();
@@ -856,6 +870,25 @@ async fn authorized(
     let mut response: Value = match route {
         Route::Me => grant.me(),
         _ if grant.requires_setup() => return Err(Error::Forbidden),
+        Route::Homework => {
+            let bytes = bounded_body(body, 96 * 1024).await?;
+            let result = crate::homework::request(
+                &mut tx,
+                &grant,
+                subject,
+                path,
+                parts.uri.query().unwrap_or(""),
+                &bytes,
+            )
+            .await?;
+            tx.commit().await?;
+            let mut response = json_reply(StatusCode::OK, result);
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            );
+            return Ok(response);
+        }
         Route::Groups if !grant.is_student() && grant.can_read() => {
             let mut params =
                 url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes());

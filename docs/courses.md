@@ -1,5 +1,7 @@
 # Courses and enrollment
 
+Published homework uses the course's explicit enrollments and current named groups. Review authority follows the active teacher on the enrollment, then the active course group instructor. A course move changes access to the named group standings. A source student record with homework history blocks duplicate merging so private reports and awards stay attached to their enrollment. [Homework journeys](journeys/homework.md).
+
 See [Memorization and roster groups](memorization.md) for course page credit and permanent roster assignments.
 
 The public Ashbal homepage shows the **Attendance journey** for **رجال الفجر** after the course introduction and outline. It uses the latest five dates with effective Present marks from active students with active enrollments, including legacy Early and Late. On narrow phones, scroll down the timeline to reveal each date and start its dot animation. On wider screens, the dates appear in reading order and play in sequence once the chart comes into view. The journey can be replayed. New arrivals start in white, continued attendance intensifies to green, and a dot stays at its last attended date until it returns. Reduced-motion mode advances one date at a time.

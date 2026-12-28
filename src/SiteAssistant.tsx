@@ -188,6 +188,7 @@ export function AssistantDialog({
   role,
   onClose,
   launchMode,
+  initialDraft = '',
 }: {
   dialog: RefObject<HTMLDialogElement | null>
   userId: string
@@ -196,6 +197,7 @@ export function AssistantDialog({
   role: AssistantRole
   onClose: () => void
   launchMode: AssistantLaunchMode
+  initialDraft?: string
 }) {
   const { language } = useLanguage()
   const labels = copy[language]
@@ -235,7 +237,7 @@ export function AssistantDialog({
   const [mobileHistory, setMobileHistory] = useState(launchMode === 'history')
   const [reviewing, setReviewing] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(initialDraft)
   const [pending, setPending] = useState<AssistantAction['action'] | null>(null)
   const [issue, setIssue] = useState<AssistantAction['action'] | 'limit' | null>(null)
   const [awayFromLatest, setAwayFromLatest] = useState(false)

@@ -1,0 +1,466 @@
+{
+  "schemaVersion": 4,
+  "status": "example-only",
+  "scales": {
+    "prayer": [
+      {
+        "id": "mosque",
+        "label": {
+          "ar": "في المسجد",
+          "en": "At the mosque"
+        },
+        "marks": 3
+      },
+      {
+        "id": "alone",
+        "label": {
+          "ar": "منفردًا",
+          "en": "Alone"
+        },
+        "marks": 1
+      },
+      {
+        "id": "group",
+        "label": {
+          "ar": "جماعة",
+          "en": "In a group"
+        },
+        "marks": 2
+      },
+      {
+        "id": "qada",
+        "label": {
+          "ar": "قضاء",
+          "en": "Late"
+        },
+        "marks": 0
+      }
+    ],
+    "done": [
+      {
+        "id": "yes",
+        "label": {
+          "ar": "نعم",
+          "en": "Yes"
+        },
+        "marks": 1
+      },
+      {
+        "id": "no",
+        "label": {
+          "ar": "لا",
+          "en": "No"
+        },
+        "marks": 0
+      },
+      {
+        "id": "excused",
+        "label": {
+          "ar": "بعذر",
+          "en": "Excused"
+        },
+        "marks": null
+      }
+    ],
+    "check_one": [
+      {
+        "id": "one",
+        "label": {
+          "ar": "١",
+          "en": "1"
+        },
+        "marks": 1
+      },
+      {
+        "id": "two",
+        "label": {
+          "ar": "٢",
+          "en": "2"
+        },
+        "marks": 0
+      },
+      {
+        "id": "three",
+        "label": {
+          "ar": "٣",
+          "en": "3"
+        },
+        "marks": 0
+      }
+    ],
+    "check_two": [
+      {
+        "id": "one",
+        "label": {
+          "ar": "١",
+          "en": "1"
+        },
+        "marks": 0
+      },
+      {
+        "id": "two",
+        "label": {
+          "ar": "٢",
+          "en": "2"
+        },
+        "marks": 1
+      },
+      {
+        "id": "three",
+        "label": {
+          "ar": "٣",
+          "en": "3"
+        },
+        "marks": 0
+      }
+    ],
+    "check_three": [
+      {
+        "id": "one",
+        "label": {
+          "ar": "١",
+          "en": "1"
+        },
+        "marks": 0
+      },
+      {
+        "id": "two",
+        "label": {
+          "ar": "٢",
+          "en": "2"
+        },
+        "marks": 0
+      },
+      {
+        "id": "three",
+        "label": {
+          "ar": "٣",
+          "en": "3"
+        },
+        "marks": 1
+      }
+    ]
+  },
+  "items": [
+    {
+      "id": "fajr",
+      "label": {
+        "ar": "الفجر",
+        "en": "Fajr"
+      },
+      "type": "choice",
+      "scale": "prayer",
+      "guidance": {
+        "ar": "لصلاة الفجر، اختر المسجد إن صلّاها فيه، أو جماعة إن صلّاها مع غيره خارج المسجد، أو منفردًا إن صلّاها وحده. اختر قضاء إذا صلّاها بعد خروج وقتها، أينما صلّى.",
+        "en": "For Fajr, choose Mosque if prayed there, Group if prayed with others elsewhere, or Alone. Select Late if prayed after its time, regardless of place."
+      }
+    },
+    {
+      "id": "dhuhr",
+      "label": {
+        "ar": "الظهر",
+        "en": "Dhuhr"
+      },
+      "type": "choice",
+      "scale": "prayer",
+      "guidance": {
+        "ar": "لصلاة الظهر، اختر المسجد إن صلّاها فيه، أو جماعة إن صلّاها مع غيره خارج المسجد، أو منفردًا إن صلّاها وحده. اختر قضاء إذا صلّاها بعد خروج وقتها، أينما صلّى.",
+        "en": "For Dhuhr, choose Mosque if prayed there, Group if prayed with others elsewhere, or Alone. Select Late if prayed after its time, regardless of place."
+      }
+    },
+    {
+      "id": "asr",
+      "label": {
+        "ar": "العصر",
+        "en": "Asr"
+      },
+      "type": "choice",
+      "scale": "prayer",
+      "guidance": {
+        "ar": "لصلاة العصر، اختر المسجد إن صلّاها فيه، أو جماعة إن صلّاها مع غيره خارج المسجد، أو منفردًا إن صلّاها وحده. اختر قضاء إذا صلّاها بعد خروج وقتها، أينما صلّى.",
+        "en": "For Asr, choose Mosque if prayed there, Group if prayed with others elsewhere, or Alone. Select Late if prayed after its time, regardless of place."
+      }
+    },
+    {
+      "id": "maghrib",
+      "label": {
+        "ar": "المغرب",
+        "en": "Maghrib"
+      },
+      "type": "choice",
+      "scale": "prayer",
+      "guidance": {
+        "ar": "لصلاة المغرب، اختر المسجد إن صلّاها فيه، أو جماعة إن صلّاها مع غيره خارج المسجد، أو منفردًا إن صلّاها وحده. اختر قضاء إذا صلّاها بعد خروج وقتها، أينما صلّى.",
+        "en": "For Maghrib, choose Mosque if prayed there, Group if prayed with others elsewhere, or Alone. Select Late if prayed after its time, regardless of place."
+      }
+    },
+    {
+      "id": "isha",
+      "label": {
+        "ar": "العشاء",
+        "en": "Isha"
+      },
+      "type": "choice",
+      "scale": "prayer",
+      "guidance": {
+        "ar": "لصلاة العشاء، اختر المسجد إن صلّاها فيه، أو جماعة إن صلّاها مع غيره خارج المسجد، أو منفردًا إن صلّاها وحده. اختر قضاء إذا صلّاها بعد خروج وقتها، أينما صلّى.",
+        "en": "For Isha, choose Mosque if prayed there, Group if prayed with others elsewhere, or Alone. Select Late if prayed after its time, regardless of place."
+      }
+    },
+    {
+      "id": "tarawih_witr",
+      "label": {
+        "ar": "صلاة التراويح والوتر",
+        "en": "Tarawih and Witr"
+      },
+      "type": "choice",
+      "scale": "done",
+      "guidance": {
+        "ar": "اختر نعم إذا صلّى التراويح والوتر اليوم.",
+        "en": "Choose Yes if both Tarawih and Witr were prayed today."
+      }
+    },
+    {
+      "id": "kindness",
+      "label": {
+        "ar": "بر الوالدين",
+        "en": "Kindness to parents"
+      },
+      "type": "rating",
+      "min": 1,
+      "max": 10,
+      "step": 1,
+      "maxMarks": 1,
+      "lowLabel": {
+        "ar": "يحتاج إلى تحسين",
+        "en": "Needs work"
+      },
+      "highLabel": {
+        "ar": "ممتاز",
+        "en": "Excellent"
+      },
+      "feedback": "star",
+      "guidance": {
+        "ar": "قيّم تعامل اليوم من ١ إلى ١٠. راعِ لطف الكلام، والاستجابة للطلب، والمبادرة بالمساعدة. ١ يحتاج إلى تحسين، و٥ أحيانًا، و١٠ باستمرار.",
+        "en": "Rate today from 1 to 10. Consider kind words, responding to requests and offering help. Choose 1 for needs work, 5 for sometimes and 10 for consistently."
+      }
+    },
+    {
+      "id": "kinship",
+      "label": {
+        "ar": "صلة الرحم",
+        "en": "Keeping family ties"
+      },
+      "type": "choice",
+      "scale": "done",
+      "guidance": {
+        "ar": "اختر نعم إذا تواصل مع أحد أقاربه اليوم بزيارة أو اتصال.",
+        "en": "Choose Yes for a visit or call to a relative today."
+      }
+    },
+    {
+      "id": "charity",
+      "label": {
+        "ar": "التصدق",
+        "en": "Giving charity"
+      },
+      "type": "choice",
+      "scale": "done",
+      "guidance": {
+        "ar": "اختر نعم إذا تصدّق اليوم. لا حاجة إلى ذكر المبلغ.",
+        "en": "Choose Yes if the student gave charity today. No amount is needed."
+      }
+    },
+    {
+      "id": "reading",
+      "label": {
+        "ar": "كم صفحة من القرآن قُرئت اليوم؟",
+        "en": "How many pages of the Qur’an did you read today?"
+      },
+      "type": "count",
+      "min": 0,
+      "max": 604,
+      "target": 20,
+      "maxMarks": 4,
+      "unit": {
+        "ar": "صفحة",
+        "en": "pages"
+      },
+      "guidance": {
+        "ar": "احسب فقط الصفحات التي قرأها الطالب بنفسه خارج وقت الحفظ. لا تحسب صفحات ورد الحفظ أو ما قرأه بمساعدة غيره.",
+        "en": "Count only pages the student read independently. Leave out memorization practice and pages read with help."
+      }
+    },
+    {
+      "id": "adhkar",
+      "label": {
+        "ar": "أذكار الصباح والمساء",
+        "en": "Morning and evening adhkar"
+      },
+      "type": "choice",
+      "scale": "done",
+      "guidance": {
+        "ar": "اختر نعم إذا قرأ أذكار الصباح والمساء اليوم.",
+        "en": "Choose Yes if both morning and evening adhkar were read today."
+      }
+    },
+    {
+      "id": "tahajjud",
+      "label": {
+        "ar": "صلاة التهجد",
+        "en": "Tahajjud"
+      },
+      "type": "choice",
+      "scale": "done",
+      "guidance": {
+        "ar": "اختر نعم إذا صلّى التهجد الليلة الماضية.",
+        "en": "Choose Yes if the student prayed Tahajjud last night."
+      }
+    },
+    {
+      "id": "sunnah",
+      "label": {
+        "ar": "السنن الرواتب",
+        "en": "Regular Sunnah prayers"
+      },
+      "type": "choice",
+      "scale": "done",
+      "guidance": {
+        "ar": "اختر نعم إذا صلّى السنن الرواتب المطلوبة اليوم.",
+        "en": "Choose Yes if the assigned Sunnah prayers were performed today."
+      }
+    },
+    {
+      "id": "check_one",
+      "label": {
+        "ar": "اختر العدد الذي يأتي بعد ١",
+        "en": "Choose the number after 1"
+      },
+      "type": "choice",
+      "scale": "check_two",
+      "guidance": {
+        "ar": "اختر إجابة واحدة لكل سؤال.",
+        "en": "Choose one answer for each question."
+      }
+    },
+    {
+      "id": "check_two",
+      "label": {
+        "ar": "اختر العدد الذي يأتي قبل ٤",
+        "en": "Choose the number before 4"
+      },
+      "type": "choice",
+      "scale": "check_three",
+      "guidance": {
+        "ar": "اختر إجابة واحدة لكل سؤال.",
+        "en": "Choose one answer for each question."
+      }
+    },
+    {
+      "id": "check_three",
+      "label": {
+        "ar": "اختر العدد الذي يأتي قبل ٢",
+        "en": "Choose the number before 2"
+      },
+      "type": "choice",
+      "scale": "check_one",
+      "guidance": {
+        "ar": "اختر إجابة واحدة لكل سؤال.",
+        "en": "Choose one answer for each question."
+      }
+    },
+    {
+      "id": "check_four",
+      "label": {
+        "ar": "اختر ناتج ١ + ١",
+        "en": "Choose the result of 1 + 1"
+      },
+      "type": "choice",
+      "scale": "check_two",
+      "guidance": {
+        "ar": "اختر إجابة واحدة لكل سؤال.",
+        "en": "Choose one answer for each question."
+      }
+    },
+    {
+      "id": "check_five",
+      "label": {
+        "ar": "اختر ناتج ١ + ٢",
+        "en": "Choose the result of 1 + 2"
+      },
+      "type": "choice",
+      "scale": "check_three",
+      "guidance": {
+        "ar": "اختر إجابة واحدة لكل سؤال.",
+        "en": "Choose one answer for each question."
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": "daily",
+      "label": {
+        "ar": "متابعة اليوم",
+        "en": "Daily check-in"
+      },
+      "items": ["fajr", "dhuhr", "asr", "maghrib", "isha", "kindness", "reading"]
+    },
+    {
+      "id": "ramadan",
+      "label": {
+        "ar": "متابعة رمضان",
+        "en": "Ramadan check-in"
+      },
+      "items": [
+        "fajr",
+        "dhuhr",
+        "asr",
+        "maghrib",
+        "isha",
+        "tarawih_witr",
+        "kindness",
+        "kinship",
+        "charity",
+        "reading",
+        "adhkar",
+        "tahajjud",
+        "sunnah"
+      ]
+    },
+    {
+      "id": "reuse",
+      "label": {
+        "ar": "تمرين مراجعة",
+        "en": "Revision exercise"
+      },
+      "items": ["check_one", "check_two", "check_three", "check_four", "check_five"]
+    }
+  ],
+  "examplePolicy": {
+    "zone": "Asia/Damascus",
+    "defaultReportDays": 7,
+    "maxCoursePointsPerSubmission": 10,
+    "rounding": "half-up",
+    "missing": "unreported",
+    "allExcused": "ungraded",
+    "respondent": "student",
+    "credit": "teacher_approval",
+    "ranking": "named_course_group",
+    "schedule": "daily",
+    "note": {
+      "required": false,
+      "maxLength": 500,
+      "graded": false,
+      "visibility": "self_and_reviewers",
+      "guidance": {
+        "ar": "يمكنك إضافة توضيح للمعلّم عن إجابات اليوم. الملاحظة اختيارية ولا تؤثر في الدرجة.",
+        "en": "Add context for the teacher about today’s answers. This optional note does not affect the grade."
+      }
+    },
+    "gradeDisplay": {
+      "unit": "percent",
+      "empty": "ungraded",
+      "animated": false
+    }
+  }
+}

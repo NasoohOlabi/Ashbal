@@ -52,6 +52,14 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         )
         .await?;
         db.query("SELECT id, auth_user_id, request_hash, applied FROM public.desktop_checkin_receipts LIMIT 0", &[]).await?;
+        if crate::homework::installed(&db)
+            .await
+            .map_err(|_| "Homework schema lookup failed")?
+        {
+            db.query("SELECT o.family_note, o.personal_points, o.official_points, e.sequence, r.seen_sequence, p.candidate
+                 FROM public.homework_occurrences o, public.homework_report_events e,
+                 public.homework_read_receipts r, public.homework_program_proposals p LIMIT 0", &[]).await?;
+        }
         db.query(
             "SELECT roster_provisioned FROM public.app_accounts LIMIT 0",
             &[],

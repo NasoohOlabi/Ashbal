@@ -21,6 +21,7 @@ const tallySchema = z.object({
       pages: z.number().nonnegative(),
       manualPoints: z.number().nonnegative(),
       assessments: z.number().nonnegative(),
+      homeworkPoints: z.number().nonnegative().optional().default(0),
     }),
   ),
 })
@@ -81,7 +82,8 @@ export function CoursePoints({
   const total = (student: Tally[number]) =>
     student.pages * Number(pageFactor) +
     student.assessments * Number(assessmentFactor) +
-    student.manualPoints
+    student.manualPoints +
+    student.homeworkPoints
   const valid =
     validFactor(pageFactor) &&
     validFactor(assessmentFactor) &&
@@ -109,9 +111,19 @@ export function CoursePoints({
         'الصفحات',
         'الأوقاف',
         'النقاط اليدوية',
+        'نقاط الواجبات',
         'المجموع',
       ]
-    : ['First name', 'Last name', 'Group name', 'Pages', 'Awqaf', 'Manual points', 'Total']
+    : [
+        'First name',
+        'Last name',
+        'Group name',
+        'Pages',
+        'Awqaf',
+        'Manual points',
+        'Homework points',
+        'Total',
+      ]
   const table = useDataTable(
     'coursePoints',
     rows,
@@ -126,7 +138,8 @@ export function CoursePoints({
       { id: 'pages', label: labels[3], value: (row) => row.pages },
       { id: 'awqaf', label: labels[4], value: (row) => row.assessments },
       { id: 'manual', label: labels[5], value: (row) => row.manualPoints },
-      { id: 'total', label: labels[6], value: (row) => (valid ? total(row) : null) },
+      { id: 'homework', label: labels[6], value: (row) => row.homeworkPoints },
+      { id: 'total', label: labels[7], value: (row) => (valid ? total(row) : null) },
     ],
     false,
   )
@@ -141,6 +154,7 @@ export function CoursePoints({
         row.pages,
         row.assessments,
         row.manualPoints,
+        row.homeworkPoints,
         total(row),
       ]),
     ]
@@ -242,7 +256,8 @@ export function CoursePoints({
                 <td data-label={labels[3]}>{row.pages}</td>
                 <td data-label={labels[4]}>{row.assessments}</td>
                 <td data-label={labels[5]}>{row.manualPoints}</td>
-                <td data-label={labels[6]}>{valid ? formatTotal.format(total(row)) : '—'}</td>
+                <td data-label={labels[6]}>{row.homeworkPoints}</td>
+                <td data-label={labels[7]}>{valid ? formatTotal.format(total(row)) : '—'}</td>
               </tr>
             ))}
           </tbody>

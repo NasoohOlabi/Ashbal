@@ -277,6 +277,16 @@ fn default_description(name: Name) -> &'static str {
         SetStudentFlag => "Propose adding or removing a flag for selected students.",
         ClearStudentFlag => "Propose removing a flag from every student.",
         SetHandbookReceived => "Propose updating handbook receipt status.",
+        ListHomeworkPrograms => {
+            "List homework programs, example rubrics, assignments and course/group references."
+        }
+        PreviewHomeworkProgram => {
+            "Validate a complete homework candidate and generate a review proposal."
+        }
+        GetHomeworkPreview => "Read a homework proposal preview by proposal ID.",
+        ConfirmHomeworkProgram => {
+            "Present a previously validated homework proposal for administrator confirmation."
+        }
     }
 }
 
@@ -791,6 +801,26 @@ async fn process_call(
                 .bind_assessments(&prepared, labels)
                 .map_err(|err| CallError::Recoverable(err.to_string()))?;
         }
+        if tool.name == Name::ConfirmHomeworkProgram {
+            let preview = tokio::time::timeout_at(
+                turn.deadline,
+                turn.backend.call("get_homework_preview", prepared.clone()),
+            )
+            .await
+            .map_err(|_| CallError::Fatal)?
+            .map_err(|_| {
+                CallError::Recoverable("Preview the complete homework candidate again.".into())
+            })?;
+            let (text, html) = homework_preview(&preview, lang).ok_or(CallError::Fatal)?;
+            turn.html = Some(html);
+            return Ok(CallResult::Reply(Reply::Approval {
+                text,
+                draft: Draft {
+                    name: tool.name,
+                    args: prepared,
+                },
+            }));
+        }
         if tool.name == Name::SyncAttendance
             && !sources
                 .sessions
@@ -843,6 +873,127 @@ async fn process_call(
     }
     let data = verify_read(tool.name, &args, raw).map_err(|_| CallError::Fatal)?;
     Ok(CallResult::Read(Read { session, data }))
+}
+
+fn homework_preview(preview: &Value, lang: Language) -> Option<(String, String)> {
+    let action = preview["candidate"]["operation"].as_str()?;
+    let title = match action {
+        "publish" => lang.text("Publish homework", "نشر الواجب"),
+        "schedule" => lang.text("Schedule the new version", "جدولة النسخة الجديدة"),
+        "pause" => lang.text("Pause homework", "إيقاف الواجب مؤقتًا"),
+        "resume" => lang.text("Resume homework", "استئناف الواجب"),
+        "retire" => lang.text("Retire homework", "أرشفة الواجب"),
+        _ => lang.text("Save homework draft", "حفظ مسودة الواجب"),
+    };
+    let language = lang.text("en", "ar");
+    let form = &preview["form"];
+    let context = &preview["context"];
+    let mut lines = vec![title.to_owned()];
+    if let Some(name) = form["label"][language].as_str() {
+        lines.push(name.to_owned());
+    }
+    if let Some(course) = context["courseName"]
+        .as_str()
+        .or_else(|| context["assignment"]["courseName"].as_str())
+    {
+        lines.push(course.to_owned());
+    }
+    for (field, label) in [
+        ("effectiveOn", lang.text("Effective date", "تاريخ السريان")),
+        ("count", lang.text("Eligible students", "الطلاب المؤهلون")),
+    ] {
+        if let Some(value) = context[field]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| context[field].as_u64().map(|value| value.to_string()))
+        {
+            lines.push(format!("{label} · {value}"));
+        }
+    }
+    for (value, label) in [
+        (&form["cap"], lang.text("Points per report", "نقاط اليوم")),
+        (
+            &preview["maximumSevenDayPoints"],
+            lang.text(
+                "Up to this many points in seven days",
+                "أقصى نقاط في سبعة أيام",
+            ),
+        ),
+        (
+            &preview["complete"]["points"],
+            lang.text("Complete example", "مثال كامل"),
+        ),
+        (
+            &preview["mixed"]["points"],
+            lang.text("Mixed example", "مثال متنوع"),
+        ),
+    ] {
+        if let Some(value) = value.as_u64() {
+            lines.push(format!("{label} · {value}"));
+        }
+    }
+    if action == "schedule" {
+        lines.push(
+            lang.text(
+                "Saved grades keep their existing rubric.",
+                "تبقى الدرجات المحفوظة بمعاييرها السابقة.",
+            )
+            .to_owned(),
+        );
+    }
+    fn escape(text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+    let mut html = format!(
+        "<section dir=\"{}\"><h2>{}</h2>",
+        lang.text("ltr", "rtl"),
+        escape(title)
+    );
+    for line in &lines[1..] {
+        html.push_str(&format!("<p>{}</p>", escape(line)));
+    }
+    if let Some(sections) = form["sections"].as_array() {
+        for section in sections {
+            html.push_str(&format!(
+                "<h3>{}</h3><ul>",
+                escape(section["label"][language].as_str()?)
+            ));
+            for task in section["items"].as_array()? {
+                html.push_str(&format!(
+                    "<li><strong>{}</strong>",
+                    escape(task["label"][language].as_str()?)
+                ));
+                if let Some(options) = task["options"].as_array() {
+                    let options: Vec<_> = options
+                        .iter()
+                        .filter_map(|option| option["label"][language].as_str())
+                        .map(escape)
+                        .collect();
+                    html.push_str(&format!(" · {}", options.join(" · ")));
+                } else if let Some(target) = task["target"].as_u64() {
+                    html.push_str(&format!(
+                        " · {} {}",
+                        target,
+                        escape(task["unit"][language].as_str()?)
+                    ));
+                } else if task["type"] == "rating" {
+                    html.push_str(&format!(
+                        " · {}–{} · {} / {}",
+                        task["min"].as_u64()?,
+                        task["max"].as_u64()?,
+                        escape(task["lowLabel"][language].as_str()?),
+                        escape(task["highLabel"][language].as_str()?)
+                    ));
+                }
+                html.push_str("</li>");
+            }
+            html.push_str("</ul>");
+        }
+    }
+    html.push_str("</section>");
+    Some((lines.join("\n"), html))
 }
 
 fn verify_read(name: Name, args: &Value, mut raw: Value) -> Result<Value> {

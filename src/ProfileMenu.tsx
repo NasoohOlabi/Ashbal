@@ -26,7 +26,7 @@ export type Profile = {
   pendingName?: boolean
   reviewName?: boolean
   refresh?: () => Promise<void>
-  accounts?: { currentUserId: string; add: () => void }
+  accounts?: { currentUserId: string; add: () => void; beforeChange?: () => boolean }
   image: string | null
   update: (name: string, image?: string | null, previousName?: string) => Promise<void>
   invitation?: InvitationProfile

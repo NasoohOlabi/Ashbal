@@ -1734,6 +1734,12 @@ button.student-calendar-day {
   .workspace-rail nav[data-student='true'] {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .workspace-rail nav[data-student='true'][data-homework='true'] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .workspace-rail nav[data-student='true'][data-homework='true'] :is(button, a) {
+    padding-inline: 0;
+  }
 }
 @media (width < 360px) {
   .workspace-rail nav[data-courses='true'] {

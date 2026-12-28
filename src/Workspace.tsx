@@ -53,6 +53,8 @@ import { summaryAttendance } from './notebookSummary'
 import { AdminConsole, OfflineAdministrationWarning, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
 import { StudentAttendance } from './StudentAttendance'
+import { StaffHomework } from './homework/StaffHomework'
+import type { Drafts } from './homework/drafts'
 import { CoursePageHeader, Courses, dawnCourseName } from './Courses'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { Profile } from './ProfileMenu'
@@ -146,7 +148,7 @@ type WorkspaceProps = {
 export default function Workspace(props: WorkspaceProps) {
   return (
     <WorkspaceEditsProvider userId={props.userId}>
-      <WorkspaceContent {...props} />
+      <WorkspaceContent key={props.userId} {...props} />
     </WorkspaceEditsProvider>
   )
 }
@@ -187,15 +189,43 @@ function useLocalProfile(profile: Profile, userId: string, cached?: CachedAccess
 function WorkspaceContent({
   userId,
   account,
-  signOut,
+  signOut: leaveAccount,
   profile: serverProfile,
   cached,
   invitedCourse,
 }: WorkspaceProps) {
-  const profile = useLocalProfile(serverProfile, userId, cached)
+  const localProfile = useLocalProfile(serverProfile, userId, cached)
   const query = useQueryState()
   const { language, t } = useLanguage()
   const administrator = account.role === 'administrator'
+  const [homeworkDrafts] = useState<Drafts>(() => new Map())
+  const confirmHomeworkExit = () =>
+    !homeworkDrafts.size ||
+    window.confirm(
+      language === 'ar'
+        ? 'لديك واجب غير محفوظ. هل تريد المغادرة؟'
+        : 'You have unsaved homework. Leave this account?',
+    )
+  const signOut = () => {
+    if (confirmHomeworkExit()) leaveAccount()
+  }
+  const profile =
+    account.role === 'student' && localProfile.accounts
+      ? {
+          ...localProfile,
+          accounts: { ...localProfile.accounts, beforeChange: confirmHomeworkExit },
+        }
+      : localProfile
+  useEffect(() => {
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (homeworkDrafts.size) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => window.removeEventListener('beforeunload', beforeUnload)
+  }, [homeworkDrafts])
   const messages = query.view === 'messages'
   const backgroundPoints =
     !cached && account.role !== 'student' && account.canWrite && query.view !== 'points'
@@ -322,6 +352,7 @@ function WorkspaceContent({
           signOut={signOut}
           profile={profile}
           cached={cached}
+          drafts={homeworkDrafts}
         />
       ) : settingsHub ? (
         <AdministratorSettingsHub
@@ -1100,6 +1131,21 @@ function Notebook({
             syncing={ledger.busy}
             offline={ledger.offline}
             back={changesBack}
+          />
+        </main>
+      </div>
+    )
+  if (query.view === 'homework')
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          <StaffHomework
+            userId={neon.userId}
+            course={query.course}
+            administrator={administrator}
+            canWrite={neon.teacher.canWrite}
+            offline={ledger.offline || !!cached}
           />
         </main>
       </div>

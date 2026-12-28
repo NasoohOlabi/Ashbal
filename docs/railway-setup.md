@@ -54,6 +54,8 @@ Apply [migration 051](../neon/051-roster-photos.sql) after 050 through private R
 
 ### Site assistant and direct messages
 
+Before deploying the homework web build, apply [064 homework](../neon/064-homework.sql) to the explicitly selected site's private PostgreSQL database with `psql -X -1 -v ON_ERROR_STOP=1`. Rehearse on an isolated database and retain 064 when rolling back the image. Existing courses receive no assignments. Full private PostgreSQL backups preserve homework reports and decisions. Selective notebook exports contain no homework records.
+
 After 052, apply [053 chats](../neon/053-assistant-chats.sql), [054 quality](../neon/054-assistant-quality.sql), [055 models](../neon/055-assistant-model.sql), [056 direct messages](../neon/056-direct-messaging.sql) and [057 cache counts](../neon/057-assistant-cache.sql) in order on Ashbal Postgres through private Railway SSH, using `psql -X -1 -v ON_ERROR_STOP=1`. Rehearse twice on an isolated database. The web service checks these tables at startup and on health checks. Keep one web replica for pending approvals.
 
 Follow [provider controls](assistant.md#configuration-and-recovery) for each service. Configure OpenAI on both services for planning with fixed cues and temporary references only. Use `ASHBAL_AGENT_PROVIDER=none` to turn inference off on either service. Keep the existing Telegram bot, login, volume, worker secret and separate provider configuration. Both services must deploy the same verified main revision with Wait for CI. Verify health, deny anonymous assistant, chat, feedback, settings, direct and worker requests and check the [review preflight](assistant-quality.md) with `--check-live`. Do not send Telegram messages. Only enable the two-day review after both sources pass.

@@ -459,6 +459,11 @@ function CourseSections({
       accessible: ar ? 'نقاط الدورة' : 'Course points',
     },
     {
+      id: 'homework',
+      label: ar ? 'الواجبات' : 'Homework',
+      accessible: ar ? 'واجبات الدورة' : 'Course homework',
+    },
+    {
       id: 'history',
       label: ar ? 'السجل' : 'History',
       accessible: ar ? 'سجل الدورة' : 'Course history',
@@ -490,8 +495,21 @@ function CourseSections({
           ) : (
             label
           ),
-        href: `?${new URLSearchParams({ page: 'app', view: 'courses', course: course.id, courseView: id })}`,
+        href: `?${new URLSearchParams(
+          id === 'homework'
+            ? { page: 'app', view: 'homework', course: course.id, homeworkView: 'summary' }
+            : { page: 'app', view: 'courses', course: course.id, courseView: id },
+        )}`,
         navigate: () => {
+          if (id === 'homework') {
+            openChildView({
+              view: 'homework',
+              course: course.id,
+              homeworkView: 'summary',
+              student: '',
+            })
+            return
+          }
           if (current !== id)
             replaceWorkspaceView(
               {

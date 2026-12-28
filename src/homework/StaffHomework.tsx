@@ -1,0 +1,1023 @@
+import { useMemo, useRef, useState } from 'react'
+import { Bell, Check, ChevronRight } from 'lucide-react'
+import { z } from 'zod'
+import {
+  attendanceToday,
+  openChildView,
+  returnToParent,
+  setQuery,
+  useQueryState,
+} from '../queryState'
+import { createStudentSearch } from '../rankedStudentSearch'
+import { WorkspacePageHeader } from '../WorkspacePageHeader'
+import { useLanguage } from '../useLanguage'
+import {
+  courseSummarySchema,
+  decisionsSchema,
+  formatDay,
+  formatGrade,
+  HomeworkError,
+  homeworkPath,
+  homeworkRequest,
+  notificationsSchema,
+  reviewsSchema,
+  shiftDay,
+  useHomework,
+  type Answers,
+  type Notification,
+  type Review,
+} from './api'
+import { estimate } from './estimate'
+import { Standings } from './Standings'
+import { Programs } from './Programs'
+import { TaskGuidance } from './TaskGuidance'
+import './homework.css'
+
+const okSchema = z.object({ ok: z.literal(true) })
+const groupsSchema = z.object({ groups: z.array(z.object({ id: z.uuid(), name: z.string() })) })
+type Operation =
+  | 'approve'
+  | 'approveSelected'
+  | 'removeSelected'
+  | 'removeSelectedAndApproveRest'
+  | 'removeReport'
+  | 'undo'
+type Decision = {
+  occurrence: string
+  reportRevision: string
+  revision: string
+  requestId: string
+  operation: Operation
+  items: string[]
+}
+
+function command(
+  row: Notification,
+  operation: Operation,
+  items: string[] = [],
+  revision = row.revision,
+): Decision {
+  return {
+    occurrence: row.id,
+    reportRevision: row.reportRevision,
+    revision,
+    requestId: crypto.randomUUID(),
+    operation,
+    items,
+  }
+}
+
+function decide(userId: string, input: Decision[]) {
+  return homeworkRequest(homeworkPath('decisions'), userId, decisionsSchema, input)
+}
+
+function acknowledge(userId: string, row: Notification) {
+  return homeworkRequest(homeworkPath('notifications/read'), userId, okSchema, {
+    occurrence: row.id,
+    reportRevision: row.reportRevision,
+  })
+}
+
+export function HomeworkBell({ userId }: { userId: string }) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const [filter, setFilter] = useState('all')
+  const [pending, setPending] = useState<Decision>()
+  const [hidden, setHidden] = useState('')
+  const [failed, setFailed] = useState<Decision>()
+  const bell = useRef<HTMLDetailsElement>(null)
+  const inbox = useHomework(homeworkPath('notifications', { filter }), userId, notificationsSchema)
+  const count = inbox.data?.unread ?? 0
+  const label = ar ? `النشاط، ${count} غير مقروءة` : `Activity, ${count} unread`
+  async function approve(input: Decision) {
+    if (pending) return
+    setPending(input)
+    if (filter === 'outstanding') setHidden(input.occurrence)
+    setFailed(undefined)
+    try {
+      const { results } = await decide(userId, [input])
+      if (results[0]?.outcome.status !== 'ok') throw new Error('Review changed')
+      inbox.retry()
+    } catch {
+      setHidden('')
+      setFailed(input)
+    } finally {
+      setPending(undefined)
+    }
+  }
+  if (inbox.error instanceof HomeworkError && inbox.error.status === 404) return null
+  return (
+    <details className="homework-bell" ref={bell}>
+      <summary aria-label={label} title={label}>
+        <Bell size={21} aria-hidden="true" />
+        {count > 0 && (
+          <span className="homework-badge" aria-hidden="true">
+            {count > 99 ? '99+' : count}
+          </span>
+        )}
+      </summary>
+      <div className="homework-inbox">
+        <h2>{ar ? 'النشاط' : 'Activity'}</h2>
+        <div className="homework-controls">
+          {[
+            ['all', 'All', 'الكل'],
+            ['unread', 'Unread', 'غير مقروءة'],
+            ['outstanding', 'Needs review', 'تحتاج مراجعة'],
+          ].map(([value, en, arabic]) => (
+            <button
+              type="button"
+              className="secondary"
+              key={value}
+              aria-pressed={filter === value}
+              onClick={() => {
+                setFilter(value)
+                setHidden('')
+              }}
+            >
+              {ar ? arabic : en}
+            </button>
+          ))}
+        </div>
+        {!!inbox.error && (
+          <p role="alert">
+            {ar ? 'تعذر تحميل النشاط.' : 'Could not load activity.'}{' '}
+            <button type="button" className="secondary" onClick={inbox.retry}>
+              {ar ? 'إعادة المحاولة' : 'Retry'}
+            </button>
+          </p>
+        )}
+        {failed && (
+          <p role="alert">
+            {ar ? 'تعذر التأكيد. تحقق من أحدث سجل.' : 'Could not confirm. Check the latest report.'}{' '}
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setFailed(undefined)
+                inbox.retry()
+              }}
+            >
+              {ar ? 'تحديث' : 'Refresh'}
+            </button>
+          </p>
+        )}
+        {inbox.data?.rows.length === 0 && <p>{ar ? 'لا نشاط هنا.' : 'No activity here.'}</p>}
+        {inbox.data?.rows
+          .filter((row) => row.id !== hidden || !row.outstanding)
+          .map((row) => (
+            <div className="homework-notification" key={row.id} data-unread={row.unread}>
+              <button
+                type="button"
+                className="homework-text-button"
+                onClick={() => {
+                  if (bell.current) bell.current.open = false
+                  void acknowledge(userId, row)
+                    .then(inbox.retry)
+                    .catch(() => undefined)
+                  openChildView({
+                    view: 'homework',
+                    homeworkView: 'summary',
+                    homeworkOccurrence: row.id,
+                    course: row.courseId,
+                    homeworkDate: row.date,
+                  })
+                }}
+              >
+                <strong>
+                  <bdi>{row.student}</bdi>
+                </strong>
+                <small>
+                  <bdi>{row.courseName}</bdi> · {formatDay(row.date, language)} ·{' '}
+                  {formatGrade(row.grade, language)}
+                </small>
+                <small>
+                  {row.corrected ? (ar ? 'معدّل' : 'Changed') : ar ? 'جديد' : 'Submitted'} ·{' '}
+                  {new Intl.DateTimeFormat(language, {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                    timeZone: 'Asia/Damascus',
+                  }).format(new Date(row.reportedAt))}
+                </small>
+              </button>
+              {row.outstanding && (
+                <button
+                  type="button"
+                  className="secondary icon-button"
+                  disabled={pending?.occurrence === row.id}
+                  aria-label={ar ? `تأكيد ${row.student}` : `Confirm ${row.student}`}
+                  title={ar ? 'تأكيد' : 'Confirm'}
+                  onClick={() => void approve(command(row, 'approve'))}
+                >
+                  <Check size={19} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ))}
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            if (bell.current) bell.current.open = false
+            openChildView({
+              view: 'homework',
+              homeworkView: 'reviews',
+              homeworkFilter: 'outstanding',
+              homeworkOccurrence: '',
+              course: 'all',
+              homeworkGroup: '',
+              student: '',
+            })
+          }}
+        >
+          {ar ? 'مراجعة الواجبات' : 'Review homework'} <bdi>{inbox.data?.outstanding ?? 0}</bdi>
+        </button>
+      </div>
+    </details>
+  )
+}
+
+export function StaffHomework({
+  userId,
+  course,
+  administrator,
+  canWrite,
+  offline,
+}: {
+  userId: string
+  course: string
+  administrator: boolean
+  canWrite: boolean
+  offline: boolean
+}) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const query = useQueryState()
+  const view = query.homeworkView === 'day' ? 'summary' : query.homeworkView
+  const title = ar ? 'الواجبات' : 'Homework'
+  const today = attendanceToday()
+  const through = query.homeworkDate || today
+  const from = query.homeworkFrom || shiftDay(through, query.homeworkRange === 'month' ? -29 : -6)
+  const groupOptions = useHomework(
+    `/api/groups?courseId=${encodeURIComponent(course)}`,
+    userId,
+    groupsSchema,
+    !!course && !offline,
+  )
+  const [search, setSearch] = useState('')
+  const [changed, setChanged] = useState('')
+  const [before, setBefore] = useState('')
+  const queuePath = homeworkPath('reviews', {
+    course,
+    group: query.homeworkGroup,
+    student: query.student,
+    assignment: query.homeworkAssignment,
+    filter: view === 'reviews' ? query.homeworkFilter : 'all',
+    changed,
+    before,
+    from: view === 'summary' || query.homeworkFrom ? from : '',
+    through: view === 'summary' || query.homeworkDate ? through : '',
+  })
+  const list = useHomework(
+    queuePath,
+    userId,
+    reviewsSchema,
+    !offline && (view === 'reviews' || view === 'summary'),
+  )
+  const summary = useHomework(
+    homeworkPath('summary', {
+      course,
+      group: query.homeworkGroup,
+      student: query.student,
+      assignment: query.homeworkAssignment,
+      from,
+      through,
+    }),
+    userId,
+    courseSummarySchema,
+    !offline && !!course && view === 'summary',
+  )
+  const detail = useHomework(
+    homeworkPath('reviews', { occurrence: query.homeworkOccurrence, filter: 'all' }),
+    userId,
+    reviewsSchema,
+    !offline && !!query.homeworkOccurrence,
+  )
+  const rows = useMemo(
+    () => (list.data?.rows ?? []).map((row) => ({ ...row, name: row.student })),
+    [list.data],
+  )
+  const searchRows = useMemo(() => createStudentSearch(rows), [rows])
+  const visible = searchRows(search)
+  const selectedRow = detail.data?.rows[0]
+  return (
+    <section className="homework">
+      <WorkspacePageHeader title={title} />
+      {offline ? (
+        <p>{ar ? 'اتصل بالإنترنت لفتح الواجبات.' : 'Connect to open homework.'}</p>
+      ) : (
+        <>
+          <div className="homework-controls">
+            {[
+              ['summary', 'Course summary', 'ملخص الدورة'],
+              ['reviews', 'Review homework', 'مراجعة الواجبات'],
+              ...(course ? [['standings', 'Group standings', 'ترتيب المجموعة']] : []),
+              ...(administrator ? [['programs', 'Programs', 'البرامج']] : []),
+            ].map(([value, en, arabic]) => (
+              <button
+                type="button"
+                key={value}
+                className="secondary"
+                aria-pressed={view === value}
+                onClick={() => {
+                  setBefore('')
+                  setQuery({
+                    homeworkView: value,
+                    homeworkOccurrence: '',
+                    homeworkDate: '',
+                    homeworkFrom: '',
+                  })
+                }}
+              >
+                {ar ? arabic : en}
+                {value === 'reviews' && list.data ? ` · ${list.data.outstanding}` : ''}
+              </button>
+            ))}
+          </div>
+          {view === 'programs' && administrator ? (
+            <Programs userId={userId} canWrite={canWrite} />
+          ) : view === 'standings' && course ? (
+            <Standings userId={userId} course={course} />
+          ) : (
+            <>
+              <div className="homework-controls">
+                <label className="homework-field">
+                  {ar ? 'بحث عن طالب' : 'Find a student'}
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.currentTarget.value)}
+                  />
+                </label>
+                {groupOptions.data && (
+                  <label className="homework-field">
+                    {ar ? 'المجموعة' : 'Group'}
+                    <select
+                      value={query.homeworkGroup}
+                      onChange={(event) => {
+                        setBefore('')
+                        setQuery({ homeworkGroup: event.currentTarget.value })
+                      }}
+                    >
+                      <option value="">{ar ? 'جميع المجموعات' : 'All groups'}</option>
+                      {groupOptions.data.groups.map((group) => (
+                        <option key={group.id} value={group.id}>
+                          {group.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {view === 'reviews' ? (
+                  <>
+                    <label className="homework-field">
+                      {ar ? 'حالة السجل' : 'Report status'}
+                      <select
+                        value={query.homeworkFilter}
+                        onChange={(event) => {
+                          setBefore('')
+                          setQuery({ homeworkFilter: event.currentTarget.value })
+                        }}
+                      >
+                        <option value="outstanding">{ar ? 'تحتاج مراجعة' : 'Needs review'}</option>
+                        <option value="all">{ar ? 'الكل' : 'All'}</option>
+                        <option value="unread">{ar ? 'غير مقروءة' : 'Unread'}</option>
+                      </select>
+                    </label>
+                    <label className="homework-field">
+                      {ar ? 'نوع السجل' : 'Report type'}
+                      <select
+                        value={changed}
+                        onChange={(event) => {
+                          setBefore('')
+                          setChanged(event.currentTarget.value)
+                        }}
+                      >
+                        <option value="">{ar ? 'الكل' : 'All'}</option>
+                        <option value="new">{ar ? 'جديد' : 'New'}</option>
+                        <option value="changed">{ar ? 'معدّل' : 'Changed'}</option>
+                      </select>
+                    </label>
+                  </>
+                ) : (
+                  <label className="homework-field">
+                    {ar ? 'الفترة' : 'Date range'}
+                    <select
+                      value={query.homeworkRange === 'all' ? 'week' : query.homeworkRange}
+                      onChange={(event) =>
+                        setQuery({
+                          homeworkRange: event.currentTarget.value,
+                          homeworkFrom: '',
+                          homeworkDate: '',
+                        })
+                      }
+                    >
+                      <option value="week">{ar ? 'آخر ٧ أيام' : 'Last 7 days'}</option>
+                      <option value="month">{ar ? 'آخر ٣٠ يومًا' : 'Last 30 days'}</option>
+                      <option value="custom">{ar ? 'فترة مخصصة' : 'Custom dates'}</option>
+                    </select>
+                  </label>
+                )}
+                {(view === 'reviews' || query.homeworkRange === 'custom') && (
+                  <>
+                    <label className="homework-field">
+                      {ar ? 'من' : 'From'}
+                      <input
+                        type="date"
+                        value={query.homeworkFrom}
+                        onChange={(event) => setQuery({ homeworkFrom: event.currentTarget.value })}
+                      />
+                    </label>
+                    <label className="homework-field">
+                      {ar ? 'إلى' : 'Through'}
+                      <input
+                        type="date"
+                        value={query.homeworkDate}
+                        onChange={(event) => setQuery({ homeworkDate: event.currentTarget.value })}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+              {query.homeworkOccurrence && (
+                <section
+                  className="homework-detail"
+                  aria-label={ar ? 'تفاصيل الواجب' : 'Report details'}
+                >
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      returnToParent({
+                        view: 'homework',
+                        homeworkView: view,
+                        homeworkOccurrence: '',
+                      })
+                    }
+                  >
+                    {ar ? 'رجوع' : 'Back to reports'}
+                  </button>
+                  {selectedRow ? (
+                    <ReviewDetail
+                      key={selectedRow.id}
+                      row={selectedRow}
+                      canWrite={canWrite}
+                      userId={userId}
+                      refresh={() => {
+                        list.retry()
+                        detail.retry()
+                      }}
+                      next={() => {
+                        const next = list.data?.rows.find(
+                          (item) => item.outstanding && item.id !== selectedRow.id,
+                        )
+                        setQuery({ homeworkOccurrence: next?.id ?? '' })
+                      }}
+                    />
+                  ) : detail.error || detail.data ? (
+                    <p role="alert">
+                      {ar ? 'السجل غير متاح.' : 'This report is unavailable.'}{' '}
+                      <button className="secondary" onClick={detail.retry}>
+                        {ar ? 'تحديث' : 'Refresh report'}
+                      </button>
+                    </p>
+                  ) : (
+                    <p role="status">{ar ? 'جارٍ فتح السجل…' : 'Opening report…'}</p>
+                  )}
+                </section>
+              )}
+              {view === 'summary' && course ? (
+                summary.error ? (
+                  <p role="alert">
+                    {ar ? 'تعذر تحميل الملخص.' : 'Could not load the course summary.'}{' '}
+                    <button className="secondary" onClick={summary.retry}>
+                      {ar ? 'إعادة المحاولة' : 'Retry'}
+                    </button>
+                  </p>
+                ) : (
+                  summary.data && (
+                    <CourseSummary
+                      data={summary.data}
+                      search={search}
+                      open={(occurrence) => openChildView({ homeworkOccurrence: occurrence })}
+                    />
+                  )
+                )
+              ) : list.error ? (
+                <p role="alert">
+                  {ar ? 'تعذر تحميل السجلات.' : 'Could not load reports.'}{' '}
+                  <button className="secondary" onClick={list.retry}>
+                    {ar ? 'إعادة المحاولة' : 'Retry'}
+                  </button>
+                </p>
+              ) : (
+                list.data && (
+                  <ReviewList
+                    key={queuePath + ':' + search}
+                    rows={visible}
+                    userId={userId}
+                    canWrite={canWrite}
+                    refresh={() => {
+                      list.retry()
+                      detail.retry()
+                    }}
+                  />
+                )
+              )}
+              {list.data?.next && (
+                <button className="secondary" onClick={() => setBefore(list.data?.next ?? '')}>
+                  {ar ? 'سجلات أقدم' : 'Older reports'}
+                </button>
+              )}
+              {before && (
+                <button className="secondary" onClick={() => setBefore('')}>
+                  {ar ? 'أحدث السجلات' : 'Latest reports'}
+                </button>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+function ReviewList({
+  rows,
+  userId,
+  canWrite,
+  refresh,
+}: {
+  rows: Review[]
+  userId: string
+  canWrite: boolean
+  refresh: () => void
+}) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const [selected, setSelected] = useState<string[]>([])
+  const [failed, setFailed] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [undo, setUndo] = useState<Decision[]>([])
+  const [uncertain, setUncertain] = useState<Decision[]>([])
+  const choices = rows.filter((row) => row.outstanding)
+  const checked = choices.filter((row) => selected.includes(row.id))
+  async function send(inputs: Decision[], recordUndo = true) {
+    if (busy) return
+    setBusy(true)
+    setUncertain([])
+    try {
+      const { results } = await decide(userId, inputs)
+      const conflicts = results
+        .filter((result) => result.outcome.status !== 'ok')
+        .map((result) => result.occurrence)
+      setFailed(conflicts)
+      setSelected(conflicts)
+      if (recordUndo)
+        setUndo(
+          results.flatMap((result) => {
+            const row = rows.find((row) => row.id === result.occurrence)
+            return row && result.outcome.status === 'ok'
+              ? [command(row, 'undo', [], result.outcome.revision)]
+              : []
+          }),
+        )
+      else setUndo([])
+      refresh()
+    } catch {
+      setUncertain(inputs)
+      setFailed(inputs.map((item) => item.occurrence))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="homework-report-list">
+      {!rows.length && <p>{ar ? 'لا سجلات في هذا العرض.' : 'No reports in this view.'}</p>}
+      {canWrite && choices.length > 0 && (
+        <label className="homework-select-all">
+          <input
+            type="checkbox"
+            checked={checked.length === choices.length}
+            disabled={busy}
+            onChange={(event) =>
+              setSelected(event.currentTarget.checked ? choices.map((row) => row.id) : [])
+            }
+          />
+          {ar ? 'تحديد السجلات الظاهرة' : 'Select visible reports'}
+        </label>
+      )}
+      {rows.map((row) => (
+        <article className="homework-report-row" key={row.id}>
+          {canWrite && row.outstanding && (
+            <label className="homework-check">
+              <input
+                type="checkbox"
+                aria-label={(ar ? 'تحديد ' : 'Select ') + row.student}
+                checked={selected.includes(row.id)}
+                disabled={busy}
+                onChange={(event) =>
+                  setSelected(
+                    event.currentTarget.checked
+                      ? [...selected, row.id]
+                      : selected.filter((id) => id !== row.id),
+                  )
+                }
+              />
+            </label>
+          )}
+          <button
+            className="homework-text-button"
+            type="button"
+            onClick={() => {
+              void acknowledge(userId, row).catch(() => undefined)
+              openChildView({ homeworkOccurrence: row.id })
+            }}
+          >
+            <strong>
+              <bdi>{row.student}</bdi>
+            </strong>
+            <small>
+              {row.label[language]} · {formatDay(row.date, language)} ·{' '}
+              {formatGrade(row.grade, language)}
+            </small>
+            <small>
+              {row.outstanding
+                ? ar
+                  ? 'تحتاج مراجعة'
+                  : 'Needs review'
+                : row.corrected
+                  ? ar
+                    ? 'تعديل مؤكّد'
+                    : 'Reviewed correction'
+                  : ar
+                    ? 'تمت المراجعة'
+                    : 'Reviewed'}
+            </small>
+          </button>
+          {canWrite && row.outstanding && (
+            <button
+              className="secondary icon-button"
+              disabled={busy}
+              aria-label={ar ? `تأكيد ${row.student}` : `Confirm ${row.student}`}
+              title={ar ? 'تأكيد' : 'Confirm'}
+              onClick={() => void send([command(row, 'approve')])}
+            >
+              <Check size={19} aria-hidden="true" />
+            </button>
+          )}
+          {failed.includes(row.id) && (
+            <small role="alert">{ar ? 'تحقق من أحدث سجل' : 'Check the latest report'}</small>
+          )}
+        </article>
+      ))}
+      {(checked.length > 0 || failed.length > 0 || undo.length > 0) && (
+        <div className="homework-controls homework-bulk">
+          {checked.length > 0 && (
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => void send(checked.map((row) => command(row, 'approve')))}
+            >
+              {ar ? 'تأكيد المحدد' : 'Confirm selected'} ({checked.length})
+            </button>
+          )}
+          {failed.length > 0 && (
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                if (uncertain.length) void send(uncertain)
+                else refresh()
+              }}
+            >
+              {ar ? 'إعادة المحاولة' : 'Retry'}
+            </button>
+          )}
+          {undo.length > 0 && (
+            <button className="secondary" disabled={busy} onClick={() => void send(undo, false)}>
+              {ar ? 'تراجع' : 'Undo'}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CourseSummary({
+  data,
+  search,
+  open,
+}: {
+  data: z.infer<typeof courseSummarySchema>
+  search: string
+  open: (occurrence: string) => void
+}) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const lookup = useMemo(() => createStudentSearch(data.rows), [data.rows])
+  const rows = lookup(search)
+  const states = {
+    missing: ar ? 'بلا سجل' : 'No report',
+    unscheduled: ar ? 'بلا واجب' : 'Not scheduled',
+    future: ar ? 'قادم' : 'Future',
+    excused: ar ? 'بعذر' : 'Excused',
+    outstanding: ar ? 'تحتاج مراجعة' : 'Needs review',
+    approved: ar ? 'مؤكّد' : 'Confirmed',
+    revised: ar ? 'عُدّل' : 'Revised',
+  }
+  return (
+    <div className="homework-course-summary">
+      {data.assignments.length > 0 && (
+        <label className="homework-field">
+          {ar ? 'الواجب' : 'Assignment'}
+          <select
+            value={data.assignment ?? ''}
+            onChange={(event) => setQuery({ homeworkAssignment: event.currentTarget.value })}
+          >
+            {data.assignments.map((item) => (
+              <option value={item.id} key={item.id}>
+                {item.label[language]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {rows.length === 0 && (
+        <p>{ar ? 'لا واجبات أو سجلات في هذه الفترة.' : 'No homework or reports in this period.'}</p>
+      )}
+      {data.truncated && (
+        <p>
+          {ar
+            ? 'اختر مجموعة أو طالبًا لتضييق القائمة.'
+            : 'Choose a group or student to narrow the list.'}
+        </p>
+      )}
+      {rows.map((row) => (
+        <details className="homework-course-student" key={row.studentId}>
+          <summary>
+            <strong>
+              <bdi>{row.name}</bdi>
+            </strong>
+            <span>
+              <bdi>
+                {row.reported} / {row.scheduled}
+              </bdi>{' '}
+              {ar ? 'أيام مسجلة' : 'days reported'}
+            </span>
+            <span>
+              {formatGrade(row.grade, language)} · {ar ? 'رسمي' : 'Official'}{' '}
+              {formatGrade(row.officialGrade, language)}
+            </span>
+            {row.points !== null && (
+              <span>
+                <bdi>
+                  {row.officialPoints} / {row.points}
+                </bdi>{' '}
+                {ar ? 'رسمي / مسجل' : 'official / reported points'}
+              </span>
+            )}
+            {row.review > 0 && (
+              <span>
+                {row.review} {ar ? 'للمراجعة' : 'to review'}
+              </span>
+            )}
+          </summary>
+          <div className="homework-course-days" data-week={row.days.length <= 7}>
+            {row.days.map((item) =>
+              item.occurrence ? (
+                <button
+                  className="secondary"
+                  key={item.date}
+                  onClick={() => open(item.occurrence ?? '')}
+                >
+                  <bdi>{formatDay(item.date, language)}</bdi>
+                  <small>{states[item.state]}</small>
+                </button>
+              ) : (
+                <span key={item.date}>
+                  <bdi>{formatDay(item.date, language)}</bdi>
+                  <small>{states[item.state]}</small>
+                </span>
+              ),
+            )}
+          </div>
+        </details>
+      ))}
+    </div>
+  )
+}
+
+function ReviewDetail({
+  row,
+  userId,
+  canWrite,
+  refresh,
+  next,
+}: {
+  row: Review
+  userId: string
+  canWrite: boolean
+  refresh: () => void
+  next: () => void
+}) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const [items, setItems] = useState<string[]>([])
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState<Decision>()
+  const [undo, setUndo] = useState<Decision>()
+  const proposed: Answers = Object.fromEntries(
+    Object.entries(row.answers).filter(([key]) => !items.includes(key)),
+  )
+  async function send(input: Decision) {
+    if (pending) return
+    setPending(true)
+    setFailed(undefined)
+    try {
+      const { results } = await decide(userId, [input])
+      const result = results[0]?.outcome
+      if (result?.status !== 'ok') {
+        setFailed(input)
+        return
+      }
+      setItems([])
+      setUndo(input.operation === 'undo' ? undefined : command(row, 'undo', [], result.revision))
+      refresh()
+    } catch {
+      setFailed(input)
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <>
+      <h2>
+        <bdi>{row.student}</bdi>
+      </h2>
+      <p>
+        {row.label[language]} · {formatDay(row.date, language)} ·{' '}
+        {row.corrected ? (ar ? 'تعديل' : 'Correction') : ar ? 'أول سجل' : 'First report'}
+      </p>
+      <div className="homework-score">
+        <span>
+          {ar ? 'الدرجة المسجلة' : 'Reported grade'} {formatGrade(row.grade, language)}
+        </span>
+        <span>
+          {ar ? 'الدرجة الرسمية' : 'Official grade'} {formatGrade(row.officialGrade, language)}
+        </span>
+        {row.points !== null && (
+          <span>
+            {ar ? 'النقاط الرسمية ← المتوقعة' : 'Official → projected points'}{' '}
+            <bdi>
+              {row.officialPoints} → {estimate({ form: row.rubric }, proposed)}
+            </bdi>
+          </span>
+        )}
+      </div>
+      <ul className="homework-items">
+        {row.rubric.sections
+          .flatMap((section) => section.items)
+          .map((task) => {
+            const value = row.answers[task.id]
+            const prior = row.officialAnswers[task.id]
+            const option =
+              task.type === 'choice' ? task.options.find((item) => item.id === value) : undefined
+            const marks =
+              task.type === 'count' && typeof value === 'number'
+                ? Number(
+                    (((task.maxMarks ?? 0) * Math.min(value, task.target)) / task.target).toFixed(
+                      2,
+                    ),
+                  )
+                : task.type === 'rating' && typeof value === 'number'
+                  ? (task.maxMarks ?? 0) * (value / task.max)
+                  : option?.marks
+            return (
+              <li key={task.id}>
+                <label>
+                  {canWrite && value !== undefined && (
+                    <input
+                      type="checkbox"
+                      disabled={pending}
+                      checked={items.includes(task.id)}
+                      onChange={(event) =>
+                        setItems(
+                          event.currentTarget.checked
+                            ? [...items, task.id]
+                            : items.filter((id) => id !== task.id),
+                        )
+                      }
+                    />
+                  )}
+                  <span>{task.label[language]}</span>
+                  <bdi>
+                    {task.type === 'rating' && typeof value === 'number'
+                      ? `${value} / ${task.max}`
+                      : (option?.label[language] ?? value ?? '—')}
+                  </bdi>
+                </label>
+                <TaskGuidance task={task} />
+                {value !== prior && <small>{ar ? 'إجابة متغيرة' : 'Changed answer'}</small>}
+                {marks != null && (
+                  <small>
+                    <bdi>{marks}</bdi> {ar ? 'علامة' : 'marks'}
+                  </small>
+                )}
+              </li>
+            )
+          })}
+      </ul>
+      {row.familyNote && (
+        <p className="homework-note">
+          <strong>{ar ? 'ملاحظة اليوم' : 'Daily note'}</strong>
+          <br />
+          {row.familyNote}
+        </p>
+      )}
+      {canWrite && (
+        <div className="homework-controls">
+          {row.outstanding && (
+            <button
+              className="primary icon-button"
+              disabled={pending}
+              aria-label={ar ? `تأكيد ${row.student}` : `Confirm ${row.student}`}
+              title={ar ? 'تأكيد' : 'Confirm'}
+              onClick={() => void send(command(row, 'approve'))}
+            >
+              <Check size={19} aria-hidden="true" />
+            </button>
+          )}
+          {items.length > 0 && (
+            <>
+              <button
+                className="primary"
+                disabled={pending}
+                onClick={() => void send(command(row, 'removeSelectedAndApproveRest', items))}
+              >
+                {ar ? 'إزالة المحدد وتأكيد الباقي' : 'Remove selected and confirm the rest'}
+              </button>
+              <button
+                className="secondary"
+                disabled={pending}
+                onClick={() => void send(command(row, 'removeSelected', items))}
+              >
+                {ar ? 'إزالة المحدد' : 'Remove selected'}
+              </button>
+              {items.every((key) => row.pending.includes(key)) && (
+                <button
+                  className="secondary"
+                  disabled={pending}
+                  onClick={() => void send(command(row, 'approveSelected', items))}
+                >
+                  {ar ? 'تأكيد المحدد' : 'Confirm selected'}
+                </button>
+              )}
+            </>
+          )}
+          {Object.keys(row.answers).length > 0 && (
+            <button
+              className="secondary"
+              disabled={pending}
+              onClick={() => void send(command(row, 'removeReport'))}
+            >
+              {ar ? 'إزالة اليوم' : 'Remove day'}
+            </button>
+          )}
+          {undo && (
+            <button className="secondary" disabled={pending} onClick={() => void send(undo)}>
+              {ar ? 'تراجع' : 'Undo'}
+            </button>
+          )}
+        </div>
+      )}
+      {failed && (
+        <p role="alert">
+          {ar ? 'تعذر حفظ القرار.' : 'Could not save this decision.'}{' '}
+          <button
+            className="secondary"
+            onClick={() => {
+              refresh()
+              void send(failed)
+            }}
+          >
+            {ar ? 'إعادة المحاولة' : 'Retry'}
+          </button>
+        </p>
+      )}
+      <button className="secondary" onClick={next}>
+        {ar ? 'السجل التالي للمراجعة' : 'Next unreviewed'}{' '}
+        <ChevronRight className="icon-directional" size={18} aria-hidden="true" />
+      </button>
+    </>
+  )
+}

@@ -1,5 +1,16 @@
 [
   {
+    "reason": "Homework opens, saves and reviews through a live account. Student drafts stay in current-page memory across in-app views and homework records are fetched again after reconnect.",
+    "tests": [
+      "homework.spec.ts :: @landscape student saves and corrects homework in en",
+      "homework.spec.ts :: @landscape student saves and corrects homework in ar"
+    ],
+    "cases": [
+      "homework.spec.ts :: @landscape staff opens the activity bell and approves in en",
+      "homework.spec.ts :: @landscape staff opens the activity bell and approves in ar"
+    ]
+  },
+  {
     "reason": "WhatsApp membership, pairing and invitation links require a live admin session. Cached course rosters hide the WhatsApp control.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"

@@ -2,14 +2,17 @@ use crate::{access::Grant, ledger, writes::Error};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
-pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Result<Value, Error> {
+pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Result<Value, Error> {
     let mut kind = None;
     let mut before = None;
     let mut course = None;
     let mut scope = None;
     for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
         match key.as_ref() {
-            "kind" if kind.is_none() && matches!(value.as_ref(), "pages" | "manual" | "cst") => {
+            "kind"
+                if kind.is_none()
+                    && matches!(value.as_ref(), "pages" | "manual" | "cst" | "homework") =>
+            {
                 kind = Some(value.into_owned())
             }
             "before" if before.is_none() => {
@@ -35,7 +38,34 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         return Err(Error::Forbidden);
     }
     // Sequence is the server's immutable order; the extra row establishes continuation.
-    let rows = tx
+    let homework = if kind == "homework" || (student && before.is_none()) {
+        crate::homework::installed(tx).await?
+    } else {
+        false
+    };
+    let rows = if kind == "homework" && !homework {
+        Vec::new()
+    } else if kind == "homework" {
+        tx.query(
+            "SELECT o.id::text,s.id::text,s.name,
+              jsonb_build_object('date',o.report_on,'points',CASE WHEN $7 THEN o.personal_points ELSE o.official_points END,
+                'label',v.rubric->'label'),o.receipt_sequence,NULL::text,NULL::text,s.first_name,s.last_name
+            FROM homework_occurrences o JOIN course_enrollments ce ON ce.id=o.enrollment_id
+            JOIN students s ON s.id=ce.student_id JOIN courses c ON c.id=ce.course_id
+            JOIN homework_versions v ON v.program_id=o.program_id AND v.version=o.version
+            WHERE c.points_enabled AND o.receipt_sequence IS NOT NULL
+              AND ($4::bigint IS NULL OR o.receipt_sequence<$4)
+              AND ($5::text IS NULL OR c.id=$5::text::uuid)
+              AND (NOT $6 OR s.active)
+              AND CASE WHEN $7 THEN s.id=$2::text::uuid AND o.answers<>'{}'
+                ELSE ($1 OR homework_reviewer(ce)=$2::text::uuid) AND o.official_answers<>'{}' END
+              AND $3::text='homework'
+            ORDER BY o.receipt_sequence DESC LIMIT 101",
+            &[&(grant.is_admin() && scope.as_deref()!=Some("mine")), &grant.id(),
+              &kind, &before, &course, &(scope.as_deref()==Some("active")), &student],
+        ).await?
+    } else {
+        tx
         .query(
             r#"
         WITH candidates AS (
@@ -84,7 +114,8 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                 &student,
             ],
         )
-        .await?;
+        .await?
+    };
     let has_more = rows.len() > 100;
     let mut records = Vec::new();
     for row in rows.iter().take(100) {
@@ -130,6 +161,10 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                     continue;
                 }
             }
+            "homework" => {
+                object.insert("points".into(), payload["points"].clone());
+                object.insert("label".into(), payload["label"].clone());
+            }
             _ => {
                 if let Some(sabr) = payload.get("sabr").and_then(Value::as_str) {
                     object.insert("sabr".into(), json!(sabr));
@@ -152,7 +187,15 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
     let next = has_more.then(|| rows[99].get::<_, i64>(4).to_string());
     let mut result = json!({"records": records, "nextBefore": next});
     if student && before.is_none() {
-        let row = tx.query_one(r#"
+        let homework_points = if homework {
+            "(SELECT COALESCE(sum(o.personal_points),0)
+              FROM homework_occurrences o JOIN course_enrollments en ON en.id=o.enrollment_id
+              JOIN courses hc ON hc.id=en.course_id AND hc.points_enabled
+              WHERE en.student_id=$1::text::uuid AND ($2::text IS NULL OR hc.id=$2::text::uuid))"
+        } else {
+            "0::bigint"
+        };
+        let row = tx.query_one(&format!(r#"
             WITH entries AS (
               SELECT payload, enrollment_id, sequence FROM events
               WHERE student_id=$1::text::uuid AND payload->>'kind' IN
@@ -168,19 +211,30 @@ pub(super) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
             SELECT count(*) FILTER (WHERE payload ? 'page'),
               count(*) FILTER (WHERE payload->>'kind'='cst'),
               COALESCE(sum(CASE WHEN payload->>'kind'='manual_points' AND payload->>'points' ~ '^[0-9]+$'
-                THEN (payload->>'points')::numeric ELSE 0 END),0)::float8
+                THEN (payload->>'points')::numeric ELSE 0 END),0)::float8,
+              {homework_points}
             FROM items i LEFT JOIN course_enrollments ce ON ce.id=i.enrollment_id
             LEFT JOIN courses c ON c.id=ce.course_id
             WHERE (i.enrollment_id IS NULL OR c.points_enabled)
               AND ($2::text IS NULL OR ce.course_id=$2::text::uuid)
-        "#, &[&grant.id(), &course]).await?;
+        "#), &[&grant.id(), &course]).await?;
         result["summary"] = json!({"pages":row.get::<_,i64>(0),"assessments":row.get::<_,i64>(1),"manual":row.get::<_,f64>(2)});
+        if homework {
+            result["summary"]["homework"] = json!(row.get::<_, i64>(3));
+        }
     }
     Ok(result)
 }
 
-pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Result<Value, Error> {
-    let rows = tx.query(r#"
+pub(crate) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Result<Value, Error> {
+    let homework = if crate::homework::installed(tx).await? {
+        "SELECT o.enrollment_id,sum(o.official_points) AS points
+         FROM homework_occurrences o JOIN members m ON m.id=o.enrollment_id
+         JOIN courses c ON c.id=$1::text::uuid AND c.points_enabled GROUP BY o.enrollment_id"
+    } else {
+        "SELECT NULL::uuid AS enrollment_id, 0::bigint AS points WHERE false"
+    };
+    let rows = tx.query(&format!(r#"
         WITH members AS (
           SELECT e.id, e.student_id, e.level, s.name, s.first_name, s.last_name, s.group_id, s.father_name, s.birth_year
           FROM course_enrollments e JOIN students s ON s.id=e.student_id
@@ -206,12 +260,16 @@ pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
             count(*) FILTER (WHERE e.payload->>'kind'='cst') AS assessments
           FROM events e JOIN members m ON m.id=e.enrollment_id AND m.student_id=e.student_id
           WHERE e.payload->>'kind' IN ('manual_points','cst') GROUP BY e.enrollment_id
+        ), homework AS (
+          {homework}
         )
         SELECT m.student_id::text, COALESCE(m.first_name,m.name), COALESCE(m.last_name,''),
           COALESCE(m.level,''), COALESCE(p.count,0), COALESCE(q.manual,0)::float8, COALESCE(q.assessments,0), COALESCE(g.name,''),
-          public.ashbal_student_name_qualifier(m.student_id, m.name, m.first_name, m.last_name, m.father_name, m.birth_year)
-        FROM members m LEFT JOIN groups g ON g.id=m.group_id LEFT JOIN pages p ON p.enrollment_id=m.id LEFT JOIN points q ON q.enrollment_id=m.id
-    "#, &[&course_id]).await?;
+          public.ashbal_student_name_qualifier(m.student_id, m.name, m.first_name, m.last_name, m.father_name, m.birth_year),
+          COALESCE(h.points,0)
+        FROM members m LEFT JOIN groups g ON g.id=m.group_id LEFT JOIN pages p ON p.enrollment_id=m.id
+        LEFT JOIN points q ON q.enrollment_id=m.id LEFT JOIN homework h ON h.enrollment_id=m.id
+    "#), &[&course_id]).await?;
     let students: Vec<_> = rows
         .iter()
         .map(|row| {
@@ -219,7 +277,8 @@ pub(super) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
                 "studentId": row.get::<_,String>(0), "firstName": row.get::<_,String>(1),
                 "lastName": row.get::<_,String>(2), "level": row.get::<_,String>(3),
                 "pages": row.get::<_,i64>(4), "manualPoints": row.get::<_,f64>(5),
-                "assessments": row.get::<_,i64>(6), "groupName": row.get::<_,String>(7)
+                "assessments": row.get::<_,i64>(6), "groupName": row.get::<_,String>(7),
+                "homeworkPoints": row.get::<_,i64>(9)
             });
             if let Some(qualifier) = row.get::<_, Option<String>>(8) {
                 student["nameQualifier"] = json!(qualifier);

@@ -102,3 +102,7 @@ Apply migrations [053](../neon/053-assistant-chats.sql) through [056](../neon/05
 Web approvals remain in server memory for up to two minutes and expire on restart. Keep one web replica for approval continuity. If a proposal expires or its server is replaced, review the record and ask again. To disable external inference, select `none` on both services. Keep the Telegram storage volume, assistant and direct message tables and existing authentication settings when rolling back.
 
 See the [verification map](../.agents/skills/verify-halaqa/features/assistant.md) for synthetic and deployment checks.
+
+# Homework programs
+
+The website assistant offers homework authoring to active administrators. From **Homework → Programs**, choose **Use template** or **Edit with assistant**. The assistant looks up programs, rubric versions and course/group references. A server preview is bound to the signed-in administrator and current program or assignment before confirmation. Student answers, private notes and grades stay outside authoring. Programs can still be paused directly during an assistant outage. [Homework journeys](journeys/homework.md).

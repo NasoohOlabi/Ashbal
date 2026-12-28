@@ -1,0 +1,355 @@
+import { expect, test } from '@playwright/test'
+import { attendanceToday } from '../src/queryState'
+import { createSyntheticNotebook, mockSyntheticNotebook, courseId } from './syntheticNotebook'
+import { shiftDay } from '../src/homework/api'
+
+test.use({ trace: 'off' })
+const assignment = '10000000-0000-4000-8000-000000000008'
+const label = { ar: 'متابعة اليوم', en: 'Daily check-in' }
+const date = attendanceToday()
+const student = {
+  studentId: '10000000-0000-4000-8000-000000000009',
+  name: 'Synthetic Student',
+  group: '',
+  groupName: 'Synthetic Group',
+}
+const form = {
+  label,
+  cap: 10,
+  sections: [
+    {
+      id: 'prayers',
+      label: { ar: 'الصلوات الخمس', en: 'Five prayers' },
+      items: [
+        ['fajr', 'الفجر', 'Fajr'],
+        ['dhuhr', 'الظهر', 'Dhuhr'],
+        ['asr', 'العصر', 'Asr'],
+        ['maghrib', 'المغرب', 'Maghrib'],
+        ['isha', 'العشاء', 'Isha'],
+      ].map(([id, ar, en]) => ({
+        id,
+        label: { ar, en },
+        type: 'choice',
+        options: [
+          { id: 'mosque', label: { ar: 'في المسجد', en: 'At the mosque' }, marks: 3 },
+          { id: 'alone', label: { ar: 'منفردًا', en: 'Alone' }, marks: 1 },
+          { id: 'group', label: { ar: 'جماعة', en: 'In a group' }, marks: 2 },
+          { id: 'qada', label: { ar: 'قضاء', en: 'Late' }, marks: 0 },
+        ],
+      })),
+    },
+    {
+      id: 'activities',
+      label: { ar: 'الأعمال', en: 'Activities' },
+      items: [
+        {
+          id: 'kindness',
+          type: 'rating',
+          label: { ar: 'بر الوالدين', en: 'Kindness to parents' },
+          min: 1,
+          max: 10,
+          step: 1,
+          maxMarks: 1,
+          lowLabel: { ar: 'يحتاج إلى تحسين', en: 'Needs work' },
+          highLabel: { ar: 'ممتاز', en: 'Excellent' },
+          feedback: 'star',
+        },
+        {
+          id: 'reading',
+          type: 'count',
+          label: { ar: 'كم صفحة؟', en: 'How many pages?' },
+          max: 604,
+          target: 20,
+          maxMarks: 4,
+          unit: { ar: 'صفحة', en: 'pages' },
+        },
+      ],
+    },
+  ],
+}
+
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `@landscape student saves and corrects homework in ${language}`,
+    { tag: '@offline' },
+    async ({ page }, testInfo) => {
+      const ar = language === 'ar'
+      if (testInfo.project.name === 'mobile')
+        await page.setViewportSize({ width: 320, height: 780 })
+      await page.addInitScript(
+        (value) => localStorage.setItem('halaqa-language-preference', value),
+        language,
+      )
+      if (ar) await page.emulateMedia({ reducedMotion: 'reduce' })
+      const { userId, session } = createSyntheticNotebook()
+      let answers: Record<string, string | number> = {}
+      let note = ''
+      let grade: number | null = null
+      let latest: string | null = null
+      let submissions = 0
+      let interruptedRequest: string | undefined
+      const current = () => ({
+        date,
+        version: 1,
+        revision: latest,
+        form,
+        answers,
+        familyNote: note,
+        editable: true,
+        grade,
+        earned: (grade ?? 0) / 5,
+        available: grade === null ? 0 : 20,
+        points: grade === null ? 0 : Math.round(grade / 10),
+      })
+      await page.route('**/api/**', (route) => {
+        const request = route.request()
+        switch (new URL(request.url()).pathname) {
+          case '/api/auth/get-session':
+            return route.fulfill({ json: session })
+          case '/api/me':
+            return route.fulfill({
+              json: {
+                account: {
+                  role: 'student',
+                  id: student.studentId,
+                  name: student.name,
+                  canRead: true,
+                  canWrite: false,
+                  expiresAt: null,
+                },
+              },
+            })
+          case '/api/device-accounts':
+            return route.fulfill({ json: { accounts: [] } })
+          case '/api/student/attendance':
+            return route.fulfill({
+              json: {
+                courses: [{ id: courseId, name: 'Synthetic course', open: true }],
+                student,
+                attendance: [],
+              },
+            })
+          case '/api/homework/mine':
+            return route.fulfill({
+              json: {
+                today: date,
+                from: shiftDay(date, -6),
+                through: date,
+                student: student.name,
+                assignments: [
+                  {
+                    id: assignment,
+                    courseId,
+                    courseName: 'Synthetic course',
+                    pointsEnabled: true,
+                    label,
+                    due: true,
+                    calendar: {
+                      days: [{ date, scheduled: true, saved: grade !== null }],
+                      points: current().points,
+                      grade,
+                      scheduled: 1,
+                      reported: grade === null ? 0 : 1,
+                    },
+                  },
+                ],
+              },
+            })
+          case '/api/homework/day':
+            return route.fulfill({ json: current() })
+          case '/api/homework/submit': {
+            const change = request.postDataJSON()
+            if (!submissions && !interruptedRequest) {
+              interruptedRequest = change.requestId
+              return route.abort('internetdisconnected')
+            }
+            if (!submissions) expect(change.requestId).toBe(interruptedRequest)
+            expect(request.headers()['x-user-id']).toBe(userId)
+            expect(change.expectedRevision).toBe(latest)
+            for (const answer of change.answers)
+              answers = { ...answers, [answer.key]: answer.answer }
+            if (change.familyNote !== undefined) note = change.familyNote
+            const prayerMarks = Object.values(answers).reduce<number>(
+              (sum, value) =>
+                sum + (value === 'mosque' ? 3 : value === 'group' ? 2 : value === 'alone' ? 1 : 0),
+              0,
+            )
+            grade =
+              5 *
+              (prayerMarks +
+                Number(answers.kindness) / 10 +
+                Math.min(Number(answers.reading), 20) / 5)
+            latest = `10000000-0000-4000-8000-${String(++submissions).padStart(12, '0')}`
+            return route.fulfill({ json: current() })
+          }
+          default:
+            return route.fulfill({ status: 404, json: { error: 'Unknown fixture path' } })
+        }
+      })
+      await page.goto(`/?page=app&view=homework&course=${courseId}`)
+      const prayer = page.getByRole('radiogroup', { name: ar ? 'الفجر' : 'Fajr', exact: true })
+      await expect(prayer.getByRole('radio')).toHaveCount(4)
+      await expect(prayer.locator('[aria-checked=true]')).toHaveCount(0)
+      await page.getByRole('button', { name: ar ? 'حفظ اليوم' : 'Save day', exact: true }).click()
+      expect(submissions).toBe(0)
+      await prayer.getByRole('radio', { name: ar ? 'قضاء' : 'Late', exact: true }).click()
+      await expect(
+        prayer.getByRole('radio', { name: ar ? 'قضاء' : 'Late', exact: true }),
+      ).toBeChecked()
+      const bounds = await prayer.boundingBox()
+      if (!bounds) throw new Error('Prayer segmented control is missing')
+      const coordinate = (fraction: number) =>
+        bounds.x + bounds.width * (ar ? 1 - fraction : fraction)
+      const y = bounds.y + bounds.height / 2
+      await page.mouse.move(coordinate(0.875), y)
+      await page.mouse.down()
+      await page.mouse.move(coordinate(0.125), y, { steps: 5 })
+      await page.mouse.up()
+      await expect(
+        prayer.getByRole('radio', { name: ar ? 'المسجد' : 'Mosque', exact: true }),
+      ).toBeChecked()
+      await prayer.getByRole('radio', { name: ar ? 'منفردًا' : 'Alone', exact: true }).click()
+      await page
+        .getByRole('button', {
+          name: ar ? 'تسجيل الصلوات الباقية في المسجد' : 'Fill unanswered prayers as at the mosque',
+        })
+        .click()
+      await expect(
+        prayer.getByRole('radio', { name: ar ? 'منفردًا' : 'Alone', exact: true }),
+      ).toBeChecked()
+      const slider = page.getByRole('slider', {
+        name: ar ? 'كيف كان التعامل مع الوالدين اليوم؟' : 'How did you treat your parents today?',
+      })
+      await expect(slider).toHaveAttribute('aria-valuetext', ar ? 'لم يُحدّد' : 'Not set')
+      await slider.press('Home')
+      await expect(slider).toHaveValue('1')
+      for (let index = 0; index < 4; index++) await slider.press(ar ? 'ArrowLeft' : 'ArrowRight')
+      await expect(slider).toHaveValue('5')
+      await slider.press('End')
+      await expect(slider).toHaveValue('10')
+      if (ar) await expect(page.locator('.homework-star-body')).toHaveCSS('animation-name', 'none')
+      await page
+        .getByRole('textbox', { name: ar ? 'كم صفحة؟' : 'How many pages?', exact: true })
+        .fill(ar ? '١٠' : '10')
+      const noteInput = page.getByLabel(
+        ar ? 'ملاحظات للمعلّم (اختيارية)' : 'Note to the teacher (optional)',
+      )
+      await noteInput.fill('<em>private synthetic note</em>')
+      await page.getByRole('button', { name: ar ? 'حفظ اليوم' : 'Save day', exact: true }).click()
+      await expect(noteInput).toHaveValue('<em>private synthetic note</em>')
+      await page.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry', exact: true }).click()
+      const gradeStatus = page.locator('.homework-score[role=status]')
+      await expect(gradeStatus).toContainText(ar ? '٨٠' : '80%')
+      await expect(page.getByText('<em>private synthetic note</em>', { exact: true })).toBeVisible()
+      await expect(page.locator('.homework-note em')).toHaveCount(0)
+      await expect(page.locator('.homework-star-character')).toHaveCount(0)
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true)
+      await page.getByRole('button', { name: ar ? 'تعديل' : 'Edit', exact: true }).click()
+      await prayer.getByRole('radio', { name: ar ? 'جماعة' : 'Group', exact: true }).click()
+      await page
+        .getByRole('button', { name: ar ? 'حفظ التعديلات' : 'Save changes', exact: true })
+        .click()
+      await expect(gradeStatus).toContainText(ar ? '٨٥' : '85%')
+      await page.getByRole('button', { name: ar ? 'تعديل' : 'Edit', exact: true }).click()
+      await noteInput.fill('')
+      await page
+        .getByRole('button', { name: ar ? 'حفظ التعديلات' : 'Save changes', exact: true })
+        .click()
+      await expect(page.locator('.homework-star-character')).toHaveCount(0)
+      expect(submissions).toBe(3)
+      await page.reload()
+      await expect(gradeStatus).toBeVisible()
+      await expect(page.locator('.homework-star-character')).toHaveCount(0)
+      await expect(page.getByText('<em>private synthetic note</em>', { exact: true })).toHaveCount(
+        0,
+      )
+    },
+  )
+
+  test(`@landscape staff opens the activity bell and approves in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const ar = language === 'ar'
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 780 })
+    await page.addInitScript(
+      (value) => localStorage.setItem('halaqa-language-preference', value),
+      language,
+    )
+    await mockSyntheticNotebook(page, { role: 'teacher' })
+    let approved = false
+    await page.route('**/api/homework/**', (route) => {
+      const url = new URL(route.request().url())
+      const notice = {
+        id: assignment,
+        date,
+        sequence: '1',
+        reportRevision: assignment,
+        revision: assignment,
+        unread: !approved,
+        reportedAt: new Date().toISOString(),
+        corrected: false,
+        grade: 80,
+        officialGrade: approved ? 80 : null,
+        points: 8,
+        officialPoints: approved ? 8 : 0,
+        outstanding: !approved,
+        courseId,
+        courseName: 'Synthetic course',
+        assignment,
+        label,
+        student: student.name,
+      }
+      if (url.pathname.endsWith('/decisions')) {
+        const [decision] = route.request().postDataJSON()
+        expect(decision.operation).toBe('approve')
+        approved = true
+        return route.fulfill({
+          json: {
+            results: [
+              {
+                occurrence: assignment,
+                requestId: decision.requestId,
+                outcome: { status: 'ok', revision: assignment },
+              },
+            ],
+          },
+        })
+      }
+      return route.fulfill({
+        json: {
+          rows: approved && url.searchParams.get('filter') === 'outstanding' ? [] : [notice],
+          unread: approved ? 0 : 1,
+          outstanding: approved ? 0 : 1,
+          next: null,
+        },
+      })
+    })
+    await page.goto(`/?page=app&view=points&course=${courseId}`)
+    await page
+      .getByLabel(ar ? 'النشاط، 1 غير مقروءة' : 'Activity, 1 unread', { exact: true })
+      .click()
+    await page
+      .getByRole('button', { name: ar ? 'تحتاج مراجعة' : 'Needs review', exact: true })
+      .click()
+    await page
+      .getByRole('button', {
+        name: ar ? `تأكيد ${student.name}` : `Confirm ${student.name}`,
+        exact: true,
+      })
+      .click()
+    await expect(
+      page.getByLabel(ar ? 'النشاط، 0 غير مقروءة' : 'Activity, 0 unread', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('button', {
+        name: ar ? `تأكيد ${student.name}` : `Confirm ${student.name}`,
+        exact: true,
+      }),
+    ).toHaveCount(0)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+  })
+}
