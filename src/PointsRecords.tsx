@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { adjacentPageGroups, pageRange } from './pageRanges'
 import { accountFetch } from './accountRequest'
 import { useWorkspaceToast } from './useWorkspaceToast'
-import { withNameQualifier } from './studentSearch'
+import { studentDisplayName } from './studentSearch'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { readPointsCache, writePointsCache } from './pointsCache'
 
@@ -15,6 +15,8 @@ const base = {
   id: z.string(),
   studentId: z.string(),
   studentName: z.string(),
+  firstName: z.string().nullable().optional(),
+  lastName: z.string().nullable().optional(),
   nameQualifier: z.string().nullable().optional(),
   date: z.iso.date(),
   teacherName: z.string().nullable(),
@@ -253,7 +255,7 @@ export function PointsRecords({
                 <tr key={record.id}>
                   {!self && (
                     <td className="points-record-student" data-label={tr('Student', 'الطالب')}>
-                      {withNameQualifier(record.studentName, record.nameQualifier)}
+                      {studentDisplayName({ ...record, name: record.studentName })}
                     </td>
                   )}
                   <td className="points-record-date" data-label={tr('Date', 'التاريخ')}>

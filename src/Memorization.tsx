@@ -23,6 +23,8 @@ const courseSchema = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
+      firstName: z.string().nullable().optional(),
+      lastName: z.string().nullable().optional(),
       nameQualifier: z.string().nullable().optional(),
       pages: z.array(z.number().int()),
     }),

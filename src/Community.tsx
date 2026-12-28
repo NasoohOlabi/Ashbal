@@ -1,3 +1,4 @@
+import { studentDisplayName } from './studentSearch'
 import './community.css'
 import { WorkspaceSections } from './WorkspaceSections'
 import { whatsAppPages } from './whatsAppPages'
@@ -602,7 +603,7 @@ export function Community({
                       key={s.studentId}
                       className="wa-result flex flex-wrap items-center justify-between gap-2 py-2"
                     >
-                      {s.name}
+                      {studentDisplayName(s)}
                       {invites &&
                         current.code &&
                         data?.fresh &&
@@ -618,7 +619,7 @@ export function Community({
                                     data.generation ?? 0,
                                     current.name,
                                   )
-                                : void copy(s.name)
+                                : void copy(studentDisplayName(s))
                             }
                           >
                             <Copy size={16} />
@@ -651,7 +652,7 @@ export function Community({
                     {diff.review.length}
                   </summary>
                   {diff.review.map((s) => (
-                    <p key={s.studentId}>{s.name}</p>
+                    <p key={s.studentId}>{studentDisplayName(s)}</p>
                   ))}
                 </details>
               )}

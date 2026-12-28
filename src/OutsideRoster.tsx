@@ -4,7 +4,7 @@ import {
   offlineProfileOperationSchema,
   offlineStudentOutcomeSchema,
 } from '../shared/offlineStudent'
-import { attendanceStudentName, studentDisplayName } from './studentSearch'
+import { studentDisplayName } from './studentSearch'
 import { recentAttendance, countAttendance } from './workspaceStudentSearch'
 import { useAttendanceSearch } from './useAttendanceSearch'
 import { useLanguage } from './useLanguage'
@@ -428,7 +428,7 @@ function AssignContact({
                           fail('')
                         }}
                       >
-                        <bdi>{attendanceStudentName(s)}</bdi>
+                        <bdi>{studentDisplayName(s)}</bdi>
                         <small>{s.groupName || t('Unassigned', 'بلا حلقة')}</small>
                       </button>
                     ))}

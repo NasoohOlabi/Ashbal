@@ -1,3 +1,4 @@
+import { studentDisplayName } from '../studentSearch'
 import { useEffect, useRef, useState } from 'react'
 import { purposes, type Action, type Person, type Purpose } from './outreach'
 
@@ -106,12 +107,12 @@ export function Recipient({
         : purpose === 'absence'
           ? arabic
             ? 'السلام عليكم، افتقدنا ' +
-              student.name +
+              studentDisplayName(student) +
               ' في الحلقة يوم ' +
               formattedDay +
               '. نرجو أن يكون بخير. هل يمكننا المساعدة؟'
             : 'Assalamu alaykum. We missed ' +
-              student.name +
+              studentDisplayName(student) +
               ' at the halaqa on ' +
               formattedDay +
               '. Is everything well? Can we help?'

@@ -57,6 +57,7 @@ export default defineConfig({
         '**/grouped-roster.spec.ts',
         '**/whatsapp.spec.ts',
         '**/roster-search.spec.ts',
+        '**/student-names.spec.ts',
         '**/role-replica.spec.ts',
         '**/summary.spec.ts',
         '**/staff-settings-sync.spec.ts',

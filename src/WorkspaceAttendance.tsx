@@ -2,7 +2,7 @@ import { Button } from '@base-ui/react/button'
 import { usePeers } from './peers/usePeers'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { attendanceStudentName, studentDisplayName } from './studentSearch'
+import { studentDisplayName } from './studentSearch'
 import { useAttendanceSearch } from './useAttendanceSearch'
 import { RefreshCw, UserRoundPlus, X } from 'lucide-react'
 import { useLanguage } from './useLanguage'
@@ -196,7 +196,7 @@ export function AttendanceView({
     searchReady,
   )
   const attendanceTable = useDataTable('attendance', matches, [
-    { id: 'student', label: t('Student'), value: attendanceStudentName },
+    { id: 'student', label: t('Student'), value: studentDisplayName },
     ...(showGroupName
       ? [
           {
@@ -311,7 +311,7 @@ export function AttendanceView({
   const scans = peers?.totals.find((item) => item.date === date && item.courseId === query.course)
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
-    name: attendanceStudentName(student),
+    name: studentDisplayName(student),
     checkDates: hints.get(student.studentId)?.join(language === 'ar' ? '، ' : ', '),
     exiting: retainedRows[student.studentId]?.exiting ?? false,
     groupName: studentGroup(student),
@@ -499,7 +499,7 @@ export function AttendanceView({
               const student = visible.find((item) => item.studentId === id)
               if (record && student) learning.select(id)
               if (record && student) {
-                setCorrection({ id: record.event.id, name: attendanceStudentName(student) })
+                setCorrection({ id: record.event.id, name: studentDisplayName(student) })
                 correctionDialog.current?.showModal()
               }
             }}
@@ -514,7 +514,7 @@ export function AttendanceView({
           <ul className="m-0 list-none p-0" role="list">
             {unenrolledMatches.map((student) => {
               const { studentId, groupName } = student
-              const name = attendanceStudentName(student)
+              const name = studentDisplayName(student)
               const status = enrollmentSearch.status(studentId)
               const pending = status === 'pending'
               const action = t('Enroll and mark Present')

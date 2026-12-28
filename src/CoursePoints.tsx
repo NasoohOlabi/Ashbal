@@ -6,7 +6,7 @@ import { TableControls, TableHeader } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { accountFetch } from './accountRequest'
 import { pointDigits } from './pointPages'
-import { withNameQualifier } from './studentSearch'
+import { studentNameColumns } from './studentSearch'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { readPointsCache, writePointsCache } from './pointsCache'
 
@@ -86,13 +86,21 @@ export function CoursePoints({
     validFactor(pageFactor) &&
     validFactor(assessmentFactor) &&
     (students ?? []).every((student) => Number.isFinite(total(student)))
-  const rows = [...(students ?? [])].sort(
-    (a, b) =>
-      (valid ? total(b) - total(a) : 0) ||
-      a.firstName.localeCompare(b.firstName) ||
-      a.lastName.localeCompare(b.lastName) ||
-      a.studentId.localeCompare(b.studentId),
-  )
+  const rows = (students ?? [])
+    .map((student) => ({
+      ...student,
+      display: studentNameColumns({
+        ...student,
+        name: [student.firstName, student.lastName].filter(Boolean).join(' '),
+      }),
+    }))
+    .sort(
+      (a, b) =>
+        (valid ? total(b) - total(a) : 0) ||
+        a.firstName.localeCompare(b.firstName) ||
+        a.lastName.localeCompare(b.lastName) ||
+        a.studentId.localeCompare(b.studentId),
+    )
   const labels = ar
     ? [
         'الاسم الأول',
@@ -108,11 +116,11 @@ export function CoursePoints({
     'coursePoints',
     rows,
     [
-      { id: 'first', label: labels[0], value: (row) => row.firstName },
+      { id: 'first', label: labels[0], value: (row) => row.display.first },
       {
         id: 'last',
         label: labels[1],
-        value: (row) => withNameQualifier(row.lastName, row.nameQualifier),
+        value: (row) => row.display.last,
       },
       { id: 'groupName', label: labels[2], value: (row) => row.groupName },
       { id: 'pages', label: labels[3], value: (row) => row.pages },
@@ -220,11 +228,11 @@ export function CoursePoints({
                     className="course-name-link"
                     onClick={() => onStudent(row.studentId)}
                   >
-                    {row.firstName}
+                    {row.display.first}
                   </button>
                 </td>
                 <td data-label={labels[1]} dir="auto">
-                  {withNameQualifier(row.lastName || '—', row.nameQualifier)}
+                  {row.display.last || '—'}
                 </td>
                 <td data-label={labels[2]}>
                   <bdi className={row.groupName ? 'table-pill' : undefined}>

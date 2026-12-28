@@ -54,6 +54,7 @@ mod roster_photos;
 mod session_identity;
 mod staff_reads;
 mod student_flags;
+mod student_names;
 mod student_search;
 mod student_trash;
 mod student_writes;

@@ -20,13 +20,6 @@ type SnapshotParam<'a> = (&'a (dyn ToSql + Sync), Type);
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
-pub(crate) fn student_display_name(name: String, qualifier: Option<String>) -> String {
-    match qualifier {
-        Some(qualifier) => format!("{name} ({qualifier})"),
-        None => name,
-    }
-}
-
 pub(crate) async fn attendance_profile(
     tx: &Transaction<'_>,
     grant: &Grant,

@@ -1,3 +1,4 @@
+import { studentDisplayName } from '../shared/studentNames'
 import { Button } from '@base-ui/react/button'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Tabs } from '@base-ui/react/tabs'
@@ -266,7 +267,7 @@ export function DawnMilestonePosters({
         const days = totalMornings - index
         const names = (active?.students ?? [])
           .filter((student) => student.days === days)
-          .map(({ name }) => name)
+          .map(studentDisplayName)
         return (
           <HonorRollCard
             key={artwork}

@@ -8,7 +8,7 @@ import { StudentContactPhones } from './StudentContactPhones'
 import { StudentCourseMemberships } from './StudentCourseMemberships'
 import { studentContactPhoneChanges, studentContactPhoneValues } from './studentContactPhoneValues'
 import { TableHeader, TableToolbar } from './DataTable'
-import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
+import { matchesText, studentDisplayName, studentNameColumns } from './studentSearch'
 import { useDataTable } from './useDataTable'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import {
@@ -321,11 +321,15 @@ export function AdminConsole({
         matchesText(studentDisplayName(student), query.adminStudentSearch),
     ),
     [
-      { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
+      {
+        id: 'first',
+        label: ar ? 'الاسم الأول' : 'First name',
+        value: (s) => studentNameColumns(s).first,
+      },
       {
         id: 'last',
         label: ar ? 'اسم العائلة' : 'Last name',
-        value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
+        value: (s) => studentNameColumns(s).last,
       },
       {
         id: 'groupName',
@@ -517,8 +521,7 @@ export function AdminConsole({
                       studentId: activeEditing.studentId,
                       name: activeEditing.name,
                     }}
-                    studentName={activeEditing.name}
-                    nameQualifier={activeEditing.nameQualifier}
+                    studentName={studentDisplayName(activeEditing)}
                     disabled={busy || offline || !canWrite}
                     changeTrash={changeTrash}
                     onConfirmed={() => {
@@ -806,11 +809,11 @@ export function AdminConsole({
                                       refresh={photoRefresh}
                                     />
                                   )}
-                                  <bdi>{student.firstName}</bdi>
+                                  <bdi>{studentNameColumns(student).first}</bdi>
                                 </span>
                               </td>
                               <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                                {withNameQualifier(student.lastName || '—', student.nameQualifier)}
+                                {studentNameColumns(student).last || '—'}
                               </td>
                               <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
                                 <bdi className={student.groupName ? 'table-pill' : undefined}>

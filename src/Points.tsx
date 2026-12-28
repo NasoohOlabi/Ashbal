@@ -131,12 +131,13 @@ function Choice({
   const [cursor, setCursor] = useState<number | null>(null)
   const activeOption = useRef<HTMLLIElement>(null)
   const query = text ?? ''
+  const displayName = studentRank ? studentDisplayName : (person: Person) => person.name
   const learning = useStudentSearchLearning(
     studentSearchScope ?? '',
     studentSearchScope && open ? query : '',
   )
   const matches = (
-    studentRank ? studentRank(query, learning.preference) : rankStudents(people, query)
+    studentRank ? studentRank(query, learning.preference) : rankStudents(people, query, displayName)
   ).slice(0, 30)
   if (selected && text === null && !matches.some((person) => person.id === value))
     matches.unshift(selected)
@@ -234,7 +235,7 @@ function Choice({
         aria-activedescendant={activeId ? `${id}-${activeId}` : undefined}
         autoComplete="off"
         placeholder={placeholder}
-        value={selected ? studentDisplayName(selected) : (text ?? '')}
+        value={selected ? displayName(selected) : (text ?? '')}
         onFocus={(event) => {
           setCursor(null)
           setOpen(true)
@@ -265,7 +266,7 @@ function Choice({
                 next(person.id)
               }}
             >
-              {studentDisplayName(person)}
+              {displayName(person)}
             </li>
           ))}
         </ul>

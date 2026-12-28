@@ -1,12 +1,8 @@
 import Fuse from 'fuse.js'
 
-export function withNameQualifier(name: string, nameQualifier?: string | null) {
-  return nameQualifier ? `${name} (${nameQualifier})` : name
-}
+import { studentDisplayName } from './studentNames'
 
-export function studentDisplayName(student: { name: string; nameQualifier?: string | null }) {
-  return withNameQualifier(student.name, student.nameQualifier)
-}
+export { studentDisplayName, studentNameColumns } from './studentNames'
 
 export function normalizeSearchText(value: string) {
   return value
@@ -40,12 +36,13 @@ export function matchesText(value: string, query: string): boolean {
 export function rankStudents<T extends Parameters<typeof studentDisplayName>[0]>(
   students: T[],
   query: string,
+  displayName: (student: T) => string = studentDisplayName,
 ): T[] {
   const term = normalizeSearchText(query)
   if (!term) return students
   const entries = students.map((student) => ({
     student,
-    name: normalizeSearchText(studentDisplayName(student)),
+    name: normalizeSearchText(displayName(student)),
   }))
   return new Fuse(entries, { ...studentSearchOptions(term), keys: ['name'] })
     .search(term)

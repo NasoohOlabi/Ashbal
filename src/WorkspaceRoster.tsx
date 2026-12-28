@@ -5,7 +5,7 @@ import { courseContacts, downloadContacts } from './courseContacts'
 import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable, useVisibleRows } from './useDataTable'
-import { studentDisplayName, withNameQualifier } from './studentSearch'
+import { studentDisplayName, studentNameColumns } from './studentSearch'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import {
@@ -175,12 +175,12 @@ export function RosterView({
     {
       id: 'first',
       label: ar ? 'الاسم الأول' : 'First name',
-      value: (s) => s.firstName ?? s.name,
+      value: (s) => studentNameColumns(s).first,
     },
     {
       id: 'last',
       label: ar ? 'اسم العائلة' : 'Last name',
-      value: (s) => withNameQualifier(s.lastName ?? '', s.nameQualifier),
+      value: (s) => studentNameColumns(s).last,
     },
     {
       id: 'phone',
@@ -432,11 +432,11 @@ export function RosterView({
                         onClick={(event) => openResult(student.studentId, event.currentTarget)}
                       >
                         <bdi>
-                          <span>{student.firstName ?? student.name}</span>
-                          {compact && student.firstName && student.lastName
-                            ? ' ' + student.lastName
-                            : ''}
-                          {compact && student.nameQualifier ? ` (${student.nameQualifier})` : ''}
+                          <span>
+                            {compact
+                              ? studentDisplayName(student)
+                              : studentNameColumns(student).first}
+                          </span>
                         </bdi>
                         {compact && (
                           <ChevronRight
@@ -448,7 +448,7 @@ export function RosterView({
                       </button>
                     </td>
                     <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                      <bdi>{withNameQualifier(student.lastName || '—', student.nameQualifier)}</bdi>
+                      <bdi>{studentNameColumns(student).last || '—'}</bdi>
                     </td>
                     <td
                       className="roster-field roster-student-phone"

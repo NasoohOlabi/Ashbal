@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Display student names in Syrian order
+
+J11, J12, J14, J15, J17 and J24 now display the father's name between the given and family names whenever it is used for disambiguation. This includes the Dashboard list of students to follow up, attendance reports and QR labels. Older names with a parenthesized father name display in the same order, and saved searches still recognize the old label. The change formats names at display time and keeps the original values for roster edits and matching.
+
+`bun run verify` passed with 434 tests and 20 skipped. The browser suite passed all 110 selected cases. A final run of six name cases checked Dashboard, Attendance, Summary, profiles, roster and course membership in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. All 133 Rust tests and four Rust HTTP parity cases passed against disposable PostgreSQL. Browser evidence uses synthetic records and emulated devices.
+
 ## 2026-12-27 Asia/Damascus - Mount roster tables on expansion
 
 For 10WH-03, keep the course group names and filtered counts in native disclosures and render rows only for the open group. A new search opens the first matching group without moving focus. Added J17 coverage for keyboard toggles, nested course details, changing groups, search, cancelling a move and returning from a profile.
