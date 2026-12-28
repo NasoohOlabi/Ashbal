@@ -312,6 +312,75 @@ for (const language of ['en', 'ar'] as const) {
     },
   )
 
+  test(`@landscape administrator starts homework from empty Points in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const ar = language === 'ar'
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 780 })
+    await page.addInitScript((value) => {
+      localStorage.setItem('halaqa-language-preference', value)
+      localStorage.setItem('halaqa-theme', value === 'ar' ? 'dark' : 'light')
+    }, language)
+    await mockSyntheticNotebook(page, { role: 'administrator' })
+    await page.route('**/api/points/records?*', (route) =>
+      route.fulfill({ json: { records: [], nextBefore: null } }),
+    )
+    await page.route('**/api/homework/programs', (route) =>
+      route.fulfill({
+        json: {
+          today: date,
+          templates: [{ id: 'daily', rubric: form }],
+          programs: [],
+          assignments: [],
+          courses: [{ id: courseId, name: 'Synthetic course' }],
+        },
+      }),
+    )
+    await page.route('**/api/assistant/chats', (route) => route.fulfill({ json: { chats: [] } }))
+    const writes: string[] = []
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (
+        request.method() === 'POST' &&
+        (path.startsWith('/api/homework/') || path === '/api/assistant')
+      )
+        writes.push(path)
+    })
+    await page.goto(`/?page=app&view=points&course=${courseId}`)
+    const homework = page.getByRole('tab', { name: ar ? 'الواجبات' : 'Homework' })
+    await homework.click()
+    await expect(page.getByText(ar ? 'لا توجد سجلات بعد.' : 'No records yet.')).toBeVisible()
+    const create = page.getByRole('button', { name: ar ? 'إنشاء واجب' : 'Create homework' })
+    await expect(create).toBeInViewport({ ratio: 1 })
+    await expect(create).toHaveText(ar ? 'إنشاء واجب' : 'Create homework')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await testInfo.attach(`create-homework-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+    await create.click()
+    await expect(page).toHaveURL(
+      (url) =>
+        url.searchParams.get('homeworkView') === 'programs' &&
+        url.searchParams.get('course') === courseId,
+    )
+    await expect(page.getByText(label[language], { exact: true })).toBeVisible()
+    const prompt = page.locator('.site-assistant-dialog textarea')
+    await page
+      .getByRole('button', { name: ar ? 'إنشاء مع المساعد' : 'Create with assistant' })
+      .click()
+    await expect(prompt).toHaveValue(/Synthetic course/)
+    await page.keyboard.press('Escape')
+    await expect(prompt).toBeHidden()
+    await page.getByRole('button', { name: ar ? 'استخدام القالب' : 'Use template' }).click()
+    await expect(prompt).toBeVisible()
+    expect(await prompt.inputValue()).toContain(label[language])
+    expect(await prompt.inputValue()).toContain('Synthetic course')
+    expect(writes).toEqual([])
+    await page.goBack()
+    await expect(homework).toHaveAttribute('aria-selected', 'true')
+  })
+
   test(`@landscape staff opens the activity bell and approves in ${language}`, async ({
     page,
   }, testInfo) => {
@@ -371,6 +440,10 @@ for (const language of ['en', 'ar'] as const) {
       })
     })
     await page.goto(`/?page=app&view=points&course=${courseId}`)
+    await page.getByRole('tab', { name: ar ? 'الواجبات' : 'Homework' }).click()
+    await expect(
+      page.getByRole('button', { name: ar ? 'إنشاء واجب' : 'Create homework' }),
+    ).toHaveCount(0)
     await page
       .getByLabel(ar ? 'النشاط، 1 غير مقروءة' : 'Activity, 1 unread', { exact: true })
       .click()

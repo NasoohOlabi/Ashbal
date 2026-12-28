@@ -366,7 +366,7 @@ export function StaffHomework({
             ))}
           </div>
           {view === 'programs' && administrator ? (
-            <Programs userId={userId} canWrite={canWrite} />
+            <Programs userId={userId} canWrite={canWrite} course={course} />
           ) : view === 'standings' && course ? (
             <Standings userId={userId} course={course} />
           ) : (

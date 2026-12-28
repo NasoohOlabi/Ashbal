@@ -16,7 +16,15 @@ const pauseSchema = z.object({ assignment: z.uuid(), paused: z.literal(true) })
 const savedSchema = z.object({ program: z.uuid(), saved: z.literal(true) })
 type Program = z.infer<typeof programsSchema>['programs'][number]
 
-export function Programs({ userId, canWrite }: { userId: string; canWrite: boolean }) {
+export function Programs({
+  userId,
+  canWrite,
+  course,
+}: {
+  userId: string
+  canWrite: boolean
+  course: string
+}) {
   const { language } = useLanguage()
   const ar = language === 'ar'
   const dialog = useRef<HTMLDialogElement>(null)
@@ -27,6 +35,8 @@ export function Programs({ userId, canWrite }: { userId: string; canWrite: boole
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
   const data = useHomework(homeworkPath('programs'), userId, programsSchema)
+  const courseName = data.data?.courses.find((item) => item.id === course)?.name
+  const target = courseName ? (ar ? ` لدورة «${courseName}»` : ` for “${courseName}”`) : ''
   if (settings)
     return (
       <GuidanceSettings
@@ -69,14 +79,16 @@ export function Programs({ userId, canWrite }: { userId: string; canWrite: boole
       <h2>{ar ? 'البرامج' : 'Programs'}</h2>
       <button
         className="primary"
-        disabled={!canWrite}
+        disabled={!canWrite || (!!course && !data.data && !data.error)}
         onClick={() =>
           setAssistantDraft(
-            ar ? 'ساعدني في إعداد برنامج واجبات. ' : 'Help me set up a homework program. ',
+            ar
+              ? `ساعدني في إنشاء واجب${target}. `
+              : `Help me create a homework assignment${target}. `,
           )
         }
       >
-        {ar ? 'تحرير مع المساعد' : 'Edit with assistant'}
+        {ar ? 'إنشاء مع المساعد' : 'Create with assistant'}
       </button>
       {(data.error || error) && (
         <p role="alert">
@@ -101,8 +113,8 @@ export function Programs({ userId, canWrite }: { userId: string; canWrite: boole
               onClick={() =>
                 setAssistantDraft(
                   ar
-                    ? `استخدم قالب «${template.rubric.label.ar}» لإعداد برنامج واجبات. `
-                    : `Use the ${template.rubric.label.en} template to prepare a homework program. `,
+                    ? `استخدم قالب «${template.rubric.label.ar}» لإنشاء واجب${target}. `
+                    : `Use the ${template.rubric.label.en} template to create a homework assignment${target}. `,
                 )
               }
             >
