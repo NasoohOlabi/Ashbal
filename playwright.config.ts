@@ -61,6 +61,7 @@ export default defineConfig({
         '**/roster-search.spec.ts',
         '**/student-names.spec.ts',
         '**/role-replica.spec.ts',
+        '**/roles.spec.ts',
         '**/summary.spec.ts',
         '**/staff-settings-sync.spec.ts',
         '**/workspace-edits.spec.ts',
