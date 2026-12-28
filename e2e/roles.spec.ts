@@ -221,6 +221,7 @@ test('student sees only their attendance and loses it after access is denied', a
     ).toBe(true)
     await expect(page.locator('td[data-label]').first()).toBeVisible()
   }
+  await expect(page.locator('.student-counts strong')).toHaveText(['1', '0', '1'])
   await expect(page.getByText('No attendance recorded today.')).toBeVisible()
   await expect(page.locator('tbody tr').first()).toContainText('2026-11-14')
   await expect(page.locator('tbody tr').first()).toContainText('excused')
@@ -248,7 +249,9 @@ test('student sees only their attendance and loses it after access is denied', a
   async function checkPoints(ar: boolean) {
     await studentNav.getByRole('button', { name: ar ? 'نقاطي' : 'My points' }).click()
     await expect(page.locator('tbody')).toContainText('42')
-    await expect(page.locator('.points-records')).toContainText('317')
+    await expect(page.locator('.student-total strong')).toHaveText('317')
+    await expect(page.locator('.student-total > div > bdi')).toHaveText(['1 × 10', '1 × 300', '7'])
+    await expect(page.locator('.points-record-student')).toHaveCount(0)
     await expect(page.locator('.points form, .points input, .points .primary')).toHaveCount(0)
     for (const [width, height] of [
       [1280, 800],

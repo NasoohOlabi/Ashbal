@@ -158,6 +158,7 @@ export function ProfileSettings({
                 title={ar ? 'اختيار صورة' : 'Choose photo'}
               >
                 <ImagePlus size={20} aria-hidden="true" />
+                {role === 'student' && <span>{ar ? 'اختيار صورة' : 'Choose photo'}</span>}
                 <input
                   aria-label={ar ? 'اختيار صورة' : 'Choose photo'}
                   disabled={busy}
@@ -168,6 +169,7 @@ export function ProfileSettings({
               </label>
               <label className="secondary profile-upload" title={ar ? 'التقاط صورة' : 'Take photo'}>
                 <Camera size={20} aria-hidden="true" />
+                {role === 'student' && <span>{ar ? 'التقاط صورة' : 'Take photo'}</span>}
                 <input
                   aria-label={ar ? 'التقاط صورة' : 'Take photo'}
                   disabled={busy}

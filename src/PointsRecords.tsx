@@ -82,6 +82,7 @@ export function PointsRecords({
   refresh?: number
   pendingIds?: Set<string>
 }) {
+  const self = scope === 'self'
   const firstPath = recordsPath(kind, course, scope)
   const [page, setPage] = useState<RecordPage | null>(() => cachedPage(kind, userId, firstPath))
   const [loading, setLoading] = useState(!offline)
@@ -180,18 +181,26 @@ export function PointsRecords({
       a.teacherName === b.teacherName,
   )
   return (
-    <div className="panel points-records">
-      {scope === 'self' && page?.summary && (
-        <div className="mb-3">
-          <strong>
-            {tr('Total points', 'مجموع النقاط')} ·{' '}
-            {page.summary.pages * 10 + page.summary.assessments * 300 + page.summary.manual}
-          </strong>
-          <p>
-            {tr('Pages', 'الصفحات')} {page.summary.pages} × 10 · {tr('Assessments', 'السبر')}{' '}
-            {page.summary.assessments} × 300 · {tr('Manual points', 'نقاط يدوية')}{' '}
-            {page.summary.manual}
-          </p>
+    <div className="panel points-records" data-self={self}>
+      {self && page?.summary && (
+        <div className="student-total">
+          <div>
+            {tr('Total points', 'مجموع النقاط')}{' '}
+            <strong>
+              <bdi>
+                {page.summary.pages * 10 + page.summary.assessments * 300 + page.summary.manual}
+              </bdi>
+            </strong>
+          </div>
+          <div>
+            {tr('Pages', 'الصفحات')} <bdi dir="ltr">{page.summary.pages} × 10</bdi>
+          </div>
+          <div>
+            {tr('Assessments', 'السبر')} <bdi dir="ltr">{page.summary.assessments} × 300</bdi>
+          </div>
+          <div>
+            {tr('Manual points', 'نقاط يدوية')} <bdi dir="ltr">{page.summary.manual}</bdi>
+          </div>
         </div>
       )}
       {!offline && loading && !page && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
@@ -221,7 +230,7 @@ export function PointsRecords({
         <table>
           <thead>
             <tr>
-              <th>{tr('Student', 'الطالب')}</th>
+              {!self && <th>{tr('Student', 'الطالب')}</th>}
               <th>{tr('Date', 'التاريخ')}</th>
               {kind !== 'cst' && <th>{tr('Teacher', 'المعلم')}</th>}
               <th>
@@ -242,9 +251,11 @@ export function PointsRecords({
               const last = group[group.length - 1]
               return (
                 <tr key={record.id}>
-                  <td className="points-record-student" data-label={tr('Student', 'الطالب')}>
-                    {withNameQualifier(record.studentName, record.nameQualifier)}
-                  </td>
+                  {!self && (
+                    <td className="points-record-student" data-label={tr('Student', 'الطالب')}>
+                      {withNameQualifier(record.studentName, record.nameQualifier)}
+                    </td>
+                  )}
                   <td className="points-record-date" data-label={tr('Date', 'التاريخ')}>
                     {record.date}
                   </td>
@@ -254,13 +265,16 @@ export function PointsRecords({
                     </td>
                   )}
                   {'verses' in record ? (
-                    <td className="points-record-value">
+                    <td className="points-record-value points-verses">
                       <bdi>{surahChoices[record.verses.surah - 1].name}</bdi> ·{' '}
                       {tr('Verses', 'الآيات')}{' '}
                       <bdi dir="ltr">{pageRange(record.verses.from, record.verses.to)}</bdi>
                     </td>
                   ) : 'pageNumber' in record ? (
-                    <td className="points-record-value" data-label={tr('Page', 'الصفحة')}>
+                    <td
+                      className="points-record-value points-page-number"
+                      data-label={tr('Page', 'الصفحة')}
+                    >
                       <bdi dir="ltr">
                         {pageRange(
                           record.pageNumber,
@@ -279,7 +293,10 @@ export function PointsRecords({
                     </>
                   ) : (
                     <>
-                      <td className="points-record-meta" data-label={tr('Assessment', 'السبر')}>
+                      <td
+                        className="points-record-meta points-assessment"
+                        data-label={tr('Assessment', 'السبر')}
+                      >
                         {record.sabr}
                       </td>
                       <td className="points-record-value" data-label={tr('Mark', 'العلامة')}>
