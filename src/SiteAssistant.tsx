@@ -88,8 +88,6 @@ const copy = {
     ratingError: 'Could not save your rating. Try again.',
     quality: 'Quality',
     qualityTitle: 'Assistant quality',
-    qualityDisclosure:
-      'Your ratings help us improve answers. We review ratings and quality signals for 7 days without sharing chat text.',
     askError: 'The assistant could not answer.',
     cancelError: 'The cancellation could not be verified. No change was confirmed.',
     confirmError:
@@ -132,8 +130,6 @@ const copy = {
     ratingError: 'تعذّر حفظ تقييمك. حاول مجددًا.',
     quality: 'الجودة',
     qualityTitle: 'جودة المساعد',
-    qualityDisclosure:
-      'تقييمك يساعدنا على تحسين الإجابات. نراجع التقييمات ومؤشرات الجودة لمدة ٧ أيام دون مشاركة نص المحادثة.',
     askError: 'تعذّر على المساعد الإجابة.',
     cancelError: 'تعذّر التحقق من الإلغاء. لم يُؤكَّد التغيير.',
     confirmError: 'تعذّر التحقق من النتيجة. ربما حُفظ التغيير. راجع السجلات قبل طلبه مجددًا.',
@@ -829,7 +825,6 @@ export function AssistantDialog({
               <X size={21} aria-hidden="true" />
             </button>
           </header>
-          <p className="site-assistant-quality-disclosure">{labels.qualityDisclosure}</p>
           <div className="site-assistant-timeline">
             <div
               className="site-assistant-log"
@@ -1063,7 +1058,6 @@ export function AssistantDialog({
                 maxLength={ASSISTANT_QUESTION_LIMIT}
                 readOnly={pending !== null}
               />
-              <p className="site-assistant-compose-privacy">{historyLabels.privacy}</p>
             </form>
           )}
         </div>

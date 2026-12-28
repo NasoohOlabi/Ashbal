@@ -81,7 +81,7 @@
 .site-assistant-shell {
   display: grid;
   flex: 1;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
 }
@@ -147,17 +147,8 @@
   color: var(--assistant-accent);
 }
 
-.site-assistant-quality-disclosure {
-  padding: 5px var(--assistant-gutter);
-  border-block-end: 1px solid var(--assistant-border);
-  color: var(--assistant-muted);
-  font-size: 0.75rem;
-  line-height: 1.4;
-}
-
 .site-assistant-board[data-desktop-history='true'] .site-assistant-history-toggle,
 .site-assistant-board[data-desktop-history='true'] .site-assistant-header-new,
-.site-assistant-board[data-desktop-history='true'] .site-assistant-compose-privacy,
 .site-assistant-board[data-desktop-history='true'] .site-assistant-inline-history-error,
 .site-assistant-board[data-desktop-history='false'] .site-assistant-history,
 .site-assistant-history-back,
@@ -325,8 +316,7 @@
 }
 
 .site-assistant-history-note,
-.site-assistant-history-privacy,
-.site-assistant-compose-privacy {
+.site-assistant-history-privacy {
   color: var(--assistant-muted);
   font-size: 0.78rem;
   line-height: 1.5;
@@ -356,11 +346,6 @@
 .site-assistant-history-privacy svg {
   flex: none;
   margin-block-start: 2px;
-}
-
-.site-assistant-compose-privacy {
-  margin-block-start: 5px;
-  text-align: center;
 }
 
 .site-assistant-chat-row {
@@ -758,18 +743,6 @@
   }
 }
 
-/* Leave room for the draft above a landscape keyboard. */
-@container assistant (height < 260px) {
-  .site-assistant-shell:has(.site-assistant-form) {
-    grid-template-rows: auto minmax(0, 1fr) auto;
-  }
-
-  .site-assistant-shell:has(.site-assistant-form) .site-assistant-quality-disclosure,
-  .site-assistant-board[data-desktop-history] .site-assistant-form .site-assistant-compose-privacy {
-    display: none;
-  }
-}
-
 .site-assistant-dialog button:disabled {
   cursor: default;
 }
@@ -809,7 +782,6 @@
     display: inline-grid;
   }
 
-  .site-assistant-board[data-desktop-history] .site-assistant-compose-privacy,
   .site-assistant-board[data-desktop-history] .site-assistant-inline-history-error,
   .site-assistant-phone-icon {
     display: block;

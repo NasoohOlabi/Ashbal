@@ -1,10 +1,10 @@
 # Work log
 
-## 2026-12-28 Asia/Damascus - Restore homework previews in the assistant
+## 2026-12-28 Asia/Damascus - Remove assistant chat notices
 
-The Al-Bouti website assistant found Winter 2026 but rejected the prayer program candidate before calling the preview dispatcher. The agent now honors the preview schema's explicit permission for candidate fields. Homework turns can also save quality feedback using the existing database allowlist, which omits individual homework tool names.
+Removed the ratings notice below the assistant header and the saved-chats notice below the composer. The chat history still shows its saved-chats notice.
 
-The preview regression failed before the fix and passed afterward. All 60 agent tests and 141 web tests passed against the local test setup, including disposable PostgreSQL for the web suite. `bun run verify` passed before integrating the latest main branch.
+All 16 focused browser checks passed using synthetic sessions in English and Arabic across desktop, 320px phone portrait, and 800 × 360 Android landscape.
 
 ## 2026-12-28 Asia/Damascus - Fix My Points in dark mode
 
@@ -17,6 +17,12 @@ Playwright reproduced the light tiles in dark mode before the fix. The regressio
 J45–J47 add Student homework, staff activity and review, course standings, and administrator programs. Homework is opt-in. Reports and notes use separate private storage, and confirmed credit appears in the existing points tally. The latest family design uses four prayer choices, a kindness slider with a star character, per-question guidance, and a static daily grade.
 
 The migration has been applied repeatedly to disposable PostgreSQL. The Rust web suite passed 141 cases, including publishing, corrections, item removal, note privacy, standings, guidance updates and version pinning. Al-Bouti browser verification passed 22 selected cases in English and Arabic across desktop, 320px portrait and 800 × 360 Android landscape. Verification uses synthetic records.
+
+## 2026-12-28 Asia/Damascus - Restore homework previews in the assistant
+
+The Al-Bouti website assistant found Winter 2026 but rejected the prayer program candidate before calling the preview dispatcher. The agent now honors the preview schema's explicit permission for candidate fields. Homework turns can also save quality feedback using the existing database allowlist, which omits individual homework tool names.
+
+The preview regression failed before the fix and passed afterward. All 60 agent tests and 141 web tests passed locally, including disposable PostgreSQL for the web suite.
 
 ## 2026-12-28 Asia/Damascus - Simplify direct messages
 
