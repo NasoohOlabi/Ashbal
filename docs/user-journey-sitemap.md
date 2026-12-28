@@ -10,6 +10,7 @@ The 44 journeys below group related actions by entry point and observable outcom
 
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
+- [Student homework, staff review, Points navigation and administrator programs (J45–J47)](journeys/homework.md)
 - [Public, access, and student (J01–J10)](journeys/public-and-access.md)
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
@@ -37,7 +38,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J01** `/` → saved appearance before first paint, course introduction, outline, callouts and Go to app
 - **J02** `/` → Dawn attendance journey
 - **J03** `/` → Dawn honor roll, high-resolution animated GIF downloads and administrator journey tools
-- **J04** `/?page=app` → [first sign-in tap, reconnect and local recovery](journeys/public-and-access.md), session restore and sign-out
+- **J04** `/?page=app` → [mobile sign-in layout, first tap, reconnect and local recovery](journeys/public-and-access.md), session restore and sign-out
 - **J05** Profile → Switch → saved accounts
 - **J06** Settings → Students or Teachers → Account access and [offline safeguards](journeys/verification-limits.md)
 - **J07** Recipient invite link → first sign-in and profile completion

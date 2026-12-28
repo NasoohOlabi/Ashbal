@@ -26,6 +26,10 @@ pub(super) enum Name {
     UpdateProfile,
     RecordTeacherMemorization,
     RecordAwqafAssessments,
+    ListHomeworkPrograms,
+    PreviewHomeworkProgram,
+    GetHomeworkPreview,
+    ConfirmHomeworkProgram,
     SetStudentFlag,
     ClearStudentFlag,
     GetAccount,
@@ -65,6 +69,10 @@ impl Name {
             Self::UpdateProfile => "update_profile",
             Self::RecordTeacherMemorization => "record_teacher_memorization",
             Self::RecordAwqafAssessments => "record_awqaf_assessments",
+            Self::ListHomeworkPrograms => "list_homework_programs",
+            Self::PreviewHomeworkProgram => "preview_homework_program",
+            Self::GetHomeworkPreview => "get_homework_preview",
+            Self::ConfirmHomeworkProgram => "confirm_homework_program",
             Self::SetStudentFlag => "set_student_flag",
             Self::ClearStudentFlag => "clear_student_flag",
             Self::GetAccount => "get_account",
@@ -108,6 +116,9 @@ impl Name {
             | Self::GetCourseWorkflow
             | Self::GetNotebookHistory
             | Self::ExportCourseReport => false,
+            Self::ListHomeworkPrograms
+            | Self::PreviewHomeworkProgram
+            | Self::GetHomeworkPreview => false,
             Self::SaveStudent
             | Self::CreateStudentInCourse
             | Self::MergeStudents
@@ -126,6 +137,7 @@ impl Name {
             | Self::SaveGrades
             | Self::SaveGradeDecision
             | Self::SetHandbookReceived => true,
+            Self::ConfirmHomeworkProgram => true,
         }
     }
 

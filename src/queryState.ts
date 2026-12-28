@@ -52,6 +52,7 @@ export function useQueryState() {
         'qr-scanner',
         'courses',
         'points',
+        'homework',
         'student',
         'memorization',
         'record-pages',
@@ -79,7 +80,29 @@ export function useQueryState() {
     settingsSearch: query.get('settingsSearch') ?? '',
     pointsAction: z.literal('add').safeParse(query.get('pointsAction')).data ?? '',
     pointsView:
-      z.enum(['pages', 'manual', 'cst']).safeParse(query.get('pointsView')).data ?? 'pages',
+      z.enum(['pages', 'manual', 'cst', 'homework']).safeParse(query.get('pointsView')).data ??
+      'pages',
+    homeworkView: z
+      .enum(['day', 'summary', 'reviews', 'standings', 'programs'])
+      .catch('day')
+      .parse(query.get('homeworkView')),
+    homeworkAssignment: z.uuid().safeParse(query.get('homeworkAssignment')).data ?? '',
+    homeworkOccurrence: z.uuid().safeParse(query.get('homeworkOccurrence')).data ?? '',
+    homeworkDate: z.iso.date().safeParse(query.get('homeworkDate')).data ?? '',
+    homeworkFrom: z.iso.date().safeParse(query.get('homeworkFrom')).data ?? '',
+    homeworkGroup: z.uuid().safeParse(query.get('homeworkGroup')).data ?? '',
+    homeworkFilter: z
+      .enum(['all', 'unread', 'outstanding'])
+      .catch('outstanding')
+      .parse(query.get('homeworkFilter')),
+    homeworkMetric: z
+      .enum(['all', 'pages', 'assessments', 'manual', 'homework'])
+      .catch('all')
+      .parse(query.get('homeworkMetric')),
+    homeworkRange: z
+      .enum(['all', 'week', 'month', 'custom'])
+      .catch('all')
+      .parse(query.get('homeworkRange')),
     rosterView: z.enum(['list', 'groups']).safeParse(query.get('rosterView')).data ?? 'list',
     rosterGroup: z.uuid().safeParse(query.get('rosterGroup')).data ?? '',
     rosterGroupView: rosterGroupViewSchema.safeParse(query.get('rosterGroupView')).data ?? 'list',
@@ -242,6 +265,8 @@ export function useDawnPeriod() {
 export function sanitizedSearch(search: string) {
   const query = new URLSearchParams(search)
   for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)
+  if (query.get('view') !== 'homework')
+    for (const key of [...query.keys()]) if (key.startsWith('homework')) query.delete(key)
   if (!['memorization', 'record-pages'].includes(query.get('view') ?? ''))
     for (const key of ['memoView', 'memoPage', 'memoScope', 'memoSearch']) query.delete(key)
   sanitizeMessageNavigation(query)
@@ -381,6 +406,8 @@ function workspaceParent(query: URLSearchParams): URLSearchParams | undefined {
       return parent({ view: 'notebook', tab: 'attendance', student: '' })
     case 'points':
       return query.get('pointsAction') === 'add' ? parent({ pointsAction: '' }) : notebook()
+    case 'homework':
+      return query.has('homeworkOccurrence') ? parent({ homeworkOccurrence: '' }) : notebook()
     case 'messages':
       if (query.has('waPage')) return parent({ waPage: '', waStudent: '', waTask: '' })
       return query.has('messagePeer') || query.has('messageView')

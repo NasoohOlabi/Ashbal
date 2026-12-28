@@ -71,7 +71,7 @@ test.describe('Default appearance', () => {
   )
 })
 
-async function mobileLayout(page: Page) {
+async function mobileLayout(page: Page, screen?: 'sign-in') {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )
@@ -96,13 +96,27 @@ async function mobileLayout(page: Page) {
       ),
     )
     .toEqual([])
-  expect(
-    await page
-      .locator('input:visible:not([type=checkbox]), select:visible, textarea:visible')
-      .evaluateAll((elements) =>
-        elements.every((element) => parseFloat(getComputedStyle(element).fontSize) >= 16),
-      ),
-  ).toBe(true)
+  const fields = page.locator(
+    'input:visible:not([type=checkbox]), select:visible, textarea:visible',
+  )
+  // A guest session recheck can replace the form between locating and measuring its fields.
+  await expect
+    .poll(() =>
+      fields.evaluateAll((elements, signIn) => {
+        if (signIn) {
+          for (const id of ['sign-in-phone', 'current-password']) {
+            if (!elements.some((element) => element.id === id)) return [{ missing: id }]
+          }
+        }
+        return elements.flatMap((element) => {
+          const fontSize = getComputedStyle(element).fontSize
+          return parseFloat(fontSize) >= 16
+            ? []
+            : [{ field: element.id || element.getAttribute('aria-label'), fontSize }]
+        })
+      }, screen === 'sign-in'),
+    )
+    .toEqual([])
 }
 
 const dawnJourney = {
@@ -285,7 +299,7 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
   await expect(chartCard).toHaveCount(0)
   await expect(page.locator('main')).not.toContainText(/notebook/i)
   await expect(page.getByText('v0.1.0 · In development')).toHaveCount(0)
-  await mobileLayout(page)
+  await mobileLayout(page, 'sign-in')
   await page.goBack()
   await expect(page.locator('.ashbal-home')).toBeVisible()
   await expect(page).not.toHaveURL(/page=app/)
@@ -306,7 +320,7 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول', exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText('دفتر')
   await expect(page.getByText('v0.1.0 · قيد التطوير')).toHaveCount(0)
-  await mobileLayout(page)
+  await mobileLayout(page, 'sign-in')
   await page.screenshot({
     path: `.artifacts/ashbal-final/app-phone-${testInfo.project.name}.png`,
     fullPage: true,
@@ -378,7 +392,7 @@ test('phone sign-in fits both languages and themes', async ({ page }, testInfo) 
         if (!primary || !field) throw new Error('Missing sign-in controls')
         expect(primary.width).toBeCloseTo(field.width, 0)
         expect(primary.height).toBeGreaterThanOrEqual(44)
-        await mobileLayout(page)
+        await mobileLayout(page, 'sign-in')
         await page.screenshot({
           path: `.artifacts/verification/sign-in-${language}-${colorScheme}-${width}-${testInfo.project.name}.png`,
         })

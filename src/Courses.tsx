@@ -443,11 +443,13 @@ function CourseSections({
   const sections = [
     {
       id: 'students',
+      short: ar ? 'طلاب' : 'Roster',
       label: ar ? 'الطلاب' : 'Students',
       accessible: ar ? 'إدارة طلاب الدورة' : 'Manage course students',
     },
     {
       id: 'groups',
+      short: ar ? 'فرق' : 'Groups',
       label: ar ? '\u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0627\u062a' : 'Groups',
       accessible: ar
         ? '\u0625\u062f\u0627\u0631\u0629 \u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0627\u062a'
@@ -455,16 +457,25 @@ function CourseSections({
     },
     {
       id: 'points',
+      short: ar ? 'نقاط' : 'Points',
       label: ar ? 'النقاط' : 'Points',
       accessible: ar ? 'نقاط الدورة' : 'Course points',
     },
     {
+      id: 'homework',
+      short: ar ? 'واجبات' : 'Tasks',
+      label: ar ? 'الواجبات' : 'Homework',
+      accessible: ar ? 'واجبات الدورة' : 'Course homework',
+    },
+    {
       id: 'history',
+      short: ar ? 'سجل' : 'Log',
       label: ar ? 'السجل' : 'History',
       accessible: ar ? 'سجل الدورة' : 'Course history',
     },
     {
       id: 'memorization',
+      short: ar ? 'حفظ' : 'Pages',
       label: ar ? 'الحفظ' : 'Memorization',
       accessible: ar ? 'حفظ الدورة' : 'Course memorization',
     },
@@ -478,20 +489,30 @@ function CourseSections({
       label={ar ? 'أقسام الدورة' : 'Course sections'}
       className="course-sections"
       current={current === 'group-assignments' ? 'groups' : current}
-      sections={visibleSections.map(({ id, label, accessible }) => ({
+      sections={visibleSections.map(({ id, label, accessible, short }) => ({
         id,
         accessible,
-        label:
-          id === 'memorization' && !ar ? (
-            <>
-              <span className="course-sections-full-label">{label}</span>
-              <span className="course-sections-short-label">Pages</span>
-            </>
-          ) : (
-            label
-          ),
-        href: `?${new URLSearchParams({ page: 'app', view: 'courses', course: course.id, courseView: id })}`,
+        label: (
+          <>
+            <span className="course-sections-full-label">{label}</span>
+            <span className="course-sections-short-label">{short}</span>
+          </>
+        ),
+        href: `?${new URLSearchParams(
+          id === 'homework'
+            ? { page: 'app', view: 'homework', course: course.id, homeworkView: 'summary' }
+            : { page: 'app', view: 'courses', course: course.id, courseView: id },
+        )}`,
         navigate: () => {
+          if (id === 'homework') {
+            openChildView({
+              view: 'homework',
+              course: course.id,
+              homeworkView: 'summary',
+              student: '',
+            })
+            return
+          }
           if (current !== id)
             replaceWorkspaceView(
               {

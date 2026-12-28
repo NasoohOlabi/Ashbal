@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Add course homework
+
+J45–J47 add Student homework, staff activity and review, course standings, and administrator programs. Homework is opt-in. Reports and notes use separate private storage, and confirmed credit appears in the existing points tally. The latest family design uses four prayer choices, a kindness slider with a star character, per-question guidance, and a static daily grade.
+
+The migration has been applied repeatedly to disposable PostgreSQL. The Rust web suite passed 141 cases, including publishing, corrections, item removal, note privacy, standings, guidance updates and version pinning. Al-Bouti browser verification passed 22 selected cases in English and Arabic across desktop, 320px portrait and 800 × 360 Android landscape. Verification uses synthetic records.
+
 ## 2026-12-28 Asia/Damascus - Simplify direct messages
 
 For J41, Enter sends a valid draft and Shift+Enter adds a line break. Enter during text composition leaves the draft in the composer. The chat header identifies the contact and bubbles show only message text. Selecting a bubble reveals its Damascus timestamp underneath. A failed send keeps the existing retry and message ID.

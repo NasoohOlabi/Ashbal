@@ -1,5 +1,5 @@
 import { studentDisplayName } from '../shared/studentNames'
-import { attendanceToday, useCoursePreference, useQueryState } from './queryState'
+import { attendanceToday, openChildView, useCoursePreference, useQueryState } from './queryState'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable, useVisibleRows } from './useDataTable'
 import { StudentPoints } from './StudentPoints'
@@ -11,18 +11,23 @@ import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { studentAttendanceReplica } from './roleReplica'
 import type { CachedAccess } from './offlineAccess'
 import { useRoleReplica } from './useRoleReplica'
+import { homeworkPath, mineSchema, useHomework } from './homework/api'
+import { StudentHomework } from './homework/StudentHomework'
+import type { Drafts } from './homework/drafts'
 export function StudentAttendance({
   userId,
   accountId,
   signOut,
   cached,
   profile,
+  drafts,
 }: {
   userId: string
   accountId: string
   cached?: CachedAccess
   signOut: () => void
   profile: Profile
+  drafts: Drafts
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
@@ -40,6 +45,7 @@ export function StudentAttendance({
     query,
   )
   const points = query.view === 'points'
+  const homework = query.view === 'homework'
   const courseId = points ? preference.pointsCourse : query.course || preference.entryCourse
   const course = courses.find((entry) => entry.id === courseId)
   const attendance = (data?.attendance ?? [])
@@ -61,11 +67,40 @@ export function StudentAttendance({
   ])
   const visibleRows = useVisibleRows(attendanceTable.rows)
   const today = attendanceToday()
+  const homeworkCourses = useHomework(homeworkPath('mine'), userId, mineSchema, !cached)
+  const hasHomework = homeworkCourses.data?.assignments.some(
+    (assignment) => !courseId || assignment.courseId === courseId,
+  )
+  const due =
+    homeworkCourses.data?.assignments.filter(
+      (assignment) => assignment.due && (!courseId || assignment.courseId === courseId),
+    ) ?? []
+  const homeworkCourse = courseId || (due.length === 1 ? due[0].courseId : '')
+  const homeworkData = useHomework(
+    homeworkPath('mine', {
+      ...(homeworkCourse ? { course: homeworkCourse } : {}),
+      through: query.homeworkDate || today,
+      ...(query.homeworkAssignment ? { assignment: query.homeworkAssignment } : {}),
+    }),
+    userId,
+    mineSchema,
+    homework && !cached,
+  )
+  function openHomework() {
+    openChildView({
+      view: 'homework',
+      homeworkView: 'day',
+      homeworkDate: '',
+      homeworkAssignment: '',
+      course: homeworkCourse || 'all',
+    })
+  }
   return (
     <div className="workspace">
       <WorkspaceNavigation
         administrator={false}
         student
+        homeworkAvailable={hasHomework || homework}
         contentReady={!loading || !!cached?.offline}
         pointsEnabled={course?.pointsEnabled}
         courses={
@@ -82,15 +117,37 @@ export function StudentAttendance({
         leave={signOut}
       />
       <main id="main-content" className="workspace-main" tabIndex={-1}>
-        {points ? (
-          <StudentPoints
+        {homework ? (
+          <StudentHomework
             userId={userId}
-            course={courseId}
+            course={homeworkCourse}
             offline={!!cached}
-            disabled={course?.pointsEnabled === false}
+            drafts={drafts}
+            mine={homeworkData.data}
+            retry={homeworkData.retry}
+            refresh={homeworkData.retry}
           />
+        ) : points ? (
+          <>
+            {hasHomework && (
+              <button className="secondary min-h-11" type="button" onClick={openHomework}>
+                {ar ? 'واجباتي' : 'My homework'}
+              </button>
+            )}
+            <StudentPoints
+              userId={userId}
+              course={courseId}
+              offline={!!cached}
+              disabled={course?.pointsEnabled === false}
+            />
+          </>
         ) : (
           <>
+            {due.length > 0 && (
+              <button className="primary min-h-12" type="button" onClick={openHomework}>
+                {ar ? 'واجب اليوم' : 'Today’s homework'}
+              </button>
+            )}
             <WorkspacePageHeader
               title={ar ? 'حضوري' : 'My attendance'}
               actions={

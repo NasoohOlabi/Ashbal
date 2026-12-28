@@ -35,6 +35,7 @@ import {
 } from './pointsQueue'
 import { openChildView, replaceWorkspaceView, setQuery, today, useQueryState } from './queryState'
 import { PointsRecords } from './PointsRecords'
+import { PointsTabList } from './PointsTabList'
 import { pointsTabs as tabs } from './pointsTabs'
 import { PendingPointEntries } from './PendingPointEntries'
 import { SurahPicker } from './SurahPicker'
@@ -48,7 +49,6 @@ import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
-import { WorkspaceSectionTabList } from './WorkspaceSections'
 import { TeacherStudentScope } from './TeacherStudentScope'
 import './points.css'
 
@@ -775,7 +775,7 @@ export function Points({
           title={pointsAction === 'add' ? addLabel : tr('Points', 'نقاط')}
           parent={back ? <WorkspaceBackButton {...back} /> : undefined}
           actions={
-            pointsAction !== 'add' && canWrite ? (
+            pointsAction !== 'add' && canWrite && pointsView !== 'homework' ? (
               <Button
                 type="button"
                 className="primary icon-button"
@@ -790,13 +790,7 @@ export function Points({
             ) : undefined
           }
         >
-          <WorkspaceSectionTabList label={tr('Points forms', 'نماذج النقاط')}>
-            {tabs.map((tab) => (
-              <Tabs.Tab key={tab.value} value={tab.value}>
-                {tr(tab.en, tab.ar)}
-              </Tabs.Tab>
-            ))}
-          </WorkspaceSectionTabList>
+          <PointsTabList ar={language === 'ar'} label={tr('Points forms', 'نماذج النقاط')} />
         </WorkspacePageHeader>
         {teacherId && (
           <div className="mb-4">
@@ -842,18 +836,22 @@ export function Points({
             )}
           </div>
         )}
-        {canWrite && pointsAction !== 'add' && queue && queue.length > 0 && (
-          <PendingPointEntries
-            entries={queue}
-            kind={pointsView}
-            course={course}
-            teacherId={mine ? teacherId : undefined}
-            roster={roster}
-            enrollments={enrollments}
-          />
-        )}
+        {canWrite &&
+          pointsAction !== 'add' &&
+          pointsView !== 'homework' &&
+          queue &&
+          queue.length > 0 && (
+            <PendingPointEntries
+              entries={queue}
+              kind={pointsView}
+              course={course}
+              teacherId={mine ? teacherId : undefined}
+              roster={roster}
+              enrollments={enrollments}
+            />
+          )}
         <Tabs.Panel value={pointsView}>
-          {pointsAction !== 'add' ? (
+          {pointsAction !== 'add' || pointsView === 'homework' ? (
             <PointsRecords
               key={`${userId}:${pointsView}:${course}:${mine}`}
               kind={pointsView}

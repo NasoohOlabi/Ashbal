@@ -1,11 +1,11 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Tabs } from '@base-ui/react/tabs'
 import { PointsRecords } from './PointsRecords'
+import { PointsTabList } from './PointsTabList'
 import { pointsTabs } from './pointsTabs'
 import { setQuery, useQueryState } from './queryState'
 import { useLanguage } from './useLanguage'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
-import { WorkspaceSectionTabList } from './WorkspaceSections'
 
 export function StudentPoints({
   userId,
@@ -42,13 +42,7 @@ export function StudentPoints({
         }}
       >
         <WorkspacePageHeader title={title}>
-          <WorkspaceSectionTabList label={title}>
-            {pointsTabs.map((tab) => (
-              <Tabs.Tab key={tab.value} value={tab.value}>
-                {ar ? tab.ar : tab.en}
-              </Tabs.Tab>
-            ))}
-          </WorkspaceSectionTabList>
+          <PointsTabList ar={ar} label={title} />
         </WorkspacePageHeader>
         <Tabs.Panel value={pointsView}>
           <PointsRecords

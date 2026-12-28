@@ -277,6 +277,16 @@ fn default_description(name: Name) -> &'static str {
         SetStudentFlag => "Propose adding or removing a flag for selected students.",
         ClearStudentFlag => "Propose removing a flag from every student.",
         SetHandbookReceived => "Propose updating handbook receipt status.",
+        ListHomeworkPrograms => {
+            "List homework programs, example rubrics, assignments and course/group references."
+        }
+        PreviewHomeworkProgram => {
+            "Validate a complete homework candidate and generate a review proposal."
+        }
+        GetHomeworkPreview => "Read a homework proposal preview by proposal ID.",
+        ConfirmHomeworkProgram => {
+            "Present a previously validated homework proposal for administrator confirmation."
+        }
     }
 }
 
@@ -791,6 +801,26 @@ async fn process_call(
                 .bind_assessments(&prepared, labels)
                 .map_err(|err| CallError::Recoverable(err.to_string()))?;
         }
+        if tool.name == Name::ConfirmHomeworkProgram {
+            let preview = tokio::time::timeout_at(
+                turn.deadline,
+                turn.backend.call("get_homework_preview", prepared.clone()),
+            )
+            .await
+            .map_err(|_| CallError::Fatal)?
+            .map_err(|_| {
+                CallError::Recoverable("Preview the complete homework candidate again.".into())
+            })?;
+            let (text, html) = homework_preview(&preview, lang).ok_or(CallError::Fatal)?;
+            turn.html = Some(html);
+            return Ok(CallResult::Reply(Reply::Approval {
+                text,
+                draft: Draft {
+                    name: tool.name,
+                    args: prepared,
+                },
+            }));
+        }
         if tool.name == Name::SyncAttendance
             && !sources
                 .sessions
@@ -843,6 +873,243 @@ async fn process_call(
     }
     let data = verify_read(tool.name, &args, raw).map_err(|_| CallError::Fatal)?;
     Ok(CallResult::Read(Read { session, data }))
+}
+
+fn homework_preview(preview: &Value, lang: Language) -> Option<(String, String)> {
+    let action = preview["candidate"]["operation"].as_str()?;
+    let title = match action {
+        "publish" => lang.text("Publish homework", "نشر الواجب"),
+        "schedule" => lang.text("Schedule the new version", "جدولة النسخة الجديدة"),
+        "moveOnce" => lang.text("Move the scheduled exercise", "تغيير موعد تمرين المراجعة"),
+        "pause" => lang.text("Pause homework", "إيقاف الواجب مؤقتًا"),
+        "resume" => lang.text("Resume homework", "استئناف الواجب"),
+        "retire" => lang.text("Retire homework", "أرشفة الواجب"),
+        _ => lang.text("Save homework draft", "حفظ مسودة الواجب"),
+    };
+    let language = lang.text("en", "ar");
+    let form = &preview["form"];
+    let context = &preview["context"];
+    let mut lines = vec![title.to_owned()];
+    if let Some(name) = form["label"][language].as_str() {
+        lines.push(name.to_owned());
+    }
+    if let Some(course) = context["courseName"]
+        .as_str()
+        .or_else(|| context["assignment"]["courseName"].as_str())
+    {
+        lines.push(course.to_owned());
+    }
+    for (field, label) in [
+        ("effectiveOn", lang.text("Effective date", "تاريخ السريان")),
+        ("count", lang.text("Eligible students", "الطلاب المؤهلون")),
+    ] {
+        if let Some(value) = context[field]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| context[field].as_u64().map(|value| value.to_string()))
+        {
+            lines.push(format!("{label} · {value}"));
+        }
+    }
+    for (value, label) in [
+        (&form["cap"], lang.text("Points per report", "نقاط اليوم")),
+        (
+            &preview["maximumSevenDayPoints"],
+            lang.text(
+                "Up to this many points in seven days",
+                "أقصى نقاط في سبعة أيام",
+            ),
+        ),
+        (
+            &preview["complete"]["points"],
+            lang.text("Complete example", "مثال كامل"),
+        ),
+        (
+            &preview["mixed"]["points"],
+            lang.text("Mixed example", "مثال متنوع"),
+        ),
+    ] {
+        if let Some(value) = value.as_u64() {
+            lines.push(format!("{label} · {value}"));
+        }
+    }
+    if action == "schedule" {
+        lines.push(
+            lang.text(
+                "Saved grades keep their existing rubric.",
+                "تبقى الدرجات المحفوظة بمعاييرها السابقة.",
+            )
+            .to_owned(),
+        );
+        let reading = |rubric: &Value| {
+            rubric["sections"]
+                .as_array()?
+                .iter()
+                .filter_map(|section| section["items"].as_array())
+                .flatten()
+                .find(|task| task["id"] == "reading")
+                .and_then(|task| Some((task["target"].as_u64()?, task["maxMarks"].as_u64()?)))
+        };
+        if let (Some((before, old_marks)), Some((after, new_marks))) =
+            (reading(&context["previous"]), reading(form))
+            && before != after
+        {
+            lines.push(format!(
+                "{} · {before} → {after}",
+                lang.text("Reading target", "هدف القراءة")
+            ));
+            let ten = |target, marks| (10u64.min(target) * marks) as f64 / target as f64;
+            lines.push(format!(
+                "{} · {} → {}",
+                lang.text("Marks for 10 pages", "علامات قراءة ١٠ صفحات"),
+                ten(before, old_marks),
+                ten(after, new_marks)
+            ));
+        }
+    }
+    fn escape(text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+    let mut html = format!(
+        "<section dir=\"{}\"><h2>{}</h2>",
+        lang.text("ltr", "rtl"),
+        escape(title)
+    );
+    for line in &lines[1..] {
+        html.push_str(&format!("<p>{}</p>", escape(line)));
+    }
+    if let Some(sections) = form["sections"].as_array() {
+        for section in sections {
+            html.push_str(&format!(
+                "<h3>{}</h3><ul>",
+                escape(section["label"][language].as_str()?)
+            ));
+            for task in section["items"].as_array()? {
+                html.push_str(&format!(
+                    "<li><strong>{}</strong>",
+                    escape(task["label"][language].as_str()?)
+                ));
+                if let Some(options) = task["options"].as_array() {
+                    let options: Vec<_> = options
+                        .iter()
+                        .filter_map(|option| option["label"][language].as_str())
+                        .map(escape)
+                        .collect();
+                    html.push_str(&format!(" · {}", options.join(" · ")));
+                } else if let Some(target) = task["target"].as_u64() {
+                    html.push_str(&format!(
+                        " · {} {}",
+                        target,
+                        escape(task["unit"][language].as_str()?)
+                    ));
+                } else if task["type"] == "rating" {
+                    html.push_str(&format!(
+                        " · {}–{} · {} / {}",
+                        task["min"].as_u64()?,
+                        task["max"].as_u64()?,
+                        escape(task["lowLabel"][language].as_str()?),
+                        escape(task["highLabel"][language].as_str()?)
+                    ));
+                }
+                if let Some(guidance) = task["guidance"][language].as_str() {
+                    html.push_str(&format!("<p>{}</p>", escape(guidance)));
+                }
+                html.push_str("</li>");
+            }
+            html.push_str("</ul>");
+        }
+        if let Some(guidance) = form["noteGuidance"][language].as_str() {
+            html.push_str(&format!("<p>{}</p>", escape(guidance)));
+        }
+    }
+    html.push_str("</section>");
+    Some((lines.join("\n"), html))
+}
+
+#[cfg(test)]
+mod homework_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct HomeworkBackend(AtomicUsize);
+
+    fn confirmation_tool() -> crate::Tool {
+        crate::Tool {
+            name: "confirm_homework_program".into(),
+            description: String::new(),
+            input_schema: json!({"type":"object","properties":{"proposal":{"type":"string","format":"uuid"}},
+                "required":["proposal"],"additionalProperties":false}),
+        }
+    }
+
+    impl Backend for HomeworkBackend {
+        fn current(&self) -> Result<()> {
+            Ok(())
+        }
+
+        async fn catalog(&self) -> Result<Vec<crate::Tool>> {
+            Ok(vec![confirmation_tool()])
+        }
+
+        async fn call(&self, name: &str, args: Value) -> Result<Value> {
+            match name {
+                "get_homework_preview" => Ok(json!({
+                    "candidate":{"operation":"publish"},
+                    "context":{"courseName":"Synthetic course","count":1,"effectiveOn":"2026-12-29"},
+                    "form":{"label":{"ar":"واجب تجريبي","en":"Synthetic homework"},"cap":10,
+                            "sections":[{"label":{"ar":"القراءة","en":"Reading"},
+                              "items":[{"type":"count","label":{"ar":"عدد الصفحات","en":"Page count"},
+                                "unit":{"ar":"صفحة","en":"pages"},"target":10,
+                                "guidance":{"ar":"قراءة مستقلة","en":"<b>Independent reading</b>"}}]}]},
+                })),
+                "confirm_homework_program" => {
+                    self.0.fetch_add(1, Ordering::Relaxed);
+                    Ok(json!({"proposal":args["proposal"],"saved":true}))
+                }
+                _ => Err("unexpected homework dispatcher call".into()),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn staged_homework_preview_dispatches_only_after_separate_confirmation() {
+        let backend = HomeworkBackend(AtomicUsize::new(0));
+        let tool = Allowed::from_tool(confirmation_tool()).unwrap();
+        let args = json!({"proposal":"10000000-0000-4000-8000-000000000001"}).to_string();
+        for language in [Language::En, Language::Ar] {
+            let mut turn = Turn::new(&backend);
+            let prior = backend.0.load(Ordering::Relaxed);
+            let result = process_call(
+                "Publish this homework",
+                language,
+                &tool,
+                &args,
+                &mut Labels::new(),
+                &WriteSources::default(),
+                &mut turn,
+            )
+            .await;
+            let Ok(CallResult::Reply(Reply::Approval { text, draft })) = result else {
+                panic!("expected preview awaiting confirmation");
+            };
+            assert!(text.contains(language.text("Publish homework", "نشر الواجب")));
+            let html = turn.html.unwrap();
+            assert!(
+                html.contains(
+                    language.text("&lt;b&gt;Independent reading&lt;/b&gt;", "قراءة مستقلة")
+                )
+            );
+            assert_eq!(backend.0.load(Ordering::Relaxed), prior);
+            let output = crate::Agent::without_model()
+                .confirm(&backend, draft, language)
+                .await
+                .unwrap();
+            assert_eq!(output, crate::Confirmation::Saved.text(language));
+            assert_eq!(backend.0.load(Ordering::Relaxed), prior + 1);
+        }
+    }
 }
 
 fn verify_read(name: Name, args: &Value, mut raw: Value) -> Result<Value> {

@@ -54,6 +54,7 @@ const assistantApprovalSchema = assistantSavedTurnSchema.extend({
   kind: z.literal('approval'),
   text: z.string().min(1),
   approvalId: z.string().min(1),
+  html: z.string().optional(),
 })
 const assistantReportSchema = assistantSavedTurnSchema.extend({
   kind: z.literal('report'),

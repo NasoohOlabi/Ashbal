@@ -455,6 +455,10 @@ impl<'a, B: Backend> Turn<'a, B> {
 }
 
 impl Draft {
+    pub fn is_homework_proposal(&self) -> bool {
+        self.name == Name::ConfirmHomeworkProgram
+    }
+
     fn validate(&self, catalog: &[Allowed]) -> Result<()> {
         catalog
             .iter()
@@ -1015,6 +1019,9 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
             0 => Some(false),
             count => (count == args["records"].as_array()?.len() as u64).then_some(true),
         },
+        Name::ConfirmHomeworkProgram if result["proposal"] == args["proposal"] => {
+            result["saved"].as_bool()
+        }
         Name::SetStudentFlag | Name::ClearStudentFlag => result["changed"].as_u64().map(|_| true),
         Name::SaveCourse
         | Name::SetCourseStatus

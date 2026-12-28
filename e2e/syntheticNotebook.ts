@@ -142,6 +142,8 @@ export async function mockSyntheticNotebook(
       case '/api/auth/sign-out':
         signedIn = false
         return route.fulfill({ json: { success: true } })
+      case '/api/homework/notifications':
+        return route.fulfill({ json: { rows: [], next: null, unread: 0, outstanding: 0 } })
       case '/api/device-accounts':
         return route.fulfill({ json: { accounts: [] } })
       case '/api/me':

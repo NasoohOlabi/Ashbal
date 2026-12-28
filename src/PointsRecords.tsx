@@ -11,6 +11,7 @@ import { readPointsCache, writePointsCache } from './pointsCache'
 
 import { verseRangeSchema } from './pointsQueue'
 import { surahChoices } from './pointPages'
+import { subscribeWorkspaceChanges } from './syncStream'
 const base = {
   id: z.string(),
   studentId: z.string(),
@@ -28,11 +29,21 @@ const schemas = {
   ]),
   manual: z.object({ ...base, points: z.number(), reason: z.string() }),
   cst: z.object({ ...base, sabr: z.string(), mark: z.string().nullable() }),
+  homework: z.object({
+    ...base,
+    points: z.number(),
+    label: z.object({ ar: z.string(), en: z.string() }),
+  }),
 }
 type Kind = keyof typeof schemas
 type RecordRow = z.infer<(typeof schemas)[Kind]>
 type Scope = 'mine' | 'active' | 'self'
-const summarySchema = z.object({ pages: z.number(), assessments: z.number(), manual: z.number() })
+const summarySchema = z.object({
+  pages: z.number(),
+  assessments: z.number(),
+  manual: z.number(),
+  homework: z.number().optional(),
+})
 type RecordPage = {
   summary?: z.infer<typeof summarySchema>
   records: RecordRow[]
@@ -50,6 +61,7 @@ function parsePage(kind: Kind, value: unknown) {
 }
 
 function cachedPage(kind: Kind, userId: string, path: string): RecordPage | null {
+  if (kind === 'homework') return null
   try {
     return parsePage(kind, readPointsCache(userId, path))
   } catch {
@@ -90,6 +102,12 @@ export function PointsRecords({
   const [loading, setLoading] = useState(!offline)
   const [failed, setFailed] = useState<'initial' | 'more' | null>(null)
   const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (offline || (!self && kind !== 'homework')) return
+    return subscribeWorkspaceChanges(userId, () => setAttempt((value) => value + 1), {
+      skipInitial: true,
+    })
+  }, [offline, self, kind, userId])
   const request = useRef<AbortController | null>(null)
   // A read can see an accepted operation before its original receipt arrives.
   const records = page?.records.filter((row) => !pendingIds?.has(row.id)) ?? []
@@ -115,7 +133,11 @@ export function PointsRecords({
       })
       .then((result) => {
         if (!abort.signal.aborted) {
-          writePointsCache(userId, firstPath, result)
+          if (kind !== 'homework')
+            writePointsCache(userId, firstPath, {
+              ...result,
+              summary: result.summary && { ...result.summary, homework: undefined },
+            })
           setPage(result)
         }
       })
@@ -160,7 +182,7 @@ export function PointsRecords({
       if (!response.ok) throw new Error('Records request failed')
       const result = parsePage(kind, await response.json())
       if (signal.aborted) return
-      writePointsCache(userId, nextPath, result)
+      if (kind !== 'homework') writePointsCache(userId, nextPath, result)
       appendPage(result)
     } catch {
       if (!signal.aborted) {
@@ -190,7 +212,10 @@ export function PointsRecords({
             {tr('Total points', 'مجموع النقاط')}{' '}
             <strong>
               <bdi>
-                {page.summary.pages * 10 + page.summary.assessments * 300 + page.summary.manual}
+                {page.summary.pages * 10 +
+                  page.summary.assessments * 300 +
+                  page.summary.manual +
+                  (offline ? 0 : (page.summary.homework ?? 0))}
               </bdi>
             </strong>
           </div>
@@ -203,6 +228,11 @@ export function PointsRecords({
           <div>
             {tr('Manual points', 'نقاط يدوية')} <bdi dir="ltr">{page.summary.manual}</bdi>
           </div>
+          {!offline && page.summary.homework !== undefined && (
+            <div>
+              {tr('Homework points', 'نقاط الواجبات')} <bdi>{page.summary.homework}</bdi>
+            </div>
+          )}
         </div>
       )}
       {!offline && loading && !page && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
@@ -234,16 +264,22 @@ export function PointsRecords({
             <tr>
               {!self && <th>{tr('Student', 'الطالب')}</th>}
               <th>{tr('Date', 'التاريخ')}</th>
-              {kind !== 'cst' && <th>{tr('Teacher', 'المعلم')}</th>}
+              {kind !== 'cst' && kind !== 'homework' && <th>{tr('Teacher', 'المعلم')}</th>}
               <th>
                 {kind === 'pages'
                   ? tr('Page', 'الصفحة')
-                  : kind === 'manual'
+                  : kind === 'manual' || kind === 'homework'
                     ? tr('Points', 'النقاط')
                     : tr('Assessment', 'السبر')}
               </th>
               {kind !== 'pages' && (
-                <th>{kind === 'manual' ? tr('Reason', 'السبب') : tr('Mark', 'العلامة')}</th>
+                <th>
+                  {kind === 'manual'
+                    ? tr('Reason', 'السبب')
+                    : kind === 'homework'
+                      ? tr('Homework', 'الواجب')
+                      : tr('Mark', 'العلامة')}
+                </th>
               )}
             </tr>
           </thead>
@@ -261,7 +297,7 @@ export function PointsRecords({
                   <td className="points-record-date" data-label={tr('Date', 'التاريخ')}>
                     {record.date}
                   </td>
-                  {kind !== 'cst' && (
+                  {kind !== 'cst' && kind !== 'homework' && (
                     <td className="points-record-meta" data-label={tr('Teacher', 'المعلم')}>
                       {record.teacherName ?? '—'}
                     </td>
@@ -290,7 +326,7 @@ export function PointsRecords({
                         {record.points}
                       </td>
                       <td className="points-record-reason" data-label={tr('Reason', 'السبب')}>
-                        {record.reason}
+                        {'label' in record ? record.label[ar ? 'ar' : 'en'] : record.reason}
                       </td>
                     </>
                   ) : (

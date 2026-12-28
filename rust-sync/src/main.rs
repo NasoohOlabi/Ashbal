@@ -20,6 +20,7 @@ mod direct_messages;
 mod fingerprints;
 mod google_contacts;
 mod grade_sync;
+mod homework;
 #[cfg(test)]
 mod json_compression_tests;
 mod ledger;

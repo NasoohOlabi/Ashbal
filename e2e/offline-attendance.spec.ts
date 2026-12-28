@@ -107,6 +107,8 @@ test(
       if (path === '/api/device-accounts') return route.fulfill({ json: { accounts: [] } })
       expect(route.request().headers()['x-user-id']).toBe(accountId)
       if (path === '/api/me') return route.fulfill({ json: { account: teacher, teacher } })
+      if (path === '/api/homework/notifications')
+        return route.fulfill({ json: { rows: [], next: null, unread: 0, outstanding: 0 } })
       if (path === '/api/roster-photos') {
         expect(route.request().method()).toBe('GET')
         return route.fulfill({ json: searchParams.has('id') ? { image: null } : { ids: [] } })

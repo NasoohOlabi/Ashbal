@@ -137,6 +137,8 @@ test('student sees only their attendance and loses it after access is denied', a
           ],
         },
       })
+    if (path === '/api/homework/mine')
+      return route.fulfill({ status: 404, headers, json: { error: 'Unavailable in this fixture' } })
     if (path === '/api/me')
       return route.fulfill({
         headers,
@@ -313,7 +315,13 @@ test('student sees only their attendance and loses it after access is denied', a
     2,
   )
   expect(new Set(paths)).toEqual(
-    new Set(['/api/me', '/api/points/records', '/api/student/attendance', '/api/device-accounts']),
+    new Set([
+      '/api/me',
+      '/api/points/records',
+      '/api/student/attendance',
+      '/api/device-accounts',
+      '/api/homework/mine',
+    ]),
   )
 })
 
