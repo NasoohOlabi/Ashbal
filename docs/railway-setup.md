@@ -1,5 +1,13 @@
 # Ashbal on Railway
 
+### Direct message notifications
+
+Apply [migration 063](../neon/063-direct-message-push.sql) on the intended project's private PostgreSQL service before enabling notifications. It adds browser subscriptions and a retry queue that coalesces alerts per device. It can run on the previous web build. On each web service that should send notifications, set the server-only `WEB_PUSH_VAPID_KEY` to a persistent base64url P-256 private key. Use a separate key for each site. Generate one with Node's `generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' }).d` and pipe it directly to the target Railway variable with `railway variable set --stdin --skip-deploys`. Keep the private key out of output and browser builds. Deploy the verified web build with **Wait for CI**.
+
+The web process sends standards-based Web Push over HTTPS. Chrome, Firefox, Safari and Edge choose their own push service. Ashbal uses the site's HTTPS origin as its VAPID contact and needs no Firebase project or provider account. Browser subscriptions expire with the opt-in session or when the provider returns 404 or 410. They are omitted from selective backups. Keep the key across deployments. After key rotation, users enable notifications again.
+
+Verify `/health` and the current Git SHA. On a synthetic recipient, enable **Message notifications** in Messages, close the app and send a direct message from an authorized synthetic sender. The alert opens the inbox. Disable alerts and repeat, then remove the synthetic fixtures. On iPhone and iPad test the installed Home Screen web app on iOS/iPadOS 16.4 or newer. To pause delivery, remove the variable on that service and redeploy. Keep the additive migration for rollback.
+
 ### Event lookup indexes
 
 Before [migration 062](../neon/062-event-lookup-indexes.sql), check that `SELECT count(*) FROM public.events WHERE payload ->> 'kind' = 'reversal' AND octet_length(payload ->> 'targetId') > 36` returns zero. Investigate longer values before indexing. Valid targets are UUID strings, but oversized legacy keys can prevent a B-tree build.

@@ -114,6 +114,29 @@ self.addEventListener('message', (event) => {
     event.source?.postMessage({ type: 'ashbal-pwa-update-ready' })
   }
 })
+self.addEventListener('push', (event) => {
+  let language
+  try {
+    language = event.data?.json()?.language
+  } catch {
+    // A visible generic alert also works if an older payload cannot be read.
+  }
+  const ar = language === 'ar'
+  event.waitUntil(
+    self.registration.showNotification(ar ? 'رسالة جديدة' : 'New message', {
+      body: ar ? 'افتح الرسائل لقراءتها.' : 'Open Messages to read it.',
+      icon: new URL('pwa-192x192.png', scope).href,
+      lang: ar ? 'ar' : 'en',
+      dir: ar ? 'rtl' : 'ltr',
+      tag: 'ashbal-direct-message',
+    }),
+  )
+})
+self.addEventListener('notificationclick', (event) => {
+  if (event.notification.tag !== 'ashbal-direct-message') return
+  event.notification.close()
+  event.waitUntil(self.clients.openWindow(new URL('?page=app&view=messages', scope).href))
+})
 self.addEventListener('fetch', (event) => {
   const request = event.request
   const url = new URL(request.url)

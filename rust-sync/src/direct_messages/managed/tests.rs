@@ -11,6 +11,7 @@ async fn organization_queue_dispatch_and_cancel() {
     let api = crate::api::create(&url, origin, secret.into(), None).unwrap();
     let pool = api.pool().clone();
     let app = AppState {
+        push: None,
         pool: pool.clone(),
         origin: origin.into(),
         secret: secret.into(),

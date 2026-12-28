@@ -25,6 +25,8 @@ const roomsSchema = z.object({ rooms: z.array(directRoomSchema) })
 const contactsSchema = z.object({ rooms: z.array(directContactSchema) })
 const roomSchema = z.object({ room: directRoomSchema })
 const sentSchema = z.object({ message: messageSchema })
+const pushConfigSchema = z.object({ publicKey: z.base64url().nullable() })
+const pushStatusSchema = z.object({ enabled: z.boolean() })
 
 export type DirectMessage = z.infer<typeof messageSchema>
 export type DirectRoom = z.infer<typeof directRoomSchema>
@@ -89,6 +91,19 @@ export async function sendDirectMessage(session: Session, peerId: string, draft:
   const { message } = await request(session, 'send', sentSchema, { peerId, ...draft })
   if (message.id !== draft.id || !message.mine) throw new Error('Unexpected direct message')
   return message
+}
+
+export async function readPushKey(session: Session) {
+  return (await request(session, 'push', pushConfigSchema)).publicKey
+}
+
+export async function setPushSubscription(
+  session: Session,
+  action:
+    | { action: 'status' | 'disable'; endpoint: string }
+    | { action: 'enable'; subscription: PushSubscriptionJSON; language: 'en' | 'ar' },
+) {
+  return (await request(session, 'push', pushStatusSchema, action)).enabled
 }
 
 export function accessDenied(cause: unknown) {

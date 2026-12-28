@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Deliver private message notifications from Railway
+
+The deployed service worker had no push handler. Conversations could fetch incoming messages while open, with no path to alert users after closing Ashbal. The web service now registers opted-in browser subscriptions, queues alerts with committed messages and delivers them through standard Web Push. The alert opens the inbox and omits message content and sender identity.
+
+The missing handler was reproduced in a worker test. The notification and existing Messages browser checks passed 20 cases, including English and Arabic on desktop, phone portrait and Android landscape. Seven focused Rust checks passed on disposable PostgreSQL 17, including a committed message, duplicate retry, revoked access, session deletion and the encrypted alert payload. Physical device delivery still needs verification.
+
+The browser audit caught that the new notification tests lacked offline coverage. They now verify that disconnecting closes the settings, leaves the saved preference intact and allows users to disable notifications after reconnecting.
+
 ## 2026-12-27 Asia/Damascus - Mount roster tables on expansion
 
 For 10WH-03, keep the course group names and filtered counts in native disclosures and render rows only for the open group. A new search opens the first matching group without moving focus. Added J17 coverage for keyboard toggles, nested course details, changing groups, search, cancelling a move and returning from a profile.
