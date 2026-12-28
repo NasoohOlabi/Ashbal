@@ -897,7 +897,13 @@ export function AssistantDialog({
                     {message.kind === 'approval' && (
                       <>
                         <strong>{labels.preview}</strong>
-                        <AssistantAnswer text={message.text} html={message.html} />
+                        {message.html ? (
+                          <AssistantAnswer text={message.text} html={message.html} />
+                        ) : (
+                          <p className="site-assistant-plain" dir="auto">
+                            {message.text}
+                          </p>
+                        )}
                       </>
                     )}
                     {(message.kind === 'proposal' || message.kind === 'past-report') && (
@@ -905,9 +911,14 @@ export function AssistantDialog({
                         <strong>
                           {message.kind === 'proposal' ? labels.savedProposal : labels.savedReport}
                         </strong>
-                        {message.text && (
-                          <AssistantAnswer text={message.text} html={message.html} />
-                        )}
+                        {message.text &&
+                          (message.html ? (
+                            <AssistantAnswer text={message.text} html={message.html} />
+                          ) : (
+                            <p className="site-assistant-plain" dir="auto">
+                              {message.text}
+                            </p>
+                          ))}
                       </>
                     )}
                     {message.kind === 'report' && (
