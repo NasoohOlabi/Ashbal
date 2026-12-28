@@ -15,7 +15,8 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
     if (!Array.isArray(events)) throw new Error('Invalid events')
     for (let i = 0; i < events.length; i += eventBatchSize)
       self.postMessage({ kind: 'batch', events: events.slice(i, i + eventBatchSize) })
-    self.postMessage({ kind: 'complete', total: events.length, header })
+    const baseRevision = 'baseRevision' in raw ? raw.baseRevision : undefined
+    self.postMessage({ kind: 'complete', total: events.length, header, baseRevision })
   } catch {
     self.postMessage({ kind: 'unavailable' })
   }

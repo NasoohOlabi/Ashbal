@@ -54,6 +54,14 @@ Ran the 31 focused unit checks, `bun run verify` and 93 selected Playwright case
 
 Resumed the interrupted CI change after #290. Run audit, formatting and Clippy alongside the PostgreSQL tests so database feedback can arrive sooner. Both jobs reuse Cargo artifacts locally and Verify requires both to pass. Checked the workflow structure and retained the explicit database test selection. Hosted timing and queue impact remain unmeasured.
 
+## 2026-12-27 Asia/Damascus - Reuse the committed offline notebook (10WH-09)
+
+Each local mark and note still commits under Web Locks. A matching grant and revision let the tab read both queues and the catalog together without transferring the full history again. Already queued taps share a final projection, including when the last write fails. Acknowledgements and replacements change the revision. Other tabs and cold starts still restore from storage.
+
+On a shared Windows host, Chromium 159 at 4× CPU slowdown took 313.53 s before and 17.54 s after for 50 individual Present commits against a production build with 1,500 synthetic students and 150,000 events. Worker restores fell from 50 to zero and blocking time from 148.06 s to 8.48 s. Both runs restored the exact queue offline and drained it after a dropped response with a byte-identical retry. These single runs measure a burst of taps. Physical Android performance remains unverified.
+
+Local verification passed with 412 unit tests and 20 skipped. All 146 selected offline cases passed across runs after fixing two test races and rerunning timeouts. Desktop restart and reconciliation took 46.1 s on the final run with its original 60 s limit. Eight focused UI checks passed, including English and Arabic reconnects on desktop, phone portrait and Android landscape.
+
 ## 2026-12-27 Asia/Damascus - Stream notebook queries with known parameter types
 
 The notebook now sends each snapshot query and its parameter types together. This removes one prepare round trip per stream while keeping the same SQL, row order and locks. A full snapshot uses four streams and a catalog uses three.

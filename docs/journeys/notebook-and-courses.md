@@ -68,6 +68,8 @@ J12. An [unmarked row](../../e2e/absence-hints.spec.ts) prompts staff to check t
 
 ### Offline saves and recovery
 
+For J12 and J19, [restore a large notebook offline](../../e2e/startup-recovery.spec.ts), change attendance and save a note. Verify that neither save starts another worker or reads the full record. Restart without workers and check both pending changes. Abort the last write in a burst and check that the earlier mark still appears before and after reload. [Storage tests](../../tests/offline-notebook-base.test.ts) cover replacement, grant changes, eviction, invalid revisions and queue order.
+
 For J19 and J26, retry a contact, profile or grade edit after losing the server reply. The original edit should succeed once. Reusing the same ID with different content must still fail. The [receipt fingerprint test](../../rust-sync/src/writes.rs) checks that Arabic text, emoji and leading zeros retain the stored representation.
 
 In J19, reconnect with several independent marks and a second edit to one of them. The [mixed attendance test](../../e2e/staff-settings-sync.spec.ts) checks that the device announces one queue change per reply. A saved mark leaves the queue, a conflict stays for review and the second edit uses the server revision returned for an unchanged mark. The [restart checks](../../e2e/pwa.spec.ts) wait for the pending queue to drain before reloading and checking for duplicate uploads.
