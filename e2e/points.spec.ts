@@ -580,7 +580,7 @@ for (const ar of [false, true]) {
     const line = await style(points.getByRole('tab', { selected: true }))
     expect(line.borderBlockEndWidth).toBe('3px')
     expect(line.minHeight).toBe('44px')
-    await checkSpacing(points.getByRole('tab'), 3)
+    await checkSpacing(points.getByRole('tab'), 4)
 
     await page.getByRole('button', { name: ar ? 'الحضور' : 'Attendance', exact: true }).click()
     const attendance = page.getByRole('navigation', {
@@ -607,6 +607,6 @@ for (const ar of [false, true]) {
     await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
     const course = page.getByRole('navigation', { name: ar ? 'أقسام الدورة' : 'Course sections' })
     await expect(course.locator('[aria-current="page"]')).toHaveCSS('border-block-end-width', '3px')
-    await checkSpacing(course.getByRole('link'), 5)
+    await checkSpacing(course.getByRole('link'), 6)
   })
 }

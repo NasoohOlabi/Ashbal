@@ -35,6 +35,7 @@ import {
 } from './pointsQueue'
 import { openChildView, replaceWorkspaceView, setQuery, today, useQueryState } from './queryState'
 import { PointsRecords } from './PointsRecords'
+import { PointsTabList } from './PointsTabList'
 import { pointsTabs as tabs } from './pointsTabs'
 import { PendingPointEntries } from './PendingPointEntries'
 import { SurahPicker } from './SurahPicker'
@@ -48,7 +49,6 @@ import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
-import { WorkspaceSectionTabList } from './WorkspaceSections'
 import { TeacherStudentScope } from './TeacherStudentScope'
 import './points.css'
 
@@ -790,13 +790,7 @@ export function Points({
             ) : undefined
           }
         >
-          <WorkspaceSectionTabList label={tr('Points forms', 'نماذج النقاط')}>
-            {tabs.map((tab) => (
-              <Tabs.Tab key={tab.value} value={tab.value}>
-                {tr(tab.en, tab.ar)}
-              </Tabs.Tab>
-            ))}
-          </WorkspaceSectionTabList>
+          <PointsTabList ar={language === 'ar'} label={tr('Points forms', 'نماذج النقاط')} />
         </WorkspacePageHeader>
         {teacherId && (
           <div className="mb-4">

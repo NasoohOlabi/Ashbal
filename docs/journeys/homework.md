@@ -10,7 +10,7 @@ Last 7 days shows a weighted grade, coverage and homework points. Group standing
 
 ## J46 · Review reports
 
-Open the activity bell or **Review homework**. Reading only acknowledges the observed report revision. Confirm an individual row using its checkmark, or choose **Confirm selected** to confirm visible selected rows together. A failed or stale row can be refreshed independently. Open the student or course Homework page to inspect the date window and compare reported and official scores. In the report select one or more answers to remove, or remove those answers and confirm the rest. The family sees the resulting score and editable fields. The activity bell and standings omit notes and answers.
+Open the activity bell or **Review homework**. Reading only acknowledges the observed report revision. Confirm an individual row using its checkmark, or choose **Confirm selected** to confirm visible selected rows together. A failed or stale row can be refreshed independently. Open Homework from the book with a checkmark in Student information or from Course sections (Tasks on phones). The Points page also has a Homework tab. Open the student or course Homework page to inspect the date window and compare reported and official scores. In the report select one or more answers to remove, or remove those answers and confirm the rest. The family sees the resulting score and editable fields. The activity bell and standings omit notes and answers.
 
 ## J47 · Publish and revise a program
 
@@ -18,4 +18,4 @@ Administrators open **Homework → Programs**. Preview a template or open the si
 
 ## Verification
 
-The [browser journeys](../../e2e/homework.spec.ts) use synthetic activity in Arabic and English on desktop, 320px portrait and 800 × 360 Android landscape. The [Rust tests](../../rust-sync/src/homework/tests.rs) exercise validation, grading, decisions, separate credit projections and authorized reads against disposable PostgreSQL. [Product specification](../homework/spec.md).
+The [section spacing checks](../../e2e/points.spec.ts) cover all four Points tabs and all six course links in both languages, including the compact controls at 320px. The [browser journeys](../../e2e/homework.spec.ts) use synthetic activity in Arabic and English on desktop, 320px portrait and 800 × 360 Android landscape. The [Rust tests](../../rust-sync/src/homework/tests.rs) exercise validation, grading, decisions, separate credit projections and authorized reads against disposable PostgreSQL. [Product specification](../homework/spec.md).

@@ -7,6 +7,7 @@ import { studentContactPhoneValues } from './studentContactPhoneValues'
 import { studentDisplayName } from './studentSearch'
 import {
   BookOpen,
+  BookOpenCheck,
   Cake,
   CircleMinus,
   ClipboardCheck,
@@ -178,7 +179,9 @@ export function StudentDetails({
             <>
               {courseId && !offline && (
                 <button
-                  className="secondary min-h-11"
+                  className="icon-button"
+                  aria-label={ar ? 'الواجبات' : 'Homework'}
+                  title={ar ? 'الواجبات' : 'Homework'}
                   onClick={() =>
                     openChildView({
                       view: 'homework',
@@ -188,7 +191,7 @@ export function StudentDetails({
                     })
                   }
                 >
-                  {ar ? 'الواجبات' : 'Homework'}
+                  <BookOpenCheck size={20} aria-hidden="true" />
                 </button>
               )}
               {administrator && userId && !offline && student.active && !student.deleted && (
