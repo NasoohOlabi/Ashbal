@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Remove assistant chat notices
+
+Removed the ratings notice below the assistant header and the saved-chats notice below the composer. The chat history still shows its saved-chats notice.
+
+All 16 focused browser checks passed using synthetic sessions in English and Arabic across desktop, 320px phone portrait, and 800 × 360 Android landscape.
+
 ## 2026-12-28 Asia/Damascus - Add course homework
 
 J45–J47 add Student homework, staff activity and review, course standings, and administrator programs. Homework is opt-in. Reports and notes use separate private storage, and confirmed credit appears in the existing points tally. The latest family design uses four prayer choices, a kindness slider with a star character, per-question guidance, and a static daily grade.
