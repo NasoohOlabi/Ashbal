@@ -20,4 +20,6 @@ Review the rubric, schedule, audience, cap and examples before confirming. Progr
 
 ## Verification
 
+The [assistant tool validation test](../../rust-agent/src/model.rs) checks that the preview accepts a populated candidate and rejects extra fields outside it. The homework service validates the rubric and schedule before saving a proposal.
+
 The [section spacing checks](../../e2e/points.spec.ts) cover all four Points tabs and all six course links in both languages, including the compact controls at 320px. The [browser journeys](../../e2e/homework.spec.ts) use synthetic activity in Arabic and English on desktop, 320px portrait and 800 × 360 Android landscape. The [Rust tests](../../rust-sync/src/homework/tests.rs) exercise validation, grading, decisions, separate credit projections and authorized reads against disposable PostgreSQL. [Product specification](../homework/spec.md).

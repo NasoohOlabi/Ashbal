@@ -1033,6 +1033,29 @@ mod homework_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    #[test]
+    fn homework_preview_accepts_candidate_fields() {
+        let tool = Allowed::from_tool(crate::Tool {
+            name: "preview_homework_program".into(),
+            description: String::new(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {"candidate": {"type": "object", "additionalProperties": true}},
+                "required": ["candidate"],
+                "additionalProperties": false
+            }),
+        })
+        .unwrap();
+        let candidate = json!({"operation":"create","rubric":{"sections":[]}});
+
+        assert!(tool.validate(&json!({"candidate":candidate})).is_ok());
+        assert!(
+            tool.validate(&json!({"candidate":candidate,"extra":true}))
+                .is_err()
+        );
+        assert!(tool.validate(&json!({"candidate":"create"})).is_err());
+    }
+
     struct HomeworkBackend(AtomicUsize);
 
     fn confirmation_tool() -> crate::Tool {
