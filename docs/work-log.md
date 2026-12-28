@@ -6,6 +6,8 @@ J11, J12, J14, J15, J17 and J24 now display the father's name between the given 
 
 `bun run verify` passed with 434 tests and 20 skipped. The browser suite passed all 110 selected cases. A final run of six name cases checked Dashboard, Attendance, Summary, profiles, roster and course membership in English and Arabic on desktop, 320px portrait and 800 × 360 Android landscape. All 133 Rust tests and four Rust HTTP parity cases passed against disposable PostgreSQL. Browser evidence uses synthetic records and emulated devices.
 
+After merging the message notifications change from main, all 12 name and notification browser cases passed, as did `bun run verify` and 135 Rust tests. The offline coverage map now points both bilingual name cases to the existing cached roster check.
+
 ## 2026-12-28 Asia/Damascus - Deliver private message notifications from Railway
 
 The deployed service worker had no push handler. Conversations could fetch incoming messages while open, with no path to alert users after closing Ashbal. The web service now registers opted-in browser subscriptions, queues alerts with committed messages and delivers them through standard Web Push. The alert opens the inbox and omits message content and sender identity.
