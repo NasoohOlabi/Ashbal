@@ -1,11 +1,13 @@
 [
   {
-    "reason": "Homework opens, saves and reviews through a live account. Student drafts stay in current-page memory across in-app views and homework records are fetched again after reconnect.",
+    "reason": "Homework creation, reporting and review require a live account. Points hides Create homework while offline. Student drafts stay in current-page memory across in-app views and homework records are fetched again after reconnect.",
     "tests": [
       "homework.spec.ts :: @landscape student saves and corrects homework in en",
       "homework.spec.ts :: @landscape student saves and corrects homework in ar"
     ],
     "cases": [
+      "homework.spec.ts :: @landscape administrator starts homework from empty Points in en",
+      "homework.spec.ts :: @landscape administrator starts homework from empty Points in ar",
       "homework.spec.ts :: @landscape staff opens the activity bell and approves in en",
       "homework.spec.ts :: @landscape staff opens the activity bell and approves in ar"
     ]

@@ -693,6 +693,25 @@ export function Points({
       : pointsView === 'manual'
         ? tr('Add manual points', 'إضافة نقاط يدوية')
         : tr('Add CST', 'إضافة سبر أوقاف')
+  const createHomework = administrator && canWrite && !offline && (
+    <Button
+      type="button"
+      className="primary inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap"
+      onClick={() =>
+        openChildView({
+          view: 'homework',
+          homeworkView: 'programs',
+          course: course || 'all',
+          pointsView: '',
+          pointsAction: '',
+          student: '',
+        })
+      }
+    >
+      <Plus size={18} aria-hidden="true" />
+      {tr('Create homework', 'إنشاء واجب')}
+    </Button>
+  )
   function assignedTeacher(studentId: string) {
     const assigned = options?.students.find((item) => item.id === studentId)?.teacherId
     return options?.teachers.find((item) => item.id === assigned)?.id
@@ -775,7 +794,9 @@ export function Points({
           title={pointsAction === 'add' ? addLabel : tr('Points', 'نقاط')}
           parent={back ? <WorkspaceBackButton {...back} /> : undefined}
           actions={
-            pointsAction !== 'add' && canWrite && pointsView !== 'homework' ? (
+            pointsView === 'homework' ? (
+              createHomework
+            ) : pointsAction !== 'add' && canWrite ? (
               <Button
                 type="button"
                 className="primary icon-button"
