@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { type RefObject, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { z } from 'zod'
 import { AssistantDialog } from '../SiteAssistant'
 import { useLanguage } from '../useLanguage'
@@ -17,10 +18,12 @@ const savedSchema = z.object({ program: z.uuid(), saved: z.literal(true) })
 type Program = z.infer<typeof programsSchema>['programs'][number]
 
 export function Programs({
+  assistantHost,
   userId,
   canWrite,
   course,
 }: {
+  assistantHost: RefObject<HTMLElement | null>
   userId: string
   canWrite: boolean
   course: string
@@ -239,21 +242,24 @@ export function Programs({
           </article>
         )
       })}
-      {assistantDraft !== undefined && (
-        <AssistantDialog
-          dialog={dialog}
-          userId={userId}
-          connected={navigator.onLine}
-          canWrite={canWrite}
-          role={'administrator'}
-          initialDraft={assistantDraft}
-          launchMode="new"
-          onClose={() => {
-            setAssistantDraft(undefined)
-            data.retry()
-          }}
-        />
-      )}
+      {assistantDraft !== undefined &&
+        assistantHost.current &&
+        createPortal(
+          <AssistantDialog
+            dialog={dialog}
+            userId={userId}
+            connected={navigator.onLine}
+            canWrite={canWrite}
+            role={'administrator'}
+            initialDraft={assistantDraft}
+            launchMode="new"
+            onClose={() => {
+              setAssistantDraft(undefined)
+              data.retry()
+            }}
+          />,
+          assistantHost.current,
+        )}
     </section>
   )
 }

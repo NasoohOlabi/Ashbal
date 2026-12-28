@@ -14,6 +14,8 @@ Open the activity bell or **Review homework**. Reading only acknowledges the obs
 
 ## J47 · Publish and revise a program
 
+The assistant sits beside workspace navigation on desktop and in Android landscape, and above it in phone portrait. The [homework browser tests](../../e2e/homework.spec.ts) verify that navigation clears the dialog and that the composer is reachable after either launch in English and Arabic.
+
 Online administrators with write access can open **Points → Homework → Create homework** even when there are no records. This opens **Homework → Programs**. Choose **Create with assistant** or preview a template and select **Use template**. Both actions open an editable, unsent draft with the selected course name when available. Back returns to the Homework tab in Points.
 
 Review the rubric, schedule, audience, cap and examples before confirming. Programs and assignments have separate identities, and reports keep the rubric used when they started. The administrator can pause a schedule from Programs while the assistant is unavailable.

@@ -911,6 +911,7 @@ function Notebook({
   const studentPendingMark = pendingMarks?.[query.student]
   const showToast = useWorkspaceToast()
   const lastNotifiedError = useRef('')
+  const homeworkMain = useRef<HTMLElement>(null)
   const requestFailed = ledger.error === 'The request failed. Please try again.'
   const loadedError = ledger.loaded && preference.ready && requestFailed ? ledger.error : ''
   useEffect(() => {
@@ -1137,10 +1138,11 @@ function Notebook({
     )
   if (query.view === 'homework')
     return (
-      <div className="workspace">
+      <div className="workspace assistant-workspace">
         {navigation}
-        <main id="main-content" tabIndex={-1} className="workspace-main">
+        <main ref={homeworkMain} id="main-content" tabIndex={-1} className="workspace-main">
           <StaffHomework
+            assistantHost={homeworkMain}
             userId={neon.userId}
             course={query.course}
             administrator={administrator}

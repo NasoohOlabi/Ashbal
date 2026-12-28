@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-28 Asia/Damascus - Keep homework assistant clear of navigation
+
+The Homework → Programs assistant now uses the same workspace layout as the Messages assistant. The homework browser test checks dialog placement and composer access after both launch actions. The desktop assertions reproduced the overlap in English and Arabic before the fix. After the fix, 48 focused checks passed with synthetic accounts, including desktop, phone portrait and 800 × 360 Android landscape.
+
 ## 2026-12-28 Asia/Damascus - Remove assistant chat notices
 
 Removed the ratings notice below the assistant header and the saved-chats notice below the composer. The chat history still shows its saved-chats notice.
