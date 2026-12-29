@@ -4,7 +4,13 @@
 
 Students can open their breakdown from the star, total or padding without a duplicate details button. Disabled courses keep a static summary. The agent instructions, coding standards and verification skill now cover single-destination rows and cards.
 
-All nine focused student browser cases passed across desktop, portrait and landscape after correcting Arabic text encoding. The synthetic checks cover zero points, keyboard navigation with a positive total and disabled courses. Physical devices and live accounts were not exercised.
+After integrating the homework shortcut, the compact suggestion note uses a slightly tighter line height to keep the homework button fully visible at 800 × 360. All 15 focused student and homework browser cases passed across desktop, portrait and landscape. The synthetic checks cover zero points, keyboard navigation with a positive total and disabled courses. Physical devices and live accounts were not exercised.
+
+## 2026-12-29 Asia/Damascus - Explain missing student homework
+
+Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
+
+All 158 web crate tests passed with disposable PostgreSQL. The 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
 
 ## 2026-12-29 Asia/Damascus - Adopt Sanad Core 0.1.0
 

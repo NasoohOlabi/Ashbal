@@ -469,8 +469,8 @@ function AssignmentCard({
   const audience =
     assignment.audience === 'course'
       ? ar
-        ? 'كل طلاب الدورة'
-        : 'All students in the course'
+        ? 'جميع الطلاب المسجّلين حاليًا في الدورة'
+        : 'All actively enrolled students in the course'
       : assignment.audience === 'group'
         ? (catalog.groups.find((item) => item.id === assignment.group)?.name ??
           (ar ? 'مجموعة محددة' : 'Selected group'))

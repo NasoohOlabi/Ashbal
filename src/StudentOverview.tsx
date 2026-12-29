@@ -1,6 +1,6 @@
-import { BookOpen, Star, type LucideIcon } from 'lucide-react'
+import { BookOpen, BookOpenCheck, ChevronRight, Star, type LucideIcon } from 'lucide-react'
 import { z } from 'zod'
-import { useHomework } from './homework/api'
+import { useHomework, type Mine } from './homework/api'
 import { openChildView } from './queryState'
 import { useLanguage } from './useLanguage'
 
@@ -32,7 +32,11 @@ export function StudentOverview({
   course,
   offline,
   disabled,
+  due,
+  openHomework,
 }: {
+  due?: Mine['assignments']
+  openHomework: (course: string, assignment?: string) => void
   userId: string
   course: string
   offline: boolean
@@ -44,11 +48,48 @@ export function StudentOverview({
   if (course) params.set('course', course)
   const overview = useHomework(`/api/points/records?${params}`, userId, overviewSchema, !offline)
   const summary = overview.data?.summary
+  const homework = due && (
+    <div className="student-homework">
+      {(due.length ? due : [null]).map((item) => (
+        <button
+          type="button"
+          key={item?.id ?? 'all'}
+          onClick={() => openHomework(item?.courseId ?? '', item?.id)}
+        >
+          <Emblem icon={BookOpenCheck} />
+          <span>
+            <strong>
+              {item
+                ? ar
+                  ? 'ابدأ واجب اليوم'
+                  : 'Start today’s homework'
+                : ar
+                  ? 'واجباتي'
+                  : 'My homework'}
+            </strong>
+            {item && (
+              <span className="block">
+                <bdi>{item.courseName}</bdi>
+                {due.length > 1 && (
+                  <>
+                    {' '}
+                    · <bdi>{item.label[language]}</bdi>
+                  </>
+                )}
+              </span>
+            )}
+          </span>
+          <ChevronRight className="ms-auto shrink-0 rtl:rotate-180" size={20} aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  )
   return (
     <section
       className="panel student-overview"
       aria-label={ar ? 'الحفظ والنقاط' : 'Memorization and points'}
     >
+      {!summary && homework && <div className="student-overview-grid">{homework}</div>}
       {offline ? (
         <p role="status">
           {ar
@@ -88,6 +129,7 @@ export function StudentOverview({
               </small>
             </div>
           </div>
+          {homework}
           {disabled ? (
             <div className="student-score">
               <Emblem icon={Star} />

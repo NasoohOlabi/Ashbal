@@ -84,13 +84,24 @@ for (const language of ['en', 'ar'] as const) {
         (value) => localStorage.setItem('halaqa-language-preference', value),
         language,
       )
-      if (ar) await page.emulateMedia({ reducedMotion: 'reduce' })
+      if (ar) {
+        await page.addInitScript(() => localStorage.setItem('halaqa-theme', 'dark'))
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+      }
       const { userId, session } = createSyntheticNotebook()
       const defaultCourse = '10000000-0000-4000-8000-000000000075'
       let answers: Record<string, string | number> = {}
       let note = ''
       let grade: number | null = null
       let latest: string | null = null
+      const inactiveCourse = '10000000-0000-4000-8000-000000000076'
+      await page.addInitScript(
+        ({ userId, inactiveCourse }) => {
+          localStorage.setItem(`halaqa-course:${userId}`, JSON.stringify(inactiveCourse))
+        },
+        { userId, inactiveCourse },
+      )
+      let availability: 'error' | 'empty' | 'due' = 'error'
       let submissions = 0
       let interruptedRequest: string | undefined
       const current = () => ({
@@ -134,38 +145,49 @@ for (const language of ['en', 'ar'] as const) {
             return route.fulfill({
               json: {
                 courses: [
-                  { id: defaultCourse, name: 'Other course', open: true, globalDefault: true },
-                  { id: courseId, name: 'Synthetic course', open: true },
+                  {
+                    id: defaultCourse,
+                    name: 'Other course',
+                    open: true,
+                    globalDefault: true,
+                    enrolled: true,
+                  },
+                  { id: inactiveCourse, name: 'Past course', open: true, enrolled: false },
+                  { id: courseId, name: 'Synthetic course', open: true, enrolled: true },
                 ],
                 student,
                 attendance: [],
               },
             })
           case '/api/homework/mine':
+            if (availability === 'error') return route.fulfill({ status: 503 })
             return route.fulfill({
               json: {
                 today: date,
                 from: shiftDay(date, -6),
                 through: date,
                 student: student.name,
-                assignments: [
-                  {
-                    id: assignment,
-                    courseId,
-                    courseName: 'Synthetic course',
-                    pointsEnabled: true,
-                    standings: true,
-                    label,
-                    due: true,
-                    calendar: {
-                      days: [{ date, scheduled: true, saved: grade !== null }],
-                      points: current().points,
-                      grade,
-                      scheduled: 1,
-                      reported: grade === null ? 0 : 1,
-                    },
-                  },
-                ],
+                assignments:
+                  availability === 'empty'
+                    ? []
+                    : [
+                        {
+                          id: assignment,
+                          courseId,
+                          courseName: 'Synthetic course',
+                          pointsEnabled: true,
+                          standings: true,
+                          label,
+                          due: true,
+                          calendar: {
+                            days: [{ date, scheduled: true, saved: grade !== null }],
+                            points: current().points,
+                            grade,
+                            scheduled: 1,
+                            reported: grade === null ? 0 : 1,
+                          },
+                        },
+                      ],
               },
             })
           case '/api/homework/day':
@@ -214,10 +236,37 @@ for (const language of ['en', 'ar'] as const) {
       await page.goto('/?page=app&view=notebook')
       const switcher = page.locator('.workspace-course-switcher summary')
       await expect(switcher).toHaveText('Other course')
-      const dueToday = page.getByRole('button', {
-        name: ar ? 'واجب اليوم · Synthetic course' : 'Today’s homework · Synthetic course',
+      await switcher.click()
+      await expect(page.locator('.workspace-course-menu')).not.toContainText('Past course')
+      await expect(page.locator('.workspace-course-menu')).toContainText('Synthetic course')
+      await switcher.click()
+      const failure = page.getByText(ar ? /تعذّر تحميل الواجبات/ : /Could not load homework/)
+      await expect(failure).toBeVisible()
+      availability = 'empty'
+      await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      await expect(failure).toBeHidden()
+      await page
+        .getByRole('main')
+        .getByRole('button', { name: ar ? 'واجباتي' : 'My homework' })
+        .click()
+      await expect(
+        page.getByText(
+          ar ? 'لا واجبات منشورة لك بعد.' : 'No homework has been published for you yet.',
+        ),
+      ).toBeVisible()
+      await page.goBack()
+      await expect(switcher).toHaveText('Other course')
+      availability = 'due'
+      await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      const row = page.locator('.student-suggestion + .student-homework:has(+ .student-score)')
+      const dueToday = row.getByRole('button', {
+        name: ar ? 'ابدأ واجب اليوم Synthetic course' : 'Start today’s homework Synthetic course',
       })
       await expect(dueToday).toBeInViewport({ ratio: 1 })
+      await expect(page.locator('.student-overview')).toBeInViewport()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
       await testInfo.attach(`student-homework-shortcut-${language}`, {
         body: await page.screenshot({ scale: 'css' }),
         contentType: 'image/png',
@@ -226,6 +275,7 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page).toHaveURL(
         (url) =>
           url.searchParams.get('view') === 'homework' &&
+          url.searchParams.get('homeworkAssignment') === assignment &&
           url.searchParams.get('course') === courseId,
       )
       const prayer = page.getByRole('radiogroup', { name: ar ? 'الفجر' : 'Fajr', exact: true })
@@ -517,7 +567,11 @@ for (const language of ['en', 'ar'] as const) {
       .getByRole('button', { name: ar ? 'راجع النشر' : 'Review publication' })
       .click()
     await expect(
-      publishDialog.getByText(ar ? 'كل طلاب الدورة' : 'All students in the course'),
+      publishDialog.getByText(
+        ar
+          ? 'جميع الطلاب المسجّلين حاليًا في الدورة'
+          : 'All actively enrolled students in the course',
+      ),
     ).toBeVisible()
     await testInfo.attach(`publish-review-${language}`, {
       body: await page.screenshot({ scale: 'css' }),
@@ -531,7 +585,11 @@ for (const language of ['en', 'ar'] as const) {
     const publishedCard = page
       .getByRole('article')
       .filter({ hasText: draft.label[language] })
-      .filter({ hasText: ar ? 'كل طلاب الدورة' : 'All students in the course' })
+      .filter({
+        hasText: ar
+          ? 'جميع الطلاب المسجّلين حاليًا في الدورة'
+          : 'All actively enrolled students in the course',
+      })
     await expect(publishedCard.getByText(ar ? 'منشور' : 'Published', { exact: true })).toBeVisible()
     await expect(sectionHeadings.first()).toHaveText(
       ar ? 'الواجبات المنشورة' : 'Published assignments',

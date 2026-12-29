@@ -2112,6 +2112,7 @@ button.student-calendar-day {
   font-weight: 600;
 }
 .workspace .panel.student-overview:has(.student-overview-grid) {
+  container-type: inline-size;
   padding: 0;
   overflow: hidden;
 }
@@ -2119,16 +2120,63 @@ button.student-calendar-day {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
+.student-overview-grid:has(.student-homework) {
+  grid-template-columns: 1fr;
+}
+@container (min-width: 39rem) {
+  .student-overview-grid:has(.student-homework):has(.student-score) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (39rem <= width < 52rem) {
+  .student-overview-grid {
+    --overview-gap: 0.5rem;
+    --overview-padding: 0.75rem;
+    --emblem-size: 2.75rem;
+  }
+  .student-suggestion small {
+    line-height: 1.125rem;
+  }
+}
 .student-overview-grid > * {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: clamp(0.875rem, 3vw, 1.5rem);
+  gap: var(--overview-gap, 0.75rem);
+  padding: var(--overview-padding, clamp(0.875rem, 3vw, 1.5rem));
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   overflow-wrap: anywhere;
 }
 .student-suggestion {
   --ink: var(--dark-present, #18735e);
+}
+.student-overview-grid > .student-homework {
+  --ink: #365e96;
+  display: grid;
+  padding: 0;
+  gap: 0;
+  align-items: stretch;
+}
+:root[data-theme='dark'] .student-homework {
+  --ink: #a7c7f5;
+}
+.student-homework button {
+  display: flex;
+  align-items: center;
+  gap: var(--overview-gap, 0.75rem);
+  padding: var(--overview-padding, clamp(0.875rem, 3vw, 1.5rem));
+  text-align: start;
+  color: inherit;
+  outline-offset: -3px;
+  cursor: pointer;
+}
+.student-homework button + button {
+  border-block-start: 1px solid var(--workspace-line);
+}
+.student-homework button:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.student-homework .lucide-chevron-right {
+  color: var(--ink);
 }
 .student-score {
   --ink: var(--dark-excused, #945605);
@@ -2148,7 +2196,7 @@ button.student-score:focus-visible {
   display: grid;
   place-items: center;
   flex: none;
-  width: clamp(3rem, 14vw, 4rem);
+  width: var(--emblem-size, clamp(3rem, 14vw, 4rem));
   aspect-ratio: 1;
   border-radius: 50%;
   color: var(--ink);
@@ -2169,7 +2217,8 @@ button.student-score:focus-visible {
 .student-overview-grid p {
   font-weight: 600;
 }
-.student-overview-grid bdi {
+.student-overview-grid p > bdi,
+.student-score bdi {
   font-size: 1.75rem;
   font-weight: 700;
 }
