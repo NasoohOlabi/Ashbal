@@ -6,6 +6,14 @@ Students can open their breakdown from the star, total or padding without a dupl
 
 After integrating the homework shortcut, the compact suggestion note uses a slightly tighter line height to keep the homework button fully visible at 800 × 360. All 15 focused student and homework browser cases passed across desktop, portrait and landscape. The synthetic checks cover zero points, keyboard navigation with a positive total and disabled courses. Physical devices and live accounts were not exercised.
 
+## 2026-12-29 Asia/Damascus - Compact student homework navigation
+
+The week now stays on one row in Day and Last 7 days. All 18 homework cases passed alongside six screenshot comparisons. The first review caught an ambiguous hover state and a floating link covering the landscape summary. The selected date now has an outline and the week leaves room for the link.
+
+- UI placement — The course picker already identifies the course. Removed the repeated identity line and moved date navigation beside the title. The shared workspace tabs switch between the existing views.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/week-before and week-final for Day and Last 7 days. The student flow in e2e/homework.spec.ts checks the single row, date selection and tab state.
+- UI approved — Independent Codex visual_review agent reviewed all 12 revised pairs and confirmed the selected date stands out from hover, the landscape link clears the week, and navigation fits in both languages.
+
 ## 2026-12-29 Asia/Damascus - Keep the My points summary above the tabs
 
 Students saw the same summary disappear and reload when changing lists. The browser test reproduced four loading messages in four switches. Attendance and My points now share the initial pages response. My points keeps the four lists in memory for the current student and course. No new browser storage is used.
