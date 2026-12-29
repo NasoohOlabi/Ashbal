@@ -101,7 +101,16 @@ for (const language of ['en', 'ar'] as const) {
       let availability: 'error' | 'empty' | 'due' = 'error'
       let submissions = 0
       let interruptedRequest: string | undefined
+      let draft:
+        | {
+            revision: string
+            version: number
+            answers: Record<string, string | number>
+            familyNote: string
+          }
+        | undefined
       const current = () => ({
+        draft,
         date,
         version: 1,
         revision: latest,
@@ -210,6 +219,22 @@ for (const language of ['en', 'ar'] as const) {
                 ],
               },
             })
+          case '/api/homework/draft': {
+            const change = request.postDataJSON()
+            expect(change.draftRevision).toBe(draft?.revision)
+            draft = {
+              revision: change.requestId,
+              version: change.version,
+              familyNote: change.familyNote ?? '',
+              answers: Object.fromEntries(
+                change.answers.map((item: { key: string; answer: string | number }) => [
+                  item.key,
+                  item.answer,
+                ]),
+              ),
+            }
+            return route.fulfill({ json: current() })
+          }
           case '/api/homework/submit': {
             const change = request.postDataJSON()
             if (!submissions && !interruptedRequest) {
@@ -219,6 +244,8 @@ for (const language of ['en', 'ar'] as const) {
             if (!submissions) expect(change.requestId).toBe(interruptedRequest)
             expect(request.headers()['x-user-id']).toBe(userId)
             expect(change.expectedRevision).toBe(latest)
+            expect(change.draftRevision).toBe(draft?.revision)
+            draft = undefined
             for (const answer of change.answers)
               answers = { ...answers, [answer.key]: answer.answer }
             if (change.familyNote !== undefined) note = change.familyNote
@@ -334,6 +361,24 @@ for (const language of ['en', 'ar'] as const) {
       await expect(
         prayer.getByRole('radio', { name: ar ? 'قضاء' : 'Late', exact: true }),
       ).toBeChecked()
+      const saveDraft = page.getByRole('button', {
+        name: ar ? 'حفظ مسودة' : 'Save draft',
+        exact: true,
+      })
+      await saveDraft.click()
+      const confirmation = page.getByText(ar ? /حُفظت المسودة/ : /Draft saved/)
+      await expect(confirmation).toBeVisible()
+      await confirmation.scrollIntoViewIfNeeded()
+      expect(submissions).toBe(0)
+      await testInfo.attach(`saved-draft-${language}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await page.reload()
+      await expect(
+        prayer.getByRole('radio', { name: ar ? 'قضاء' : 'Late', exact: true }),
+      ).toBeChecked()
+      await prayer.scrollIntoViewIfNeeded()
       const bounds = await prayer.boundingBox()
       if (!bounds) throw new Error('Prayer segmented control is missing')
       const coordinate = (fraction: number) =>
@@ -355,6 +400,13 @@ for (const language of ['en', 'ar'] as const) {
       await expect(
         prayer.getByRole('radio', { name: ar ? 'منفردًا' : 'Alone', exact: true }),
       ).toBeChecked()
+      await saveDraft.click()
+      await expect(confirmation).toBeVisible()
+      await page.reload()
+      await expect(
+        prayer.getByRole('radio', { name: ar ? 'منفردًا' : 'Alone', exact: true }),
+      ).toBeChecked()
+      expect(submissions).toBe(0)
       const slider = page.getByRole('slider', {
         name: ar ? 'كيف كان التعامل مع الوالدين اليوم؟' : 'How did you treat your parents today?',
       })

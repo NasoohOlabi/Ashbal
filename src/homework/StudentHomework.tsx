@@ -287,6 +287,7 @@ export function StudentHomework({
                               userId={userId}
                               assignment={assignment.id}
                               day={resource.data}
+                              today={today}
                               drafts={drafts}
                               refresh={() => {
                                 resource.retry()
@@ -310,6 +311,7 @@ export function StudentHomework({
 }
 
 function DayForm({
+  today,
   userId,
   assignment,
   day,
@@ -318,6 +320,7 @@ function DayForm({
 }: {
   userId: string
   assignment: string
+  today: string
   day: HomeworkDay
   drafts: Drafts
   refresh: () => void
@@ -328,7 +331,7 @@ function DayForm({
   const key = `${assignment}:${day.date}`
   const [draft, setDraft] = useState(() => drafts.get(key))
   const [receipt, setReceipt] = useState<{
-    from: string | null
+    from: HomeworkDay
     result: HomeworkDay
   }>()
   const [saving, setSaving] = useState(false)
@@ -336,10 +339,15 @@ function DayForm({
   const [shortcut, setShortcut] = useState<Answers>()
   const errorRef = useRef<HTMLParagraphElement>(null)
   const lock = useRef(false)
-  const officialDay = receipt && day.revision === receipt.from ? receipt.result : day
-  const base = draft?.base ?? officialDay
-  const answers = draft?.answers ?? base.answers
-  const familyNote = draft?.familyNote ?? base.familyNote
+  const officialDay = receipt?.from === day ? receipt.result : day
+  const checkpoint = officialDay.draft
+  const base =
+    draft?.base ??
+    (checkpoint?.form
+      ? { ...officialDay, form: checkpoint.form, version: checkpoint.version }
+      : officialDay)
+  const answers = draft?.answers ?? checkpoint?.answers ?? base.answers
+  const familyNote = draft?.familyNote ?? checkpoint?.familyNote ?? base.familyNote
   const tasks = base.form.sections.flatMap((section) => section.items)
   const saved = Object.keys(officialDay.answers).length > 0
   const open = !!draft || !saved
@@ -355,8 +363,11 @@ function DayForm({
     (task) => answers[task.id] !== undefined && answers[task.id] !== base.answers[task.id],
   )
   const outdated =
-    !!draft &&
-    (draft.base.revision !== officialDay.revision || draft.base.version !== officialDay.version)
+    base.revision !== officialDay.revision ||
+    base.version !== officialDay.version ||
+    base.draft?.revision !== checkpoint?.revision
+  const partial =
+    !saved && missing.length > 0 && (!!changed.length || !!familyNote.trim() || !!checkpoint)
   const maySubmit = officialDay.editable && !outdated
 
   function write(updated: Answers, retry?: Submission, note = familyNote) {
@@ -385,14 +396,23 @@ function DayForm({
         .find((item) => item.id === task.id)
       return (
         JSON.stringify(task) === JSON.stringify(currentTask) &&
-        base.answers[task.id] === officialDay.answers[task.id]
+        (base.draft?.answers[task.id] ?? base.answers[task.id]) ===
+          (checkpoint?.answers[task.id] ?? officialDay.answers[task.id])
       )
     })
     const preserved = Object.fromEntries(compatible.map((task) => [task.id, answers[task.id]]))
     const next = {
       base: officialDay,
-      answers: { ...officialDay.answers, ...preserved },
-      familyNote: base.familyNote === officialDay.familyNote ? familyNote : officialDay.familyNote,
+      answers: {
+        ...officialDay.answers,
+        ...(checkpoint?.form ? {} : checkpoint?.answers),
+        ...preserved,
+      },
+      familyNote:
+        (base.draft?.familyNote ?? base.familyNote) ===
+        (checkpoint?.familyNote ?? officialDay.familyNote)
+          ? familyNote
+          : (checkpoint?.familyNote ?? officialDay.familyNote),
     }
     drafts.set(key, next)
     setDraft(next)
@@ -400,7 +420,7 @@ function DayForm({
   }
   async function save() {
     if (lock.current || !maySubmit) return
-    if (!saved && missing.length) {
+    if (!saved && missing.length && !partial) {
       setIssue('missing')
       const field = document.getElementById(`${id}-${missing[0].id}`)
       const section = field?.closest('details')
@@ -413,6 +433,7 @@ function DayForm({
       date: day.date,
       version: base.version,
       expectedRevision: base.revision,
+      draftRevision: checkpoint?.revision,
       requestId: crypto.randomUUID(),
       answers: changed.map((task) => ({ key: task.id, answer: answers[task.id] })),
       ...(familyNote.trim() !== base.familyNote ? { familyNote } : {}),
@@ -422,8 +443,13 @@ function DayForm({
     setSaving(true)
     setIssue(undefined)
     try {
-      const result = await homeworkRequest(homeworkPath('submit'), userId, daySchema, request)
-      setReceipt({ from: base.revision, result })
+      const result = await homeworkRequest(
+        homeworkPath(partial ? 'draft' : 'submit'),
+        userId,
+        daySchema,
+        request,
+      )
+      setReceipt({ from: day, result })
       cancel()
       refresh()
     } catch (error) {
@@ -581,6 +607,13 @@ function DayForm({
           </p>
         )
       )}
+      {maySubmit && checkpoint && !draft && day.date === today && (
+        <p>
+          {ar
+            ? 'المسودة خاصة حتى حفظ اليوم. للتذكير الساعة ٩ مساءً بتوقيت دمشق، فعّل الإشعارات من الرسائل.'
+            : 'Your draft stays private until you save the day. For a 9 PM Damascus reminder, turn on notifications in Messages.'}
+        </p>
+      )}
       {maySubmit && (
         <div className="homework-controls">
           {!open ? (
@@ -590,6 +623,7 @@ function DayForm({
           ) : (
             <>
               <span aria-live="polite">
+                {checkpoint && !draft && (ar ? 'حُفظت المسودة · ' : 'Draft saved · ')}
                 {missing.length && !saved
                   ? ar
                     ? `الأسئلة المتبقية ${missing.length}`
@@ -604,29 +638,37 @@ function DayForm({
                   </span>
                 )}
               </span>
-              <button
-                className="primary homework-save"
-                disabled={
-                  saving || (saved && !changed.length && familyNote.trim() === base.familyNote)
-                }
-                onClick={() => void save()}
-              >
-                {issue === 'retry'
-                  ? ar
-                    ? 'إعادة المحاولة'
-                    : 'Retry'
-                  : saving
+              {(!partial || draft) && (
+                <button
+                  className="primary homework-save"
+                  disabled={
+                    saving ||
+                    (partial && !changed.length && !familyNote.trim()) ||
+                    (saved && !changed.length && familyNote.trim() === base.familyNote)
+                  }
+                  onClick={() => void save()}
+                >
+                  {issue === 'retry'
                     ? ar
-                      ? 'جارٍ الحفظ…'
-                      : 'Saving…'
-                    : saved
+                      ? 'إعادة المحاولة'
+                      : 'Retry'
+                    : saving
                       ? ar
-                        ? 'حفظ التعديلات'
-                        : 'Save changes'
-                      : ar
-                        ? 'حفظ اليوم'
-                        : 'Save day'}
-              </button>
+                        ? 'جارٍ الحفظ…'
+                        : 'Saving…'
+                      : partial
+                        ? ar
+                          ? 'حفظ مسودة'
+                          : 'Save draft'
+                        : saved
+                          ? ar
+                            ? 'حفظ التعديلات'
+                            : 'Save changes'
+                          : ar
+                            ? 'حفظ اليوم'
+                            : 'Save day'}
+                </button>
+              )}
               {draft && (
                 <button className="secondary" disabled={saving} onClick={cancel}>
                   {ar ? 'إلغاء' : 'Cancel'}

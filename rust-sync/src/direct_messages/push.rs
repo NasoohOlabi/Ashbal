@@ -67,6 +67,7 @@ pub(super) fn start(pool: &Pool, origin: &str) -> Option<Arc<Delivery>> {
         return None;
     };
     tokio::spawn(run(pool.clone(), Arc::clone(&delivery)));
+    tokio::spawn(reminders(pool.clone(), Arc::clone(&delivery)));
     Some(delivery)
 }
 
@@ -210,6 +211,64 @@ pub(super) async fn subscription(
     };
     tx.commit().await?;
     Ok(Json(json!({ "enabled": enabled })))
+}
+
+// Claim once per subscribed browser across replicas, independently of message delivery.
+async fn reminders(pool: Pool, delivery: Arc<Delivery>) {
+    loop {
+        match reminder_batch(&pool, &delivery).await {
+            Ok(8) => continue,
+            Ok(_) => (),
+            Err(_) => eprintln!("Homework reminder queue unavailable"),
+        }
+        sleep(Duration::from_secs(60)).await;
+    }
+}
+
+async fn reminder_batch(pool: &Pool, delivery: &Delivery) -> Result<usize, Problem> {
+    let rows = pool
+        .get()
+        .await?
+        .query(include_str!("reminders.sql"), &[])
+        .await?;
+    let count = rows.len();
+    let signer = delivery
+        .signer
+        .clone()
+        .with_topic("ashbal-homework")
+        .with_ttl(Duration::from_secs(300));
+    let signer = &signer;
+    join_all(rows.into_iter().map(|row| async move {
+        let subscription = Subscription {
+            endpoint: row.get("endpoint"),
+            keys: Keys {
+                p256dh: row.get("p256dh"),
+                auth: row.get("auth"),
+            },
+        };
+        if !allowed_endpoint(&subscription.endpoint) {
+            return;
+        }
+        let payload = json!({"kind":"ashbal-homework","language":row.get::<_,String>("language")})
+            .to_string();
+        let Some(request) = signer
+            .request(&subscription, payload.as_bytes())
+            .ok()
+            .and_then(|req| req.try_into().ok())
+        else {
+            return;
+        };
+        if !delivery
+            .http
+            .execute(request)
+            .await
+            .is_ok_and(|r| r.status().is_success())
+        {
+            eprintln!("Homework reminder delivery failed");
+        }
+    }))
+    .await;
+    Ok(count)
 }
 
 async fn run(pool: Pool, delivery: Arc<Delivery>) {
