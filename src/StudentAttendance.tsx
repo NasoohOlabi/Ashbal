@@ -4,6 +4,7 @@ import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable, useVisibleRows } from './useDataTable'
 import { StudentPoints } from './StudentPoints'
 import {
+  BookOpenCheck,
   CalendarDays,
   CircleCheck,
   CircleMinus,
@@ -82,10 +83,8 @@ export function StudentAttendance({
   const hasHomework = homeworkCourses.data?.assignments.some(
     (assignment) => !courseId || assignment.courseId === courseId,
   )
-  const due =
-    homeworkCourses.data?.assignments.filter(
-      (assignment) => assignment.due && (!courseId || assignment.courseId === courseId),
-    ) ?? []
+  const due = homeworkCourses.data?.assignments.filter((assignment) => assignment.due) ?? []
+  const dueCourses = new Map(due.map((assignment) => [assignment.courseId, assignment.courseName]))
   const homeworkCourse = courseId || (due.length === 1 ? due[0].courseId : '')
   const homeworkData = useHomework(
     homeworkPath('mine', {
@@ -97,13 +96,13 @@ export function StudentAttendance({
     mineSchema,
     homework && !cached,
   )
-  function openHomework() {
+  function openHomework(targetCourse: string) {
     openChildView({
       view: 'homework',
       homeworkView: 'day',
       homeworkDate: '',
       homeworkAssignment: '',
-      course: homeworkCourse || 'all',
+      course: targetCourse || 'all',
     })
   }
   return (
@@ -141,7 +140,11 @@ export function StudentAttendance({
         ) : points ? (
           <>
             {hasHomework && (
-              <button className="secondary min-h-11" type="button" onClick={openHomework}>
+              <button
+                className="secondary min-h-11"
+                type="button"
+                onClick={() => openHomework(homeworkCourse)}
+              >
                 {ar ? 'واجباتي' : 'My homework'}
               </button>
             )}
@@ -154,10 +157,22 @@ export function StudentAttendance({
           </>
         ) : (
           <>
-            {due.length > 0 && (
-              <button className="primary min-h-12" type="button" onClick={openHomework}>
-                {ar ? 'واجب اليوم' : 'Today’s homework'}
-              </button>
+            {dueCourses.size > 0 && (
+              <div className="mb-3 flex flex-wrap gap-2">
+                {Array.from(dueCourses, ([id, name]) => (
+                  <button
+                    className="primary inline-flex min-h-12 max-w-full items-center gap-2 text-start"
+                    key={id}
+                    type="button"
+                    onClick={() => openHomework(id)}
+                  >
+                    <BookOpenCheck size={20} className="shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 wrap-anywhere">
+                      {ar ? 'واجب اليوم' : 'Today’s homework'} · <bdi>{name}</bdi>
+                    </span>
+                  </button>
+                ))}
+              </div>
             )}
             <WorkspacePageHeader
               title={ar ? 'حضوري' : 'My attendance'}
