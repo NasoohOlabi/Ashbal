@@ -26,6 +26,14 @@ J23 replaces the separate default rows with one icon per eligible course. Saving
 
 CI exposed ambiguous course and default button queries. The courses and Points tests now match the intended accessible name exactly. All ten affected desktop and mobile cases passed locally.
 
+## 2026-12-30 Asia/Damascus - Review homework from Points
+
+J46 moves staff review out of assignment management. The bell opens both queues across courses. Each queue pages separately under the existing reviewer permissions. Approval and undo refresh the bell and both lists. The student points view is unchanged. All 159 Rust web tests passed against disposable PostgreSQL, including reviewed membership before and after approval. All 18 synthetic homework cases passed. Physical phones and live accounts were not exercised.
+
+- UI placement — Points → Homework shows Awaiting review above Reviewed. The row opens details and its checkmark confirms directly. Create homework still opens assignment management.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots (320px portrait) in .artifacts/verification/beforehw and hwsecond, plus e2e/homework.spec.ts attachments for empty, management, pending and completed states.
+- UI approved — Independent visual_review agent inspected 36 full screens and confirmed readable counts, approval, Undo and points, three management links on one row and no obstructed controls.
+
 ## 2026-12-30 Asia/Damascus - Keep the course when returning from Homework
 
 J45 builds on #349. Switching from an assignment to a third course left the old assignment in the URL, then My attendance reopened the default course. Both failures reproduced on main in all six configurations. The fix clears the assignment on a course change and carries the current selection back to Attendance. All 17 focused synthetic browser cases passed, followed by six successful captures checking the active tab. Physical phones and live accounts were not exercised.
