@@ -102,7 +102,7 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         )
         .await?;
         db.query(
-            "SELECT settings.revision, settings.model, settings.effort, settings.mode,
+            "SELECT settings.revision, settings.model, settings.effort, settings.mode, settings.fast_mode,
                     usage.date, usage.channel, usage.requests, usage.metered_requests,
                     usage.input_tokens, usage.output_tokens, usage.reasoning_tokens
              FROM public.assistant_model_settings settings, public.assistant_model_usage usage LIMIT 0",
