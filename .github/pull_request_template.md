@@ -9,6 +9,8 @@ Describe the user problem and resulting behavior. Link the task/specification ID
 - [ ] No credentials, personal data or private access links in changes/history/artifacts.
 - [ ] Work log records Asia/Damascus date, reason, verification and limitations.
 
+- [ ] For UI changes, link the work-log visual review, before/after evidence and regression test. Confirm independent approval and no outstanding visual defects.
+
 ## Merge danger
 
 State behavioral/security risks, provider checks still needed and rollback steps.

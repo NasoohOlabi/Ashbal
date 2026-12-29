@@ -22,6 +22,10 @@ Attendance, memorization, points, messaging, and bilingual AI assistant app (`Na
 - **Events and attendance:** Append events only, permit only `GET`/`POST` on teacher transport, reference existing event IDs in corrections, and project strictly in DB sequence order (never device clocks). Attendance choices and totals are `Present`, `Absent`, and `Excused`; project legacy early/late marks as `Present` while preserving raw payloads and retry identity.
 - **Secrets and real data:** Keep real roster data, credentials, tokens, and database URLs out of Git, query params, assets, fixtures, screenshots, and logs. Disable traces during live Auth checks.
 
+## UI changes
+
+Before editing, inspect the rendered screen with the affected role, data and feature flags. Map existing navigation and actions. Follow [UI flow and navigation](CODING_STANDARDS.md#ui-flow-and-navigation). Use [verify-halaqa](.agents/skills/verify-halaqa/SKILL.md) to compare whole screens and have an independent reviewer (a separate agent or person) inspect the actual images. Block merge on missing evidence or visual defects. Fix and repeat review after visual changes. Record the [review evidence](CONTRIBUTING.md#visual-review) in the work log.
+
 ## Verification and tooling
 
 - **Reading project context:** Batch independent reads in one shell call. For example, use `Get-Content -LiteralPath 'AGENTS.md','CODING_STANDARDS.md','docs/architecture.md' -Encoding utf8` or one `rg -n` across the relevant paths. Select sections of large files and keep output bounded. Recheck mutable state before acting on it.

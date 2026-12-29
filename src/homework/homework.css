@@ -104,8 +104,17 @@
   padding: 0.25rem 0;
   min-width: 0;
 }
+.homework .homework-calendar button[aria-current='date'] {
+  box-shadow: inset 0 0 0 2px var(--homework-green);
+}
 .homework-calendar small {
   font-size: 0.8rem;
+}
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .homework-calendar {
+    /* Keep the last day clear of the floating link control. */
+    padding-inline-end: 3rem;
+  }
 }
 @media (max-width: 420px) {
   .homework:has(.homework-date) h1 {

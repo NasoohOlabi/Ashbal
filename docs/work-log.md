@@ -1,10 +1,26 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Compact student homework navigation
+
+The week now stays on one row in Day and Last 7 days. All 18 homework cases passed alongside six screenshot comparisons. The first review caught an ambiguous hover state and a floating link covering the landscape summary. The selected date now has an outline and the week leaves room for the link.
+
+- UI placement — The course picker already identifies the course. Removed the repeated identity line and moved date navigation beside the title. The shared workspace tabs switch between the existing views.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/week-before and week-final for Day and Last 7 days. The student flow in e2e/homework.spec.ts checks the single row, date selection and tab state.
+- UI approved — Independent Codex visual_review agent reviewed all 12 revised pairs and confirmed the selected date stands out from hover, the landscape link clears the week, and navigation fits in both languages.
+
 ## 2026-12-29 Asia/Damascus - Explain missing student homework
 
 Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
 
 All 158 web crate tests passed with disposable PostgreSQL. The 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
+
+## 2026-12-29 Asia/Damascus - Student points and visual review
+
+Removed the duplicate homework shortcut reported above My points. Keep three tiles in one row when homework credit is unavailable. The student access test previously hid homework navigation with a 404 and cropped screenshots to the total. It now enables homework and checks navigation uniqueness and tile positions across all three browser projects. All three passed with synthetic data. Core checks now require a visual review record for UI files. Reviewers remain responsible for inspecting images.
+
+- UI placement — My homework already opens from student navigation. The points tabs filter records. The course-specific due action on Attendance stays in context.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/points-before and points-final from e2e/roles.spec.ts, including separate landscape grid attachments in the final HTML report.
+- UI approved — Independent Codex visual_review agent inspected six pairs and confirmed title hierarchy, single navigation destination and mirrored layout. The author also checked both landscape grid rows below the fold.
 
 ## 2026-12-29 Asia/Damascus - Adopt Sanad Core 0.1.0
 
