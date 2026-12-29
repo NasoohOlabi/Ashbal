@@ -91,7 +91,14 @@ for (const language of ['en', 'ar'] as const) {
       let note = ''
       let grade: number | null = null
       let latest: string | null = null
-      let homeworkUnavailable = true
+      const inactiveCourse = '10000000-0000-4000-8000-000000000076'
+      await page.addInitScript(
+        ({ userId, inactiveCourse }) => {
+          localStorage.setItem(`halaqa-course:${userId}`, JSON.stringify(inactiveCourse))
+        },
+        { userId, inactiveCourse },
+      )
+      let availability: 'error' | 'empty' | 'due' = 'error'
       let submissions = 0
       let interruptedRequest: string | undefined
       const current = () => ({
@@ -140,40 +147,44 @@ for (const language of ['en', 'ar'] as const) {
                     name: 'Other course',
                     open: true,
                     globalDefault: true,
-                    enrolled: false,
+                    enrolled: true,
                   },
-                  { id: courseId, name: 'Synthetic course', open: true },
+                  { id: inactiveCourse, name: 'Past course', open: true, enrolled: false },
+                  { id: courseId, name: 'Synthetic course', open: true, enrolled: true },
                 ],
                 student,
                 attendance: [],
               },
             })
           case '/api/homework/mine':
-            if (homeworkUnavailable) return route.fulfill({ status: 503 })
+            if (availability === 'error') return route.fulfill({ status: 503 })
             return route.fulfill({
               json: {
                 today: date,
                 from: shiftDay(date, -6),
                 through: date,
                 student: student.name,
-                assignments: [
-                  {
-                    id: assignment,
-                    courseId,
-                    courseName: 'Synthetic course',
-                    pointsEnabled: true,
-                    standings: true,
-                    label,
-                    due: true,
-                    calendar: {
-                      days: [{ date, scheduled: true, saved: grade !== null }],
-                      points: current().points,
-                      grade,
-                      scheduled: 1,
-                      reported: grade === null ? 0 : 1,
-                    },
-                  },
-                ],
+                assignments:
+                  availability === 'empty'
+                    ? []
+                    : [
+                        {
+                          id: assignment,
+                          courseId,
+                          courseName: 'Synthetic course',
+                          pointsEnabled: true,
+                          standings: true,
+                          label,
+                          due: true,
+                          calendar: {
+                            days: [{ date, scheduled: true, saved: grade !== null }],
+                            points: current().points,
+                            grade,
+                            scheduled: 1,
+                            reported: grade === null ? 0 : 1,
+                          },
+                        },
+                      ],
               },
             })
           case '/api/homework/day':
@@ -222,14 +233,32 @@ for (const language of ['en', 'ar'] as const) {
       await page.goto('/?page=app&view=notebook')
       const switcher = page.locator('.workspace-course-switcher summary')
       await expect(switcher).toHaveText('Other course')
-      await expect(page.getByText(ar ? /لست مسجّلًا/ : /not currently enrolled/)).toBeVisible()
+      await switcher.click()
+      await expect(page.locator('.workspace-course-menu')).not.toContainText('Past course')
+      await expect(page.locator('.workspace-course-menu')).toContainText('Synthetic course')
+      await switcher.click()
       const failure = page.getByText(ar ? /تعذّر تحميل الواجبات/ : /Could not load homework/)
       await expect(failure).toBeVisible()
-      homeworkUnavailable = false
+      availability = 'empty'
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
       await expect(failure).toBeHidden()
+      await page
+        .getByRole('main')
+        .getByRole('button', { name: ar ? 'واجباتي' : 'My homework' })
+        .click()
+      await expect(
+        page.getByText(
+          ar ? 'لا واجبات منشورة لك بعد.' : 'No homework has been published for you yet.',
+        ),
+      ).toBeVisible()
+      await page.goBack()
+      await expect(switcher).toHaveText('Other course')
+      availability = 'due'
+      await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
       const dueToday = page.getByRole('button', {
-        name: ar ? 'واجب اليوم · Synthetic course' : 'Today’s homework · Synthetic course',
+        name: ar
+          ? 'ابدأ واجب اليوم · Synthetic course'
+          : 'Start today’s homework · Synthetic course',
       })
       await expect(dueToday).toBeInViewport({ ratio: 1 })
       await testInfo.attach(`student-homework-shortcut-${language}`, {
@@ -240,6 +269,7 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page).toHaveURL(
         (url) =>
           url.searchParams.get('view') === 'homework' &&
+          url.searchParams.get('homeworkAssignment') === assignment &&
           url.searchParams.get('course') === courseId,
       )
       const prayer = page.getByRole('radiogroup', { name: ar ? 'الفجر' : 'Fajr', exact: true })

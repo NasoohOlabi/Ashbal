@@ -49,7 +49,7 @@ export function StudentAttendance({
     userId,
     accountId,
   )
-  const courses = data?.courses ?? []
+  const courses = data?.courses?.filter((entry) => entry.enrolled !== false) ?? []
   const preference = useCoursePreference(
     userId,
     { loaded: !!data?.courses, defaultsReady: !loading || !!cached?.offline },
@@ -84,7 +84,6 @@ export function StudentAttendance({
     (assignment) => !courseId || assignment.courseId === courseId,
   )
   const due = homeworkCourses.data?.assignments.filter((assignment) => assignment.due) ?? []
-  const dueCourses = new Map(due.map((assignment) => [assignment.courseId, assignment.courseName]))
   const homeworkCourse = courseId || (due.length === 1 ? due[0].courseId : '')
   const homeworkData = useHomework(
     homeworkPath('mine', {
@@ -96,12 +95,12 @@ export function StudentAttendance({
     mineSchema,
     homework && !cached,
   )
-  function openHomework(targetCourse: string) {
+  function openHomework(targetCourse: string, assignment = '') {
     openChildView({
       view: 'homework',
       homeworkView: 'day',
       homeworkDate: '',
-      homeworkAssignment: '',
+      homeworkAssignment: assignment,
       course: targetCourse || 'all',
     })
   }
@@ -157,18 +156,34 @@ export function StudentAttendance({
           </>
         ) : (
           <>
-            {dueCourses.size > 0 && (
+            {due.length === 0 && homeworkCourses.data && (
+              <button
+                type="button"
+                className="secondary mb-3 inline-flex min-h-12 items-center gap-2"
+                onClick={() => openHomework('')}
+              >
+                <BookOpenCheck size={20} aria-hidden="true" />
+                {ar ? 'واجباتي' : 'My homework'}
+              </button>
+            )}
+            {due.length > 0 && (
               <div className="mb-3 flex flex-wrap gap-2">
-                {Array.from(dueCourses, ([id, name]) => (
+                {due.map(({ id, courseId, courseName, label }) => (
                   <button
                     className="primary inline-flex min-h-12 max-w-full items-center gap-2 text-start"
                     key={id}
                     type="button"
-                    onClick={() => openHomework(id)}
+                    onClick={() => openHomework(courseId, id)}
                   >
                     <BookOpenCheck size={20} className="shrink-0" aria-hidden="true" />
                     <span className="min-w-0 wrap-anywhere">
-                      {ar ? 'واجب اليوم' : 'Today’s homework'} · <bdi>{name}</bdi>
+                      {ar ? 'ابدأ واجب اليوم' : 'Start today’s homework'} · <bdi>{courseName}</bdi>
+                      {due.length > 1 && (
+                        <>
+                          {' '}
+                          · <bdi>{label[language]}</bdi>
+                        </>
+                      )}
                     </span>
                   </button>
                 ))}
@@ -203,13 +218,6 @@ export function StudentAttendance({
                 {ar
                   ? 'تعذّر تحميل الواجبات. اضغط على زر التحديث للمحاولة مجددًا.'
                   : 'Could not load homework. Select Refresh to try again.'}
-              </p>
-            )}
-            {course?.open && course.enrolled === false && (
-              <p className="panel" role="status">
-                {ar
-                  ? 'لست مسجّلًا حاليًا في هذه الدورة. لتلقّي واجبات جديدة، راجع معلّمك لتفعيل تسجيلك.'
-                  : 'You’re not currently enrolled in this course. Ask your teacher to activate your enrollment to receive new homework.'}
               </p>
             )}
             {data && (

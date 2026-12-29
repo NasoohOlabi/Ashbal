@@ -2,7 +2,7 @@
 
 ## 2026-12-29 Asia/Damascus - Explain missing student homework
 
-A course in the picker can have an inactive enrollment. Student attendance now explains when new homework requires enrollment. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
+Students now see only active enrollments in the picker. Each assignment due today has a direct shortcut on My attendance. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
 
 All 158 web crate tests passed with disposable PostgreSQL. All 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
 

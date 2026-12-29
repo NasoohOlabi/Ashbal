@@ -90,7 +90,7 @@ Run `e2e/peer-stations.spec.ts` on desktop, phone and 800 × 360 Android landsca
 
 ## Homework verification
 
-Start a student on a different default course from the one with homework due. Verify that **Today’s homework** names the assigned course, opens its form and restores the previous course on Back.
+Start a student on a different default course from the one with homework due. Check that a saved inactive course is absent from the picker. Retry a failed homework lookup with Refresh. Verify that **Start today’s homework** names the assigned course, opens the specific assignment and restores the previous course on Back.
 
 From an empty **Points → Homework** tab, check that a writable online administrator can select **Create homework**. Both **Create with assistant** and **Use template** should open unsent drafts with the selected course name. Check Back returns to the same tab and teachers have no creation button.
 
