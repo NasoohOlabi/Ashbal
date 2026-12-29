@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Simplify homework management
+
+J47 keeps the assignment preview and pause confirmation separate. Archived schedules and saved forms move into a collapsed section below Templates. All 18 synthetic homework browser cases passed, including card activation from the icon, text, padding and keyboard, cancelling and confirming pause, and opening both archive item types. No live records or physical devices were used.
+
+- UI placement — The assistant icon shares the Manage page title row. The published card opens the form and the pause icon sits beside the description. Arabic places both icons on the left and English mirrors them.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/hw-before` and `hw-reviewed`, with final report attachments in `hw-verified` from `e2e/homework.spec.ts`. A width regression on archive expansion was fixed and covered.
+- UI approved — Independent visual_review agent inspected all 42 screenshots and confirmed mirrored controls, a single preview target and an unclipped archive. The existing floating copy link can cross a badge at the portrait viewport edge while scrolling.
+
 ## 2026-12-30 Asia/Damascus - Set a personal default from each course row
 
 J23 replaces the separate default rows with one icon per eligible course. Saving another course leaves the current selection intact. Clearing the current default restores the shared choice. Local verification passed with 525 tests and 20 skips. All eight focused student and course preference cases passed on the updated base. The browser checks used synthetic data.
