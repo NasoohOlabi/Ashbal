@@ -7,8 +7,10 @@ ui=('*.tsx' '*.jsx' '*.css' '*.html' 'public/**' 'sites/**/*.svg' 'sites/**/*.pn
 if git diff --quiet "$base" "$head" -- "${ui[@]}"; then exit 0; fi
 
 # A follow-up UI commit invalidates approval from an earlier iteration.
-latest=$(git log -1 --format=%H "$base..$head" -- "${ui[@]}")
-record=$(git diff --unified=0 "$latest^1" "$head" -- docs/work-log.md)
+latest=$(git log --no-merges -1 --format=%H "$base..$head" -- "${ui[@]}")
+since=$base
+if [[ -n "$latest" ]]; then since="$latest^1"; fi
+record=$(git diff --unified=0 "$since" "$head" -- docs/work-log.md)
 if ! awk '
   /^\+\- UI placement — [^ ]/ { step=1; next }
   step==1 && /^\+\- UI evidence — EN\/AR desktop, portrait, 800×360 before\/after .+/ { step=2; next }

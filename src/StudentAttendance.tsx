@@ -4,7 +4,6 @@ import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable, useVisibleRows } from './useDataTable'
 import { StudentPoints } from './StudentPoints'
 import {
-  BookOpenCheck,
   CalendarDays,
   CircleCheck,
   CircleMinus,
@@ -49,7 +48,7 @@ export function StudentAttendance({
     userId,
     accountId,
   )
-  const courses = data?.courses ?? []
+  const courses = data?.courses?.filter((entry) => entry.enrolled !== false) ?? []
   const preference = useCoursePreference(
     userId,
     { loaded: !!data?.courses, defaultsReady: !loading || !!cached?.offline },
@@ -84,7 +83,6 @@ export function StudentAttendance({
     (assignment) => !courseId || assignment.courseId === courseId,
   )
   const due = homeworkCourses.data?.assignments.filter((assignment) => assignment.due) ?? []
-  const dueCourses = new Map(due.map((assignment) => [assignment.courseId, assignment.courseName]))
   const homeworkCourse = courseId || (due.length === 1 ? due[0].courseId : '')
   const homeworkData = useHomework(
     homeworkPath('mine', {
@@ -96,12 +94,12 @@ export function StudentAttendance({
     mineSchema,
     homework && !cached,
   )
-  function openHomework(targetCourse: string) {
+  function openHomework(targetCourse: string, assignment = '') {
     openChildView({
       view: 'homework',
       homeworkView: 'day',
       homeworkDate: '',
-      homeworkAssignment: '',
+      homeworkAssignment: assignment,
       course: targetCourse || 'all',
     })
   }
@@ -146,23 +144,6 @@ export function StudentAttendance({
           />
         ) : (
           <>
-            {dueCourses.size > 0 && (
-              <div className="mb-3 flex flex-wrap gap-2">
-                {Array.from(dueCourses, ([id, name]) => (
-                  <button
-                    className="primary inline-flex min-h-12 max-w-full items-center gap-2 text-start"
-                    key={id}
-                    type="button"
-                    onClick={() => openHomework(id)}
-                  >
-                    <BookOpenCheck size={20} className="shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 wrap-anywhere">
-                      {ar ? 'واجب اليوم' : 'Today’s homework'} · <bdi>{name}</bdi>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
             <WorkspacePageHeader
               title={ar ? 'حضوري' : 'My attendance'}
               actions={
@@ -175,6 +156,7 @@ export function StudentAttendance({
                       title={t('Refresh')}
                       onClick={() => {
                         cached?.reconnect()
+                        homeworkCourses.retry()
                         void refresh()
                       }}
                     >
@@ -186,6 +168,13 @@ export function StudentAttendance({
                 </TableToolbar>
               }
             />
+            {homeworkCourses.error != null && (
+              <p role="alert">
+                {ar
+                  ? 'تعذّر تحميل الواجبات. اضغط على زر التحديث للمحاولة مجددًا.'
+                  : 'Could not load homework. Select Refresh to try again.'}
+              </p>
+            )}
             {data && (
               <dl className="student-identity grid grid-cols-2 gap-2 break-words">
                 <div>
@@ -208,8 +197,10 @@ export function StudentAttendance({
                 </div>
               </dl>
             )}
-            {data && (
+            {(data || homeworkCourses.data) && (
               <StudentOverview
+                due={homeworkCourses.data ? due : undefined}
+                openHomework={openHomework}
                 userId={userId}
                 course={courseId}
                 offline={!!cached}
