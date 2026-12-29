@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Keep student activities scoped to the selected course
+
+- UI placement — My attendance keeps the three existing overview positions. Unavailable activities show static explanations. My homework and My points stay in navigation with native disabled states.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/before` and `.artifacts/verification/after`. All 15 focused cases passed in `e2e/roles.spec.ts` and `e2e/homework.spec.ts`, including switching to a course with homework.
+- UI approved — Independent reviewer visual_review inspected all six pairs. Disabled tabs remained visible, labels fit in both directions and the unrelated assignment and page suggestion were gone. The English portrait attendance message continues below the fold.
+
 ## 2026-12-29 Asia/Damascus - Follow the student's memorization direction
 
 J10 now suggests one uncompleted page. Start backward at 604, continue backward after consecutive descending pages, and start forward in a new section such as 582. Same-day entries use database sequence. Only the student summary changed. All 159 Rust web tests passed with disposable PostgreSQL, including the direction examples. The HTTP regression runs in CI. No live student records were used.
