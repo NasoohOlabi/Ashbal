@@ -2,6 +2,31 @@ use crate::{access::Grant, ledger, writes::Error};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
+// Complete pages arrive newest first. Only adjacent history establishes a direction:
+// starting a different section should not inherit the direction of a distant page.
+fn suggested_page(pages: &[i32]) -> Option<i32> {
+    let (&latest, earlier) = pages.split_first()?;
+    let step = if latest == 604 || (latest > 1 && earlier.first() == Some(&(latest + 1))) {
+        -1
+    } else {
+        1
+    };
+    let mut complete = [false; 605];
+    for &page in pages {
+        complete[page as usize] = true;
+    }
+    for direction in [step, -step] {
+        let mut page = latest + direction;
+        while (1..=604).contains(&page) {
+            if !complete[page as usize] {
+                return Some(page);
+            }
+            page += direction;
+        }
+    }
+    None
+}
+
 pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Result<Value, Error> {
     let mut kind = None;
     let mut before = None;
@@ -224,27 +249,27 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         }
         // The suggestion follows the complete personal memorization history, including
         // pages credited to courses that do not award points.
-        let next: Option<i32> = tx
-            .query_one(
+        let pages = tx
+            .query(
                 "WITH effective AS (
                 SELECT DISTINCT ON ((payload->>'page')::int)
-                  (payload->>'page')::int AS page, payload
+                  (payload->>'page')::int AS page, payload, sequence
                 FROM events WHERE student_id=$1::text::uuid
                   AND payload->>'kind' IN ('memorization','memorization_correction')
                 ORDER BY (payload->>'page')::int, sequence DESC
-              ), complete AS (
-                SELECT page, payload->>'memorizedOn' AS day FROM effective
-                WHERE payload->>'removed' IS DISTINCT FROM 'true'
-                  AND payload->>'partial' IS DISTINCT FROM 'true'
-              ), latest AS (SELECT page FROM complete ORDER BY day DESC, page DESC LIMIT 1)
-              SELECT (SELECT n FROM latest, generate_series(latest.page+1,604) n
-                      WHERE NOT EXISTS (SELECT 1 FROM complete WHERE page=n)
-                      ORDER BY n LIMIT 1)",
+              )
+              SELECT page FROM effective
+              WHERE page BETWEEN 1 AND 604
+                AND payload->>'removed' IS DISTINCT FROM 'true'
+                AND payload->>'partial' IS DISTINCT FROM 'true'
+              ORDER BY payload->>'memorizedOn' DESC NULLS LAST, sequence DESC",
                 &[&grant.id()],
             )
             .await?
-            .get(0);
-        result["summary"]["suggestedPage"] = json!(next);
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect::<Vec<i32>>();
+        result["summary"]["suggestedPage"] = json!(suggested_page(&pages));
     }
     Ok(result)
 }
@@ -310,4 +335,17 @@ pub(crate) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
         })
         .collect();
     Ok(json!({"students": students}))
+}
+
+#[test]
+fn suggestion_follows_the_latest_run_of_complete_pages() {
+    assert_eq!(suggested_page(&[]), None);
+    assert_eq!(suggested_page(&[604]), Some(603));
+    assert_eq!(suggested_page(&[603, 604]), Some(602));
+    assert_eq!(suggested_page(&[604, 603]), Some(602));
+    assert_eq!(suggested_page(&[582]), Some(583));
+    assert_eq!(suggested_page(&[582, 603, 604]), Some(583));
+    assert_eq!(suggested_page(&[420, 421, 419]), Some(418));
+    assert_eq!(suggested_page(&[1, 2]), Some(3));
+    assert_eq!(suggested_page(&(1..=604).collect::<Vec<_>>()), None);
 }
