@@ -4,9 +4,9 @@
 
 J10, J23, J28, J30 and J45. Students and teachers enter an available course or see an empty state. A saved catalog can display immediately while the server confirms the default. Administrators can enter previous memorization from student records. The points endpoint requires a course, and new awards require eligible enrollment. No existing records were rewritten.
 
-- UI placement — The header selector controls all Points forms. Historical entry stays on the administrator’s student record. Refresh stays available when no course is available.
-- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in local .artifacts/before.png, after.png and integrated0.png through integrated2.png. The integrated run covers roles, homework and page ranges. The scoped run covers teacher switching and offline Points forms.
-- UI approved — Independent visual_review agent compared the full screens and confirmed that neither picker offers aggregate points. The empty state, disabled navigation and homework shortcut remain legible with no blocking overlap, clipping or RTL issues.
+- UI placement — The header selector controls all Points forms. Historical entry stays on the administrator’s student record. Refresh stays available when no course is available. If the first read fails, teachers retain navigation and can retry the requested course.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in local .artifacts/before.png, after.png and integrated0.png through integrated2.png. The integrated run covers roles, homework and page ranges. The scoped run covers teacher switching and offline Points forms. The startup recovery and landscape tests cover the interrupted first read in .artifacts/verification/cibefore and ciafter.
+- UI approved — Independent visual_review agent compared the full screens and confirmed that neither picker offers aggregate points. The empty state, disabled navigation and homework shortcut remain legible with no blocking overlap, clipping or RTL issues. The same reviewer approved all six recovery screens with Attendance selected and Retry visible.
 
 Local verification included bun run verify, 159 Rust web tests on disposable PostgreSQL and four Node/Rust backend parity cases. Earlier browser runs exposed stale cached course selection and fixtures expecting aggregate data. The integrated run passed all 19 cases after incorporating #349, including teacher and administrator saves for pages 582–604. Browser checks use synthetic users. Production verification follows merge.
 

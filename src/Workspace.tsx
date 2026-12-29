@@ -1043,7 +1043,7 @@ function Notebook({
               .map((course) => ({ id: course.id, name: course.name, closed: !course.open }))
           : undefined
       }
-      noCourses={!administrator && !ledger.courses.length}
+      noCourses={!administrator && ledger.loaded && !ledger.courses.length}
       currentCourse={query.courseScope}
       chooseDefault={showCourseSwitcher ? preference.chooseDefault : undefined}
       courseName={selectedCourse?.name}

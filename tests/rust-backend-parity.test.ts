@@ -1799,10 +1799,7 @@ parity(
         } else if (path === '/api/student/attendance' && status === 200) {
           const portal = neonStudentAttendanceSchema.parse(actual)
           expect(actual).toEqual(portal)
-          expect({
-            student: portal.student,
-            attendance: portal.attendance.map(({ courseId: _courseId, ...entry }) => entry),
-          }).toEqual(expected)
+          expect(portal).toEqual(expected)
         } else {
           expect(actual, `${path} response body`).toEqual(expected)
         }
@@ -1931,6 +1928,7 @@ parity(
       await same('/api/admin', 403, { headers: teacher })
       await same('/api/student/attendance', 403, { headers: admin })
       expect(await same('/api/student/attendance', 200, { headers: student })).toEqual({
+        courses: expect.any(Array),
         student: {
           studentId,
           name: 'Synthetic learner',
@@ -1938,7 +1936,13 @@ parity(
           groupName: 'Synthetic named group',
         },
         attendance: [
-          { date, status: 'excused', enrollmentId: enrollmentIds[1], course: 'Álgebra' },
+          {
+            date,
+            status: 'excused',
+            enrollmentId: enrollmentIds[1],
+            courseId: courseIds[1],
+            course: 'Álgebra',
+          },
         ],
       })
 
@@ -2076,11 +2080,7 @@ parity(
           const { attendance } = neonStudentAttendanceSchema.parse(
             await same('/api/student/attendance', 200, { headers: student }),
           )
-          expect(attendance).toEqual(
-            (status === 'inferred' ? [...explicit, inferred] : explicit).map(
-              ({ courseId: _courseId, ...entry }) => entry,
-            ),
-          )
+          expect(attendance).toEqual(status === 'inferred' ? [...explicit, inferred] : explicit)
         }
         await checkAttendance('inferred')
         const clear = await peerMark(null, peerEnrollment)

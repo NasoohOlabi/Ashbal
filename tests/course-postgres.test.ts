@@ -859,7 +859,7 @@ integration(
       const studentResponse = await call('/api/student/attendance', subjects.student)
       expect(studentResponse.status).toBe(200)
       const studentBody: unknown = await studentResponse.json()
-      expect(Object.keys(Object(studentBody)).sort()).toEqual(['attendance', 'student'])
+      expect(Object.keys(Object(studentBody)).sort()).toEqual(['attendance', 'courses', 'student'])
       const student = neonStudentAttendanceSchema.parse(studentBody)
       expect(student.attendance).toHaveLength(1)
       expect(student.attendance.map((entry) => entry.status)).toEqual(['absent'])
