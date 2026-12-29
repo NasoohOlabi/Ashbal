@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Simplify homework management
+
+J47 keeps the assignment preview and pause confirmation separate. Archived schedules and saved forms move into a collapsed section below Templates. All 18 synthetic homework browser cases passed, including card activation from the icon, text, padding and keyboard, cancelling and confirming pause, and opening both archive item types. No live records or physical devices were used.
+
+- UI placement — The assistant icon shares the Manage page title row. The published card opens the form and the pause icon sits beside the description. Arabic places both icons on the left and English mirrors them.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/hw-before` and `hw-reviewed`, with final report attachments in `hw-verified` from `e2e/homework.spec.ts`. A width regression on archive expansion was fixed and covered.
+- UI approved — Independent visual_review agent inspected all 42 screenshots and confirmed mirrored controls, a single preview target and an unclipped archive. The existing floating copy link can cross a badge at the portrait viewport edge while scrolling.
+
 ## 2026-12-30 Asia/Damascus - Keep memorization saves in place
 
 J29 uses the shared six-second toast for successful saves. Quick recording no longer scrolls to the top. Confirmed records offer Undo until dismissal, navigation away or another write. Errors and pending retries stay inline. All six synthetic recording journeys passed, including Undo, automatic dismissal and stable summary position. No live student data or physical devices were used.
