@@ -2120,11 +2120,11 @@ button.student-calendar-day {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
-.student-overview-grid:has(.student-homework) {
+.student-overview-grid:has(.student-homework, .student-homework-empty) {
   grid-template-columns: 1fr;
 }
 @container (min-width: 39rem) {
-  .student-overview-grid:has(.student-homework):has(.student-score) {
+  .student-overview-grid:has(.student-homework, .student-homework-empty):has(.student-score) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
@@ -2133,6 +2133,9 @@ button.student-calendar-day {
     --overview-gap: 0.5rem;
     --overview-padding: 0.75rem;
     --emblem-size: 2.75rem;
+  }
+  .student-overview-grid > .student-homework {
+    align-content: start;
   }
   .student-suggestion small {
     line-height: 1.125rem;
@@ -2149,14 +2152,17 @@ button.student-calendar-day {
 .student-suggestion {
   --ink: var(--dark-present, #18735e);
 }
-.student-overview-grid > .student-homework {
+.student-homework,
+.student-homework-empty {
   --ink: #365e96;
+}
+.student-overview-grid > .student-homework {
   display: grid;
   padding: 0;
   gap: 0;
   align-items: stretch;
 }
-:root[data-theme='dark'] .student-homework {
+:root[data-theme='dark'] :is(.student-homework, .student-homework-empty) {
   --ink: #a7c7f5;
 }
 .student-homework button {

@@ -251,19 +251,19 @@ for (const language of ['en', 'ar'] as const) {
       availability = 'empty'
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
       await expect(failure).toBeHidden()
-      await page
-        .getByRole('main')
+      const homeworkTab = page
+        .locator('nav[data-student="true"]')
         .getByRole('button', { name: ar ? 'واجباتي' : 'My homework' })
-        .click()
-      await expect(
-        page.getByText(
-          ar ? 'لا واجبات منشورة لك بعد.' : 'No homework has been published for you yet.',
-        ),
-      ).toBeVisible()
-      await page.goBack()
-      await expect(switcher).toHaveText('Other course')
+      await expect(homeworkTab).toBeDisabled()
+      await expect(page.locator('.student-homework-empty')).toBeVisible()
       availability = 'due'
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      await switcher.click()
+      await page
+        .locator('.workspace-course-menu')
+        .getByRole('button', { name: 'Synthetic course' })
+        .click()
+      await expect(homeworkTab).toBeEnabled()
       const row = page.locator('.student-suggestion + .student-homework:has(+ .student-score)')
       const dueToday = row.getByRole('button', {
         name: ar ? 'ابدأ واجب اليوم Synthetic course' : 'Start today’s homework Synthetic course',
@@ -313,7 +313,7 @@ for (const language of ['en', 'ar'] as const) {
         homework.getByRole('tab', { name: ar ? 'سجل اليوم' : 'Day', exact: true }),
       ).toHaveAttribute('aria-selected', 'true')
       await page.goBack()
-      await expect(switcher).toHaveText('Other course')
+      await expect(switcher).toHaveText('Synthetic course')
       await page.goto(`/?page=app&view=homework&course=${courseId}`)
       const guide = page.getByRole('button', {
         name: ar ? 'إرشادات الفجر' : 'Grading guidance for Fajr',

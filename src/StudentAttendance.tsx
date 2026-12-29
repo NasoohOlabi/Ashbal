@@ -60,7 +60,8 @@ export function StudentAttendance({
   const homework = query.view === 'homework'
   const courseId = points ? preference.pointsCourse : query.course || preference.entryCourse
   const course = courses.find((entry) => entry.id === courseId)
-  const overview = useStudentOverview(userId, courseId, (!!data || points) && !cached)
+  const disabled = course?.pointsEnabled === false
+  const overview = useStudentOverview(userId, courseId, !!data && !disabled && !cached)
   const attendance = (data?.attendance ?? [])
     .filter((item) => !data?.courses || !courseId || item.courseId === courseId)
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -81,10 +82,10 @@ export function StudentAttendance({
   const visibleRows = useVisibleRows(attendanceTable.rows)
   const today = attendanceToday()
   const homeworkCourses = useHomework(homeworkPath('mine'), userId, mineSchema, !cached)
-  const hasHomework = homeworkCourses.data?.assignments.some(
+  const assignments = homeworkCourses.data?.assignments.filter(
     (assignment) => !courseId || assignment.courseId === courseId,
   )
-  const due = homeworkCourses.data?.assignments.filter((assignment) => assignment.due) ?? []
+  const due = assignments?.filter((assignment) => assignment.due) ?? []
   const homeworkCourse = courseId || (due.length === 1 ? due[0].courseId : '')
   const homeworkData = useHomework(
     homeworkPath('mine', {
@@ -110,7 +111,7 @@ export function StudentAttendance({
       <WorkspaceNavigation
         administrator={false}
         student
-        homeworkAvailable={hasHomework || homework}
+        homeworkAvailable={!!assignments?.length}
         contentReady={!loading || !!cached?.offline}
         pointsEnabled={course?.pointsEnabled}
         courses={
@@ -200,12 +201,13 @@ export function StudentAttendance({
               )}
               {(data || homeworkCourses.data) && (
                 <StudentOverview
-                  due={homeworkCourses.data ? due : undefined}
+                  due={due}
+                  noHomework={assignments?.length === 0}
                   openHomework={openHomework}
                   overview={overview}
                   course={courseId}
                   offline={!!cached}
-                  disabled={course?.pointsEnabled === false}
+                  disabled={disabled}
                 />
               )}
               {cached?.offline && <p role="status">{ar ? 'غير متصل' : 'Offline'}</p>}
@@ -295,7 +297,7 @@ export function StudentAttendance({
           userId={userId}
           course={courseId}
           offline={!!cached}
-          disabled={course?.pointsEnabled === false}
+          disabled={disabled}
         />
       </main>
     </div>
