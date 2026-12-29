@@ -79,9 +79,13 @@ export function StudentHomework({
       ) : assignments.length === 0 ? (
         <p className="panel homework-icon-label">
           <ClipboardList size={20} aria-hidden="true" />
-          {ar
-            ? 'لا واجبات منشورة لك في هذه الدورة.'
-            : 'No homework has been published for you in this course.'}
+          {course
+            ? ar
+              ? 'لا واجبات منشورة لك في هذه الدورة.'
+              : 'No homework has been published for you in this course.'
+            : ar
+              ? 'لا واجبات منشورة لك بعد.'
+              : 'No homework has been published for you yet.'}
         </p>
       ) : (
         <>

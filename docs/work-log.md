@@ -4,6 +4,12 @@
 
 J10 now suggests one uncompleted page. Start backward at 604, continue backward after consecutive descending pages, and start forward in a new section such as 582. Same-day entries use database sequence. Only the student summary changed. All 159 Rust web tests passed with disposable PostgreSQL, including the direction examples. The HTTP regression runs in CI. No live student records were used.
 
+## 2026-12-29 Asia/Damascus - Explain missing student homework
+
+Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
+
+All 158 web crate tests passed with disposable PostgreSQL. The 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
+
 ## 2026-12-29 Asia/Damascus - Adopt Sanad Core 0.1.0
 
 The browser uses the [compiled release](architecture.md#sanad-core-integration) for account-scoped reads, edit identities, revisions, replay, projections, offline storage, messaging, realtime updates, peer sessions and browser recovery. Ashbal keeps its permission checks, notebook deltas, Arabic and English interfaces and private inbox notification rules. The new [version 3 migration](sync-design.md#upgrade-and-rollback) isolates a writer's attendance and student edits on a shared login. Ambiguous rows stay on the device for authorized reconciliation.
