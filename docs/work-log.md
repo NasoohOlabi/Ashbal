@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Keep memorization saves in place
+
+J29 uses the shared six-second toast for successful saves. Quick recording no longer scrolls to the top. Confirmed records offer Undo until dismissal, navigation away or another write. Errors and pending retries stay inline. All six synthetic recording journeys passed, including Undo, automatic dismissal and stable summary position. No live student data or physical devices were used.
+
+- UI placement — The toast floats above phone navigation and keeps Record, search, totals and tabs in place.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/{before,after} from memo-before and memo-after. e2e/memorizationJourney.ts checks the summary position and toast lifecycle.
+- UI approved — Independent visual_review agent inspected all six pairs and confirmed mirrored placement, visible Undo and Close, clear navigation and removal of the 54px banner gap. The toast briefly covers lower content.
+
 ## 2026-12-29 Asia/Damascus - Follow the student's memorization direction
 
 J10 now suggests one uncompleted page. Start backward at 604, continue backward after consecutive descending pages, and start forward in a new section such as 582. Same-day entries use database sequence. Only the student summary changed. All 159 Rust web tests passed with disposable PostgreSQL, including the direction examples. The HTTP regression runs in CI. No live student records were used.

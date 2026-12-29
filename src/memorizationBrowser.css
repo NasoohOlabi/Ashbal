@@ -15,7 +15,6 @@
 .memo-tabs button,
 .memo-row,
 .memo-quick,
-.memo-feedback,
 .memo-key,
 .memo-key span {
   display: flex;
@@ -24,8 +23,7 @@
   min-width: 0;
 }
 .memo-between,
-.memo-tools,
-.memo-feedback {
+.memo-tools {
   justify-content: space-between;
 }
 .memo-summary,
@@ -61,8 +59,7 @@
 .memo-row,
 .memo-quick,
 .memo-focus button:not(.primary, .secondary),
-.memo-missing button:not(.memo-quick),
-.memo-feedback button {
+.memo-missing button:not(.memo-quick) {
   background: transparent;
   color: inherit;
   border: 0;
@@ -78,8 +75,7 @@
   font-weight: 600;
   gap: 6px;
 }
-.memo-tabs button[aria-pressed='true'],
-.memo-feedback {
+.memo-tabs button[aria-pressed='true'] {
   background: var(--memo-green);
   color: #fff;
 }
@@ -359,16 +355,6 @@
   cursor: pointer;
   min-height: 44px;
   padding: 10px 0;
-}
-.memo-feedback {
-  border-radius: 12px;
-  padding: 0 16px;
-  min-height: 46px;
-  margin-block-end: 8px;
-}
-.memo-feedback button {
-  font-weight: bold;
-  color: #ffe295;
 }
 @media (min-width: 701px) {
   .memorization .memo-find {
