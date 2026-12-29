@@ -102,7 +102,7 @@ async function makeCurrent(page: Page, name: string) {
   await page.getByLabel('Change course').click()
   await page.locator('.workspace-course-menu').getByRole('button', { name, exact: true }).click()
   await page.getByLabel('Change course').click()
-  const makeDefault = page.getByRole('button', { name: 'Make default' })
+  const makeDefault = page.getByRole('button', { name: `Make default: ${name}`, exact: true })
   if (await makeDefault.isVisible()) await makeDefault.click()
   else await page.getByLabel('Change course').click()
 }

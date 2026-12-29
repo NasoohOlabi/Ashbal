@@ -16,7 +16,7 @@ The 44 journeys below group related actions by entry point and observable outcom
 
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
-- [Student points layout, switching courses in Homework and returning to Attendance, homework enrollment, refresh, student overview shortcuts and week strip, kindness slider, staff review, and administrator drafting and publishing from Points or Manage assignments, card previews, pausing and archived homework (J45–J47)](journeys/homework.md)
+- [Student points layout, switching courses in Homework and returning to Attendance, homework enrollment, incremental drafts, evening reminders, refresh, student overview shortcuts and week strip, kindness slider, staff review, and administrator drafting and publishing from Points or Manage assignments, card previews, pausing and archived homework (J45–J47)](journeys/homework.md)
 - [Public, access, and student attendance overview including empty courses (J01–J10)](journeys/public-and-access.md)
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
@@ -73,7 +73,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 - **J21** Settings → Students or Teachers → Edit → Account access
 - **J22** Settings → Teachers and Students register, including offline editing and [bilingual sorting](../e2e/roster-search.spec.ts)
-- **J23** Settings → Courses, app course switcher
+- **J23** Settings → Courses, app course switcher and per-course default icons
 - **J24** Course → Membership or Add student
 - **J25** Course → Groups and Materials
 - **J26** Course list → close/reopen, connected administrator tools → grades and readiness

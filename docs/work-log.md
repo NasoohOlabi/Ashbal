@@ -4,11 +4,19 @@
 
 J10, J23, J28, J30 and J45. Students and teachers enter an available course or see an empty state. A saved catalog can display immediately while the server confirms the default. Administrators can enter previous memorization from student records. The points endpoint requires a course, and new awards require eligible enrollment. No existing records were rewritten.
 
-- UI placement — The header selector controls all Points forms. Historical entry stays on the administrator’s student record. Refresh stays available when no course is available. If the first read fails, teachers retain navigation and can retry the requested course.
-- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in local .artifacts/before.png, after.png and integrated0.png through integrated2.png. The integrated run covers roles, homework and page ranges. The scoped run covers teacher switching and offline Points forms. The startup recovery and landscape tests cover the interrupted first read in .artifacts/verification/cibefore and ciafter. The merge351 run passed 15 cases, including six attendance-after-homework captures in e2e/homework.spec.ts.
-- UI approved — Independent visual_review agent compared the full screens and confirmed that neither picker offers aggregate points. The empty state, disabled navigation and homework shortcut remain legible with no blocking overlap, clipping or RTL issues. The same reviewer approved all six recovery screens with Attendance selected and Retry visible. After merging #351, visual_review confirmed that the selected course persists and unavailable activities remain muted in all six return screens.
+- UI placement — The header selector controls all Points forms. Pinning a course sets the personal default without opening it. Historical entry stays on the administrator’s student record. Refresh stays available when no course is available. If the first read fails, teachers retain navigation and can retry the requested course.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in local .artifacts/before.png, after.png and integrated0.png through integrated2.png. The integrated run covers roles, homework and page ranges. The scoped run covers teacher switching and offline Points forms. The startup recovery and landscape tests cover the interrupted first read in .artifacts/verification/cibefore and ciafter. The merge351 run passed 15 cases, including six attendance-after-homework captures in e2e/homework.spec.ts. Compare .artifacts/integrated-course-picker-* with .artifacts/merge352-course-picker-* for the default pin. The merge352fix run passed all 13 cases after distinguishing the pin from the course name.
+- UI approved — Independent visual_review agent compared the full screens and confirmed that neither picker offers aggregate points. The empty state, disabled navigation and homework shortcut remain legible with no blocking overlap, clipping or RTL issues. The same reviewer approved all six recovery screens with Attendance selected and Retry visible. After merging #351, visual_review confirmed that the selected course persists and unavailable activities remain muted in all six return screens. The reviewer also approved all six pin comparisons after #352, with correct RTL placement and only the enrolled course visible.
 
 Local verification included bun run verify, 159 Rust web tests on disposable PostgreSQL and four Node/Rust backend parity cases. Earlier browser runs exposed stale cached course selection and fixtures expecting aggregate data. The integrated run passed all 19 cases after incorporating #349, including teacher and administrator saves for pages 582–604. Browser checks use synthetic users. Production verification follows merge.
+
+## 2026-12-30 Asia/Damascus - Save daily homework incrementally
+
+J45 lets families save Fajr and continue later. Student-only drafts use a separate revision and stay outside staff reports and scores. The first complete submission clears the draft. The existing push service attempts one generic reminder per subscribed browser from 21:00 Damascus time for unfinished drafts. Delivery is best effort. No physical device or live provider notification was tested. Applied additive migration 066 to Ashbal production after disposable rehearsal. Local verify passed (526 tests, 20 skipped), Docker Clippy passed and all 159 Rust web tests passed against migrated PostgreSQL. Six browser scenarios passed again in prayer-regression.
+
+- UI placement — Save draft replaces Save day beside the remaining count while the form is incomplete. Saving shows a private draft confirmation and reminder instructions below the note.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/prayer-before and prayer-final. e2e/homework.spec.ts checks two saves and reloads, no early submission, final retry and correction.
+- UI approved — Independent visual_review agent compared the full screens and rechecked all 18 final images. Confirmation clears navigation, Cancel wraps cleanly and RTL mirrors correctly. Existing narrow English prayer labels wrap mid-word in both versions.
 
 ## 2026-12-30 Asia/Damascus - Simplify homework management
 
@@ -17,6 +25,16 @@ J47 keeps the assignment preview and pause confirmation separate. Archived sched
 - UI placement — The assistant icon shares the Manage page title row. The published card opens the form and the pause icon sits beside the description. Arabic places both icons on the left and English mirrors them.
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/hw-before` and `hw-reviewed`, with final report attachments in `hw-verified` from `e2e/homework.spec.ts`. A width regression on archive expansion was fixed and covered.
 - UI approved — Independent visual_review agent inspected all 42 screenshots and confirmed mirrored controls, a single preview target and an unclipped archive. The existing floating copy link can cross a badge at the portrait viewport edge while scrolling.
+
+## 2026-12-30 Asia/Damascus - Set a personal default from each course row
+
+J23 replaces the separate default rows with one icon per eligible course. Saving another course leaves the current selection intact. Clearing the current default restores the shared choice. Local verification passed with 525 tests and 20 skips. All eight focused student and course preference cases passed on the updated base. The browser checks used synthetic data.
+
+- UI placement — Course names still switch courses. A separate 44px icon sits at the left of each Arabic row and the right of each English row. Its fill shows the personal choice independently of the current row highlight.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/course-icon/` (baseline and updated). `e2e/homework.spec.ts` checks icon-only content, keyboard activation, position, target size, selection and reset.
+- UI approved — Independent reviewer screen_check confirmed all six pairs show correctly mirrored controls, a distinct filled default and current highlight, no clipping and unchanged navigation.
+
+CI exposed ambiguous course and default button queries. The courses and Points tests now match the intended accessible name exactly. All ten affected desktop and mobile cases passed locally.
 
 ## 2026-12-30 Asia/Damascus - Keep the course when returning from Homework
 

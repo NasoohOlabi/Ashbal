@@ -101,7 +101,7 @@ test(
     await expect(switcher).toHaveAccessibleDescription(branded)
     await expect(page).toHaveURL(new RegExp(`course=${first}`))
     await switcher.click()
-    await page.getByRole('button', { name: 'Make default', exact: true }).click()
+    await page.getByRole('button', { name: `Make default: ${branded}`, exact: true }).click()
     await page.goto(`/?page=app&tab=attendance&course=${second}`)
     await expect(label).toHaveText(longName)
     await expect(switcher).toHaveAccessibleDescription(longName)
@@ -311,7 +311,7 @@ test(
     await page.getByLabel(/Change course/).click()
     await page.getByRole('button', { name: branded, exact: true }).click()
     await page.getByLabel(/Change course/).click()
-    await page.getByRole('button', { name: 'Make default' }).click()
+    await page.getByRole('button', { name: `Make default: ${branded}` }).click()
     await page.goto('/?page=app')
     await expect(label).toHaveText('Choose course')
   },

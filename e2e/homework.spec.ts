@@ -102,7 +102,16 @@ for (const language of ['en', 'ar'] as const) {
       let availability: 'error' | 'empty' | 'due' = 'error'
       let submissions = 0
       let interruptedRequest: string | undefined
+      let draft:
+        | {
+            revision: string
+            version: number
+            answers: Record<string, string | number>
+            familyNote: string
+          }
+        | undefined
       const current = () => ({
+        draft,
         date,
         version: 1,
         revision: latest,
@@ -218,6 +227,22 @@ for (const language of ['en', 'ar'] as const) {
                 ],
               },
             })
+          case '/api/homework/draft': {
+            const change = request.postDataJSON()
+            expect(change.draftRevision).toBe(draft?.revision)
+            draft = {
+              revision: change.requestId,
+              version: change.version,
+              familyNote: change.familyNote ?? '',
+              answers: Object.fromEntries(
+                change.answers.map((item: { key: string; answer: string | number }) => [
+                  item.key,
+                  item.answer,
+                ]),
+              ),
+            }
+            return route.fulfill({ json: current() })
+          }
           case '/api/homework/submit': {
             const change = request.postDataJSON()
             if (!submissions && !interruptedRequest) {
@@ -227,6 +252,8 @@ for (const language of ['en', 'ar'] as const) {
             if (!submissions) expect(change.requestId).toBe(interruptedRequest)
             expect(request.headers()['x-user-id']).toBe(userId)
             expect(change.expectedRevision).toBe(latest)
+            expect(change.draftRevision).toBe(draft?.revision)
+            draft = undefined
             for (const answer of change.answers)
               answers = { ...answers, [answer.key]: answer.answer }
             if (change.familyNote !== undefined) note = change.familyNote
@@ -253,7 +280,29 @@ for (const language of ['en', 'ar'] as const) {
       await switcher.click()
       await expect(page.locator('.workspace-course-menu')).not.toContainText('Past course')
       await expect(page.locator('.workspace-course-menu')).toContainText('Synthetic course')
+      const menu = page.locator('.workspace-course-menu')
+      const action = menu.getByRole('button', {
+        name: ar ? 'تعيين كافتراضية: Synthetic course' : 'Make default: Synthetic course',
+      })
+      await expect(action).toHaveText('')
+      await expect(action.locator('svg')).toBeVisible()
+      const icon = await action.boundingBox()
+      const name = await menu
+        .getByRole('button', { name: 'Synthetic course', exact: true })
+        .boundingBox()
+      if (!icon || !name) throw new Error('Missing course controls')
+      expect(Math.min(icon.width, icon.height)).toBeGreaterThanOrEqual(44)
+      expect(ar ? icon.x + icon.width <= name.x : name.x + name.width <= icon.x).toBe(true)
+      await action.press('Enter')
+      await expect(switcher).toHaveText('Other course')
       await switcher.click()
+      const reset = menu.getByRole('button', {
+        name: ar
+          ? 'استخدام الدورة الافتراضية للجميع: Synthetic course'
+          : 'Use global default: Synthetic course',
+      })
+      await expect(reset).toHaveAttribute('aria-pressed', 'true')
+      await reset.click()
       const failure = page.getByText(ar ? /تعذّر تحميل الواجبات/ : /Could not load homework/)
       await expect(failure).toBeVisible()
       availability = 'empty'
@@ -269,7 +318,7 @@ for (const language of ['en', 'ar'] as const) {
       await switcher.click()
       await page
         .locator('.workspace-course-menu')
-        .getByRole('button', { name: 'Synthetic course' })
+        .getByRole('button', { name: 'Synthetic course', exact: true })
         .click()
       await expect(homeworkTab).toBeEnabled()
       const row = page.locator('.student-suggestion + .student-homework:has(+ .student-score)')
@@ -327,7 +376,7 @@ for (const language of ['en', 'ar'] as const) {
       await switcher.click()
       await page
         .locator('.workspace-course-menu')
-        .getByRole('button', { name: 'Attendance only' })
+        .getByRole('button', { name: 'Attendance only', exact: true })
         .click()
       await expect(
         page.getByText(
@@ -378,6 +427,24 @@ for (const language of ['en', 'ar'] as const) {
       await expect(
         prayer.getByRole('radio', { name: ar ? 'قضاء' : 'Late', exact: true }),
       ).toBeChecked()
+      const saveDraft = page.getByRole('button', {
+        name: ar ? 'حفظ مسودة' : 'Save draft',
+        exact: true,
+      })
+      await saveDraft.click()
+      const confirmation = page.getByText(ar ? /حُفظت المسودة/ : /Draft saved/)
+      await expect(confirmation).toBeVisible()
+      await confirmation.scrollIntoViewIfNeeded()
+      expect(submissions).toBe(0)
+      await testInfo.attach(`saved-draft-${language}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await page.reload()
+      await expect(
+        prayer.getByRole('radio', { name: ar ? 'قضاء' : 'Late', exact: true }),
+      ).toBeChecked()
+      await prayer.scrollIntoViewIfNeeded()
       const bounds = await prayer.boundingBox()
       if (!bounds) throw new Error('Prayer segmented control is missing')
       const coordinate = (fraction: number) =>
@@ -399,6 +466,13 @@ for (const language of ['en', 'ar'] as const) {
       await expect(
         prayer.getByRole('radio', { name: ar ? 'منفردًا' : 'Alone', exact: true }),
       ).toBeChecked()
+      await saveDraft.click()
+      await expect(confirmation).toBeVisible()
+      await page.reload()
+      await expect(
+        prayer.getByRole('radio', { name: ar ? 'منفردًا' : 'Alone', exact: true }),
+      ).toBeChecked()
+      expect(submissions).toBe(0)
       const slider = page.getByRole('slider', {
         name: ar ? 'كيف كان التعامل مع الوالدين اليوم؟' : 'How did you treat your parents today?',
       })
