@@ -7,6 +7,14 @@
 - UI approved — Independent screen_check and T3 visual reviewers confirmed both reports fit in portrait, Arabic mirrors correctly and both popups fit without clipping, including the landscape reset control.
 - `bun run verify` passed with 525 tests passing and 20 skipped. Sorting applies to the current page. Browser checks used synthetic data.
 
+## 2026-12-30 Asia/Damascus - Keep memorization saves in place
+
+J29 uses the shared six-second toast for successful saves. Quick recording no longer scrolls to the top. Confirmed records offer Undo until dismissal, navigation away or another write. Errors and pending retries stay inline. All six synthetic recording journeys passed, including Undo, automatic dismissal and stable summary position. No live student data or physical devices were used.
+
+- UI placement — The toast floats above phone navigation and keeps Record, search, totals and tabs in place.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/{before,after} from memo-before and memo-after. e2e/memorizationJourney.ts checks the summary position and toast lifecycle.
+- UI approved — Independent visual_review agent inspected all six pairs and confirmed mirrored placement, visible Undo and Close, clear navigation and removal of the 54px banner gap. The toast briefly covers lower content.
+
 ## 2026-12-30 Asia/Damascus - Keep student activities scoped to the selected course
 
 - UI placement — My attendance keeps the three existing overview positions. Unavailable activities show static explanations. My homework and My points stay in navigation with native disabled states.
