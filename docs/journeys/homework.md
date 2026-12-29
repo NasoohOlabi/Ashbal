@@ -2,11 +2,11 @@
 
 ## J45 · Save or correct a day
 
+Changing courses in **My homework** clears the previous assignment from the URL. Select **My attendance** to return to the course just selected, even if a different course is the default.
+
 The student course picker shows only active enrollments, even when a past course was the saved default. All courses keeps historical attendance and past reports available. If homework fails to load, use **Refresh** on My attendance to retry both attendance and homework.
 
-On **My attendance**, the selected course controls both the homework row and **My homework** in navigation. A course without assignments shows neither. **Start today’s homework** names the course and opens the assignment. When nothing is due, **My homework** opens that course’s reports. Select **All courses** to see assignments across courses or the empty state. Switching courses inside Homework clears the previous assignment. Returning to Attendance keeps the selection.
-
-When a course has points turned off, **My points** is muted and disabled in navigation and the overview explains why. Homework remains available independently of points.
+On **My attendance**, tap the homework row between the suggested page and points. **Start today’s homework** shows the course name. Only assignments due in the selected course have shortcuts. All courses includes every due assignment. My homework stays visible and disabled when the selected course has no assignments. Existing assignments remain accessible through navigation even when nothing is due today. When points are off, My points is disabled and the overview shows no page suggestion. Check both states in `e2e/roles.spec.ts` and switch courses in `e2e/homework.spec.ts`.
 
 Use the date picker beside **My homework** or select a day in the single-row week. **Last 7 days** shows grades. Selecting a date in that strip returns to **Day**. **Group standings** appears when enabled. Daily and Ramadan prayers each offer Mosque, Alone, Group and Late. Use Group for an on-time congregation outside the mosque. Use Late after the prayer time, regardless of place. Enter a number with either Arabic or Western digits. The optional note accepts 500 characters and is visible in the report to the student and authorized reviewing staff.
 

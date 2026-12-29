@@ -131,6 +131,26 @@ for (const language of ['en', 'ar']) {
           },
         }),
       )
+      await page.route('**/api/homework/mine', (route) =>
+        route.fulfill({
+          json: {
+            today: '2026-11-14',
+            from: '2026-11-14',
+            through: '2026-11-14',
+            student: studentId,
+            assignments: [
+              {
+                id: '40000000-0000-4000-8000-000000000002',
+                courseId: '40000000-0000-4000-8000-000000000003',
+                courseName: 'Other course',
+                pointsEnabled: true,
+                label: { en: 'Practice', ar: 'تدريب' },
+                due: true,
+              },
+            ],
+          },
+        }),
+      )
       let pointsEnabled = false
       await page.route('**/api/student/attendance', (route) =>
         route.fulfill({
@@ -159,19 +179,26 @@ for (const language of ['en', 'ar']) {
           json: {
             records: [],
             nextBefore: null,
-            summary: { pages: 0, assessments: 0, manual: 0, suggestedPage: null },
+            summary: { pages: 0, assessments: 0, manual: 0, suggestedPage: 582 },
           },
         }),
       )
       await page.goto('/?page=app')
       const overview = page.locator('.student-overview')
-      await expect(overview).toContainText(
-        language === 'ar' ? 'لا يوجد اقتراح متاح بعد.' : 'No suggestion available yet.',
-      )
-      await expect(overview).toContainText(
-        language === 'ar' ? 'النقاط غير مفعّلة لهذه الدورة' : 'Points are off for this course',
-      )
+      const ar = language === 'ar'
+      const nav = page.locator('nav[data-student="true"]')
+      await expect(overview).toContainText(ar ? 'لا توجد واجبات حالياً' : 'No homework assigned')
+      await expect(overview).toContainText(ar ? 'الحفظ غير مفعّل' : 'Memorization is off')
+      await expect(overview).toContainText(ar ? 'النقاط غير مفعّلة' : 'Points are off')
       await expect(overview.getByRole('button')).toHaveCount(0)
+      await expect(nav.getByRole('button', { name: ar ? 'نقاطي' : 'My points' })).toBeDisabled()
+      await expect(nav.getByRole('button', { name: ar ? 'واجباتي' : 'My homework' })).toBeDisabled()
+      await expect(overview.locator('.student-score')).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      await testInfo.attach(`student-empty-full-${language}`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      })
       await expect(page.locator('.student-empty')).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
@@ -184,6 +211,7 @@ for (const language of ['en', 'ar']) {
       pointsEnabled = true
       await page.reload()
       const label = language === 'ar' ? 'نقاطي' : 'My points'
+      await expect(overview).toContainText(new Intl.NumberFormat(language).format(582))
       const row = overview.getByRole('button', { name: label })
       await expect(row).toHaveText(label + new Intl.NumberFormat(language).format(0))
       await testInfo.attach(`student-points-row-${language}`, {

@@ -87,6 +87,7 @@ for (const language of ['en', 'ar'] as const) {
       if (ar) await page.emulateMedia({ reducedMotion: 'reduce' })
       const { userId, session } = createSyntheticNotebook()
       const defaultCourse = '10000000-0000-4000-8000-000000000075'
+      const attendanceOnly = '10000000-0000-4000-8000-000000000077'
       let answers: Record<string, string | number> = {}
       let note = ''
       let grade: number | null = null
@@ -149,12 +150,18 @@ for (const language of ['en', 'ar'] as const) {
                   {
                     id: defaultCourse,
                     name: 'Other course',
-                    pointsEnabled: false,
                     open: true,
                     globalDefault: true,
                     enrolled: true,
                   },
                   { id: inactiveCourse, name: 'Past course', open: true, enrolled: false },
+                  {
+                    id: attendanceOnly,
+                    name: 'Attendance only',
+                    open: true,
+                    enrolled: true,
+                    pointsEnabled: false,
+                  },
                   { id: courseId, name: 'Synthetic course', open: true, enrolled: true },
                 ],
                 student,
@@ -252,49 +259,23 @@ for (const language of ['en', 'ar'] as const) {
       availability = 'empty'
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
       await expect(failure).toBeHidden()
-      const all = ar ? 'جميع الدورات' : 'All courses'
-      async function selectCourse(name: string) {
-        await switcher.click()
-        await page
-          .locator('.workspace-course-menu')
-          .getByRole('button', { name, exact: true })
-          .click()
-        await expect(switcher).toHaveText(name)
-      }
-      await selectCourse(all)
-      await page
-        .getByRole('main')
+      const homeworkTab = page
+        .locator('nav[data-student="true"]')
         .getByRole('button', { name: ar ? 'واجباتي' : 'My homework' })
-        .click()
-      await expect(
-        page.getByText(
-          ar ? 'لا واجبات منشورة لك بعد.' : 'No homework has been published for you yet.',
-        ),
-      ).toBeVisible()
-      await page.goBack()
-      await expect(switcher).toHaveText(all)
+      await expect(homeworkTab).toBeDisabled()
+      await expect(page.locator('.student-homework-empty')).toBeVisible()
       availability = 'due'
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      await switcher.click()
+      await page
+        .locator('.workspace-course-menu')
+        .getByRole('button', { name: 'Synthetic course' })
+        .click()
+      await expect(homeworkTab).toBeEnabled()
       const row = page.locator('.student-suggestion + .student-homework:has(+ .student-score)')
       const dueToday = row.getByRole('button', {
         name: ar ? 'ابدأ واجب اليوم Synthetic course' : 'Start today’s homework Synthetic course',
       })
-      await expect(dueToday).toBeInViewport({ ratio: 1 })
-      await selectCourse('Other course')
-      const points = page.locator('nav').getByRole('button', { name: ar ? 'نقاطي' : 'My points' })
-      await expect(points).toBeDisabled()
-      await expect(page.locator('.student-homework')).toHaveCount(0)
-      await expect(
-        page.locator('nav').getByRole('button', { name: ar ? 'واجباتي' : 'My homework' }),
-      ).toHaveCount(0)
-      await expect(page.locator('.student-score')).toBeVisible()
-      await testInfo.attach('course-without-points-or-homework', {
-        body: await page.screenshot({ scale: 'css' }),
-        contentType: 'image/png',
-      })
-      await selectCourse('Synthetic course')
-      await expect(points).toBeEnabled()
-      await dueToday.scrollIntoViewIfNeeded()
       await expect(dueToday).toBeInViewport({ ratio: 1 })
       await expect(page.locator('.student-overview')).toBeInViewport()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -342,15 +323,41 @@ for (const language of ['en', 'ar'] as const) {
       await page.goBack()
       await expect(switcher).toHaveText('Synthetic course')
       await dueToday.click()
-      await selectCourse('Other course')
-      await expect(page).not.toHaveURL(/homeworkAssignment=/)
-      await expect(prayer).toHaveCount(0)
+      await expect(prayer).toBeVisible()
+      await switcher.click()
       await page
+        .locator('.workspace-course-menu')
+        .getByRole('button', { name: 'Attendance only' })
+        .click()
+      await expect(
+        page.getByText(
+          ar
+            ? 'لا واجبات منشورة لك في هذه الدورة.'
+            : 'No homework has been published for you in this course.',
+        ),
+      ).toBeVisible()
+      await expect(page).not.toHaveURL(/homeworkAssignment=/)
+      await expect(homeworkTab).toBeDisabled()
+      const attendanceTab = page
         .locator('nav')
         .getByRole('button', { name: ar ? 'حضوري' : 'My attendance' })
-        .click()
-      await expect(switcher).toHaveText('Other course')
-      await expect(page).toHaveURL(new RegExp('course=' + defaultCourse))
+      await attendanceTab.click()
+      await expect(attendanceTab).toHaveAttribute('aria-current', 'page')
+      await expect(page.locator('.student-score')).toBeVisible()
+      await expect(switcher).toHaveText('Attendance only')
+      await expect(page).toHaveURL(new RegExp('course=' + attendanceOnly))
+      await expect(
+        page.locator('nav').getByRole('button', { name: ar ? 'نقاطي' : 'My points' }),
+      ).toBeDisabled()
+      await expect(homeworkTab).toBeDisabled()
+      await testInfo.attach('attendance-after-homework', {
+        body: await page.screenshot({
+          animations: 'disabled',
+          scale: 'css',
+          path: testInfo.outputPath('attendance-after-homework.png'),
+        }),
+        contentType: 'image/png',
+      })
       await page.goto(`/?page=app&view=homework&course=${courseId}`)
       const guide = page.getByRole('button', {
         name: ar ? 'إرشادات الفجر' : 'Grading guidance for Fajr',

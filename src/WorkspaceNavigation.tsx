@@ -40,7 +40,7 @@ export function WorkspaceNavigation({
   offline = false,
   courseName,
   pointsEnabled = true,
-  homeworkAvailable = false,
+  homeworkAvailable,
   courses,
   currentCourse,
   chooseDefault,
@@ -304,7 +304,9 @@ export function WorkspaceNavigation({
                     onClick={() => {
                       setQuery({
                         course: course.id,
-                        ...(student && homework ? { homeworkAssignment: '' } : {}),
+                        ...(student && homework && course.id !== currentCourse
+                          ? { homeworkAssignment: '' }
+                          : {}),
                         ...(query.view === 'student' ? {} : { student: '' }),
                       })
                       closeSwitcher()
@@ -364,7 +366,7 @@ export function WorkspaceNavigation({
         aria-label={t('Main navigation')}
         data-courses={administrator}
         data-student={student}
-        data-homework={student && homeworkAvailable}
+        data-homework={student && homeworkAvailable !== undefined}
       >
         {student ? (
           <>
@@ -384,8 +386,9 @@ export function WorkspaceNavigation({
               <AshbalIcon name="attendance" />
               <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
             </button>
-            {homeworkAvailable && (
+            {homeworkAvailable !== undefined && (
               <button
+                disabled={!homeworkAvailable}
                 className={homework ? 'active' : ''}
                 aria-current={homework ? 'page' : undefined}
                 onClick={() =>
@@ -404,8 +407,6 @@ export function WorkspaceNavigation({
             )}
             <button
               disabled={!pointsEnabled}
-              title={pointsUnavailable}
-              aria-description={pointsUnavailable}
               className={points ? 'active' : ''}
               aria-current={points ? 'page' : undefined}
               onClick={() =>

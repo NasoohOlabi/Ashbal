@@ -1,12 +1,18 @@
 # Work log
 
-## 2026-12-30 Asia/Damascus - Keep student navigation in the selected course
+## 2026-12-30 Asia/Damascus - Keep the course when returning from Homework
 
-J45 fixes the reported jump to All points and the unrelated homework shown after switching courses. Both homework entry points use the selected course. Switching inside Homework clears the assignment and returning to Attendance retains the course. All courses keeps the combined view. The 17 focused Playwright cases passed with synthetic accounts. Live accounts and physical phones were not exercised.
+J45 builds on #349. Switching from an assignment to a third course left the old assignment in the URL, then My attendance reopened the default course. Both failures reproduced on main in all six configurations. The fix clears the assignment on a course change and carries the current selection back to Attendance. All 17 focused synthetic browser cases passed, followed by six successful captures checking the active tab. Physical phones and live accounts were not exercised.
 
-- UI placement — My points stays in its existing navigation position and is disabled for courses without points. The overview keeps the explanation and omits homework when the course has no assignments.
-- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/scope/`, with course switching covered in `e2e/homework.spec.ts`.
-- UI approved — Independent reviewer visual_review inspected all six pairs and confirmed the muted tab, removal of unrelated homework, clean card alignment and RTL order without overlap or clipping.
+- UI placement — The existing course picker and My attendance tab retain the selection. Unavailable activities keep the static explanations and disabled navigation from #349.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/return/` (main and final pairs). The regression in `e2e/homework.spec.ts` checks the URL, active tab and disabled activities.
+- UI approved — Independent reviewer visual_review confirmed the final six pairs show Attendance active, Homework and Points muted and the new course retained. Recapturing after navigation settled resolved the ambiguous Arabic highlight. The existing narrow English label wraps as before.
+
+## 2026-12-30 Asia/Damascus - Keep student activities scoped to the selected course
+
+- UI placement — My attendance keeps the three existing overview positions. Unavailable activities show static explanations. My homework and My points stay in navigation with native disabled states.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/before` and `.artifacts/verification/after`. All 15 focused cases passed in `e2e/roles.spec.ts` and `e2e/homework.spec.ts`, including switching to a course with homework.
+- UI approved — Independent reviewer visual_review inspected all six pairs. Disabled tabs remained visible, labels fit in both directions and the unrelated assignment and page suggestion were gone. The English portrait attendance message continues below the fold.
 
 ## 2026-12-29 Asia/Damascus - Follow the student's memorization direction
 

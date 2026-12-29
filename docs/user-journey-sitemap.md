@@ -14,7 +14,7 @@ The 44 journeys below group related actions by entry point and observable outcom
 
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
-- [Student course switching, disabled points, course-specific homework shortcuts, refresh and week strip, kindness slider, staff review, and administrator drafting and publication from Points or Manage assignments (J45–J47)](journeys/homework.md)
+- [Student points layout, switching courses in Homework and returning to Attendance, homework enrollment, refresh, student overview shortcuts and week strip, kindness slider, staff review, and administrator drafting and publication from Points or Manage assignments (J45–J47)](journeys/homework.md)
 - [Public, access, and student attendance overview including empty courses (J01–J10)](journeys/public-and-access.md)
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
@@ -25,15 +25,15 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 ## Route index
 
-| Entry                                | Destinations                                                                                                                                                                                                                           |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                                  | Public home, course outline, Dawn journey, Dawn honor roll and Go to app. An invitation fragment opens first sign-in.                                                                                                                  |
-| `/?page=app`                         | Sign-in or the current user's role view. Students get My attendance, My points, Messages and Profile. Staff default to the notebook with `tab=dashboard\|attendance\|roster\|summary`.                                                 |
-| App `view`                           | `student`, `add-student`, `add-attendance-student`, `edit-student`, `profile`, `history`, `changes`, `qr-scanner`, `memorization`, `record-pages` and `points`. Points distinguishes pages, manual points and Awqaf.                   |
-| App `view=settings`                  | `settingsSection=accounts\|teachers\|students\|student-trash\|qr-cards`. `view=administration` also opens Settings. Courses, diagnostics, and the invitation viewer use `view=courses`, `view=telegram` and `view=invitation-message`. |
-| App `view=courses`                   | Course list, create/edit, students and membership, groups and assignments, points/grades, history and memorization. A selected course carries through notebook views.                                                                  |
-| `/attendance-station`                | Pair, start camera, capture and recover queued scans. Staff review lives in the app's QR view.                                                                                                                                         |
-| `/mcp/login`, `/mcp/consent`, `/mcp` | Browser account and consent screens, then scoped MCP calls. Desktop OAuth and Telegram open their own authorized handoffs.                                                                                                             |
+| Entry                                | Destinations                                                                                                                                                                                                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                  | Public home, course outline, Dawn journey, Dawn honor roll and Go to app. An invitation fragment opens first sign-in.                                                                                                                                               |
+| `/?page=app`                         | Sign-in or the current user's role view. Students get My attendance, My homework, My points, Messages and Profile. Course availability controls homework, points and memorization. Staff default to the notebook with `tab=dashboard\|attendance\|roster\|summary`. |
+| App `view`                           | `student`, `add-student`, `add-attendance-student`, `edit-student`, `profile`, `history`, `changes`, `qr-scanner`, `memorization`, `record-pages` and `points`. Points distinguishes pages, manual points and Awqaf.                                                |
+| App `view=settings`                  | `settingsSection=accounts\|teachers\|students\|student-trash\|qr-cards`. `view=administration` also opens Settings. Courses, diagnostics, and the invitation viewer use `view=courses`, `view=telegram` and `view=invitation-message`.                              |
+| App `view=courses`                   | Course list, create/edit, students and membership, groups and assignments, points/grades, history and memorization. A selected course carries through notebook views.                                                                                               |
+| `/attendance-station`                | Pair, start camera, capture and recover queued scans. Staff review lives in the app's QR view.                                                                                                                                                                      |
+| `/mcp/login`, `/mcp/consent`, `/mcp` | Browser account and consent screens, then scoped MCP calls. Desktop OAuth and Telegram open their own authorized handoffs.                                                                                                                                          |
 
 ## Public, access and student
 
