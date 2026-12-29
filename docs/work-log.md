@@ -4,7 +4,7 @@
 
 - UI placement — Review and Course summary keep student search beside the shared sort and filter buttons. Separate popups replace the inline form, and the select-all checkbox stays beside its label.
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/{before,after,filters,sort}`. All 24 homework cases and four shared table checks passed, including the toolbar regression in `e2e/homework.spec.ts`.
-- Independent review pending.
+- UI approved — Independent screen_check and T3 visual reviewers confirmed both reports fit in portrait, Arabic mirrors correctly and both popups fit without clipping, including the landscape reset control.
 - `bun run verify` passed with 525 tests passing and 20 skipped. Sorting applies to the current page. Browser checks used synthetic data.
 
 ## 2026-12-30 Asia/Damascus - Keep student activities scoped to the selected course
