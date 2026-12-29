@@ -8,6 +8,14 @@ J45 lets families save Fajr and continue later. Student-only drafts use a separa
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/prayer-before and prayer-final. e2e/homework.spec.ts checks two saves and reloads, no early submission, final retry and correction.
 - UI approved — Independent visual_review agent compared the full screens and rechecked all 18 final images. Confirmation clears navigation, Cancel wraps cleanly and RTL mirrors correctly. Existing narrow English prayer labels wrap mid-word in both versions.
 
+## 2026-12-30 Asia/Damascus - Keep the course when returning from Homework
+
+J45 builds on #349. Switching from an assignment to a third course left the old assignment in the URL, then My attendance reopened the default course. Both failures reproduced on main in all six configurations. The fix clears the assignment on a course change and carries the current selection back to Attendance. All 17 focused synthetic browser cases passed, followed by six successful captures checking the active tab. Physical phones and live accounts were not exercised.
+
+- UI placement — The existing course picker and My attendance tab retain the selection. Unavailable activities keep the static explanations and disabled navigation from #349.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/return/` (main and final pairs). The regression in `e2e/homework.spec.ts` checks the URL, active tab and disabled activities.
+- UI approved — Independent reviewer visual_review confirmed the final six pairs show Attendance active, Homework and Points muted and the new course retained. Recapturing after navigation settled resolved the ambiguous Arabic highlight. The existing narrow English label wraps as before.
+
 ## 2026-12-30 Asia/Damascus - Keep memorization saves in place
 
 J29 uses the shared six-second toast for successful saves. Quick recording no longer scrolls to the top. Confirmed records offer Undo until dismissal, navigation away or another write. Errors and pending retries stay inline. All six synthetic recording journeys passed, including Undo, automatic dismissal and stable summary position. No live student data or physical devices were used.
