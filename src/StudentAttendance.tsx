@@ -3,7 +3,15 @@ import { attendanceToday, openChildView, useCoursePreference, useQueryState } fr
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable, useVisibleRows } from './useDataTable'
 import { StudentPoints } from './StudentPoints'
-import { RefreshCw } from 'lucide-react'
+import {
+  CalendarDays,
+  CircleCheck,
+  CircleMinus,
+  CircleX,
+  GraduationCap,
+  RefreshCw,
+  Users,
+} from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
@@ -15,6 +23,8 @@ import { homeworkPath, mineSchema, useHomework } from './homework/api'
 import { StudentHomework } from './homework/StudentHomework'
 import type { Drafts } from './homework/drafts'
 import { StudentOverview } from './StudentOverview'
+const statusIcons = { present: CircleCheck, absent: CircleX, excused: CircleMinus }
+
 export function StudentAttendance({
   userId,
   accountId,
@@ -175,13 +185,19 @@ export function StudentAttendance({
             {data && (
               <dl className="student-identity grid grid-cols-2 gap-2 break-words">
                 <div>
-                  <dt>{ar ? 'الطالب' : 'Student'}</dt>
+                  <dt>
+                    <GraduationCap size={19} aria-hidden="true" />
+                    {ar ? 'الطالب' : 'Student'}
+                  </dt>
                   <dd>
                     <bdi>{studentDisplayName(data.student)}</bdi>
                   </dd>
                 </div>
                 <div>
-                  <dt>{ar ? 'اسم المجموعة' : 'Group name'}</dt>
+                  <dt>
+                    <Users size={18} aria-hidden="true" />
+                    {ar ? 'اسم المجموعة' : 'Group name'}
+                  </dt>
                   <dd>
                     <bdi>{data.student.groupName || '—'}</bdi>
                   </dd>
@@ -216,14 +232,18 @@ export function StudentAttendance({
               <section className="panel student-history">
                 {attendance.length > 0 && (
                   <div className="student-counts">
-                    {(['present', 'absent', 'excused'] as const).map((status) => (
-                      <div key={status} data-status={status}>
-                        <strong>
-                          {attendance.filter((item) => item.status === status).length}
-                        </strong>
-                        {t(status)}
-                      </div>
-                    ))}
+                    {(['present', 'absent', 'excused'] as const).map((status) => {
+                      const Icon = statusIcons[status]
+                      return (
+                        <div key={status} data-status={status}>
+                          <strong>
+                            <Icon size={18} aria-hidden="true" />
+                            {attendance.filter((item) => item.status === status).length}
+                          </strong>
+                          {t(status)}
+                        </div>
+                      )
+                    })}
                   </div>
                 )}
                 {attendance.length > 0 && !attendance.some((item) => item.date === today) && (
@@ -256,7 +276,8 @@ export function StudentAttendance({
                     </tbody>
                   </table>
                 ) : (
-                  <p>
+                  <p className="student-empty">
+                    <CalendarDays size={26} aria-hidden="true" />
                     {course
                       ? ar
                         ? 'لا توجد سجلات حضور لهذه الدورة بعد.'

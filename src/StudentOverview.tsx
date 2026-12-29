@@ -1,3 +1,4 @@
+import { BookOpen, Star, type LucideIcon } from 'lucide-react'
 import { z } from 'zod'
 import { useHomework } from './homework/api'
 import { openChildView } from './queryState'
@@ -12,6 +13,19 @@ const overviewSchema = z.object({
     suggestedPage: z.number().int().min(1).max(604).nullable().optional(),
   }),
 })
+
+function Emblem({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span className="student-emblem" aria-hidden="true">
+      <Icon size={30} strokeWidth={1.8} />
+      <svg viewBox="0 0 64 64" fill="currentColor">
+        <path d="M51 0q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9M9 42q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7" />
+        <circle cx="10" cy="14" r="2" />
+        <circle cx="54" cy="48" r="2" />
+      </svg>
+    </span>
+  )
+}
 
 export function StudentOverview({
   userId,
@@ -52,56 +66,62 @@ export function StudentOverview({
         <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
       ) : (
         <div className="student-overview-grid">
-          <div>
-            <strong>{ar ? 'صفحة مقترحة للحفظ' : 'Suggested page to memorize'}</strong>
-            <p>
-              {summary.suggestedPage == null ? (
-                ar ? (
-                  'لا يوجد اقتراح متاح بعد.'
+          <div className="student-suggestion">
+            <Emblem icon={BookOpen} />
+            <div>
+              <strong>{ar ? 'صفحة مقترحة للحفظ' : 'Suggested page to memorize'}</strong>
+              <p>
+                {summary.suggestedPage == null ? (
+                  ar ? (
+                    'لا يوجد اقتراح متاح بعد.'
+                  ) : (
+                    'No suggestion available yet.'
+                  )
                 ) : (
-                  'No suggestion available yet.'
-                )
-              ) : (
-                <bdi>{new Intl.NumberFormat(language).format(summary.suggestedPage)}</bdi>
-              )}
-            </p>
-            <small>
-              {ar
-                ? 'اقتراح بناءً على آخر حفظ مسجّل، وليس واجباً من المعلّم.'
-                : 'Based on your latest recorded memorization; your teacher may assign something different.'}
-            </small>
+                  <bdi>{new Intl.NumberFormat(language).format(summary.suggestedPage)}</bdi>
+                )}
+              </p>
+              <small>
+                {ar
+                  ? 'اقتراح بناءً على آخر حفظ مسجّل، وليس واجباً من المعلّم.'
+                  : 'Based on your latest recorded memorization; your teacher may assign something different.'}
+              </small>
+            </div>
           </div>
-          <div>
-            <strong>{ar ? 'نقاطي' : 'My points'}</strong>
-            <p>
-              {disabled ? (
-                ar ? (
-                  'النقاط غير مفعّلة لهذه الدورة'
+          <div className="student-score">
+            <Emblem icon={Star} />
+            <div>
+              <strong>{ar ? 'نقاطي' : 'My points'}</strong>
+              <p>
+                {disabled ? (
+                  ar ? (
+                    'النقاط غير مفعّلة لهذه الدورة'
+                  ) : (
+                    'Points are off for this course'
+                  )
                 ) : (
-                  'Points are off for this course'
-                )
-              ) : (
-                <bdi>
-                  {new Intl.NumberFormat(language).format(
-                    summary.pages * 10 +
-                      summary.assessments * 300 +
-                      summary.manual +
-                      (summary.homework ?? 0),
-                  )}
-                </bdi>
+                  <bdi>
+                    {new Intl.NumberFormat(language).format(
+                      summary.pages * 10 +
+                        summary.assessments * 300 +
+                        summary.manual +
+                        (summary.homework ?? 0),
+                    )}
+                  </bdi>
+                )}
+              </p>
+              {!disabled && (
+                <button
+                  type="button"
+                  className="secondary min-h-11"
+                  onClick={() =>
+                    openChildView({ view: 'points', course: course || 'all', pointsView: 'pages' })
+                  }
+                >
+                  {ar ? 'تفاصيل النقاط' : 'Points details'}
+                </button>
               )}
-            </p>
-            {!disabled && (
-              <button
-                type="button"
-                className="secondary min-h-11"
-                onClick={() =>
-                  openChildView({ view: 'points', course: course || 'all', pointsView: 'pages' })
-                }
-              >
-                {ar ? 'تفاصيل النقاط' : 'Points details'}
-              </button>
-            )}
+            </div>
           </div>
         </div>
       )}

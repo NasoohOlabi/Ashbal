@@ -1,6 +1,6 @@
 # Public, access, and student journey details (J01–J10)
 
-My attendance also shows a suggested next page and the selected course's points total. The suggestion follows the latest complete page by memorization date, skips already completed pages across courses and is not a teacher assignment. If no page is available, no suggestion is shown. These values require a connection; points-disabled courses hide their total.
+My attendance pairs a book with memorization, a star with points and a calendar with the empty attendance message. The overview shows a suggested next page and the selected course's points total. The suggestion follows the latest complete page by memorization date, skips already completed pages across courses and is not a teacher assignment. If no page is available, no suggestion is shown. These values require a connection; points-disabled courses hide their total.
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
