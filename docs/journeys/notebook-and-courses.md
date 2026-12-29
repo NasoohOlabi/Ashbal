@@ -131,6 +131,8 @@ For J14, export the Dawn PDF with equal Present counts. Check that more Excused 
 
 ## Administration, courses and points checks
 
+For J28–J30, run the [offline Points scenarios](../../scripts/performance/offline-scenarios.mjs) for pages, manual points and Awqaf assessments. After choosing a student, verify that the header still shows the intended course. Check the saved record in that course after restart and reconnection.
+
 For J28–J30, [check gzip negotiation](../../rust-sync/src/json_compression_tests.rs) on the points picker, records and memorization reports. At 1 KiB and above, a gzip client should receive the same JSON after decoding as an identity client. Both responses must keep their cache policy and vary on `Accept-Encoding`. The same checks cover message directories and Dawn reports.
 
 | ID  | Entry and use case                                                               | Observable outcome and executable proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
