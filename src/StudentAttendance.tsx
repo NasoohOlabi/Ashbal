@@ -4,7 +4,6 @@ import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable, useVisibleRows } from './useDataTable'
 import { StudentPoints } from './StudentPoints'
 import {
-  BookOpenCheck,
   CalendarDays,
   CircleCheck,
   CircleMinus,
@@ -156,39 +155,6 @@ export function StudentAttendance({
           </>
         ) : (
           <>
-            {due.length === 0 && homeworkCourses.data && (
-              <button
-                type="button"
-                className="secondary mb-3 inline-flex min-h-12 items-center gap-2"
-                onClick={() => openHomework('')}
-              >
-                <BookOpenCheck size={20} aria-hidden="true" />
-                {ar ? 'واجباتي' : 'My homework'}
-              </button>
-            )}
-            {due.length > 0 && (
-              <div className="mb-3 flex flex-wrap gap-2">
-                {due.map(({ id, courseId, courseName, label }) => (
-                  <button
-                    className="primary inline-flex min-h-12 max-w-full items-center gap-2 text-start"
-                    key={id}
-                    type="button"
-                    onClick={() => openHomework(courseId, id)}
-                  >
-                    <BookOpenCheck size={20} className="shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 wrap-anywhere">
-                      {ar ? 'ابدأ واجب اليوم' : 'Start today’s homework'} · <bdi>{courseName}</bdi>
-                      {due.length > 1 && (
-                        <>
-                          {' '}
-                          · <bdi>{label[language]}</bdi>
-                        </>
-                      )}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
             <WorkspacePageHeader
               title={ar ? 'حضوري' : 'My attendance'}
               actions={
@@ -242,8 +208,10 @@ export function StudentAttendance({
                 </div>
               </dl>
             )}
-            {data && (
+            {(data || homeworkCourses.data) && (
               <StudentOverview
+                due={homeworkCourses.data ? due : undefined}
+                openHomework={openHomework}
                 userId={userId}
                 course={courseId}
                 offline={!!cached}

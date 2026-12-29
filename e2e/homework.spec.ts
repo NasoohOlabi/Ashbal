@@ -84,7 +84,10 @@ for (const language of ['en', 'ar'] as const) {
         (value) => localStorage.setItem('halaqa-language-preference', value),
         language,
       )
-      if (ar) await page.emulateMedia({ reducedMotion: 'reduce' })
+      if (ar) {
+        await page.addInitScript(() => localStorage.setItem('halaqa-theme', 'dark'))
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+      }
       const { userId, session } = createSyntheticNotebook()
       const defaultCourse = '10000000-0000-4000-8000-000000000075'
       let answers: Record<string, string | number> = {}
@@ -255,12 +258,15 @@ for (const language of ['en', 'ar'] as const) {
       await expect(switcher).toHaveText('Other course')
       availability = 'due'
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
-      const dueToday = page.getByRole('button', {
-        name: ar
-          ? 'ابدأ واجب اليوم · Synthetic course'
-          : 'Start today’s homework · Synthetic course',
+      const row = page.locator('.student-suggestion + .student-homework:has(+ .student-score)')
+      const dueToday = row.getByRole('button', {
+        name: ar ? 'ابدأ واجب اليوم Synthetic course' : 'Start today’s homework Synthetic course',
       })
       await expect(dueToday).toBeInViewport({ ratio: 1 })
+      await expect(page.locator('.student-overview')).toBeInViewport()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
       await testInfo.attach(`student-homework-shortcut-${language}`, {
         body: await page.screenshot({ scale: 'css' }),
         contentType: 'image/png',

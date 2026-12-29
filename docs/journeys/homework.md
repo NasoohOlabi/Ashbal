@@ -4,7 +4,7 @@
 
 The student course picker shows only active enrollments, even when a past course was the saved default. All courses keeps historical attendance and past reports available. If homework fails to load, use **Refresh** on My attendance to retry both attendance and homework.
 
-On **My attendance**, choose **Start today’s homework** beside the name of the course. Each assignment due today opens directly from its own shortcut, even when a different course is selected. When nothing is due, **My homework** on the home page opens all available reports or explains that no homework has been published yet. Back restores the attendance course. **My homework** in navigation opens the selected course.
+On **My attendance**, tap the homework row between the suggested page and points. **Start today’s homework** shows the course name. Each assignment due today opens directly from its own shortcut, even when a different course is selected. When nothing is due, **My homework** on the home page opens all available reports or explains that no homework has been published yet. Back restores the attendance course. **My homework** in navigation opens the selected course.
 
 Choose the day. Daily and Ramadan prayers each offer Mosque, Alone, Group and Late. Use Group for an on-time congregation outside the mosque. Use Late after the prayer time, regardless of place. Enter a number with either Arabic or Western digits. The optional note accepts 500 characters and is visible in the report to the student and authorized reviewing staff.
 

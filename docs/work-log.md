@@ -2,9 +2,9 @@
 
 ## 2026-12-29 Asia/Damascus - Explain missing student homework
 
-Students now see only active enrollments in the picker. Each assignment due today has a direct shortcut on My attendance. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
+Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
 
-All 158 web crate tests passed with disposable PostgreSQL. All 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
+All 158 web crate tests passed with disposable PostgreSQL. The 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
 
 ## 2026-12-29 Asia/Damascus - Adopt Sanad Core 0.1.0
 
