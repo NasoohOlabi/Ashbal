@@ -97,6 +97,20 @@ pub(super) enum Candidate {
     },
 }
 
+impl Candidate {
+    fn available_in_workspace(&self) -> bool {
+        matches!(
+            self,
+            Self::Pause { .. }
+                | Self::UpdateGuidance { .. }
+                | Self::Publish {
+                    program: Some(_),
+                    ..
+                }
+        )
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Confirmation {
@@ -351,12 +365,7 @@ pub(super) async fn propose(
     candidate: Candidate,
     assistant: bool,
 ) -> Result<Value, Error> {
-    if !assistant
-        && !matches!(
-            &candidate,
-            Candidate::Pause { .. } | Candidate::UpdateGuidance { .. }
-        )
-    {
+    if !assistant && !candidate.available_in_workspace() {
         return Err(Error::Forbidden);
     }
     let rubric = shape(&candidate)?;
@@ -367,6 +376,12 @@ pub(super) async fn propose(
         }
     }
     let fingerprint = context(tx, &candidate, false).await?;
+    if !assistant && let Candidate::Publish { rubric, .. } = &candidate {
+        let saved: Rubric = stored(fingerprint["previous"].clone())?;
+        if *rubric != saved {
+            return Err(Error::Conflict);
+        }
+    }
     let preview = preview(&candidate, &fingerprint);
     let stored = json!({"candidate":candidate,"context":fingerprint,"assistant":assistant,"preview":preview});
     let row = tx.query_one("INSERT INTO homework_program_proposals(actor,candidate) VALUES ($1,$2) RETURNING id::text",
@@ -447,12 +462,7 @@ pub(super) async fn confirm(
         return Err(Error::Forbidden);
     }
     let candidate: Candidate = stored(bound["candidate"].clone())?;
-    if !assistant
-        && !matches!(
-            &candidate,
-            Candidate::Pause { .. } | Candidate::UpdateGuidance { .. }
-        )
-    {
+    if !assistant && !candidate.available_in_workspace() {
         return Err(Error::Forbidden);
     }
     if let Some(result) = row.get::<_, Option<Value>>(1) {

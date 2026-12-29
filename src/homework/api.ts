@@ -223,14 +223,22 @@ export const programsSchema = z.object({
       id: z.uuid(),
       course: z.uuid(),
       program: z.uuid(),
+      audience: z.enum(['course', 'group', 'selected']),
+      group: z.uuid().nullable(),
+      cadence: z.enum(['daily', 'weekdays', 'once']),
+      weekdays: z.array(z.number().int().min(1).max(7)),
       startsOn: day,
       endsOn: day.nullable(),
       revision: z.number().int(),
       paused: z.boolean(),
       retired: z.boolean(),
+      versions: z
+        .array(z.object({ date: day, version: z.number().int().positive(), rubric: formSchema }))
+        .nullable(),
     }),
   ),
   courses: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  groups: z.array(z.object({ id: z.uuid(), course: z.uuid(), name: z.string() })).default([]),
 })
 
 export class HomeworkError extends Error {

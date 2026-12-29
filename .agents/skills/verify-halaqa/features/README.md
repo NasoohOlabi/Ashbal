@@ -92,6 +92,8 @@ Run `e2e/peer-stations.spec.ts` on desktop, phone and 800 × 360 Android landsca
 
 From an empty **Points → Homework** tab, check that a writable online administrator can select **Create homework**. Both **Create with assistant** and **Use template** should open unsent drafts with the selected course name. Check Back returns to the same tab and teachers have no creation button.
 
+Find an assistant-saved form in **Saved forms** with its **Draft** status. Open **Publish assignment**, verify the course and audience in the review, and confirm once. Check that the published card shows the course, audience, date and status. The PostgreSQL publication test checks that an eligible student first receives the assignment after confirmation and that retrying confirmation returns the same assignment.
+
 Use [J45–J47](../../../../docs/journeys/homework.md) to check Student reporting, staff review and administrator authoring. Run `e2e/homework.spec.ts` at desktop, 320px portrait and 800 × 360 Android landscape in both languages. Confirm that interrupted saves use the same request ID, note edits stay private and preserve the grade, guidance keeps its version, and the kindness star stays still under reduced motion. Use the disposable PostgreSQL homework tests for effective credit and exact report revisions.
 
 For administrator authoring, open the assistant with **Create with assistant** and **Use template**. Verify that navigation clears the dialog and that the composer accepts pointer input in both languages.

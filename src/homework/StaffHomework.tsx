@@ -1,15 +1,25 @@
 import { type RefObject, useMemo, useRef, useState } from 'react'
-import { Bell, Check, ChevronRight } from 'lucide-react'
+import {
+  BarChart3,
+  Bell,
+  Check,
+  ChevronRight,
+  ClipboardCheck,
+  ClipboardList,
+  Trophy,
+} from 'lucide-react'
 import { z } from 'zod'
 import {
   attendanceToday,
   openChildView,
+  queryHref,
   returnToParent,
   setQuery,
   useQueryState,
 } from '../queryState'
 import { createStudentSearch } from '../rankedStudentSearch'
 import { WorkspacePageHeader } from '../WorkspacePageHeader'
+import { WorkspaceSectionLinks } from '../WorkspaceSections'
 import { useLanguage } from '../useLanguage'
 import {
   courseSummarySchema,
@@ -340,33 +350,75 @@ export function StaffHomework({
         <p>{ar ? 'اتصل بالإنترنت لفتح الواجبات.' : 'Connect to open homework.'}</p>
       ) : (
         <>
-          <div className="homework-controls">
-            {[
-              ['summary', 'Course summary', 'ملخص الدورة'],
-              ['reviews', 'Review homework', 'مراجعة الواجبات'],
-              ...(course ? [['standings', 'Group standings', 'ترتيب المجموعة']] : []),
-              ...(administrator ? [['programs', 'Programs', 'البرامج']] : []),
-            ].map(([value, en, arabic]) => (
-              <button
-                type="button"
-                key={value}
-                className="secondary"
-                aria-pressed={view === value}
-                onClick={() => {
+          <WorkspaceSectionLinks
+            ar={ar}
+            label={ar ? 'أقسام الواجبات' : 'Homework sections'}
+            current={view}
+            className="course-sections homework-sections"
+            sections={(
+              [
+                ['summary', 'Course summary', 'ملخص الدورة', 'Summary', 'الملخص', BarChart3],
+                [
+                  'reviews',
+                  'Review homework',
+                  'مراجعة الواجبات',
+                  'Review',
+                  'المراجعة',
+                  ClipboardCheck,
+                ],
+                ...(course
+                  ? [
+                      [
+                        'standings',
+                        'Group standings',
+                        'ترتيب المجموعة',
+                        'Standings',
+                        'الترتيب',
+                        Trophy,
+                      ] as const,
+                    ]
+                  : []),
+                ...(administrator
+                  ? [
+                      [
+                        'programs',
+                        'Manage assignments',
+                        'إدارة الواجبات',
+                        'Manage',
+                        'الإدارة',
+                        ClipboardList,
+                      ] as const,
+                    ]
+                  : []),
+              ] as const
+            ).map(([id, en, arabic, shortEn, shortAr, Icon]) => {
+              const next = {
+                homeworkView: id,
+                homeworkOccurrence: '',
+                homeworkDate: '',
+                homeworkFrom: '',
+              }
+              return {
+                id,
+                accessible:
+                  (ar ? arabic : en) +
+                  (id === 'reviews' && list.data ? ` (${list.data.outstanding})` : ''),
+                label: (
+                  <span className="homework-icon-label">
+                    <Icon size={17} aria-hidden="true" />
+                    <span className="course-sections-full-label">{ar ? arabic : en}</span>
+                    <span className="course-sections-short-label">{ar ? shortAr : shortEn}</span>
+                    {id === 'reviews' && list.data ? <bdi>{list.data.outstanding}</bdi> : null}
+                  </span>
+                ),
+                href: queryHref(next),
+                navigate: () => {
                   setBefore('')
-                  setQuery({
-                    homeworkView: value,
-                    homeworkOccurrence: '',
-                    homeworkDate: '',
-                    homeworkFrom: '',
-                  })
-                }}
-              >
-                {ar ? arabic : en}
-                {value === 'reviews' && list.data ? ` · ${list.data.outstanding}` : ''}
-              </button>
-            ))}
-          </div>
+                  setQuery(next)
+                },
+              }
+            })}
+          />
           {view === 'programs' && administrator ? (
             <Programs
               assistantHost={assistantHost}
